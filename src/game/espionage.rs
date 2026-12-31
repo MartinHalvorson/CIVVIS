@@ -406,7 +406,8 @@ impl Game {
         // Every other mission is refused at a city-state and nowhere else (`f7586c` in the
         // installed library), so a Spy in a city that turned free keeps its whole menu.
         if self.players[city.owner].is_city_state() {
-            if expansion {
+            // With nobody else's Envoys to lose Civ VI refuses this one too.
+            if expansion && self.scandal_hits(spy.owner, city.owner).next().is_some() {
                 add("fabricate_scandal", city.pos);
             }
             return actions;

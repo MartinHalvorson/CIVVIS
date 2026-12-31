@@ -5739,6 +5739,80 @@ Three things were weighed:
   second before turn 11. So only a visit that opens on one of the baked worlds starts on it.
 - What it costs to publish: 33 s of counting on a four-core runner, and packing the two parts.
 
+### An empty function is not a short one (2026-12-31)
+
+A game on the two parts had come to cost more than the same game on the engine whole, and a first visit
+plays all of its game on the parts. The engine published that day (`10742df8c`), to turn 110 in Node,
+instructions counted, seeds 7, 8 and 9; play is a process that plays the game three times less one that
+plays it once, halved, and the rest is the browser's compiling and the start:
+
+| against the engine whole | play | compiling and the start |
+|---|---:|---:|
+| the two parts, as published | +4.8, +4.4, +4.1% | +11.8, +12.5, +13.3% |
+| what stands in for a function made 50 bytes long | +0.3, +0.3, 0.0% | +1.7, +1.6, +2.3% |
+
+Chrome counts the functions of a module shorter than 50 bytes. At half of them or more it takes the
+module for one whose compiler opened up no calls, and opens up ten times as much itself; at a quarter or
+less it leaves that be (`BudgetScaleFactor` in V8's `src/wasm/inlining-tree.h`). In the engine they are
+23.5%. What stands in for a function that is in the other part was 3 to 20 bytes, and there are 22,000 of
+these in the first part: 66%. They are made up to 50 bytes with instructions that do nothing (`TINY`,
+`beta/engine_halves.mjs`), which leaves 4.7% in the first part and 19% in the second. To turn 230 (seed 7)
+a game with all its compiling was 6.0% over the engine whole and is 1.0%.
+
+- It costs 15 KB more to download in the first part and 13 KB in the second (0.5% and 0.7%), in brotli.
+- With Chrome's opening up of calls switched off (`--no-wasm-inlining`) the published parts were 1% over the
+  engine whole, in place of 8%. Leaving out the hints about rare branches changed nothing.
+- On a computer with processors to spare most of this is done beside the game. By the clock, four games
+  here told nothing: the same engine differed by more from one time to the next.
+- The count of 2026-12-25 above, "2.7 to 4.5% more engine time" with only ten turns' functions in the first
+  part, may have been this and not the functions: a smaller first part has more empty ones. Cut to the
+  openings' first 20 turns and the functions the long game calls 3,000 times, 2,824 KB in place of 3,250,
+  the parts took what the published ones took, within 0.2% (before this change, three seeds).
+- The engine itself has to stay under a quarter as well. It was 25.7% on 2026-12-26.
+
+### Three parts, and the page's own order (2026-12-31)
+
+The first part held what an opening calls in its first hundred turns, and a first visit waits for all of
+it. It is now what the first thirty call, and what a long game calls 3,000 times or more. A second part
+goes on to turn 100 and a third has the rest. Of the engine of `3f1bcea68`, in brotli:
+
+| | first | second | third | together |
+|---|---:|---:|---:|---:|
+| two parts | 3,222 KB | 1,721 KB | | 4,944 KB |
+| three parts | 2,869 KB | 431 KB | 1,756 KB | 5,057 KB |
+
+The front page of that build served from this Mac over one line that every file shares, this branch's
+page script, engine thread and parts against `main`'s by turns; Chrome, its processor held to a quarter
+except where it says otherwise. Each number is the middle of the visits:
+
+| the world plays | visits each | two parts | three parts |
+|---|---:|---:|---:|
+| 10 Mbit/s | 3 | 4.4 s | 4.0 s |
+| 5 Mbit/s | 4 | 8.3 s | 7.4 s |
+| 5 Mbit/s, processor at a seventh | 1 | 8.3 s | 7.6 s |
+| 1.6 Mbit/s | 1 | 22.7 s | 20.7 s |
+| 1.6 Mbit/s, processor at full speed | 1 | 23.5 s | 21.3 s |
+
+- A world opens at up to fifty turns a second. On the slowest line it is at turn 30 before the second part
+  is in, and waits there: 0.8 s with the processor at a quarter, 2.0 s at full speed. In that last visit
+  it was level with the two parts from turn 40 on, and no longer ahead. At 5 and 10 Mbit/s no visit waited.
+- That wait is a wait and no more. Before, a world that outran its part stopped the engine, and a new one
+  played every turn again when the rest was in. That is still what happens to anything else that is asked
+  too soon.
+- A game costs what it did. Against the engine whole, to turn 110 and measured as above, play is 0.4, 0.3
+  and 0.3% more and compiling and the start 2.4, 2.3 and 2.2%; to turn 230 (seed 7) all of it is 1.4%.
+- The parts are 2.3% more to download together than the two were, all of it behind a world that is playing.
+
+The count had asked for the whole world and the rules, where a page that draws its map from a file asks for
+the map's marks and the next turn. That mattered once: in the build of `10742df8c` two of the eight openings
+wanted a function of 25 bytes that the count had not seen, at turns 3 and 9, on every visit, and stood
+still until the second part was in (2.7 s at 5 Mbit/s). With the engine's memory stirred at random 13 of
+40 openings did, before turn 100. They were slow paths of the engine's allocator. The next build has none
+of these (it opens up more calls), and two things now keep it so: the count asks what the page asks, in
+its order, and a function under 50 bytes goes with the first part that calls it (`short`). Stirred again,
+eight times for each of the eight worlds, none of 64 stopped on the first part before turn 30, and none of
+64 on the first two before turn 100.
+
 ## The edge kept the larger copy (2026-12-25)
 
 Every script of the site, and every world a first visit is drawn from, lies in the deployment a second

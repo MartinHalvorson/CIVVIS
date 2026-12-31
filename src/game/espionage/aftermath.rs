@@ -104,17 +104,24 @@ impl Game {
         }
     }
 
+    /// Whose Envoys at `city_state` a scandal of `spymaster`'s Spy could remove, and how many.
+    pub(super) fn scandal_hits(
+        &self,
+        spymaster: usize,
+        city_state: usize,
+    ) -> impl Iterator<Item = (usize, i64)> + '_ {
+        self.players
+            .iter()
+            .filter(move |player| player.id != spymaster && player.alive && player.is_major())
+            .map(move |player| (player.id, self.envoys_at(player.id, city_state)))
+            .filter(|(_, envoys)| *envoys > 0)
+    }
+
     /// Fabricate Scandal: `amount` Envoys leave whoever leads at `city_state`, one at a time
     /// while the leaders are level, and by lot among them for the last ones. The Spy's own
     /// civilization is spared, and when the others have no more than `amount` all of theirs go.
     pub(super) fn spread_a_scandal(&mut self, spymaster: usize, city_state: usize, amount: i64) {
-        let held: Vec<(usize, i64)> = self
-            .players
-            .iter()
-            .filter(|player| player.id != spymaster && player.alive && player.is_major())
-            .map(|player| (player.id, self.envoys_at(player.id, city_state)))
-            .filter(|(_, envoys)| *envoys > 0)
-            .collect();
+        let held: Vec<(usize, i64)> = self.scandal_hits(spymaster, city_state).collect();
         let mut left: Vec<i64> = held.iter().map(|(_, envoys)| *envoys).collect();
         let mut to_go = amount.min(left.iter().sum());
         while to_go > 0 {

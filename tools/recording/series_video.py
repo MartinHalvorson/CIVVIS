@@ -398,8 +398,8 @@ class Board:
         leader = self.who.get(player, ("", ""))[0]
         return (self.labels.get(leader) or {}).get("label") or leader.replace("LEADER_", "").replace("_", " ").title()
 
-    def tell(self, kind: str, text: str, *who: int) -> None:
-        self.news.append({"turn": self.turn, "kind": kind, "text": text, "who": who, "at": self.at})
+    def tell(self, kind: str, text: str, *who: int, stage: int = 0) -> None:
+        self.news.append({"turn": self.turn, "kind": kind, "text": text, "who": who, "at": self.at, "stage": stage})
 
     def take(self, seat: int, event: dict) -> None:
         if event["kind"] == "tiles":
@@ -501,10 +501,10 @@ class Board:
 
     def launch(self, player: int, projects: list[str] | None) -> None:
         had = self.launches.setdefault(player, set())
-        for project, (_, action) in LAUNCHES.items():
+        for stage, (project, (_, action)) in enumerate(LAUNCHES.items(), 1):
             if project in (projects or []) and project not in had:
                 had.add(project)
-                self.tell("launch", f"{self.civ(player)} {action}", player)
+                self.tell("launch", f"{self.civ(player)} {action}", player, stage=stage)
 
     def turn_faith(self, player: int, cities: int | None) -> None:
         """A civilization most of whose cities follow another player's religion, told once for each religion."""
@@ -968,7 +968,10 @@ class Story:
         before = max((t for t in shown if t <= since), default=shown[0])
         now, rows, was = self.rank(at), self.turns[at], self.rank(before)
         hero = result["who"] if result else None
-        events = told(news, since, turn, hero=hero)
+        if result and result["how"] == "Culture":
+            progress = self.tourism(shown, hero, result["turn"])
+            news = sorted(news + progress, key=lambda n: n["turn"])
+        events = told(news, since, turn, result=result)
         if result:
             # The card may trim the list again to fit. Always keep the finish.
             events.append({"kind": "end", "who": (hero,), "turn": result["turn"],
@@ -980,6 +983,23 @@ class Story:
                 "ranking": [{"id": p, "name": rows[p]["name"], "side": self.sides[p], "score": rows[p]["score"], "gone": rows[p]["gone"],
                              "met": rows[p]["met"], "colors": rows[p]["colors"], "moved": was.index(p) - now.index(p) if since and before < at else 0} for p in now],
                 "races": self.races(at, final=result is not None, result=result), "events": events, "count": tally(news, since, turn)}
+
+    def tourism(self, shown: list[int], winner: int, finish: int) -> list[dict]:
+        """First observations past each quarter of the changing tourist target."""
+        out, highest = [], 0
+        for t in shown:
+            r = self.turns[t].get(winner)
+            if not r or not r["met"] or r["gone"] or t >= finish:
+                continue
+            visitors, target = r["tourists"], r["needed"]
+            if visitors is None or target is None or not 0 < visitors < target:
+                continue
+            quarter = 4 * visitors // target
+            if quarter > highest:
+                highest = quarter
+                out.append({"kind": "tourists", "who": (winner,), "turn": t,
+                            "text": f"{r['name']} draws {round(visitors)}/{round(target)} tourists"})
+        return out
 
     def races(self, turn: int, *, final=False, result: dict | None = None) -> list[dict]:
         """Use the same measures and tie breaks as the on-screen victory tracker."""
@@ -1067,7 +1087,7 @@ class Story:
 
 
 #: How much an event tells about a game: a fall or a launch before a war, and a war before a new city.
-WEIGHT = {"end": 9, "launch": 8, "take": 7, "wonder": 5, "faith": 5, "war": 4, "peace": 2, "city": 1}
+WEIGHT = {"end": 9, "launch": 8, "take": 7, "tourists": 6, "wonder": 5, "faith": 5, "war": 4, "peace": 2, "city": 1}
 
 
 def weight(item: dict) -> int:
@@ -1076,10 +1096,37 @@ def weight(item: dict) -> int:
     return WEIGHT.get(item["kind"], 0)
 
 
-def told(news: list[dict], since: int, turn: int, most: int = 9, hero: int | None = None) -> list[dict]:
-    """The weightiest events after turn `since`, in the order they happened. The winner's own come first at the end."""
-    fresh = [(weight(n) + 3 * (hero is not None and n["who"][:1] == (hero,)), i, n) for i, n in enumerate(news) if since < n["turn"] <= turn and weight(n) > 2]
-    return [{**n, "weight": w} for w, _, n in sorted(sorted(fresh, key=lambda f: (-f[0], f[1]))[:most], key=lambda f: f[1])]
+def told(news: list[dict], since: int, turn: int, most: int = 9, result: dict | None = None) -> list[dict]:
+    """Rank enough events for the widest card. Each shorter cut still reads in chronological order."""
+    hero = result["who"] if result else None
+    routes = {"Science": "launch", "Religious": "faith", "Domination": "take", "Culture": "tourists"}
+    route = routes.get(result["how"]) if result else None
+    pool = {i: n for i, n in enumerate(news) if since < n["turn"] <= turn and weight(n) > 2}
+    kept = {}
+    counts = Counter()
+
+    def priority(i):
+        n = pool[i]
+        kind, who = n["kind"], n["who"]
+        # The founder is last in both founding and conversion reports. A lone
+        # player in a city transfer is the player who lost the city.
+        actor = who[-1:] if kind == "faith" else who[:1]
+        own = hero is not None and hero in actor and (kind != "take" or len(who) > 1)
+        milestone = own and kind == route
+        founding = milestone and kind == "faith" and len(who) == 1
+        # Keep eliminations. Otherwise give another type of event a chance
+        # before filling the card with e.g. five first satellites.
+        importance = weight(n)
+        repeats = 0 if importance == WEIGHT["end"] else counts[kind]
+        gap = min((abs(n["turn"] - e["turn"]) for e in kept.values()), default=0)
+        return milestone, founding, importance + 3 * own - 2 * repeats, -repeats, n.get("stage", 0), gap, i
+
+    while pool and len(kept) < most:
+        i = max(pool, key=priority)
+        n = pool.pop(i)
+        kept[i] = {**n, "weight": most - len(kept)}
+        counts[n["kind"]] += 1
+    return [kept[i] for i in sorted(kept)]
 
 
 def tally(news: list[dict], since: int, turn: int) -> dict:

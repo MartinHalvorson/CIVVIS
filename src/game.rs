@@ -9175,10 +9175,16 @@ fn rule_hot_bit(key: &str) -> u32 {
 /// before.
 #[derive(Clone, Default, Debug)]
 pub struct Counters {
-    rules: Arc<BTreeMap<String, i64>>,
-    notes: Arc<BTreeMap<String, i64>>,
+    rules: Arc<Tallies>,
+    notes: Arc<Tallies>,
     rule_hot_mask: u32,
+    /// [`Counters::trading_posts`], once asked for since one was written.
+    posts: std::sync::OnceLock<Arc<[u32]>>,
 }
+
+/// Numbers by name. A board and the view taken of it share one map, so the first
+/// write after a look copies it: shared texts, or that would write out each again.
+type Tallies = BTreeMap<Arc<str>, i64>;
 
 impl PartialEq for Counters {
     #[inline]
@@ -9189,7 +9195,7 @@ impl PartialEq for Counters {
 }
 
 impl Counters {
-    fn side(&self, key: &str) -> &BTreeMap<String, i64> {
+    fn side(&self, key: &str) -> &Tallies {
         if is_agent_note(key) {
             &self.notes
         } else {
@@ -9197,7 +9203,7 @@ impl Counters {
         }
     }
 
-    fn side_mut(&mut self, key: &str) -> &mut BTreeMap<String, i64> {
+    fn side_mut(&mut self, key: &str) -> &mut Tallies {
         if is_agent_note(key) {
             Arc::make_mut(&mut self.notes)
         } else {
@@ -9235,22 +9241,32 @@ impl Counters {
     pub fn insert(&mut self, key: String, value: i64) -> Option<i64> {
         if !is_agent_note(&key) {
             self.rule_hot_mask |= rule_hot_bit(&key);
-            Arc::make_mut(&mut self.rules).insert(key, value)
+            self.read_posts_again(&key);
+            Arc::make_mut(&mut self.rules).insert(key.into(), value)
         } else {
-            Arc::make_mut(&mut self.notes).insert(key, value)
+            Arc::make_mut(&mut self.notes).insert(key.into(), value)
         }
     }
 
     pub fn remove(&mut self, key: &str) -> Option<i64> {
+        self.read_posts_again(key);
         self.side_mut(key).remove(key)
     }
 
-    pub fn entry(&mut self, key: String) -> std::collections::btree_map::Entry<'_, String, i64> {
+    /// `key` comes or goes: if it is a Trading Post, the list of them is old.
+    fn read_posts_again(&mut self, key: &str) {
+        if rule_hot_bit(key) == RULE_HOT_TRADING_POST {
+            self.posts.take();
+        }
+    }
+
+    pub fn entry(&mut self, key: String) -> std::collections::btree_map::Entry<'_, Arc<str>, i64> {
         if is_agent_note(&key) {
-            Arc::make_mut(&mut self.notes).entry(key)
+            Arc::make_mut(&mut self.notes).entry(key.into())
         } else {
             self.rule_hot_mask |= rule_hot_bit(&key);
-            Arc::make_mut(&mut self.rules).entry(key)
+            self.read_posts_again(&key);
+            Arc::make_mut(&mut self.rules).entry(key.into())
         }
     }
 
@@ -9291,6 +9307,28 @@ impl Counters {
         (self.rule_hot_mask & RULE_HOT_GP_BUILDING_YIELD_MASK) != 0
     }
 
+    /// Those five counters, in the order named above. Only one that may exist is
+    /// looked up.
+    pub(crate) fn gp_building_yield_rules(&self) -> [i64; 5] {
+        [
+            (RULE_HOT_GP_LIBRARY, "great_person:library_science"),
+            (RULE_HOT_GP_UNIVERSITY, "great_person:university_science"),
+            (
+                RULE_HOT_GP_RESEARCH_LAB,
+                "great_person:research_lab_science",
+            ),
+            (RULE_HOT_GP_WORKSHOP, "great_person:workshop_culture"),
+            (RULE_HOT_GP_FACTORY, "great_person:factory_production"),
+        ]
+        .map(|(bit, key)| {
+            if self.rule_hot_mask & bit == 0 {
+                0
+            } else {
+                self.rules.get(key).copied().unwrap_or(0)
+            }
+        })
+    }
+
     /// True if a Great Person may have changed this seat's ships.
     #[inline]
     pub(crate) fn has_seafarer_rules(&self) -> bool {
@@ -9321,6 +9359,22 @@ impl Counters {
         (self.rule_hot_mask & RULE_HOT_TRADING_POST) != 0
     }
 
+    /// The cities of the `trading_post_city:*` counters, in order.
+    pub(crate) fn trading_posts(&self) -> &[u32] {
+        const KEY: &str = "trading_post_city:";
+        if !self.has_trading_post_rules() {
+            return &[];
+        }
+        self.posts.get_or_init(|| {
+            let mut posts: Vec<u32> = Vec::new();
+            self.for_each_rule_in_range(KEY, "trading_post_city;", |key, _| {
+                posts.extend(key[KEY.len()..].parse::<u32>());
+            });
+            posts.sort_unstable();
+            posts.into()
+        })
+    }
+
     #[inline]
     pub(crate) fn for_each_rule_in_range(
         &self,
@@ -9332,7 +9386,7 @@ impl Counters {
             std::ops::Bound::Included(start),
             std::ops::Bound::Excluded(end_excl),
         )) {
-            f(k.as_str(), v);
+            f(k, v);
         }
     }
 
@@ -9348,14 +9402,15 @@ impl Counters {
     }
 
     /// Every tally, rules' and agents' together, in key order.
-    pub fn iter(&self) -> std::vec::IntoIter<(&String, &i64)> {
-        let mut all: Vec<(&String, &i64)> = self.rules.iter().chain(self.notes.iter()).collect();
+    pub fn iter(&self) -> std::vec::IntoIter<(&str, &i64)> {
+        let all = self.rules.iter().chain(self.notes.iter());
+        let mut all: Vec<(&str, &i64)> = all.map(|(key, value)| (&**key, value)).collect();
         all.sort();
         all.into_iter()
     }
 
     /// Every key, rules' and agents' together, in order.
-    pub fn keys(&self) -> impl Iterator<Item = &String> {
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
         self.iter().map(|(key, _)| key)
     }
 
@@ -9365,19 +9420,19 @@ impl Counters {
     }
 
     /// The tallies the rules keep: the part of this map that is the world.
-    pub fn rules(&self) -> &BTreeMap<String, i64> {
+    pub fn rules(&self) -> &BTreeMap<Arc<str>, i64> {
         &self.rules
     }
 
     /// The stock agents' own notes.
-    pub fn notes(&self) -> &BTreeMap<String, i64> {
+    pub fn notes(&self) -> &BTreeMap<Arc<str>, i64> {
         &self.notes
     }
 }
 
 impl<'a> IntoIterator for &'a Counters {
-    type Item = (&'a String, &'a i64);
-    type IntoIter = std::vec::IntoIter<(&'a String, &'a i64)>;
+    type Item = (&'a str, &'a i64);
+    type IntoIter = std::vec::IntoIter<(&'a str, &'a i64)>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
@@ -17809,6 +17864,16 @@ mod rule_counters_hot_mask_tests {
         assert_eq!(fork.get("great_person:library_science"), Some(&2));
         assert_eq!(fork.get("great_person:university_science"), None);
 
+        // The list of them follows each write, on the copy alone.
+        assert_eq!(base.trading_posts(), [10, 30]);
+        assert_eq!(fork.trading_posts(), [10, 20]);
+        fork.entry("trading_post_city:9".into()).or_insert(1);
+        assert_eq!(fork.trading_posts(), [9, 10, 20]);
+        assert_eq!(fork.clone().trading_posts(), [9, 10, 20]);
+        fork.remove("trading_post_city:9");
+        assert_eq!(fork.trading_posts(), [10, 20]);
+        assert_eq!(base.trading_posts(), [10, 30]);
+
         let mut tp = Vec::new();
         fork.for_each_rule_in_range("trading_post_city:", "trading_post_city;", |k, v| {
             tp.push((k.to_string(), v));
@@ -17840,6 +17905,7 @@ mod rule_counters_hot_mask_tests {
         assert!(roundtrip.has_gp_building_yield_rules());
         assert!(roundtrip.has_great_work_rules());
         assert!(roundtrip.has_trading_post_rules());
+        assert_eq!(roundtrip.trading_posts(), [10, 20]);
         assert_eq!(roundtrip.get("great_person:library_science"), Some(&2));
     }
 }

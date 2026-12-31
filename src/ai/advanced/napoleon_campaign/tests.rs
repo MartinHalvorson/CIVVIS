@@ -1,5 +1,7 @@
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
+use crate::game::GameOptions;
+use crate::setup::MapTopology;
 
 /// Two majors who have met, each with one city on open land, every unit
 /// removed, at turn 60 of 250. Returns the board, our city and theirs.
@@ -753,4 +755,38 @@ fn domination_xxxi_ratio_and_no_front_wars_do_not_block_declarations() {
         !dom_staged.napoleon_waits_to_declare(&g_staged, 0, 1),
         "with a staged army on the target border, 1.20x passes DOMINATION_STAGED_CHANCE_RATIO"
     );
+}
+
+#[test]
+fn the_nearest_pair_of_cities_is_the_one_measuring_every_pair_finds() {
+    for map_topology in [MapTopology::Planet, MapTopology::Flat] {
+        let mut g = Game::new_with(GameOptions {
+            map_topology,
+            barbarians: false,
+            ..GameOptions::new(2, 40, 26, 79_311, 250, 0)
+        });
+        let everywhere: Vec<Pos> = g.map.tiles.keys().copied().collect();
+        let mut own = Vec::new();
+        let mut theirs = Vec::new();
+        assert_eq!(AdvancedAi::nearest_cities(&g, 0, &own, 1), None);
+        let mut dice = 7;
+        for round in 0..12 {
+            dice = (dice * 1_103 + 12_289) % 100_003;
+            let pos = everywhere[dice % everywhere.len()];
+            if g.city_at(pos).is_some() {
+                continue;
+            }
+            g.place_city(round % 2, pos, None);
+            [&mut own, &mut theirs][round % 2].push(pos);
+            let mut every_pair = Vec::new();
+            for &ours in &own {
+                for &their in &theirs {
+                    every_pair.push((g.wdist(ours, their), ours, their));
+                }
+            }
+            let nearest = AdvancedAi::nearest_cities(&g, 0, &own, 1);
+            assert_eq!(nearest, every_pair.into_iter().min());
+        }
+        assert!(own.len() > 3 && theirs.len() > 3);
+    }
 }

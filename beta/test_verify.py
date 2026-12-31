@@ -568,12 +568,12 @@ class LaneTests(unittest.TestCase):
         photo = version("assets/b.webp", "photo")
         files["home/index.html"] = f'<img src="{photo}">'
         parts = {}
-        for part in ("first", "second"):
+        for part in ("first", "second", "third"):
             data = "\0asm" + part
             name = f"assets/engine-halves/{hashlib.sha256(data.encode()).hexdigest()[:16]}.wasm"
             files[name] = data
             parts[part] = version(name, data)
-        parts["bytes"] = [9, 10]
+        parts["bytes"] = [9, 10, 9]
         shim = files["shim.js"] = f"const ENGINE_HALVES = {json.dumps(parts)};"
         lane = self.lane(page=f'"{version("assets/a.webp", "atlas")}"', shim=shim, pages=["home"], files=files)
         self.assertEqual(cache_bust.prefetch_engine(lane.folder, "a" * 64), 1)
@@ -629,8 +629,8 @@ class LaneTests(unittest.TestCase):
         self.assertEqual(self.refused(verify.check_openings, left),
                          ("the lane carries baked openings its shim does not name",))
 
-    def test_an_engine_in_two_parts_is_the_two_files_the_shim_names(self):
-        parts = {name: b"\0asm\1\0\0\0" + name.encode() for name in ("first", "second")}
+    def test_an_engine_in_parts_is_the_files_the_shim_names(self):
+        parts = {name: b"\0asm\1\0\0\0" + name.encode() for name in verify.ENGINE_PARTS}
         table = {name: "assets/engine-halves/{0:.16}.wasm?v={0}".format(hashlib.sha256(module).hexdigest())
                  for name, module in parts.items()}
 
@@ -642,7 +642,13 @@ class LaneTests(unittest.TestCase):
                 file.write_bytes(parts[name])
             return made
 
-        whole = {**table, "bytes": [len(parts["first"]), len(parts["second"])]}
+        three = {**table, "bytes": [len(module) for module in parts.values()]}
+        verify.check_engine_halves(lane(three, *parts))
+        self.assertEqual(self.refused(verify.check_engine_halves, lane(three, "first", "second")),
+                         ("the engine's third part is not where the shim says",))
+        # A lane of an older revision has two.
+        del table["third"]
+        whole = {**table, "bytes": three["bytes"][:2]}
         verify.check_engine_halves(lane(whole, "first", "second"))
         # The step failed, or the shim is from before it.
         verify.check_engine_halves(lane(None))
