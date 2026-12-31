@@ -5625,3 +5625,45 @@ positions and sizes of the cards and figures after each turn.
 
 These are times for updating and laying out the masthead. The engine runs
 on a separate thread.
+
+## The rivals' turn is ready when the person ends theirs (2026-12-30)
+
+In a played game every rival moves when the person presses Next turn, and the
+person waited for all of them while the engine had stood idle until then. The
+page now plays that turn ahead. Once nothing is left to order, the engine is
+forked (`beta/worker.js`, "forks": a copy of its memory on another thread) and
+the fork ends the turn. If the person then ends it with the very request the
+fork was given, and has ordered nothing since, the fork's answer is the turn and
+the fork is the page's engine from there on. Otherwise the fork is dropped and
+the engine, which has not moved, plays the turn as before
+(`beta/shim.js`, "the next turn, played ahead").
+
+It reaches a seat played by hand in the Single player view (the AI Debugger with
+that switch on, and Edge of Tomorrow), and the Debugger view's Next turn, where
+the seat's Civ AI plays as well: there a turn is played ahead once the person has
+stepped one. A phone, a computer that reports 4 GB or less and
+one with fewer than four threads do without: at turn 125 the engine held
+309 MB, and a fork is that much again until the turn is over.
+
+From pressing the button to the new turn drawn, in headless Chrome on a busy M5
+Max, the production engine of `bc1c9f9e19` under this page, a player who settles
+every question and then thinks for half a second or more:
+
+| turns | played ahead | `?turnahead=0`, two runs |
+|---|---:|---:|
+| 9 to 18, seed 21 | 41 ms | 57, 57 ms |
+| 91 to 97, seed 7 | 58 ms | 133, 138 ms |
+| 21 to 28, seed 21, Debugger view | 31 ms | 61, 49 ms |
+| 101 to 107, seed 7, Debugger view | 38 ms | 189, 172 ms |
+
+What is left is the page's own drawing. Asked of the shim alone, with nothing
+drawn, the wait at turns 96 to 107 fell from 87 ms to 1 ms.
+
+The turn is the same turn. On three seeds, 31 turns ended on the engine and on a
+copy of it gave the same answer and the same saved game, byte for byte. In the
+runs above the saved games of the arm that played ahead and of one that did not
+are equal in every field. The two runs without it differ from each other only in
+what the agent that opened the game for the test remembers of the person's own
+seat. Copying the memory kept the engine from other requests for 8 ms at turn
+40 and 27 ms at turn 125.
+`beta/turn_ahead_test.py` holds the page's half, over a toy engine.
