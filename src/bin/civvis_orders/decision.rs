@@ -626,10 +626,26 @@ impl Turn<'_> {
         let (mirror, state) = (self.mirror, self.state);
         let ours = &mut self.memory.ours;
         let orders = &mut self.orders;
-        let hints = if can_wait_for_production(state, orders, people) {
-            0
-        } else {
-            append_next_production_hints(self.ai, &self.planned, mirror, state, orders, ours)
+        let hints = match rushed_cities(state, orders, people) {
+            Rushed::Cities(rushed) if rushed.is_empty() => 0,
+            Rushed::Cities(rushed) => append_next_production_hints(
+                self.ai,
+                &self.planned,
+                mirror,
+                state,
+                orders,
+                ours,
+                Some(&rushed),
+            ),
+            Rushed::Any => append_next_production_hints(
+                self.ai,
+                &self.planned,
+                mirror,
+                state,
+                orders,
+                ours,
+                None,
+            ),
         };
         let repairs = native_industrial_repair::prioritize(mirror, state, orders, ours);
         let lijia = native_yongle_lijia::prioritize(mirror, state, orders, ours);
@@ -657,22 +673,31 @@ impl Turn<'_> {
     }
 }
 
+/// Which cities can finish their build before this turn is over (`rushed_cities`).
+#[derive(Debug, PartialEq)]
+pub(super) enum Rushed {
+    Any,
+    Cities(BTreeSet<i64>),
+}
+
+/// A city's land ends five tiles from its center.
+const CITY_LAND: i32 = 5;
+
 /// Normal turn yields arrive after Single Player has handed the seat back,
 /// when the controller has discarded its hints. A same-turn rush can finish
-/// earlier. Keep its fallback, and the fallback on every repair board.
-pub(super) fn can_wait_for_production(
-    state: &StateSnapshot,
-    orders: &[Order],
-    people: &[Order],
-) -> bool {
+/// earlier. Keep the fallback of each city that one can reach, and that of
+/// every city on a repair board. Previews for every finishing city were 43% of
+/// the two late looks in eight that made any (recorded games, turn 145).
+pub(super) fn rushed_cities(state: &StateSnapshot, orders: &[Order], people: &[Order]) -> Rushed {
     if !state.seat.computer || !state.production_recheck {
-        return false;
+        return Rushed::Any;
     }
+    let mut spots: Vec<(i32, i32)> = Vec::new();
     // The host can offer retirement even while this General leads the
     // army. CivvisComandante.ledByCivvis reserves exactly these two orders.
-    if state.units.iter().any(|unit| {
+    for unit in &state.units {
         let Some(person) = unit.great_person.as_ref().filter(|p| p.can_activate) else {
-            return false;
+            continue;
         };
         // A mod can change the class. Match the controller's actual test,
         // and keep the fallback if the class could not be read.
@@ -681,29 +706,57 @@ pub(super) fn can_wait_for_production(
                 person.class.as_deref(),
                 Some("GREAT_PERSON_CLASS_GENERAL" | "GREAT_PERSON_CLASS_COMANDANTE_GENERAL")
             );
-        !general
-            || !people.iter().any(|order| {
-                order.kind == "unit"
-                    && order.subject == Some(unit.id)
-                    && matches!(order.verb.as_deref(), Some("MOVE_TO" | "KEEP_GREAT_PERSON"))
-            })
-    }) {
-        return false;
+        let leads = people.iter().any(|order| {
+            order.kind == "unit"
+                && order.subject == Some(unit.id)
+                && matches!(order.verb.as_deref(), Some("MOVE_TO" | "KEEP_GREAT_PERSON"))
+        });
+        if !general || !leads {
+            spots.push((unit.x, unit.y));
+        }
     }
-    !orders
-        .iter()
-        .any(|order| match (order.kind, order.verb.as_deref()) {
-            ("unit", Some(verb)) => {
-                matches!(
+    let mut cities = BTreeSet::new();
+    for order in orders {
+        match (order.kind, order.verb.as_deref()) {
+            ("unit", Some(verb))
+                if matches!(
                     verb,
                     "REMOVE_FEATURE" | "HARVEST_RESOURCE" | "ACTIVATE_GREAT_PERSON"
-                ) || verb.starts_with("CONTRIBUTE_")
+                ) || verb.starts_with("CONTRIBUTE_") =>
+            {
+                // Where the unit stands, and wherever this batch sends it first.
+                let Some(unit) = state
+                    .units
+                    .iter()
+                    .find(|unit| Some(unit.id) == order.subject)
+                else {
+                    return Rushed::Any;
+                };
+                spots.push((unit.x, unit.y));
+                spots.extend(
+                    (orders.iter().chain(people))
+                        .filter(|other| other.kind == "unit" && other.subject == order.subject)
+                        .filter_map(|other| other.pos),
+                );
             }
-            ("purchase" | "purchase_faith", Some(item)) => state.cities.iter().any(|city| {
-                Some(city.id) == order.subject && city.producing.as_deref() == Some(item)
-            }),
-            _ => false,
-        })
+            ("purchase" | "purchase_faith", Some(item)) => cities.extend(
+                (state.cities.iter())
+                    .filter(|city| {
+                        Some(city.id) == order.subject && city.producing.as_deref() == Some(item)
+                    })
+                    .map(|city| city.id),
+            ),
+            _ => {}
+        }
+    }
+    cities.extend(
+        (state.cities.iter())
+            .filter(|city| {
+                (spots.iter()).any(|spot| offset_distance(*spot, (city.x, city.y)) <= CITY_LAND)
+            })
+            .map(|city| city.id),
+    );
+    Rushed::Cities(cities)
 }
 
 // ---- deals, people and peace --------------------------------------------------

@@ -17,10 +17,10 @@ use super::*;
 
 #[path = "host_refusals/discarded_rebase.rs"]
 mod discarded_rebase;
-#[path = "host_refusals/empty_queue.rs"]
-mod empty_queue;
 #[path = "host_refusals/early_orders.rs"]
 mod early_orders;
+#[path = "host_refusals/empty_queue.rs"]
+mod empty_queue;
 #[path = "host_refusals/focus_rollback.rs"]
 mod focus_rollback;
 
