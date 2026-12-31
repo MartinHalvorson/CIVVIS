@@ -1482,6 +1482,8 @@ impl Turn<'_> {
         self.note("alliances_deferred_for_upgrade_material", waiting);
         let held = hold_deals_beside_an_alliance(&mut self.orders);
         self.note("deals_held_beside_alliance", held);
+        let held = hotseat_deals::hold_luxuries_for_upgrades(self.state, &mut self.orders);
+        self.note("luxuries_held_for_upgrades", held);
     }
 
     /// The asks that take only what the batch leaves. They come last so that none can
