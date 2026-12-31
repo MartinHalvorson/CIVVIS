@@ -86,7 +86,9 @@ impl Game {
 
     /// The movement a unit pays to walk `from` → `to`, or `None` where its
     /// domain cannot go.
-    pub(crate) fn battle_step_cost(&self, uid: u32, from: Pos, to: Pos) -> Option<f64> {
+    /// Call with a known unit and source tile. This quotes the step before
+    /// the exception that lets a fresh unit spend its full turn on one hex.
+    pub fn battle_step_cost(&self, uid: u32, from: Pos, to: Pos) -> Option<f64> {
         (self.unit_can_traverse(uid, to) && self.map.get(to).is_some())
             .then(|| self.unit_step_cost(uid, from, to))
     }

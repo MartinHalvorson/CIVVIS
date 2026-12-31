@@ -903,3 +903,41 @@ fn only_a_major_civilization_needs_power() {
     assert_eq!(game.strategic_stockpile(0, coal), 5.0);
     assert!(game.city_is_powered(&game.cities[&city]));
 }
+
+/// Buildings that need Power count only while they and their district stand.
+/// The others never count, and each laser station a city built adds its own.
+#[test]
+fn a_citys_demand_counts_what_stands_and_its_own_laser_stations() {
+    let (mut game, city) = power_game();
+    install_test_district(&mut game, city, "campus");
+    let lab = crate::name!("research_lab");
+    let broadcast = crate::name!("broadcast_center");
+    let edit =
+        |game: &mut Game, with: &dyn Fn(&mut City)| with(game.cities.get_mut(&city).unwrap());
+    edit(&mut game, &|city| {
+        for name in ["monument", "library", "university"] {
+            city.buildings.push(Name::new(name));
+        }
+        city.buildings.push(lab);
+        // No Theater Square stands for this one.
+        city.buildings.push(broadcast);
+    });
+    let demand = |game: &Game| game.city_power_demand(&game.cities[&city]);
+    let needs = game.rules.buildings[&lab].power;
+    assert!(needs > 0.0 && game.rules.buildings[&broadcast].power > 0.0);
+    assert_eq!(demand(&game), needs);
+
+    edit(&mut game, &|city| {
+        city.pillaged_buildings.insert(lab);
+    });
+    assert_eq!(demand(&game).to_bits(), 0.0_f64.to_bits());
+
+    let counters = &mut game.players[0].counters;
+    counters.insert("project:terrestrial_laser_station".to_string(), 2);
+    counters.insert(terrestrial_laser_key(city), 2);
+    assert_eq!(demand(&game), 2.0 * TERRESTRIAL_LASER_POWER);
+    let read_back: Counters =
+        serde_json::from_str(&serde_json::to_string(&game.players[0].counters).unwrap()).unwrap();
+    game.players[0].counters = read_back;
+    assert_eq!(demand(&game), 2.0 * TERRESTRIAL_LASER_POWER);
+}

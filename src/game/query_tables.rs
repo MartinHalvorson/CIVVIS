@@ -212,6 +212,9 @@ pub(crate) struct QueryTables {
     /// `strategic_shortage`: a round of quotes asks both sides of every deal, and asks the
     /// player who trades again for every partner.
     pub(in crate::game) shortage: Table<(usize, Name), f64>,
+    /// By player and origin: the cities a Trader reaches and the ways there. A seat's
+    /// view quotes some thirty routes from each city it may send one from.
+    pub(in crate::game) trade_ways: Table<(usize, Pos), trade_routes::TradeWays>,
     /// `strategic_stockpile_capacity`, which those quotes ask as often.
     pub(in crate::game) stockpile_capacity: Table<usize, f64>,
 
@@ -329,6 +332,7 @@ impl QueryTables {
             concert_audience: ALL,
             yield_extras: ALL,
             shortage: ALL,
+            trade_ways: ALL,
             stockpile_capacity: ALL,
         }
     }
