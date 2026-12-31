@@ -44,7 +44,17 @@ fn a_rebuilt_map_compares_every_tile_a_saved_site_can_read() {
                     } else {
                         atlas.values.insert(&g.map, pos, 1.0);
                     }
-                    let changed = atlas.plots_near_sites(&ground, &g).unwrap();
+                    let changed = ground
+                        .plots_near_sites(&g, &atlas.growth, Some(&atlas.values))
+                        .unwrap();
+                    // A single map, as in the prefilter, covers the same
+                    // plots when the second map has no independent scores.
+                    let only = if row % 2 == 0 {
+                        &atlas.growth
+                    } else {
+                        &atlas.values
+                    };
+                    assert_eq!(ground.plots_near_sites(&g, only, None).unwrap(), changed);
                     if width >= 44 {
                         assert!(changed.len() < g.map.tiles.len() / 2);
                     }
@@ -62,6 +72,28 @@ fn a_rebuilt_map_compares_every_tile_a_saved_site_can_read() {
 }
 
 #[test]
+fn the_prefilter_drops_a_score_across_the_seam_and_keeps_the_distant_one() {
+    let mut g = Game::new_with(GameOptions::new(2, 44, 28, 3_770_016, TURNS, 0));
+    g.map = crate::world::WorldMap::new(44, 28);
+    let ai = AdvancedAi::new();
+    let near = crate::hex::offset_to_axial(0, 7);
+    let far = crate::hex::offset_to_axial(22, 7);
+    {
+        let mut memo = ai.settlement_prefilter_memo(&g, 0);
+        memo.scores.insert(&g.map, near, 1.0);
+        memo.scores.insert(&g.map, far, 2.0);
+    }
+    let west = crate::hex::offset_to_axial(43, 7);
+    let mut tiles: Vec<_> = g.map.tiles.values().copied().collect();
+    let tile = &mut tiles[g.map.tiles.index_of(west).unwrap()];
+    tile.hills = !tile.hills;
+    g.map.tiles.replace_tiles_in_order(tiles);
+    let memo = ai.settlement_prefilter_memo(&g, 0);
+    assert_eq!(memo.scores.get(&g.map.tiles, near), None);
+    assert_eq!(memo.scores.get(&g.map.tiles, far), Some(2.0));
+}
+
+#[test]
 fn logged_writes_and_off_board_sites_use_the_general_comparison() {
     let mut g = Game::new_with(GameOptions::new(2, 44, 28, 3_770_015, TURNS, 0));
     let ai = AdvancedAi::new();
@@ -71,17 +103,24 @@ fn logged_writes_and_off_board_sites_use_the_general_comparison() {
     atlas.values.insert(&g.map, pos, 1.0);
     atlas.growth.insert(&g.map, pos, 1.0);
     g.map.tiles.get_mut(&pos).unwrap().hills = !ground.tiles[&pos].hills;
-    assert!(atlas.plots_near_sites(&ground, &g).is_none());
+    assert!(ground.plots_near_sites(&g, &atlas.values, None).is_none());
     let tiles = g.map.tiles.values().copied().collect();
     g.map.tiles.replace_tiles_in_order(tiles);
-    assert_eq!(atlas.plots_near_sites(&ground, &g), Some(vec![pos]));
+    assert_eq!(
+        ground.plots_near_sites(&g, &atlas.values, None),
+        Some(vec![pos])
+    );
     // The same number of cells does not establish the row stride.
     std::mem::swap(&mut g.map.width, &mut g.map.height);
-    assert!(atlas.plots_near_sites(&ground, &g).is_none());
+    assert!(ground.plots_near_sites(&g, &atlas.values, None).is_none());
     std::mem::swap(&mut g.map.width, &mut g.map.height);
     atlas.growth.insert(&g.map, (-20, -20), 1.0);
-    assert!(atlas.plots_near_sites(&ground, &g).is_none());
-    let changed = ground.changed_plots(&g, None, Some(&atlas)).unwrap();
+    assert!(ground
+        .plots_near_sites(&g, &atlas.values, Some(&atlas.growth))
+        .is_none());
+    let changed = ground
+        .changed_plots(&g, None, &atlas.values, Some(&atlas.growth))
+        .unwrap();
     assert!(changed.iter().any(|change| change.plot == pos));
 }
 

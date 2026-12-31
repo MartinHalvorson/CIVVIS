@@ -1788,7 +1788,7 @@ impl AdvancedAi {
                 // brings an answer on fresh water, and comparing the ground
                 // that often costs more than the scores it keeps.
                 let changed = (ground.same_context(g, inputs) && ground.same_water(g))
-                    .then(|| ground.changed_plots(g, explored, None))
+                    .then(|| ground.changed_plots(g, explored, &memo.scores, None))
                     .flatten();
                 match changed {
                     Some(changed) => {
@@ -3549,11 +3549,12 @@ impl SettlementGround {
         &self,
         g: &Game,
         explored: Option<&crate::explored_set::ExploredSet>,
-        atlas: Option<&SettlementAtlas>,
+        scores: &TileScoreMap,
+        other: Option<&TileScoreMap>,
     ) -> Option<Vec<ChangedPlot>> {
         let mut changed = Vec::new();
-        let plots = atlas
-            .and_then(|atlas| atlas.plots_near_sites(self, g))
+        let plots = self
+            .plots_near_sites(g, scores, other)
             .or_else(|| self.tiles.differing_positions(&g.map.tiles))?;
         for plot in plots {
             let (mut old, new) = (self.tiles[&plot], &g.map.tiles[&plot]);
@@ -3685,17 +3686,23 @@ fn growth_reach(reach: i32) -> i32 {
     }
 }
 
-impl SettlementAtlas {
+impl SettlementGround {
     /// A rebuilt Workshop board can have no history in common with the last
     /// one. Comparing every field of every tile in Lua is expensive. Only
-    /// compare tiles that could dislodge a value this atlas actually holds.
+    /// compare tiles that could dislodge a score we might keep. The prefilter
+    /// has one set of scores. The atlas can keep both growth and whole values.
     /// All the non-tile inputs, including transfers of city numbers, are
     /// still checked independently by `changed_plots` and `restart`.
-    fn plots_near_sites(&self, ground: &SettlementGround, g: &Game) -> Option<Vec<Pos>> {
+    fn plots_near_sites(
+        &self,
+        g: &Game,
+        scores: &TileScoreMap,
+        other: Option<&TileScoreMap>,
+    ) -> Option<Vec<Pos>> {
         use crate::world::Topology;
 
         let tiles = &g.map.tiles;
-        let old = &ground.tiles;
+        let old = &self.tiles;
         if !cfg!(any(
             test,
             all(target_arch = "wasm32", feature = "embedded-orders")
@@ -3705,8 +3712,8 @@ impl SettlementAtlas {
             || !old.weak_token().same_shape(tiles)
             || !Arc::ptr_eq(old.slot_arc(), tiles.slot_arc())
             || tiles.single_writes_since_state(old.state_id()).is_some()
-            || [&self.values, &self.growth]
-                .into_iter()
+            || std::iter::once(scores)
+                .chain(other)
                 .any(|scores| !scores.unslotted.is_empty() || !scores.matches_grid(tiles))
         {
             return None;
@@ -3745,8 +3752,8 @@ impl SettlementAtlas {
             }
             // Empty slots hold this NaN. Any other bit pattern, even
             // another NaN, can only enlarge the region we check.
-            if self.growth.by_slot[i].to_bits() == f64::NAN.to_bits()
-                && self.values.by_slot[i].to_bits() == f64::NAN.to_bits()
+            if scores.by_slot[i].to_bits() == f64::NAN.to_bits()
+                && other.is_none_or(|also| also.by_slot[i].to_bits() == f64::NAN.to_bits())
             {
                 continue;
             }
@@ -3781,7 +3788,9 @@ impl SettlementAtlas {
         }
         Some(changed)
     }
+}
 
+impl SettlementAtlas {
     /// Refresh the atlas after a change of turn, view or settlement inputs.
     ///
     /// It used to start empty. A static value reads only the ground within
@@ -3809,7 +3818,9 @@ impl SettlementAtlas {
             .as_ref()
             .filter(|ground| !forget && !few && ground.same_growth_context(g, inputs));
         let same_context = ground.is_some_and(|ground| ground.same_context(g, inputs));
-        match ground.and_then(|ground| ground.changed_plots(g, explored, Some(self))) {
+        // A change in the empire can discard whole values but spare growth.
+        let whole = same_context.then_some(&self.values);
+        match ground.and_then(|ground| ground.changed_plots(g, explored, &self.growth, whole)) {
             Some(changed) => {
                 if !same_context {
                     self.values.clear();
