@@ -162,16 +162,6 @@ impl AmenityRuleTables {
             let cards = rules.policies.iter();
             cards.map(|(card, spec)| (card, &spec.effects))
         };
-        let card_amenities = [
-            names.city_amenities,
-            names.stadium_amenity,
-            names.large_city_amenity,
-            names.amenity_at_1_district,
-            names.garrison_amenity,
-            names.amenity_at_2_districts,
-            names.amenity_at_3_districts,
-            names.governor_amenity,
-        ];
         let card_housing = [
             crate::name!("city_housing"),
             crate::name!("housing_at_1_district"),
@@ -209,7 +199,7 @@ impl AmenityRuleTables {
             later_housing_by: LATER_HOUSING.map(|(_, by, is_tech)| (Name::new(by), is_tech)),
             regional_buildings: regional_buildings(rules),
             wonders: wonders(rules),
-            card_amenities: EffectRows::of(card_amenities, cards()),
+            card_amenities: EffectRows::of(names.paid_by_cards(), cards()),
             card_housing: EffectRows::of(card_housing, cards()),
             specialty_beliefs: paying(names.amenity_two_specialty)
                 .chain(paying(names.amenity_one_specialty))
