@@ -1542,6 +1542,7 @@ impl Turn<'_> {
                 &mut self.orders,
                 &mut self.notes,
                 &[coal],
+                Some(&self.memory.host_order_refusals),
             );
         }
     }
