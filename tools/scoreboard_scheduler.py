@@ -150,6 +150,7 @@ AGENT_TO_VICTORY: dict[str, str] = {
     "tourist": "culture",
     "holy": "religious",
     "swing": "diplomatic",
+    "tally": "score",
 }
 
 AGENT_DISPLAY_NAMES: dict[str, str] = {
@@ -159,6 +160,7 @@ AGENT_DISPLAY_NAMES: dict[str, str] = {
     "tourist": "CultureShock",
     "holy": "LeapOfFaith",
     "swing": "SwingVote",
+    "tally": "RunUpTheScore",
 }
 
 #: Civ VI difficulty identifier for each rung. Levels 9 and 10 sit above Deity

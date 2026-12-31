@@ -219,10 +219,10 @@ placed as a person is, so listing them moves no other figure.
 have testable strategies in the elo rankings"). An official game seats the
 live decider on a victory lane or on none, and that seat is rated as the
 roster agent that plays it (`TWINS`, `ADAPTIVE`): MoonshotFactory, CultureShock,
-LeapOfFaith, SwingVote, SiegeTheDay and JackOfAllTrades. Those are the
+LeapOfFaith, SwingVote, SiegeTheDay, RunUpTheScore and JackOfAllTrades. Those are the
 strategies the site ranks (`TESTABLE`, `listed`), in the one Elo table
 (`beta/scoreboard/`, on Home, Tournaments and ELO Rankings) and on the graph. The roster's
-others (RunUpTheScore, ForwardSettle, HammerTime, ByTheBook, OldGuard, TrainingWheels) are genomes of
+others (ForwardSettle, HammerTime, ByTheBook, OldGuard, TrainingWheels) are genomes of
 the simulator alone. No game in Civilization VI seats one, so nothing can
 rate it against the Firaxis AI, and it has no row and no line, in Firaxis
 play or in self-play; the record names them under `unlisted`. `strategy_elo` still rates all of them in the simulator
@@ -312,9 +312,14 @@ TWINS = {
     "diplomatic": "swing",
     "diplomacy": "swing",
     "domination": "siege",
+    "score": "tally",
 }
 #: The twin of a seat with no lane, or a lane no agent plays.
 ADAPTIVE = "jack"
+#: When the live Score lane took RunUpTheScore's plan. The 189 Score games of
+#: 2026-11-12 to 11-16 were played without it, so they stay the adaptive
+#: seat's, as they were read until now.
+POINTS_PLAN_AT = datetime.datetime(2026, 12, 31)
 #: The strategies the Elo tables list (operator 2026-12-12: "remove the
 #: civvis ai strats we cannot properly test for. we should only have testable
 #: strategies in the elo rankings"): the ones a seat in Civilization VI is
@@ -675,8 +680,12 @@ def centaur_name(person: str, turn: int | None, agent: str) -> str:
     return f"{person}-{'?' if turn is None else turn}-{agent}".lower()
 
 
-def twin(target: object) -> str:
-    return TWINS.get(str(target or "").lower(), ADAPTIVE)
+def twin(target: object, at: datetime.datetime | None = None) -> str:
+    """The roster agent that played a seat's lane, in a game begun `at`."""
+    lane = str(target or "").lower()
+    if lane == "score" and at is not None and at < POINTS_PLAN_AT:
+        return ADAPTIVE
+    return TWINS.get(lane, ADAPTIVE)
 
 
 def said_of(summary: dict) -> tuple:
@@ -741,7 +750,7 @@ def benchmark_games(source: pathlib.Path, rows: list[dict] | None = None, switch
             at = research_page.started(key, ending)
             if level in LEVELS and at and "+" not in str(ending.get("civ") or ""):
                 games[key] = (ending, {"at": at, "level": level, "won": ending["outcome"] == "win",
-                                       "twin": twin(ending.get("target")), "rivals": rivals_of(ending)})
+                                       "twin": twin(ending.get("target"), at), "rivals": rivals_of(ending)})
     asked = sorted({tag for key, (ending, _) in games.items() for tag in (ending.get("tag") or key, key)})
     known = switch(asked)
     stands = tables(asked) if tables is not None else None
@@ -1564,7 +1573,7 @@ def mod_games(source: pathlib.Path, rows: list[dict] | None, specs: list[dict] |
             at = research_page.started(key, ending)
             if level in LEVELS and at and "+" not in str(ending.get("civ") or ""):
                 games[key] = (ending, {"at": at, "level": level, "won": ending["outcome"] == "win",
-                                       "twin": twin(ending.get("target")), "rivals": rivals_of(ending)})
+                                       "twin": twin(ending.get("target"), at), "rivals": rivals_of(ending)})
     asked = sorted({tag for key, (ending, _) in games.items() for tag in (ending.get("tag") or key, key)})
     if said is None:
         said = lambda tags: research_page.summaries(  # noqa: E731

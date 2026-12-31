@@ -76,7 +76,9 @@ fn dealt_from(from: &[&'static str], seed: u64, index: usize, seats: usize) -> V
 /// because Civilization VI can seat them (`beta/elo_page.py` `TESTABLE`).
 /// Operator, 2026-12-30: "we should test and rank our top CIVVIS strategies
 /// at higher cheat levels too".
-pub const RATED_WITH_BONUSES: [&str; 6] = ["jack", "siege", "moonshot", "tourist", "holy", "swing"];
+pub const RATED_WITH_BONUSES: [&str; 7] = [
+    "jack", "siege", "moonshot", "tourist", "holy", "swing", "tally",
+];
 
 /// The bonuses they are rated with, counted in steps of the yields an AI is
 /// paid (8% Science and 20% Production each): 1 is what Prince pays its own
@@ -397,10 +399,9 @@ pub const ROSTER: &[PlayerStrategy] = &[
 /// not offer them, and the watched table does not deal them, because the mod's
 /// civvis.ai lineup has to seat the players the website seats.
 ///
-/// `tally` waits here for a reason to go to players. With every victory open
-/// almost no game is settled on score: 4 of 3,000 of the standard tables of the
-/// batch of 2026-12-30, where a Score seat won 4.7% and the average seat 16.7%
-/// (`docs/gene_screens/2026-12-30-*.json`, `by_table`).
+/// `tally` is rated and plays live since 2026-12-31 (operator, 2026-12-30:
+/// "make sure we add this into all of our rotations and relevant elo tables
+/// too"). It waits here for the mod's lineup, which has to offer it first.
 pub const BY_NAME_ONLY: &[&str] = &["tally"];
 
 impl PlayerStrategy {
@@ -941,9 +942,8 @@ pub fn civ6_ai_seat_json(difficulty: &str, mod_label: Option<&str>) -> Value {
 /// The roster agent the live decider is on `lane`: the deployment agent
 /// contracted to that victory, or `jack` with no contract. Hot Seat
 /// (`tools/hotseat_options.py` `AGENT_LANES`) and the ELO tables
-/// (`beta/elo_page.py` `TWINS`) pair them the same way. A live Score seat is
-/// nobody on the roster: it has the target but not RunUpTheScore's plan, Hot
-/// Seat does not offer it, and the tables rate it as `jack`.
+/// (`beta/elo_page.py` `TWINS`) pair them the same way. A live Score seat plays
+/// RunUpTheScore's plan (`civvis_orders`, `live_agent`).
 fn live_agent(lane: LiveLane) -> Option<&'static PlayerStrategy> {
     let target = match lane {
         LiveLane::Adaptive => None,
@@ -953,7 +953,7 @@ fn live_agent(lane: LiveLane) -> Option<&'static PlayerStrategy> {
         row.chassis == Chassis::Deployment
             && row.target == target
             && row.genes.is_empty()
-            && row.plan == OwnPlan::Ordinary
+            && row.plan != OwnPlan::IndustryFirst
     })
 }
 
@@ -1670,7 +1670,7 @@ mod tests {
     }
 
     /// RunUpTheScore plays for Score on a plan of its own, with the deployment
-    /// genome as it is, and no watched table deals it, rated or not.
+    /// genome as it is. No watched table deals an agent by name only.
     #[test]
     fn an_agent_by_name_only_is_found_and_never_dealt() {
         let row = find("RunUpTheScore").unwrap();
@@ -1764,8 +1764,7 @@ mod tests {
             ("religious", "CIVVIS LeapOfFaith"),
             ("diplomatic", "CIVVIS SwingVote"),
             ("domination", "CIVVIS SiegeTheDay"),
-            // The target alone: the live seat does not play the points plan.
-            ("score", "CIVVIS Score"),
+            ("score", "CIVVIS RunUpTheScore"),
             ("civvis", "CIVVIS JackOfAllTrades"),
         ] {
             let lane = LiveLane::from_id(id).unwrap_or_else(|| panic!("{id} is a lane"));
@@ -1876,8 +1875,7 @@ mod tests {
         }
     }
 
-    /// The strategies rated with bonuses are the ones that play for a victory,
-    /// without those that play only where they are asked for by name.
+    /// The strategies rated with bonuses are the ones a live lane plays.
     #[test]
     fn the_strategies_rated_with_bonuses_are_the_lanes_and_sit_evenly() {
         let lanes: BTreeSet<&str> = ROSTER
@@ -1885,8 +1883,7 @@ mod tests {
             .filter(|row| {
                 row.chassis == Chassis::Deployment
                     && row.genes.is_empty()
-                    && row.plan == OwnPlan::Ordinary
-                    && !row.by_name_only()
+                    && row.plan != OwnPlan::IndustryFirst
             })
             .map(|row| row.id)
             .collect();

@@ -1706,10 +1706,11 @@ mod tests {
             assert_eq!(steps["4"]["bound"], "");
         }
         // Three wins to one a step, so 191 Elo a step. A strategy has few
-        // tables of its own here, so all six together.
+        // tables of its own here, so all together.
         let mean = |step: &str| {
             let elo = |id: &str| boosted["ratings"][id][step]["elo"].as_f64().unwrap();
-            strategies::RATED_WITH_BONUSES.map(elo).iter().sum::<f64>() / 6.0
+            strategies::RATED_WITH_BONUSES.map(elo).iter().sum::<f64>()
+                / strategies::RATED_WITH_BONUSES.len() as f64
         };
         for (step, above) in [("1", "2"), ("2", "3"), ("3", "4")] {
             let gap = mean(above) - mean(step);

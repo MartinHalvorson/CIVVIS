@@ -80,6 +80,10 @@ pub(super) fn live_agent(options: &Options) -> Result<AdvancedAi, String> {
         let mut ai = victory_lane(victory)
             .ok_or_else(|| format!("unknown --victory {victory}; use {VICTORY_LANES}"))?;
         configure_live_bridge(&mut ai, &options.forced_on, &options.withheld)?;
+        // The live Score lane is RunUpTheScore (`strategies::live_seat_json`).
+        if victory == "score" {
+            ai.play_for_points();
+        }
         ai
     };
     // The production-first gene is shared. Only ProdMaxxer delays its
