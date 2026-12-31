@@ -13,6 +13,10 @@ jobs:
     timeout-minutes: 60
     env:
       CARGO_INCREMENTAL: 0
+      # Every kept answer is worked out again and compared.
+      CARGO_PROFILE_CI_DEBUG_ASSERTIONS: true
+      CIVVIS_TURN_VIS_AUDIT: 1
+      CIVVIS_MEMORY_AUDIT: 1
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,9 +34,10 @@ jobs:
             !/docs/eval/
             !/docs/gene_screens/
       - uses: dtolnay/rust-toolchain@stable
-      - run: git apply "$RUNNER_TEMP/diag.patch" && cargo build --profile ci --bin civvis && mkdir out
+      - run: git apply --allow-empty "$RUNNER_TEMP/diag.patch" && cargo build --profile ci --bin civvis && mkdir out
       - run: |
-          for s in 101 102 103 104; do ./target/ci/civvis site-bench --seed $s --turns 170 > out/$s.txt 2> out/$s.err & done; wait
+          for s in 101 102 103 104; do ./target/ci/civvis site-bench --seed $s --turns 170 > out/$s.txt 2> out/$s.err || echo $s >> out/failed.txt & done; wait
+          if [ -e out/failed.txt ]; then tail -n 5 out/*.err; fi
           gzip out/*.err; ls -l out
       - uses: actions/upload-artifact@v4
         with:
