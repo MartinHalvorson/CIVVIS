@@ -142,6 +142,10 @@ impl AdvancedAi {
         if self.culture_drama_after_government(g, pid) {
             return Some("drama_poetry");
         }
+        // EXPERIMENT: the Great Library's civic. See `advanced/great_library_claim.rs`.
+        if self.library_claim_wants_drama(g, pid) {
+            return Some("drama_poetry");
+        }
         // `diplo-match-point-beelines-the-points`: the civic's point,
         // whatever the plan reads -- ahead of the war civics and the
         // government ladder. Live Immortal civvis-20261030T190332Z

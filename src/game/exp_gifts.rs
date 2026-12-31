@@ -32,7 +32,10 @@
 //! - bits 16 to 23: one Wonder each, with all it pays, in the capital on the turn a
 //!   good seat could end it ([`WONDERS`]). The others may still build it.
 //!
-//! This version deals only bits 16 to 23.
+//! This version deals only bits 11, 13 and 15. A seat with bit 11 now has the league's
+//! swap offers on every turn, and does not repeat a swap that was refused within
+//! [`REFUSAL_LASTS`] turns; one with bit 15 takes Drama and Poetry right after its
+//! first government.
 use super::*;
 
 const AMENITIES: &str = "exp_gift_amenities";
@@ -53,7 +56,56 @@ const WONDERS: [(&str, u32); 8] = [
     ("kilwa_kisiwani", 105),
 ];
 
+/// Turns before a seat asks again for a swap that was refused.
+const REFUSAL_LASTS: i64 = 10;
+
+fn refusal_key(partner: usize, offer: &DealItems, request: &DealItems) -> Option<String> {
+    let send = offer.resources.keys().next()?;
+    let receive = request.resources.keys().next()?;
+    Some(format!("exp_no:{partner}:{send}:{receive}"))
+}
+
 impl Game {
+    pub(in crate::game) fn exp_swaps_every_turn(&self, pid: usize) -> bool {
+        self.players[pid].counters.contains_key("exp_swaps")
+    }
+
+    /// Whether `pid` asked for just this swap a short time ago and was refused.
+    pub(in crate::game) fn exp_lately_refused(&self, pid: usize, deal: &QuickDeal) -> bool {
+        self.exp_swaps_every_turn(pid)
+            && deal.direction == "swap"
+            && refusal_key(deal.partner, &deal.offer, &deal.request)
+                .and_then(|key| self.players[pid].counters.get(&key).copied())
+                .is_some_and(|turn| i64::from(self.turn) < turn + REFUSAL_LASTS)
+    }
+
+    /// Tally the league's luxury swaps, and remember a refusal where the coin says so.
+    pub(in crate::game) fn exp_note_the_answer(
+        &mut self,
+        from: usize,
+        to: usize,
+        offer: &DealItems,
+        request: &DealItems,
+        refused: bool,
+    ) {
+        if !self.simulated_cpl_ffa() || self.observed_by.is_some() {
+            return;
+        }
+        let Some(key) = refusal_key(to, offer, request) else {
+            return;
+        };
+        let turn = i64::from(self.turn);
+        let coin = self.exp_swaps_every_turn(from);
+        let counters = &mut self.players[from].counters;
+        *counters.entry("exp_asked".to_string()).or_insert(0) += 1;
+        if refused {
+            *counters.entry("exp_refused".to_string()).or_insert(0) += 1;
+            if coin {
+                counters.insert(key, turn);
+            }
+        }
+    }
+
     /// Whether `pid` was given `wonder`, and so has no use for building it.
     pub(in crate::game) fn exp_was_given(&self, pid: usize, wonder: Name) -> bool {
         self.player_city_ids(pid).into_iter().any(|id| {
@@ -72,8 +124,8 @@ impl Game {
         let mut x = self.seed.wrapping_mul(16).wrapping_add(pid as u64);
         x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        // Only the eight Wonders are dealt in this version.
-        (x ^ (x >> 31)) & (0xFF << 16)
+        // Only the swaps, the duplicates and the Library are dealt in this version.
+        (x ^ (x >> 31)) & (2048 | 8192 | 32768)
     }
 
     /// The seat's planning board copies its own counters, so it sees these too.
@@ -199,6 +251,10 @@ impl Game {
             .map(|kind| f64::from(own.of(kind) - 1))
             .sum::<f64>();
         told.insert("spare".to_string(), spare);
+        for (name, counter) in [("asked", "exp_asked"), ("refused", "exp_refused")] {
+            let tally = self.players[pid].counters.get(counter).copied();
+            told.insert(name.to_string(), tally.unwrap_or(0) as f64);
+        }
         let open: BTreeSet<String> = self
             .quick_deals(pid)
             .into_iter()

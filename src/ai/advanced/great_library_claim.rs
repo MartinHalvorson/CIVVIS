@@ -19,6 +19,16 @@ const LONGEST: f64 = 22.0;
 const BUSY: f64 = 3.0;
 
 impl AdvancedAi {
+    /// Its civic comes right after the first government: at t50 the median seat had it,
+    /// and the holders were paid 14 of the 22 Eurekas.
+    pub(super) fn library_claim_wants_drama(&self, g: &Game, pid: usize) -> bool {
+        g.players[pid].counters.contains_key("exp_librule")
+            && g.turn <= LATEST_START
+            && self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && Self::the_space_race_decides(g, pid)
+            && !(g.players[pid].civics).contains(&crate::name!("drama_poetry"))
+    }
+
     /// The city that finishes it soonest takes it, over a head that can wait.
     pub(super) fn claim_the_great_library(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         if !g.players[pid].counters.contains_key("exp_librule")

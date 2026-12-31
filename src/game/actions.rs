@@ -6894,7 +6894,9 @@ impl Game {
                 return Err("luxury exchange declined".into());
             }
         }
-        self.validate_trade(from, to, offer, request)?;
+        let answer = self.validate_trade(from, to, offer, request);
+        self.exp_note_the_answer(from, to, offer, request, answer.is_err());
+        answer?;
 
         // A mirrored Trade is a request to the host, not a settled exchange.
         // Keep the action in apply's log for export, but wait for the next

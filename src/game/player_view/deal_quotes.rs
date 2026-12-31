@@ -55,6 +55,10 @@ impl Game {
     /// would pay, and is turned down. The League's market keeps its own turns.
     fn may_trade_now(&self, pid: usize, ffa: bool) -> bool {
         let due = |every: u32| self.turn % every == pid as u32 % every;
+        // EXPERIMENT: by coin a league seat asks on every turn. See `game/exp_gifts.rs`.
+        if ffa && self.exp_swaps_every_turn(pid) {
+            return true;
+        }
         due(6) || !ffa && (due(2) || self.runs_out_of_gold(pid) || self.short_of_amenities(pid))
     }
 
@@ -87,7 +91,9 @@ impl Game {
         }
         // Only the committing board may consult the other party's private
         // stock and willingness to sign an FFA exchange.
-        view.deal_quotes = Some((pid, self.gather_quick_deals(pid, !ffa)));
+        let mut quotes = self.gather_quick_deals(pid, !ffa);
+        quotes.retain(|deal| !self.exp_lately_refused(pid, deal));
+        view.deal_quotes = Some((pid, quotes));
     }
 
     /// Whether this is `pid`'s planning view on a turn it trades.
