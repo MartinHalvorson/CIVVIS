@@ -22,6 +22,8 @@ impl Game {
     pub(in crate::game) fn transfer_city(&mut self, cid: u32, new_owner: usize, conquest: bool) {
         let old = self.cities[&cid].owner;
         debug_assert_ne!(old, new_owner, "a city passes to somebody else");
+        self.settle_yields_of(old);
+        self.settle_yields_of(new_owner);
         self.compare_district_families_for_a_new_city(new_owner);
         let had_palace = self.palace_before_handover(cid, new_owner);
         self.tell_of_handover(cid, new_owner, conquest);

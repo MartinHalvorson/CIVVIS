@@ -56,7 +56,7 @@
 //!
 //! It reads only the seat's own board and the rivals' public culture the
 //! culture-lane forecast already reads (`culture_lane_forecast_score`),
-//! plus the host's per-seat yield correction (`observed_yield_adjustments`)
+//! plus the host's per-seat yield correction (`Game::yield_correction`)
 //! that carries a rival's culture on the live board.
 //! It does not touch the Trader: the first slot is
 //! `solvency-first-trade-slot`'s (+4.65 pp) and filling every slot measured
@@ -141,20 +141,10 @@ impl AdvancedAi {
             }
         }
         // A seat's culture a turn is what its cities make plus the host's
-        // correction for that seat (`observed_yield_adjustments`): on the
-        // live board a rival's cities are reconstructed from what the seat
-        // has seen and the host's public culture figure lands in the
-        // adjustment, so reading the cities alone puts every rival at ~0
-        // and the floor never fires. Empty on a native board.
-        let culture_per_turn = |seat: usize| {
-            g.player_city_ids(seat)
-                .into_iter()
-                .map(|city| g.city_yields(city).culture)
-                .sum::<f64>()
-                + g.observed_yield_adjustments
-                    .get(&seat)
-                    .map_or(0.0, |adjustment| adjustment.culture)
-        };
+        // correction for that seat: on the live board a rival's cities are
+        // reconstructed from what the seat has seen, so reading the cities
+        // alone puts every rival at ~0 and the floor never fires.
+        let culture_per_turn = |seat: usize| crate::ai::BasicAi::seat_culture_per_turn(g, seat);
         let best = known.unwrap_or_else(|| {
             g.players
                 .iter()

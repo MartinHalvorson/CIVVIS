@@ -103,10 +103,7 @@ impl AdvancedAi {
             .into_iter()
             .map(|cid| g.city_yields(cid).science)
             .sum();
-        let adj_sci = g
-            .observed_yield_adjustments
-            .get(&pid)
-            .map_or(0.0, |adj| adj.science);
+        let adj_sci = g.yield_correction(pid).map_or(0.0, |adj| adj.science);
         let spt = (city_sci + g.player_yield_extras(pid).science + adj_sci).max(0.0);
         if spt <= 0.1 {
             return None;

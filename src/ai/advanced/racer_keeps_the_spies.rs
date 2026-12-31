@@ -306,9 +306,12 @@ impl AdvancedAi {
     }
 
     /// A seat's Production a turn: its cities as the board rebuilds them
-    /// plus the host's public figure's difference (`observed_yield_adjustments`),
-    /// so the sum is the host's figure.
+    /// plus the host's public figure's difference, so the sum is the host's
+    /// figure: taken as it was told where it was (`Game::told_yields`).
     fn racer_spy_production(g: &Game, seat: usize) -> f64 {
+        if let Some(told) = g.told_yields(seat).and_then(|told| told.production) {
+            return told;
+        }
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
         g.player_city_ids(seat)
@@ -317,8 +320,7 @@ impl AdvancedAi {
             .sum::<f64>()
             + g.player_yield_extras(seat).production
             + g.arena_side_yields(seat).production
-            + g.observed_yield_adjustments
-                .get(&seat)
+            + g.yield_correction(seat)
                 .map_or(0.0, |adjustment| adjustment.production)
     }
 

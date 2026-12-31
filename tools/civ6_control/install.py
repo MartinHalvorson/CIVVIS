@@ -114,6 +114,8 @@ def lua_value(value) -> str:
 # of its line ends (`agent_body`): 42 KB. Heroes and later start eras took
 # 16 KB of that the same day, so its local variables have short names too: 35 KB.
 # On 2026-12-30 about 1 KB was left, and semicolons went that Lua does not need: 8 KB.
+# That was used up the same day, so globals that only the agent names have short names
+# as well (`agent_globals`): 13 KB.
 LUA_SIZE_KNOWN_GOOD = 1_046_538
 _LONG_BRACKET = re.compile(r"\[=*\[")
 # Consume complete short strings, then trailing comments, before considering
@@ -180,12 +182,34 @@ def installed_lua(source: str, *, compact: bool = False) -> str:
 AGENT_NAME_LETTERS = 3
 # Keep the dispatcher's signature and the locals used by the private trial
 # recorder (tools/workshop_dispatch.py). Its trace is inserted after packing.
-AGENT_NAMES_KEPT = frozenset({"applyOrders", "player", "pid", "turn", "rows", "awaiting", "cfg"})
+# solo.py asks for `CivvisSettleTurn` by name, and tests that run the finished package
+# for the others (`check_handoffs` in workshop_upload.py, test_civ6_solo_embedded.py).
+AGENT_NAMES_KEPT = frozenset({"applyOrders", "player", "pid", "turn", "rows", "awaiting", "cfg",
+                              "CivvisSettleTurn", "CivvisApplyOrder", "CivvisOrdersReady",
+                              "CivvisFetchOrders", "CivvisCongressRacer", "CivvisTiles", "CivvisPolicy"})
+
+
+_LUA_WORD = re.compile(r"[A-Za-z_]\w*")
+
+
+def agent_globals(source: str) -> frozenset[str]:
+    """Globals that the agent sets and nothing else names, not even one of its strings.
+
+    Only the mod's folder is searched: the desktop app carries all of it, so its agent
+    gets the same names. What a tool writes into Lua itself is in `AGENT_NAMES_KEPT`,
+    which test_civ6_lua_names.py checks.
+    """
+    own = set(re.findall(r"^(?:function )?(Civvis\w+)(?: *=[^=]| *\()", source, re.MULTILINE))
+    around = lua_names.strings(source)
+    around += [path.read_text(encoding="utf-8", errors="replace") for path in sorted(MOD_SOURCE.iterdir())
+               if path.suffix in {".lua", ".sql", ".xml"} and not path.name.endswith("_test.lua")
+               and path.name != "CivvisControlAgent.lua"]
+    return frozenset(own.difference(*map(_LUA_WORD.findall, around)))
 
 
 @functools.lru_cache(maxsize=1)
 def _short_agent(source: str) -> tuple[str, dict[str, str]]:
-    code, names = lua_names.short_names(source, AGENT_NAME_LETTERS, AGENT_NAMES_KEPT)
+    code, names = lua_names.short_names(source, AGENT_NAME_LETTERS, AGENT_NAMES_KEPT, agent_globals(source))
     return installed_lua(code, compact=True), names
 
 

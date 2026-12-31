@@ -57,7 +57,8 @@ struct BuildSpeed<'a, T> {
 }
 
 impl Game {
-    /// League Warlord's Throne modifiers apply beyond the Plaza city.
+    /// What a Plaza building of the league pays beyond the Plaza's city: the Warlord's
+    /// Throne and the Intelligence Agency.
     pub(super) fn league_throne_effect(&self, pid: usize, effect: Name) -> f64 {
         if !self.base_ruleset.uses_bbg() {
             return 0.0;
@@ -424,7 +425,12 @@ impl<T: Tally> BuildSpeed<'_, T> {
             "builder" => self.add_cards(crate::name!("builder_production_pct")),
             "giant_death_robot" => self.add_cards(crate::name!("gdr_production_pct")),
             "aircraft_carrier" => self.add_cards(crate::name!("carrier_production_pct")),
-            "spy" => self.add_cards(crate::name!("spy_production_pct")),
+            "spy" => {
+                let effect = crate::name!("spy_production_pct");
+                self.add_cards(effect);
+                // The league's Intelligence Agency, for every city.
+                self.add(PaidBy::FarBuildings, game.league_throne_effect(pid, effect));
+            }
             _ => {}
         }
         if is_military {

@@ -16,6 +16,7 @@
 
 use super::*;
 use crate::game::QueryTables;
+use crate::rules::Yields;
 use crate::shared_sort::SharedSort;
 
 #[cfg(test)]
@@ -109,13 +110,7 @@ pub(super) fn city_reading(g: &Game, pid: usize, w: &Weights, cid: u32) -> (f64,
     price_city(g, pid, w, cid, g.city_yields(cid))
 }
 
-fn price_city(
-    g: &Game,
-    pid: usize,
-    w: &Weights,
-    cid: u32,
-    y: crate::rules::Yields,
-) -> (f64, Option<f64>) {
+fn price_city(g: &Game, pid: usize, w: &Weights, cid: u32, y: Yields) -> (f64, Option<f64>) {
     // Production is read as production *toward what this city is actually
     // building*. `city_yields` carries flat adders -- Urban Planning's
     // `city_production` -- but the whole `*_production_pct` family reaches
@@ -183,7 +178,7 @@ pub(super) fn empire_terms(
     net_maintenance: bool,
     player_income: bool,
 ) -> EmpireTerms {
-    let observed = g.observed_yield_adjustments.get(&pid).map(|y| {
+    let observed = g.yield_correction(pid).map(|y| {
         w.pol_food * y.food
             + w.pol_production * y.production
             + w.pol_gold * y.gold
@@ -605,9 +600,9 @@ pub(super) struct ReadingParts {
 // cards re-run `PriceOnly`.
 struct CityReading {
     cid: u32,
-    base: Option<(crate::rules::Yields, PolicyReadSet)>,
-    after_districts: Option<(crate::rules::Yields, PolicyReadSet)>,
-    yields: crate::rules::Yields,
+    base: Option<(Yields, PolicyReadSet)>,
+    after_districts: Option<(Yields, PolicyReadSet)>,
+    yields: Yields,
     yield_reads: PolicyReadSet,
     terms: (f64, Option<f64>),
     price_reads: PolicyReadSet,
@@ -879,37 +874,37 @@ impl CityReading {
 
     #[cfg(test)]
     fn with_card(&self, g: &Game, pid: usize, w: &Weights, card: Name) -> (f64, Option<f64>) {
-        self.with_stage(g, pid, w, self.stage_for(g, card))
+        self.with_stage(g, pid, w, self.stage_for(g, card)).1
     }
 
+    /// The city's yields with the card, and what they are worth.
     fn with_stage(
         &self,
         g: &Game,
         pid: usize,
         w: &Weights,
         stage: CityStage,
-    ) -> (f64, Option<f64>) {
-        match stage {
-            CityStage::Unchanged => self.terms,
-            CityStage::PriceOnly => price_city(g, pid, w, self.cid, self.yields),
+    ) -> (Yields, (f64, Option<f64>)) {
+        let yields = match stage {
+            CityStage::Unchanged => return (self.yields, self.terms),
+            CityStage::PriceOnly => self.yields,
             CityStage::FromPalace => {
                 let (before_palace, _) = self
                     .after_districts
                     .as_ref()
                     .expect("FromPalace requires after_districts");
-                let y = g.city_yields_from_palace(self.cid, *before_palace, true);
-                price_city(g, pid, w, self.cid, y)
+                g.city_yields_from_palace(self.cid, *before_palace, true)
             }
             CityStage::FromDistricts => {
                 let (before_districts, _) =
                     self.base.as_ref().expect("FromDistricts requires base");
                 let before_palace =
                     g.city_yields_from_districts_to_palace(self.cid, *before_districts);
-                let y = g.city_yields_from_palace(self.cid, before_palace, true);
-                price_city(g, pid, w, self.cid, y)
+                g.city_yields_from_palace(self.cid, before_palace, true)
             }
-            CityStage::Full => city_reading(g, pid, w, self.cid),
-        }
+            CityStage::Full => g.city_yields(self.cid),
+        };
+        (yields, price_city(g, pid, w, self.cid, yields))
     }
 }
 
@@ -929,7 +924,11 @@ fn empire_terms_strength(g: &Game, pid: usize) -> f64 {
 /// the whole empire add, which no city's ledger shows, and the policy income
 /// when `player_income` asks for it.
 fn empire_terms_income(g: &Game, pid: usize, w: &Weights, player_income: bool) -> f64 {
-    let mut y = g.empire_percent_yields(pid);
+    price_income(g, pid, w, player_income, g.empire_percent_yields(pid))
+}
+
+/// [`empire_terms_income`] when the percentages are known to add `y`.
+fn price_income(g: &Game, pid: usize, w: &Weights, player_income: bool, mut y: Yields) -> f64 {
     if player_income {
         y.add(g.player_policy_yields(pid));
     }
@@ -954,7 +953,7 @@ fn empire_terms_traced(
     PolicyReadSet,
     PolicyReadSet,
 ) {
-    let observed = g.observed_yield_adjustments.get(&pid).map(|y| {
+    let observed = g.yield_correction(pid).map(|y| {
         w.pol_food * y.food
             + w.pol_production * y.production
             + w.pol_gold * y.gold
@@ -1150,6 +1149,9 @@ impl ReadingParts {
             }
         }
 
+        // What each city makes with the card, for the percentages on the whole
+        // empire, which would read every city again.
+        let mut with_card: Vec<Yields> = Vec::new();
         let value = if !any_city_affected {
             self.city_sum
         } else {
@@ -1158,7 +1160,11 @@ impl ReadingParts {
                 let (yields, growth) = if !shared_inert {
                     city_reading(g, pid, w, city.cid)
                 } else {
-                    city.with_stage(g, pid, w, stages[index])
+                    let (made, worth) = city.with_stage(g, pid, w, stages[index]);
+                    if income_affected {
+                        with_card.push(made);
+                    }
+                    worth
                 };
                 sum += yields;
                 if let Some(growth) = growth {
@@ -1184,10 +1190,18 @@ impl ReadingParts {
             } else {
                 self.empire.maintenance
             },
-            income: if income_affected {
+            income: if !income_affected {
+                self.empire.income
+            } else if !shared_inert {
                 empire_terms_income(g, pid, w, self.player_income)
             } else {
-                self.empire.income
+                let percent = if any_city_affected {
+                    g.empire_percent_of(pid, || with_card)
+                } else {
+                    g.empire_percent_of(pid, || self.cities.iter().map(|city| city.yields))
+                };
+                debug_assert_eq!(percent, g.empire_percent_yields(pid));
+                price_income(g, pid, w, self.player_income, percent)
             },
         };
         if outermost {

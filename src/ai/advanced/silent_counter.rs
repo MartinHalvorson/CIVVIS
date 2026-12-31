@@ -12,6 +12,7 @@
 //! clause held the counter, once per rival per [`SILENT_COUNTER_NOTE_TURNS`]
 //! standard turns or when the clause changes. It decides nothing.
 
+use crate::fast_map::FastSet;
 use crate::shared_sort::SharedSort;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -321,7 +322,7 @@ fn reachable_through(
             }
         }
     };
-    let goals: BTreeSet<crate::Pos> = g
+    let goals: FastSet<crate::Pos> = g
         .player_city_ids(rival)
         .into_iter()
         .flat_map(|cid| {
@@ -332,7 +333,7 @@ fn reachable_through(
     if goals.is_empty() {
         return false;
     }
-    let mut seen: BTreeSet<crate::Pos> = BTreeSet::new();
+    let mut seen: FastSet<crate::Pos> = FastSet::default();
     let mut queue: VecDeque<crate::Pos> = VecDeque::new();
     for cid in g.player_city_ids(pid) {
         let pos = g.cities[&cid].pos;
