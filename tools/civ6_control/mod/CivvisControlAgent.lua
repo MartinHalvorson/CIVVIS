@@ -11012,7 +11012,10 @@ end;
 -- called between two pairs and never inside a pcall, which no yield can cross.
 -- The cities are listed first: no host iterator stays open from draw to draw.
 -- Nothing in here may raise, or the seat would lose its whole turn.
-function CivvisK.routeSurvey(player, pid, pause)
+--
+-- With `at` (`departures`) the cities on those plots are asked first. If they
+-- offer a route, the others are not asked at all.
+function CivvisK.routeSurvey(player, pid, pause, at)
 	local trade, manager;
 	local names = { food = "FOOD", production = "PRODUCTION", gold = "GOLD", science = "SCIENCE", culture = "CULTURE", faith = "FAITH" };
 	local origins, owners = {}, {};
@@ -11067,8 +11070,19 @@ function CivvisK.routeSurvey(player, pid, pause)
 			yields = yields, total = total,
 		};
 	end
-	local allClean = true;
+	local allClean, first = true, 0;
+	if at then
+		local there, elsewhere = {}, {};
+		for _, from in ipairs(origins) do
+			local into = at[from.x .. "," .. from.y] and there or elsewhere;
+			into[#into + 1] = from;
+		end
+		first = #there;
+		for _, from in ipairs(elsewhere) do there[#there + 1] = from; end
+		origins = there;
+	end
 	for i = 1, #origins do
+		if i == first + 1 and #survey.options > 0 then break; end
 		-- The shortlist can omit a real route, including when a yield read
 		-- fails. Only explicit denials throughout the survey prove an empty menu.
 		origin, options, denied, complete = origins[i], {}, false, true;
@@ -11091,6 +11105,25 @@ function CivvisK.routeSurvey(player, pid, pause)
 		end
 	end
 	return survey, allClean;
+end
+
+-- The plots where this seat's Traders stand, while one of them can leave (`active`
+-- of them are on a route), or nil. A route starts in the city its Trader is in. In
+-- turns 120-149 of Series 6 Game 1, asking all 9 to 14 cities took half a second a
+-- look. In 14 recorded games one answer of 5,327 is another without the rest: a
+-- Trader leaves from where it is instead of moving to another city first.
+function CivvisK.departures(player, active)
+	local at, count = {}, 0;
+	local ok = pcall(function()
+		for _, unit in player:GetUnits():Members() do
+			local row = GameInfo.Units[unit:GetType()];
+			if row.MakeTradeRoute == true or row.MakeTradeRoute == 1 then
+				count = count + 1;
+				at[unit:GetX() .. "," .. unit:GetY()] = true;
+			end
+		end
+	end);
+	return ok and count > active and at or nil;
 end
 
 function CivvisK.routeOptions(player, pid, cities, tradeRoutes)
@@ -11373,11 +11406,18 @@ function CivvisK.readAhead(player)
 		asked = 0;
 	end
 	if try(function() return player:GetTrade():GetOutgoingRouteCapacity() > active; end, false) then
+		local at = CivvisK.departures(player, active);
 		local rStamp = cache and CivvisK.routeStamp(player, open.seat, active, routeBase) or nil;
+		if rStamp ~= nil and at then
+			local plots = {};
+			for plot in pairs(at) do plots[#plots + 1] = plot; end
+			table.sort(plots);
+			rStamp = rStamp .. "|T" .. table.concat(plots, " ");
+		end
 		if cache and rStamp ~= nil and cache.routeStamp == rStamp and cache.routes ~= nil then
 			read.routes = cache.routes;
 		else
-			local survey, clean = CivvisK.routeSurvey(player, read.open.seat, pause);
+			local survey, clean = CivvisK.routeSurvey(player, read.open.seat, pause, at);
 			read.routes = survey;
 			asked = 0;
 			if cache and rStamp ~= nil and clean and survey ~= nil then
@@ -13594,8 +13634,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 			upgradeBlocked = (type(reasons) == "table" and reasons[1] ~= nil)
 				and tostring(reasons[1]) or "unnamed";
 		end);
-		-- A Hero has no successor, but the soldier that stands for one on the board has.
-		if upgradeTo == nil and CivvisK.heroName(name) ~= nil then upgradeBlocked = "a Hero"; end
+		-- The soldier that stands on the board for one of these may have a successor.
+		if upgradeTo == nil then upgradeBlocked = CivvisK.endOfLine(name) or upgradeBlocked; end
 		-- Activity: `UnitManager.GetActivityType`, the WorldTracker.lua:544
 		-- status read. The stock UnitActivities.artdef supplies the named
 		-- activity values below; `NO_ACTIVITY` is also exposed by ActivityTypes.
@@ -22283,7 +22323,9 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 		for key, _ in pairs(theirs) do
 			if key ~= want then matches = false; end
 		end
-		if luxuryTurns and not readAll then matches = false; end
+		if (luxuryTurns or (pending.strategic and pending.quote_awaited)) and not readAll then
+			matches = false;
+		end
 	elseif pending ~= nil then
 		for key, amount in pairs(pending.gave or {}) do
 			offered = offered + 1;
@@ -22385,9 +22427,16 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 		end
 	end
 	local luxuryQuote = buying and trade.luxuryQuote(pending, worth);
+	-- China's Science seat (042750Z, t158) closed its Coal request on
+	-- the first refusal at 128 of 620 Gold. Keep the EQUALIZE session
+	-- for a possible quote. Never propose the refused deal back.
+	local coalQuote = buying and readAll and cfg.VictoryLane == "science" and pending.strategic
+		and pending.gave == nil and not pending.cash_bid_requested and pending.cash_offer_bid == nil
+		and activeSession ~= nil and activeSession.action == "EQUALIZE"
+		and type(pending.verb) == "string" and string.match(pending.verb, "^RESOURCE_COAL=%d+$") ~= nil;
 	local quoted = buying and type(pending.want) == "string"
 		and (string.find(pending.want, "^GREATWORK:") ~= nil
-			or pending.want == "OPEN_BORDERS" or luxuryQuote);
+			or pending.want == "OPEN_BORDERS" or luxuryQuote or coalQuote);
 	if quoted and not pending.quote_awaited and action == DealProposalAction.REJECTED
 			and activeSession ~= nil and activeSession.kind == "buy" and activeSession.sent
 			and matches and foreign == 0 and pay > 0 and withinBudget then
@@ -31467,6 +31516,28 @@ CivvisK.HERO_WORK = {
 -- "HERCULES" for UNIT_HERO_HERCULES, nil for any other unit.
 function CivvisK.heroName(kind)
 	return type(kind) == "string" and string.match(kind, "^UNIT_HERO_(.+)$") or nil;
+end
+
+-- Why no unit of this kind can ever be upgraded, or nil. Heroes, zombies and vampires
+-- have no successor in Civ VI, but the board shows each as a soldier of the rules that
+-- has one: the Netherlands (t259) asked twice in a turn to upgrade a zombie.
+CivvisK.lineEnds = {};
+function CivvisK.endOfLine(kind)
+	local why = CivvisK.lineEnds[kind];
+	if why == nil then
+		why = CivvisK.heroName(kind) ~= nil and "a Hero" or false;
+		if not why then
+			try(function()
+				if (GameInfo.Units[kind].Combat or 0) <= 0 then return; end
+				for row in GameInfo.UnitUpgrades() do
+					if row.Unit == kind then return; end
+				end
+				why = "no successor";
+			end);
+		end
+		CivvisK.lineEnds[kind] = why;
+	end
+	return why or nil;
 end
 
 -- The Hero project that this production hash stands for, or nil.

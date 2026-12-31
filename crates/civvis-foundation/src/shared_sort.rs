@@ -44,12 +44,6 @@ pub trait SharedSort<T> {
     fn sort_unstable_by_key_shared<K: Ord, F: FnMut(&T) -> K>(&mut self, key: F);
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
-#[inline(never)]
-fn sort_indices_stable(perm: &mut [usize], compare: &mut dyn FnMut(usize, usize) -> Ordering) {
-    perm.sort_by(|&a, &b| compare(a, b));
-}
-
 /// Apply a sorted index permutation `perm` in place across raw element bytes.
 ///
 /// # Safety
@@ -94,6 +88,12 @@ unsafe fn apply_permutation_raw(base: *mut u8, elem_size: usize, perm: &mut [usi
 /// `slice.sort_by(compare)` for every strict weak ordering while collapsing
 /// ~200 per-type driftsort instantiations into one.
 ///
+/// A comparison is one indirect call: the two addresses are worked out here,
+/// and the closure of the call site reads its own type from them. Until
+/// 2026-12-31 it went through two more, which only turned an index into an
+/// address and an address into a reference. Those two were 0.48% of the
+/// browser engine's time in late turns.
+///
 /// # Safety
 /// `base` must point to `len` contiguous initialized values of size `elem_size`,
 /// uniquely borrowed for the duration of this call, and `compare` must only
@@ -120,31 +120,27 @@ unsafe fn stable_raw(
         heap = (0..len).collect();
         &mut heap[..]
     };
-    sort_indices_stable(perm, &mut |a, b| {
+    perm.sort_by(|&a, &b| {
         compare(
-            base.add(a * elem_size) as *const u8,
-            base.add(b * elem_size) as *const u8,
+            base.add(a * elem_size).cast_const(),
+            base.add(b * elem_size).cast_const(),
         )
     });
     apply_permutation_raw(base, elem_size, perm);
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
-#[inline(never)]
-fn stable<T>(slice: &mut [T], compare: &mut dyn FnMut(&T, &T) -> Ordering) {
-    let len = slice.len();
-    if len <= 1 {
-        return;
-    }
+#[inline(always)]
+fn stable<T>(slice: &mut [T], mut compare: impl FnMut(&T, &T) -> Ordering) {
     // SAFETY: `slice` is uniquely borrowed, `base` stays valid across both
     // the read-only comparison phase and the non-panicking byte-swap phase,
     // and every offset `i * size_of::<T>()` is aligned for `T`.
     unsafe {
         stable_raw(
             slice.as_mut_ptr().cast::<u8>(),
-            len,
+            slice.len(),
             core::mem::size_of::<T>(),
-            &mut |a, b| compare(&*a.cast::<T>(), &*b.cast::<T>()),
+            &mut |a: *const u8, b: *const u8| compare(&*a.cast::<T>(), &*b.cast::<T>()),
         );
     }
 }
@@ -170,12 +166,12 @@ fn key_order<K: Ord>(a: K, b: K) -> Ordering {
 #[cfg(target_arch = "wasm32")]
 impl<T> SharedSort<T> for [T] {
     #[inline]
-    fn sort_by_shared<F: FnMut(&T, &T) -> Ordering>(&mut self, mut compare: F) {
-        stable(self, &mut compare);
+    fn sort_by_shared<F: FnMut(&T, &T) -> Ordering>(&mut self, compare: F) {
+        stable(self, compare);
     }
     #[inline]
     fn sort_by_key_shared<K: Ord, F: FnMut(&T) -> K>(&mut self, mut key: F) {
-        stable(self, &mut |a: &T, b: &T| key_order(key(a), key(b)));
+        stable(self, |a: &T, b: &T| key_order(key(a), key(b)));
     }
     #[inline]
     fn sort_unstable_by_shared<F: FnMut(&T, &T) -> Ordering>(&mut self, mut compare: F) {
@@ -501,12 +497,12 @@ pub(crate) mod tests {
         let values = tied_values();
 
         let (mut ours, mut std) = (values.clone(), values.clone());
-        stable(&mut ours, &mut |a: &(u8, u32), b: &(u8, u32)| b.0.cmp(&a.0));
+        stable(&mut ours, |a: &(u8, u32), b: &(u8, u32)| b.0.cmp(&a.0));
         std.sort_by(|a, b| b.0.cmp(&a.0));
         assert_eq!(ours, std);
 
         let (mut ours, mut std) = (values.clone(), values.clone());
-        stable(&mut ours, &mut |a: &(u8, u32), b: &(u8, u32)| {
+        stable(&mut ours, |a: &(u8, u32), b: &(u8, u32)| {
             key_order(a.0, b.0)
         });
         std.sort_by_key(|value| value.0);
@@ -537,15 +533,15 @@ pub(crate) mod tests {
                 .map(|i| (((i * 37 + 13) % 5) as u8, format!("item-{i}")))
                 .collect();
             let mut std = ours.clone();
-            stable(&mut ours, &mut |a, b| a.0.cmp(&b.0));
+            stable(&mut ours, |a, b| a.0.cmp(&b.0));
             std.sort_by(|a, b| a.0.cmp(&b.0));
             assert_eq!(ours, std, "len={n}");
         }
         let mut zst = [(), (), ()];
-        stable(&mut zst, &mut |a, b| a.cmp(b));
+        stable(&mut zst, |a, b| a.cmp(b));
         let mut odd: Vec<[u8; 3]> = vec![[3, 1, 0], [1, 2, 1], [3, 0, 2], [2, 9, 3], [1, 8, 4]];
         let mut odd_std = odd.clone();
-        stable(&mut odd, &mut |a, b| a[0].cmp(&b[0]));
+        stable(&mut odd, |a, b| a[0].cmp(&b[0]));
         odd_std.sort_by(|a, b| a[0].cmp(&b[0]));
         assert_eq!(odd, odd_std);
     }

@@ -2760,9 +2760,14 @@ fn the_effect_index_covers_every_key_any_spec_declares() {
             checked += 1;
         }
     }
-    for spec in rules.wonders.values() {
+    for (&wonder, spec) in &rules.wonders {
         for key in spec.effects.keys() {
             check("wonders", index.wonders(key), index.any(key), key);
+            assert_ne!(
+                index.wonders[key] & wonder_bit(wonder),
+                0,
+                "{wonder}: {key}"
+            );
             checked += 1;
         }
     }
@@ -2819,12 +2824,12 @@ fn the_effect_union_keeps_both_lookup_paths_in_key_order_for_each_live_ruleset()
             &index.civs,
             &index.buildings,
             &index.districts,
-            &index.wonders,
             &index.beliefs,
             &index.governors,
         ] {
             expected.extend(family.keys().copied());
         }
+        expected.extend(index.wonders.keys().copied());
         assert_eq!(index.any.len(), expected.len());
         for (at, key) in expected.into_iter().enumerate() {
             assert_eq!(index.any.get_index_key(key), Some((at, key)));

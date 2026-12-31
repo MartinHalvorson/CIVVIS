@@ -73,7 +73,7 @@ fn early_specialization_needs_an_advantage_long_before_the_first_tourist() {
     };
     let pick = |v: &Game, r: &VictoryRaces, us: &EmpireReading| invest(v, 0, &table, r, us);
     assert_eq!(pick(&v, &r, &us), None);
-    // A faster researcher behind us on techs and a slower one ahead
+    // A faster researcher behind on techs and a slower one ahead
     // must not be combined into a single opponent.
     let stats = Arc::make_mut(&mut v.observed_public_empire_stats);
     stats.entry(1).or_default().techs = Some(13);
@@ -101,6 +101,257 @@ fn early_specialization_needs_an_advantage_long_before_the_first_tourist() {
     assert_eq!(pick(&v, &r, &us), Some(Religion));
     v.victory_conditions.religious = false;
     assert_eq!(pick(&v, &r, &us), None);
+}
+
+fn ridges() -> Game {
+    let mut g = situation();
+    g.turn = 30;
+    g.players[0].civ = "Rome".into();
+    // Two distinct cities can each place a Holy Site next to a ridge.
+    for (center, plot) in [((2, 10), (3, 10)), ((2, 16), (3, 16))] {
+        for pos in g.nbrs(plot) {
+            if pos != center {
+                g.map.tiles.get_mut(&pos).unwrap().terrain = civvis::name!("mountain");
+            }
+        }
+    }
+    g
+}
+
+#[test]
+fn early_orders_wait_for_open_slots_and_stop_after_the_first_foundation() {
+    use super::super::Action;
+    let mut g = ridges();
+    let choice = Choice {
+        faith_opening: true,
+        ..Default::default()
+    };
+    let mut v = g.player_decision_view(0);
+    assert!(Choice::default().prophet_order(&v, 0, &[]).is_none());
+    v.at_war.insert((0, 1));
+    assert!(choice.prophet_order(&v, 0, &[]).is_none());
+    v.at_war.remove(&(0, 1));
+    v.turn = 56;
+    assert!(choice.prophet_order(&v, 0, &[]).is_none());
+    v.turn = 35;
+    let tech = civvis::name!("astrology");
+    let order = choice.prophet_order(&v, 0, &[]).unwrap();
+    assert_eq!(order.action, Action::Research { tech });
+    assert!(choice
+        .prophet_order(&v, 0, std::slice::from_ref(&order))
+        .is_none());
+    v.apply(0, &order.action).unwrap();
+    assert!(choice.prophet_order(&v, 0, &[]).is_none());
+    g.players[0].techs.insert(tech);
+    for city in g.player_city_ids(0) {
+        g.cities.get_mut(&city).unwrap().production = 50.;
+    }
+    let mut v = g.player_decision_view(0);
+    let order = choice.prophet_order(&v, 0, &[]).unwrap();
+    assert!(matches!(order.action, Action::Produce {
+        item: Item::District { district, .. }, ..
+    } if district == civvis::name!("holy_site")));
+    assert!(choice
+        .prophet_order(&v, 0, std::slice::from_ref(&order))
+        .is_none());
+    v.apply(0, &order.action).unwrap();
+    assert!(choice.prophet_order(&v, 0, &[]).is_none());
+}
+
+#[test]
+fn an_open_prophet_race_needs_good_ground_and_a_reason_to_leave_science() {
+    let mut v = ridges().player_decision_view(0);
+    let mut us = EmpireReading {
+        production: 38.,
+        science: 10.,
+        ..Default::default()
+    };
+    let choose = |v: &Game, us: &EmpireReading| {
+        open_faith(
+            v,
+            0,
+            &Trends::default().read(v, 0),
+            &v.victory_races(0, 0),
+            us,
+        )
+    };
+    assert!(!choose(&v, &us));
+    Arc::make_mut(&mut v.observed_public_empire_stats)
+        .entry(1)
+        .or_default()
+        .techs = Some(15);
+    Arc::make_mut(&mut v.observed_yield_adjustments)
+        .entry(1)
+        .or_default()
+        .science = 30.;
+    assert!(choose(&v, &us));
+    us.production = 20.;
+    assert!(!choose(&v, &us));
+    us.production = 38.;
+    v.players[2].religion = Some("buddhism".into());
+    v.players[0].met.remove(&2);
+    assert!(!choose(&v, &us));
+    v.players[2].religion = None;
+    v.players[0].met.insert(2);
+    v.victory_conditions.religious = false;
+    assert!(!choose(&v, &us));
+    v.victory_conditions.religious = true;
+    v.players[0].civ = "Kongo".into();
+    for (leader, may_found) in [("LEADER_MVEMBA", false), ("LEADER_NZINGA_MBANDE", true)] {
+        Arc::make_mut(&mut Arc::make_mut(&mut v.host).observed_leader_types)
+            .insert(0, leader.into());
+        assert_eq!(choose(&v, &us), may_found);
+    }
+}
+
+#[test]
+fn two_contacts_cannot_justify_specializing_even_on_good_ground() {
+    let mut v = ridges().player_decision_view(0);
+    Arc::make_mut(&mut v.observed_public_empire_stats)
+        .entry(1)
+        .or_default()
+        .techs = Some(15);
+    Arc::make_mut(&mut v.observed_yield_adjustments)
+        .entry(1)
+        .or_default()
+        .science = 60.;
+    for pos in [(2, 10), (2, 16), (7, 13)] {
+        Arc::make_mut(&mut v.observed_tile_yield_adjustments)
+            .entry(pos)
+            .or_default()
+            .production = 20.;
+    }
+    let mut ai = AdvancedAi::targeting(Science);
+    let mut choice = Choice::default();
+    for turn in [30, 35] {
+        v.turn = turn;
+        let table = Trends::default().read(&v, 0);
+        assert_eq!(table.len(), 3);
+        assert!(open_faith(
+            &v,
+            0,
+            &table,
+            &v.victory_races(0, 0),
+            &v.empire_reading(0)
+        ));
+        choice.review(&v, 0, &table, &mut ai);
+        assert_eq!(ai.victory_target(), Some(Science));
+        assert!(choice.pending.is_none());
+    }
+}
+
+#[test]
+fn marginal_sites_need_faith_income_and_a_tile_to_spare() {
+    let mut g = ridges();
+    for plot in [(3, 10), (3, 16)] {
+        let mut left = 3;
+        for pos in g.nbrs(plot) {
+            let tile = g.map.tiles.get_mut(&pos).unwrap();
+            if tile.terrain == civvis::name!("mountain") {
+                if left > 0 {
+                    left -= 1;
+                } else {
+                    tile.terrain = civvis::name!("grassland");
+                }
+            }
+        }
+    }
+    let mut v = g.player_decision_view(0);
+    Arc::make_mut(&mut v.observed_public_empire_stats)
+        .entry(1)
+        .or_default()
+        .techs = Some(15);
+    Arc::make_mut(&mut v.observed_yield_adjustments)
+        .entry(1)
+        .or_default()
+        .science = 30.;
+    let table = Trends::default().read(&v, 0);
+    let races = v.victory_races(0, 0);
+    let choose = |v: &Game, faith| {
+        open_faith(
+            v,
+            0,
+            &table,
+            &races,
+            &EmpireReading {
+                production: 40.,
+                science: 10.,
+                faith,
+                ..Default::default()
+            },
+        )
+    };
+    assert!(!choose(&v, 4.));
+    assert!(choose(&v, 5.));
+    v.map.tiles.get_mut(&(3, 10)).unwrap().improvement = Some(civvis::name!("farm"));
+    assert!(choose(&v, 5.));
+    v.map.tiles.get_mut(&(3, 16)).unwrap().resource = Some(civvis::name!("wheat"));
+    assert!(!choose(&v, 5.));
+}
+
+#[test]
+fn a_failed_opening_can_recover_without_abandoning_a_prophet_or_a_founder() {
+    for (pending, founded, enabled, opening, expected) in [
+        (false, false, true, true, Science),
+        (true, false, true, true, Religion),
+        (false, true, true, true, Religion),
+        (false, false, false, true, Religion),
+        (false, false, true, false, Religion),
+    ] {
+        let mut v = observed();
+        v.victory_conditions.science = enabled;
+        v.players[0].religion = founded.then(|| "buddhism".to_string());
+        v.players[0].prophet_pending = pending;
+        let mut ai = AdvancedAi::targeting(Religion);
+        let mut choice = Choice {
+            faith_opening: opening,
+            ..Default::default()
+        };
+        for turn in [50, 55, 60] {
+            v.turn = turn;
+            let table = Trends::default().read(&v, 0);
+            choice.review(&v, 0, &table, &mut ai);
+            assert_eq!(
+                ai.victory_target(),
+                Some(if turn == 60 { expected } else { Religion })
+            );
+        }
+    }
+}
+
+#[test]
+fn a_stalled_founder_can_use_faith_for_a_competitive_cultural_finish() {
+    use civvis::game::GameOptions;
+    let mut g = Game::new_with(GameOptions::new(4, 42, 28, 33021, 250, 0));
+    g.players[0].met.extend([1, 2, 3]);
+    g.players[0].religion = Some("buddhism".into());
+    let mut v = g.player_decision_view(0);
+    let table = Trends::default().read(&v, 0);
+    let mut r = v.victory_races(0, 0);
+    r.domestic_tourists = 28;
+    r.rival_domestic = 25;
+    let choose = |v: &Game, r: &VictoryRaces, culture| {
+        fallback(
+            v,
+            0,
+            &table,
+            r,
+            &EmpireReading {
+                production: 160.,
+                science: 55.,
+                culture,
+                ..Default::default()
+            },
+        )
+    };
+    v.turn = 65;
+    assert_eq!(choose(&v, &r, 80.), None);
+    v.turn = 70;
+    assert_eq!(choose(&v, &r, 30.), None);
+    assert_eq!(choose(&v, &r, 80.), Some(Culture));
+    // The empire itself does not yet follow its founder.
+    r.converted_civs = 1;
+    assert_eq!(choose(&v, &r, 80.), None);
 }
 
 #[test]

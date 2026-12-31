@@ -7,7 +7,7 @@
 > RHAI scales from Prince through Emperor and Immortal (plus RHAI's own AI-only
 > bonuses). Want to play against CIVVIS AI in Civilization VI yourself? Get the
 > free Steam Workshop mod at
-> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) or
+> [Steam Mod: CIVVIS AI fix](https://civvis.ai/steam-mod-civvis-ai-fix/) or
 > browse live results on
 > [ELO Rankings](https://civvis.ai/charts/elo-rankings/).
 
@@ -24,6 +24,13 @@ request.** After each game, add its row.
 afterwards, so start the table through `tools/recording/film_table.py`
 ([how](../tools/recording/README.md#a-series-game)). `tools/recording/series_video.py`
 turns the film and the run's folder into the finished video on the same computer.
+
+**Civ VI's top bar names the game** (operator, 2026-12-30): **S6 G2** is Series 6
+Game 2, at the right end where RHAI writes "RHAI V5". Start every series game with
+`tools/civ6_hotseat.py --series 6 --game 2`; `tools/ops/series5.sh` does it by itself,
+and `--resume` keeps it. RHAI's files are not changed: CIVVIS Control loads a later row
+for the same text. A press of the button still shows RHAI's name and release. Games
+before this have "RHAI V5" there.
 
 **Each new game plays RHAI's newest release** (operator, 2026-12-29: "we should use
 the latest version always"). Name it in the game's row and in the video's title. A

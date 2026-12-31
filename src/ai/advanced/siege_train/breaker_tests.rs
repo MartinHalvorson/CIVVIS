@@ -501,7 +501,7 @@ fn only_shooters_with_a_firing_post_and_a_clear_reach_count_toward_the_walls() {
     );
 
     ai.enable_siege_counts_posted_shooters();
-    let (posted, walls) = posted_shooters(&g, 0, cid, &bows);
+    let (posted, walls) = posted_shooters(&g, 0, cid, &bows, 5);
     assert_eq!(
         (posted.len(), walls.len()),
         (2, 2),
@@ -539,10 +539,48 @@ fn only_shooters_with_a_firing_post_and_a_clear_reach_count_toward_the_walls() {
         })
         .expect("a passable tile beside the post");
     g.spawn_unit("warrior", 1, guard);
-    let (_, walls) = posted_shooters(&g, 0, cid, &bows);
+    let (_, walls) = posted_shooters(&g, 0, cid, &bows, 5);
     assert!(walls.len() < 2, "the defender draws a shot: {walls:?}");
     let drawn = ai.breach_reading(&g, 0, &city, &bows).shooter_walls;
     assert!(drawn < counted, "{drawn} < {counted}");
+}
+
+/// A shooter farther out than the radius asked for changes no other's post.
+#[test]
+fn shooters_beyond_the_radius_take_no_post_from_those_within() {
+    let (mut g, cid) = medieval_city();
+    mirrored(&mut g);
+    let mut train: Vec<u32> = vec![g.spawn_unit("catapult", 0, at_distance(&g, cid, 6)[0])];
+    for distance in 2..=7 {
+        for pos in at_distance(&g, cid, distance)
+            .into_iter()
+            .step_by(4)
+            .take(4)
+        {
+            if g.unit_ids_at(pos).is_empty() {
+                train.push(g.spawn_unit("crossbowman", 0, pos));
+            }
+        }
+    }
+    let center = g.cities[&cid].pos;
+    let (all, walls) = posted_shooters(&g, 0, cid, &train, i32::MAX);
+    let mut counts = BTreeSet::new();
+    for radius in 1..=7 {
+        let within = |uid: &&u32| g.wdist(g.units[*uid].pos, center) <= radius;
+        let near = posted_shooters(&g, 0, cid, &train, radius);
+        assert_eq!(
+            near.0,
+            all.iter().filter(within).copied().collect(),
+            "{radius}"
+        );
+        assert_eq!(
+            near.1,
+            walls.iter().filter(within).copied().collect(),
+            "{radius}"
+        );
+        counts.insert(near.0.len());
+    }
+    assert!(counts.len() > 2, "the radius matters: {counts:?}");
 }
 
 /// `invest-keeps-its-cavalry`: a unit within the muster's reach of a city
