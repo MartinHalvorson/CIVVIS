@@ -38,6 +38,7 @@ on:
       # the 94 merges that waited for this touched nothing else on the list.
       - crates/civvis-foundation/src/fast_map.rs
       - crates/civvis-foundation/src/hex.rs
+      - crates/civvis-foundation/src/idmap.rs
       - crates/civvis-foundation/src/name.rs
       - crates/civvis-foundation/src/reasoning.rs
       - crates/civvis-foundation/src/residues.rs
