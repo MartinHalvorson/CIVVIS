@@ -67,7 +67,7 @@ struct StrategicIncomeStamp {
     view_tiles_sid: u64,
     locked_mask: u64,
     locked_len: usize,
-    at_war_stamp: u64,
+    wars: u64,
     suzerained_stamp: u64,
 }
 
@@ -728,22 +728,22 @@ impl Game {
             return checked(self.cached_zero_strategic_income(pid, rules_ptr, table));
         }
         let view_tiles_sid = view.map.tiles.state_id();
-        let stamp =
-            rates
-                .filter(|_| keeps && view_tiles_sid != 0)
-                .map(|rates| StrategicIncomeStamp {
-                    rules_ptr,
-                    turn: self.turn,
-                    players_epoch: self.players.epoch_beyond_sight(),
-                    own_full_epoch: self.players.seat_full_epoch(pid).unwrap_or(0),
-                    cities_gen: self.cities.generation(),
-                    src_write_chain: self.map.tiles.write_chain(),
-                    view_tiles_sid,
-                    locked_mask: locked.mask,
-                    locked_len: locked.names.len(),
-                    at_war_stamp: rates.at_war_stamp[pid].finish(),
-                    suzerained_stamp: rates.suzerained_stamp[pid].finish(),
-                });
+        let stamp = rates
+            .filter(|_| keeps && view_tiles_sid != 0)
+            .zip(self.war_mask_cached(pid))
+            .map(|(rates, wars)| StrategicIncomeStamp {
+                rules_ptr,
+                turn: self.turn,
+                players_epoch: self.players.epoch_beyond_sight(),
+                own_full_epoch: self.players.seat_full_epoch(pid).unwrap_or(0),
+                cities_gen: self.cities.generation(),
+                src_write_chain: self.map.tiles.write_chain(),
+                view_tiles_sid,
+                locked_mask: locked.mask,
+                locked_len: locked.names.len(),
+                wars,
+                suzerained_stamp: rates.suzerained_stamp[pid].finish(),
+            });
         let kept = stamp.and_then(|stamp| {
             let cache = self.query_memo.public_city_rates.borrow();
             let kept = cache.strategic_income.get(pid).and_then(Option::as_ref);
