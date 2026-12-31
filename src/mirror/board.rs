@@ -935,7 +935,7 @@ pub(super) fn apply_territory(
     }
     // Decided first, applied second: the nearest-city lookup needs `game` immutably
     // while the assignment needs it mutably.
-    let mut assign: Vec<(crate::Pos, Option<u32>)> = Vec::new();
+    let mut assign = Vec::new();
     let mut observed_spaceport_parents = std::collections::BTreeMap::new();
     // Ground somebody else holds that we cannot attribute to a mirrored seat.
     let mut blocked: std::collections::BTreeSet<crate::Pos> = Default::default();
@@ -967,14 +967,20 @@ pub(super) fn apply_territory(
         (player, seat, seat.and_then(|seat| centres.get(&seat)))
     };
     let mut held = holder(-1);
+    let mut last_parent = None;
     for y in 0..snapshot.height.max(1) {
-        for x in 0..snapshot.width.max(1) {
-            let Some(plot) = snapshot.plot((x, y)) else {
-                continue;
-            };
+        for (x, plot) in snapshot.revealed.row(y, snapshot.width.max(1)) {
             let pos = crate::hex::offset_to_axial(x, y);
             let Some(tile) = game.map.get(pos) else {
                 continue;
+            };
+            // Each coordinate occurs once. Improvement ownership can change
+            // below, but tile ownership waits until the end of the scan.
+            let previous = tile.owner_city;
+            let mut assign_to = |owner| {
+                if previous != owner {
+                    assign.push((pos, previous, owner));
+                }
             };
             let improvement_owner = plot.io.and_then(|owner| seat_of.get(&owner)).copied();
             let improver = tile.improvement.and(improvement_owner);
@@ -995,7 +1001,7 @@ pub(super) fn apply_territory(
                 // too: a tile CIVVIS thinks it owns and the game says is neutral is
                 // the same class of error in the other direction.
                 if plot.o < 0 {
-                    assign.push((pos, None));
+                    assign_to(None);
                     continue;
                 }
                 // ★★★★★ SOMEBODY OWNS IT AND WE CANNOT NAME THEM — USUALLY A
@@ -1031,7 +1037,7 @@ pub(super) fn apply_territory(
                 // inside one reads back as our own territory — worse than the
                 // "reads unowned" error this function was written to fix, because
                 // it inflates the yields and workable tiles we plan on. Strip it.
-                assign.push((pos, None));
+                assign_to(None);
                 continue;
             };
             // The owner is enough for passage even if the parent city is
@@ -1058,27 +1064,36 @@ pub(super) fn apply_territory(
             // An observed district may belong to a farther city; assigning it
             // by proximity can collapse two cities' Encampments into one roster.
             // Never redirect an explicit but unresolved parent to another city.
-            let owner = if plot.oc.is_some() {
-                let native_city = if seat == 0 {
-                    state.cities.iter().find(|city| Some(city.id) == plot.oc)
+            let owner = if let Some(id) = plot.oc {
+                // Adjacent plots often name the same city. Both the seat map
+                // and the city centres stay fixed for this scan.
+                let key = (plot.o, id);
+                if let Some((_, owner)) = last_parent.filter(|(old, _)| *old == key) {
+                    owner
                 } else {
-                    state
-                        .rivals
-                        .iter()
-                        .filter(|rival| rival.player == plot.o as usize)
-                        .flat_map(|rival| &rival.cities)
-                        .chain(
-                            state
-                                .minors
-                                .iter()
-                                .filter(|minor| minor.player == plot.o as usize)
-                                .flat_map(|minor| &minor.cities),
-                        )
-                        .find(|city| Some(city.id) == plot.oc)
-                };
-                native_city
-                    .and_then(|city| game.city_at(crate::hex::offset_to_axial(city.x, city.y)))
-                    .filter(|cid| game.cities.get(cid).is_some_and(|city| city.owner == seat))
+                    let native_city = if seat == 0 {
+                        state.cities.iter().find(|city| city.id == id)
+                    } else {
+                        state
+                            .rivals
+                            .iter()
+                            .filter(|rival| rival.player == plot.o as usize)
+                            .flat_map(|rival| &rival.cities)
+                            .chain(
+                                state
+                                    .minors
+                                    .iter()
+                                    .filter(|minor| minor.player == plot.o as usize)
+                                    .flat_map(|minor| &minor.cities),
+                            )
+                            .find(|city| city.id == id)
+                    };
+                    let owner = native_city
+                        .and_then(|city| game.city_at(crate::hex::offset_to_axial(city.x, city.y)))
+                        .filter(|cid| game.cities.get(cid).is_some_and(|city| city.owner == seat));
+                    last_parent = Some((key, owner));
+                    owner
+                }
             } else {
                 nearest.map(|(_, cid)| cid)
             };
@@ -1118,10 +1133,10 @@ pub(super) fn apply_territory(
                         *sealed_by.entry(seat).or_insert(0) += 1;
                     }
                 }
-                assign.push((pos, owner));
+                assign_to(owner);
             } else if seat == 0 {
                 if plot.oc.is_some() {
-                    assign.push((pos, None));
+                    assign_to(None);
                 }
             } else {
                 if is_major(seat) {
@@ -1166,7 +1181,7 @@ pub(super) fn apply_territory(
                     }
                 }
                 // Nor ours to count as territory — see the arm above.
-                assign.push((pos, None));
+                assign_to(None);
             }
         }
     }
@@ -1201,11 +1216,7 @@ pub(super) fn apply_territory(
     game.sealed_border_owners = sealed_by;
     game.observed_foreign_spaceport_parents = Arc::new(observed_spaceport_parents);
     game.players[0].improved_abroad = improved_abroad;
-    for (pos, owner) in assign {
-        let previous = game.map.tiles.get(&pos).and_then(|tile| tile.owner_city);
-        if previous == owner {
-            continue;
-        }
+    for (pos, previous, owner) in assign {
         if let Some(old) = previous.and_then(|cid| game.cities.get_mut(&cid)) {
             old.owned_tiles.retain(|held| *held != pos);
         }
@@ -1255,6 +1266,9 @@ pub(crate) fn apply_explored(game: &mut crate::game::Game, snapshot: &Snapshot) 
         .map(|(x, y)| crate::hex::offset_to_axial(x, y))
         .collect();
 }
+
+#[cfg(test)]
+mod territory_tests;
 
 #[cfg(test)]
 mod improvement_translation_tests {
