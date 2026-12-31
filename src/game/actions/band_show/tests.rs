@@ -80,7 +80,8 @@ fn ground_a_band_passes_over_has_no_stage_for_it() {
             if show.can_play_on(tile) {
                 stages += usize::from(stage.is_some());
             } else {
-                assert_eq!(stage, None, "{promotions:?} passes over {tile:?}");
+                let here = (tile.feature, tile.improvement, tile.pillaged);
+                assert_eq!(stage, None, "{promotions:?} passes over {here:?}");
                 passed_over += 1;
             }
         }
