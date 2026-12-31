@@ -160,6 +160,17 @@ From that turn on a unit that stays where it is gets no order to skip its turn o
 stand guard either. The end of a rival's turn uses up all moves at once, and in a real
 late game each order took Civ VI about 10 ms on a fast Mac.
 
+While the city-states and barbarians play after the last rival, the first rivals
+already plan the next turn, on a board read for it (`BETWEEN`). A rival with an enemy or
+barbarian within 8 tiles does not: those move first, and in simulated late turns half of
+such plans were broken, of the others one in seven. Nor does any if the World Congress
+meets in between.
+
+When every rival left in a round has its plan, the scheduler looks at the plans again
+while another rival's orders are carried out (`renew`). One that somebody's moves have
+broken by then is taken back and made again on a new board, so that nobody waits for it
+in its own turn. Each rival is checked at most twice in the turn of another.
+
 The work must not show in your own turn. The scheduler first measures how long a
 draw takes without it, then works 1.5 to 10 ms in a draw and less as soon as draws
 get slower or come late (`allowance`). Below 45 draws a second it may use up to half
