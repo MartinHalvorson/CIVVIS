@@ -54,7 +54,10 @@ pub(super) fn estimate(g: &Game, rival: usize) -> Option<f64> {
     let cities = g.observed_public_empire_stats.get(&rival)?.city_count?;
     let score = *g.observed_score.get(&rival)?;
     // The mirror leaves the correction at zero when the Science did not cross.
-    let sent = g.observed_yield_adjustments.get(&rival)?.science != 0.0;
+    let sent = match g.told_yields(rival) {
+        Some(told) => told.science.is_some(),
+        None => g.yield_correction(rival)?.science != 0.0,
+    };
     let science = AdvancedAi::seat_science_per_turn(g, rival);
     (sent && cities > 0 && score > 0 && science > 0.0).then(|| {
         from_figures(

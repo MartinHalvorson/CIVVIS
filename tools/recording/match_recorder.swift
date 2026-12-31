@@ -65,19 +65,76 @@ func configuration(_ source: CGRect) -> SCStreamConfiguration {
     return c
 }
 
-func liveFrame(_ id: CGWindowID) -> CGRect? {
+func liveWindow(_ id: CGWindowID) -> (frame: CGRect, onScreen: Bool)? {
     guard let all = CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]],
-          let b = all.first?[kCGWindowBounds as String] as? NSDictionary else { return nil }
-    return CGRect(dictionaryRepresentation: b as CFDictionary)
+          let item = all.first, let b = item[kCGWindowBounds as String] as? NSDictionary,
+          let frame = CGRect(dictionaryRepresentation: b as CFDictionary) else { return nil }
+    return (frame, item[kCGWindowIsOnscreen as String] as? Bool == true)
+}
+
+// A game on another Space can deliver bursts separated by 800 ms. With a
+// 200 ms poll, waiting 750 ms can miss every pause. Leave quiet menus on the
+// current Space at their usual rate and ask sooner when the window is away.
+func needsWindowSample(idle: TimeInterval, onScreen: Bool) -> Bool {
+    idle >= (onScreen ? 0.75 : 0.25)
+}
+
+// A window moved between displays can send thousands of fresh timestamps for
+// the same picture. Check a small grid of luma samples on the actual film.
+// A quiet menu is normal. Only the table knows whether orders were issued.
+struct PictureWatch {
+    private var anchor = [UInt8]()
+    private var sampled = -Double.infinity, reported = -Double.infinity
+    private var changed: TimeInterval?
+
+    mutating func see(_ image: CVPixelBuffer, at now: TimeInterval) {
+        guard now - sampled >= 0.3 else { return }
+        sampled = now
+        guard CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+              CVPixelBufferLockBaseAddress(image, .readOnly) == kCVReturnSuccess else {
+            changed = nil
+            return
+        }
+        defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
+        guard let plane = CVPixelBufferGetBaseAddressOfPlane(image, 0) else { changed = nil; return }
+        let width = CVPixelBufferGetWidthOfPlane(image, 0), height = CVPixelBufferGetHeightOfPlane(image, 0)
+        let stride = CVPixelBufferGetBytesPerRowOfPlane(image, 0)
+        var picture = [UInt8]()
+        picture.reserveCapacity(96 * 54)
+        var differences = 0
+        for y in 0..<54 {
+            let row = plane.advanced(by: ((2 * y + 1) * height / 108) * stride).assumingMemoryBound(to: UInt8.self)
+            for x in 0..<96 {
+                let value = row[(2 * x + 1) * width / 192]
+                if !anchor.isEmpty, abs(Int(value) - Int(anchor[picture.count])) >= 8 { differences += 1 }
+                picture.append(value)
+            }
+        }
+        // Compare to the last different picture so gradual changes count.
+        if changed == nil || differences >= 8 {
+            anchor = picture
+            changed = now
+            if reported.isFinite {
+                say("picture moving")
+                reported = -Double.infinity
+            }
+        }
+    }
+
+    mutating func still(at now: TimeInterval) -> TimeInterval? {
+        guard let changed, now - changed >= 6, now - reported >= 2 else { return nil }
+        reported = now
+        return changed
+    }
 }
 
 final class Film: NSObject, SCStreamOutput, SCStreamDelegate {
     let writer: AVAssetWriter, input: AVAssetWriterInput
     let voice: AVAssetWriterInput?
     let lock = NSLock()
+    var picture = PictureWatch()
     var frames = 0, dropped = 0, firstPTS = CMTime.invalid, lastPTS = CMTime.invalid, firstWall = 0.0
     var lastStream = ProcessInfo.processInfo.systemUptime, stills = 0, missed = 0, pending = false, closing = false
-    var quiet: Bool { ProcessInfo.processInfo.systemUptime - lastStream >= 0.75 }
     var ended: ((String) -> Void)?
     init(_ url: URL, _ c: SCStreamConfiguration) throws {
         writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
@@ -113,16 +170,21 @@ final class Film: NSObject, SCStreamOutput, SCStreamDelegate {
 
     // On another Space a window can keep drawing but send the stream just two frames a minute.
     // Ask for individual frames of that same window until the stream comes back. Never film the desktop.
-    func checkStream(_ filter: SCContentFilter, _ source: @autoclosure () -> CGRect) {
+    func checkStream(_ filter: SCContentFilter, _ source: @autoclosure () -> CGRect, onScreen: Bool) {
+        func quiet() -> Bool {
+            needsWindowSample(idle: ProcessInfo.processInfo.systemUptime - self.lastStream, onScreen: onScreen)
+        }
         lock.lock()
-        guard !closing, !pending, quiet else { lock.unlock(); return }
+        let now = Date().timeIntervalSince1970
+        if !closing, let since = picture.still(at: now) { say("picture still \(since) \(now)") }
+        guard !closing, !pending, quiet() else { lock.unlock(); return }
         pending = true
         lock.unlock()
         let c = configuration(source())
         c.capturesAudio = false
         SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: c) { [self] sample, error in
             lock.lock(); defer { pending = false; lock.unlock() }
-            guard !closing, quiet else { return }
+            guard !closing, quiet() else { return }
             guard let sample, sample.isValid, CMSampleBufferGetImageBuffer(sample) != nil else {
                 if missed == 0 { say("window frame unavailable: \(String(describing: error))") }
                 missed += 1
@@ -144,6 +206,7 @@ final class Film: NSObject, SCStreamOutput, SCStreamDelegate {
         if lastPTS.isValid, t <= lastPTS { return }
         if input.isReadyForMoreMediaData, input.append(b) {
             frames += 1; lastPTS = t
+            if let image = CMSampleBufferGetImageBuffer(b) { picture.see(image, at: Date().timeIntervalSince1970) }
             if still { stills += 1 } else { lastStream = ProcessInfo.processInfo.systemUptime }
         } else { dropped += 1 }
         if writer.status == .failed { ended?("writer-failed: \(String(describing: writer.error))") }
@@ -158,7 +221,7 @@ Task {
     do {
         guard let window = try await gameWindow() else { say("no window for pid \(pid)"); exit(3) }
         let filter = SCContentFilter(desktopIndependentWindow: window)
-        var shown = liveFrame(window.windowID) ?? window.frame
+        var shown = liveWindow(window.windowID)?.frame ?? window.frame
         // A window's own film has its own corner as the origin.
         func source(_ f: CGRect) -> CGRect { picture(CGRect(origin: .zero, size: f.size)) }
         say("content \(filter.contentRect) scale \(filter.pointPixelScale) source \(source(shown))")
@@ -222,8 +285,8 @@ Task {
         // The window moved or was resized: the same film goes on, cut to where its picture is now.
         let size = DispatchSource.makeTimerSource(queue: .global()); size.schedule(deadline: .now() + 0.2, repeating: 0.2)
         size.setEventHandler {
-            guard let now = liveFrame(window.windowID), now.width > 300, now.height > 300 else { return }
-            film.checkStream(filter, source(now))
+            guard let (now, visible) = liveWindow(window.windowID), now.width > 300, now.height > 300 else { return }
+            film.checkStream(filter, source(now), onScreen: visible)
             guard now.size != shown.size else { return }
             shown = now
             say("window now \(now)")

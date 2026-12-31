@@ -37,11 +37,11 @@ let onSeek = null;
 const stateNow = () => ({seed: engine.seed, turn: engine.turn, finished: engine.turn >= engine.over, map: {script: engine.script}, tactics: {fog: true},
   trail: {first: 1, eras: engine.eras.filter(([t]) => t <= engine.reached), last_era: engine.turn >= 55}});
 engine.reached = 30;
-const classes = () => { const held = new Set(); return {contains: c => held.has(c), toggle: c => { held.has(c) ? held.delete(c) : held.add(c); }}; };
+const classes = () => { const held = new Set(); return {contains: c => held.has(c), toggle: (c, on = !held.has(c)) => { on ? held.add(c) : held.delete(c); }}; };
 const make = dataset => ({dataset, disabled: false, classList: classes()});
 const buttons = [{seekEra: "-1"}, {seek: "-10"}, {seek: "-1"}, {seek: "1"}, {seek: "10"}, {seekEra: "1"}].map(make);
-const row = {hidden: false, children: buttons};
-const document = {querySelectorAll: () => buttons, getElementById: () => row};
+const row = {hidden: false, children: buttons}, arrows = make({});
+const document = {querySelectorAll: () => buttons, getElementById: () => row, querySelector: () => arrows};
 let SPEC = true, newSimulationBusy = false, specFetchGeneration = 0, specFetchAbort = null, specFetching = true, specPending = {}, tileStore = {};
 let state = stateNow(), labels = 0;
 const isBattlefieldMapScript = id => id === "battlefield";
@@ -68,6 +68,21 @@ const press = label => buttons[["-era", "-10", "-1", "+1", "+10", "+era"].indexO
 const off = () => buttons.map(b => b.disabled ? 1 : 0).join("");
 """
 
+# Run the board's key handler against the same turn buttons and engine.
+KEYBOARD = """
+let keydown, modal = false;
+const window = {}, cities = [], cycleCity = by => cities.push(by);
+const screenHoldsKeyboard = () => modal, debuggerView = () => false;
+document.addEventListener = (type, listener) => { if (type === "keydown") keydown = listener; };
+document.querySelector = selector => buttons.find(b => selector === `#seek-row button[data-seek="${b.dataset.seek}"]`);
+for (const button of buttons) button.click = () => button.onclick();
+function key(name, options = {}) {
+  let handled = false;
+  keydown({key: name, preventDefault() { handled = true; }, ...options});
+  return handled;
+}
+""" + APP[APP.index("const CIVVIS_SHORTCUTS = ["):APP.index("function anyScreenOpen()")]
+
 
 @unittest.skipUnless(shutil.which("node"), "no node on this host; CI runners have one")
 class TheTurnButtonsMoveTheSimulation(unittest.TestCase):
@@ -76,6 +91,32 @@ class TheTurnButtonsMoveTheSimulation(unittest.TestCase):
         done = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
+
+    def test_arrows_step_turns_while_watching_and_cities_while_playing(self):
+        out = self.play("""
+            const right = key("ArrowRight"); key("ArrowRight", {repeat: true}); await settled();
+            const forward = state.turn, left = key("ArrowLeft"); await settled();
+            SPEC = false; key("ArrowLeft"); key("ArrowRight");
+            console.log(JSON.stringify([right, forward, left, state.turn, cities, errors]));
+        """, KEYBOARD)
+        self.assertEqual(out, [True, 31, True, 30, [-1, 1], []])
+
+    def test_arrows_leave_controls_and_unavailable_turns_alone(self):
+        out = self.play("""
+            const right = options => key("ArrowRight", options);
+            const handled = ["shiftKey", "ctrlKey", "metaKey", "altKey", "defaultPrevented", "isComposing"]
+              .map(flag => right({[flag]: true}));
+            for (const tagName of ["INPUT", "SELECT", "TEXTAREA"]) {
+              document.activeElement = {tagName}; handled.push(right());
+            }
+            document.activeElement = {isContentEditable: true}; handled.push(right());
+            document.activeElement = null; modal = true; handled.push(right()); modal = false;
+            engine.turn = 1; state = stateNow(); syncTurnSeek(state); handled.push(key("ArrowLeft"));
+            engine.turn = 60; state = stateNow(); syncTurnSeek(state); handled.push(right());
+            state = {turn: 30}; syncTurnSeek(state); handled.push(key("ArrowLeft"));
+            await settled(); console.log(JSON.stringify([handled.some(Boolean), engine.asked, cities]));
+        """, KEYBOARD)
+        self.assertEqual(out, [False, [], []])
 
     def test_each_button_goes_where_it_says(self):
         for label, to in (("-10", 20), ("-1", 29), ("+1", 31), ("+10", 40), ("-era", 20), ("+era", 45)):
@@ -128,8 +169,13 @@ class TheTurnButtonsMoveTheSimulation(unittest.TestCase):
     def test_a_button_with_nowhere_to_go_is_off(self):
         out = self.play("syncTurnSeek(state); const mid = off(); engine.turn = 1; state = stateNow(); syncTurnSeek(state); const first = off();"
                         "engine.turn = 60; engine.reached = 60; state = stateNow(); syncTurnSeek(state); const last = off();"
-                        "syncTurnSeek({...state, trail: undefined}); console.log(JSON.stringify([mid, first, last, row.hidden]));")
-        self.assertEqual(out, ["000000", "111000", "000111", True])
+                        "const gone = () => [row.hidden, arrows.classList.contains('no-turns')]; const here = gone();"
+                        "syncTurnSeek({...state, trail: undefined}); const away = gone(); syncTurnSeek(state);"
+                        "console.log(JSON.stringify([mid, first, last, here, away, gone()]));")
+        # The list of shortcuts names the arrow keys while there are turns to go to.
+        self.assertEqual(out, ["000000", "111000", "000111", [False, False], [True, True], [False, False]])
+        page = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("  body.watching-sim .shortcut-arrows.no-turns { display: none; }", page)
 
     def test_an_arena_has_no_era_to_go_on_to(self):
         """Every game sends `tactics`, an arena or not, so it is the map that says."""

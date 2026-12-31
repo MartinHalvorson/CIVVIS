@@ -16,7 +16,9 @@ use local::EmpireAmenities;
 
 mod abroad;
 mod local;
+mod regional_reach;
 pub(super) mod tables;
+pub(super) use regional_reach::{KeptRegionalReaches, RegionalSlots};
 use tables::{amenity_rule_tables, AmenityRuleTables, FeatureAmenities};
 
 #[cfg(test)]
@@ -118,6 +120,20 @@ impl AmenityNames {
             pasture: Name::new("pasture"),
             plantation: Name::new("plantation"),
         })
+    }
+
+    /// The effects by which a policy card pays Amenities.
+    fn paid_by_cards(&self) -> [Name; 8] {
+        [
+            self.city_amenities,
+            self.stadium_amenity,
+            self.large_city_amenity,
+            self.amenity_at_1_district,
+            self.garrison_amenity,
+            self.amenity_at_2_districts,
+            self.amenity_at_3_districts,
+            self.governor_amenity,
+        ]
     }
 
     /// `Resources.Happiness` is 6 on these three rows and 4 on every other
@@ -324,10 +340,11 @@ impl Game {
             .remembered(city.id, || self.regional_building_effects_uncached(city))
     }
 
-    pub(super) fn regional_slots(&self, pid: usize) -> Arc<Vec<RegionalSlot>> {
-        self.memo
-            .regional_slots
-            .remembered(pid, || Arc::new(self.regional_slots_uncached(pid)))
+    pub(super) fn regional_slots(&self, pid: usize) -> Arc<RegionalSlots> {
+        self.memo.regional_slots.remembered(pid, || {
+            let slots = self.regional_slots_uncached(pid);
+            Arc::new(RegionalSlots::of(self, pid, slots))
+        })
     }
 
     /// Every active regional building `pid` owns, in city then building
@@ -544,22 +561,9 @@ impl Game {
         }
         let names = AmenityNames::get();
         let tables = amenity_rule_tables(&self.rules);
-        let flat_cylinder_width = (self.map.sphere().is_none()
-            && self.map.topology == crate::world::Topology::Cylinder)
-            .then_some(self.map.width);
         let mut integrate_industry: Option<bool> = None;
         let mut own_plant: Option<f64> = None;
-        for slot in slots.iter() {
-            if flat_cylinder_width.is_some() && (slot.origin.1 - city.pos.1).abs() > slot.range {
-                continue;
-            }
-            let dist = match flat_cylinder_width {
-                Some(w) => crate::hex::wdistance(slot.origin, city.pos, w),
-                None => self.wdist_capped(slot.origin, city.pos, slot.range),
-            };
-            if dist > slot.range {
-                continue;
-            }
+        for slot in slots.reaching(self, city) {
             let reg = &tables.regional_buildings[slot.building];
             let powered = reg.uses_power && self.city_is_powered(&self.cities[&slot.source]);
             let mut source_yields = if powered {
@@ -1140,13 +1144,11 @@ impl Game {
         Some(new_local + luxury - 1 - self.players[pid].bankruptcy_amenity_penalty)
     }
 
-    pub(in crate::game) fn regional_amenity_at(&self, pos: Pos, slots: &[RegionalSlot]) -> f64 {
+    /// What the buildings of `slots`, all in reach, pay in Amenities: the best of each kind.
+    fn regional_amenity_of<'a>(&self, slots: impl Iterator<Item = &'a RegionalSlot>) -> f64 {
         let regional = &amenity_rule_tables(&self.rules).regional_buildings;
         let mut groups = SmallList::<(usize, f64), 8>::new((0, 0.0));
         for slot in slots {
-            if self.wdist_capped(slot.origin, pos, slot.range) > slot.range {
-                continue;
-            }
             let row = &regional[slot.building];
             let powered = row.uses_power && self.city_is_powered(&self.cities[&slot.source]);
             let paid = slot.amenity
@@ -1175,6 +1177,23 @@ impl Game {
         self.rules
             .parameters
             .happiness_at(self.city_amenity_surplus(city))
+    }
+
+    /// The policy effects that move a city's yields only through the count of
+    /// its Amenities.
+    pub(crate) fn effects_on_amenities_alone() -> [Name; 8] {
+        AmenityNames::get().paid_by_cards()
+    }
+
+    /// Whether a city's yields and its growth are the same at two surpluses of
+    /// Amenities: on one row of `Happinesses`, and on one side of each limit
+    /// that something asks about besides (growth in the citizens' plan, the
+    /// Euphoric cities of a government, Anacaona's Gold).
+    pub(crate) fn yields_alike_at(&self, one: i64, other: i64) -> bool {
+        const LIMITS: [i64; 4] = [-2, 3, 5, super::city::EUPHORIC_AMENITIES];
+        let row = |surplus| std::ptr::from_ref(self.rules.parameters.happiness_at(surplus));
+        let side = |limit: &i64| (one >= *limit) == (other >= *limit);
+        one == other || (row(one) == row(other) && LIMITS.iter().all(side))
     }
 
     pub(super) fn amenity_yield_mult(&self, city: &City) -> f64 {

@@ -92,3 +92,47 @@ fn two_sets_meet_only_in_the_asked_words() {
     far.insert(200);
     assert!(many.meets_in_span(&far, (3, 4)) && !many.meets_in_span(&far, (0, 3)));
 }
+
+/// A board laid from a host's export takes from the pieces of others only whom they have
+/// met: the same players as where their sight is worked out in full, and none of the ground.
+#[test]
+fn a_host_board_learns_whom_the_others_met_and_no_more() {
+    let mut met_early = 0;
+    for seed in 0..12 {
+        let lay = |hold: bool| {
+            let mut game = Game::new_full(5, 26, 18, 41_300 + seed, 60, 3, true);
+            for uid in game.units.keys().copied().collect::<Vec<_>>() {
+                game.remove_unit(uid);
+            }
+            for player in game.players.iter_mut() {
+                player.met.clear();
+                player.explored = Default::default();
+            }
+            game.hold_the_memory(hold);
+            let tiles: Vec<Pos> = game.map.tiles.keys().copied().collect();
+            let mut roll = 7_919 * (seed + 1);
+            for piece in 0..45 {
+                roll = (roll * 1_103_515_245 + 12_345) % (1 << 31);
+                let pos = tiles[(roll / 8) as usize % tiles.len()];
+                let owner = piece % game.players.len();
+                let dry = !game.rules.is_water(&game.map.tiles[&pos]);
+                if piece % 3 == 0 && dry && game.city_at(pos).is_none() {
+                    game.place_city(owner, pos, None);
+                } else {
+                    game.spawn_unit(["warrior", "scout"][piece % 2], owner, pos);
+                }
+            }
+            game
+        };
+        let (whole, host) = (lay(false), lay(true));
+        for (seen, told) in whole.players.iter().zip(host.players.iter()) {
+            assert_eq!(seen.met, told.met, "seed {seed}, player {}", seen.id);
+            assert_eq!(seen.envoys, told.envoys, "seed {seed}, player {}", seen.id);
+            let ours = seen.id == MIRRORED_SEAT;
+            assert_eq!(told.explored.is_empty(), !ours, "player {}", seen.id);
+            assert!(!ours || seen.explored == told.explored);
+            met_early += seen.met.len();
+        }
+    }
+    assert!(met_early > 100, "only {met_early} meetings");
+}

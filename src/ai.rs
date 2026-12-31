@@ -8436,14 +8436,16 @@ impl BasicAi {
     /// seat, which carries a live rival's public Production total. Empty on a
     /// native board, where the cities are the whole reading.
     pub(crate) fn seat_production_per_turn(g: &Game, seat: usize) -> f64 {
+        if let Some(told) = g.told_yields(seat).and_then(|told| told.production) {
+            return told - g.player_yield_extras(seat).production;
+        }
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
         g.player_city_ids(seat)
             .into_iter()
             .map(|city| g.city_yields(city).production)
             .sum::<f64>()
-            + g.observed_yield_adjustments
-                .get(&seat)
+            + g.yield_correction(seat)
                 .map_or(0.0, |adjustment| adjustment.production)
     }
 

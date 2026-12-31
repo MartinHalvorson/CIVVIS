@@ -15,28 +15,65 @@ body{width:1920px;height:1080px;background:#04060f;color:#eef2f4;font:600 15px/1
 #era{font-size:20px;font-weight:700}
 #war{font-size:14.5px;font-weight:600;white-space:nowrap;height:20px;overflow:hidden}#war b{color:#ff7a6c;margin-right:8px}#war span{margin-right:13px}#war.calm b{color:#7fe0a0}#war.won{color:#ffdb85;font-size:17px;font-weight:700}
 #map{position:absolute;left:1280px;top:124px;width:640px;height:366px}
-#news,#race{position:absolute;left:1286px;width:628px;border:1px solid #1c2a3b;border-radius:6px;background:#070c18;padding:10px 16px}
-#news{top:496px;height:164px}#race{top:666px;height:408px;padding:8px 16px}
+#mind,#news,#race{position:absolute;left:1286px;width:628px;border:1px solid #1c2a3b;border-radius:6px;background:#070c18;padding:10px 16px}
+#mind{top:496px;height:95px;padding:7px 14px;border-color:#2b4a55;background:#081620}
+#mind .l{align-items:center;height:24px;margin-bottom:2px}
+#mind .l b{border-radius:4px;padding:1px 9px;font-size:16px;margin-right:10px}
+#mind .l span{font-size:15px;color:#cfe0e6;font-weight:600}#mind .l em{font-style:normal;font-size:13px;letter-spacing:1.2px;color:#8fa3ad;font-weight:700}#mind .l em i{font-style:normal;color:var(--tone,#ffe07a);margin-left:7px;letter-spacing:.6px;font-size:15px}
+#mind p{display:flex;font-size:15.5px;line-height:18.5px;white-space:nowrap;color:#eef6f8}
+#mind p i{font-style:normal;flex:0 0 58px;font-size:12px;letter-spacing:1px;color:#7fb5bd;font-weight:700}
+#mind p span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#news{top:597px;height:126px;padding:5px 14px}#news h3{margin-bottom:2px}
+#race{top:729px;height:345px;padding:4px 11px}
 h3{font-size:13px;letter-spacing:2.4px;color:#ffd577;font-weight:700;margin-bottom:5px}
-#news p{font-size:17px;line-height:24.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#news p{font-size:16px;line-height:19.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #news p i{font-style:normal;color:#8fa3ad;display:inline-block;width:58px;font-weight:700}
-.war{color:#ff9d8f}.peace{color:#8fe6ad}.take{color:#ffc77d}.faith{color:#d9e2ff}.wonder{color:#ffe9a6}
-#race h2{font-size:14px;letter-spacing:2.6px;text-align:center;font-weight:700;margin-bottom:2px}
-#grid{display:grid;grid-template-columns:1fr 1fr;column-gap:26px;row-gap:8px}
-.c{height:118px}.c .t{font-size:14px;letter-spacing:1.6px;font-weight:700;border-bottom:1px solid #26364a;padding-bottom:2px;margin-bottom:2px}.c .t span{font-size:11.5px;color:#c3ced3;letter-spacing:1px}
-.r{position:relative;display:flex;justify-content:space-between;font-size:15.5px;line-height:22px}
-.r u{position:absolute;left:14px;bottom:0;height:2.5px;border-radius:2px}.r em{font-style:normal}.r em::before{content:"";display:inline-block;width:8px;height:8px;border-radius:5px;margin-right:7px;background:var(--k);box-shadow:0 0 0 1px #fff5}
+#news .notice{display:flex;align-items:baseline}
+#news .notice i{flex:none}
+#news .notice span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#news .notice b{margin-left:10px;color:#9fd8ff;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.war{color:#ff9d8f}.peace{color:#8fe6ad}.take{color:#ffc77d}.faith{color:#d9e2ff}.wonder{color:#ffe9a6}.launch{color:#9fd8ff}
+#race h2{height:22px;font-size:14px;font-weight:700;letter-spacing:2px;align-items:center;padding-bottom:2px}
+#clock{width:132px;color:#ffe07a;font-size:13px;letter-spacing:.5px;display:flex;gap:6px;align-items:center}
+#diplo{width:132px;text-align:right;font-size:13px;letter-spacing:.6px;color:#ff9585}
+#grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px;row-gap:4px}
+.c{height:102px;--track:#243042}
+.c .t{font-size:14px;letter-spacing:1.3px;font-weight:700;height:18px;line-height:17px;border-bottom:1px solid #26364a;color:var(--tone)}
+.c .t span{font-size:11.5px;color:#bbced8;letter-spacing:.8px}
+.c p{color:#98aabd;font-size:14px;margin:10px 0}
+.r{position:relative;display:flex;gap:6px;align-items:baseline;font-size:15.5px;line-height:15px;height:21px;white-space:nowrap}
+.r em{height:18px;font-style:normal;overflow:hidden;text-overflow:ellipsis;margin-right:auto}
+.r em::before{content:"";display:inline-block;width:8px;height:8px;border-radius:5px;margin:0 6px 1px 1px;background:var(--k);box-shadow:0 0 0 1px #fff5}
+.r small{font-size:14px;color:#bfd1dd}.c strong{color:#ffe07a;font-size:13px}
+.r em.winner{color:#ffe07a;font-weight:700}
+.r small.eta{color:var(--tone)}
+.r:has(.eta){gap:4px}
+.r:has(.eta) em.long{font-size:14px;letter-spacing:-.3px}
+.meters{position:absolute;left:15px;right:0;bottom:0;display:flex;gap:6px}
+.r .meter,.r .dots{height:3px}
+.meter,.dots{flex:1;display:flex;height:4.5px;border-radius:3px;background:var(--track,#303947);overflow:hidden}
+.meter:first-child:not(:last-child){flex:1.65}
+.meter i{border-radius:3px;background:var(--tone,#ffe07a)}
+.dots{gap:4px;background:none}.dots i{flex:1;background:var(--track);border-radius:3px}.dots .on{background:var(--tone)}
 #table{position:absolute;left:0;top:722px;width:1280px;height:358px;padding:4px 8px}
-.row{display:grid;grid-template-columns:44px 136px 80px 318px repeat(12,1fr);align-items:center;height:31px;font-size:16.5px;font-weight:700;border-radius:4px;margin-bottom:2px;text-align:center}
+.row{display:grid;grid-template-columns:44px 136px 80px 318px repeat(14,minmax(0,1fr));align-items:center;height:31px;font-size:16.5px;font-weight:700;border-radius:4px;margin-bottom:2px;text-align:center}
 .row.h{height:21px;font-size:12px;letter-spacing:.8px;color:#dfe7ea;margin:0}
+.row.h .source{float:right;margin-right:11px;color:#b9d7ea;font-weight:600;letter-spacing:0}
 .row>:nth-child(-n+4){text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:7px}
 .row.p{background:linear-gradient(90deg,var(--k) 0 578px,#0a1120 578px);box-shadow:inset 0 0 0 1px var(--k)}.row.p>:nth-child(-n+4){color:var(--i)}
-.row.gone{opacity:.55}.row .s{font-size:12.5px}.row .s b{background:#c0241d;color:#fff;border-radius:3px;padding:1px 5px}.row .who{font-size:13.5px;letter-spacing:-.1px}
-.row .best{box-shadow:0 0 0 1.5px #fff9;border-radius:4px;margin:0 6px;line-height:22px}
+.row.gone{opacity:.55}.row .s{font-size:12.5px}.row .s b{background:#c0241d;color:#fff;border-radius:3px;padding:1px 5px}.row .who{font-size:13.5px;letter-spacing:-.1px;padding-right:6px}
+.row .best{box-shadow:0 0 0 1.5px #fff9;border-radius:4px;margin:0 3px;line-height:22px}
 #last{position:absolute;top:360px;left:0;width:640px;height:360px;padding:40px;background:linear-gradient(155deg,#14243b,#080e1b);border-top:3px solid #ffd577}
 #last h3,#orders h3{font-size:17px;letter-spacing:3px}
 #last h2{font:600 38px/1.15 Palatino,serif;margin:20px 0 14px}
 #last p{font-size:22px;line-height:1.5;color:#c4d4e4}
+#orderMap{position:absolute;left:0;top:360px;width:640px;height:360px;background:#0c1727;border-top:3px solid #ffd577}
+#orderMap h3{margin:0 18px;line-height:45px;font-size:17px;letter-spacing:1px}
+#orderMap h3 span{color:#fff;letter-spacing:0;font-size:20px}
+#orderMap canvas{width:640px;height:232px;display:block;background:#122037}
+#places{display:flex;justify-content:center;gap:42px;line-height:46px;font-size:21px;color:#75faff}
+#places b{color:#ffe077}
+#orderMap p{font-size:17px;text-align:center;color:#c4d4e4}
 #orders{position:absolute;left:654px;top:0;width:612px;height:720px;padding-top:16px}
 #orders h3{margin:0 0 16px 16px}
 #orders article{padding:8px 16px;border-top:1px solid #26364a;height:109px;background:#0b1322}
@@ -51,6 +88,12 @@ h3{font-size:13px;letter-spacing:2.4px;color:#ffd577;font-weight:700;margin-bott
     <h2>Camera interruption</h2>
     <p>The game continued while the camera missed some moves. The map still updates. The log lists orders as issued, including any the game refused.</p>
   </div>
+  <div id="orderMap" hidden>
+    <h3 class="l">LAST FRAME ABOVE · CAMERA HOLD <span id="actor"></span></h3>
+    <canvas id="local" width="1280" height="464"></canvas>
+    <div id="places"></div>
+    <p>The game can refuse an order or take a different route.</p>
+  </div>
   <div id="orders"><h3 class="l">RECORDED ORDERS <span>Newest first</span></h3><div id="moves"></div></div>
 </div>
 <div id="head">
@@ -59,8 +102,9 @@ h3{font-size:13px;letter-spacing:2.4px;color:#ffd577;font-weight:700;margin-bott
   <div id="war" style="margin-top:3px"></div>
 </div>
 <canvas id="map" width="1280" height="732"></canvas>
+<div id="mind"></div>
 <div id="news"></div>
-<div id="race"><h2>VICTORY RACE</h2><div id="grid"></div></div>
+<div id="race"><h2 class="l"><span id="clock"></span>VICTORY TRACKER<span id="diplo"></span></h2><div id="grid"></div></div>
 <div id="table"></div>
 <script>
 const $ = id => document.getElementById(id), esc = t => String(t).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`);
@@ -81,17 +125,57 @@ const overlaps = (a, b, gap = 0) => a[0] < b[0] + b[2] + gap && b[0] < a[0] + a[
 
 // Use this frame's capital, then its first known city. A border can appear before either.
 // Keep a stable home through changes of score and population. Never follow a wandering unit.
-function civLabels(s, at, g) {
-  const {width, height} = g.canvas, pins = [], labels = [];
+function civSites(s) {
+  const sites = [];
   for (const row of s.rows) {
-    if (row.gone || !row.met || !row.name || row.name === '?') continue;
-    const towns = s.cities.filter(c => c.o === row.id && !c.minor);
+    if (row.gone || !row.name || row.name === '?') continue;
+    const towns = row.met ? s.cities.filter(c => c.o === row.id && !c.minor) : [];
     let home = towns.find(c => c.cap) || towns[0];
-    if (!home) {
+    if (!home && row.met) {
       for (const p of plots.values()) {
         if (p.o === row.id && !s.cities.some(c => c.x === p.x && c.y === p.y)) { home = p; break; }
       }
     }
+    sites.push({row, home});
+  }
+  return sites;
+}
+
+// The standings can name a participant long before the first visible border.
+// Give those names their own space so a viewer can account for the whole field.
+const keyTitle = 'Not yet located', keyFont = '700 29px "Avenir Next",Arial';
+function mapKey(sites, g) {
+  const names = sites.filter(s => !s.home).map(s => s.row).sort((a, b) => a.name.localeCompare(b.name, 'en'));
+  g.font = keyFont;
+  const start = Math.ceil(g.measureText(keyTitle).width) + 74, items = [];
+  let x = start, y = 29;
+  for (const row of names) {
+    const w = Math.ceil(g.measureText(row.name).width);
+    if (x + w > g.canvas.width - 18) { x = start; y += 42; }
+    items.push({row, x, y});
+    x += w + 64;
+  }
+  return {items, height: items.length ? y + 27 : 0};
+}
+
+function drawKey(g, key) {
+  if (!key.height) return;
+  const top = g.canvas.height - key.height;
+  g.fillStyle = '#132034'; g.fillRect(0, top, g.canvas.width, key.height);
+  g.fillStyle = '#30435d'; g.fillRect(0, top, g.canvas.width, 2);
+  g.font = keyFont; g.textAlign = 'left'; g.textBaseline = 'middle';
+  g.fillStyle = '#b8ccdf'; g.fillText(keyTitle, 18, top + 29);
+  for (const {row, x, y} of key.items) {
+    g.beginPath(); g.arc(x - 21, top + y - 1, 10, 0, 7);
+    g.fillStyle = row.colors[0]; g.fill();
+    g.lineWidth = 2; g.strokeStyle = '#95a5b9'; g.stroke();
+    g.fillStyle = '#f0f5fb'; g.fillText(row.name, x, top + y);
+  }
+}
+
+function civLabels(sites, at, g, height) {
+  const {width} = g.canvas, pins = [], labels = [];
+  for (const {row, home} of sites) {
     if (!home) continue;
     const [x, y] = at(home.x, home.y);
     pins.push({row, x, y, w: Math.ceil(g.measureText(row.name).width) + 26});
@@ -151,15 +235,16 @@ function drawCivs(g, labels) {
 function drawMap(s) {
   const cv = $('map'), g = cv.getContext('2d');
   g.fillStyle = '#0a1220'; g.fillRect(0, 0, cv.width, cv.height);
-  if (!plots.size) return;
+  const sites = civSites(s), key = mapKey(sites, g), height = cv.height - key.height;
+  if (!plots.size) return drawKey(g, key);
   // Fit what is known, cutting the round world at its widest unknown gap, and never closer than 30 columns.
   const cols = new Set(); let y0 = 1e9, y1 = -1;
   for (const p of plots.values()) { cols.add(p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
   let x0 = 0, n = W, run = 0, gap = 0;
   for (let i = 0; i < 2 * W; i++) if (cols.has(i % W)) run = 0; else if (++run > gap && run <= W) { gap = run; x0 = (i + 1) % W; n = W - gap; }
   const wide = Math.max(n + 3, 30), tall = Math.max(y1 - y0 + 4, 18);
-  const R = Math.min(cv.width / ((wide + .5) * Math.sqrt(3)), cv.height / ((tall + .35) * 1.5)), dx = R * Math.sqrt(3), dy = R * 1.5, cx = x0 + n / 2, cy = (y0 + y1) / 2;
-  const at = (x, y) => { const d = ((x - cx) % W + W + W / 2) % W - W / 2; return [cv.width / 2 + (d + .5 + (y & 1 ? .5 : 0)) * dx - dx / 4, cv.height / 2 - (y - cy) * dy]; };
+  const R = Math.min(cv.width / ((wide + .5) * Math.sqrt(3)), height / ((tall + .35) * 1.5)), dx = R * Math.sqrt(3), dy = R * 1.5, cx = x0 + n / 2, cy = (y0 + y1) / 2;
+  const at = (x, y) => { const d = ((x - cx) % W + W + W / 2) % W - W / 2; return [cv.width / 2 + (d + .5 + (y & 1 ? .5 : 0)) * dx - dx / 4, height / 2 - (y - cy) * dy]; };
   const hex = (X, Y, r) => { g.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 180 * (60 * i - 30); g[i ? 'lineTo' : 'moveTo'](X + r * Math.cos(a), Y + r * Math.sin(a)); } g.closePath(); };
   for (const p of plots.values()) {
     const [X, Y] = at(p.x, p.y), k = s.colors[p.o];
@@ -186,7 +271,7 @@ function drawMap(s) {
   }
   const font = '700 31px "Avenir Next",Arial';
   g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
-  const labels = civLabels(s, at, g), put = labels.flatMap(l => [l.box, [l.x - 10, l.y - 10, 20, 20]]);
+  const labels = civLabels(sites, at, g, height), put = labels.flatMap(l => [l.box, [l.x - 10, l.y - 10, 20, 20]]);
   const F = 20, r = Math.max(5, R * .62);
   for (const c of s.cities) {
     const [X, Y] = at(c.x, c.y), k = s.colors[c.o] || ['#ddd', '#222'];
@@ -199,36 +284,269 @@ function drawMap(s) {
     if (!c.name || ((c.minor || !c.cap) && R < 13) || labels.some(l => l.row.id === c.o && l.row.name === c.name)) continue;
     const [X, Y] = at(c.x, c.y), w = g.measureText(c.name).width + 12, h = F + 4, gap = Math.max(16, r + 6);
     const b = [Y + gap, Y - gap - h].map(t => [X - w / 2, t, w, h]).find(box =>
-      box[0] > 0 && box[0] + w < cv.width && box[1] > 0 && box[1] + h < cv.height && !put.some(q => overlaps(box, q, 5)));
+      box[0] > 0 && box[0] + w < cv.width && box[1] > 0 && box[1] + h < height && !put.some(q => overlaps(box, q, 5)));
     if (!b) continue;
     put.push(b); g.fillStyle = 'rgba(4,8,16,.86)'; g.beginPath(); g.roundRect(...b, 4); g.fill();
     g.fillStyle = '#eef3f8'; g.fillText(c.name, X, b[1] + b[3] / 2 + 1);
   }
   g.font = font;
   drawCivs(g, labels);
+  drawKey(g, key);
 }
 
 const num = v => v == null ? '–' : Math.abs(v) >= 9999.5 ? (v / 1000).toFixed(1) + 'k' : String(Math.round(v));
-function race(title, colour, sub, share, show, rows) {
-  const top = [...rows].filter(r => r.met && !r.gone && share(r) != null).sort((a, b) => share(b) - share(a)).slice(0, 4);
-  return `<div class="c"><div class="t l" style="color:${colour}">${title}<span>${sub}</span></div>` + top.map(r => `<div class="r" style="--k:${r.colors[0]}"><em>${esc(r.name)}</em>${show(r)}` +
-    `<u style="width:calc(${Math.max(0, Math.min(1, share(r)))} * (100% - 14px));background:${colour}"></u></div>`).join('') + '</div>';
+function meter(fraction) {
+  if (fraction == null) return '<span class="meter"></span>';
+  return '<span class="meter"><i style="width:' + Math.max(0, Math.min(100, 100 * fraction)) + '%"></i></span>';
 }
-const COLS = [['CITY', 'city', '#fff'], ['POP', 'pop', '#a9f08f'], ['TECH', 'techs', '#7fd0ff'], ['CIVIC', 'civics', '#dcaaff'], ['SCI', 'science', '#7fd0ff'], ['CUL', 'culture', '#dcaaff'],
-  ['TOUR', 'tour', '#dcaaff'], ['FAITH', 'faith', '#fff'], ['GOLD', 'gold', '#ffe07a'], ['MIL', 'mil', '#ff9a8f'], ['WNDR', 'wonder', '#fff'], ['SCORE', 'score', '#ffe9a6']];
+
+function tracker(s) {
+  const rows = s.rows.filter(r => r.met && !r.gone);
+  const ratio = (value, goal) => value != null && goal > 0 ? value / goal : null;
+  const stat = n => '<small>' + num(n) + '</small>';
+  const pace = turns => !s.over && turns > 0 && turns < 100
+    ? '<small class="eta">~' + Math.ceil(turns) + 't</small>' : '';
+  const share = n => s.cityTotal > 0 && n != null && n <= s.cityTotal
+    ? stat(n) + '<small>' + num(100 * n / s.cityTotal) + '%</small>' : stat(n);
+  const most = key => Math.max(1, ...rows.map(r => r[key] ?? 0));
+
+  function lane(kind, title, tone, hint, detail) {
+    const entries = [];
+    for (const r of rows) {
+      const won = Boolean(kind && r.won && s.victory === kind);
+      const fields = detail(r);
+      if (!fields && !won) continue;
+      const [rank, text, bars, reached] = fields || [[], '', ''];
+      entries.push({r, won, rank, text, bars, reached});
+    }
+    entries.sort((a, b) => {
+      if (a.won !== b.won) return b.won - a.won;
+      for (let i = 0; i < a.rank.length; ++i) {
+        const d = (b.rank[i] ?? -1) - (a.rank[i] ?? -1);
+        if (d) return d;
+      }
+      return a.r.id - b.r.id;
+    });
+    const empty = kind === 'Religious' ? 'No religion reported yet' : 'Awaiting the first rankings';
+    // If the result precedes the last ranking, keep the separate count
+    // (e.g. cities) and omit just the unfinished fraction.
+    const badge = '<strong>WON</strong>';
+    const complete = entries[0]?.won && entries[0].reached;
+    function finishing(r) {
+      const [n, unit] = kind === 'Religious' ? [r.faiths, 'cities'] : kind === 'Domination' ? [r.city, 'cities']
+        : kind === 'Science' ? [r.techs, 'techs'] : kind === 'Culture' ? [r.civics, 'civics'] : [];
+      return (n > 0 ? '<small>' + num(n) + ' ' + unit + '</small>' : '') + badge;
+    }
+    return '<div class="c" style="--tone:' + tone + '"><div class="t l">' + title + (complete ? badge : '') + '<span>' + hint + '</span></div>' +
+      (entries.length ? '' : '<p>' + empty + '</p>') +
+      entries.slice(0, 4).map(({r, won, text, bars}) => {
+        const resultOnly = won && !complete;
+        const name = won ? '<em class="winner">' : r.name.length > 13 ? '<em class="long">' : '<em>';
+        return '<div class="r" style="--k:' + r.colors[0] + '">' + name + esc(r.name) + '</em>' +
+          (resultOnly ? finishing(r) : text) + '<div class="meters">' + (resultOnly ? meter(1) : bars) + '</div></div>';
+      }).join('') + '</div>';
+  }
+
+  const science = lane('Science', 'SCIENCE', '#69c8ff', 'TECHS · SPACE RACE', r => {
+    const flying = r.launched || r.distance > 0;
+    if (r.techs == null && r.launches == null && !flying) return;
+    const flight = ratio(r.distance, r.goal);
+    const dots = Array.from({length: 4}, (_, i) => i < r.launches ? '<i class="on"></i>' : '<i></i>').join('');
+    const race = flying ? meter(flight) : r.launches == null ? meter(null) : '<span class="dots">' + dots + '</span>';
+    const speed = r.speed == null ? '' : '<small>+' + num(r.speed) + ' ly/t</small>';
+    // At the speed reported this turn. Extra lasers and power cuts can change it.
+    const arrival = flight != null && r.speed > 0 ? pace((r.goal - r.distance) / r.speed) : '';
+    const target = flight == null ? '' : '/' + num(r.goal);
+    const distance = r.distance == null ? 'Expedition' : num(r.distance) + target + ' ly';
+    const stage = r.spaceMilestone ? esc(r.spaceMilestone) + ' ' : '';
+    const progress = r.launches == null ? '' : stage + num(r.launches) + '/4';
+    const text = flying ? distance + speed + arrival : progress;
+    return [[flying ? 4 : r.launches, flight, r.techs, r.science], stat(r.techs) + text,
+            meter(ratio(r.techs, s.techTotal)) + race, flight >= 1];
+  });
+  const culture = lane('Culture', 'CULTURE', '#d59bff', 'CIVICS · TOURISTS', r => {
+    if (r.civics == null && r.tourists == null) return;
+    const progress = ratio(r.tourists, r.needed);
+    return [[progress, r.tourists, r.civics, r.culture], stat(r.civics) + num(r.tourists) + '/' + num(r.needed) + pace(r.cultureTurns),
+            meter(ratio(r.civics, s.civicTotal)) + meter(progress), progress >= 1];
+  });
+  const religion = lane('Religious', 'RELIGION', '#f3f0d8', 'CITIES · CIVS', r => {
+    if (r.faiths == null) return;
+    const progress = ratio(r.converted, r.religionTarget);
+    return [[progress, r.faiths], share(r.faiths) + num(r.converted) + '/' + num(r.religionTarget),
+            meter(ratio(r.faiths, s.cityTotal)) + meter(progress), progress >= 1];
+  });
+  const domination = lane('Domination', 'DOMINATION', '#ff8880', 'CITIES · CAPITALS', r => {
+    if (r.capitals == null) return;
+    return [[r.capitals, r.city, r.mil], share(r.city) + num(r.capitals) + '/' + s.rows.length,
+            meter(ratio(r.city, s.cityTotal)) + meter(r.capitals / s.rows.length), r.capitals >= s.rows.length];
+  });
+  const points = (key, max) => r => r[key] == null ? null : [[r[key]], num(r[key]), meter(r[key] / max), r[key] >= max];
+  const score = lane('Score', 'SCORE', '#ffe07a', 'TURN ' + s.turn + '/' + s.max, points('score', most('score')));
+  const sixth = s.diplomatic
+    ? lane('Diplomatic', 'DIPLOMACY', '#80eabe', 'VICTORY POINTS', r =>
+        r.dvp == null ? null : [[r.dvp], num(r.dvp) + '/20', meter(r.dvp / 20), r.dvp >= 20])
+    : lane(null, 'MILITARY', '#ffab96', 'STRENGTH', points('mil', most('mil')));
+  return science + culture + religion + domination + score + sixth;
+}
+
+const COLS = [['CITY', 'city', '#fff'], ['POP', 'pop', '#a9f08f'], ['PROD', 'prod', '#ffc88a'], ['TECH', 'techs', '#7fd0ff'], ['CIVIC', 'civics', '#dcaaff'], ['SCI', 'science', '#7fd0ff'], ['CUL', 'culture', '#dcaaff'],
+  ['TOUR', 'tour', '#dcaaff'], ['FAITH', 'faith', '#fff'], ['GOLD', 'gold', '#ffe07a'], ['UNITS', 'units', '#bcd7e6'], ['MIL', 'mil', '#ff9a8f'], ['WNDR', 'wonder', '#fff'], ['SCORE', 'score', '#ffe9a6']];
 const ink = ([a, b]) => light(a) > .6 ? '#0b111b' : Math.abs(light(b) - light(a)) > .3 ? b : '#fff';
+
+// Keep a requested tile and its origin in view, including moves across the map seam.
+function orderView(e, width, height) {
+  const valid = p => Array.isArray(p) && p.length === 2 && p.every(n => Number.isSafeInteger(n) && n >= 0) && p[0] < W;
+  if (!valid(e?.from)) return null;
+  // The watcher sends [-1, -1] for orders such as spreading a religion.
+  // The log gives the unit's tile, but no destination to point to.
+  const originOnly = Array.isArray(e.to) && e.to.length === 2 && e.to.every(n => n === -1);
+  if (!originOnly && !valid(e.to)) return null;
+  const [x, y] = e.from;
+  const offset = (a, b) => {
+    const delta = a - x + ((b & 1) - (y & 1)) / 2;
+    return [Math.sqrt(3) * (delta - W * Math.round(delta / W)), 1.5 * (y - b)];
+  };
+  const [dx, dy] = originOnly ? [0, 0] : offset(...e.to);
+  // The target ring still needs room at the edge when the hexes get small.
+  const radius = Math.min(66, (width - 40) / (Math.abs(dx) + 4), (height - 40) / (Math.abs(dy) + 3));
+  function at(a, b) {
+    const [u, v] = offset(a, b);
+    return [width / 2 + radius * (u - dx / 2), height / 2 + radius * (v - dy / 2)];
+  }
+  return {at, radius, start: at(x, y), end: originOnly ? null : at(...e.to), moves: Boolean(dx || dy)};
+}
+
+function drawOrder(s, e) {
+  const cv = $('local'), {width, height} = cv;
+  const view = orderView(e, width, height);
+  if (!view || !plots.size) return false;
+  const {at, radius, start, end, moves} = view, g = cv.getContext('2d');
+  const actor = s.rows.find(r => r.met && r.id === e.pid);
+  $('actor').textContent = (actor?.name || 'Player ' + e.pid) + ' · Turn ' + e.turn;
+  $('places').innerHTML = end ? (moves ? '● From ' + e.from.join(', ') : '') +
+    '<b>◎ ' + (moves ? 'Requested ' : 'Order at ') + e.to.join(', ') + '</b>' :
+    '● Unit at ' + e.from.join(', ') + '<b>No target tile recorded</b>';
+  g.clearRect(0, 0, width, height);
+  // Use the same revealed terrain as the world map. Leave unexplored areas dark.
+  g.save();
+  for (const p of plots.values()) {
+    const [x, y] = at(p.x, p.y);
+    if (x < -radius || x > width + radius || y < -radius || y > height + radius) continue;
+    g.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const angle = Math.PI / 6 * (2 * i - 1);
+      g.lineTo(x + radius * Math.cos(angle), y + radius * Math.sin(angle));
+    }
+    g.closePath();
+    g.fillStyle = ground(p); g.fill();
+    g.strokeStyle = '#0a162a80'; g.lineWidth = 2; g.stroke();
+    if (p.o >= 0 && s.colors[p.o]) {
+      g.fillStyle = s.colors[p.o][0]; g.globalAlpha = .25; g.fill(); g.globalAlpha = 1;
+    }
+  }
+  g.fillStyle = '#05122640'; g.fillRect(0, 0, width, height);
+  const gold = '#ffe077', dark = '#071322';
+  const size = Math.max(12, .32 * radius);
+  function mark(point, r, color) {
+    g.beginPath(); g.arc(...point, r, 0, 2 * Math.PI);
+    g.fillStyle = color; g.fill();
+  }
+  if (moves) {
+    // Connect endpoints only. There is no evidence here that the order succeeded.
+    const dx = end[0] - start[0], dy = end[1] - start[1];
+    g.save(); g.translate(...start); g.rotate(Math.atan2(dy, dx));
+    const tip = Math.hypot(dx, dy) - size - 7;
+    g.beginPath(); g.moveTo(0, -5); g.lineTo(tip - size, -5); g.lineTo(tip - size, -size * .75);
+    g.lineTo(tip, 0); g.lineTo(tip - size, size * .75); g.lineTo(tip - size, 5); g.lineTo(0, 5); g.closePath();
+    g.lineJoin = 'round'; g.lineWidth = 8; g.strokeStyle = dark; g.stroke();
+    g.fillStyle = '#fff'; g.fill(); g.restore();
+  }
+  if (moves || !end) {
+    mark(start, size, dark); mark(start, size * .7, '#75faff');
+  }
+  if (end) {
+    mark(end, size * 1.25, dark); mark(end, size, gold); mark(end, size * .59, dark); mark(end, size * .26, gold);
+  }
+  g.restore();
+  return true;
+}
+
+function orderText(text) {
+  return String(text).replace(/^Apostle evangelize belief:belief ([a-z ]+)$/i,
+    (_, belief) => 'Apostle selects ' + belief.replace(/\b[a-z]/g, c => c.toUpperCase()));
+}
+
+function orderTiles(e) {
+  const tile = p => Array.isArray(p) && p.length === 2 && p.every(n => Number.isSafeInteger(n) && n >= 0) && p[0] < W ? p.join(', ') : '';
+  const from = tile(e.from), to = tile(e.to);
+  return from && to && to !== from ? from + ' → ' + to : from;
+}
 
 function showOrders(s) {
   $('camera').hidden = !s.orders;
   if (!s.orders) return;
-  const tile = p => Array.isArray(p) && p.length === 2 && p.every(n => Number.isInteger(n) && n >= 0) ? p.join(', ') : '';
+  $('last').hidden = drawOrder(s, s.orders.at(-1));
+  $('orderMap').hidden = !$('last').hidden;
   $('moves').innerHTML = s.orders.slice().reverse().map(e => {
     const r = s.rows.find(row => row.id === e.pid && row.met);
     const colors = r ? r.colors : ['#26364a', '#fff'];
-    const from = tile(e.from), to = tile(e.to), where = from ? from + (to && to !== from ? ' → ' + to : '') : '';
     return `<article><div class="l"><b style="background:${colors[0]};color:${ink(colors)}">${esc(r ? r.name : 'Player ' + e.pid)}</b>` +
-      `<span>${where}</span><span>Turn ${esc(e.turn)}</span></div><p>${esc(e.text)}</p></article>`;
+      `<span>${orderTiles(e)}</span><span>Turn ${esc(e.turn)}</span></div><p>${esc(orderText(e.text))}</p></article>`;
   }).join('');
+}
+
+// Whose turn is on camera, what it plays for and why. The reasons are its own log's.
+const GOALS = {Science: '#69c8ff', Culture: '#d59bff', Religion: '#f3f0d8', Domination: '#ff8880', Diplomacy: '#80eabe', Score: '#ffe07a'};
+function planLabel(m) {
+  if (!m.goal) return '';
+  const before = m.previousGoal ? `${esc(m.previousGoal)} →` : 'PLAYS FOR';
+  return `<em>${before}<i>${esc(m.goal)}</i></em>`;
+}
+function mind(s) {
+  const m = s.mind, box = $('mind');
+  if (!m) { box.innerHTML = '<div class="l"><span>The first turn is about to start</span></div>'; return; }
+  const chip = r => `<b style="background:${r.colors[0]};color:${ink(r.colors)}">${esc(r.name)}</b>`;
+  if (m.others) {
+    const rows = m.others.map(id => s.rows.find(r => r.id === id)).filter(r => r && !r.gone);
+    box.innerHTML = '<div class="l"><span>RHAI and the city-states are moving</span></div><div class="l" style="height:auto;justify-content:flex-start">' + rows.map(chip).join('') + '</div>';
+    return;
+  }
+  const r = s.rows.find(row => row.id === m.seat);
+  box.style.setProperty('--tone', GOALS[m.goal] || '');
+  box.innerHTML = `<div class="l"><div>${r ? chip(r) : ''}<span>${esc(m.handle)}</span></div>${planLabel(m)}</div>` +
+    m.lines.map(([label, text]) => `<p><i>${esc(label)}</i><span>${esc(text)}</span></p>`).join('');
+  for (const line of box.querySelectorAll('p span')) fit(line, 15.5, 13);
+}
+
+// The size at which a line fits its box, never below the smallest one.
+function fit(element, size, least) {
+  for (element.style.fontSize = size + 'px'; size > least && element.scrollWidth > element.clientWidth;) element.style.fontSize = (size -= .5) + 'px';
+}
+
+function news(s) {
+  if (s.notices?.length) {
+    return '<h3>RECORDED ORDERS · BRIEF CAMERA HOLD</h3>' + s.notices.slice().reverse().map(e => {
+      const r = s.rows.find(row => row.id === e.pid && row.met);
+      const who = esc(r ? r.name : 'Player ' + e.pid), where = orderTiles(e);
+      return `<p class="notice"><i>T${esc(e.turn)}</i><span>${who} · ${esc(orderText(e.text))}</span>` +
+        (where ? `<b>${where}</b>` : '') + '</p>';
+    }).join('');
+  }
+  return '<h3>LATEST EVENTS</h3>' + s.news.map(e =>
+    '<p class="' + e.kind + '"><i>T' + esc(e.turn) + '</i>' + esc(e.text) + '</p>').join('');
+}
+
+function drawNews(s) {
+  $('news').innerHTML = news(s);
+  for (const line of $('news').querySelectorAll('.notice span')) {
+    fit(line, 16, 13);
+    // Keep the whole order even when a long name leaves no room for tiles.
+    if (line.scrollWidth > line.clientWidth && line.nextElementSibling) {
+      line.nextElementSibling.remove();
+      fit(line, 16, 13);
+    }
+  }
 }
 
 function drawTurn(s) {
@@ -243,30 +561,42 @@ function drawTurn(s) {
   $('era').textContent = s.era;
 }
 
+// The private journals count every unit. The native table counts land and naval
+// units. Switch the entire field together, or keep the normal columns.
+function standings(s) {
+  const supplied = s.field && s.rows.every(r => r.gone || s.field[r.id]);
+  const columns = supplied ? COLS.map(([label, k, color]) =>
+    [k === 'units' ? 'L+S*' : k === 'prod' ? 'PROD*' : label, k, color]) : COLS;
+  const rows = supplied ? s.rows.map(r => {
+    const [prod, units] = s.field[r.id] || [null, null];
+    return {...r, prod, units};
+  }) : s.rows;
+  const note = supplied ? '<span class="source">* T' + (s.turn - 1) + ' · L+S = land and naval units</span>' : '';
+  const best = Object.fromEntries(columns.map(([, k]) => [k, Math.max(...rows.map(r => r[k] ?? -1e9))]));
+  return '<div class="row h"><span>#</span><span>CIV</span><span>STATUS</span><span>PLAYER' + note + '</span>' + columns.map(c => `<span>${c[0]}</span>`).join('') + '</div>' +
+    rows.map((r, i) => `<div class="row p ${r.gone ? 'gone' : ''}" style="--k:${r.colors[0]};--i:${labelInk(r.colors[0])}"><span>#${i + 1}</span><span>${esc(r.name)}</span>` +
+      `<span class="s">${r.won ? '<b style="background:#c79a2b">WINNER</b>' : r.gone ? 'eliminated' : !r.met ? 'not met' : r.war ? '<b>AT WAR</b>' : 'at peace'}</span><span class="who">${esc(r.player)}</span>` +
+      columns.map(([, k, c]) => `<span style="color:${c}" class="${best[k] > 0 && r[k] === best[k] ? 'best' : ''}">${num(r[k])}</span>`).join('') + '</div>').join('');
+}
+
 function draw(s) {
-  showOrders(s);
   for (const p of s.plots) plots.set(p.x + ',' + p.y, p);
   W = s.width || W;
+  showOrders(s);
   drawTurn(s);
   const w = $('war'); w.className = s.over ? 'won' : s.wars.length ? '' : 'calm';
   w.innerHTML = s.over ? esc(s.over) : s.wars.length ? '<b>AT WAR</b>' + s.wars.map(([a, b]) => `<span>${esc(a)} × ${esc(b)}</span>`).join('') : '<b>NO WARS</b>';
   for (let hid = 1; w.scrollWidth > w.clientWidth && w.querySelectorAll('span:not(.more)').length > 1; hid++) {
     w.querySelector('.more')?.remove(); [...w.querySelectorAll('span')].pop().remove(); w.insertAdjacentHTML('beforeend', `<span class="more">+${hid} more</span>`);
   }
-  $('news').innerHTML = s.rules ? '<h3>GAME SETUP</h3>' + s.rules.map(l => `<p>${esc(l)}</p>`).join('') : '<h3>LATEST EVENTS</h3>' + s.news.map(l => `<p class="${l.kind}"><i>T${l.turn}</i>${esc(l.text)}</p>`).join('');
-  const most = k => Math.max(1, ...s.rows.map(r => r[k] ?? 0)), all = s.rows.length;
-  $('grid').innerHTML =
-    race('SCIENCE', '#69c8ff', 'TECHS · LAUNCHES', r => r.techs == null ? null : (r.techs / 77 + r.launches + r.flown) / 6, r => `${num(r.techs)} · ${r.launches}/4${r.flown ? ` · ${Math.round(r.flown * 100)}%` : ''}`, s.rows) +
-    race('RELIGION', '#f3f0d8', 'CITIES · CIVS', r => r.faiths == null ? null : (r.converted + r.faiths / 1000) / all, r => `${num(r.faiths)} · ${r.converted}/${all}`, s.rows) +
-    race('CULTURE', '#d59bff', 'TOURISTS NEEDED', r => r.needed ? r.tourists / r.needed + (r.culture || 0) / 1e6 : null, r => `${num(r.tourists)}/${num(r.needed)}`, s.rows) +
-    race('DOMINATION', '#ff8080', 'CAPITALS HELD', r => r.capitals == null ? null : (r.capitals + (r.mil || 0) / most('mil') / 100) / all, r => `${r.capitals}/${all}`, s.rows) +
-    race('SCORE', '#ffe07a', `TURN ${s.turn}/${s.max}`, r => r.score == null ? null : r.score / most('score'), r => num(r.score), s.rows) +
-    race('MILITARY', '#ff9a8f', 'STRENGTH', r => r.mil == null ? null : r.mil / most('mil'), r => num(r.mil), s.rows);
-  const best = Object.fromEntries(COLS.map(([, k]) => [k, Math.max(...s.rows.map(r => r[k] ?? -1e9))]));
-  $('table').innerHTML = '<div class="row h"><span>#</span><span>CIV</span><span>STATUS</span><span>PLAYER</span>' + COLS.map(c => `<span>${c[0]}</span>`).join('') + '</div>' +
-    s.rows.map((r, i) => `<div class="row p ${r.gone ? 'gone' : ''}" style="--k:${r.colors[0]};--i:${ink(r.colors)}"><span>#${i + 1}</span><span>${esc(r.name)}</span>` +
-      `<span class="s">${r.won ? '<b style="background:#c79a2b">WINNER</b>' : r.gone ? 'eliminated' : !r.met ? 'not met' : r.war ? '<b>AT WAR</b>' : 'at peace'}</span><span class="who">${esc(r.player)}</span>` +
-      COLS.map(([, k, c]) => `<span style="color:${c}" class="${best[k] > 0 && r[k] === best[k] ? 'best' : ''}">${num(r[k])}</span>`).join('') + '</div>').join('');
+  mind(s);
+  drawNews(s);
+  $('clock').innerHTML = 'T' + s.turn + '/' + s.max + meter(s.max ? s.turn / s.max : null);
+  $('diplo').textContent = s.diplomatic ? 'Diplomacy on' : 'Diplomacy off';
+  $('diplo').style.color = s.diplomatic ? '#80eabe' : '';
+  $('grid').innerHTML = tracker(s);
+  $('table').innerHTML = standings(s);
+  for (const who of document.querySelectorAll('#table .who')) fit(who, 13.5, 11);
   drawMap(s);
   return document.fonts.ready.then(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(plots.size)))));
 }

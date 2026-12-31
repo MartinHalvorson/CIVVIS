@@ -653,17 +653,14 @@ impl HostCityBuildableMenus {
             self.turn = Some(state.turn);
             self.menus.clear();
         }
-        for city in &mut state.cities {
-            let has_items = city
-                .buildable
-                .as_ref()
-                .is_some_and(|items| !items.is_empty());
-            if has_items {
-                if let Some(items) = city.buildable.as_ref() {
-                    self.menus.insert(city.id, items.clone());
-                }
+        // Only ask for a writable city when carrying a menu. The Workshop
+        // shares the unedited rows with the record used to check orders.
+        for i in 0..state.cities.len() {
+            let city = &state.cities[i];
+            if let Some(items) = city.buildable.as_ref().filter(|items| !items.is_empty()) {
+                self.menus.insert(city.id, items.clone());
             } else if let Some(cached) = self.menus.get(&city.id) {
-                city.buildable = Some(cached.clone());
+                state.cities[i].buildable = Some(cached.clone());
             }
         }
         let owned: std::collections::BTreeSet<i64> =

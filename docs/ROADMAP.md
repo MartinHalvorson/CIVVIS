@@ -8,7 +8,7 @@
 > and [ELO Rankings](https://civvis.ai/charts/elo-rankings/), or play inside
 > Civilization VI via
 > [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
-> ([setup guide](https://civvis.ai/battle-civvis-ai-in-civ-6/)).
+> ([setup guide](https://civvis.ai/steam-mod-civvis-ai-fix/)).
 
 Where the project actually is, and what it is doing next. History below is
 kept for orientation; the current-state section and the ranked objectives are

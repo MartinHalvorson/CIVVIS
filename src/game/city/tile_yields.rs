@@ -1016,6 +1016,11 @@ impl Game {
         total
     }
 
+    /// The one effect by which a policy card changes what a plot yields.
+    pub(crate) fn card_effect_on_tiles() -> Name {
+        CityYieldNames::get().improved_strategic_production
+    }
+
     /// The pantheon of `pid`, with what a policy card pays for an improved strategic resource
     /// (Resource Management in the league's rules).
     fn pantheon_tile_yields(

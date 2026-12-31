@@ -955,6 +955,22 @@ def drop_names(ours: bbg.Ours) -> int:
     return count
 
 
+def drop_late_sites(older_path: Path, ours: bbg.Ours) -> int:
+    """Take out the features an improvement got later: a Lumber Mill stands in
+    Rainforest, after Mercantilism, in Gathering Storm alone."""
+    sites = set(rows_of(
+        older_path, "select ImprovementType, FeatureType from Improvement_ValidFeatures"
+    ))
+    count = 0
+    for name, improvement in ours.file("improvements").items():
+        late = improvement.get("feature_after_civic", {})
+        for feature in list(late):
+            if (f"IMPROVEMENT_{name.upper()}", f"FEATURE_{feature.upper()}") not in sites:
+                del late[feature]
+                count += 1
+    return count
+
+
 def rows_of(path: Path, query: str, *values) -> list[tuple]:
     connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
@@ -1113,6 +1129,7 @@ def build(assets: Path, ruleset: str, folder: Path, newest: tuple):
     written["Ages"], wrong = write_ages(stock_path, older_path, ours)
     problems += wrong
     written["Names"] = drop_names(ours)
+    written["Sites"] = drop_late_sites(older_path, ours)
     written["Sources"] = count_sources(older_path, ours)
     written["Cards"] = write_cards(older, ours)
     written["Systems"] = drop_systems(older_path, ours)

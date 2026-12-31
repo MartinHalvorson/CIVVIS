@@ -590,15 +590,20 @@ impl AdvancedAi {
         {
             return false;
         }
-        let large_nobarb = self.large_no_barbarians_planning_game(g);
-        let blocked = self.culture_embargo_unlocated_or_blocked(g, pid, rival);
-        let far = !blocked && Self::culture_embargo_far_across_map(g, pid, rival);
         let living_majors = g.players.iter().filter(|p| p.alive && p.is_major()).count();
         if living_majors < 3 {
             return false;
         }
-        let my_power = g.military_power(pid);
         let progress = self.rival_culture_progress(g, rival);
+        // Every reason below asks for this much. The road to its cities, which most
+        // of them ask about too, is a search of the whole continent.
+        if progress < super::culture_strategy::CULTURE_THREAT_PRESSURE {
+            return false;
+        }
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        let blocked = self.culture_embargo_unlocated_or_blocked(g, pid, rival);
+        let far = !blocked && Self::culture_embargo_far_across_map(g, pid, rival);
+        let my_power = g.military_power(pid);
         let foreign = g.foreign_tourists(rival);
         if self.active_victory_target(g) == Some(VictoryTarget::Culture)
             && progress <= self.rival_culture_progress(g, pid)
@@ -1118,18 +1123,20 @@ impl AdvancedAi {
     /// cities are the whole reading. A board that carries public figures for
     /// `rival` -- the live mirror, or a fogged native view -- holds only the
     /// cities in view, and its total is the host's public Production, carried
-    /// as the production term of `observed_yield_adjustments`; the mirror
+    /// as the production term of `Game::yield_correction`; the mirror
     /// leaves that term at zero when the host does not report it, and the
     /// fogged view never fills it. The host has not reported it since #10702:
     /// among several rivals it is then estimated from the figures the game
     /// shows (`one_war/public_production.rs`). `None` where that fails too.
     pub(crate) fn rival_production_reading(g: &Game, rival: usize) -> Option<f64> {
-        let partial = g.observed_public_empire_stats.contains_key(&rival)
-            || g.observed_yield_adjustments.contains_key(&rival);
-        let reported = g
-            .observed_yield_adjustments
-            .get(&rival)
-            .is_some_and(|adjustment| adjustment.production != 0.0);
+        let partial =
+            g.observed_public_empire_stats.contains_key(&rival) || g.has_yield_correction(rival);
+        let reported = match g.told_yields(rival) {
+            Some(told) => told.production.is_some(),
+            None => g
+                .yield_correction(rival)
+                .is_some_and(|adjustment| adjustment.production != 0.0),
+        };
         (!partial || reported)
             .then(|| crate::ai::BasicAi::seat_production_per_turn(g, rival))
             .or_else(|| public_production::estimate(g, rival))
@@ -1178,8 +1185,8 @@ impl AdvancedAi {
         if front.is_empty() {
             return None;
         }
-        let partial = g.observed_public_empire_stats.contains_key(&target)
-            || g.observed_yield_adjustments.contains_key(&target);
+        let partial =
+            g.observed_public_empire_stats.contains_key(&target) || g.has_yield_correction(target);
         let production = if partial {
             let stats = g.observed_public_empire_stats.get(&target);
             let population = stats

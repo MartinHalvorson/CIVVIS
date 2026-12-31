@@ -406,7 +406,8 @@ impl Game {
         // Every other mission is refused at a city-state and nowhere else (`f7586c` in the
         // installed library), so a Spy in a city that turned free keeps its whole menu.
         if self.players[city.owner].is_city_state() {
-            if expansion {
+            // With nobody else's Envoys to lose Civ VI refuses this one too.
+            if expansion && self.scandal_hits(spy.owner, city.owner).next().is_some() {
                 add("fabricate_scandal", city.pos);
             }
             return actions;
@@ -519,10 +520,14 @@ impl Game {
         if spy.ready_turn > self.turn {
             return Vec::new();
         }
+        // A city-state is a place for a Spy since Rise and Fall, for Fabricate Scandal. The
+        // base game lists the cities of civilizations alone (EspionageChooser.lua:175).
+        let city_states = self.rules.parameters.loyalty;
         let mut actions = Vec::new();
         for city in self.cities.values().filter(|city| {
             self.players[city.owner].alive
                 && !self.players[city.owner].is_barbarian
+                && (city_states || !self.players[city.owner].is_city_state())
                 && Some(city.id) != spy.city
                 && (city.owner == pid || !self.are_allied(pid, city.owner))
                 && (city.owner == pid || self.players[pid].explored.contains(&city.pos))

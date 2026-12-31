@@ -50,6 +50,11 @@ simulation play itself.
 City placement order is ascending city ID, which is allocated as each city is
 placed.
 
+## Watching a simulation
+
+When the turn buttons are available, press `→` to play one turn or `←` to go
+back one turn. A paused simulation stays paused.
+
 ## Watching, or playing
 
 These describe the picture rather than the empire, so they work over a

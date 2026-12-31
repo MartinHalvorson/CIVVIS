@@ -86,9 +86,7 @@ impl AdvancedAi {
                 let (value, destination) =
                     self.best_trade_route_destination(g, pid, cid, strategy)?;
                 let yields = g
-                    .observed_route_options
-                    .get(&(cid, destination))
-                    .copied()
+                    .route_offer(cid, destination)
                     .unwrap_or_else(|| g.trade_route_yields(pid, destination));
                 (self.points_wonder_route_premium(g, pid, Some(cid), yields) > 0.0
                     && value > here + 1e-6)

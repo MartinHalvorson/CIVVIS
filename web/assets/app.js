@@ -3784,6 +3784,11 @@ const RESPONSIVE_TYPE_ROOT_SELECTOR = [
 const responsiveTypeRoots = new Set();
 const responsiveTextRange = document.createRange();
 let responsiveTypeFrame = 0;
+// Nothing is fitted before `app_setup.js` has said what is not to be measured,
+// the text of shut sections first of all, and it says so by setting this. Until
+// then a panel only waits its turn: fitted at once, an opening measured all of
+// it for nobody, and then once more.
+let responsiveTypeReady = false;
 // What the fitter last settled for an element: the rule and the words it
 // fitted, the size it wrote, and the boxes that size left standing. A running
 // simulation changes a handful of figures a turn in panels that hold a hundred
@@ -3800,6 +3805,7 @@ let responsiveTypeFrame = 0;
 // a full pass is a pause in the globe's turn (60 ms to a second, 4 GB laptop).
 const responsiveTypeFits = new WeakMap();
 const responsiveTypeWholeRoots = new Set();
+const responsiveTypeColumnCells = new Map();
 const responsiveTypeWholeAt = new WeakMap();
 const responsiveTypeSettling = new Set();
 let responsiveTypeSettleTimer = 0;
@@ -3838,6 +3844,20 @@ function scheduleResponsiveType(root) {
   if (!root?.isConnected) return;
   if (typeof bumpResponsiveTypeEpoch === "function") { bumpResponsiveTypeEpoch(root); clearResponsiveTextTargetsCache(root); }
   responsiveTypeRoots.add(root); responsiveTypeWholeRoots.add(root);
+  if (!responsiveTypeFrame) responsiveTypeFrame = requestAnimationFrame(fitResponsiveType);
+}
+
+// A panel that is only taller or shorter than it was: a text whose box and its
+// parent's (`responsiveFitBox`) are what they were is let be. One that was cut
+// down leaves the same box in a wider room, so its parent's width is asked too:
+// a taller panel can lose its scroll bar.
+function recheckResponsiveType(root) {
+  if (!root?.isConnected) return;
+  for (const element of responsiveTextTargets(root).keys()) {
+    const fit = responsiveTypeFits.get(element);
+    if (fit && fit.room !== element.parentElement?.clientWidth && parseFloat(fit.css) < fit.rule.max) fit.box = null;
+  }
+  responsiveTypeRoots.add(root); responsiveTypeSettling.add(root);
   if (!responsiveTypeFrame) responsiveTypeFrame = requestAnimationFrame(fitResponsiveType);
 }
 
@@ -3913,14 +3933,16 @@ function responsiveFitWithColumns(stale, targets) {
 
 // All maximum-size writes happen before the first read, and every fitted write
 // happens after the last read. That batching keeps a 12-player update to two
-// layouts instead of forcing one layout per cell.
-function responsiveFit(elements, targets) {
+// layouts instead of forcing one layout per cell. `standings` is the table whose
+// width these sizes are for, where all of it is fitted (`noteStandingsWidth`).
+function responsiveFit(elements, targets, standings = null) {
   for (const element of elements) {
     const maxCss = `${targets.get(element).max}px`;
     if (element.style.fontSize !== maxCss) element.style.fontSize = maxCss;
     if ("fitClipped" in element.dataset) delete element.dataset.fitClipped;
   }
   const fitted = [], parentPads = new Map();
+  if (standings) standingsWidthFitted = standingsWidth(standings);
   for (const element of elements) {
     const rule = targets.get(element);
     const width = element.clientWidth, height = element.clientHeight;
@@ -3996,15 +4018,18 @@ function responsiveFit(elements, targets) {
 
 function fitResponsiveType() {
   responsiveTypeFrame = 0;
+  if (!responsiveTypeReady) return;
   const now = performance.now(), lean = typeof leanEffects === "function" && leanEffects();
   const wholeEvery = lean ? RESPONSIVE_TYPE_WHOLE_EVERY_MS * 3 : RESPONSIVE_TYPE_WHOLE_EVERY_MS;
   const settleDelay = lean ? RESPONSIVE_TYPE_SETTLE_MS * 3 : RESPONSIVE_TYPE_SETTLE_MS;
   const targets = new Map(), whole = new Set(), rootOf = new Map();
+  let standings = null;
   for (const root of responsiveTypeRoots) {
     if (!root.isConnected) continue;
     const fromNothing = responsiveTypeWholeRoots.has(root) ||
       now - (responsiveTypeWholeAt.get(root) ?? -Infinity) >= wholeEvery;
     if (fromNothing) { responsiveTypeWholeAt.set(root, now); responsiveTypeSettling.delete(root); }
+    if (fromNothing && root.id === "playerhud") standings = root.querySelector?.(".diplomacy-ribbon");
     for (const [element, rule] of responsiveTextTargets(root)) {
       targets.set(element, rule); rootOf.set(element, root);
       if (fromNothing) whole.add(element);
@@ -4014,9 +4039,18 @@ function fitResponsiveType() {
   const hasEpoch = typeof responsiveTypeRootEpoch !== "undefined";
   const cells = new Set();                                 // the standings' cells whose words moved
   let stale = [];
+  // A column of one size may have lost the cell that size was for: three of four
+  // empires left the standings, and the name that stayed was as small as theirs.
+  // So may a row that comes back have kept the size of the column it left.
+  const columns = new Map(), otherCells = new Set();
+  for (const rule of targets.values()) if (rule.together) columns.set(rule, (columns.get(rule) || 0) + 1);
+  for (const [rule, count] of columns) {
+    if (count !== responsiveTypeColumnCells.get(rule)) otherCells.add(rule);
+    responsiveTypeColumnCells.set(rule, count);
+  }
   for (const [element, rule] of targets) {
     const r = rootOf.get(element), skipBox = hasEpoch && r && responsiveTypeFits.get(element)?.epoch === (responsiveTypeRootEpoch.get(r) || 0);
-    if (whole.has(element) || !responsiveFitHolds(element, rule, Boolean(skipBox))) {
+    if (whole.has(element) || otherCells.has(rule) || !responsiveFitHolds(element, rule, Boolean(skipBox))) {
       if (!whole.has(element) && r) responsiveTypeSettling.add(r);
       if (whole.has(element) || !recallHudFit(element, rule, r, targets)) stale.push(element);
       const cell = !whole.has(element) && r?.id === "playerhud" ? element.closest("[data-hud-col]") : null;
@@ -4035,7 +4069,7 @@ function fitResponsiveType() {
   for (let round = 0; (stale.length || (beside?.size && !round)) && round < 3; round++) {
     if (stale.length) {
       stale = responsiveFitWithColumns(stale, targets);
-      responsiveFit(stale, targets);
+      responsiveFit(stale, targets, round ? null : standings);
       // Not in those cells alone: a word in none of them, a whole column, the page.
       if (beside && stale.some(element => !beside.has(element))) beside = null;
     }
@@ -4045,7 +4079,7 @@ function fitResponsiveType() {
       if (!fit) continue;
       const box = responsiveFitBox(element, fit.rule);
       if (fresh.has(element) || !fit.box) {
-        fit.box = box;
+        fit.box = box; fit.room = element.parentElement?.clientWidth;
         const r = rootOf.get(element);
         if (hasEpoch) fit.epoch = r ? (responsiveTypeRootEpoch.get(r) || 0) : 0;
         rememberHudFit(element, fit, r, targets);
@@ -4068,13 +4102,17 @@ function settleResponsiveType() {
   for (const root of roots) scheduleResponsiveType(root);
 }
 
+const responsiveTypeWidths = new WeakMap();
 const responsiveTypeSizeObserver = typeof ResizeObserver === "function"
   ? new ResizeObserver(entries => {
       paintMapOnceAfter(() => {
         for (const entry of entries) {
-          const {width, height} = entry.contentRect;
-          syncResponsiveTypeBox(entry.target, width, height);
-          scheduleResponsiveType(entry.target);
+          const root = entry.target, {width, height} = entry.contentRect;
+          const asWide = responsiveTypeWidths.get(root) === width;
+          responsiveTypeWidths.set(root, width);
+          syncResponsiveTypeBox(root, width, height);
+          if (asWide) recheckResponsiveType(root);
+          else scheduleResponsiveType(root);
         }
       });
     })
@@ -6865,18 +6903,21 @@ function updateBuildMarker(st = state) {
   const commit = st?.server_commit, commitTime = st?.server_commit_time, builtAt = st?.server_built_at;
   const wasmBytes = Number(st?.server_wasm_bytes), artifactBytes = st?.server_artifact_bytes, artifactKind = st?.server_artifact_kind;
   const commitDate = typeof commitTime === "string" ? new Date(commitTime) : null;
+  // civvis.ai learns the hour of its build from a file beside the page, which may come
+  // after the first world. The tag stands without it until then, or the tracker and the
+  // minimap, which stand on the tag, would move when it came.
   const buildDate = typeof builtAt === "string" ? new Date(builtAt) : null;
   if (!marker || !commitLink || !details ||
       typeof commit !== "string" || commit === "unknown" ||
       !commitDate || !Number.isFinite(commitDate.getTime()) ||
-      !buildDate || !Number.isFinite(buildDate.getTime())) {
+      (buildDate && !Number.isFinite(buildDate.getTime()))) {
     if (marker && !marker.hidden) { marker.hidden = true; lastBuildMarkerKey = ""; syncBuildMarkerPosition(); }
     return;
   }
   const shortCommit = commit.slice(0, 7), artifactSize = formatBuildSize(artifactBytes);
   const legacyWasm = Number.isSafeInteger(wasmBytes) && wasmBytes > 0;
-  const detailsText = ` · Commit is ${formatBuildAge(commitDate)} old · ` +
-    `Build is ${formatBuildAge(buildDate)} old` +
+  const detailsText = ` · Commit is ${formatBuildAge(commitDate)} old` +
+    (buildDate ? ` · Build is ${formatBuildAge(buildDate)} old` : "") +
     (!artifactSize && legacyWasm ? ` · WASM is ${formatBinarySize(wasmBytes)}` : "");
   const renderKey = `${commit}|${commitTime}|${builtAt}|${detailsText}|${artifactSize}|${artifactKind || ""}|${legacyWasm ? wasmBytes : ""}`;
   if (renderKey === lastBuildMarkerKey && !marker.hidden) return;
@@ -6892,7 +6933,7 @@ function updateBuildMarker(st = state) {
     details.append(size);
   }
   const sizeLabel = artifactKind === "download" ? "Download (compressed)" : artifactKind || "Artifact";
-  marker.title = `${commit}\nCommitted ${commitTime}\nBuilt ${builtAt}` +
+  marker.title = `${commit}\nCommitted ${commitTime}` + (buildDate ? `\nBuilt ${builtAt}` : "") +
     (artifactSize ? `\n${sizeLabel} ${Math.round(artifactBytes).toLocaleString()} bytes`
       : legacyWasm ? `\nWASM ${wasmBytes.toLocaleString()} bytes` : "");
   marker.hidden = false;
@@ -7601,10 +7642,11 @@ let turnAdvancePending = false;
 // page already holds. It names the list it has by the number the engine gave it
 // under, and is sent the ones that changed since (`state_for_page`, src/wasm.rs).
 // The desktop build gives no number and sends every tile, as it always did.
+const orderBody = order => JSON.stringify({...order, tiles_held: tileStore?.delivered});
 async function orderAnswer(url, order, timeoutMs) {
   const answer = await fetchJSON(url, { method: "POST",
     headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({...order, tiles_held: tileStore?.delivered}) }, timeoutMs);
+    body: orderBody(order) }, timeoutMs);
   try { return adoptTiles(answer); }
   catch (e) {
     // The tiles that came belong to another list than the one held here.
@@ -8366,6 +8408,9 @@ addEventListener("pointermove", event => { if (event.buttons) handDragAt = perfo
 // standings and all else are the complete one.
 const TURN_FITS_MS = 10; // the browser's own share of a sixtieth of a second is left over
 const TURN_FITS_TWO_MS = 22; // past this, two pictures are longer than two refreshes each
+// The first world is drawn before it is shown (`exhibition-boot`, app_setup.js), and a
+// turn drawn in between would keep it out of sight for as long as that takes.
+let stageHeld = false;
 let mapFirst = false, panelsOwed = null, sidesOwed = false, sidesDrawn = false, trackerIsDrawn = false, turnCost = 0;
 function turnTakesTwoPictures() {
   return turnCost > TURN_FITS_MS && turnCost > 3 * drawCost &&
@@ -8396,6 +8441,7 @@ function completeTurn() {
   if (panelsOwed) { completeTurn(); return; }
   if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
   if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }
+  if (stageHeld) return;
   const began = performance.now();
   if (began < turnGivesWayUntil && (handOnCamera(began) || began - handDragAt < HAND_ON_CAMERA_MS)) return;   // this frame is the hand's
   specPending = null;
@@ -18259,10 +18305,13 @@ function planetFrameCellIndex(cells, project = null, projectCenter = null, proje
     },
     center(tileKey) {
       const cell = PLANET?.cells.get(tileKey);
+      return this.standing(cell, cell && cell.frameStamp !== stamp && projectCenter ? TMAP.get(tileKey) : null);
+    },
+    // The same for a caller that holds the cell and its tile (`planetUnitGrounds`).
+    standing(cell, tile) {
       if (!cell) return undefined;
       if (cell.frameStamp === stamp) return cell.frameEntry ?? undefined;
-      const tile = projectCenter ? TMAP.get(tileKey) : null;
-      if (!tile) return undefined;
+      if (!projectCenter || !tile) return undefined;
       const center = this.centerOf(cell);
       if (!center) return undefined;
       const entry = cell.centerEntry || (cell.centerEntry = {cell, tile:null, center:null, inradius:undefined, _stamp:0, _calc:null});
@@ -18273,6 +18322,21 @@ function planetFrameCellIndex(cells, project = null, projectCenter = null, proje
       return entry;
     },
   };
+}
+
+// The cell and the tile under each unit of a list, in the list's order. A turn's
+// units stand still under its pictures while the globe turns, and each was looked
+// up in two maps, by a string made for it, in every one of them.
+let planetUnitGroundsOf = {units: null, planet: null, tiles: null, cells: [], stands: []};
+function planetUnitGrounds(units) {
+  const held = planetUnitGroundsOf;
+  if (held.units === units && held.planet === PLANET && held.tiles === indexedTiles) return held;
+  const cells = new Array(units.length), stands = new Array(units.length);
+  for (let i = 0; i < units.length; i++) {
+    const tileKey = key(units[i].pos);
+    cells[i] = PLANET?.cells.get(tileKey); stands[i] = TMAP.get(tileKey);
+  }
+  return planetUnitGroundsOf = {units, planet: PLANET, tiles: indexedTiles, cells, stands};
 }
 
 // ------------------------------------------------------------- the sky beyond
@@ -24665,13 +24729,13 @@ function retirePlanetEffects(now) {
   if (anim.strike && now - anim.strike.t0 >= 220) anim.strike = null;
 }
 // The globe and its unfolded net share the flag, glyph and selection ink.
-function drawPlanetUnitFlag(unit, x, y, r, outline) {
-  const style = civ6UnitFlagStyle(unit);
+// `style` and `type` are the unit's own but on a flag too small to show them (`UNIT_FLAG_SPECK`).
+function drawPlanetUnitFlag(unit, x, y, r, outline, style = civ6UnitFlagStyle(unit), type = unit.type) {
   const tokenInk = unitTokenInk(unit.owner);
   drawStrategicUnitCounter(x, y, r, style, pcol(unit.owner),
                            sel?.id === unit.id ? "#fff2a8" : tokenInk, outline);
   const seat = strategicUnitGlyphSeat(x, y, r, style);
-  drawUnitPictogram(unit.type, seat.x, seat.y, seat.size, tokenInk);
+  drawUnitPictogram(type, seat.x, seat.y, seat.size, tokenInk);
   return style;
 }
 function drawPlanetCityStamp() { return false; }
@@ -24980,14 +25044,15 @@ function drawPlanetMap() {
   const showEffects = planetEffectsShown();
   const planetUnitStacks = strategicUnitStackSlots(visibleUnits, showEffects ? now : null);
   const unitPad = Math.max(120, radius * (PLANET?.reach || .05) * 2.5);
-  for (const unit of visibleUnits) {
-    const tileKey = key(unit.pos);
-    const hit = cellByKey.center ? cellByKey.center(tileKey) : cellByKey.get(tileKey);
+  const grounds = cellByKey.standing ? planetUnitGrounds(visibleUnits) : null;
+  for (let i = 0; i < visibleUnits.length; i++) {
+    const unit = visibleUnits[i];
+    const hit = grounds ? cellByKey.standing(grounds.cells[i], grounds.stands[i]) : cellByKey.get(key(unit.pos));
     if (!hit || hit.center.z < (onSheet ?? .025)) continue;
     const walking = showEffects ? planetUnitWalk(unit, cellByKey, onSheet, now) : null;
     const wx = walking?.x ?? hit.center.x, wy = walking?.y ?? hit.center.y;
     if (cullScreen && (wx < -unitPad || wx > MAPW + unitPad || wy < -unitPad || wy > MAPH + unitPad)) continue;
-    const cell = hit.points || (hit.tile && hit._calc) ? hit : cellByKey.get(tileKey);
+    const cell = hit.points || (hit.tile && hit._calc) ? hit : cellByKey.get(key(unit.pos));
     if (!cell) continue;
     const outline = sel?.id === unit.id ? 2.3 : 1.2;
     const inradius = planetCellInradius(cell);
@@ -25004,7 +25069,7 @@ function drawPlanetMap() {
     const uy = (walking?.y ?? cell.center.y) + stack.y + (lunge?.y ?? 0);
     const commandTokenClip = !stack.stacked && !walking && !lunge &&
       Math.hypot(stack.x, stack.y) + r + outline / 2 > inradius;
-    const clipCell = commandTokenClip ? (cell.points ? cell : cellByKey.get(tileKey)) : null;
+    const clipCell = commandTokenClip ? (cell.points ? cell : cellByKey.get(key(unit.pos))) : null;
     // What the page's canvas holds lies over all the overlay draws, so a unit on
     // a wonder, a name or a plate that may be there is painted there after it,
     // with all of its stack; so is a stack whose health bars carry figures.
@@ -27015,8 +27080,8 @@ function victoryTrackerStats(victory, metric) {
     if (!expeditionLaunched(metric)) return `${metric.projects || 0}/${+metric.project_target || 4}`;
     const rate = expeditionRate(metric);
     if (!rate) return victoryValue(victory, metric);
-    return `${compactStat(metric.distance)}<span class="victory-target">/${compactStat(metric.distance_target)}</span>ly` +
-      ` <span class="victory-rate">${rate}LYpT</span>`;
+    return `<span class="victory-rate">${rate}LYpT</span> ` +
+      `${compactStat(metric.distance)}<span class="victory-target">/${compactStat(metric.distance_target)}</span>ly`;
   }
   const share = victory === "domination" ? victoryCityShare(metric)
     : victory === "religious" ? victoryReligionCityShare(metric) : "";
@@ -38361,6 +38426,9 @@ function drawTurnButton() {
       (next.hint ? `<span class="endturn-hint">${escapeAttr(next.hint)}</span>` : "")
     : "Next turn";
   button.title = next ? next.detail : settlerAsleepWithNoCity() ? "You have no city yet, and your Settler is asleep." : "Everything is settled. End your turn.";
+  // Nothing is left to order: the browser build plays the rivals' turn on a copy
+  // of its engine meanwhile (`beta/shim.js`, "the next turn, played ahead").
+  if (!next) window.civvisTurnReady?.(orderBody({action: {type: "end_turn"}}));
 }
 
 // ---------------------------------------------------------- action corner
@@ -38519,6 +38587,17 @@ function settlerAsleepWithNoCity() {
   return myUnits().find(unit => unit.type === "settler" && ["sleep", "alert"].includes(unitOrder(unit))) || null;
 }
 function wakeUnit(id) { unitOrders.delete(id); selectUnitById(id); }
+// The corner's height, once its words may have changed. Reading it lays the page
+// out, and the corner is painted four times for one press of Next turn. Where the
+// panels are watched (`cornersWatched`, by a ResizeObserver) a height that changed
+// is published before the next paint anyway, so it is read here only while none is
+// published: a panel shown again at the size it had gives the watcher nothing to say.
+let cornersWatched = false;
+function publishActionHeight(panel) {
+  const area = document.getElementById("maparea");
+  if (cornersWatched && area && parseFloat(area.style.getPropertyValue("--solo-action-height")) > 0) return;
+  publishSoloHeight(panel, "--solo-action-height");
+}
 function paintActionCorner() {
   const panel = document.getElementById("actionpanel");
   const head = document.getElementById("actionhead");
@@ -38561,7 +38640,7 @@ function paintActionCorner() {
     : sleeper ? actionOption({icon: "⚑", name: "Wake your Settler", note: "", onclick: `wakeUnit(${sleeper.id})`}) : "";
   if (list !== actionOptionsHtml) { actionOptionsHtml = list; options.innerHTML = list; }
   panel.classList.toggle("asks", !!list && (cornerAsks(next) || !!sleeper));
-  publishSoloHeight(panel, "--solo-action-height");
+  publishActionHeight(panel);
 }
 function advanceTurn(force = false) {
   if (!state || SPEC || turnAdvancePending) return;
@@ -38955,8 +39034,8 @@ function cycleUnit(step) {
 // Civilization VI's own key map, for the seat a person is holding.
 //
 // The operator asked for a deliberately small fixed map, and that is what a
-// *spectator* still gets: the lenses, the map tack, the overlays and the
-// fullscreen chart, marked `spectator` below. Watching a simulation there is
+// *spectator* still gets: the turn arrows and the lenses, map tack, overlays
+// and fullscreen chart marked `spectator` below. Watching a simulation there is
 // nothing to fortify and no turn to end, so a long map there would be a list
 // of keys that do nothing.
 //
@@ -39009,11 +39088,9 @@ const CIVVIS_SHORTCUTS = [
   {id: "NextCity", key: "]", run: () => cycleCity(1)},
   {id: "PrevCity", key: "[", run: () => cycleCity(-1)},
   {id: "CapitalCity", key: "\\", run: () => goToCapital()},
-  // The arrows were this client's city pair before the rest of the map
-  // arrived, and `docs/CIV6_KEYBINDINGS.md` has published them for months.
-  // They stay beside the bracket pair rather than being taken away.
-  {id: "PreviousCity", key: "ArrowLeft", run: () => cycleCity(-1)},
-  {id: "NextCityArrow", key: "ArrowRight", run: () => cycleCity(1)},
+  // The arrows step through turns while watching and cities while playing.
+  {id: "PreviousCity", key: "ArrowLeft", seek: -1, run: () => cycleCity(-1)},
+  {id: "NextCityArrow", key: "ArrowRight", seek: 1, run: () => cycleCity(1)},
   // ---- the screens behind the launch bar --------------------------------
   {id: "ToggleTechTree", key: "t", run: () => openTree("techs")},
   {id: "ToggleCivicsTree", key: "c", run: () => openTree("civics")},
@@ -39100,6 +39177,14 @@ document.addEventListener("keydown", ev => {
 
   const binding = bindingFor(ev);
   if (binding) {
+    if (SPEC && binding.seek) {
+      if (!state?.trail || ev.defaultPrevented || ev.isComposing || document.activeElement?.isContentEditable) return;
+      const button = document.querySelector(`#seek-row button[data-seek="${binding.seek}"]`);
+      if (!button || button.disabled) return;
+      ev.preventDefault();
+      if (!ev.repeat) button.click();
+      return;
+    }
     if ((SPEC || debuggerView() || window.civvisSeatLookOnly) && !binding.spectator) return;
     // The arrows scroll a page by default; the board owns its selected keys.
     ev.preventDefault();
@@ -39390,6 +39475,7 @@ syncAutoplayLabel();
     const element = document.getElementById(id);
     if (element) corner.observe(element);
   }
+  cornersWatched = !!corner;
 }
 document.getElementById("tradebtn").onclick = () => openTrade();
 // The setup/Civilization VI controller lives in app_setup.js. It remains a

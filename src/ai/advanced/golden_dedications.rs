@@ -493,7 +493,6 @@ impl AdvancedAi {
         let campus_fam = crate::name!("campus");
         let gov_plaza = crate::name!("government_plaza");
         let diplo_quarter = crate::name!("diplomatic_quarter");
-        let aqueduct_fam = crate::name!("aqueduct");
         let monument_prod = g.gov_effects(pid).monument_yields.production > 0.0;
 
         let mut total = 0.0;
@@ -545,7 +544,6 @@ impl AdvancedAi {
                     if !has_dq && cids.len() >= 4 && g.world_era >= 2 {
                         non_specialty += 0.40;
                     }
-                    let _ = aqueduct_fam;
                     let board_est = queued as f64 * 0.45
                         + (open_slots.min(cids.len() + 2) as f64 * slot_rate)
                         + non_specialty
@@ -720,13 +718,10 @@ impl AdvancedAi {
                     let rates = g.great_person_points_per_turn(pid);
                     let mut expected_gp = 0.0;
                     for (kind, rate) in rates {
-                        if rate <= 0.0 {
-                            continue;
-                        }
-                        if kind == "prophet"
-                            && (player.religion.is_some()
-                                || player.prophet_pending
-                                || !self.prophet_race_open_for(g, pid))
+                        // Points from an exhausted or ineligible class pay Faith.
+                        if rate <= 0.0
+                            || !g.great_person_class_earnable(pid, &kind)
+                            || (kind == "prophet" && !self.prophet_race_open_for(g, pid))
                         {
                             continue;
                         }
@@ -814,46 +809,41 @@ impl AdvancedAi {
                         ind_est
                     }
                 }
-                "corps_kill" => {
-                    let mut corps_or_armies = 0usize;
-                    for u in g.units.values().filter(|u| u.owner == pid) {
-                        if u.formation >= 1 && g.rules.units[u.kind].strength > 0.0 {
-                            corps_or_armies += 1;
-                        }
-                    }
-                    let can_form =
-                        player.civics.contains(&crate::name!("nationalism")) || corps_or_armies > 0;
-                    let board_est = if (at_major_war || is_domination) && can_form {
-                        (corps_or_armies.max(if at_major_war { 2 } else { 1 }) as f64 * 0.75)
-                            .min(6.0)
-                    } else {
-                        0.0
-                    };
-                    if last > 0.0 && (at_major_war || is_domination) {
-                        0.40 * last + 0.60 * board_est
-                    } else {
-                        board_est
-                    }
-                }
-                "army_kill" => {
-                    let armies = g
+                // The defeated unit supplies the formation or naval domain.
+                // A seat can kill a Corps before unlocking its own. Count only
+                // enemies it can see, including the detection check for raiders.
+                "corps_kill" | "army_kill" | "naval_kill" => {
+                    let visible = g.player_vision_frame(pid);
+                    let targets = g
                         .units
                         .values()
                         .filter(|u| {
-                            u.owner == pid
-                                && u.formation >= 2
-                                && g.rules.units[u.kind].strength > 0.0
+                            u.owner != pid
+                                && g.sees(&visible, u.pos)
+                                && g.unit_visible_to(u.id, pid)
+                                && !g.players[u.owner].is_barbarian
+                                && g.is_at_war(pid, u.owner)
                         })
-                        .count();
-                    let can_form =
-                        player.civics.contains(&crate::name!("mobilization")) || armies > 0;
-                    let board_est = if (at_major_war || is_domination) && can_form {
-                        (armies.max(1) as f64 * 0.65).min(4.0)
+                        .filter(|u| match trigger.as_str() {
+                            "corps_kill" => u.formation == 1,
+                            "army_kill" => u.formation == 2,
+                            _ => g.rules.units[u.kind].domain.as_deref() == Some("sea"),
+                        })
+                        .count() as f64;
+                    let history = if at_major_war || is_domination || targets > 0.0 {
+                        last
                     } else {
                         0.0
                     };
-                    if last > 0.0 && (at_major_war || is_domination) {
-                        0.40 * last + 0.60 * board_est
+                    let board_est = match trigger.as_str() {
+                        "corps_kill" => (targets * 0.75).min(6.0),
+                        "army_kill" => (targets * 0.65).min(4.0),
+                        _ => (targets * 0.50).min(4.0),
+                    };
+                    if trigger == "naval_kill" {
+                        board_est.max(0.4 * history)
+                    } else if history > 0.0 {
+                        0.40 * history + 0.60 * board_est
                     } else {
                         board_est
                     }
@@ -866,22 +856,6 @@ impl AdvancedAi {
                         0.25
                     } else {
                         0.0
-                    }
-                }
-                "naval_kill" => {
-                    if !at_major_war && !is_domination {
-                        0.0
-                    } else {
-                        let ships = g
-                            .units
-                            .values()
-                            .filter(|u| {
-                                u.owner == pid
-                                    && g.rules.units[u.kind].domain.as_deref() == Some("sea")
-                                    && g.rules.units[u.kind].strength > 0.0
-                            })
-                            .count();
-                        (ships as f64 * 0.50).min(4.0).max(0.4 * last)
                     }
                 }
                 "spy_success" => {
@@ -1009,9 +983,9 @@ impl AdvancedAi {
             } else {
                 0
             };
-            // In headless simulations `last_era_triggers` already records all
-            // 14 trigger types, whereas native boards only recover research and
-            // building counts. Keep non-zero simulator trigger tallies outside
+            // Headless simulations record every trigger in `last_era_triggers`.
+            // Native boards only recover research and building counts.
+            // Keep non-zero simulator trigger tallies outside
             // Era-1 non-Religion Monument mirages (using board projection to
             // break ties), while using full board projection on all native
             // boards, all zero-score ties, Era-1 non-Religion openings, and

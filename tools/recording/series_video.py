@@ -7,23 +7,31 @@
 (`~/civvis-civ6-runs/films/TAG/`), the panels come from the run (`~/civvis-civ6-runs/hotseat/TAG/`).
 A game that went on from a save has more runs: `TAG-cont1` and so on are found, others are named
 after TAG in the order they were played. `--minutes 5` makes only the first minutes, to look at.
+Use `--one-copy` to put the MP4 index first without a second movie on the scratch volume.
 
-The video holds the game in the upper left, and round it the world map, the latest events, the
-victory race and every player's numbers, as the five CIVVIS seats together know them. Stretches
-in which nothing is played are cut short. The description, with chapters, is saved beside it.
-Nothing is uploaded, and the film stays where it is.
+It opens with the series record, game settings and lineup. Around the recorded game are the map, what
+the CIVVIS player on camera is after and why, the latest events, the victory tracker and the standings,
+as the five CIVVIS seats together know them. Every 25 turns a card shows the trends, the ranking and
+what has happened since the last one. Stretches in which nothing is played are cut short. A second,
+short video has the highlights. Each has its description, with chapters, beside it. Nothing is
+uploaded, and the film stays where it is.
 """
 from __future__ import annotations
 
 import argparse
+import ast
 import base64
+import csv
 import hashlib
 import json
+import math
 import re
 import shutil
 import subprocess
 import sys
 import time
+import unicodedata
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -35,14 +43,19 @@ FPS, MBPS = 30, 8
 KEEP = 4.0
 #: Boards closer together than this many seconds are one picture.
 NEAR = 1.5
-#: The most of the setup screens that is shown, and how long the video goes on after a victory when the log does not say.
+#: Longest time to keep after a victory, and the default when the log does not say.
 OPENING, ENDING = 90.0, 14.0
 LEVELS = {"SETTLER": 1, "CHIEFTAIN": 2, "WARLORD": 3, "PRINCE": 4, "KING": 5, "EMPEROR": 6, "IMMORTAL": 7, "DEITY": 8}
 WINS = {"VICTORY_TECHNOLOGY": "Science", "VICTORY_CONQUEST": "Domination", "VICTORY_RELIGIOUS": "Religious",
         "VICTORY_CULTURE": "Culture", "VICTORY_DIPLOMATIC": "Diplomatic", "VICTORY_SCORE": "Score"}
-PLANS = {"holy": "religion", "tourist": "culture", "moonshot": "science", "siege": "domination", "jack": "flexible", "swing": "diplomacy"}
 ERAS = ["Ancient", "Classical", "Medieval", "Renaissance", "Industrial", "Modern", "Atomic", "Information", "Future"]
-LAUNCHES = {"PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_LAUNCH_MOON_LANDING", "PROJECT_LAUNCH_MARS_BASE", "PROJECT_LAUNCH_EXOPLANET_EXPEDITION"}
+# Project order, tracker labels and play-by-play share the same native IDs.
+LAUNCHES = {
+    "PROJECT_LAUNCH_EARTH_SATELLITE": ("Satellite", "launches its first satellite"),
+    "PROJECT_LAUNCH_MOON_LANDING": ("Moon", "lands on the Moon"),
+    "PROJECT_LAUNCH_MARS_BASE": ("Mars", "founds a colony on Mars"),
+    "PROJECT_LAUNCH_EXOPLANET_EXPEDITION": ("Expedition", "launches the exoplanet expedition"),
+}
 WORKING = {"watch_seat_begin", "watch_action", "watch_beat", "watch_camera", "watch_seat_turn", "defeat"}
 # The camera announces an order before Civ VI finishes it. In Series 5 Game 9
 # some battles resolved over twelve seconds inside what looked like a wait.
@@ -125,21 +138,50 @@ def camera_changes(gaps, actions):
     return changes
 
 
+def brief_holds(gaps, actions):
+    """Keep the full-size film during a short hold. Put affected orders in the news for four seconds."""
+    holds = iter(sorted((a, b) for a, b in gaps if b - a < 5))
+    current = next(holds, None)
+    recent, changes = [], {}
+    for at, event in sorted(actions, key=lambda row: row[0]):
+        while current and at >= current[1]:
+            current = next(holds, None)
+        if current is None:
+            break
+        if at < current[0]:
+            continue
+        if recent and at > last + 4:
+            changes[last + 4] = None
+            recent = []
+        recent.append({k: event.get(k) for k in ("pid", "turn", "text", "from", "to")})
+        changes[at] = recent[-5:]
+        last = at
+    if recent:
+        changes[last + 4] = None
+    return changes
+
+
 def camera(runs, films, spans):
-    """Check actual picture times. A static menu or quiet pause needs no commentary."""
-    gaps, changes = [], {}
+    """Both a missing picture and a frozen camera can hide orders. Only the first changes where we seek."""
+    gaps, frozen, changes, brief = [], [], {}, {}
     for run in runs:
-        missing = []
+        missing, held = [], []
+        actions = [(wall(e), e) for e in rows(run / "events.jsonl", "watch_action") if e.get("text") and isinstance(e.get("turn"), int)]
+        kept = [(t, e) for t, e in actions if any(a <= t < b for a, b in spans)]
         for start, end, path in films[run.name]:
             until = min(end, spans[-1][1]) - start
-            if until > 5:
+            if until >= 0.75:
                 times = json.loads(subprocess.check_output([mixer(), "--gaps", path, str(until)]))
                 missing.extend((start + a, start + b) for a, b in times)
-        if missing:
-            gaps.extend(missing)
-            actions = [(wall(e), e) for e in rows(run / "events.jsonl", "watch_action") if e.get("text") and isinstance(e.get("turn"), int)]
-            changes.update(camera_changes(missing, [(t, e) for t, e in actions if any(a <= t < b for a, b in spans)]))
-    return gaps, changes
+            orders = [t - start for t, _ in kept if start <= t < start + until]
+            if orders and until >= 5:
+                stills = subprocess.check_output([mixer(), "--frozen", path, str(until)], input=json.dumps(orders).encode())
+                held.extend((start + a, start + b) for a, b in json.loads(stills))
+        gaps.extend(missing)
+        frozen.extend(held)
+        changes.update(camera_changes([(a, b) for a, b in missing if b - a >= 5] + held, kept))
+        brief.update(brief_holds(missing, kept))
+    return gaps, frozen, changes, brief
 
 
 def pieces(spans, films, panels, gaps=()):
@@ -176,6 +218,24 @@ def video_time(made: list[dict], moment: float) -> float:
 
 # ---------------------------------------------------------------- the game's log
 
+def opening_goal(run: Path, seat: int) -> str | None:
+    """The first plan can differ from the handle. CultureShock can start on Science."""
+    folder = run / f"{run.name}-p{seat}"
+    try:
+        with (folder / "decisions.jsonl").open("rb") as log:
+            packet = json.loads(log.readline())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(packet, dict) or packet.get("run") != folder.name:
+        return None
+    decision = packet.get("decision")
+    if not isinstance(decision, dict) or decision.get("turn") != 1:
+        return None
+    report = decision.get("victory_portfolio")
+    goal = report.get("primary") if isinstance(report, dict) else None
+    return next((name for name in WINS.values() if goal == name.lower()), None)
+
+
 class Table:
     """Who played, and how it ended."""
 
@@ -184,18 +244,32 @@ class Table:
         table = json.loads((runs[0] / "table.json").read_text())
         self.seats = [int(seat) for seat in table["civvis_slots"]]
         self.count = int(table["players"])
+        if (len(set(self.seats)) != len(self.seats) or len(self.seats) != len(table["agents"])
+                or any(seat not in range(self.count) for seat in self.seats)):
+            raise ValueError("inconsistent CIVVIS seats in table.json")
+        for key in ("players", "map", "map_size", "speed", "max_turns", "difficulty", "rival_difficulty", "free_for_all"):
+            if key in table and first.get(key) is not None and first[key] != table[key]:
+                raise ValueError(f"summary disagrees with table.json on {key}")
         self.agents = dict(zip(self.seats, table["agents"]))
+        self.opening_goals = {p: opening_goal(runs[0], p) for p in self.seats}
+        self.ffa = table.get("free_for_all", first.get("free_for_all", True))
         self.turns = int(first.get("max_turns") or table["max_turns"])
         self.speed = str(table["speed"]).replace("GAMESPEED_", "").title()
         self.size = str(table["map_size"]).replace("MAPSIZE_", "").title()
         self.map = str(table["map"]).split(".")[0]
         self.levels = [self.level(name) for name in (first["difficulty"], first["rival_difficulty"])]
-        self.no_diplomacy = "VICTORY_DIPLOMATIC" in (first.get("victories_off") or [])
+        self.no_diplomacy = "VICTORY_DIPLOMATIC" in (first.get("victories_off", table.get("victories_off")) or [])
+        self.check_lobby(runs[0] / "hotseat.log")
         self.rival = rival or self.release(first.get("rival_mods_active") or first.get("rival_mods") or [])
         self.revision = str(first.get("revision") or "")
-        day = subprocess.run(["git", "-C", str(ROOT), "show", "-s", "--format=%cs", self.revision or "HEAD"], capture_output=True, text=True).stdout.strip()
+        # The renderer may be many revisions newer than the game.
+        day = ""
+        if self.revision:
+            day = subprocess.run(["git", "-C", str(ROOT), "show", "-s", "--format=%cs", self.revision],
+                                 capture_output=True, text=True).stdout.strip()
         self.day = (day or str(first.get("started") or "")[:10]).replace("-", "")
         names = {int(seat): name for seat, name in (table.get("names") or {}).items()}
+        self.handles = {p: names.get(p, self.agents[p].title()).removeprefix("CIVVIS ") for p in self.seats}
         self.players = [f"Lv {self.levels[0][0]} ({self.levels[0][1]}) {names.get(p, 'CIVVIS')} {self.day}" if p in self.seats
                         else f"Lv {self.levels[1][0]} ({self.levels[1][1]}) RHAI {self.rival} Beta" for p in range(self.count)]
         result = last.get("result") or {}
@@ -220,8 +294,25 @@ class Table:
             raise SystemExit(f"no RHAI among the mods {mods}: name its release with --rival")
         return f"v{major}.{minor or 222}"
 
-    def title(self, series: int, game: int) -> str:
+    def check_lobby(self, log: Path) -> None:
+        """Check every slot against the last native readback when the run recorded one."""
+        if not log.exists():
+            return
+        readings = re.findall(r"Staging room readback (\[.*\])", log.read_text(errors="replace"))
+        if not readings:
+            return
+        slots = ast.literal_eval(readings[-1])
+        shown = sorted((int(p), role, level) for p, role, level, *_ in slots)
+        expected = [(p, "host" if p in self.seats else "ai", self.levels[int(p not in self.seats)][1].upper())
+                    for p in range(self.count)]
+        if shown != expected:
+            raise ValueError(f"staging room disagrees with the {self.count} planned seats or their difficulties")
+
+    def title(self, series: int, game: int, *, short=False) -> str:
         (ours, prince), (theirs, emperor) = self.levels
+        if short:                                                     # YouTube takes 100 characters
+            return (f"[Highlights] Series {series}, Game {game}: CIVVIS (Lv {ours} no-cheat) vs RHAI {self.rival} (Lv {theirs} Cheats)"
+                    + (" | No Diplo" if self.no_diplomacy else ""))
         return (f"[Series {series}, Game {game}] CIVVIS (Lv {ours} {prince} no-cheat) vs RHAI {self.rival} (Lv {theirs} {emperor} Cheats)"
                 + (" | No Diplo" if self.no_diplomacy else ""))
 
@@ -267,10 +358,20 @@ class Board:
         self.wonders: dict[int, int] = {}
         self.wars: set[tuple[int, int]] | None = None
         self.gone: set[int] = set()
-        self.turn = self.width = 0
+        self.names: dict[tuple[int, int], str] = {}              # (player, how many it has then) -> the wonder, for a game without its own logs
+        self.built: list[tuple[int, str, int | None, str]] | None = None    # from the game's own logs: every finished wonder
+        self.launches: dict[int, set[str]] = {}
+        self.turned: set[tuple[int, str]] = set()
+        self.took: dict[int, int] = {}                          # player -> the turn it last took a city, whose wonders it did not build
+        self.at, self.turn, self.width = 0.0, 0, 0
+        self.tech_total = self.civic_total = 0
 
     def introduce(self, event: dict) -> None:
         """Names are known from the start here; what a player does is shown once a seat has met it."""
+        # The host reveals the end of the tree late. Keep the scale fixed
+        # across the movie without sharing a player's discoveries in advance.
+        self.tech_total = max(self.tech_total, len(event.get("research_tree") or []))
+        self.civic_total = max(self.civic_total, len(event.get("civic_tree") or []))
         if event["kind"] == "seat":
             self.who[event["local_player"]] = (event.get("leader") or "", event.get("civ") or "")
         for rival in event.get("rivals") or []:
@@ -279,6 +380,17 @@ class Board:
     def civ(self, player: int) -> str:
         if player in self.minors:
             return self.minors[player].get("civ", "").replace("CIVILIZATION_", "").replace("_", " ").title()
+        name = self.major_name(player)
+        if name == "?":
+            return name
+        # Both Suleimans played Series 5 Game 4. Use the full draw in seat
+        # order so the map, standings and news agree even after one falls.
+        same = sorted(p for p in self.who if self.major_name(p) == name)
+        if len(same) < 2:
+            return name
+        return f"{name} {chr(ord('A') + same.index(player))}"
+
+    def major_name(self, player: int) -> str:
         leader, civ = self.who.get(player, ("", ""))
         return (self.labels.get(leader) or {}).get("civilization_name") or civ.replace("CIVILIZATION_", "").replace("_", " ").title() or "?"
 
@@ -286,8 +398,8 @@ class Board:
         leader = self.who.get(player, ("", ""))[0]
         return (self.labels.get(leader) or {}).get("label") or leader.replace("LEADER_", "").replace("_", " ").title()
 
-    def tell(self, kind: str, text: str) -> None:
-        self.news.append({"turn": self.turn, "kind": kind, "text": text})
+    def tell(self, kind: str, text: str, *who: int, stage: int = 0) -> None:
+        self.news.append({"turn": self.turn, "kind": kind, "text": text, "who": who, "at": self.at, "stage": stage})
 
     def take(self, seat: int, event: dict) -> None:
         if event["kind"] == "tiles":
@@ -300,7 +412,7 @@ class Board:
         elif event["kind"] == "defeat":
             if event["player"] < self.table.count and event["player"] not in self.gone:
                 self.gone.add(event["player"])
-                self.tell("war", f"{self.civ(event['player'])} is eliminated")
+                self.tell("war", f"{self.civ(event['player'])} is eliminated", event["player"])
         elif event["kind"] == "state":
             self.look(seat, event)
 
@@ -327,9 +439,13 @@ class Board:
         for at, town in list(self.lost.items()):                 # another player holds it now, or nobody here knows who does
             if at not in self.towns and not town.get("told"):
                 town["told"] = True
-                self.tell("take", f"{self.civ(town['o'])} loses {town['name']}")
+                self.tell("take", f"{self.civ(town['o'])} loses {town['name']}", town["o"])
         for faith in event.get("religions") or []:
             self.founder(faith.get("founder"), faith.get("type"))
+        self.finish()
+        for player in [{**event, "player": seat}] + [r for r in event.get("rivals") or [] if r["player"] not in self.table.seats]:
+            self.launch(player["player"], player.get("science_projects"))
+            self.turn_faith(player["player"], (player.get("public_stats") or {}).get("city_count"))
         wars = set()
         for s, state in self.state.items():
             for rival in state.get("rivals") or []:
@@ -340,10 +456,16 @@ class Board:
                              if o < self.table.count and o not in self.table.seats}
         wars = {pair for pair in wars if not self.gone.intersection(pair)}
         if self.wars is not None:
-            for a, b in sorted(wars - self.wars):
-                self.tell("war", f"War: {self.civ(a)} and {self.civ(b)}")
+            begun = sorted(wars - self.wars)
+            while begun:                                         # one attack on several players at once is one line
+                often = Counter(p for pair in begun for p in pair)
+                who = max(sorted(often), key=lambda p: often[p])
+                foes = [a if b == who else b for a, b in begun if who in (a, b)]
+                begun = [pair for pair in begun if who not in pair]
+                pair = [who, *foes] if len(foes) > 1 else sorted([who, *foes])
+                self.tell("war", f"War: {self.civ(pair[0])} and {', '.join(self.civ(p) for p in pair[1:])}", *pair)
             for a, b in sorted(p for p in self.wars - wars if not self.gone.intersection(p)):
-                self.tell("peace", f"Peace: {self.civ(a)} and {self.civ(b)}")
+                self.tell("peace", f"Peace: {self.civ(a)} and {self.civ(b)}", a, b)
         self.wars = wars
 
     def town(self, owner: int, city: dict) -> None:
@@ -355,24 +477,52 @@ class Board:
         major = owner < self.table.count
         if had is None:
             if self.turn > 1 and major and not city.get("capital") and (city.get("pop") or 9) <= 2:
-                self.tell("city", f"{self.civ(owner)} founds {city.get('name')}")
+                self.tell("city", f"{self.civ(owner)} founds {city.get('name')}", owner)
         elif had["o"] != owner and not had.get("told"):
             name, loser = city.get("name"), self.civ(had["o"])
             if major:
-                self.tell("take", f"{self.civ(owner)} takes {name}" + (f" from {loser}" if loser != name else ""))
+                self.took[owner] = self.turn
+                self.tell("take", f"{self.civ(owner)} takes {name}" + (f" from {loser}" if loser != name else ""), owner, had["o"])
             elif had["o"] < self.table.count:
-                self.tell("take", f"{loser} loses {name}")
+                self.tell("take", f"{loser} loses {name}", had["o"])
 
     def wonder(self, player: int, total: int) -> None:
-        if total > self.wonders.get(player, total):
-            self.tell("wonder", f"{self.civ(player)} completes a wonder ({total} in all)")
+        if self.built is None and self.turn - self.took.get(player, -9) > 1:
+            for n in range(self.wonders.get(player, total) + 1, total + 1):
+                self.tell("wonder", f"{self.civ(player)} completes {self.names.get((player, n)) or f'its {ordinal(n)} wonder'}", player)
         self.wonders[player] = max(total, self.wonders.get(player, 0))
+
+    def finish(self) -> None:
+        """The wonders finished by now, by the game's own logs."""
+        while self.built and self.built[0][0] <= self.turn:
+            _, city, player, name = self.built.pop(0)
+            player = next((town["o"] for town in self.towns.values() if plain(town["name"]) == city), player)
+            self.tell("wonder", f"{name[:1].upper() + name[1:]} is completed" if player is None else f"{self.civ(player)} completes {name}", *([] if player is None else [player]))
+
+    def launch(self, player: int, projects: list[str] | None) -> None:
+        had = self.launches.setdefault(player, set())
+        for stage, (project, (_, action)) in enumerate(LAUNCHES.items(), 1):
+            if project in (projects or []) and project not in had:
+                had.add(project)
+                self.tell("launch", f"{self.civ(player)} {action}", player, stage=stage)
+
+    def turn_faith(self, player: int, cities: int | None) -> None:
+        """A civilization most of whose cities follow another player's religion, told once for each religion."""
+        faiths = Counter(town["faith"] for town in self.towns.values() if town["o"] == player and town["faith"])
+        for founder, religion in self.faith.items():
+            if founder != player and (player, religion) not in self.turned and cities and faiths[religion] * 2 > cities:
+                self.turned.add((player, religion))
+                self.tell("faith", f"{self.civ(player)} turns to {self.religion(religion)}, the religion of {self.civ(founder)}", player, founder)
+
+    @staticmethod
+    def religion(key: str) -> str:
+        return key.replace("RELIGION_", "").replace("_", " ").title()
 
     def founder(self, player: int | None, religion: str | None) -> None:
         if religion and player is not None and 0 <= player < self.table.count and player not in self.faith:
             self.faith[player] = religion
             if self.turn > 1:
-                self.tell("faith", f"{self.civ(player)} founds {religion.replace('RELIGION_', '').replace('_', ' ').title()}")
+                self.tell("faith", f"{self.civ(player)} founds {self.religion(religion)}", player)
 
     def row(self, player: int) -> dict:
         seat = player in self.table.seats
@@ -388,18 +538,38 @@ class Board:
                 if town["o"] < self.table.count:
                     following.setdefault(town["o"], []).append(town["faith"] == self.faith[player])
         homes = {town["seat_of"]: town["o"] for town in self.towns.values() if town["seat_of"] is not None and town["seat_of"] < self.table.count}
-        needed = known.get("science_victory_points_needed") or 0
+        # The World Rankings count covers cities outside every spectator seat's view.
+        # Keep the older board count only for logs without that host reading.
+        conversion = stats.get("religious_conversion")
+        if (isinstance(conversion, list) and len(conversion) == 2
+                and all(isinstance(v, int) for v in conversion) and 0 <= conversion[0] <= conversion[1] and conversion[1]):
+            converted, target = conversion
+        else:
+            converted = sum(sum(cities) * 2 > len(cities) for cities in following.values())
+            target = self.table.count
+        projects = known.get("science_projects")
+        completed = [p for p in LAUNCHES if p in (projects or [])]
+        # A partial report can count one known launch without saying it was the first one.
+        milestone = LAUNCHES[completed[-1]][0] if completed and completed == list(LAUNCHES)[:len(completed)] else None
+
+        def nonnegative(key):
+            value = known.get(key)
+            return value if isinstance(value, (int, float)) and value >= 0 else None
+
         return {"id": player, "name": self.civ(player), "player": self.table.players[player], "colors": self.colours.of(player, *self.who.get(player, ("", ""))),
                 "met": bool(said), "gone": player in self.gone, "war": any(player in pair for pair in self.wars or ()), "won": False,
                 "city": stats.get("city_count"), "pop": stats.get("population"), "wonder": stats.get("wonder_count"),
                 "techs": count("techs"), "civics": count("civics"), "science": known.get("science"), "culture": known.get("culture"),
                 "tour": known.get("tourism_per_turn", known.get("tourism")), "faith": known.get("faith_per_turn"), "gold": known.get("gold_per_turn"),
                 "mil": known.get("military"), "score": known.get("score"),
-                "launches": len(LAUNCHES.intersection(known.get("science_projects") or [])),
-                "flown": min(1, (known.get("science_victory_points") or 0) / needed) if needed else 0,
-                "faiths": known.get("cities_following_religion") if self.faith.get(player) else None,
-                "converted": sum(sum(cities) * 2 > len(cities) for cities in following.values()),
-                "tourists": known.get("foreign_tourists") or 0, "needed": known.get("culture_tourists_required"),
+                "prod": stats.get("production"), "units": stats.get("unit_count"),
+                "launches": len(completed) if projects is not None else None, "spaceMilestone": milestone,
+                "launched": "PROJECT_LAUNCH_EXOPLANET_EXPEDITION" in completed,
+                "distance": nonnegative("science_victory_points"), "goal": nonnegative("science_victory_points_needed"),
+                "speed": nonnegative("science_victory_points_per_turn"), "dvp": nonnegative("dvp"),
+                "faiths": nonnegative("cities_following_religion") if self.faith.get(player) else None,
+                "converted": converted, "religionTarget": target, "cultureTurns": nonnegative("culture_turns_to_victory"),
+                "tourists": nonnegative("foreign_tourists"), "needed": nonnegative("culture_tourists_required"),
                 "capitals": sum(homes.get(p, p) == player for p in range(self.table.count)) if said else None}
 
     def shot(self) -> dict:
@@ -413,8 +583,15 @@ class Board:
                 for state in self.state.values() for owner in (state.get("rivals") or []) + (state.get("minors") or [])
                 if owner["player"] not in self.table.seats for u in owner.get("units") or []}
         era = max([state.get("world_era") or 0 for state in self.state.values()] or [0])
+        # Never turn a fraction of the map into a world percentage. Until every live
+        # major has a city count the tracker shows raw numbers without percentages.
+        alive = [r["city"] for r in table if not r["gone"]]
+        minor_cities = sum(t["o"] in self.minors for t in self.towns.values())
+        total = sum(alive) + minor_cities if alive and None not in alive else None
         return {"turn": self.turn, "max": self.table.turns, "era": f"{ERAS[min(era, len(ERAS) - 1)]} Era", "width": self.width, "plots": plots,
-                "wars": [[self.civ(a), self.civ(b)] for a, b in sorted(self.wars or ())], "news": self.news[-5:][::-1], "rules": None, "over": None,
+                "cityTotal": total, "diplomatic": not self.table.no_diplomacy,
+                "techTotal": self.tech_total, "civicTotal": self.civic_total,
+                "wars": [[self.civ(a), self.civ(b)] for a, b in sorted(self.wars or ())], "news": self.news[-5:][::-1], "over": None,
                 "rows": table, "units": units + list(seen.values()), "cities": [dict(t, minor=t["o"] >= self.table.count) for t in self.towns.values()],
                 "colors": {**{p: minor for p in self.minors}, **{r["id"]: r["colors"] for r in table}}}
 
@@ -471,15 +648,521 @@ def read(table: Table, tags: list[str], runs: list[Path]):
     return sorted(events, key=lambda row: row[0]), spans
 
 
+#: The recap comes at these turns. The highlights use the same ones.
+RECAPS = 25
+SMALL = {"a", "an", "and", "for", "in", "of", "on", "or", "over", "the", "to"}
+
+
+def proper(name: str) -> str:
+    """`BUILDING_TEMPLE_ARTEMIS` or `offworld mission` as a person writes it."""
+    words = re.sub(r"^(BUILDING|TECH|CIVIC|GOVERNMENT|UNIT|POLICY|PROJECT)_", "", name.strip()).replace("_", " ").lower().split()
+    return " ".join(w if i and w in SMALL else w[:1].upper() + w[1:] for i, w in enumerate(words))
+
+
+#: Names that the game's keys do not spell out.
+SPELLED = {"Temple Artemis": "the Temple of Artemis", "Halicarnassus Mausoleum": "the Mausoleum at Halicarnassus", "St Basils Cathedral": "St. Basil's Cathedral",
+           "Kotoku in": "Kotoku-in", "Statue Liberty": "the Statue of Liberty", "Statue of Zeus": "the Statue of Zeus", "Orszaghaz": "Országház", "Chichen Itza": "Chichén Itzá",
+           "Casa De Contratacion": "Casa de Contratación", "Mont St Michel": "Mont St. Michel", "Torre De Belem": "Torre de Belém", "University Sankore": "the University of Sankore",
+           "Estadio Do Maracana": "Estádio do Maracanã", "Amundsen Scott Research Station": "Amundsen-Scott Research Station", "Hanging Gardens": "the Hanging Gardens",
+           "Pyramids": "the Pyramids", "Oracle": "the Oracle", "Great Bath": "the Great Bath", "Great Library": "the Great Library", "Great Lighthouse": "the Great Lighthouse",
+           "Terracotta Army": "the Terracotta Army", "Colosseum": "the Colosseum", "Colossus": "the Colossus", "Forbidden City": "the Forbidden City", "Alhambra": "the Alhambra",
+           "Taj Mahal": "the Taj Mahal", "Eiffel Tower": "the Eiffel Tower", "Hermitage": "the Hermitage", "Potala Palace": "the Potala Palace", "Panama Canal": "the Panama Canal",
+           "Golden Gate Bridge": "the Golden Gate Bridge", "Venetian Arsenal": "the Venetian Arsenal", "Mahabodhi Temple": "the Mahabodhi Temple", "Meenakshi Temple": "the Meenakshi Temple",
+           "Bolshoi Theatre": "the Bolshoi Theatre", "Biosphere": "the Biosphere"}
+
+
+def spelled(wonder: str) -> str:
+    return SPELLED.get(proper(wonder), proper(wonder))
+
+
+def ordinal(n: int) -> str:
+    return f"{n}{'th' if n % 100 in (11, 12, 13) else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def plain(name: str) -> str:
+    """A city's name without accents, spaces or its key: `LOC_CITY_NAME_HA_NOI` and `Hà Nội` are one."""
+    name = re.sub(r"^LOC_CITY_(NAME_)?", "", name).replace("đ", "d").replace("Đ", "D").replace("ı", "i").replace("ł", "l").replace("Ł", "L").replace("ø", "o").replace("Ø", "O")
+    return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower())
+
+
+# ---------------------------------------------------------------- what a player is thinking
+
+PLANS = {"expansion": "Settle new land and stay safe", "recovery": "Hold the line at home", "science": "Everything for the science victory",
+         "culture": "Everything for the culture victory", "religion": "Everything for the religious victory",
+         "conquest": "Everything for conquest", "domination": "Everything for conquest", "diplomacy": "Everything for the diplomatic victory"}
+LINE = re.compile(r"\[why\] t(\d+) ([A-Za-z ]+)/(\w+) (.*?)(?:\s+\[civ6 .*)?$")
+
+
+def _plan(title: str, reason: str):
+    m = re.match(r"Grand strategy: (\w+)", title)
+    if not m or m[1] not in PLANS:
+        return None
+    cities = re.search(r"(\d+) cities of (\d+) wanted", reason)
+    text = PLANS[m[1]]
+    if m[1] == "recovery":
+        text += ": at war and losing ground" if "losing ground" in reason else ": a losing war"
+    elif cities and int(cities[1]) < int(cities[2]):
+        text += f", {cities[1]} of {cities[2]} cities so far"
+    return text
+
+
+def _war(title: str, reason: str):
+    """(weight, words): the weightiest one of a turn is shown."""
+    if m := re.match(r"Assault forecast for (.+?): (\d+)% by turn \+(\d+)", title):
+        if int(m[2]):
+            return 9, f"{m[2]}% chance to take {m[1]} within {m[3]} turns, by its own forecast"
+    if m := re.match(r"Siege of (.+?) stands down", title):
+        return 8, f"Calls off the attack on {m[1]}: its forecast sees no chance"
+    if m := re.match(r"(.+?) declared war on us", title):
+        return 8, f"{m[1]} has declared war on it"
+    if m := re.match(r"(.+?) (?:buys|trains) a defender.* before (.+?) can surprise it", title):
+        near = re.search(r"(\d+) of their soldiers within (\d+) tiles", reason)
+        return 7, f"Guards {m[1]} against a surprise attack: {near[1]} {m[2]} soldiers within {near[2]} tiles" if near else f"Guards {m[1]} against {m[2]}"
+    if m := re.match(r"Siege of (.+?): (\w+)", title):
+        placed = re.search(r"walls (\d+)/(\d+).*?(\d+) of (\d+) units staged", reason)
+        if placed:
+            return 6, f"Attack on {m[1]}: {placed[3]} of {placed[4]} units in place, walls at {placed[1]} of {placed[2]}"
+    if m := re.match(r"(.+?) is under threat", title):
+        return 5, f"Defends {m[1]}, which is under threat"
+    if m := re.match(r"Disrupting the Spaceport at (.+)", title):
+        return 7, f"Sends spies to wreck the Spaceport at {m[1]}"
+    if m := re.match(r".+ trains a Spy against (.+?)'s space race", title):
+        return 4, f"Trains spies to slow {m[1]}'s space race"
+    if m := re.match(r"Campaign aimed at (.+)", title):
+        first = re.search(r"first objective (.+)", reason)
+        if "already at war" in reason:
+            return 4, f"At war with {m[1]}" + (f", first target {first[1]}" if first else "")
+        return 2, f"If it attacks, {m[1]} is first" + (f", at {first[1]}" if first else "")
+    return None
+
+
+def _faith(title: str, reason: str):
+    if m := re.match(r"(?:apostle|missionary) \d+ spends (?:a|its) charge on (.+?) (?:where it stands|instead of walking home)", title):
+        return 5, ("convert", m[1])
+    if re.match(r"(Apostle|Missionary) \d+ fights at", title):
+        return 4, "Its apostles fight the rival faith, and each win spreads its own"
+    if re.match(r".+ spreader (charts a rival's ground|\d+ seeks a rival's unseen cities)", title):
+        return 2, "Its missionaries look for rival cities nobody has found yet"
+    return None
+
+
+def _talks(title: str, reason: str):
+    if m := re.match(r"Offering peace to (.+)", title):
+        power = re.search(r"outmatched: (\d+) power against their (\d+)", reason)
+        return 6, f"Asks {m[1]} for peace" + (f": army strength {int(power[1]):,} against {int(power[2]):,}" if power else "")
+    if m := re.match(r"Changing government to (.+)", title):
+        return 5, f"Changes its government to {proper(m[1])}", "LAW"
+    if m := re.match(r"Offering friendship to (.+)", title):
+        return 2, f"Offers {m[1]} friendship, and friends may not attack"
+    if m := re.match(r"Sending an envoy to (.+)", title):
+        kind = re.match(r"an? (\w+) city-state", reason)
+        return 1, f"Sends an envoy to {m[1]}" + (f", a {kind[1]} city-state" if kind else "")
+    return None
+
+
+def _research(title: str, reason: str):
+    if m := re.match(r"Researching (.+)", title):
+        goal = re.match(r"the most valuable step toward (.+?), which (\w+) needs", reason)
+        if goal and proper(goal[1]) != proper(m[1]):
+            return f"{proper(m[1])}, a step to {proper(goal[1])}"
+        return proper(m[1])
+    return None
+
+
+def thoughts(folder: Path) -> dict[int, dict]:
+    """One CIVVIS player's reasons as short lines, by turn. A plan and a research goal hold until the next one."""
+    turns: dict[int, dict] = {}
+    log = folder / "why.log"
+    if not log.exists():
+        return turns
+    for raw in log.read_text(encoding="utf-8", errors="replace").splitlines():
+        m = LINE.match(raw)
+        if not m or m[3] == "Detail":
+            continue
+        turn, (title, _, reason) = int(m[1]), m[4].partition(" | ")
+        said = turns.setdefault(turn, {"war": (0, ""), "faith": (0, ""), "talks": (0, ""), "convert": []})
+        if m[2] == "Strategy" and (plan := _plan(title, reason)):
+            said["plan"] = plan
+        if m[2] in ("Strategy", "Military") and (war := _war(title, reason)) and war[0] >= said["war"][0]:
+            said["war"] = war
+        if m[2] == "Faith" and (faith := _faith(title, reason)):
+            if isinstance(faith[1], tuple):
+                if faith[1][1] not in said["convert"]:
+                    said["convert"].append(faith[1][1])
+                names = said["convert"]
+                faith = 5, "Preaches in " + ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+            if faith[0] >= said["faith"][0]:
+                said["faith"] = faith
+        if m[2] in ("Diplomacy", "Government") and (talks := _talks(title, reason)) and talks[0] >= said["talks"][0]:
+            said["talks"] = talks
+        if m[2] == "Research" and (research := _research(title, reason)):
+            said["research"] = research
+    plan = research = None
+    for turn in range(1, max(turns, default=0) + 1):
+        said = turns.setdefault(turn, {"war": (0, ""), "faith": (0, ""), "talks": (0, "")})
+        plan, research = said.get("plan") or plan, said.get("research") or research
+        said["plan"], said["research"] = plan, research
+    return turns
+
+
+AIMS = {name.lower(): name for name in WINS.values()}
+AIMS.update(religious="Religion", diplomatic="Diplomacy")
+
+
+def goals(folder: Path) -> dict[int, str]:
+    """The last known victory plan from this player's decisions in each turn."""
+    out = {}
+    try:
+        lines = (folder / "decisions.jsonl").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        try:
+            packet = json.loads(line)
+            if packet.get("run", folder.name) != folder.name:
+                continue
+            decision = packet["decision"]
+            turn = decision["turn"]
+            if type(turn) is int and turn > 0:
+                out[turn] = AIMS[decision["victory_portfolio"]["primary"]]
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return out
+
+
+class Minds:
+    """The strip under the map: who is on camera, what it is after, and why."""
+
+    def __init__(self, tags: list[str], runs: list[Path], seats: list[int]):
+        self.said, self.goal = {}, {}
+        for tag, run in zip(tags, runs):
+            # Discard the superseded plans even if the continuation has holes.
+            if self.goal and (run / "events.jsonl").exists():
+                first = next(rows(run / "events.jsonl", "watch_seat_begin"), None)
+                if first:
+                    for history in (self.said, self.goal):
+                        for seat in seats:
+                            history[seat] = {t: v for t, v in history[seat].items() if t < first["turn"]}
+            for seat in seats:
+                self.said.setdefault(seat, {}).update(thoughts(run / f"{tag}-p{seat}"))
+                self.goal.setdefault(seat, {}).update(goals(run / f"{tag}-p{seat}"))
+
+    def lines(self, seat: int, turn: int) -> list[list[str]]:
+        """At most three: the plan first, then what weighs most this turn."""
+        said = self.said.get(seat, {}).get(turn)
+        if not said:
+            return []
+        more = sorted(((said[k][0], said[k][2] if len(said[k]) > 2 else label, said[k][1]) for k, label in (("war", "WAR"), ("faith", "FAITH"), ("talks", "TALKS")) if said[k][0]), reverse=True)
+        out = [["PLAN", said["plan"]]] if said["plan"] else []
+        # Research has a place unless two weighty things happen at once.
+        keep = 2 if len(more) > 1 and more[1][0] >= 5 or not said["research"] else 1
+        out += [[label, text] for _, label, text in more[:keep]]
+        if said["research"]:
+            out.append(["TECH", said["research"]])
+        return out[:3]
+
+    def on(self, seat: int, turn: int, name: str, handle: str) -> dict:
+        known = self.goal.get(seat, {})
+        goal = known.get(turn) or next((known[t] for t in sorted(known, reverse=True) if t <= turn), None)
+        strip = {"seat": seat, "civ": name, "handle": handle, "goal": goal, "lines": self.lines(seat, turn)}
+        if turn in known and turn - 1 in known and known[turn - 1] != goal:
+            strip["previousGoal"] = known[turn - 1]
+        return strip
+
+
+# ---------------------------------------------------------------- wonders by name
+
+def finished(logs: Path, wonders: set[str]) -> list[tuple[int, str, int | None, str]]:
+    """(turn, city, player, wonder) from the game's own logs: the turn the production in City_BuildQueue.csv was full."""
+    def table(name):
+        with (logs / name).open(encoding="utf-8", errors="replace", newline="") as lines:
+            yield from csv.reader(lines, skipinitialspace=True)
+    owners, out, seen = {}, [], set()
+    if (logs / "AI_CityBuild.csv").exists():
+        for row in table("AI_CityBuild.csv"):
+            if len(row) > 2 and row[0].isdigit() and row[1].isdigit():
+                owners.setdefault(plain(row[2]), []).append((int(row[0]), int(row[1])))
+    for row in table("City_BuildQueue.csv"):
+        try:
+            if len(row) > 5 and row[3] in wonders and row[3] not in seen and float(row[4]) >= float(row[5]) > 0:
+                turn, city = int(row[0]), plain(row[1])
+                seen.add(row[3])
+                out.append((turn, city, next((p for t, p in reversed(owners.get(city, [])) if t <= turn), None), spelled(row[3])))
+        except ValueError:
+            continue
+    return out
+
+
+def wonder_keys(events: list[tuple[float, int, dict]]) -> set[str]:
+    """Every wonder a CIVVIS seat saw on a tile or built itself."""
+    return ({plot["wo"] for _, _, e in events for plot in e.get("plots") or [] if plot.get("wo")}
+            | {w["type"] for _, _, e in events for city in e.get("cities") or [] for w in city.get("wonders") or []})
+
+
+def inferred(events: list[tuple[float, int, dict]], count: int, wonders: set[str]) -> dict[tuple[int, int], str]:
+    """(player, how many it had then) -> the wonder, for a game whose own logs are gone.
+
+    A wonder leaves every city's build list on the turn someone finishes it. A player whose count rises
+    then, and who has that wonder's tile, finished it. A name is given only when one answer fits.
+    """
+    last: dict[str, int] = {}                                         # wonder -> the last turn a CIVVIS city could build it
+    tiles: dict[str, set[int]] = {}                                   # wonder -> who was seen to have its tile
+    known: dict[int, int] = {}
+    rises: dict[tuple[int, int], int] = {}
+    for _, seat, event in events:
+        turn = event.get("turn") or 0
+        if event["kind"] == "tiles":
+            for plot in event.get("plots") or []:
+                if plot.get("wo") in wonders and 0 <= plot.get("o", -1) < count:
+                    tiles.setdefault(plot["wo"], set()).add(plot["o"])
+        elif event["kind"] == "state":
+            for city in event.get("cities") or []:
+                for item in city.get("buildable") or []:
+                    if item.get("t") in wonders:
+                        last[item["t"]] = max(turn, last.get(item["t"], 0))
+            for player in [{**event, "player": seat}] + (event.get("rivals") or []):
+                p, total = player["player"], (player.get("public_stats") or {}).get("wonder_count")
+                if total is None:
+                    continue
+                for n in range(known.get(p, total) + 1, total + 1):
+                    rises[p, n] = turn
+                known[p] = max(total, known.get(p, 0))
+    fits = {key: {w for w, end in last.items() if turn - 1 <= end <= turn and key[0] in tiles.get(w, ())} for key, turn in rises.items()}
+    named: dict[tuple[int, int], str] = {}
+    while True:
+        for key, could in fits.items():
+            left = could - set(named.values())
+            if key not in named and len(left) == 1:
+                w = next(iter(left))
+                if not any(w in other - set(named.values()) and k not in named for k, other in fits.items() if k != key):
+                    named[key] = w
+                    break
+        else:
+            return {key: spelled(w) for key, w in named.items()}
+
+
+# ---------------------------------------------------------------- the story so far
+
+class Story:
+    """Every player's numbers turn by turn, and the events between two recaps."""
+
+    KEYS = ("score", "science", "culture", "mil", "city", "techs", "civics", "tourists", "needed", "cultureTurns",
+            "launches", "spaceMilestone", "launched", "distance", "goal", "speed", "faiths", "converted", "religionTarget", "capitals", "prod")
+
+    def __init__(self, sides: dict[int, str]):
+        self.sides = sides
+        self.turns: dict[int, dict[int, dict]] = {}                   # turn -> player -> its numbers at the turn's last board
+
+    def note(self, shot: dict) -> None:
+        self.turns[shot["turn"]] = {r["id"]: {**{k: r[k] for k in self.KEYS}, "name": r["name"], "gone": r["gone"], "met": r["met"],
+                                              "colors": r["colors"]} for r in shot["rows"]}
+
+    def rank(self, turn: int) -> list[int]:
+        rows = self.turns[turn]
+        return sorted(rows, key=lambda p: (rows[p]["gone"], not rows[p]["met"], -(rows[p]["score"] or 0), p))
+
+    def recap(self, turn: int, since: int, news: list[dict], result: dict | None = None) -> dict:
+        """The recap card of `turn`: trends so far, the ranking and how it moved, and what happened since the last one."""
+        shown = [t for t in sorted(self.turns) if t <= turn]
+        at = shown[-1]
+        before = max((t for t in shown if t <= since), default=shown[0])
+        now, rows, was = self.rank(at), self.turns[at], self.rank(before)
+        hero = result["who"] if result else None
+        if result and result["how"] == "Culture":
+            progress = self.tourism(shown, hero, result["turn"])
+            news = sorted(news + progress, key=lambda n: n["turn"])
+        events = told(news, since, turn, result=result)
+        if result:
+            # The card may trim the list again to fit. Always keep the finish.
+            events.append({"kind": "end", "who": (hero,), "turn": result["turn"],
+                           "text": f"{rows[hero]['name']} wins a {result['how']} victory",
+                           "weight": max((e["weight"] for e in events), default=0) + 1})
+        trends = {key: {p: [[t, self.turns[t][p][key]] for t in shown if self.turns[t].get(p, {}).get(key) is not None and not self.turns[t][p]["gone"]]
+                        for p in now} for key in ("score", "science", "culture", "mil")}
+        return {"kind": "recap", "turn": turn, "since": since, "trends": trends,
+                "ranking": [{"id": p, "name": rows[p]["name"], "side": self.sides[p], "score": rows[p]["score"], "gone": rows[p]["gone"],
+                             "met": rows[p]["met"], "colors": rows[p]["colors"], "moved": was.index(p) - now.index(p) if since and before < at else 0} for p in now],
+                "races": self.races(at, final=result is not None, result=result), "events": events, "count": tally(news, since, turn)}
+
+    def tourism(self, shown: list[int], winner: int, finish: int) -> list[dict]:
+        """First observations past each quarter of the changing tourist target."""
+        out, highest = [], 0
+        for t in shown:
+            r = self.turns[t].get(winner)
+            if not r or not r["met"] or r["gone"] or t >= finish:
+                continue
+            visitors, target = r["tourists"], r["needed"]
+            if visitors is None or target is None or not 0 < visitors < target:
+                continue
+            quarter = 4 * visitors // target
+            if quarter > highest:
+                highest = quarter
+                out.append({"kind": "tourists", "who": (winner,), "turn": t,
+                            "text": f"{r['name']} draws {round(visitors)}/{round(target)} tourists"})
+        return out
+
+    def races(self, turn: int, *, final=False, result: dict | None = None) -> list[dict]:
+        """Use the same measures and tie breaks as the on-screen victory tracker."""
+        def ratio(n, goal):
+            return n / goal if n is not None and goal and goal > 0 else None
+
+        rows = {}
+        for p, r in self.turns[turn].items():
+            if r["gone"] or not r["met"]:
+                continue
+            rows[p] = {**r, "stage": 4 if r["launched"] or (r["distance"] or 0) > 0 else r["launches"],
+                       "flight": ratio(r["distance"], r["goal"]), "visits": ratio(r["tourists"], r["needed"]),
+                       "religion": ratio(r["converted"], r["religionTarget"])}
+
+        def best(key, *ties):
+            def rank(p):
+                return (*(-1 if rows[p][k] is None else rows[p][k] for k in (key, *ties)), -p)
+            return max((p for p in rows if rows[p][key]), key=rank, default=None)
+
+        out = []
+        p = best("stage", "flight", "techs", "science")
+        if p is not None:
+            r = rows[p]
+            if r["stage"] == 4:
+                text = "Expedition launched"
+                if r["distance"] is not None:
+                    target = f"/{round(r['goal'])}" if r["flight"] is not None else ""
+                    text = f"{round(r['distance'])}{target} ly"
+                if r["speed"] is not None:
+                    text += f"  +{round(r['speed'])} ly/t"
+            elif r["spaceMilestone"]:
+                text = f"{r['spaceMilestone']}  {r['launches']}/4"
+            else:
+                text = f"{r['launches']} of 4 launches"
+            out.append(("SCIENCE", p, text))
+        elif (p := best("techs", "science")) is not None:
+            out.append(("SCIENCE", p, f"{rows[p]['techs']} technologies"))
+        p = best("visits", "tourists", "civics", "culture")
+        if p is not None:
+            r = rows[p]
+            text = f"{round(r['tourists'])}/{round(r['needed'])} tourists"
+            if not final and 0 < (r["cultureTurns"] or 0) < 100:
+                text += f"  ~{math.ceil(r['cultureTurns'])}t"
+            out.append(("CULTURE", p, text))
+        elif (p := best("civics", "culture")) is not None:
+            out.append(("CULTURE", p, f"{rows[p]['civics']} civics"))
+        if (p := best("religion", "faiths")) is not None:
+            r = rows[p]
+            cities = "" if r["faiths"] is None else f"{r['faiths']} cities  "
+            out.append(("RELIGION", p, f"{cities}{r['converted']}/{r['religionTarget']} civs"))
+        p = best("capitals", "city", "mil")
+        if p is not None and rows[p]["capitals"] > 1:
+            out.append(("DOMINATION", p, f"{rows[p]['capitals']} of {len(self.turns[turn])} capitals"))
+        elif (p := best("mil")) is not None:
+            out.append(("ARMY", p, f"strength {round(rows[p]['mil']):,}"))
+        if result:
+            out = self.with_result(out, turn, result)
+        return [{"race": race, "name": self.turns[turn][p]["name"], "side": self.sides[p], "text": text} for race, p, text in out]
+
+    def with_result(self, races: list[tuple], turn: int, result: dict) -> list[tuple]:
+        """A final rankings export can still be a move behind the victory."""
+        who, how = result["who"], result["how"]
+        lane = "RELIGION" if how == "Religious" else how.upper()
+        r = self.turns[turn][who]
+        # Keep the real winning figures when available. Otherwise show the
+        # separate count, e.g. cities following a faith, without guessing a
+        # conversion count from the win (Series 5 Game 10 still read 8/10).
+        value, goal, count, unit = {
+            "SCIENCE": (r["distance"], r["goal"], r["techs"], "techs"),
+            "CULTURE": (r["tourists"], r["needed"], r["civics"], "civics"),
+            "RELIGION": (r["converted"], r["religionTarget"], r["faiths"], "cities"),
+            "DOMINATION": (r["capitals"], len(self.turns[turn]), r["city"], "cities"),
+        }.get(lane, (None, None, None, ""))
+        index = next((i for i, (kind, _, _) in enumerate(races) if kind == lane), None)
+        if index is not None and races[index][1] == who and goal and goal > 0 and value is not None and value >= goal:
+            return races
+        text = f"{count} {unit}  WON" if count else "WON"
+        if index is None:
+            # Four lines fit. The military comparison gives way to the result.
+            if lane == "DOMINATION" or len(races) >= 4:
+                races = [item for item in races if item[0] != "ARMY"][:3]
+            return [*races, (lane, who, text)]
+        races[index] = (lane, who, text)
+        return races
+
+
+#: How much an event tells about a game: a fall or a launch before a war, and a war before a new city.
+WEIGHT = {"end": 9, "launch": 8, "take": 7, "tourists": 6, "wonder": 5, "faith": 5, "war": 4, "peace": 2, "city": 1}
+
+
+def weight(item: dict) -> int:
+    if item["kind"] == "war" and item["text"].endswith("eliminated"):
+        return WEIGHT["end"]
+    return WEIGHT.get(item["kind"], 0)
+
+
+def told(news: list[dict], since: int, turn: int, most: int = 9, result: dict | None = None) -> list[dict]:
+    """Rank enough events for the widest card. Each shorter cut still reads in chronological order."""
+    hero = result["who"] if result else None
+    routes = {"Science": "launch", "Religious": "faith", "Domination": "take", "Culture": "tourists"}
+    route = routes.get(result["how"]) if result else None
+    pool = {i: n for i, n in enumerate(news) if since < n["turn"] <= turn and weight(n) > 2}
+    kept = {}
+    counts = Counter()
+
+    def priority(i):
+        n = pool[i]
+        kind, who = n["kind"], n["who"]
+        # The founder is last in both founding and conversion reports. A lone
+        # player in a city transfer is the player who lost the city.
+        actor = who[-1:] if kind == "faith" else who[:1]
+        own = hero is not None and hero in actor and (kind != "take" or len(who) > 1)
+        milestone = own and kind == route
+        founding = milestone and kind == "faith" and len(who) == 1
+        # Keep eliminations. Otherwise give another type of event a chance
+        # before filling the card with e.g. five first satellites.
+        importance = weight(n)
+        repeats = 0 if importance == WEIGHT["end"] else counts[kind]
+        gap = min((abs(n["turn"] - e["turn"]) for e in kept.values()), default=0)
+        return milestone, founding, importance + 3 * own - 2 * repeats, -repeats, n.get("stage", 0), gap, i
+
+    while pool and len(kept) < most:
+        i = max(pool, key=priority)
+        n = pool.pop(i)
+        kept[i] = {**n, "weight": most - len(kept)}
+        counts[n["kind"]] += 1
+    return [kept[i] for i in sorted(kept)]
+
+
+def tally(news: list[dict], since: int, turn: int) -> dict:
+    kinds = Counter(n["kind"] for n in news if since < n["turn"] <= turn and not n["text"].endswith("eliminated"))
+    wars = sum(len(n["who"]) - 1 for n in news if since < n["turn"] <= turn and n["kind"] == "war" and len(n["who"]) > 1)
+    return {**{k: kinds[k] for k in ("city", "take", "wonder")}, "war": wars}
+
+
+def on_camera(runs: list[Path], spans: list[tuple[float, float]]):
+    """(whose turn starts when, every move, when the other side moves), of the stretches that are shown."""
+    def shown(at):
+        return any(a - 1 <= at <= b for a, b in spans)
+    begins, actions, rounds = [], [], set()
+    for run in runs:
+        for e in rows(run / "events.jsonl", "watch_seat_begin", "watch_action", "watch_round"):
+            at = wall(e)
+            if not shown(at):
+                continue
+            if e["kind"] == "watch_seat_begin":
+                begins.append((at, e["pid"], e["turn"]))
+            elif e["kind"] == "watch_action":
+                actions.append((at, e["pid"], e.get("verb") or ""))
+            else:
+                rounds.add(at)
+    return sorted(begins), actions, rounds
+
+
 # ---------------------------------------------------------------- pictures and film
 
 class Page:
-    """series_board.html in a headless Chrome."""
+    """The series panels or full-screen cards in a headless Chrome."""
 
-    def __init__(self):
+    def __init__(self, template="series_board.html"):
         sys.path.insert(0, str(ROOT / "beta"))
         from headless import Chrome
-        self.chrome = Chrome("series-video", "--hide-scrollbars", "--window-size=1920,1080", url=(HERE / "series_board.html").as_uri())
+        self.chrome = Chrome("series-video", "--hide-scrollbars", "--window-size=1920,1080", url=(HERE / template).as_uri())
         self.chrome.dev.call("Emulation.setDeviceMetricsOverride", {"width": 1920, "height": 1080, "deviceScaleFactor": 2, "mobile": False})
         until = time.time() + 30
         while not self.chrome.dev.evaluate("typeof draw === 'function' && document.readyState === 'complete'"):
@@ -506,14 +1189,295 @@ def films_of(folder: Path) -> list[tuple[float, float, Path]]:
     return found
 
 
-def setup_screen(run: Path) -> list[tuple[float, float]]:
-    """From the game's settings to its staging room: the harness took a picture of both as it went by."""
-    settings, room = (run / "setup" / name for name in ("host-settings.png", "start-1.png"))
-    if not settings.exists():
+# Old and current handles in docs/SERIES.md refer to the same strategies.
+STRATEGIES = {"moonshot": ("MoonshotMaven", "MoonshotFactory"), "jack": ("JackOfAllTrades",),
+              "tourist": ("TouristTrap", "CultureShock"), "siege": ("SiegeTheDay",),
+              "holy": ("HolyRoller", "LeapOfFaith"), "swing": ("SwingVote",)}
+CARD_SECONDS = {"before": 6, "settings": 8, "lineup": 12, "recap": 12, "after": 10}
+
+
+def series_history(ledger: str, series: int, game: int, score: tuple[int, int]) -> list | None:
+    """Earlier results in this series, including games played on other machines or without a film."""
+    roles = {name: key for key, handles in STRATEGIES.items() for name in handles}
+    found = {}
+    active = False
+    for line in ledger.splitlines():
+        if line.startswith("#"):
+            active = line.strip() == f"### Series {series}"
+        if not active or not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip("| ").split("|")]
+        if not cells[0].isdigit() or int(cells[0]) >= game:
+            continue
+        number = int(cells[0])
+        winner = cells[-1].split(",")[0].split()
+        how = re.search(r", (\w+), turn \d+", cells[-1])
+        if (number in found or not winner or winner[0] not in ("CIVVIS", "RHAI")
+                or not how or how[1] not in WINS.values()):
+            return None
+        role = roles.get(winner[-1]) if winner[0] == "CIVVIS" else None
+        if winner[0] == "CIVVIS" and not role:
+            return None
+        found[number] = (winner[0], role, how[1])
+    if set(found) != set(range(1, game)):
+        return None
+    prior = [found[i] for i in range(1, game)]
+    totals = Counter(side for side, _, _ in prior)
+    if (totals["CIVVIS"], totals["RHAI"]) != tuple(score):
+        raise ValueError(f"Series {series} Game {game} score {score} disagrees with docs/SERIES.md")
+    return prior
+
+
+def game_roster(board: Board, logs: Path) -> None:
+    """Supply missing identities only. Contact and map visibility still come from the observations."""
+    seats = range(board.table.count)
+    setup, stats = logs / "StartingPlayers.json", logs / "Player_Stats.csv"
+    if not (setup.is_file() and stats.is_file()):
+        return
+    players = json.loads(setup.read_text())
+    if sorted(p for p, _, _ in players) != list(seats):
+        raise ValueError("incomplete or conflicting native starting seats")
+    draw = {p: (leader, civ) for p, leader, civ in players}
+    with stats.open(encoding="utf-8-sig", newline="") as source:
+        rows = csv.reader(source, skipinitialspace=True)
+        next(rows, None)
+        for p in seats:
+            row = next(rows, [])
+            if len(row) < 2 or row[0] != "1" or row[1] != draw[p][1]:
+                raise ValueError(f"native draw disagrees with first-turn statistics for seat {p}")
+            for known, name in zip(board.who.get(p, ()), draw[p]):
+                if known and known != name:
+                    raise ValueError(f"native draw disagrees with the observed player in seat {p}")
+    board.who.update(draw)
+
+
+def field_reports(board: Board, runs: list[Path]) -> dict[int, dict[int, tuple[int, int]]]:
+    """Production and land plus naval units, for the finished film's standings only.
+
+    Player_Stats names a civilization, not a seat. Never attribute a row to one
+    of two identical civilizations. A later save replaces the earlier attempt
+    from the turn it begins, even when its statistics are incomplete.
+    """
+    if not board.table.won:
+        return {}
+    seats = {civ: p for p, (_, civ) in board.who.items() if civ and 0 <= p < board.table.count}
+    if len(seats) != board.table.count:
+        return {}
+    reports: dict[int, dict[int, tuple[int, int]]] = {}
+    for i, run in enumerate(runs):
+        start = 1
+        if i:
+            begin = next(rows(run / "events.jsonl", "watch_seat_begin"), None)
+            if not begin or not isinstance(begin.get("turn"), int):
+                return {}
+            start = begin["turn"]
+            reports = {t: values for t, values in reports.items() if t < start}
+        stats = run / "game-logs" / "Player_Stats.csv"
+        if not stats.is_file():
+            continue
+        seen = set()
+        with stats.open(encoding="utf-8-sig", errors="replace", newline="") as source:
+            records = csv.DictReader(source, skipinitialspace=True)
+            for row in records:
+                seat = seats.get(row.get("Player"))
+                if seat is None:
+                    continue
+                try:
+                    turn = int(row["Game Turn"])
+                    if turn < start:
+                        continue
+                    if (turn, seat) in seen:
+                        reports.get(turn, {}).pop(seat, None)
+                        continue
+                    seen.add((turn, seat))
+                    prod, land, sea = (int(row[k]) for k in ("Production", "Land Units", "Naval Units"))
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if min(prod, land, sea) >= 0:
+                    reports.setdefault(turn, {})[seat] = (prod, land + sea)
+    return reports
+
+
+def record(results: list | None) -> dict | None:
+    if results is None:
+        return None
+    return {"order": [side for side, _, _ in results],
+            "agents": Counter(role for _, role, _ in results if role),
+            **{side: Counter(how for winner, _, how in results if winner == side) for side in ("CIVVIS", "RHAI")}}
+
+
+def card_data(board: Board, series: int, game: int, score: tuple[int, int], prior: list | None, *, preview=False) -> list[dict]:
+    """The lobby can show only six slots on a ten-player board. Use the full draw in seat order."""
+    table = board.table
+    roster = []
+    for seat in range(table.count):
+        name, leader = board.civ(seat), board.leader(seat)
+        if not name or name == "?" or not leader:
+            raise ValueError(f"missing civilization or leader for seat {seat}")
+        ours = seat in table.agents
+        roster.append({"seat": seat, "civ": name, "leader": leader, "side": "CIVVIS" if ours else "RHAI",
+                       "handle": table.handles.get(seat), "colors": board.colours.of(seat, *board.who[seat])})
+    handles = {table.agents[p]: name for p, name in table.handles.items()}
+    agents = {key: handles.get(key, names[0]) for key, names in STRATEGIES.items()
+              if key in handles or any(role == key for _, role, _ in prior or [])}
+    common = dict(series=series, game=game, roster=roster, agents=agents, levels=table.levels, rival=table.rival,
+                  map=f"{table.size} {table.map}", speed=table.speed, turns=table.turns, revision=table.revision,
+                  ffa=table.ffa, diplomatic=not table.no_diplomacy)
+    cards = [dict(common, kind="before", score=score, record=record(prior)),
+             dict(common, kind="settings"), dict(common, kind="lineup")]
+    if table.won and not preview:
+        who, how = table.won["who"], table.won["how"]
+        winner = roster[who]
+        side = winner["side"]
+        result = [side, winner["handle"], winner["civ"], f"{how} victory", f"Turn {table.won['turn']}"]
+        updated = None if prior is None else prior + [(side, table.agents.get(who), how)]
+        after = (score[0] + (side == "CIVVIS"), score[1] + (side == "RHAI"))
+        cards.append(dict(common, kind="after", score=after, record=record(updated),
+                          winner=side, result="   /   ".join(part for part in result if part)))
+    return cards
+
+
+def halved(spans: list[tuple[float, float]], moments: list[float]) -> list[tuple[float, float]]:
+    """The spans, cut in two where a card goes in."""
+    for moment in moments:
+        spans = [part for a, b in spans for part in (((a, moment), (moment, b)) if a + 1 / FPS < moment < b - 1 / FPS else ((a, b),))]
+    return spans
+
+
+def with_cards(made: list[dict], cards: list[tuple[float, dict]]) -> list[dict]:
+    """The film's pieces with a full-screen card before the first one that starts at each moment or later."""
+    for moment, card in cards:
+        i = next((i for i, piece in enumerate(made) if piece.get("wall", -1) >= moment - 1 / FPS), None)
+        if i is not None:
+            made = made[:i] + [card] + made[i:]
+    return made
+
+
+#: How much a move is worth seeing. A battle beats a sermon, and a sermon beats a march.
+WORTH = {"ATTACK": 3.0, "AIR_ATTACK": 3.0, "RANGE_ATTACK": 2.0, "FOUND_CITY": 3.0, "ACTIVATE_GREAT_PERSON": 2.0, "SPREAD_RELIGION": 1.0,
+         "LAUNCH_INQUISITION": 2.0, "FORM_ARMY": 1.0, "FORM_CORPS": 1.0, "CONTRIBUTE_PROJECT": 1.0, "SPY_DISRUPT_ROCKETRY": 2.0}
+CLIP, HIGHLIGHTS, FINALE = 22.0, 720.0, 75.0
+
+
+def highlights(begins: list[tuple[float, int, int]], actions: list[tuple[float, int, str]], news: list[dict],
+               spans: list[tuple[float, float]], gaps=()) -> list[tuple[float, float]]:
+    """The stretches of film worth a short video: about 12 minutes from the whole game, and its finish.
+
+    Each CIVVIS player's turn gets the best 22 seconds it has. The turns that tell the most are taken, a few
+    from every 25 turns so that the story has no holes, and not the same player's time after time.
+    """
+    # Keep the opening and ending intact. In between, a shot that was
+    # actually filmed beats the list of orders from a camera interruption.
+    interrupted = [(a, b) for a, b in gaps if b - a >= 5]
+    last = spans[-1][1]
+    offers = []
+    for i, (start, seat, turn) in enumerate(begins):
+        end = min(begins[i + 1][0] if i + 1 < len(begins) else last, start + 240, last - FINALE)
+        if end - start < 6:
+            continue
+        told_here = [(max(start, n["at"] - 3), 4.0 * weight(n)) for n in news if start <= n["at"] <= end and seat in n["who"] and weight(n) > 4]
+        moves = [(at, WORTH[verb]) for at, who, verb in actions if who == seat and start <= at < end and verb in WORTH]
+        starts = [max(start, at - 5) for at, _ in told_here + moves]
+        filmed = [a for a in starts if not any(a < hi and min(end, a + CLIP) > lo for lo, hi in interrupted)]
+        if not filmed:
+            continue
+
+        def value(a):
+            return sum(w for at, w in told_here if a <= at <= a + CLIP) + min(16.0, sum(w for at, w in moves if a <= at <= a + CLIP))
+
+        begin = max(filmed, key=value)
+        offers.append((value(begin), begin, min(end, begin + CLIP), seat, (turn - 1) // RECAPS))
+    parts = {part for *_, part in offers}
+    most = max(3, round(HIGHLIGHTS / CLIP / max(1, len(parts))))
+    taken: list[tuple[float, float, float, int, int]] = []
+    for offer in sorted(offers, key=lambda o: (-o[0], o[1])):
+        here = [o for o in taken if o[4] == offer[4]]
+        if len(here) < most and sum(o[3] == offer[3] for o in here) < max(2, most // 2):
+            taken.append(offer)
+    picked = [(spans[0][0], spans[0][0] + CLIP)] + [(a, b) for _, a, b, _, _ in taken] + [(last - FINALE, last)]
+    out = []
+    for a, b in sorted(picked):                                        # the waits inside a clip stay cut
+        for left, right in spans:
+            lo, hi = max(a, left, out[-1][1] if out else 0), min(b, right)
+            if hi - lo > 1:
+                out.append((lo, hi))
+    return out
+
+
+def card_pieces(folder: Path, cards: list[dict]) -> tuple[list, list]:
+    opening, closing = [], []
+    for card in cards:
+        kind = card["kind"]
+        reel = closing if kind == "after" else opening
+        reel.append({"still": str(folder / f"{kind}.jpg"), "from": 0, "to": CARD_SECONDS[kind], "panels": []})
+    return opening, closing
+
+
+def draw_cards(folder: Path, cards: list[dict]) -> tuple[list, list]:
+    page = Page("series_cards.html")
+    try:
+        for card in cards:
+            page.draw(card, folder / f"{card['kind']}.jpg")
+    finally:
+        page.close()
+    return card_pieces(folder, cards)
+
+
+def draw_recaps(folder: Path, recaps: list[tuple[float, dict]]) -> list[tuple[float, dict]]:
+    """Each recap card as a piece, with the moment it goes before."""
+    if not recaps:
         return []
-    start = settings.stat().st_mtime
-    end = room.stat().st_mtime if room.exists() else 0
-    return [(start, end if 0 < end - start <= OPENING else start + OPENING / 4)]
+    out, page = [], Page("series_cards.html")
+    try:
+        for at, card in recaps:
+            # A victory on a recap turn needs both pictures, at different times.
+            prefix = "recap-final" if card.get("over") else "recap"
+            picture = folder / f"{prefix}-{card['turn']}.jpg"
+            page.draw(card, picture)
+            out.append((at, {"still": str(picture), "from": 0, "to": CARD_SECONDS["recap"], "panels": []}))
+    finally:
+        page.close()
+    return out
+
+
+def chaptered(marks: list[tuple[float, str]], first: list[tuple[float, str]]) -> list[tuple[float, str]]:
+    chapters = list(first)
+    for at, name in marks:
+        if not chapters or at - chapters[-1][0] >= 10:               # YouTube's shortest chapter
+            chapters.append((at, name))
+        elif at < 10:
+            chapters[-1] = (chapters[-1][0], f"{chapters[-1][1]} and {name[0].lower()}{name[1:]}")
+    return chapters
+
+
+def mix(work: Path, made: list[dict], video: Path, mbps: float, *, one_copy: bool = False) -> dict:
+    """The pieces as one file at `video`."""
+    length = sum(piece["to"] - piece["from"] for piece in made)
+    partial = work / "video.mp4"
+    plan = work / ("plan.json" if mbps == MBPS else "plan-highlights.json")
+    spec = {"out": str(partial), "fps": FPS, "mbps": mbps, "pieces": made}
+    if one_copy:
+        if __package__:
+            from .series_faststart import finish
+        else:
+            from series_faststart import finish
+        spec["oneCopy"] = True
+    plan.write_text(json.dumps(spec))
+    say(f"mixing {len(made)} pieces, {clock(length)} of video")
+    mixed = subprocess.run(["nice", str(mixer()), str(plan)], stdout=subprocess.PIPE, text=True)
+    if mixed.returncode:
+        raise SystemExit("the mixer failed; the film and the panels are as they were")
+    done = json.loads(mixed.stdout.splitlines()[-1])
+    if abs(done["seconds"] - length) > 1:
+        raise SystemExit(f"the video is {done['seconds']} s long and should be {length:.1f} s")
+    if one_copy:
+        say("Moving the index and checking the encoded frames")
+        finish(work)
+    video.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(partial), str(video))
+    for left in work.glob("video.mp4.*"):                            # the writer's own copy, as large as the video
+        left.unlink()
+    return done
 
 
 def mixer() -> Path:
@@ -535,9 +1499,13 @@ def clock(seconds: float) -> str:
     return f"{hours}:{rest // 60:02d}:{rest % 60:02d}" if hours else f"{rest // 60}:{rest % 60:02d}"
 
 
-def describe(title: str, args, table: Table, board: Board, chapters: list[tuple[float, str]], after: tuple[int, int], interruptions=()) -> str:
+def describe(title: str, args, table: Table, board: Board, chapters: list[tuple[float, str]], after: tuple[int, int], interruptions=(), short=False) -> str:
     before = args.score
-    ours = [f"- {table.players[p]}, {PLANS.get(table.agents[p], table.agents[p])} plan  ·  {board.civ(p)}, {board.leader(p)}" for p in table.seats]
+    ours = []
+    for p in table.seats:
+        goal = table.opening_goals[p]
+        plan = f", initially pursuing a {goal} victory" if goal else ""
+        ours.append(f"- {table.players[p]}{plan}  ·  {board.civ(p)}, {board.leader(p)}")
     theirs = [f"- {table.players[p]}  ·  {board.civ(p)}, {board.leader(p)}" for p in range(table.count) if p not in table.seats]
     lines = [title, "", f"Game {args.game} opens with the series at CIVVIS {before[0]} – {before[1]} RHAI.",
              f"{table.count} civilizations, each for itself. The winner earns one point for its mod.", "",
@@ -546,16 +1514,44 @@ def describe(title: str, args, table: Table, board: Board, chapters: list[tuple[
              f"Gathering Storm  ·  {table.size} {table.map}  ·  {table.speed} speed  ·  {table.turns} turns",
              "All settings: https://civvis.ai/github/blob/main/docs/SERIES.md", "",
              "CIVVIS plays without bonuses. RHAI plays with the game's bonuses for its level and the mod's own.",
-             "The panels show what the CIVVIS players know between them. No player sees them.", "", "Chapters",
+             *(["This is the short version. The full game is a separate video."] if short else []),
+             "The map combines what the CIVVIS players could see. No player sees these video panels.",
+             "Starred columns use the previous turn’s production and land plus naval unit counts (L+S) from the game log. "
+             "The editor adds them after play ends.",
+             "Under the map are the goal, plan and reasons that the CIVVIS player on camera wrote down while it played.",
+             "Every 25 turns a card shows the trends, the ranking and what has happened since the last one.",
+             "City shares include the known city-states. Dashes mean a reading is unavailable. "
+             "Science shows completed space projects, then light-years traveled and speed per turn.", "", "Chapters",
              *(f"{clock(at)} {name}" for at, name in chapters), "", "CIVVIS  ·  https://civvis.ai", ""]
     if interruptions:
-        lines += ["The camera missed some moves on turns " + ", ".join(map(str, interruptions)) + ". "
-                  "The recorded orders appear beside the last available image during those stretches.", ""]
-    if table.won:
+        label = "turn" if len(interruptions) == 1 else "turns"
+        lines += [f"The camera held a frame during some moves on {label} " + ", ".join(map(str, interruptions)) + ". "
+                  "The panels show the recorded orders during these gaps.", ""]
+    if table.won and not getattr(args, "minutes", None):
         w = table.won
         lines += ["Game result (spoiler)", f"{table.players[w['who']]}, playing {board.civ(w['who'])}, won a {w['how']} victory on turn {w['turn']}.",
                   f"Series after game {args.game}  ·  CIVVIS {after[0]} – {after[1]} RHAI", ""]
     return "\n".join(lines)
+
+
+def editions(table: Table, args, out: Path) -> list[tuple[bool, str, Path]]:
+    """Choose the requested cuts. Check both movies and their notes before writing either."""
+    jobs = []
+    for short in (False, True):
+        if args.only and args.only != ("highlights" if short else "full"):
+            continue
+        if short and (not table.won or args.minutes):
+            continue
+        title = table.title(args.series, args.game, short=short)
+        path = out / f"{title}{' (first minutes)' if args.minutes else ''}.mp4"
+        if not args.minutes:
+            for old in (path, path.with_suffix(".txt")):
+                if old.exists():
+                    raise SystemExit(f"{old} is there already: move it away to make it again")
+        jobs.append((short, title, path))
+    if not jobs:
+        raise SystemExit("highlights need a finished game without --minutes")
+    return jobs
 
 
 def main() -> int:
@@ -570,6 +1566,8 @@ def main() -> int:
     ask.add_argument("--out", type=Path, help="the folder for the video (default: Desktop/Series N)")
     ask.add_argument("--minutes", type=float, help="only the first minutes, to look at")
     ask.add_argument("--keep", action="store_true", help="keep the panels' pictures")
+    ask.add_argument("--one-copy", action="store_true", help="finish the MP4 in place in the scratch folder")
+    ask.add_argument("--only", choices=("full", "highlights"), help="make only one of the two videos")
     args = ask.parse_args()
 
     tags = list(args.tags)
@@ -587,105 +1585,143 @@ def main() -> int:
     events, spans = read(table, tags, runs)
     for _, _, event in events:
         board.introduce(event)
+    game_roster(board, runs[0] / "game-logs")
+    reports = field_reports(board, runs)
     if args.minutes:
         stop = spans[0][0] + args.minutes * 60
         spans = [(a, min(b, stop)) for a, b in spans if a < stop]
 
-    gaps, changes = camera(runs, films, spans)
-    interruptions = sorted({order["turn"] for at, log in changes.items() if log and at <= spans[-1][1] for order in log})
+    gaps, frozen, changes, brief = camera(runs, films, spans)
+    interruptions = sorted({order["turn"] for group in (changes, brief) for at, log in group.items()
+                            if log and at <= spans[-1][1] for order in log})
     if interruptions:
         say("Showing orders during intermittent filming on turns", *interruptions)
     work = args.films / tags[0] / "video"
     out = work if args.minutes else args.out or Path.home() / "Desktop" / f"Series {args.series}"
-    video = out / f"{title}{' (first minutes)' if args.minutes else ''}.mp4"
-    if video.exists() and not args.minutes:
-        raise SystemExit(f"{video} is there already: move it away to make it again")
+    jobs = editions(table, args, out)
     seconds = sum(b - a for a, b in spans)
-    need = 3e9 + 2 * seconds * MBPS * 1e6 / 8                        # the panels, and the video with room to spare
+    # The staging volume holds the panels, plus either the encoder and
+    # network copies together or one movie with a bitrate allowance.
+    need = 3e9 + (1.2 if args.one_copy else 2) * seconds * MBPS * 1e6 / 8
     if shutil.disk_usage(args.films).free < need:
         raise SystemExit(f"this video needs {need / 1e9:.0f} GB free")
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
-    after = args.score
-    if table.won:
-        ours = table.won["who"] in table.seats
-        after = (after[0] + ours, after[1] + (not ours))
-    rules = [f"{table.count} players, each for itself  ·  {table.size} {table.map}", f"{table.speed} speed  ·  {table.turns} turns  ·  Gathering Storm",
-             f"CIVVIS on {table.levels[0][1]}, no bonuses", f"RHAI {table.rival} on {table.levels[1][1]}, with its bonuses",
-             "Diplomatic Victory off" if table.no_diplomacy else "All victories on"]
+    ledger = ROOT / "docs/SERIES.md"
+    prior = series_history(ledger.read_text() if ledger.exists() else "", args.series, args.game, args.score)
+    if prior is None:
+        say("The earlier results are incomplete. Showing the supplied series record without a breakdown.")
+    cards = card_data(board, args.series, args.game, args.score, prior, preview=bool(args.minutes))
+    opening, closing = draw_cards(work, cards)
+    after = cards[-1].get("score", args.score)
     common = {"title": f"Game {args.game}", "series": args.series}
 
-    opening = work / "opening.jpg"
+    logs = [run / "game-logs" for run in runs]
+    wonders = wonder_keys(events)
+    if all((folder / "City_BuildQueue.csv").exists() for folder in logs):
+        first = {}
+        for folder in logs:
+            for made_one in finished(folder, wonders):
+                first.setdefault(made_one[3], made_one)
+        board.built = sorted(first.values(), key=lambda w: w[0])
+    else:
+        board.names = inferred(events, table.count, wonders)
+    minds = Minds(tags, runs, table.seats)
+    begins, actions, rounds = on_camera(runs, spans)
+    turns = {at: (seat, turn) for at, seat, turn in begins}
+    story = Story({p: "CIVVIS" if p in table.seats else "RHAI" for p in range(table.count)})
+    recaps: list[tuple[float, dict]] = []
+    about = {"series": args.series, "game": args.game, "speed": table.speed, "ffa": table.ffa, "diplomatic": not table.no_diplomacy, "turns": table.turns}
+
     steps, panels, first_at, began = dict(boards(events)), [], {}, time.time()
-    moments = sorted(steps.keys() | changes.keys())
+    hold_turns = {}
+    moments = sorted(steps.keys() | changes.keys() | brief.keys() | turns.keys() | rounds)
     page = Page()
     try:
         def put(at: float, shot: dict) -> None:
             path = work / f"{len(panels):05d}.jpg"
-            page.draw({**common, "score": args.score, **shot}, path)
+            # The current turn can include rows written after this picture.
+            page.draw({**common, "score": args.score, **shot, "field": reports.get(shot["turn"] - 1)}, path)
+            if shot.get("orders") or shot.get("notices"):
+                hold_turns[str(path)] = {order["turn"] for k in ("orders", "notices") for order in shot.get(k) or []}
             panels.append({"wall": at, "picture": str(path), "orders": shot.get("orders") is not None})
         waiting = set(table.seats)                                   # the first picture has every CIVVIS seat's board
-        orders = None
+        orders = notices = mind = None
         for at in moments:
+            # Even a short preview needs the same first complete board as the film.
+            if at > spans[-1][1] and panels:
+                break
             if at in changes:
                 orders = changes[at]
+            if at in brief:
+                notices = brief[at]
+            if at in turns:
+                seat, turn = turns[at]
+                mind = minds.on(seat, turn, board.civ(seat), table.handles[seat])
+            elif at in rounds:
+                mind = {"others": [p for p in range(table.count) if p not in table.seats and p not in board.gone]}
+            board.at = at
             for seat, event in steps.get(at, []):
                 board.take(seat, event)
                 if event["kind"] == "state":
                     waiting.discard(seat)
             if waiting:
                 continue
-            if at > spans[-1][1]:
-                break
+            new = board.turn not in first_at
             first_at.setdefault(board.turn, at)
             shot = board.shot()
-            if not panels:                                           # beside the setup screens: the first board, with the rules
-                page.draw({**common, "score": args.score, **shot, "rules": rules}, opening)
-            put(at, {**shot, "orders": orders})
+            story.note(shot)
+            if new and board.turn % RECAPS == 0:
+                recaps.append((at, {**about, **story.recap(board.turn, board.turn - RECAPS, board.news)}))
+            put(at, {**shot, "orders": orders, "notices": notices, "mind": mind})
             if len(panels) % 100 == 0:
                 say(f"{len(panels)} of about {len(moments)} panels, turn {board.turn}, {(time.time() - began) / len(panels):.2f} s each")
-        if table.won and table.won["at"] < spans[-1][1]:
+        if not panels:
+            raise SystemExit(f"missing opening board for seats {sorted(waiting)}")
+        if closing and table.won and table.won["at"] < spans[-1][1]:
             w, last = table.won, board.shot()
             for row in last["rows"]:
                 row["won"] = row["id"] == w["who"]
-            put(max(w["at"], panels[-1]["wall"]), {**last, "turn": w["turn"], "score": after, "over": f"{board.civ(w['who'])} wins a {w['how']} victory on turn {w['turn']}"})
+            put(max(w["at"], panels[-1]["wall"]), {**last, "turn": w["turn"], "score": after, "victory": w["how"], "mind": mind,
+                "over": f"{board.civ(w['who'])} wins a {w['how']} victory on turn {w['turn']}"})
+            recaps.append((float("inf"), {**about, **story.recap(w["turn"], 0, board.news, result=w), "over": True}))
     finally:
         page.close()
     say(f"{len(panels)} panels in {time.time() - began:.0f} s")
 
     reels = sorted(film for found in films.values() for film in found)
-    setup = pieces(setup_screen(runs[0]), reels, [{"wall": 0.0, "picture": str(opening)}], gaps)
-    made = setup + pieces(spans, reels, panels, gaps)
-    length = sum(piece["to"] - piece["from"] for piece in made)
+    recaps = draw_recaps(work, recaps)
+    whole = [card for at, card in recaps if at == float("inf")]           # how the game went, before the closing record
+    recaps = [(at, card) for at, card in recaps if at != float("inf")]
     first_at[min(first_at)] = spans[0][0]
-    marks = [(video_time(made, at), f"Turn {turn}") for turn, at in sorted(first_at.items()) if turn == 1 or turn % 25 == 0]
-    if table.won and not args.minutes:
-        marks.append((video_time(made, table.won["at"]), "The finish"))
-    chapters = [(0.0, "Setup")] if setup else []
-    for at, name in marks:
-        if not chapters or at - chapters[-1][0] >= 10:               # YouTube's shortest chapter
-            chapters.append((at, name))
-        elif at < 10:
-            chapters[-1] = (chapters[-1][0], f"{chapters[-1][1]} and {name[0].lower()}{name[1:]}")
 
-    video.parent.mkdir(parents=True, exist_ok=True)
-    partial = work / "video.mp4"
-    plan = work / "plan.json"
-    plan.write_text(json.dumps({"out": str(partial), "fps": FPS, "mbps": MBPS, "pieces": made}))
-    say(f"mixing {len(made)} pieces, {clock(length)} of video")
-    mixed = subprocess.run(["nice", str(mixer()), str(plan)], stdout=subprocess.PIPE, text=True)
-    if mixed.returncode:
-        raise SystemExit("the mixer failed; the film and the panels are as they were")
-    done = json.loads(mixed.stdout.splitlines()[-1])
-    if abs(done["seconds"] - length) > 1:
-        raise SystemExit(f"the video is {done['seconds']} s long and should be {length:.1f} s")
-    shutil.move(str(partial), str(video))
-    for left in work.glob("video.mp4.*"):                            # the writer's own copy, as large as the video
-        left.unlink()
-    video.with_suffix(".txt").write_text(describe(title, args, table, board, chapters, after, interruptions), encoding="utf-8")
+    def marks(made):
+        """The chapters. A recap card belongs to the turn it opens."""
+        cards = {at for at, _ in recaps}
+        found = [(video_time(made, at) - (CARD_SECONDS["recap"] if at in cards else 0), f"Turn {turn}")
+                 for turn, at in sorted(first_at.items()) if turn == 1 or turn % RECAPS == 0]
+        if table.won and not args.minutes:
+            found.append((video_time(made, table.won["at"]), "The finish"))
+        return found
+
+    # A viewer can start with either cut. Keep the same series record, settings,
+    # complete starting lineup and result. Only the gameplay selection changes.
+    saved = []
+    intro = [(0.0, "Series record and setup"), (CARD_SECONDS["before"] + CARD_SECONDS["settings"], "Starting lineup")]
+    for short, heading, video in jobs:
+        shown = highlights(begins, actions, board.news, spans, gaps + frozen) if short else spans
+        play = pieces(halved(shown, [at for at, _ in recaps]), reels, panels, gaps)
+        made = opening + with_cards(play, recaps) + whole + closing
+        chapters = chaptered(marks(made), intro)
+        done = mix(work, made, video, 2 * MBPS if short else MBPS, one_copy=args.one_copy)
+        holds = sorted({t for piece in play for _, picture, *_ in piece["panels"] for t in hold_turns.get(picture, ())})
+        notes = describe(heading, args, table, board, chapters, after, holds if short else interruptions, short=short)
+        video.with_suffix(".txt").write_text(notes, encoding="utf-8")
+        saved.append((video, sum(piece["to"] - piece["from"] for piece in made), done))
     if not args.keep and not args.minutes:
         shutil.rmtree(work)
-    say(f"{video}  ({clock(length)}, {video.stat().st_size / 1e9:.1f} GB, mixed in {done['took'] / 60:.0f} min)")
+    for path, length, done in saved:
+        say(f"{path}  ({clock(length)}, {path.stat().st_size / 1e9:.1f} GB, mixed in {done['took'] / 60:.0f} min)")
     return 0
 
 

@@ -21,6 +21,9 @@
 # mod, `deploy/` lists and harness all come from one checkout of it. OVERLAY
 # names a branch merged on top until main has it.
 #
+# Civ VI's top bar names the game: S6 G2 is Series 6 Game 2, where RHAI writes its
+# own name (`civ6_hotseat.py --series 6 --game 2`).
+#
 # Every game is filmed (docs/SERIES.md) while the disk has FILM_ROOM_GB free. A
 # filmed game shows each CIVVIS turn and takes about twice as long. Without the
 # room the game is played all the same, and the log says so.
@@ -30,6 +33,10 @@
 set -u
 game=${1:?the number of the first game to play}
 series=${SERIES:-5}
+if ! [[ $series =~ ^[1-9][0-9]*$ && $game =~ ^[1-9][0-9]*$ ]]; then
+    echo "Give the series and game as positive whole numbers." >&2
+    exit 2
+fi
 case $series in
     5) level=DIFFICULTY_EMPEROR ;;
     6) level=DIFFICULTY_PRINCE ;;
@@ -39,7 +46,8 @@ rival_level=${RIVAL_LEVEL:-${level:?RIVAL_LEVEL is needed for this series}}
 last_game=${LAST_GAME:-0}   # 0: no last game
 root=${CIVVIS_SERIES_HOME:-$HOME/civvis-series$series}
 runtime=$root/runtime
-runs=$HOME/civvis-civ6-runs/hotseat
+runs=${CIVVIS_HOTSEAT_RUNS:-$HOME/civvis-civ6-runs/hotseat}
+[[ $runs = /* ]] || runs=$runtime/$runs
 film_room=${FILM_ROOM_GB:-50}
 overlay=${OVERLAY:-}
 export CARGO_TARGET_DIR=$root/target
@@ -124,6 +132,13 @@ print(max(releases, key=lambda n: int(n[7:])))')
 play() {  # the harness on the game TAG, with whatever the caller adds
     local tag=$1 film=() watch=() why
     shift
+    # A continuation gets a new folder but keeps both numbers. The visible
+    # server reads this file beside table.json before showing the first turn.
+    if ! { mkdir -p "$runs" && mkdir "$runs/$tag" &&
+        printf '{"tag":"%s","label":"Series %s Game %s"}\n' "$tag" "$series" "$game" > "$runs/$tag/series-label.json"; }; then
+        say "could not create a new run and turn label for $tag"
+        exit 2
+    fi
     if why=$(cd "$runtime" && python3 tools/recording/film_table.py --check --room-gb "$film_room" 2>&1); then
         film=(python3 tools/recording/film_table.py "$tag" --room-gb "$film_room" --)
         watch=(--watch 0.5)
@@ -132,7 +147,8 @@ play() {  # the harness on the game TAG, with whatever the caller adds
     fi
     (cd "$runtime" && caffeinate -dims ${film[@]+"${film[@]}"} python3 -u tools/civ6_hotseat.py \
         --orders-bin "$CARGO_TARGET_DIR/games/civvis_orders" --genome live \
-        --fast-turns --no-notify ${watch[@]+"${watch[@]}"} --tag "$tag" "$@") >> "$root/game-$game.log" 2>&1
+        --fast-turns --no-notify ${watch[@]+"${watch[@]}"} --tag "$tag" \
+        --series "$series" --game "$game" "$@") >> "$root/game-$game.log" 2>&1
 }
 
 failures=0

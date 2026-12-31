@@ -178,7 +178,7 @@ pub(super) fn empire_terms(
     net_maintenance: bool,
     player_income: bool,
 ) -> EmpireTerms {
-    let observed = g.observed_yield_adjustments.get(&pid).map(|y| {
+    let observed = g.yield_correction(pid).map(|y| {
         w.pol_food * y.food
             + w.pol_production * y.production
             + w.pol_gold * y.gold
@@ -581,6 +581,8 @@ pub(super) struct ReadingParts {
     shared_memo: QueryTables,
     /// The answers no card has a say in, handed from one reading to the next.
     deck_free_memo: QueryTables,
+    /// The same for what plots yield, which a few cards change.
+    tile_memo: QueryTables,
     empire: EmpireTerms,
     strength_reads: PolicyReadSet,
     influence_reads: PolicyReadSet,
@@ -606,6 +608,18 @@ struct CityReading {
     yield_reads: PolicyReadSet,
     terms: (f64, Option<f64>),
     price_reads: PolicyReadSet,
+    /// Its Amenities over its need.
+    surplus: i64,
+}
+
+/// What a card moves of the answers that the cities share.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SharedReach {
+    Nothing,
+    /// Only what each city is paid in Amenities, and so how the Luxuries are
+    /// split. A city on the same side of every limit makes what it made.
+    Amenities,
+    Everything,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -629,6 +643,8 @@ struct CandidateEffectIndex {
 struct CompiledCandidate {
     card: Name,
     unknown: bool,
+    /// Whether every plot yields the same with it and without.
+    keeps_tiles: bool,
     mask: u128,
     overflow: Vec<u32>,
 }
@@ -649,6 +665,8 @@ struct CompiledCityReads {
 
 struct CompiledReadingParts {
     shared_reads: CompiledReadSet,
+    /// The bits of [`Game::effects_on_amenities_alone`].
+    amenity_effects: u128,
     strength_reads: CompiledReadSet,
     influence_reads: CompiledReadSet,
     maintenance_reads: CompiledReadSet,
@@ -664,11 +682,13 @@ impl CandidateEffectIndex {
         let mut bit_by_id: crate::fast_map::FastMap<u32, u32> = Default::default();
         let mut overflow_ids: Vec<u32> = Vec::new();
         let mut compiled = Vec::with_capacity(candidates.len());
+        let on_tiles = Game::card_effect_on_tiles();
         for &(_, _, card) in candidates {
             let Some(spec) = rules.policies.get_interned(card) else {
                 compiled.push(CompiledCandidate {
                     card,
                     unknown: true,
+                    keeps_tiles: false,
                     mask: 0,
                     overflow: Vec::new(),
                 });
@@ -696,6 +716,7 @@ impl CandidateEffectIndex {
             compiled.push(CompiledCandidate {
                 card,
                 unknown: false,
+                keeps_tiles: spec.effects.get_name(on_tiles).is_none(),
                 mask,
                 overflow,
             });
@@ -707,6 +728,12 @@ impl CandidateEffectIndex {
             },
             compiled,
         )
+    }
+
+    /// The bits of those `effects` that some candidate has.
+    fn bits_of(&self, effects: &[Name]) -> u128 {
+        let bits = effects.iter().filter_map(|it| self.bit_by_id.get(&it.id()));
+        bits.fold(0, |mask, bit| mask | 1u128 << bit)
     }
 
     fn compile(&self, reads: &PolicyReadSet) -> CompiledReadSet {
@@ -745,7 +772,13 @@ impl CandidateEffectIndex {
 impl CompiledReadSet {
     #[inline]
     fn is_inert(&self, cand: &CompiledCandidate) -> bool {
-        if self.opaque || cand.unknown || (self.mask & cand.mask) != 0 {
+        self.is_inert_beside(cand, 0)
+    }
+
+    /// Whether `cand` moves nothing here but by the effects of the bits `but`.
+    #[inline]
+    fn is_inert_beside(&self, cand: &CompiledCandidate, but: u128) -> bool {
+        if self.opaque || cand.unknown || (self.mask & cand.mask & !but) != 0 {
             return false;
         }
         if !self.cards.is_empty() && self.cards.contains(&cand.card) {
@@ -785,9 +818,20 @@ impl CompiledCityReads {
 }
 
 impl CompiledReadingParts {
+    fn shared_reach(&self, cand: &CompiledCandidate) -> SharedReach {
+        if self.shared_reads.is_inert(cand) {
+            SharedReach::Nothing
+        } else if (self.shared_reads).is_inert_beside(cand, self.amenity_effects) {
+            SharedReach::Amenities
+        } else {
+            SharedReach::Everything
+        }
+    }
+
     fn build(parts: &ReadingParts, index: &CandidateEffectIndex) -> Self {
         Self {
             shared_reads: index.compile(&parts.shared_reads),
+            amenity_effects: index.bits_of(&Game::effects_on_amenities_alone()),
             strength_reads: index.compile(&parts.strength_reads),
             influence_reads: index.compile(&parts.influence_reads),
             maintenance_reads: index.compile(&parts.maintenance_reads),
@@ -837,6 +881,7 @@ impl CityReading {
         };
         let trace = g.trace_policy_reads(pid);
         let terms = price_city(g, pid, w, cid, yields);
+        let price_reads = trace.finish();
         Self {
             cid,
             base,
@@ -844,7 +889,8 @@ impl CityReading {
             yields,
             yield_reads,
             terms,
-            price_reads: trace.finish(),
+            price_reads,
+            surplus: g.city_amenity_surplus(&g.cities[&cid]),
         }
     }
 
@@ -953,7 +999,7 @@ fn empire_terms_traced(
     PolicyReadSet,
     PolicyReadSet,
 ) {
-    let observed = g.observed_yield_adjustments.get(&pid).map(|y| {
+    let observed = g.yield_correction(pid).map(|y| {
         w.pol_food * y.food
             + w.pol_production * y.production
             + w.pol_gold * y.gold
@@ -1027,6 +1073,7 @@ impl ReadingParts {
             has_shared_memo,
             shared_memo,
             deck_free_memo,
+            tile_memo,
             empire,
             strength_reads,
             influence_reads,
@@ -1040,14 +1087,24 @@ impl ReadingParts {
                 // `regional_slots`, `national_parks`, `powered`, and any per-city
                 // `amenities`/`regional` entries populated by the luxury split)
                 // once instead of recomputing the O(C) luxury allocation per city.
-                if let Some(city) = city_ids.first().and_then(|cid| probe.cities.get(cid)) {
-                    let _ = probe.city_amenities(city);
+                // All that a card pays in Amenities is read here and never in a
+                // city's own record, which `SharedReach::Amenities` rests on.
+                for &cid in &city_ids {
+                    if let Some(city) = probe.cities.get(&cid) {
+                        let _ = probe.city_amenities(city);
+                    }
                 }
                 for &cid in &city_ids {
                     if let Some(city) = probe.cities.get(&cid) {
                         let _ = probe.city_is_powered(city);
                     }
                 }
+                // Which city keeps which Great Work is settled for the whole
+                // empire by what each work draws, and Heritage Tourism and
+                // Satellite Broadcasts change that. Asked first by a city, it
+                // stood in that city's record alone, and the others kept the
+                // Culture of works they no longer held.
+                let _ = probe.housed_great_works(pid);
                 (trace.finish(), probe.copy_deck_tables())
             };
             let cities = city_ids
@@ -1058,12 +1115,15 @@ impl ReadingParts {
                 empire_terms_traced(probe, pid, w, net_maintenance, player_income);
             let deck_free_memo = QueryTables::default();
             probe.swap_deck_free_tables(&deck_free_memo);
+            let tile_memo = QueryTables::default();
+            probe.swap_tile_tables(&tile_memo);
             (
                 cities,
                 shared_reads,
                 true,
                 shared_memo,
                 deck_free_memo,
+                tile_memo,
                 empire,
                 strength_reads,
                 influence_reads,
@@ -1083,6 +1143,7 @@ impl ReadingParts {
                 cities,
                 PolicyReadSet::default(),
                 false,
+                QueryTables::default(),
                 QueryTables::default(),
                 QueryTables::default(),
                 empire,
@@ -1107,6 +1168,7 @@ impl ReadingParts {
             has_shared_memo,
             shared_memo,
             deck_free_memo,
+            tile_memo,
             empire,
             strength_reads,
             influence_reads,
@@ -1123,7 +1185,7 @@ impl ReadingParts {
     }
 
     /// Classify a candidate card against all traced parts in a single pass,
-    /// filling `stages` (when `shared_inert`) so `reading_with_classified`
+    /// filling `stages` (unless it moves everything) so `reading_with_classified`
     /// never repeats `card_is_inert` queries.
     #[allow(clippy::too_many_arguments)]
     fn reading_with_classified(
@@ -1131,7 +1193,8 @@ impl ReadingParts {
         g: &Game,
         pid: usize,
         w: &Weights,
-        shared_inert: bool,
+        shared: SharedReach,
+        keeps_tiles: bool,
         any_city_affected: bool,
         needs_memo: bool,
         strength_affected: bool,
@@ -1144,7 +1207,10 @@ impl ReadingParts {
         let outermost = memo.as_ref().is_some_and(|memo| memo.is_outermost());
         if outermost {
             g.swap_deck_free_tables(&self.deck_free_memo);
-            if shared_inert && self.has_shared_memo {
+            if keeps_tiles {
+                g.swap_tile_tables(&self.tile_memo);
+            }
+            if shared == SharedReach::Nothing && self.has_shared_memo {
                 g.start_from_deck_tables(&self.shared_memo);
             }
         }
@@ -1157,10 +1223,25 @@ impl ReadingParts {
         } else {
             let mut sum = 0.0;
             for (index, city) in self.cities.iter().enumerate() {
-                let (yields, growth) = if !shared_inert {
+                let (yields, growth) = if shared == SharedReach::Everything {
                     city_reading(g, pid, w, city.cid)
                 } else {
-                    let (made, worth) = city.with_stage(g, pid, w, stages[index]);
+                    let moved = shared == SharedReach::Amenities && {
+                        let surplus = g.city_amenity_surplus(&g.cities[&city.cid]);
+                        !g.yields_alike_at(city.surplus, surplus)
+                    };
+                    let stage = if moved {
+                        CityStage::Full
+                    } else {
+                        stages[index]
+                    };
+                    let (made, worth) = city.with_stage(g, pid, w, stage);
+                    debug_assert!(
+                        shared != SharedReach::Amenities
+                            || worth == city_reading(g, pid, w, city.cid),
+                        "city {} reads otherwise than by its Amenities",
+                        city.cid
+                    );
                     if income_affected {
                         with_card.push(made);
                     }
@@ -1192,7 +1273,7 @@ impl ReadingParts {
             },
             income: if !income_affected {
                 self.empire.income
-            } else if !shared_inert {
+            } else if shared == SharedReach::Everything {
                 empire_terms_income(g, pid, w, self.player_income)
             } else {
                 let percent = if any_city_affected {
@@ -1206,6 +1287,9 @@ impl ReadingParts {
         };
         if outermost {
             g.swap_deck_free_tables(&self.deck_free_memo);
+            if keeps_tiles {
+                g.swap_tile_tables(&self.tile_memo);
+            }
         }
         empire.finish(w, value)
     }
@@ -1290,6 +1374,11 @@ fn policy_card_score_by_parts_buf(
 ) -> (f64, usize, String, Name) {
     let (_, _, card) = candidate;
     let shared_inert = parts.shared_reads.card_is_inert(&g.rules, *card);
+    let shared = if shared_inert {
+        SharedReach::Nothing
+    } else {
+        SharedReach::Everything
+    };
     let strength_affected = !parts.strength_reads.card_is_inert(&g.rules, *card);
     let influence_affected = !parts.influence_reads.card_is_inert(&g.rules, *card);
     let maintenance_affected =
@@ -1324,7 +1413,8 @@ fn policy_card_score_by_parts_buf(
         candidate,
         parts,
         current_reading,
-        shared_inert,
+        shared,
+        false,
         any_city_affected,
         needs_memo,
         strength_affected,
@@ -1348,7 +1438,7 @@ fn policy_card_score_by_parts_compiled(
     net_maintenance: bool,
     stages: &mut Vec<CityStage>,
 ) -> (f64, usize, String, Name) {
-    let shared_inert = compiled_parts.shared_reads.is_inert(compiled_candidate);
+    let shared = compiled_parts.shared_reach(compiled_candidate);
     let strength_affected = !compiled_parts.strength_reads.is_inert(compiled_candidate);
     let influence_affected = !compiled_parts.influence_reads.is_inert(compiled_candidate);
     let maintenance_affected = net_maintenance
@@ -1357,11 +1447,11 @@ fn policy_card_score_by_parts_compiled(
             .is_inert(compiled_candidate);
     let mut income_affected = !compiled_parts.income_reads.is_inert(compiled_candidate);
 
-    let mut any_city_affected = !shared_inert;
+    let mut any_city_affected = shared != SharedReach::Nothing;
     let mut needs_memo =
-        !shared_inert || strength_affected || maintenance_affected || income_affected;
+        any_city_affected || strength_affected || maintenance_affected || income_affected;
     stages.clear();
-    if shared_inert {
+    if shared != SharedReach::Everything {
         for city in &compiled_parts.cities {
             let stage = city.stage_for(compiled_candidate);
             if stage != CityStage::Unchanged {
@@ -1385,7 +1475,8 @@ fn policy_card_score_by_parts_compiled(
         candidate,
         parts,
         current_reading,
-        shared_inert,
+        shared,
+        compiled_candidate.keeps_tiles,
         any_city_affected,
         needs_memo,
         strength_affected,
@@ -1404,7 +1495,8 @@ fn score_classified_candidate(
     candidate: &(usize, String, Name),
     parts: &ReadingParts,
     current_reading: f64,
-    shared_inert: bool,
+    shared: SharedReach,
+    keeps_tiles: bool,
     any_city_affected: bool,
     needs_memo: bool,
     strength_affected: bool,
@@ -1428,7 +1520,8 @@ fn score_classified_candidate(
                 g,
                 pid,
                 w,
-                shared_inert,
+                shared,
+                keeps_tiles,
                 any_city_affected,
                 needs_memo,
                 strength_affected,
@@ -1445,7 +1538,8 @@ fn score_classified_candidate(
                 g,
                 pid,
                 w,
-                shared_inert,
+                shared,
+                keeps_tiles,
                 any_city_affected,
                 needs_memo,
                 strength_affected,

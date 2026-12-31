@@ -2,6 +2,7 @@
 //! what its city-states, its Great Merchants and its deals add or take away.
 
 use super::*;
+use crate::world::{TileBits, TileGrid};
 use std::cell::RefCell;
 use std::sync::Weak;
 
@@ -25,6 +26,65 @@ impl Copies {
 
     fn kinds(&self) -> impl Iterator<Item = Name> + '_ {
         self.0.iter().map(|&(kind, _)| kind)
+    }
+}
+
+/// A resource on a seat's land, connected or not.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Deposit {
+    pub(super) city: u32,
+    /// Where its tile is in the grid.
+    pub(super) tile: usize,
+    pub(super) resource: Name,
+}
+
+/// What a seat's land holds, seen or not.
+#[derive(Debug, PartialEq)]
+struct Land {
+    /// The copies that its cities have connected.
+    connected: Arc<Copies>,
+    /// City by city, in the order of the tiles each owns.
+    deposits: Arc<[Deposit]>,
+}
+
+/// Whose land was looked over: the seat's cities, each with the tiles it owns.
+#[derive(PartialEq, Eq)]
+struct LandKey {
+    rules: usize,
+    cities: u64,
+    seat: usize,
+}
+
+/// [`Land`] as looked over once.
+struct KeptLand {
+    key: LandKey,
+    /// Keeps the address in `key` from being given to other rules.
+    _rules: Weak<crate::rules::Rules>,
+    /// The state of the grid on which `land` is known to hold.
+    tiles: u64,
+    /// The tiles that were read.
+    read: TileBits,
+    land: Land,
+}
+
+impl KeptLand {
+    /// Whether none of the tiles read has been opened for writing on the way to
+    /// `grid` as it is now, and if so, remember that it holds here.
+    #[inline]
+    fn still_holds(&mut self, grid: &TileGrid) -> bool {
+        let now = grid.state_id();
+        if self.tiles == now {
+            return true;
+        }
+        let Some(written) = grid.single_writes_since_state(self.tiles) else {
+            return false;
+        };
+        let mut written = written.iter().filter_map(|&(_, _, at)| grid.index_of(at?));
+        if written.any(|index| self.read.contains(index)) {
+            return false;
+        }
+        self.tiles = now;
+        true
     }
 }
 
@@ -197,71 +257,93 @@ impl Game {
         })
     }
 
-    /// What the seat's cities have connected, seen or not. Kept while the tiles
-    /// and its cities are as they were.
+    /// What the seat's cities have connected, seen or not.
     pub(super) fn connected_resources(&self, seat: usize) -> Arc<Copies> {
-        #[derive(PartialEq, Eq)]
-        struct Key {
-            rules: usize,
-            tiles: u64,
-            cities: u64,
-            seat: usize,
-        }
-        struct Kept {
-            key: Key,
-            /// Keeps the address in `key` from being given to other rules.
-            _rules: Weak<crate::rules::Rules>,
-            copies: Arc<Copies>,
-        }
-        const PLACES: usize = 256;
+        self.with_land(seat, |land| Arc::clone(&land.connected))
+    }
+
+    /// Every resource on the seat's land, for a caller that would otherwise look
+    /// at each tile of it.
+    pub(super) fn deposits_on_land(&self, seat: usize) -> Arc<[Deposit]> {
+        self.with_land(seat, |land| Arc::clone(&land.deposits))
+    }
+
+    /// `take` from the seat's [`Land`], which is kept while its cities and the
+    /// tiles they own are as they were.
+    fn with_land<R>(&self, seat: usize, take: impl FnOnce(&Land) -> R) -> R {
+        /// Room for the board and the views taken of it, which share the table.
+        const WAYS: usize = 4;
+        const SETS_LOG2: u32 = 6;
         thread_local! {
-            static KEPT: RefCell<Vec<Option<Kept>>> =
-                RefCell::new(std::iter::repeat_with(|| None).take(PLACES).collect());
+            static KEPT: RefCell<Vec<[Option<KeptLand>; WAYS]>> = RefCell::new(
+                std::iter::repeat_with(Default::default)
+                    .take(1 << SETS_LOG2)
+                    .collect(),
+            );
         }
-        let key = Key {
+        let grid = &self.map.tiles;
+        if grid.state_id() == 0 {
+            return take(&self.look_over_land(seat).0);
+        }
+        let key = LandKey {
             rules: Arc::as_ptr(&self.rules) as usize,
-            tiles: self.map.tiles.state_id(),
             cities: self.cities.with_vision_stamps(|stamps| stamps.owned(seat)),
             seat,
         };
-        if key.tiles == 0 {
-            return Arc::new(self.connected_resources_uncached(seat));
-        }
-        // The stamp of its cities is a hash already, and tells seats apart.
-        let place = (key.cities ^ key.tiles.wrapping_mul(0x9E37_79B9_7F4A_7C15)) >> 56;
         KEPT.with(|kept| {
-            let place = &mut kept.borrow_mut()[place as usize];
-            match place {
-                Some(kept) if kept.key == key => Arc::clone(&kept.copies),
-                _ => {
-                    let copies = Arc::new(self.connected_resources_uncached(seat));
-                    *place = Some(Kept {
-                        key,
-                        _rules: Arc::downgrade(&self.rules),
-                        copies: Arc::clone(&copies),
-                    });
-                    copies
+            // The stamp of its cities is a hash already, and tells seats apart.
+            let set = &mut kept.borrow_mut()[(key.cities >> (64 - SETS_LOG2)) as usize];
+            for kept in set.iter_mut().flatten() {
+                if kept.key == key && kept.still_holds(grid) {
+                    debug_assert_eq!(kept.land, self.look_over_land(seat).0);
+                    return take(&kept.land);
                 }
             }
+            let (land, read) = self.look_over_land(seat);
+            let taken = take(&land);
+            set.rotate_right(1);
+            set[0] = Some(KeptLand {
+                key,
+                _rules: Arc::downgrade(&self.rules),
+                tiles: grid.state_id(),
+                read,
+                land,
+            });
+            taken
         })
     }
 
-    fn connected_resources_uncached(&self, seat: usize) -> Copies {
-        let mut copies = Copies::default();
+    /// The seat's [`Land`], and the tiles read for it.
+    fn look_over_land(&self, seat: usize) -> (Land, TileBits) {
+        let grid = &self.map.tiles;
+        let mut connected = Copies::default();
+        let mut deposits = Vec::new();
+        let mut read = TileBits::with_capacity(grid.len());
         self.cities.with_ids_for_owner(seat, |cids| {
             for city in cids.iter().map(|cid| &self.cities[cid]) {
                 for &at in &city.owned_tiles {
-                    let tile = &self.map.tiles[&at];
-                    let connected = tile.resource.filter(|&resource| {
-                        self.tile_connects_resource(tile, resource, at == city.pos)
+                    let index = grid.index_of(at).expect("a city's land is on the map");
+                    read.insert(index);
+                    let tile = &grid.values().as_slice()[index];
+                    let Some(resource) = tile.resource else {
+                        continue;
+                    };
+                    deposits.push(Deposit {
+                        city: city.id,
+                        tile: index,
+                        resource,
                     });
-                    if let Some(resource) = connected {
-                        copies.add(resource, 1);
+                    if self.tile_connects_resource(tile, resource, at == city.pos) {
+                        connected.add(resource, 1);
                     }
                 }
             }
         });
-        copies
+        let land = Land {
+            connected: Arc::new(connected),
+            deposits: deposits.into(),
+        };
+        (land, read)
     }
 
     /// Copies of a luxury the host counts for the seat beyond this board's own.

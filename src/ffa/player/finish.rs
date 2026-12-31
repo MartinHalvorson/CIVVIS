@@ -1,16 +1,19 @@
 //! Compare achievable finishes on the acting seat's board. Keep the economy
 //! going when no victory is in reach. A single good turn is rarely a reason
-//! to give up a plan that has already cost us districts and research.
+//! to give up a plan that has already cost districts and research.
 use super::{races::Finish, Game};
 use civvis::ai::{AdvancedAi, VictoryTarget};
 use civvis::game::{EmpireReading, Item, VictoryRaces, DIPLOMATIC_VICTORY_POINTS};
 use std::collections::BTreeMap;
 use VictoryTarget::*;
 
+mod prophet;
+
 #[derive(Default)]
 pub(super) struct Choice {
     reviewed: Option<u32>,
     pending: Option<(VictoryTarget, u32)>,
+    faith_opening: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -29,12 +32,13 @@ impl Choice {
     ) {
         if ai.forced_target_player().is_some() {
             self.pending = None;
+            self.faith_opening = false;
             return;
         }
         let Some(ours) = table.get(&pid) else { return };
         let limit = v.turn_limit().map(|t| t.saturating_sub(v.turn));
         let urgent = table.values().any(|f| f.soon) || limit.is_some_and(|t| t <= 10);
-        if self.reviewed == Some(v.turn) || !urgent && (v.turn < 40 || !v.turn.is_multiple_of(5)) {
+        if self.reviewed == Some(v.turn) || !urgent && (v.turn < 25 || !v.turn.is_multiple_of(5)) {
             return;
         }
         self.reviewed = Some(v.turn);
@@ -50,20 +54,42 @@ impl Choice {
             })
             .min();
         let current = ai.victory_target();
+        self.faith_opening &= current == Some(Religion);
         let r = v.victory_races(pid, 0);
-        let routes = routes(v, pid, ours, limit, &r);
-        let proposal = if routes.is_empty()
-            && current == Some(Science)
-            && (40..=85).contains(&v.turn)
-            && table.len() >= 4
+        let routes = if urgent || v.turn >= 40 {
+            routes(v, pid, ours, limit, &r)
+        } else {
+            Vec::new()
+        };
+        let proposal = if !routes.is_empty() {
+            earlier(current, &routes, deadline)
+        } else if (25..=85).contains(&v.turn)
             && !v.at_war_with_a_major(pid)
             && !table.values().any(|f| f.closing)
+            && limit.is_none_or(|t| t > 65)
         {
-            invest(v, pid, table, &r, &v.empire_reading(pid)).map(|target| (target, false))
+            let target = match current {
+                Some(Science) if table.len() >= 4 => {
+                    let us = v.empire_reading(pid);
+                    if v.turn <= 40 && open_faith(v, pid, table, &r, &us) {
+                        Some(Religion)
+                    } else if v.turn >= 40 {
+                        invest(v, pid, table, &r, &us)
+                    } else {
+                        None
+                    }
+                }
+                Some(Religion) if self.faith_opening && v.turn >= 55 => {
+                    fallback(v, pid, table, &r, &v.empire_reading(pid))
+                }
+                _ => None,
+            };
+            target.map(|target| (target, false))
         } else {
-            earlier(current, &routes, deadline)
+            None
         };
         if let Some(target) = self.confirm(v.turn, proposal) {
+            self.faith_opening = target == Religion && v.turn <= 40;
             ai.retarget(target);
         }
     }
@@ -113,9 +139,8 @@ fn earlier(
     Some((best.target, best.turns <= 10 || last_chance))
 }
 
-// Before foreign tourists arrive, compare what our economy can support
-// with the field we have met. A shortfall in research alone says nothing
-// about our ability to win a different way.
+// Before foreign tourists arrive, compare the economy with known rivals.
+// A shortfall in research alone says nothing about alternative finishes.
 fn invest(
     v: &Game,
     pid: usize,
@@ -139,6 +164,83 @@ fn invest(
     (enabled.culture && field.favors_culture(v.turn, r, us)).then_some(Culture)
 }
 
+// In a field with no founder yet, waiting for Holy Sites to produce
+// most of the empire's income can miss the entire Prophet race.
+fn open_faith(
+    v: &Game,
+    pid: usize,
+    table: &BTreeMap<usize, Finish>,
+    r: &VictoryRaces,
+    us: &EmpireReading,
+) -> bool {
+    if !v.effective_victory_conditions().religious
+        || v.religions_founded() != 0
+        || !v.great_person_class_earnable(pid, "prophet")
+        || us.production < f64::from(v.turn)
+        || v.player_city_ids(pid).len() < 3
+        || Field::read(v, pid, table, r, us).researchers == 0
+    {
+        return false;
+    }
+    // Without Faith to pay for spreaders, require one outstanding site
+    // and a second city that could support it.
+    let mut cities = 0;
+    let mut best = 0_f64;
+    for city in v.player_city_ids(pid) {
+        let Some(yield_here) = prophet::sites(v, pid, city)
+            .map(|(_, faith)| faith)
+            .reduce(f64::max)
+        else {
+            continue;
+        };
+        cities += 1;
+        best = best.max(yield_here);
+        if us.faith >= 0.5 * us.science || cities >= 2 && best >= 4. {
+            return true;
+        }
+    }
+    false
+}
+
+// Check whether the opening has produced Prophet points or a foreign
+// majority. The ordinary planner handles exhaustion of the Prophet pool.
+fn fallback(
+    v: &Game,
+    pid: usize,
+    table: &BTreeMap<usize, Finish>,
+    r: &VictoryRaces,
+    us: &EmpireReading,
+) -> Option<VictoryTarget> {
+    let player = &v.players[pid];
+    if player.prophet_pending {
+        return None;
+    }
+    if let Some(faith) = player.religion.as_deref() {
+        // Expansion takes time. If it stalls at home, a strong Culture
+        // economy can still spend the Faith on tourism. One majority
+        // may already be abroad even if the home empire is divided.
+        let home = usize::from(v.civ_follows_religion(pid, faith));
+        if v.turn < 70 || r.converted_civs > home {
+            return None;
+        }
+    } else if v
+        .great_person_points_per_turn(pid)
+        .get("prophet")
+        .is_some_and(|&rate| rate > 0.)
+    {
+        return None;
+    }
+    let enabled = v.effective_victory_conditions();
+    if enabled.culture
+        && table.len() >= 4
+        && us.production >= 1.5 * f64::from(v.turn)
+        && Field::read(v, pid, table, r, us).favors_culture(v.turn, r, us)
+    {
+        return Some(Culture);
+    }
+    (player.religion.is_none() && enabled.science).then_some(Science)
+}
+
 #[derive(Default)]
 struct Field {
     known: usize,
@@ -159,14 +261,14 @@ impl Field {
         for i in table.keys().copied().filter(|&i| i != pid) {
             // The ribbon includes cities outside our sight. Match the public
             // rates on this view, and never count a missing report as zero.
-            let Some(report) = v.observed_yield_adjustments.get(&i) else {
+            let Some(report) = v.yield_correction(i) else {
                 continue;
             };
             let mut rate = v.player_yield_extras(i);
             for city in v.player_city_ids(i) {
                 rate.add(v.city_yields(city));
             }
-            rate.add(*report);
+            rate.add(report);
             field.known += 1;
             field.top_culture = field.top_culture.max(rate.culture);
             if rate.culture >= rate.science && rate.culture >= 0.5 * f64::from(v.turn) {
@@ -234,7 +336,10 @@ fn can_spread(v: &Game, pid: usize, faith: f64) -> bool {
     if p.prophet_pending {
         return true;
     }
-    if v.turn > 65 || p.civ == "Kongo" || v.religions_founded() + 2 > v.max_religions() {
+    if v.turn > 65
+        || !v.great_person_class_earnable(pid, "prophet")
+        || v.religions_founded() + 2 > v.max_religions()
+    {
         return false;
     }
     if v.great_person_points_per_turn(pid)

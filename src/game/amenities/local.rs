@@ -4,6 +4,7 @@
 use super::*;
 use crate::game::city::placed_districts::Seat;
 use crate::game::notes::PaidBy;
+use std::borrow::Cow;
 use std::cell::OnceCell;
 
 /// What the cities of one empire read alike while their Amenities are counted.
@@ -13,9 +14,9 @@ pub(super) struct EmpireAmenities<'g> {
     names: &'static AmenityNames,
     tables: &'g AmenityRuleTables,
     cards: CardEffects<'g, 8>,
-    government: crate::rules::GovEffects,
+    government: Cow<'g, crate::rules::GovEffects>,
     /// Only empires with a source of regional Amenities need a distance check.
-    region: Option<Arc<Vec<RegionalSlot>>>,
+    region: Option<Arc<RegionalSlots>>,
     /// Whether any religion has a belief that pays for specialty districts.
     specialties_are_blessed: bool,
     /// Its Wonders that pay every city in reach: where each stands, how far it
@@ -40,6 +41,11 @@ struct Grounds {
 type Park = (u32, [Pos; 4]);
 
 impl Game {
+    #[cfg(test)]
+    pub(in crate::game) fn regional_amenity_for_a_city_at(&self, pid: usize, at: Pos) -> f64 {
+        EmpireAmenities::of(self, pid).regional_amenities_at(at)
+    }
+
     pub(in crate::game) fn city_local_amenities_uncached(&self, city: &City) -> i64 {
         let empire = EmpireAmenities::of(self, city.owner);
         let parks = self.established_national_parks(city.owner);
@@ -272,19 +278,22 @@ impl<'g> EmpireAmenities<'g> {
     }
 
     fn paid_by_regional_buildings(&self, city: &City) -> f64 {
-        if self.region.is_none() {
+        let Some(slots) = &self.region else {
             return 0.0;
-        }
+        };
         if let Some((_, paid)) = self.game.memo.regional.get(&city.id) {
             return paid;
         }
-        self.regional_amenities_at(city.pos)
+        let near = slots.reaching(self.game, city);
+        self.game.regional_amenity_of(near)
     }
 
+    /// What they would pay a city founded at `pos`.
     pub(super) fn regional_amenities_at(&self, pos: Pos) -> f64 {
-        self.region
-            .as_ref()
-            .map_or(0.0, |slots| self.game.regional_amenity_at(pos, slots))
+        self.region.as_ref().map_or(0.0, |slots| {
+            let near = slots.iter().filter(|slot| slot.reaches(self.game, pos));
+            self.game.regional_amenity_of(near)
+        })
     }
 
     /// Its own Wonders, for itself alone.

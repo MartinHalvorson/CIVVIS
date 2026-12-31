@@ -2606,13 +2606,37 @@ fn city_calibration_sums_the_same_yields_a_later_caller_reads() {
     let ids = game.player_city_ids(0);
     assert_eq!(ids.len(), 6);
     state.cities.reverse();
-    for complete in [true, false] {
-        if !complete {
+    for pass in 0..3 {
+        if pass == 1 {
             state.cities[0].yields = None;
             state.cities[1].yields.as_mut().unwrap().science = f64::NAN;
             state.cities[2].amenities = -2.0;
             state.cities[3].amenities = f64::NAN;
             state.luxury_counts = Some(BTreeMap::new());
+        } else if pass == 2 {
+            // A lone reading skips the shared amenity pass. The same tile
+            // now pays a different amount, and the city has no host total.
+            state.cities.truncate(1);
+        }
+        if pass > 0 {
+            let c = &mut state.cities[0];
+            c.amenities_war_weariness = 2.0;
+            c.amenities_bankruptcy = 1.0;
+            c.housing = Some(5.5);
+            c.center_yields = Some(Yields {
+                food: 2.5,
+                science: 1.25,
+                ..Yields::default()
+            });
+            c.worked = Some(vec![StateWorkedPlot {
+                x: c.x + 1,
+                y: c.y,
+                yields: Some(Yields {
+                    food: 1.0,
+                    production: f64::from(pass) + 0.25,
+                    ..Yields::default()
+                }),
+            }]);
         }
         let total =
             apply_observed_city_economy(&mut game, &state, Some(&snapshot), &mut Vec::new());
@@ -2624,6 +2648,13 @@ fn city_calibration_sums_the_same_yields_a_later_caller_reads() {
         for observed in &state.cities {
             let at = crate::hex::offset_to_axial(observed.x, observed.y);
             let cid = game.city_at(at).unwrap();
+            if let Some(center) = observed.center_yields {
+                assert_eq!(game.workable_tile_yields(at), center);
+                let plot = &observed.worked.as_ref().unwrap()[0];
+                let tile = crate::hex::offset_to_axial(plot.x, plot.y);
+                assert_eq!(game.workable_tile_yields(tile), plot.yields.unwrap());
+                assert_eq!(game.city_housing(&game.cities[&cid]), 5.5);
+            }
             if let Some(surplus) = host_city_amenity_surplus(observed) {
                 assert_eq!(game.city_amenity_surplus(&game.cities[&cid]), surplus);
             } else {
@@ -3319,7 +3350,7 @@ fn modded_unit_names_avoid_unique_suffix_collisions_and_stand_ins_cover_all_comb
         ("PROMOTION_CLASS_AIR_BOMBER", 85.0, 0.0, "bomber"),
     ] {
         assert_eq!(
-            stand_ins::of_class(&rules, class, combat, ranged),
+            stand_ins::of_class(&rules, class, combat, ranged, None),
             Some(expected),
             "{class}"
         );
@@ -3846,20 +3877,20 @@ fn modded_policy_prefix_does_not_alias_stock_policy() {
 fn stand_ins_match_siege_bombard_ranged_cavalry_and_melee_with_shot() {
     let rules = crate::rules::Rules::shipped();
     assert_eq!(
-        stand_ins::of_class(&rules, "PROMOTION_CLASS_SIEGE", 25.0, 35.0),
+        stand_ins::of_class(&rules, "PROMOTION_CLASS_SIEGE", 25.0, 35.0, None),
         Some("catapult"),
         "low-bombard siege unit must not collapse to rocket_artillery"
     );
     assert_eq!(
-        stand_ins::of_class(&rules, "PROMOTION_CLASS_AIR_BOMBER", 0.0, 85.0),
+        stand_ins::of_class(&rules, "PROMOTION_CLASS_AIR_BOMBER", 0.0, 85.0, None),
         Some("bomber")
     );
     assert_eq!(
-        stand_ins::of_class(&rules, "PROMOTION_CLASS_RANGED_CAVALRY", 15.0, 25.0),
+        stand_ins::of_class(&rules, "PROMOTION_CLASS_RANGED_CAVALRY", 15.0, 25.0, None),
         Some("saka_horse_archer")
     );
     assert_eq!(
-        stand_ins::of_class(&rules, "PROMOTION_CLASS_MELEE", 35.0, 25.0),
+        stand_ins::of_class(&rules, "PROMOTION_CLASS_MELEE", 35.0, 25.0, None),
         Some("swordsman"),
         "melee unit with modded ranged attack must compare combat strength, not 0.0"
     );

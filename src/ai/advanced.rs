@@ -7578,6 +7578,11 @@ pub struct AdvancedAi {
     /// Read free policy offers again after the cities pick their builds.
     /// See `advanced/queue_production_cards.rs`. Opt-in.
     queue_production_cards: bool,
+    /// This chair stands for the game's own player, Firaxis or RHAI, which
+    /// answers no founder together with the rest of the table. `false`
+    /// everywhere but a simulated rival chair. See
+    /// `advanced/table_guards_its_faith.rs`.
+    rival_guards_no_faith: bool,
     /// `racer-names-the-likely-winner`: a racing seat that cannot win World
     /// Leader casts its free vote for the rival with the most points. Live
     /// only, like `racer_spends_its_idle_favor`. See
@@ -8173,6 +8178,10 @@ pub struct AdvancedAi {
     /// gene: peace, then a war for cities, then a sprint to the count. See
     /// `advanced/runs_up_the_score.rs`.
     plays_for_points: bool,
+    /// SiegeTheDay's own plan, set by [`AdvancedAi::plan_wars_around_pacts`] and by
+    /// no gene: no friendship or alliance that outlasts the peace it wants. See
+    /// `advanced/friendship_waits_for_the_war.rs`.
+    plans_wars_around_pacts: bool,
     /// That plan's war is on: the seat plays the Domination army for the points
     /// its captures add.
     points_war_is_on: bool,
@@ -10103,6 +10112,7 @@ mod culture_pingala_first;
 mod culture_work_purchase;
 
 /// A stronger rival that leads the Culture race is fought before it wins.
+mod a_person_nears_space;
 mod culture_leader_war;
 /// A Culture seat behind in a duel leaves it for the World Congress: see
 /// `advanced/culture_leaves_for_congress.rs`.
@@ -10310,6 +10320,8 @@ mod friendship_asks_the_embattled;
 /// `friendship-asks-the-neutral`: see
 /// `advanced/friendship_asks_the_neutral.rs`.
 mod friendship_asks_the_neutral;
+/// SiegeTheDay's own plan: see `advanced/friendship_waits_for_the_war.rs`.
+mod friendship_waits_for_the_war;
 /// `lane-delegates-production-2`; see `advanced/lane_delegates_production.rs`.
 mod lane_delegates_production;
 /// `lane-takes-the-weak-neighbour`: see
@@ -10400,7 +10412,7 @@ mod unique_unit_closes_the_age;
 /// `one-owner-per-unit`: which claim owns each military unit, the crossings
 /// census, and the gene that refuses them. See `advanced/unit_owner.rs`.
 mod unit_owner;
-pub(super) use battle_planner::strike_reach_of as movement_strike_reach;
+pub(super) use battle_planner::{kept_strike_reach, strike_reach_of as movement_strike_reach};
 
 /// Close as a body, and screen the shooters: two opt-in genes in the deployed
 /// mover's tile score; see `advanced/close_as_a_body.rs`.
@@ -12042,6 +12054,7 @@ impl AdvancedAi {
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
             production_first_crews_repair_and_synergize: false,
+            rival_guards_no_faith: false,
             racer_names_the_likely_winner: false,
             racer_spends_its_idle_favor: false,
             racer_wastes_no_late_ballot: false,
@@ -12375,6 +12388,13 @@ impl AdvancedAi {
     /// See `advanced/diplo_wonder_claim.rs`.
     pub fn set_rival_leaves_the_statue(&mut self) {
         self.rival_leaves_statue = true;
+    }
+
+    /// `gene_screen --rivals firaxis-faithful`: the game's own players do not
+    /// band together against a founder, so neither does a chair that stands for
+    /// one. See `advanced/table_guards_its_faith.rs`.
+    pub fn set_rival_guards_no_faith(&mut self) {
+        self.rival_guards_no_faith = true;
     }
 
     /// `gene_screen --rivals firaxis-faithful`: vote on World Leader as the
@@ -13298,8 +13318,8 @@ impl AdvancedAi {
             .iter()
             .filter(|other| other.id != pid && other.alive && other.is_major())
         {
-            let cities = g.player_city_ids(other.id);
-            if cities.is_empty() {
+            let cities = g.cities.with_ids_for_owner(other.id, <[u32]>::len);
+            if cities == 0 {
                 // A living major whose cities we have not seen is a holdout
                 // until the host says it follows the faith. Skipped, it left
                 // the least-converted holdout to be our own cities: live King
@@ -13317,17 +13337,11 @@ impl AdvancedAi {
                 );
                 continue;
             }
-            // The engine's own test is `following * 2 > cities.len()`, so the
+            // The engine's own test is `following * 2 > cities`, so the
             // majority a rival must lose is one more than half, floored.
-            let majority = cities.len() / 2 + 1;
-            let following = cities
-                .iter()
-                .filter(|city| {
-                    g.cities
-                        .get(city)
-                        .is_some_and(|city| g.city_religion(city) == Some(faith))
-                })
-                .count()
+            let majority = cities / 2 + 1;
+            let following = g
+                .cities_of_that_follow(other.id, faith)
                 // The host's own majority answer, where the mirror recorded
                 // one, counts the cities of theirs we have never seen; on a
                 // native board it is the same test as the count above.
@@ -13467,15 +13481,15 @@ impl AdvancedAi {
     }
 
     fn victory_focus(&self, g: &Game, pid: usize) -> VictoryFocus {
-        // The lane table and the preferences below read the same empires;
-        // one memo for all of it. See `Game::query_memo`.
-        let _memo = g.query_memo();
         if let Some(target) = self.active_victory_target(g) {
             return VictoryFocus {
                 strategy: target.strategy(),
                 progress: 100,
             };
         }
+        // The lane table and the preferences below read the same empires;
+        // one memo for all of it. See `Game::query_memo`.
+        let _memo = g.query_memo();
         if !self.victory_planning {
             let preferred = if g.players[pid].civ == "Greece" {
                 GrandStrategy::Culture
@@ -23295,6 +23309,10 @@ impl AdvancedAi {
                 1
             };
             let attack_reach = attack_range + spec.moves.ceil() as i32;
+            let distance = g.wdist(unit.pos, pos);
+            if distance > attack_reach {
+                return false;
+            }
             // A ranged hostile breaks a stacked guard with the strength it
             // will actually use on the civilian tile.  The melee strength is
             // deliberately lower for units such as the Crossbowman (30
@@ -23307,10 +23325,6 @@ impl AdvancedAi {
                 g.unit_strength(unit, false)
             };
             let attacker = crate::game::effective_strength(attacker_base, unit.hp);
-            let distance = g.wdist(unit.pos, pos);
-            if distance > attack_reach {
-                return false;
-            }
             // T030430Z, turn 62. A 47 HP Swordsman passed the 1.5× test
             // at exactly 45 vs 30. The adjacent Man-at-Arms took both it
             // and the Settler. Check the hit against remaining HP as well.
@@ -23779,7 +23793,7 @@ impl AdvancedAi {
     }
 
     /// The same valuation from a known origin. Where the host has priced this
-    /// exact pair (`Game::observed_route_options` — the shipped chooser's own
+    /// exact pair (`Game::route_offer` — the shipped chooser's own
     /// `CalculateOriginYieldFromPotentialRoute` sum, exported while a route
     /// slot is open), its figure stands in for the model's route yields: the
     /// model cannot see a destination's districts in fog. The premiums on top
@@ -23792,8 +23806,7 @@ impl AdvancedAi {
         city: &crate::game::City,
         strategy: GrandStrategy,
     ) -> f64 {
-        let observed =
-            origin.and_then(|origin| g.observed_route_options.get(&(origin, city.id)).copied());
+        let observed = origin.and_then(|origin| g.route_offer(origin, city.id));
         // EXPERIMENT: by coin the whole pay, with the cards, the government and the alliance.
         let whole = observed.is_none()
             && origin.is_some()

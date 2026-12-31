@@ -608,3 +608,104 @@ fn religious_banking_seat_ignores_unheld_worship_buildings_and_follows_ruleset_t
         gs_g.players[0].dedications
     );
 }
+
+/// Exercise the actual dedication order with a two-choice host menu.
+fn banks_over(g: &Game, quest: Name, alternative: Name) -> bool {
+    let mut board = g.clone();
+    board.players[0].host_dedication_choices = Some([quest, alternative].into_iter().collect());
+    board.board_written();
+    let mut seat = AdvancedAi::targeting(VictoryTarget::Science);
+    seat.dedicate_the_age(&mut board, 0);
+    assert_eq!(board.players[0].dedications.len(), 1);
+    board.players[0].dedications.contains(quest.as_str())
+}
+
+#[test]
+fn to_arms_counts_only_visible_enemy_formations_even_before_nationalism() {
+    let (mut g, cap) = golden_board(4);
+    g.players[0].age = "normal".into();
+    g.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    g.rules = crate::rules::Rules::base(g.base_ruleset);
+    let takes_arms =
+        |g: &Game| banks_over(g, crate::name!("to_arms"), crate::name!("sky_and_stars"));
+    let near = g.nbrs(g.cities[&cap].pos);
+    let far = offset_to_axial(23, 8);
+    let enemy = g.spawn_test_unit("infantry", 1, near[0]);
+    g.units.get_mut(&enemy).unwrap().formation = 1;
+    assert!(!takes_arms(&g), "peaceful Corps");
+
+    g.at_war.insert((0, 1));
+    assert!(takes_arms(&g), "enemy Corps");
+    g.units.get_mut(&enemy).unwrap().formation = 2;
+    assert!(takes_arms(&g), "enemy Army");
+    g.units.get_mut(&enemy).unwrap().formation = 0;
+    let hidden = g.spawn_test_unit("infantry", 1, far);
+    g.units.get_mut(&hidden).unwrap().formation = 2;
+    g.board_written();
+    assert!(!g.player_can_see(0, far));
+    assert!(!takes_arms(&g), "Army in fog");
+
+    let own = g.spawn_test_unit("infantry", 0, near[1]);
+    g.units.get_mut(&own).unwrap().formation = 2;
+    g.players[0].civics.insert(crate::name!("nationalism"));
+    g.players[0].civics.insert(crate::name!("mobilization"));
+    assert!(!takes_arms(&g), "own Army and civics");
+}
+
+#[test]
+fn a_naval_kill_needs_a_visible_non_barbarian_enemy_ship() {
+    let (mut g, cap) = golden_board(4);
+    g.players[0].age = "dark".into();
+    let takes_sailing = |g: &Game| {
+        banks_over(
+            g,
+            crate::name!("hic_sunt_dracones"),
+            crate::name!("heartbeat_of_steam"),
+        )
+    };
+    let near = g.nbrs(g.cities[&cap].pos);
+    for &pos in &near[..3] {
+        g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
+    }
+    g.at_war.insert((0, 1));
+    for &pos in &near[..3] {
+        g.spawn_test_unit("galley", 0, pos);
+    }
+    assert!(!takes_sailing(&g), "own ship");
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for &pos in &near[..3] {
+        g.spawn_test_unit("galley", 1, pos);
+    }
+    assert!(takes_sailing(&g), "enemy ship");
+    g.players[1].is_barbarian = true;
+    assert!(!takes_sailing(&g), "Barbarian ship");
+}
+
+#[test]
+fn exhausted_scientists_cannot_finance_sky_and_stars() {
+    let (mut g, cap) = golden_board(7);
+    g.players[0].age = "dark".into();
+    let near = g.nbrs(g.cities[&cap].pos);
+    let campus = crate::name!("campus");
+    g.map.tiles.get_mut(&near[0]).unwrap().district = Some(campus);
+    g.cities
+        .get_mut(&cap)
+        .unwrap()
+        .districts
+        .insert(campus, near[0]);
+    g.players[0].gpp.insert("scientist".into(), 5000.0);
+    g.spawn_test_unit("spy", 0, near[1]);
+    let takes_sky = |g: &Game| {
+        banks_over(
+            g,
+            crate::name!("sky_and_stars"),
+            crate::name!("bodyguard_of_lies"),
+        )
+    };
+    g.players[0].live_great_person_exhausted = Some(Default::default());
+    assert!(takes_sky(&g), "a recruitable Scientist with enough points");
+    g.players[0].live_great_person_exhausted = Some(["scientist".to_string()].into());
+    assert!(!takes_sky(&g), "excess Scientist points turn into Faith");
+}

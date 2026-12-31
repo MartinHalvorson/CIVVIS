@@ -15,7 +15,7 @@ pub use native_settlement_loyalty::NativeSettlementPressure;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use crate::idmap::IdMap;
 use crate::leader_roster;
@@ -538,6 +538,7 @@ mod air_bases;
 mod air_combat;
 mod airborne;
 use actions::Currency;
+pub(crate) use actions::{Buyer, Shop};
 /// The percentages that speed what a city builds. See `game/build_speed.rs`.
 mod build_speed;
 use build_speed::OrderKind;
@@ -570,6 +571,7 @@ mod hidden_future_tree;
 mod notes;
 mod policy_ledger;
 mod stat_sources;
+mod told_yields;
 mod unseen_units;
 pub(crate) use hidden_future_tree::SeatResearchBelief;
 mod research_quotes;
@@ -586,6 +588,7 @@ pub use barbarians::{BarbCampPlans, BarbRaidStage};
 /// Battle board: the engine reads `ai/advanced/fight_model` takes once per fight.
 /// See `game/battle_board.rs`.
 mod battle_board;
+pub(crate) use battle_board::BattleWalk;
 /// Boosts: eurekas and inspirations, their triggers and progress, and tree
 /// completion. See `game/boosts.rs`.
 mod boosts;
@@ -697,6 +700,8 @@ mod black_swan;
 mod emergencies;
 mod empire_percent;
 mod enkidu;
+/// How many cities follow each faith, counted once until a city changes.
+mod faith_tally;
 /// The follower beliefs India gains from religions that are not a city's
 /// majority. See `game/follower_beliefs.rs`.
 mod follower_beliefs;
@@ -877,6 +882,8 @@ mod zone_of_control;
 pub use policy_ledger::{EmpireReading, PolicyLedger, PolicyWorth};
 pub use research_quotes::HostResearchQuote;
 pub(crate) use stat_sources::{ProductionRates, StatLine, StatSources};
+pub use told_yields::RivalYields;
+pub(crate) use told_yields::ToldYields;
 
 #[cfg(test)]
 mod area_damage_unit_removal_tests;
@@ -1483,6 +1490,15 @@ pub const BLOW_HIGH_SHARE: f64 = BLOW_HIGH / BLOW_MEAN;
 const BLOW_STEP: f64 = 10.0;
 /// More than any blow can take.
 const PAST_ANY_HEALTH: f64 = 100.0;
+/// Steps of a blow's scale kept either way: some 102 points of strength.
+const BLOW_STEPS_KEPT: i32 = 1024;
+/// `e` to the power of each such step, a 256th. A turn at war asks half a
+/// million times, and in the Steam mod working one out costs six times this.
+static BLOW_SCALES: LazyLock<Vec<f64>> = LazyLock::new(|| {
+    (-BLOW_STEPS_KEPT..=BLOW_STEPS_KEPT)
+        .map(|steps| crate::math::exp(f64::from(steps) / 256.0))
+        .collect()
+});
 
 /// How much harder than an even blow one lands at these strengths: `e` to the
 /// power of 0.04 for each point between them, reckoned in 256ths and cut to one
@@ -1498,7 +1514,12 @@ pub fn blow_scale(att: f64, def: f64) -> f64 {
     }
     // What a sum of strengths loses to binary fractions is far below a 256th.
     let apart = ((att - def) * 256.0 + 1e-6).floor();
-    crate::math::exp((apart * BLOW_STEP / 256.0).floor() / 256.0)
+    let steps = (apart * BLOW_STEP / 256.0).floor();
+    if steps.abs() <= f64::from(BLOW_STEPS_KEPT) {
+        BLOW_SCALES[(steps as i32 + BLOW_STEPS_KEPT) as usize]
+    } else {
+        crate::math::exp(steps / 256.0)
+    }
 }
 
 /// The mean blow, before any rounding or clamp.
@@ -2082,9 +2103,9 @@ struct VisionInputMemoKey {
     arena_no_fog: bool,
 }
 
-/// Per-pid final visibility-input signatures, beside the conservative inputs
-/// that produced them. The final signature is what validates a `VisionFrame`;
-/// this cache only avoids rebuilding it on an unchanged world.
+/// Each seat's sight sources on the board, beside the conservative inputs
+/// that produced their signature. For the mirrored seat the host's plots
+/// join that signature on every read before validating a `VisionFrame`.
 type InputStampCache = std::cell::RefCell<Option<(VisionInputMemoKey, Vec<Option<u64>>)>>;
 
 /// Runtime-only per-seat visibility frames.  A cloned game inherits its
@@ -2950,6 +2971,8 @@ pub struct QueryCache {
     // The tile-grid epoch `rival_yields` was derived under. A tile that
     // changed hands, was improved or was pillaged moves it, whoever wrote it.
     rival_yields_epoch: std::cell::Cell<u64>,
+    /// Which of its regional buildings reach each city of a player.
+    regional_reaches: amenities::KeptRegionalReaches,
     /// The cities each city's Trade Routes reach (`Game::trade_route_reaches`).
     trade_reaches: std::cell::RefCell<trade_routes::TradeReaches>,
     /// The attack-envelope key's fold over the units (every unit but one
@@ -3411,6 +3434,7 @@ impl Clone for QueryCache {
             ),
             adj_yield_neighbors: std::cell::RefCell::new(self.adj_yield_neighbors.borrow().clone()),
             minor_suzerain_fold: std::cell::Cell::new(self.minor_suzerain_fold.get()),
+            regional_reaches: std::cell::RefCell::new(self.regional_reaches.borrow().clone()),
             ..QueryCache::default()
         }
     }
@@ -5837,7 +5861,9 @@ impl From<BTreeMap<u32, Unit>> for Units {
 /// dozen of them; declaring the roster here means no other file in the crate
 /// can reach past the accessors, whatever it is a child of.
 mod city_roster {
+    use super::faith_tally::FaithTally;
     use super::{vision_key, Arc, City, IdMap, Pos, VisionKey};
+    use crate::rules::wonder_bit;
 
     /// Every city fact the visibility derivation reads, folded once per
     /// roster state instead of once per sight ask.
@@ -6140,12 +6166,13 @@ mod city_roster {
         /// City identity, owner and location for fog memory and AI reach.
         /// Lives with the roster so even a whole-roster swap is safe.
         locations: std::cell::Cell<Option<u64>>,
-        /// Bitmask of owners holding at least one built wonder (`pid < 63` in
-        /// bit `pid`; any `pid >= 63` sets bit `63`). Invalidated alongside
-        /// every mutable roster access so wonderless seats skip all-city scans.
-        wonder_owners: std::cell::Cell<Option<u64>>,
+        /// By owner: the Wonders in the player's cities, a [`wonder_bit`] for
+        /// each. Emptied alongside every mutable roster access, and counted
+        /// again for the next question, so a seat without the Wonder in
+        /// question skips all-city scans.
+        wonders_held: std::cell::RefCell<Vec<u32>>,
         /// Where the working Temple of Artemis stands: read by every city
-        /// with a Camp, a Pasture or a Plantation. Set with `wonder_owners`.
+        /// with a Camp, a Pasture or a Plantation. Set with `wonders_held`.
         temple_of_artemis: std::cell::Cell<Option<crate::Pos>>,
         /// Bitmask of owners currently holding at least one city (`pid < 63` in
         /// bit `pid`; any `pid >= 63` sets bit `63`). Cleared on every mutable
@@ -6160,6 +6187,8 @@ mod city_roster {
         /// `invalidate()`; inner `None` indicates sparse/large city IDs or
         /// owners requiring fallback to `self.map.get(&cid)`.
         owner_by_id: std::cell::RefCell<Option<Option<Arc<Vec<u16>>>>>,
+        /// See [`Self::faiths`], cleared alongside `invalidate()`.
+        faiths: std::cell::RefCell<Option<Arc<FaithTally>>>,
         /// Bumped alongside every `invalidate()`, so a caller outside this
         /// module can tell "some city was exposed mutably since I last
         /// looked" without paying for a content fold. `Game::suzerain_of`
@@ -6183,11 +6212,12 @@ mod city_roster {
         fn invalidate_non_vision(&mut self) {
             *self.memory.get_mut() = None;
             *self.locations.get_mut() = None;
-            *self.wonder_owners.get_mut() = None;
+            self.wonders_held.get_mut().clear();
             *self.city_owners.get_mut() = None;
             *self.ids_by_owner.get_mut() = None;
             *self.palace_by_owner.get_mut() = None;
             *self.owner_by_id.get_mut() = None;
+            *self.faiths.get_mut() = None;
             self.generation = self.generation.wrapping_add(1);
         }
 
@@ -6346,39 +6376,52 @@ mod city_roster {
         }
 
         /// Whether `pid` currently owns any city with at least one completed
-        /// world wonder. Cached in a single `u64` mask on the roster.
+        /// world wonder.
         #[inline]
         pub(crate) fn player_has_any_wonder(&self, pid: usize) -> bool {
-            let mask = match self.wonder_owners.get() {
-                Some(mask) => mask,
-                None => {
-                    let mut mask = 0u64;
-                    let artemis = crate::name!("temple_artemis");
-                    let mut temple = None;
-                    for city in self.map.values() {
-                        if !city.wonders.is_empty() {
-                            if city.wonder_works(&artemis) {
-                                temple = city.wonders.get(&artemis).copied();
-                            }
-                            let bit = if city.owner < 63 { city.owner } else { 63 };
-                            mask |= 1u64 << bit;
-                        }
-                    }
-                    self.temple_of_artemis.set(temple);
-                    self.wonder_owners.set(Some(mask));
-                    mask
+            self.wonders_held_by(pid) != 0
+        }
+
+        /// The completed Wonders in `pid`'s cities, those in ruins too: a
+        /// [`wonder_bit`] for each.
+        #[inline]
+        pub(crate) fn wonders_held_by(&self, pid: usize) -> u32 {
+            if self.wonders_held.borrow().is_empty() {
+                self.count_the_wonders();
+            }
+            self.wonders_held.borrow().get(pid).copied().unwrap_or(0)
+        }
+
+        #[inline(never)]
+        fn count_the_wonders(&self) {
+            let mut held = self.wonders_held.borrow_mut();
+            // Never empty again, also without a Wonder in the world.
+            held.resize(1, 0);
+            let artemis = crate::name!("temple_artemis");
+            let mut temple = None;
+            for city in self.map.values() {
+                if city.wonders.is_empty() {
+                    continue;
                 }
-            };
-            let bit = if pid < 63 { pid } else { 63 };
-            (mask & (1u64 << bit)) != 0
+                if city.wonder_works(&artemis) {
+                    temple = city.wonders.get(&artemis).copied();
+                }
+                if held.len() <= city.owner {
+                    held.resize(city.owner + 1, 0);
+                }
+                for &wonder in city.wonders.keys() {
+                    held[city.owner] |= wonder_bit(wonder);
+                }
+            }
+            self.temple_of_artemis.set(temple);
         }
 
         /// Where the Temple of Artemis stands, if it is built and not in
         /// ruins. Whose it is does not matter to those that ask.
         #[inline]
         pub(crate) fn temple_of_artemis(&self) -> Option<crate::Pos> {
-            if self.wonder_owners.get().is_none() {
-                self.player_has_any_wonder(0);
+            if self.wonders_held.borrow().is_empty() {
+                self.count_the_wonders();
             }
             self.temple_of_artemis.get()
         }
@@ -6464,6 +6507,20 @@ mod city_roster {
             stamp
         }
 
+        /// What `count` makes of the cities, kept until one is next exposed
+        /// mutably. It must read nothing but the cities it is handed.
+        pub(super) fn faiths(
+            &self,
+            count: impl FnOnce(&IdMap<City>) -> FaithTally,
+        ) -> Arc<FaithTally> {
+            if let Some(kept) = self.faiths.borrow().as_ref() {
+                return Arc::clone(kept);
+            }
+            let faiths = Arc::new(count(&self.map));
+            *self.faiths.borrow_mut() = Some(Arc::clone(&faiths));
+            faiths
+        }
+
         /// One fold until any city can change, including through a mutable
         /// iterator. A speculative branch starts with its parent's answer.
         #[inline]
@@ -6544,6 +6601,12 @@ mod city_roster {
             Arc::make_mut(&mut self.map).values_mut()
         }
 
+        /// Room for `more` cities. The cities themselves stay as they are, so nothing
+        /// that was worked out from them is dropped.
+        pub(super) fn reserve(&mut self, more: usize) {
+            Arc::make_mut(&mut self.map).reserve(more);
+        }
+
         pub fn insert(&mut self, id: u32, city: City) -> Option<City> {
             self.refold_vision_of(id);
             self.global_owner_gen = self.global_owner_gen.wrapping_add(1);
@@ -6601,12 +6664,13 @@ mod city_roster {
                 vision_dirty_len,
                 memory: std::cell::Cell::new(self.memory.get()),
                 locations: std::cell::Cell::new(self.locations.get()),
-                wonder_owners: std::cell::Cell::new(self.wonder_owners.get()),
+                wonders_held: self.wonders_held.clone(),
                 temple_of_artemis: std::cell::Cell::new(self.temple_of_artemis.get()),
                 city_owners: std::cell::Cell::new(self.city_owners.get()),
                 ids_by_owner: std::cell::RefCell::new(self.ids_by_owner.borrow().clone()),
                 palace_by_owner: std::cell::RefCell::new(self.palace_by_owner.borrow().clone()),
                 owner_by_id: std::cell::RefCell::new(self.owner_by_id.borrow().clone()),
+                faiths: std::cell::RefCell::new(self.faiths.borrow().clone()),
                 generation: self.generation,
                 global_owner_gen: self.global_owner_gen,
                 owner_gens: self.owner_gens,
@@ -6644,12 +6708,13 @@ mod city_roster {
                 vision_dirty_len: 0,
                 memory: std::cell::Cell::new(None),
                 locations: std::cell::Cell::new(None),
-                wonder_owners: std::cell::Cell::new(None),
+                wonders_held: Default::default(),
                 temple_of_artemis: std::cell::Cell::new(None),
                 city_owners: std::cell::Cell::new(None),
                 ids_by_owner: std::cell::RefCell::new(None),
                 palace_by_owner: std::cell::RefCell::new(None),
                 owner_by_id: std::cell::RefCell::new(None),
+                faiths: std::cell::RefCell::new(None),
                 generation: 0,
                 global_owner_gen: 0,
                 owner_gens: [0; 32],
@@ -9014,33 +9079,35 @@ pub fn is_agent_note(key: &str) -> bool {
 }
 
 /// Timed production after a city capture, from the throne or BBG Macedon.
-const RULE_HOT_CONQUEST: u16 = 1 << 0;
-const RULE_HOT_GP_OIL: u16 = 1 << 1;
-const RULE_HOT_INQUISITION: u16 = 1 << 2;
-const RULE_HOT_FUTURE_TECH: u16 = 1 << 3;
-const RULE_HOT_GP_LIBRARY: u16 = 1 << 4;
-const RULE_HOT_GP_UNIVERSITY: u16 = 1 << 5;
-const RULE_HOT_GP_RESEARCH_LAB: u16 = 1 << 6;
-const RULE_HOT_GP_WORKSHOP: u16 = 1 << 7;
+const RULE_HOT_CONQUEST: u32 = 1 << 0;
+const RULE_HOT_GP_OIL: u32 = 1 << 1;
+const RULE_HOT_INQUISITION: u32 = 1 << 2;
+const RULE_HOT_FUTURE_TECH: u32 = 1 << 3;
+const RULE_HOT_GP_LIBRARY: u32 = 1 << 4;
+const RULE_HOT_GP_UNIVERSITY: u32 = 1 << 5;
+const RULE_HOT_GP_RESEARCH_LAB: u32 = 1 << 6;
+const RULE_HOT_GP_WORKSHOP: u32 = 1 << 7;
 /// Rockefeller, Raja Todar Mal and Ibn Fadlan, by where a route goes.
-const RULE_HOT_GP_ROUTE: u16 = 1 << 8;
-const RULE_HOT_EMERG_ROUTE: u16 = 1 << 9;
-const RULE_HOT_TRADING_POST: u16 = 1 << 10;
-const RULE_HOT_GREAT_WORK: u16 = 1 << 11;
-const RULE_HOT_GP_FACTORY: u16 = 1 << 12;
+const RULE_HOT_GP_ROUTE: u32 = 1 << 8;
+const RULE_HOT_EMERG_ROUTE: u32 = 1 << 9;
+const RULE_HOT_TRADING_POST: u32 = 1 << 10;
+const RULE_HOT_GREAT_WORK: u32 = 1 << 11;
+const RULE_HOT_GP_FACTORY: u32 = 1 << 12;
 /// Leif Erikson and Rajendra Chola, whose effects ships ask about each time
 /// they move, look around or fight.
-const RULE_HOT_GP_SEAFARER: u16 = 1 << 13;
+const RULE_HOT_GP_SEAFARER: u32 = 1 << 13;
 /// The ten turns after a war of Cyrus, Chandragupta, Robert or Curtin began.
-const RULE_HOT_LEADER_WAR: u16 = 1 << 14;
+const RULE_HOT_LEADER_WAR: u32 = 1 << 14;
 /// Abu al-Qasim al-Zahrawi, whom every wounded unit asks about.
-const RULE_HOT_GP_HEALER: u16 = 1 << 15;
-const RULE_HOT_GP_BUILDING_YIELD_MASK: u16 = RULE_HOT_GP_LIBRARY
+const RULE_HOT_GP_HEALER: u32 = 1 << 15;
+/// A Terrestrial Laser Station, which every city's demand for Power asks about.
+const RULE_HOT_GROUND_LASER: u32 = 1 << 16;
+const RULE_HOT_GP_BUILDING_YIELD_MASK: u32 = RULE_HOT_GP_LIBRARY
     | RULE_HOT_GP_UNIVERSITY
     | RULE_HOT_GP_RESEARCH_LAB
     | RULE_HOT_GP_WORKSHOP
     | RULE_HOT_GP_FACTORY;
-const RULE_HOT_YIELD_MASK: u16 = RULE_HOT_CONQUEST
+const RULE_HOT_YIELD_MASK: u32 = RULE_HOT_CONQUEST
     | RULE_HOT_GP_BUILDING_YIELD_MASK
     | RULE_HOT_GP_ROUTE
     | RULE_HOT_EMERG_ROUTE
@@ -9049,7 +9116,7 @@ const RULE_HOT_YIELD_MASK: u16 = RULE_HOT_CONQUEST
     | RULE_HOT_LEADER_WAR;
 
 #[inline]
-fn rule_hot_bit(key: &str) -> u16 {
+fn rule_hot_bit(key: &str) -> u32 {
     let bytes = key.as_bytes();
     match bytes.first().copied() {
         Some(b'w') if key == "warlords_throne_until" => RULE_HOT_CONQUEST,
@@ -9057,6 +9124,7 @@ fn rule_hot_bit(key: &str) -> u16 {
         Some(b'i') if key == "inquisition" => RULE_HOT_INQUISITION,
         Some(b'l') if key.starts_with("leader_war_") => RULE_HOT_LEADER_WAR,
         Some(b'e') if key == "emergency_city_state_route_gold" => RULE_HOT_EMERG_ROUTE,
+        Some(b'p') if key == "project:terrestrial_laser_station" => RULE_HOT_GROUND_LASER,
         Some(b't') => {
             if bytes.starts_with(b"trading_post_city:") {
                 RULE_HOT_TRADING_POST
@@ -9108,10 +9176,16 @@ fn rule_hot_bit(key: &str) -> u16 {
 /// before.
 #[derive(Clone, Default, Debug)]
 pub struct Counters {
-    rules: Arc<BTreeMap<String, i64>>,
-    notes: Arc<BTreeMap<String, i64>>,
-    rule_hot_mask: u16,
+    rules: Arc<Tallies>,
+    notes: Arc<Tallies>,
+    rule_hot_mask: u32,
+    /// [`Counters::trading_posts`], once asked for since one was written.
+    posts: std::sync::OnceLock<Arc<[u32]>>,
 }
+
+/// Numbers by name. A board and the view taken of it share one map, so the first
+/// write after a look copies it: shared texts, or that would write out each again.
+type Tallies = BTreeMap<Arc<str>, i64>;
 
 impl PartialEq for Counters {
     #[inline]
@@ -9122,7 +9196,7 @@ impl PartialEq for Counters {
 }
 
 impl Counters {
-    fn side(&self, key: &str) -> &BTreeMap<String, i64> {
+    fn side(&self, key: &str) -> &Tallies {
         if is_agent_note(key) {
             &self.notes
         } else {
@@ -9130,7 +9204,7 @@ impl Counters {
         }
     }
 
-    fn side_mut(&mut self, key: &str) -> &mut BTreeMap<String, i64> {
+    fn side_mut(&mut self, key: &str) -> &mut Tallies {
         if is_agent_note(key) {
             Arc::make_mut(&mut self.notes)
         } else {
@@ -9168,22 +9242,32 @@ impl Counters {
     pub fn insert(&mut self, key: String, value: i64) -> Option<i64> {
         if !is_agent_note(&key) {
             self.rule_hot_mask |= rule_hot_bit(&key);
-            Arc::make_mut(&mut self.rules).insert(key, value)
+            self.read_posts_again(&key);
+            Arc::make_mut(&mut self.rules).insert(key.into(), value)
         } else {
-            Arc::make_mut(&mut self.notes).insert(key, value)
+            Arc::make_mut(&mut self.notes).insert(key.into(), value)
         }
     }
 
     pub fn remove(&mut self, key: &str) -> Option<i64> {
+        self.read_posts_again(key);
         self.side_mut(key).remove(key)
     }
 
-    pub fn entry(&mut self, key: String) -> std::collections::btree_map::Entry<'_, String, i64> {
+    /// `key` comes or goes: if it is a Trading Post, the list of them is old.
+    fn read_posts_again(&mut self, key: &str) {
+        if rule_hot_bit(key) == RULE_HOT_TRADING_POST {
+            self.posts.take();
+        }
+    }
+
+    pub fn entry(&mut self, key: String) -> std::collections::btree_map::Entry<'_, Arc<str>, i64> {
         if is_agent_note(&key) {
-            Arc::make_mut(&mut self.notes).entry(key)
+            Arc::make_mut(&mut self.notes).entry(key.into())
         } else {
             self.rule_hot_mask |= rule_hot_bit(&key);
-            Arc::make_mut(&mut self.rules).entry(key)
+            self.read_posts_again(&key);
+            Arc::make_mut(&mut self.rules).entry(key.into())
         }
     }
 
@@ -9224,6 +9308,28 @@ impl Counters {
         (self.rule_hot_mask & RULE_HOT_GP_BUILDING_YIELD_MASK) != 0
     }
 
+    /// Those five counters, in the order named above. Only one that may exist is
+    /// looked up.
+    pub(crate) fn gp_building_yield_rules(&self) -> [i64; 5] {
+        [
+            (RULE_HOT_GP_LIBRARY, "great_person:library_science"),
+            (RULE_HOT_GP_UNIVERSITY, "great_person:university_science"),
+            (
+                RULE_HOT_GP_RESEARCH_LAB,
+                "great_person:research_lab_science",
+            ),
+            (RULE_HOT_GP_WORKSHOP, "great_person:workshop_culture"),
+            (RULE_HOT_GP_FACTORY, "great_person:factory_production"),
+        ]
+        .map(|(bit, key)| {
+            if self.rule_hot_mask & bit == 0 {
+                0
+            } else {
+                self.rules.get(key).copied().unwrap_or(0)
+            }
+        })
+    }
+
     /// True if a Great Person may have changed this seat's ships.
     #[inline]
     pub(crate) fn has_seafarer_rules(&self) -> bool {
@@ -9254,6 +9360,22 @@ impl Counters {
         (self.rule_hot_mask & RULE_HOT_TRADING_POST) != 0
     }
 
+    /// The cities of the `trading_post_city:*` counters, in order.
+    pub(crate) fn trading_posts(&self) -> &[u32] {
+        const KEY: &str = "trading_post_city:";
+        if !self.has_trading_post_rules() {
+            return &[];
+        }
+        self.posts.get_or_init(|| {
+            let mut posts: Vec<u32> = Vec::new();
+            self.for_each_rule_in_range(KEY, "trading_post_city;", |key, _| {
+                posts.extend(key[KEY.len()..].parse::<u32>());
+            });
+            posts.sort_unstable();
+            posts.into()
+        })
+    }
+
     #[inline]
     pub(crate) fn for_each_rule_in_range(
         &self,
@@ -9265,7 +9387,7 @@ impl Counters {
             std::ops::Bound::Included(start),
             std::ops::Bound::Excluded(end_excl),
         )) {
-            f(k.as_str(), v);
+            f(k, v);
         }
     }
 
@@ -9281,14 +9403,15 @@ impl Counters {
     }
 
     /// Every tally, rules' and agents' together, in key order.
-    pub fn iter(&self) -> std::vec::IntoIter<(&String, &i64)> {
-        let mut all: Vec<(&String, &i64)> = self.rules.iter().chain(self.notes.iter()).collect();
+    pub fn iter(&self) -> std::vec::IntoIter<(&str, &i64)> {
+        let all = self.rules.iter().chain(self.notes.iter());
+        let mut all: Vec<(&str, &i64)> = all.map(|(key, value)| (&**key, value)).collect();
         all.sort();
         all.into_iter()
     }
 
     /// Every key, rules' and agents' together, in order.
-    pub fn keys(&self) -> impl Iterator<Item = &String> {
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
         self.iter().map(|(key, _)| key)
     }
 
@@ -9298,19 +9421,19 @@ impl Counters {
     }
 
     /// The tallies the rules keep: the part of this map that is the world.
-    pub fn rules(&self) -> &BTreeMap<String, i64> {
+    pub fn rules(&self) -> &BTreeMap<Arc<str>, i64> {
         &self.rules
     }
 
     /// The stock agents' own notes.
-    pub fn notes(&self) -> &BTreeMap<String, i64> {
+    pub fn notes(&self) -> &BTreeMap<Arc<str>, i64> {
         &self.notes
     }
 }
 
 impl<'a> IntoIterator for &'a Counters {
-    type Item = (&'a String, &'a i64);
-    type IntoIter = std::vec::IntoIter<(&'a String, &'a i64)>;
+    type Item = (&'a str, &'a i64);
+    type IntoIter = std::vec::IntoIter<(&'a str, &'a i64)>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
@@ -11537,7 +11660,12 @@ pub struct HostMirror {
     /// Host-to-model yield corrections for mirrored empires. Native games leave
     /// this empty. A correction, rather than an absolute replacement, preserves
     /// counterfactual deltas when the AI evaluates a policy or build on a clone.
+    ///
+    /// ⚠ A rival whose figures the host told is not in here until one of its cities
+    /// changes hands. Ask [`Game::yield_correction`], which knows both.
     pub observed_yield_adjustments: Arc<BTreeMap<usize, crate::rules::Yields>>,
+    /// Each rival's own figures, as the host told them with this board (`told_yields`).
+    pub observed_rival_yields: Arc<BTreeMap<usize, RivalYields>>,
     /// Public empire-wide figures from an authoritative host which cannot be
     /// reconstructed from fog-limited city and unit records. Native games leave
     /// this empty and derive every standing from their full board.
@@ -12038,8 +12166,9 @@ pub struct HostMirror {
     /// `CalculateOriginYield…` sum, exported while a route slot is open.
     /// Distinct from [`Game::observed_route_yields`], which is for ACTIVE
     /// routes and stands in for the model inside `city_yields`; this one is
-    /// read by the trader-destination chooser. A native game leaves it empty
-    /// and fills it on each seat's decision view (`player_view/route_quotes.rs`).
+    /// read by the trader-destination chooser, which asks [`Game::route_offer`].
+    /// A native game leaves it empty; there a seat's decision view answers
+    /// instead (`player_view/route_quotes.rs`).
     pub observed_route_options: Arc<BTreeMap<(u32, u32), crate::rules::Yields>>,
     /// Origin cities for which the host rejected every destination on the
     /// current board. An absent or partial quote list cannot establish this.
@@ -12300,6 +12429,10 @@ pub struct Game {
     /// The treaties each met rival could sign with the observing seat, on its
     /// planning view. `None` elsewhere. See `player_view/treaty_terms.rs`.
     treaty_terms: Option<(usize, BTreeMap<usize, player_view::TreatyTerms>)>,
+    /// The routes the observing seat may start and what each pays, looked for
+    /// once it asks, on its planning view while it has a route slot open.
+    /// `None` elsewhere. See `player_view/route_quotes.rs`.
+    route_menu: Option<player_view::RouteMenu>,
     /// AI turns apply many actions synchronously, with no observer able to
     /// read the half-finished position. Coalesce their full-empire visibility
     /// refreshes and publish the same final observation once at the boundary.
@@ -12310,7 +12443,8 @@ pub struct Game {
     /// visibility sweeps that no caller can read.
     visibility_suppressed: bool,
     /// The mirror rebuilds this board and writes seat 0's memory of it when it
-    /// stands. During placement no seat has to remember terrain. With exported
+    /// stands. During placement no seat has to remember terrain, and what a rival's
+    /// pieces see only says whom they have met. With exported
     /// sight our own pieces also skip their founding and birth views. The
     /// host supplies that seat's turn sight once all its observations are in.
     memory_follows: bool,
@@ -12865,6 +12999,8 @@ impl Game {
             .get(&cid)
             .is_some_and(|city| city.owner != owner);
         if changed {
+            self.settle_yields_of(self.cities[&cid].owner);
+            self.settle_yields_of(owner);
             self.move_to_the_list_of(cid, owner);
         }
         if let Some(city) = self.cities.get_mut(&cid) {
@@ -12878,6 +13014,9 @@ impl Game {
     /// Remove a city that the authoritative mirror says this seat no longer owns.
     /// A later observed owner can place it again in the same synchronization pass.
     pub(crate) fn mirror_remove_city(&mut self, cid: u32) {
+        if let Some(owner) = self.cities.owner_of(cid) {
+            self.settle_yields_of(owner);
+        }
         let Some(city) = self.cities.remove(&cid) else {
             return;
         };
@@ -15216,14 +15355,17 @@ impl Game {
 
     #[inline]
     fn empire_wonder_effect(&self, pid: usize, effect: impl crate::effect_map::EffectKey) -> f64 {
-        if !self.cities.player_has_any_wonder(pid) {
+        let held = self.cities.wonders_held_by(pid);
+        if held == 0 {
             return 0.0;
         }
-        // No wonder in the ruleset grants anything towards this, so no
-        // arrangement of built wonders can either — and the alternative is
-        // walking every city in the world to reach that same zero.
+        // The rules know which Wonders grant anything towards this, and few
+        // empires hold one of them. The alternative is walking every city in
+        // the world to reach that same zero.
         // A key the index holds comes back interned, for the scalar path.
-        let Some((&effect_name, _)) = self.rules.effect_index.wonders.get_key_value(effect) else {
+        let Some((&effect_name, _)) = (self.rules.effect_index.wonders.get_key_value(effect))
+            .filter(|(_, grant_it)| held & **grant_it != 0)
+        else {
             return 0.0;
         };
         // The memo is deliberately guard-scoped. `QueryMemo` borrows the
@@ -15725,13 +15867,9 @@ impl Game {
         //
         // Seat 0 only, because that is the one seat a mirrored game reconstructs
         // and the only one the set is ever populated for. An ordinary CIVVIS game
-        // leaves it empty, so this loop does not run.
+        // leaves it empty.
         if pid == MIRRORED_SEAT && !self.host_observed.is_empty() {
-            for pos in self.host_observed.iter() {
-                if let Some(index) = self.map.tiles.index_of(*pos) {
-                    visible.insert(index);
-                }
-            }
+            self.add_host_sight(&mut visible);
         }
         visible
     }
@@ -17727,6 +17865,16 @@ mod rule_counters_hot_mask_tests {
         assert_eq!(fork.get("great_person:library_science"), Some(&2));
         assert_eq!(fork.get("great_person:university_science"), None);
 
+        // The list of them follows each write, on the copy alone.
+        assert_eq!(base.trading_posts(), [10, 30]);
+        assert_eq!(fork.trading_posts(), [10, 20]);
+        fork.entry("trading_post_city:9".into()).or_insert(1);
+        assert_eq!(fork.trading_posts(), [9, 10, 20]);
+        assert_eq!(fork.clone().trading_posts(), [9, 10, 20]);
+        fork.remove("trading_post_city:9");
+        assert_eq!(fork.trading_posts(), [10, 20]);
+        assert_eq!(base.trading_posts(), [10, 30]);
+
         let mut tp = Vec::new();
         fork.for_each_rule_in_range("trading_post_city:", "trading_post_city;", |k, v| {
             tp.push((k.to_string(), v));
@@ -17758,6 +17906,7 @@ mod rule_counters_hot_mask_tests {
         assert!(roundtrip.has_gp_building_yield_rules());
         assert!(roundtrip.has_great_work_rules());
         assert!(roundtrip.has_trading_post_rules());
+        assert_eq!(roundtrip.trading_posts(), [10, 20]);
         assert_eq!(roundtrip.get("great_person:library_science"), Some(&2));
     }
 }

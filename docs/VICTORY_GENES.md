@@ -1610,11 +1610,97 @@ bonus, six players, the old opening and the new one on the same maps, two blocks
 600 maps won 294 of 300 against the Firaxis AI, where Religion won 274 (z 3.7), and
 216 against RHAI, where Religion won 237 (z 2.3). Together it is even, 58 maps to 57.
 Religion wins 35 to 50 turns sooner and is the choice at every other level, so it is
-the choice here.
+the choice here. (The Firaxis AI banded together against a founder in those games. Since
+#13233 it does not, and Religion won 148 of 150 to 141 for Science.)
 
 With every victory open there is nothing to gain, so Culture stays there. A seat that
 takes Religion now also stays in a race a rival contests, and goes over to Science,
 no longer Culture, when it founds none, as above Prince.
+
+### Four players with a bonus open on Religion too (2026-12-30)
+
+`tools/opening_audit.py` plays a lobby again: the seat as it chooses for itself, and
+dealt each other victory, on the same maps. It is for this section, whose choices have
+gone out of date within days. Its first reading, after the simulated rivals stopped
+banding together against a founder (#13233), Diplomacy closed, 150 maps a row (seeds
+from 890000000, 891000000, 892000000, 895000000 and 896000000):
+
+| Players | Difficulty | Rivals | The seat's own bonus | It opens on | Won | The other | Won | Gained / lost | z |
+|---|---|---|---|---|---:|---|---:|---:|---:|
+| 4 | Deity | RHAI | Emperor's | Science | 90 | Religion | **125** | 39 / 4 | 5.3 |
+| 4 | Deity | RHAI | Emperor's | Science | 88 | Religion | **118** | 36 / 6 | 4.6 |
+| 4 | Deity | RHAI | Emperor's | Science | 87 | Religion | **122** | 45 / 10 | 4.7 |
+| 4 | Deity | RHAI | Deity's | Science | 142 | Religion | 145 | 7 / 4 | 0.9 |
+| 4 | Deity | Firaxis | Emperor's | Science | 134 | Religion | **150** | 16 / 0 | 4.0 |
+| 4 | Immortal | RHAI | Emperor's | Science | 123 | Religion | **139** | 19 / 3 | 3.4 |
+| 4 | Emperor | RHAI | Emperor's | Science | 146 | Religion | 149 | 4 / 1 | 1.3 |
+| 6 | Deity | RHAI | Emperor's | Science | 82 | Religion | 88 | 25 / 19 | 0.9 |
+| 6 | Deity | RHAI | Deity's | Science | 140 | Religion | 133 | 6 / 13 | -1.6 |
+| 6 | Deity | Firaxis | Emperor's | Science | 144 | Religion | 149 | 5 / 0 | 2.2 |
+| 6 | Deity | Firaxis | Deity's | Science | 149 | Religion | 149 | 0 / 0 | 0.0 |
+| 6 | Immortal | RHAI | Emperor's | Science | 121 | Religion | 118 | 18 / 21 | -0.5 |
+| 6 | Deity | RHAI | King's | Religion | **51** | Science | 27 | 11 / 35 | -3.5 |
+| 6 | Deity | Firaxis | King's | Religion | **139** | Science | 119 | 4 / 24 | -3.8 |
+| 8 | Deity | RHAI | Emperor's | Science | **81** | Religion | 49 | 9 / 41 | -4.5 |
+| 10 | Deity | RHAI | Emperor's | Science | **77** | Religion | 28 | 7 / 56 | -6.2 |
+| 4 | Deity | Firaxis | none | Religion | **109** | Science | 8 | 0 / 101 | -10.0 |
+| 8 | Deity | Firaxis | none | Science | 24 | Religion | 34 | 25 / 15 | 1.6 |
+| 8 | Deity | Firaxis | none | Science | 24 | Religion | 22 | 16 / 18 | -0.3 |
+| 6 | Prince | Firaxis | none | Religion | **149** | Science | 141 | 1 / 9 | -2.5 |
+| 10 | Prince | RHAI | none | Science | **68** of 100 | Religion | 32 | 4 / 40 | -5.4 |
+
+So among four a seat with a bonus of Emperor's or more now opens on Religion, as one
+without does. Everywhere else the choice stands. Culture was the worst of the three in
+each of the five lobbies it was dealt in. With every victory open, ten players at Prince,
+all five openings won 96 to 99 of 100. (The ten-player Prince games were played before
+#13233, which changes nothing for RHAI's players there.)
+
+The changed seat, choosing for itself, before and after on the same maps, two blocks of
+150 each (from 896000000 and 897000000), four players, Diplomacy closed, Emperor's bonus:
+
+| Difficulty | Rivals | Before | After | Gained / lost | z |
+|---|---|---:|---:|---:|---:|
+| Deity | RHAI | 181 of 300 | **258** | 89 / 12 | 7.7 |
+| Deity | Firaxis | 264 | **298** | 35 / 1 | 5.7 |
+| Immortal | RHAI | 240 | **275** | 46 / 11 | 4.6 |
+
+With six players, no bonus, Diplomacy open or Religion closed all 120 games played
+were the same before and after. A conquest that takes nothing still leaves for Science there
+(`stalled_conquest_takes_science.rs`); that was not played again.
+
+### Two looks for more Religious wins at Deity, neither with a gain (2026-12-30)
+
+A seat dealt Religion, Diplomacy closed, six players. In lost games its wounded
+Missionaries and Apostles spend hundreds of turns walking home to heal, so the reach
+of `wounded-spreader-spends-far-from-home`, which has them spend a charge on a city
+near them first, was played at five values. 450 maps a row, 300 against the Firaxis
+AI without a bonus and 150 against RHAI with Emperor's:
+
+| Reach | Won and lost against 4 tiles | z |
+|---|---:|---:|
+| no such rule | 14 and 31 | -2.5 |
+| 2 tiles | 19 and 21 | -0.3 |
+| **4 tiles, as it is** | | |
+| half the way home (#13129) | 9 and 19 | -1.9 |
+| any city nearer than home (#13128) | 14 and 20 | -1.0 |
+
+So the rule earns its place and 4 tiles is right. (The two longer reaches were played
+from seed 984000000 on hosted runners, the others from 985000000.)
+
+Then thirteen faith rules that no live Religion seat plays, each drawn at random on 600
+maps against the Firaxis AI (seeds from 986000000). The best, at +6.3 points and z 1.9,
+was `counterweight-from-the-first-convert`. It and the next three together
+(`religion-seat-takes-the-debater`, `religion-founder-heads-for-the-ocean`,
+`temple-claim-outranks-builders`) won 58 of 300 fresh maps (from 987000000), and the
+seat without them 60. None is switched on. The other nine read between +1.9 and -7.1
+points; the lowest was `converter-gets-no-pact`, z -2.2.
+
+In those games the Firaxis AI banded together against a founder, which cost the seat
+half its wins (`docs/DEITY_GENE_SCREEN.md`). Without that, on 900 new maps (from
+893000000), the same thirteen read between +9.3 and -3.3 points. The best two,
+`religious-veto-defence` (z 2.2) and `religion-seat-takes-the-debater` (z 1.4), won 102
+of 300 fresh maps together (from 894000000 and 894100000) and the seat without them 111.
+So still none is switched on. The reaches were not played again.
 
 ### With Religion and Diplomacy closed a live seat above Prince opens on Science (2026-12-30)
 
@@ -2550,6 +2636,69 @@ before the war rule. Tables of three and eight were only probed, with a trial bu
 and 60 maps for each lobby: with the war rule the free seat won 39 of 240 and 20 of 120 games
 on Culture, 58 and 45 on Science.
 
+### Among three and four a person who leads the race to space is fought early (2026-12-30)
+
+A strong person's surest win is Science, and nothing we did against it worked. Pillaging the
+Spaceport by Spy changes nothing: in 100 four-player games the person won 71 without it, 69
+with it and 67 with every spy rule on, at the same turn 149.
+
+So our seats answer the race long before the launch (`a_person_nears_space.rs`). A person who
+knows the most technologies gets no new friendship or alliance from 30% of the tree on, and
+war from 50%. It is the war of the section above: no siege is sent, and it ends when somebody
+overtakes them. Nobody is announced in a person's game, so only the person is answered.
+
+The person's wins at Prince, the same maps, not used before. "Strong" plays with King's
+bonuses, "even" with none:
+
+| The person | Players | Victories closed | Maps | Before | Now |
+|---|---:|---|---:|---:|---:|
+| Strong, on Science | 4 | none | 300 | 200 | **163** |
+| Strong, on Science | 4 | Religion | 150 | 119 | **96** |
+| Strong, on Science | 4 | Diplomacy | 150 | 106 | **95** |
+| Strong, on Science | 4 | both | 150 | 123 | **126** |
+| Strong, on Science | 3 | none | 200 | 129 | **131** |
+| Strong, on Culture, Diplomacy, Religion or free | 4 | none | 400 | 214 | **220** |
+| Even, on Science or free | 4 | none | 300 | 36 | **29** |
+| Even, on Science, our seats with King's bonuses | 4 | none | 150 | 3 | **4** |
+
+The first two rows are beyond chance (p = 2e-5 and 7e-5), the others are not. It gains
+nothing among three or with both victories closed, and does no harm there. Games end 2 turns
+later.
+
+**Not with more players.** With six our Religion seat wins most games against that person,
+and the war is in its way: on 200 maps the person won 48 without it and 69 with it, and our
+Religion victories fell from 148 to 111. Five were not played.
+
+**Not against named players.** The same war on whoever led the technologies, from 65% of the
+tree on, cost the standard player 52 to 36 of 160 mixed games with Diplomacy closed.
+
+### At six without the Congress and Religion our seats race a person to space (2026-12-30)
+
+With Diplomacy and Religion closed every seat of ours opened on Culture, and an even person
+who went to space alone was there first: 86 of 200 six-player games, where 33 is an even
+share. At that table our seats now open on Science as well (`only_a_person_is_a_stranger` in
+`reads_the_line_up.rs`).
+
+The person's wins with six players and both closed, the same 660 maps, not used before.
+"Strong" plays with King's bonuses:
+
+| The person | Maps | Before | Now |
+|---|---:|---:|---:|
+| Even, on Science | 200 | 86 | **32** |
+| Even, on Culture or free | 160 | 10 | **3** |
+| Even, on Science, our seats with King's bonuses | 100 | 19 | **0** |
+| Even, on Science, our seats with Emperor's bonuses | 100 | 2 | **0** |
+| Strong, on Science | 100 | 92 | **97** |
+
+**One mark was missed**, and the operator took the change with it: a strong person was to win
+at most 3 of 100 more, and won 5 more (p = 0.18). Such a person wins nearly every one of these
+games either way. Games end 7 turns earlier, and 657 of the 660 are now decided by Science.
+
+**Only at six.** Among five a person on Science won 37 of 200 games, no more than a share, and
+in a trial on 60 maps more against this than without it (13 to 17). Among four it was 16 to 29
+of 100, among seven 16 to 12 of 80, which is no more than chance. From eight on
+`big_table_opening.rs` decides.
+
 ### The leader of the World Congress outbids, and a table stops only a runaway one (2026-12-26)
 
 The seat that plays for Diplomacy is what most often beats a strong player to the
@@ -2568,7 +2717,7 @@ Two rules now, in `diplomat-budgets-the-congress` and in the veto of
   vote and half its Favor at most. A losing bid is refunded in full. It does this
   before it stops a rival that is behind.
 - **Among three or more civilizations a seat votes against a leader about to win
-  only when that leader runs away**: it has more bonuses than we have, or 4% more
+  only when that leader runs away** (widened on 2026-12-31, next section): it has more bonuses than we have, or 4% more
   technologies and civics than anybody else. Then it spends all the Favor that takes.
   Since #10459 every seat stopped every such leader with six votes, which stopped
   the table's own Diplomacy seat as often as the strong player.
@@ -2598,6 +2747,47 @@ maps: every seat refusing it every pact from turn 1 (44 and 43 of 81 games), eve
 seat at war with it from turn 60 or from turn 100 (38 and 40 against 39 of 75), and
 the others voting as one bloc on every resolution (62 and 63 of 113). It wins
 another way instead.
+
+### And a table stops any leader that is none of its own (2026-12-31)
+
+With the Culture race held back, the World Congress decided 665 of 950 mixed games, and
+SwingVote won more of its seats than anybody. An ordinary leader was let through. Now a seat
+votes against it as well when it is no fellow free seat: a named player, or the person in a
+game that announces nobody (`answers_an_ordinary_leader`, the test of the Culture war). Free
+seats still let each other finish. Duels, teams and seats that play as live ones are as before.
+
+Games won at Prince with every victory open, the same maps, not used before:
+
+| Mixed tables | Players | Maps | SwingVote before | now | Standard player before | now | Turns longer |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Continents | 4 | 300 | 83 | **71** | 60 | **60** | 12.0 |
+| Continents | 6 | 200 | 43 | **22** | 53 | **61** | 9.5 |
+| Continents | 8 | 100 | 53 | **33** | 32 | **32** | 13.5 |
+| Pangaea | 4 | 150 | 34 | **22** | 32 | **37** | 8.9 |
+| Small Continents | 6 | 100 | 22 | **16** | 32 | **38** | 10.5 |
+| Continents, Standard speed | 4 | 100 | 29 | **23** | 28 | **33** | 30.1 |
+| Together | | 950 | 264 | **187** | 237 | **261** | 12.9 |
+
+| A person's chair | Players | Maps | Person wins before | now |
+|---|---:|---:|---:|---:|
+| Even, on Diplomacy | 4 | 200 | 27 | **6** |
+| Even, on Diplomacy, Religion closed | 4 | 100 | 33 | **9** |
+| Even, on Diplomacy | 6 | 100 | 3 | **0** |
+| Even, free | 4 | 150 | 16 | **6** |
+| Strong, on Diplomacy, Science or Culture | 4 | 300 | 165 | **174** |
+
+A first round on 1,750 other maps said the same: SwingVote 250 to 180 of 800 games, a person on
+Diplomacy 22 to 6 of 300. Among three players it does less: SwingVote 99 to 85 of 320, and the
+standard player 77 to 73.
+
+**What it costs is length.** The Congress now decides 335 of those 950 games. The others go on
+for some 15 turns and mostly end in space. Both rounds missed their mark for it: 10 turns where
+8 were allowed, then 30 at Standard speed where 14 were (10% of the game, 6 to 8% at Online).
+No game of either round reached the turn limit. The operator asked for the second round and left
+the decision to its result.
+
+The strong person's nine extra wins are the stand-in's: in all nine our own Diplomacy seat won at
+a Congress before, and the player in the person's chair now votes against it, as a person may.
 
 ### So a duel opens on Diplomacy (2026-12-24)
 

@@ -228,6 +228,40 @@ class FollowTest(unittest.TestCase):
                              + "\n")
             self.assertIsNone(follow.decider_lane(run_dir))
 
+    def test_the_first_picture_names_its_players(self) -> None:
+        """Every other seat read "Firaxis" until the next turn's board."""
+        won = json.dumps({"kind": "victory", "turn": 9, "team": 0}).encode()
+        for lane, rivals, seats, lines, sent in (
+                ("science", "RHAI v5.227 Beta", {2: "religious"}, [], True),
+                (None, None, {2: "religious"}, [], True),
+                (None, None, {}, [won], True),
+                (None, None, {}, [b'{"kind":"state"}'], False)):
+            with self.subTest(lane=lane, seats=seats, lines=lines), \
+                 mock.patch.object(follow, "decider_lane", return_value=lane), \
+                 mock.patch.object(follow, "rivals_mod", return_value=rivals), \
+                 mock.patch.object(follow, "table_seats", return_value=seats), \
+                 mock.patch.object(follow, "apply_game_result", side_effect=lambda game, _won: game), \
+                 mock.patch.object(follow, "http_get", return_value=json.dumps(
+                     {"format": "civvis.save", "game": {"turn": 9}})) as get, \
+                 mock.patch.object(follow, "http_post", return_value="{}") as post:
+                follow.name_the_first_picture("/runs/r", lines)
+                self.assertEqual(post.called, sent)
+                if sent:
+                    self.assertEqual(get.call_args.args, (follow.PORT, "/save"))
+                    self.assertEqual(post.call_args.args[:2], (follow.PORT, "/load"))
+                    self.assertEqual(post.call_args.args[2], follow.mirror_frame_body(
+                        {"turn": 9}, lane, rivals, seats))
+
+    def test_a_first_picture_without_names_is_still_a_page(self) -> None:
+        said = []
+        with mock.patch.object(follow, "decider_lane", return_value="science"), \
+             mock.patch.object(follow, "rivals_mod", return_value=None), \
+             mock.patch.object(follow, "table_seats", return_value={}), \
+             mock.patch.object(follow, "http_get", side_effect=OSError("refused")), \
+             mock.patch.object(follow, "log", said.append):
+            follow.name_the_first_picture("/runs/r", [])
+        self.assertIn("refused", said[0])
+
     def test_visible_server_refreshes_an_existing_tab_after_starting(self) -> None:
         class LiveProcess:
             pid = 4242
@@ -237,18 +271,25 @@ class FollowTest(unittest.TestCase):
             def poll() -> None:
                 return None
 
-        with tempfile.TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(os.environ):
+            os.environ.pop("CIVVIS_TOURNAMENT_FILE", None)
+            seat = Path(temporary, "game", "game-p0")
+            seat.mkdir(parents=True)
+            label = seat.parent / "series-label.json"
+            label.write_text('{"tag":"game","label":"Series 5 Game 10"}')
             previous_rig = follow.RIG
             follow.RIG = temporary
             try:
                 with mock.patch.object(follow, "read_events", return_value=([], 1, 4, 9, True)), \
                      mock.patch.object(follow, "stage_events", return_value=temporary), \
                      mock.patch.object(follow, "server_alive", return_value=True), \
-                     mock.patch.object(follow.subprocess, "Popen", return_value=LiveProcess()), \
+                     mock.patch.object(follow.subprocess, "Popen", return_value=LiveProcess()) as popen, \
                      mock.patch.object(follow, "hold_the_frame") as hold, \
                      mock.patch.object(follow, "refresh_mirror_page") as refresh, \
                      mock.patch.object(follow.time, "sleep"):
-                    self.assertTrue(follow.start_visible_server(temporary, 4))
+                    self.assertTrue(follow.start_visible_server(seat, 4))
+                    env = popen.call_args.kwargs["env"]
+                    self.assertEqual(Path(env["CIVVIS_TOURNAMENT_FILE"]), label.resolve())
             finally:
                 follow.RIG = previous_rig
 
@@ -314,6 +355,42 @@ class FollowTest(unittest.TestCase):
         command = popen.call_args.args[0]
         self.assertEqual(command[command.index("--speed") + 1], "standard")
         self.assertEqual(command[command.index("--turns") + 1], "500")
+
+    def test_the_turn_box_follows_the_table_through_links_and_saved_games(self):
+        # The series number isn't in the tag. Series 6 still uses "rhai5-ffa".
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(os.environ):
+            os.environ.pop("CIVVIS_TOURNAMENT_FILE", None)
+            tag = "rhai5-ffa-20261231T015838Z-cont2"
+            table = Path(temporary, tag)
+            seat = table / (tag + "-p4")
+            seat.mkdir(parents=True)
+            link = Path(temporary, "latest")
+            link.symlink_to(seat)
+            board = table / "mirror-global" / "runs" / (tag + "-global")
+            board.mkdir(parents=True)
+            mode = table / "series-label.json"
+            mode.write_text(json.dumps({"tag": tag, "label": "Series 6 Game 12"}))
+            for run in (link, board):
+                env = follow.viewer_environment(run)
+                self.assertEqual(Path(env["CIVVIS_TOURNAMENT_FILE"]), mode.resolve())
+            self.assertNotIn("CIVVIS_TOURNAMENT_FILE", os.environ)
+            self.assertIsNone(follow.viewer_environment(Path(temporary, "next")))
+            os.environ["CIVVIS_TOURNAMENT_FILE"] = "chosen-by-operator.json"
+            self.assertIsNone(follow.viewer_environment(link))
+
+    def test_a_broken_or_unrelated_label_does_not_name_another_table(self):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(os.environ):
+            os.environ.pop("CIVVIS_TOURNAMENT_FILE", None)
+            table = Path(temporary, "match")
+            seat = table / "match-p9"
+            seat.mkdir(parents=True)
+            mode = table / "series-label.json"
+            self.assertIsNone(follow.viewer_environment(seat))
+            for text in ('{', '[]', '{"tag":"other","label":"Series 5 Game 9"}',
+                         '{"tag":"match","label":"Series 0 Game 2"}',
+                         '{"tag":"match","label":42}'):
+                mode.write_text(text)
+                self.assertIsNone(follow.viewer_environment(seat))
 
     def test_refreshing_an_existing_tab_uses_a_new_url_without_activating_chrome(self) -> None:
         with mock.patch.object(follow, "mirror_on_screen", return_value=True), \

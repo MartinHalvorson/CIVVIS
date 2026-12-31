@@ -41,11 +41,34 @@ python3 tools/recording/film_table.py --check
 python3 tools/recording/film_table.py TAG -- python3 tools/civ6_hotseat.py ... --watch 0.5 --tag TAG
 ```
 
+macOS sends no pictures of a window on a desktop that nobody looks at, such as while
+another app is full screen. The recorder then takes one itself about four times a second,
+and hours of Series 5 Games 9 and 10 were filmed like that. So once a turn has been
+played and the game's desktop has been out of sight for three seconds, the window moves to
+a screen that exists only in memory (`film_display.m`) and is filmed there at full speed.
+When the person is back on that desktop it returns to its place. A window that is only
+covered films at full speed and stays. `--stay` never moves it. Each move is a line in
+`films/TAG/screen.log`.
+
+A second cause is the game itself. Behind another app Civ VI waits 32 ms between pictures
+instead of 16, and macOS stretches such waits (App Nap). Game 11 was filmed at 5 to 8 pictures
+a second like that and at 29 once it was in front. Both are off while a table is filmed: the
+`NSAppSleepDisabled` preference of Civ VI and `InactiveTickIntervalInMS` in its
+`AppOptions.txt`. The owner's values are put back when the table ends.
+
+The game's own logs are copied to the run's `game-logs` when the table ends.
+
 It refuses to start a game it could not film: macOS has to let the terminal record
 the screen, the disk needs 80 GB free, and the table needs `--watch`, because
 without it a cover hides the CIVVIS seats' turns. It builds `match_recorder.swift`
-the first time. The window may be covered, moved, resized or full screen. Keep the
+the first time. The window may be moved, resized or full screen. Keep the
 run's folder beside the film: the CIVVIS view and the standings are drawn from it.
+
+You can use CIVVIS full screen on its own macOS Space. If the game window
+is on a different Space and its video stream pauses, the recorder checks for
+a fresh frame of that window after 250 ms of silence. The on-screen threshold
+remains 750 ms. Both checks use the same window filter and do not move or
+activate either app.
 
 `series_video.py` makes the video when the game is over, on any Mac with Chrome and
 Xcode's command line tools:
@@ -58,17 +81,70 @@ python3 tools/recording/series_video.py TAG --series 5 --game 7 --score 3-3 --mi
 The turn box shows **Series 5 Game 7** in this example. Keep both numbers
 when a game resumes from a save. The score beside them changes at the result.
 
-For a live Global View, write `{"label":"Series 5 Game 7"}` to a file in the
-mirror's folder using the same two numbers. Set `CIVVIS_TOURNAMENT_FILE`
-to its path for the follower process. The turn box shows that label on
-the Mode row. Use a separate file per match so other tables keep their own names.
+`tools/ops/series5.sh` writes `series-label.json` beside each table's
+`table.json`, including when a game continues from a save. The live viewer
+reads the label on the Mode row of the turn box. It follows the seat through
+a link or reads the Global View in `mirror-global/runs/TAG-global`.
+The same tag prefix can appear in several series, so the launcher supplies
+both numbers.
+
+For a separate live viewer with its own label, write
+`{"label":"Series 5 Game 7"}` in the mirror's folder and set
+`CIVVIS_TOURNAMENT_FILE` to its path for that follower process. That setting
+takes precedence. Other viewers keep their own labels.
 
 `--score` is the series before the game, CIVVIS first. The second line makes only the
 first minutes, to look at. The video goes to `Desktop/Series 5` under the series' title,
 with a description and chapters beside it. It is 4K without sound, about 3.5 GB an hour.
-It opens with the filmed setup, puts the map, the news, the victory race and all
-players' numbers round the game (`series_board.html`), and cuts waits of more than four
-seconds short. `series_mix.swift` puts film and panels together. A game that went on
+The opening shows the series record, settings and every seat in the draw. The
+in-game menu can show just six rows of a ten-player game. The cards use the table
+and seat journals. If the staging room logged a readback, the editor checks
+every slot and difficulty. Earlier results come from `docs/SERIES.md`. Missing history
+leaves the supplied score on screen without a breakdown. A complete history must
+agree with `--score`. A finished game closes with the winner and updated record.
+Previews omit the result.
+
+Under the map a strip shows whose turn is on camera, the victory it plays for and up
+to three of its reasons: its plan, then the war, faith or talks that weigh most this
+turn, then its research. They come from the `why.log` and `decisions.jsonl` that the
+player wrote while it played. `_plan`, `_war`, `_faith` and `_talks` put them in a
+viewer's words, and a line they do not know is left out.
+
+Every 25 turns a full-screen card shows score, science, culture and army strength so
+far, the ranking and who moved, who is closest to each victory and what has happened
+since the last card. One more, before the closing record, covers the whole game.
+
+A wonder has its name when it is certain. The game's own logs name every one, so
+`film_table.py` keeps them: the next start of Civ VI overwrites them.
+For a game filmed another way, put `City_BuildQueue.csv` and `AI_CityBuild.csv` in the run's `game-logs`.
+Without them a name is inferred when a wonder leaves the build lists of the CIVVIS
+cities, one player's count rises on that turn and that player has the wonder's tile.
+On Game 10 this gave 14 of 29 names, all of them right. The others read "its 3rd wonder".
+
+The same run makes a second video of about 12 minutes, `[Highlights] Series 5, Game 7 ...`,
+at twice the bit rate: the start, the best 22 seconds of the turns with the most battles,
+captures, launches and conversions from every 25 turns, the recap cards and the finish.
+`--only full` or `--only highlights` makes one of the two.
+
+The victory tracker separates technology from launches and distance, and civics
+from visiting tourists. Science shows light-years and current speed after launch.
+Culture estimates come from the host. The city percentages use major counts and
+known city-state cities once all surviving majors have reported. A dash means
+the seats lack that number. When diplomatic victory is off, the last panel shows
+military strength.
+
+The strip below the map shows the CIVVIS player's handle and the last
+victory plan it recorded for that turn. When two consecutive turns have
+different goals, the strip shows the change (for example, Domination → Science)
+on the second turn. A missing report never establishes a switch.
+
+`series_mix.swift` combines full-screen cards (`series_cards.html`), the film and
+the labeled map, events, tracker and standings (`series_board.html`). The edit
+shortens waits longer than four seconds. During a camera hold with orders, the
+news shows those orders from 750 ms up to five seconds. The unit's tile
+and the requested destination distinguish otherwise identical orders. A
+single tile marks the unit's location. Longer holds give the orders a
+larger panel beside the last image. A game that went on
 from a save is found by its `-cont1`, `-cont2` runs; name other runs after the first,
 in order. Nothing is uploaded and the film is kept.
 

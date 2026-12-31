@@ -12,7 +12,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { make } from "./engine_delta.mjs";
 import * as tool from "./engine_halves.mjs";
-import { counting, hinted, hints, leb, sections, text } from "../tools/engine_hints.mjs";
+import { Reader, counting, hinted, hints, leb, sections, text } from "../tools/engine_hints.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WORKER = fs.readFileSync(path.join(HERE, "worker.js"), "utf8");
@@ -108,6 +108,17 @@ const { first, second, early, late, links } = tool.halved(engine, wanted);
 assert.ok(WebAssembly.validate(first) && WebAssembly.validate(second));
 // What is called from outside stays in the first part, called yet or not.
 assert.deepEqual([early, late, links], [5, 3, 2]);
+// What stands in for a function is long enough for Chrome not to take the part
+// for a module nobody made smaller (`TINY`), and does not move the engine's own.
+{
+  const lengths = (part) => {
+    const code = new Reader(part, sections(part).find((one) => one.id === 10).from);
+    return Array.from({ length: code.number() }, () => { const size = code.number(); code.at += size; return size; });
+  };
+  const its = lengths(ENGINE), here = (which) => which < 4 || NAMES[which] === "panic";
+  assert.deepEqual(lengths(first), its.map((size, which) => here(which) ? size : tool.TINY));
+  assert.deepEqual(lengths(second), its.map((size, which) => here(which) ? tool.TINY : size));
+}
 assert.deepEqual(Buffer.from(whole(first, second)), Buffer.from(ENGINE), "the two parts are the engine again, byte for byte");
 {
   const one = await alone(first);

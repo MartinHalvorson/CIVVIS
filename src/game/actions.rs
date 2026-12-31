@@ -33,7 +33,7 @@ mod reach;
 /// What a city sells its owner, and at what price. See `game/actions/shop.rs`.
 mod shop;
 pub(in crate::game) use shop::Currency;
-use shop::{Buyer, Shop};
+pub(crate) use shop::{Buyer, Shop};
 
 /// What a Coastal Raid meets on the tile it goes for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -680,7 +680,7 @@ impl Game {
         let old_unit_sight = (pid == super::MIRRORED_SEAT
             && self.observed_by == Some(pid)
             && !self.host_observed.is_empty())
-        .then(|| self.unit_visible_tiles(uid));
+        .then(|| self.unit_visible_bits(uid));
         self.units.update_in_place(&uid, |mu| {
             mu.fortified = false;
             mu.fortify_turns = 0;
@@ -730,43 +730,15 @@ impl Game {
             // a Battleship moving from dist 1 to dist 3 with BaseSightRange=2,
             // `Base/Assets/Gameplay/Data/Units.xml`), those tiles fall back into
             // fog of war and cannot remain valid ranged targets in this frame.
-            let new_sight = self.unit_visible_tiles(uid);
-            let candidates: Vec<Pos> = old_sight
-                .into_iter()
-                .filter(|pos| !new_sight.contains(pos) && self.host_observed.contains(pos))
-                .collect();
-            if !candidates.is_empty() {
-                let derived = self.with_tls_height_field(None, |heights| {
-                    self.with_visibility_viewers(pid, |viewers| {
-                        let mut iter = viewers.iter().copied();
-                        let Some(first) = iter.next() else {
-                            return TileBits::with_capacity(self.map.tiles.len());
-                        };
-                        let mut vis = self.base_player_visibility(heights, first);
-                        for viewer in iter {
-                            self.union_base_player_visibility(&mut vis, heights, viewer);
-                        }
-                        vis
-                    })
-                });
-                let lost: Vec<Pos> = candidates
-                    .into_iter()
-                    .filter(|pos| {
-                        self.map
-                            .tiles
-                            .index_of(*pos)
-                            .is_none_or(|idx| !derived.contains(idx))
-                    })
-                    .collect();
-                if !lost.is_empty() {
-                    let observed = Arc::make_mut(&mut self.host_observed);
-                    // Keep the unit's current tile in `host_observed` so live-board
-                    // checks (`!g.host_observed.is_empty()`) never flip to false.
-                    observed.insert(to);
-                    for pos in lost {
-                        if pos != to {
-                            observed.remove(&pos);
-                        }
+            let lost = self.lost_host_sight(pid, uid, &old_sight);
+            if !lost.is_empty() {
+                let observed = Arc::make_mut(&mut self.host_observed);
+                // Keep the unit's current tile in `host_observed` so live-board
+                // checks (`!g.host_observed.is_empty()`) never flip to false.
+                observed.insert(to);
+                for pos in lost {
+                    if pos != to {
+                        observed.remove(&pos);
                     }
                 }
             }
@@ -6320,49 +6292,17 @@ impl Game {
         self.city_trade_base_value(city_id) * 0.88
     }
 
-    /// Whether the receiver can house the post-trade inventory. Typed slots
-    /// are exclusive except that Art and Religious Art share museum slots;
-    /// universal slots absorb only the remaining overflow, artifacts excepted
-    /// (`GreatWork_ValidSubTypes`).
+    /// Whether the receiver can house the post-trade inventory.
     pub(super) fn great_work_receipts_fit(
         &self,
         receiver: usize,
         incoming: &DealItems,
         outgoing: &DealItems,
     ) -> bool {
-        let adjusted = |kind: &str| {
-            self.great_work_inventory(receiver, kind)
-                + incoming.great_works.get(kind).copied().unwrap_or(0)
+        self.great_works_fit_after(receiver, |kind| {
+            incoming.great_works.get(kind).copied().unwrap_or(0)
                 - outgoing.great_works.get(kind).copied().unwrap_or(0)
-        };
-        let mut typed = BTreeMap::<String, i32>::new();
-        let mut any = 0;
-        for (_, slot) in self.great_work_slots(receiver) {
-            if slot == "any" {
-                any += 1;
-            } else {
-                *typed.entry(slot).or_insert(0) += 1;
-            }
-        }
-        let art = adjusted("art") + adjusted("religious_art");
-        if art < 0 {
-            return false;
-        }
-        let art_slots = typed.get("art").copied().unwrap_or(0)
-            + typed.get("religious_art").copied().unwrap_or(0);
-        let mut overflow = (art - art_slots).max(0);
-        for kind in ["writing", "artifact", "music", "relic"] {
-            let count = adjusted(kind);
-            if count < 0 {
-                return false;
-            }
-            let over = (count - typed.get(kind).copied().unwrap_or(0)).max(0);
-            if kind == "artifact" && over > 0 {
-                return false;
-            }
-            overflow += over;
-        }
-        overflow <= any
+        })
     }
 
     pub(super) fn receive_items_value(&self, pid: usize, other: usize, items: &DealItems) -> f64 {

@@ -8,9 +8,10 @@ impl Game {
     /// reconstructed host board whose city ids can have changed meaning.
     ///
     /// At the fork the tile order, topology, rules, tunnel network and city
-    /// positions are identical. The copy gets its own write cursor and cache.
-    /// As on the parent, every use goes through read_trade_ground for intervening
-    /// changes and trade_ways for the current Trading Posts and research range.
+    /// positions are identical. The copy gets its own write cursor, and searches of
+    /// its own as soon as its ground is another. As on the parent, every use goes
+    /// through read_trade_ground for intervening changes and trade_ways for the
+    /// current Trading Posts and research range.
     pub fn clone_for_live_orders(&self) -> Self {
         let mut board = self.clone();
         let previous = self.query_memo.trade_reaches.borrow();

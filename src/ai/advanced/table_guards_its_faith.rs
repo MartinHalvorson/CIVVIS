@@ -35,6 +35,12 @@
 //! alone and answer the person's faith, at once and at any size: with fewer
 //! founders about, theirs spreads faster.
 //!
+//! A chair of the simulator that stands for Firaxis's AI or RHAI never does
+//! this ([`AdvancedAi::set_rival_guards_no_faith`]): the real ones do not. It
+//! reached them for some hours on 2026-12-30, RHAI until #12998 and Firaxis for
+//! the rest of the day. `docs/DEITY_GENE_SCREEN.md` has what that cost a
+//! Religion seat.
+//!
 //! Part of `adaptive-early-victory`. A live Civilization VI seat keeps the
 //! genes it was given, and so does a bench seat that stands for one
 //! (`gene_screen --assigned-lanes-stay`): Prince pays the host's players 20%
@@ -62,13 +68,14 @@ impl AdvancedAi {
             })
         };
         self.guards_its_faith = self.adaptive_early_victory
+            && !self.rival_guards_no_faith
             && g.victory_conditions.religious
             && Self::rivals_without_teams(g, pid).is_some_and(|rivals| {
                 rivals > 0
                     && (self.has_met_the_persons_faith(g, pid)
                         || (!self.plays_as_a_live_seat(g, pid)
                             && (rivals < SMALL_TABLE
-                                || self.answers_founders_at_a_large_table()
+                                || !self.table_has_one_faith
                                 || stronger_founder())))
             });
     }
@@ -91,20 +98,10 @@ impl AdvancedAi {
         !self.is_our_tables_faith(g, rival)
             && (self.faith_war_at_match_point_2
                 || (self.guards_its_faith
-                    && ((self.answers_founders_at_a_large_table()
-                        && !self.plays_as_a_live_seat(g, pid))
+                    && ((!self.table_has_one_faith && !self.plays_as_a_live_seat(g, pid))
                         || Self::rivals_without_teams(g, pid)
                             .is_some_and(|rivals| rivals < SMALL_TABLE)
                         || self.meets_the_converter_early(g, pid, rival))))
-    }
-
-    /// Whether five civilizations or more are a table that answers every founder.
-    /// Not where Religion is left to one of the table's own seats, and not for
-    /// the chairs that stand for RHAI (`set_rival_rules_frozen`): they keep the
-    /// rules they were measured with. It reached them for some hours on
-    /// 2026-12-30, and our Religion seat won 9 of 192 Series 5 tables, not 21.
-    fn answers_founders_at_a_large_table(&self) -> bool {
-        !self.table_has_one_faith && !self.rival_rules_frozen
     }
 
     /// Whether this seat plays `faith-war-at-match-point-2` against anybody:

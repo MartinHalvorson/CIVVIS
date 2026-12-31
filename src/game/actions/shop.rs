@@ -19,7 +19,7 @@ mod out_of_reach;
 mod units;
 
 /// What one player brings to every purchase, each worked out when a price first needs it.
-pub(super) struct Buyer<'a> {
+pub(crate) struct Buyer<'a> {
     game: &'a Game,
     pub(super) pid: usize,
     player: &'a Player,
@@ -38,7 +38,7 @@ pub(super) struct Buyer<'a> {
 }
 
 /// One city selling to its owner.
-pub(super) struct Shop<'a, 'b> {
+pub(crate) struct Shop<'a, 'b> {
     pub(super) buyer: &'b Buyer<'a>,
     pub(super) cid: u32,
     city: &'a City,
@@ -97,7 +97,7 @@ impl Currency {
 }
 
 impl<'a> Buyer<'a> {
-    pub(super) fn of(game: &'a Game, pid: usize) -> Self {
+    pub(crate) fn of(game: &'a Game, pid: usize) -> Self {
         Self {
             game,
             pid,
@@ -201,7 +201,7 @@ impl<'a, 'b> Shop<'a, 'b> {
     }
 
     /// `None` where the buyer does not own the city.
-    pub(super) fn of(buyer: &'b Buyer<'a>, cid: u32) -> Option<Self> {
+    pub(crate) fn of(buyer: &'b Buyer<'a>, cid: u32) -> Option<Self> {
         let city = buyer.game.cities.get(&cid)?;
         (city.owner == buyer.pid).then(|| Self {
             buyer,

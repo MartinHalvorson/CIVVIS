@@ -10,7 +10,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .direct import bind_calls
 from .emit import Output
+from .literals import local_numbers
 from .lower import I32, LIMIT, closing, lower, real
 from .templates import share_bodies, share_jumps
 from .wasm import Module
@@ -28,9 +30,9 @@ local floor,hL=math.floor,N.by_high
 # upvalues for the page's existing bindings and for changes in the emitter.
 # The emitter itself uses D,F,J,L,M,N,O,P,W,m,n,p,r,x,y,z and q,s,t,u,v,w
 # with a number.
-_HELPERS = """N.bxor N.bor N.band N.f64 M.step M.copy M.load64 N.bits64 N.mul64
+_HELPERS = """N.bxor N.bor N.band N.f64 M.tick M.copy M.load64 N.bits64 N.mul64
 M.load32 M.store64 N.mul N.shr_s M.store32 N.shr_u64 M.indirect N.ctz64 N.clz
-N.shl64 M.fill N.f32 M.tick N.i64_trunc_sat_f64_s N.i32_trunc_sat_f64_s M.trap N.masked_xor
+N.shl64 M.fill N.f32 M.step N.i64_trunc_sat_f64_s N.i32_trunc_sat_f64_s M.trap N.masked_xor
 N.f64_abs M.load16 N.f64_floor N.f64_ceil N.f64_convert_i64_s N.i32_trunc_sat_f64_u""".split()
 # Keep one letter on the four most common helpers. A register like v7 is
 # used many more times than most helper calls in the complete engine.
@@ -373,6 +375,7 @@ def _compact(code: str) -> str:
     if "429496729" in code or "214748364" in code or "9007199254740992" in code:
         code = _LIMIT.sub(lambda m: m[1] + _LIMITS[m[2]], code)
     code = _ARITHMETIC.sub(_ungroup_term, code)
+    code = local_numbers(code)
     # These delimiters already separate tokens. Keep whitespace between names
     # and numerals (e.g. 0 then) and the final newline of each fragment so
     # that search_helpers can still recognize standalone native bindings.
@@ -383,8 +386,8 @@ def _compact(code: str) -> str:
 def _pages(m: Module):
     footer = "D.pages=D.pages+1\n"
     current, size = [BIND], len(BIND) + len(footer)
-    for chunk in share_bodies(_chunks(m), MAX_SOURCE - size):
-        chunk = _compact(chunk)
+    parts = share_bodies(_chunks(m), MAX_SOURCE - size)
+    for chunk in bind_calls(map(_compact, parts), MAX_SOURCE - size):
         if len(chunk) + len(BIND) + len(footer) > MAX_SOURCE:
             raise ValueError(f"single fragment exceeds Lua page size: {chunk[:64]!r}")
         if size + len(chunk) > MAX_SOURCE:
@@ -437,7 +440,7 @@ end
 {(HERE / "Runtime.lua").read_text(encoding="utf-8")}
 {(HERE / "Natives.lua").read_text(encoding="utf-8")}
 {(HERE / "Tape.lua").read_text(encoding="utf-8") if "json_tape" in natives(m).values() else ""}
-CivvisPlannerImage={{F=F,J=J,L=L,M=M,N=N,P=P,W=W,O=O,X=X,pages=0}}
+CivvisPlannerImage={{F=F,J=J,L=L,M=M,N=N,P=P,W=W,O=O,X=X,pages=0,ready={{}}}}
 function CivvisPlannerImage.link(slot,entries)
     for k=1,#entries,2 do
         targets[slot],signatures[slot]=F[entries[k]],entries[k+1]
@@ -451,6 +454,8 @@ local function checkPage(n)
     end
 end
 {includes}
+for i=1,#CivvisPlannerImage.ready do CivvisPlannerImage.ready[i]() end
+CivvisPlannerImage.ready=nil
 M.packed=nil
 CivvisPlannerImage=nil
 for i=0,{len(m.code)-1} do

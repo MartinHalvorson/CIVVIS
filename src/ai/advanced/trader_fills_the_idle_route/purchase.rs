@@ -76,9 +76,18 @@ impl AdvancedAi {
         let trader = Item::Unit {
             unit: crate::name!("trader"),
         };
+        // `trader-braves-the-far-raid`: only a raid in reach holds the origin. The old
+        // test while the gene is off. It lays out every route from the city, so it is
+        // asked last, and of no more cities than it takes to find one.
+        let may_send_one = |cid: u32| {
+            let attacked = g.cities[&cid].last_attacked;
+            !(attacked > 0 && g.turn.saturating_sub(attacked) <= 4)
+                && g.can_produce(pid, cid, &trader)
+                && self.idle_route_origin_safe(g, pid, cid)
+        };
         // (not already training one, price, city): the city training a
         // Trader first, then the cheapest, then the lowest id.
-        let mut best: Option<(bool, i64, u32)> = None;
+        let mut sellers: Vec<(bool, i64, u32)> = Vec::new();
         for cid in g.player_city_ids(pid) {
             if rear.as_ref().is_some_and(|set| !set.contains(&cid)) {
                 continue;
@@ -88,47 +97,37 @@ impl AdvancedAi {
                 && city.queue.first() == Some(&trader)
                 && city.production > 0.0
                 && g.host_production_turns(cid, &trader) == Some(1.0);
-            // The price before the origin: that lays out the city's routes.
-            let price = g
-                .unit_purchase_cost(pid, cid, "trader", "gold")
-                .filter(|price| *price <= budget + 1e-9);
-            if price.is_none() && !finishes_its_own {
-                continue;
-            }
-            if (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-                // `trader-braves-the-far-raid`: only a raid in reach holds
-                // the origin. The old test while the gene is off.
-                || !self.idle_route_origin_safe(g, pid, cid)
-                || !g.can_produce(pid, cid, &trader)
-            {
-                continue;
-            }
             // Byblos had 40 of 42 Production in its sixth Trader on turn 97.
             // Buying it cost 165 Gold. It had no moves until turn 98, when
             // the city would have finished it. The last slot is spoken for
             // even if a different city offers a cheaper Trader.
             if finishes_its_own {
-                think!(self.journal(), Economy, Detail,
-                    "{} finishes its Trader for the last slot", city.name;
-                    "gold-buys-the-idle-trader: the city's Trader completes next turn"; city.pos);
-                return false;
+                if may_send_one(cid) {
+                    think!(self.journal(), Economy, Detail,
+                        "{} finishes its Trader for the last slot", city.name;
+                        "gold-buys-the-idle-trader: the city's Trader completes next turn"; city.pos);
+                    return false;
+                }
+                continue;
             }
+            let Some(price) = g
+                .unit_purchase_cost(pid, cid, "trader", "gold")
+                .filter(|price| *price <= budget + 1e-9)
+            else {
+                continue;
+            };
             if g.purchase_is_blocked(cid, &trader) {
                 continue;
             }
-            let Some(price) = price else {
-                continue;
-            };
             let training = city
                 .queue
                 .iter()
                 .any(|item| matches!(item, Item::Unit { unit } if *unit == "trader"));
-            let key = (!training, (price * 100.0).round() as i64, cid);
-            if best.as_ref().is_none_or(|old| key < *old) {
-                best = Some(key);
-            }
+            sellers.push((!training, (price * 100.0).round() as i64, cid));
         }
-        let Some((_, price, cid)) = best else {
+        sellers.sort_unstable();
+        let Some((_, price, cid)) = sellers.into_iter().find(|&(_, _, cid)| may_send_one(cid))
+        else {
             return false;
         };
         if self.trader_waits_for_luxury_builder(g, pid, plan, budget) {

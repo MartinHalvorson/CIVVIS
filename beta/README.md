@@ -266,6 +266,7 @@ to be movable.
 | `beta/worker_test.py` | Calls `_worker.js` directly — the forward, the password, the headers — needing only Chrome. |
 | `beta/debugger_test.py` | Drives the Sim debugger's bar and its split screen (`web/assets/app_debugger.js`, as it ships) against a toy engine: each control sends the operation it is for, the two halves of a head to head are told, run, compared, copied and kept, and Autosearch plays its lines on copies of the toy engine and then plays the one it found. Needs only Chrome; run on every pull request with the other `*_test.py` scripts here. |
 | `beta/forks_test.py` | Forks an engine to parallel workers (`shim.js` and `worker.js`, as they ship) against a toy engine: a fork carries on from where its engine was, each plays its own history, and a request that names a fork reaches it. An engine stopped by an error in it is replaced by the same engine from its beginning. |
+| `beta/turn_ahead_test.py` | Plays the rivals' turn ahead on a fork while the person looks at the map (`shim.js`, "the next turn, played ahead"), against the same toy engine: the turn is the fork's only where the person ends it with the very request the fork was given and has ordered nothing since. |
 | `beta/serve.sh` | Serves `beta/dist/` locally the way a static host would. |
 | `beta/bake_openings.mjs` | Asks the lane's own engine, at publish, for the first frame's answers of 8 worlds, and for the world each of the simulator's other pages opens on (the watched one's as its first civilization sees it), so a first visit draws one while the engine downloads, and writes each file's text again in brotli beside it, which the site sends in the file's place. It bakes where a world starts and none of its play: no turn is recorded. `publish.sh` runs it; `CIVVIS_OPENINGS` sizes the bank. |
 | `beta/bake_openings_test.py` | Holds that nothing in the bake or in `shim.js` records a turn or hands one over, the other pages' worlds to the requests `shim.js` posts for them, the watched page's to the eyes it is seen through, and the brotli copies to their files' text. Needs node; no browser, no network. |
@@ -288,6 +289,13 @@ it got back. It is the sort of failure that is invisible in a compile and
 one line long in a panic message, which is why the module can now report its
 own panics (`civvis_last_panic`) instead of dying as `RuntimeError: unreachable`
 and a list of function indices.
+
+Since 2026-12-31 the published engine's plainest crashes, an index past the end
+of a list or an empty `Option` unwrapped, have no message of their own
+(`tools/engine_checks.mjs`). The page then says where the engine stopped:
+`unreachable at wasm-function[15626]:0x69d118, wasm-function[16088]:…`. The
+number before the colon is a line of that build's `functions.map`
+(`gh run download RUN -n civvis-wasm-symbols`, the run that published it).
 
 ### What a visitor lands on
 

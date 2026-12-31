@@ -86,12 +86,9 @@ unsafe fn four(ink: *const u32, line: usize) -> v128 {
     )
 }
 
-/// Four texels, blended by where between them the pixel is (in sixteenths), then
-/// laid over a colour. Their own colours are multiplied by how opaque they are.
-/// The colour's four channels are in the lower four lanes, and stay there; the lane
-/// of its opacity is nobody's until the pixel is written.
+/// The left and right contributions to a pixel, one RGBA in each half.
 #[inline(always)]
-unsafe fn laid(texels: v128, fa: i32, fb: i32, dim: i32, c: v128) -> v128 {
+unsafe fn weighted(texels: v128, fa: i32, fb: i32) -> v128 {
     // Down and then across: 255 times 16 times 16 is the most a lane has to hold.
     let near = u16x8_extend_low_u8x16(texels);
     let far = u16x8_extend_high_u8x16(texels);
@@ -99,18 +96,31 @@ unsafe fn laid(texels: v128, fa: i32, fb: i32, dim: i32, c: v128) -> v128 {
         i16x8_shl(near, 4),
         i16x8_mul(i16x8_sub(far, near), i16x8_splat(fb as i16)),
     );
-    let across = i16x8_mul(
+    i16x8_mul(
         down,
         v128_load(ACROSS.0.as_ptr().add(fa as usize) as *const v128),
-    );
+    )
+}
+
+/// Lay two premultiplied colours over their backgrounds. Each half has
+/// its own opacity. Clamp before another layer or with the final
+/// saturating store. The sum of two bytes fits a signed lane.
+#[inline(always)]
+unsafe fn blend(ink: v128, c: v128) -> v128 {
+    let alpha = i16x8_shuffle::<3, 3, 3, 3, 7, 7, 7, 7>(ink, ink);
+    let rest = i16x8_sub(i16x8_sub(i16x8_splat(256), alpha), u16x8_shr(alpha, 7));
+    i16x8_add(u16x8_shr(i16x8_mul(c, rest), 8), ink)
+}
+
+/// For a single mark or edge pixel only the lower half is used.
+#[inline(always)]
+unsafe fn laid(texels: v128, fa: i32, fb: i32, dim: i32, c: v128) -> v128 {
+    let across = weighted(texels, fa, fb);
     let mut ink = u16x8_shr(i16x8_add(across, i64x2_shuffle::<1, 1>(across, across)), 8);
     if dim != 256 {
         ink = u16x8_shr(i16x8_mul(ink, i16x8_splat(dim as i16)), 8);
     }
-    let alpha = i16x8_shuffle::<3, 3, 3, 3, 3, 3, 3, 3>(ink, ink);
-    let rest = i16x8_sub(i16x8_sub(i16x8_splat(256), alpha), u16x8_shr(alpha, 7));
-    let sum = i16x8_add(u16x8_shr(i16x8_mul(c, rest), 8), ink);
-    i16x8_min(sum, i16x8_splat(255))
+    blend(ink, c)
 }
 
 /// The same for one pixel by itself.
@@ -288,17 +298,18 @@ unsafe fn together(
         v128_store(to as *mut v128, bare);
         return true;
     }
-    let (low, high) = (u16x8_extend_low_u8x16(bare), u16x8_extend_high_u8x16(bare));
-    let mut c = [
-        low,
-        i64x2_shuffle::<1, 1>(low, low),
-        high,
-        i64x2_shuffle::<1, 1>(high, high),
-    ];
+    let (mut low, mut high) = (u16x8_extend_low_u8x16(bare), u16x8_extend_high_u8x16(bare));
+    // Finish the horizontal interpolation for two pixels together.
+    let pair = |a: v128, b: v128| {
+        let left = i64x2_shuffle::<0, 2>(a, b);
+        let right = i64x2_shuffle::<1, 3>(a, b);
+        u16x8_shr(i16x8_add(left, right), 8)
+    };
     if inked {
-        for i in 0..4 {
-            c[i] = laid(texels[i], p[i] & 15, q[i] & 15, 256, c[i]);
-        }
+        // A mark may still go over these lines.
+        let sample = |i: usize| weighted(texels[i], p[i] & 15, q[i] & 15);
+        low = i16x8_min(blend(pair(sample(0), sample(1)), low), i16x8_splat(255));
+        high = i16x8_min(blend(pair(sample(2), sample(3)), high), i16x8_splat(255));
     }
     let single = one && kinds & 2 == 0;
     if single && kinds != 0 {
@@ -329,34 +340,49 @@ unsafe fn together(
                 f32x4_le(u, f32x4_splat(most)),
             ));
             if on != 0 {
-                let whole = i32x4_trunc_sat_f32x4(u);
-                let part = i32x4_trunc_sat_f32x4(f32x4_mul(
-                    f32x4_sub(u, f32x4_convert_i32x4(whole)),
-                    f32x4_splat(16.0),
-                ));
-                let (mut iu, mut fa) = ([0i32; 4], [0i32; 4]);
-                v128_store(iu.as_mut_ptr() as *mut v128, whole);
-                v128_store(fa.as_mut_ptr() as *mut v128, part);
+                // A point on the sheet is positive and bounded by the slot.
+                // Scaling by 16 is exact. The low four bits give the fraction.
+                let scaled = i32x4_trunc_sat_f32x4(f32x4_mul(u, f32x4_splat(16.0)));
+                let mut texel = [0i32; 4];
+                v128_store(texel.as_mut_ptr() as *mut v128, scaled);
                 let iv = v as i32;
                 let fb = ((v - iv as f32) * 16.0) as i32;
                 let wide = (f.sheet_wide >> level) as usize;
                 let row = ((*f.slot_y.add(cell) >> level) + iv) as usize;
                 let column = *f.slot_x.add(cell) >> level;
                 let from = (*f.sheet.get_unchecked(level)).add(row * wide);
-                let dim = if kinds & 4 != 0 { 133 } else { 256 }; // .52: out of sight
-                for i in 0..4 {
-                    if on & (1 << i) != 0 {
-                        let texels = four(from.add((column + iu[i]) as usize), wide);
-                        if v128_any_true(texels) {
-                            c[i] = laid(texels, fa[i], fb, dim, c[i]);
-                        }
+                let dim = if kinds & 4 != 0 { 133 } else { 256 };
+                // A pixel off the mark is transparent. Never read outside
+                // the slot. Its four fraction bits still give a valid weight.
+                let sample = |i: usize| {
+                    if on & (1 << i) == 0 {
+                        i32x4_splat(0)
+                    } else {
+                        four(from.add((column + (texel[i] >> 4)) as usize), wide)
                     }
+                };
+                let touched = [sample(0), sample(1), sample(2), sample(3)];
+                if v128_any_true(v128_or(
+                    v128_or(touched[0], touched[1]),
+                    v128_or(touched[2], touched[3]),
+                )) {
+                    let apply = |i: usize, c: v128| {
+                        let mut ink = pair(
+                            weighted(touched[i], texel[i] & 15, fb),
+                            weighted(touched[i + 1], texel[i + 1] & 15, fb),
+                        );
+                        if dim != 256 {
+                            ink = u16x8_shr(i16x8_mul(ink, i16x8_splat(dim as i16)), 8);
+                        }
+                        blend(ink, c)
+                    };
+                    low = apply(0, low);
+                    high = apply(2, high);
                 }
             }
         }
     }
-    let two = |a: v128, b: v128| i64x2_shuffle::<0, 2>(a, b);
-    let done = u8x16_narrow_i16x8(two(c[0], c[1]), two(c[2], c[3]));
+    let done = u8x16_narrow_i16x8(low, high);
     v128_store(
         to as *mut v128,
         v128_or(done, i32x4_splat(0xff00_0000u32 as i32)),
@@ -371,6 +397,42 @@ unsafe fn together(
     true
 }
 
+/// Cube face, distance along its axis and coordinates on it
+/// (`planetGpuMapFaceCoords`). Adjacent pixels usually share an axis.
+#[inline(always)]
+unsafe fn face_coords(dx: v128, dy: v128, dz: v128) -> (v128, v128, v128, v128) {
+    let (ax, ay, az) = (f32x4_abs(dx), f32x4_abs(dy), f32x4_abs(dz));
+    let on_x = v128_and(f32x4_ge(ax, ay), f32x4_ge(ax, az));
+    let on_y = v128_andnot(f32x4_ge(ay, az), on_x);
+    let positive = |v| f32x4_gt(v, f32x4_splat(0.0));
+    let turned = |by, pos| v128_bitselect(by, f32x4_neg(by), pos);
+    // Faces are +X, -X, +Y, -Y, +Z, -Z. A true lane adds -1.
+    let face = |odd, pos| i32x4_add(i32x4_splat(odd), pos);
+    if i32x4_all_true(on_x) {
+        let pos = positive(dx);
+        (face(1, pos), ax, turned(f32x4_neg(dz), pos), f32x4_neg(dy))
+    } else if i32x4_all_true(on_y) {
+        let pos = positive(dy);
+        (face(3, pos), ay, dx, turned(dz, pos))
+    } else if !v128_any_true(v128_or(on_x, on_y)) {
+        let pos = positive(dz);
+        (face(5, pos), az, turned(dx, pos), f32x4_neg(dy))
+    } else {
+        // At a seam select independently, with X then Y winning ties.
+        let pick = |x, y, z| v128_bitselect(x, v128_bitselect(y, z, on_y), on_x);
+        let axis = pick(dx, dy, dz);
+        let pos = positive(axis);
+        let odd = pick(i32x4_splat(1), i32x4_splat(3), i32x4_splat(5));
+        let s = v128_bitselect(
+            dx,
+            turned(v128_bitselect(f32x4_neg(dz), dx, on_x), pos),
+            on_y,
+        );
+        let t = v128_bitselect(turned(dz, pos), f32x4_neg(dy), on_y);
+        (i32x4_add(odd, pos), f32x4_abs(axis), s, t)
+    }
+}
+
 /// # Safety
 /// Every pointer of `f` is into this module's memory, to as much as its field is
 /// read for, and 16 bytes more are there to read behind `toward` and `spread`.
@@ -378,7 +440,6 @@ unsafe fn together(
 pub unsafe extern "C" fn fill(f: &Frame) {
     let size = f.size as usize;
     let steps = f32x4_splat(f.steps);
-    let zero = f32x4_splat(0.0);
     let (mut faces, mut across, mut down) = ([0i32; 4], [0i32; 4], [0i32; 4]);
     let mut at = 0usize;
     for row in 0..f.rows {
@@ -411,27 +472,10 @@ pub unsafe extern "C" fn fill(f: &Frame) {
                     f32x4_mul(f32x4_splat(f.up[i]), w),
                 )
             };
-            // The face each looks at, and where on it (`planetGpuMapFaceCoords`).
-            let (dx, dy, dz) = (along(0), along(1), along(2));
-            let (ax, ay, az) = (f32x4_abs(dx), f32x4_abs(dy), f32x4_abs(dz));
-            let on_x = v128_and(f32x4_ge(ax, ay), f32x4_ge(ax, az));
-            let on_y = v128_andnot(f32x4_ge(ay, az), on_x);
-            let (px, py, pz) = (f32x4_gt(dx, zero), f32x4_gt(dy, zero), f32x4_gt(dz, zero));
-            let pick =
-                |a: v128, b: v128, c: v128| v128_bitselect(a, v128_bitselect(b, c, on_y), on_x);
-            let turned = |by: v128, positive: v128| v128_bitselect(by, f32x4_neg(by), positive);
-            let major = pick(ax, ay, az);
-            let s = pick(turned(f32x4_neg(dz), px), dx, turned(dx, pz));
-            let t = pick(f32x4_neg(dy), turned(dz, py), f32x4_neg(dy));
-            let face = |first: i32, positive: v128| {
-                v128_bitselect(i32x4_splat(first), i32x4_splat(first + 1), positive)
-            };
+            let (which, major, s, t) = face_coords(along(0), along(1), along(2));
             let scale = f32x4_div(steps, major);
             let place = |by: v128| i32x4_trunc_sat_f32x4(f32x4_add(f32x4_mul(by, scale), steps));
-            v128_store(
-                faces.as_mut_ptr() as *mut v128,
-                pick(face(0, px), face(2, py), face(4, pz)),
-            );
+            v128_store(faces.as_mut_ptr() as *mut v128, which);
             v128_store(across.as_mut_ptr() as *mut v128, place(s));
             v128_store(down.as_mut_ptr() as *mut v128, place(t));
             if count == 4 && together(f, line, sea, x, y, z, &faces, &across, &down) {

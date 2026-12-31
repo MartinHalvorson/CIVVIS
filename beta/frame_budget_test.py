@@ -541,7 +541,7 @@ class IdentityBias(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
 class StageReveal(unittest.TestCase):
-    """The exhibition's stage is shown two frames after its first world is marked, or after the fallback."""
+    """The exhibition's stage is shown in the frame after its first world is marked, or after the fallback."""
 
     def shown(self, classes: list[str], steps: str):
         stand_in = (
@@ -557,14 +557,35 @@ class StageReveal(unittest.TestCase):
             "function setTimeout(fn, ms) { timer = {fn, ms}; return 1; }\n"
             "function clearTimeout() { timer = null; }\n"
             "const seen = [];\n"
-            "const look = () => seen.push(classes.has('stage-settled'));\n"
+            "let stageHeld = false;\n"
+            # Never one without the other: the turn that waits is the one drawn unseen.
+            "const look = () => { seen.push(classes.has('stage-settled'));"
+            " if (stageHeld !== (classes.has('exhibition-boot') && !classes.has('stage-settled'))) seen.push('held ' + stageHeld); };\n"
         )
         return node(stand_in + cut("app_setup.js", REVEAL, AFTER) + "\n" + steps +
                     "\nconsole.log(JSON.stringify(seen));\n")
 
-    def test_the_stage_waits_for_the_first_world_and_two_frames(self):
+    def test_the_stage_waits_for_the_first_world_and_a_frame(self):
         steps = "look(); frame(); look(); page.classList.add('seat-known'); look(); frame(); look(); frame(); look();"
-        self.assertEqual(self.shown(["exhibition-boot"], steps), [False, False, False, False, True])
+        self.assertEqual(self.shown(["exhibition-boot"], steps), [False, False, False, True, True])
+
+    def test_no_turn_is_drawn_while_the_first_world_is_out_of_sight(self):
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        loop = source[source.index("(function specFrame(now) {"):]
+        loop = loop[:loop.index("  specPending = null;\n")]
+        steps = """
+            let lastSpecFrameAt = 0, answerOwed = false, turnStoodAside = false, panelsOwed = null, specRestUntil = 0,
+                turnGivesWayUntil = 0, handDragAt = 0, specPending = null, stageHeld = true, asked = 0;
+            const HAND_ON_CAMERA_MS = 0, handOnCamera = () => false, performance = {now: () => 1000}, seen = [];
+            let next = null; const requestAnimationFrame = fn => { next = fn; };
+            const specFetch = () => { asked++; };
+        """ + loop + """ seen.push(specPending.turn); specPending = null; })(0);
+            // The turn after is asked for all the while, and kept.
+            next(1); seen.push(asked); specPending = {turn: 2}; next(2); next(3); seen.push(specPending.turn);
+            stageHeld = false; next(4); seen.push(specPending);
+            console.log(JSON.stringify(seen));
+        """
+        self.assertEqual(node(steps), [2, 2, 2, None])
 
     def test_a_world_that_never_comes_shows_the_stage_anyway(self):
         steps = "look(); seen.push(timer.ms); timer.fn(); look();"
@@ -1315,6 +1336,61 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["centerCalls"], 1)
         self.assertTrue(out["same"])
 
+    def test_the_build_tag_stands_before_the_hour_of_its_build_is_known(self):
+        out = node(
+            "const parts = {}, part = id => parts[id] ??= {id, hidden: true, textContent: '', title: '', setAttribute() {}, append(e) { this.textContent += e.textContent; }};\n"
+            "const document = {getElementById: part, createElement: () => ({})};\n"
+            "const formatBuildAge = date => `${date.getUTCHours()}h`, formatBuildSize = bytes => bytes ? `${bytes} MB` : '';\n"
+            "const BUILD_SIZE_MEANING = {}; let state = null, lastBuildMarkerKey = '', placed = 0;\n"
+            "const syncBuildMarkerPosition = () => { placed++; };\n"
+            + function("app.js", "updateBuildMarker") + "\n}\n"
+            "const seen = [], show = st => { updateBuildMarker(st); const tag = part('buildmark');\n"
+            "  seen.push([tag.hidden, part('buildmark-details').textContent, tag.title.split('\\n').slice(1), placed]); };\n"
+            "const first = {server_commit: 'abcdef0123', server_commit_time: '2026-12-31T08:00:00Z'};\n"
+            "show({}); show(first); show(first);\n"
+            "show({...first, server_built_at: '2026-12-31T09:00:00Z', server_artifact_bytes: 5, server_artifact_kind: 'download'});\n"
+            "show({...first, server_built_at: 'never'});\n"
+            "console.log(JSON.stringify(seen));\n"
+        )
+        committed, built = "Committed 2026-12-31T08:00:00Z", "Built 2026-12-31T09:00:00Z"
+        self.assertEqual(out[0], [True, "", [], 0])
+        self.assertEqual(out[1], [False, " · Commit is 8h old", [committed], 1])
+        self.assertEqual(out[2], out[1])  # said once
+        self.assertEqual(out[3], [False, " · Commit is 8h old · Build is 9h old · Build 5 MB",
+                                  [committed, built, "Download (compressed) 5 bytes"], 2])
+        self.assertTrue(out[4][0])  # an hour that is no hour hides it, as before
+
+    def test_the_ground_under_the_units_is_found_once_a_turn(self):
+        out = node(
+            "let planetFrameCellStamp = 0, keyCalls = 0;\n"
+            "const key = p => { keyCalls++; return `${p[0]},${p[1]}`; };\n"
+            "const c0 = {}, c1 = {}, t0 = {pos: [0, 0]}, t1 = {pos: [1, 0]};\n"
+            "let PLANET = {cells: new Map([['0,0', c0], ['1,0', c1]])};\n"
+            "const TMAP = new Map([['0,0', t0], ['1,0', t1]]);\n"
+            "let indexedTiles = [t0, t1];\n"
+            + function("app.js", "planetFrameCellIndex") + "\n}\n"
+            + "let planetUnitGroundsOf = {units: null};\n"
+            + function("app.js", "planetUnitGrounds") + "\n}\n"
+            "const units = [{pos: [1, 0]}, {pos: [0, 0]}, {pos: [9, 9]}];\n"
+            "const seen = [], frame = drawn => {\n"
+            "  const idx = planetFrameCellIndex(drawn, () => null, cell => cell === c1 ? null : {x: 1, y: 2, z: 0.9});\n"
+            "  const grounds = planetUnitGrounds(units), before = keyCalls;\n"
+            "  // By cell and tile, what its key finds: a drawn tile's entry, one asked for, and none.\n"
+            "  const same = units.map((unit, i) => idx.standing(grounds.cells[i], grounds.stands[i]) === idx.center(key(unit.pos)));\n"
+            "  keyCalls = before; seen.push(same); return grounds; };\n"
+            "const first = frame([]), drawn = frame([{cell: c1, center: {x: 5, y: 5, z: 1}}]), once = keyCalls;\n"
+            "const held = first === drawn && planetUnitGrounds(units) === first;\n"
+            "// A new turn's tiles under the same list, another world, another list.\n"
+            "const fresh = {pos: [0, 0]}; TMAP.set('0,0', fresh); indexedTiles = [fresh, t1];\n"
+            "const tiles = planetUnitGrounds(units).stands[1] === fresh;\n"
+            "PLANET = {cells: new Map()}; const world = planetUnitGrounds(units).cells[0] === undefined;\n"
+            "const list = planetUnitGrounds([units[1]]).stands.length;\n"
+            "console.log(JSON.stringify({seen, once, held, tiles, world, list}));\n"
+        )
+        self.assertEqual(out["seen"], [[True] * 3] * 2)
+        self.assertEqual(out["once"], 3)
+        self.assertEqual([out["held"], out["tiles"], out["world"], out["list"]], [True, True, True, 1])
+
     def test_active_movement_tails_resolve_cells_once_per_turn(self):
         stand_in = (
             "let UNIT_TAIL_TURNS = 3;\n"
@@ -1861,7 +1937,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const responsiveTextRange = { selectNodeContents(){}, getBoundingClientRect: () => ({width: 30}) };\n"
             "const responsiveTypeFits = new WeakMap(), responsiveTypeRoots = new Set(), responsiveTypeWholeRoots = new Set();\n"
             "const responsiveTypeWholeAt = new WeakMap(), responsiveTypeSettling = new Set();\n"
-            "let responsiveTypeFrame = 0, responsiveTypeSettleTimer = 0;\n"
+            "const responsiveTypeColumnCells = new Map(); let responsiveTypeReady = true, responsiveTypeFrame = 0, responsiveTypeSettleTimer = 0;\n"
             "const RESPONSIVE_TYPE_WHOLE_EVERY_MS = 4000, RESPONSIVE_TYPE_SETTLE_MS = 4000;\n"
             "const setTimeout = () => 1, clearTimeout = () => {}, settleResponsiveType = () => {};\n"
             "const parent = { clientWidth: 100, clientHeight: 20 };\n"
