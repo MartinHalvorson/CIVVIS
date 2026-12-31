@@ -430,3 +430,18 @@ fn planning_dig_archaeologist_defers_to_near_done_and_pillaged_repair_with_froze
         "frozen rival chair preserves pre-fix Archaeologist claim ahead of pillaged repair"
     );
 }
+
+#[test]
+fn with_the_experiments_coin_a_science_seat_fills_its_museum_too() {
+    let (_, mut g, cities) = fixture(false);
+    bury(&mut g, &cities, 5);
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(!ai.digs_every_site(&g, 0));
+    let plan = ai.assess(&g, 0);
+    ai.claim_dig_archaeologist(&mut g, 0, &plan);
+    assert_ne!(g.cities[&cities[0]].queue.first(), Some(&digger()));
+    g.players[0].counters.insert("exp_digs".to_string(), 1);
+    assert_eq!(ai.dig_museums_wanted(&g, 0), 2);
+    ai.claim_dig_archaeologist(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cities[0]].queue.first(), Some(&digger()));
+}

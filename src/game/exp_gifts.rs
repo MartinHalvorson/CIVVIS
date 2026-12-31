@@ -354,6 +354,10 @@ impl Game {
             }
         }
         told.insert("idle_luxuries".to_string(), idle);
+        let sites = self.excavation_sites_ignoring_slots(pid).len();
+        told.insert("dig_sites".to_string(), sites as f64);
+        let dug = self.players[pid].great_works.get("artifact").copied();
+        told.insert("artifacts".to_string(), f64::from(dug.unwrap_or(0)));
         told.insert("idle_duplicates".to_string(), idle_dupes);
         // Luxuries it could swap away today, and the kinds it could get for them.
         let own = self.exportable_luxuries(pid);

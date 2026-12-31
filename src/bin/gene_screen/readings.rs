@@ -439,6 +439,7 @@ impl<'a> Readings<'a> {
             "exp_setups_begun",
             "exp_mills",
             "exp_labs",
+            "exp_digs",
             "exp_free_culture",
             "exp_free_third",
             "exp_free_sankore",

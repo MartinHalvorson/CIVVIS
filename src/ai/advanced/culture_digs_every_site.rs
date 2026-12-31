@@ -80,6 +80,16 @@ impl AdvancedAi {
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
     }
 
+    /// EXPERIMENT (`exp_digs`): the same rule for a seat that races for Science. In the
+    /// league an Artifact pays 6 Culture, 12 in a themed Museum, and its Museums stand
+    /// empty, for only a Culture seat trained the Archaeologist who fills them.
+    pub(super) fn digs_every_site(&self, g: &Game, pid: usize) -> bool {
+        self.dig_every_site_active(g)
+            || (self.plays_planning_rules()
+                && g.players[pid].counters.contains_key("exp_digs")
+                && self.active_victory_target(g) == Some(VictoryTarget::Science))
+    }
+
     /// Antiquity Sites and Shipwrecks `pid` could dig now if a slot stood
     /// empty: visible, unlocked, and in its own, unowned or open-border land.
     pub(super) fn reachable_dig_sites(g: &Game, pid: usize) -> usize {
@@ -89,7 +99,7 @@ impl AdvancedAi {
     /// The Archaeological Museums this seat wants, built or queued. Zero with
     /// the gene off or for another target; see the module for the rule.
     pub(super) fn dig_museums_wanted(&self, g: &Game, pid: usize) -> usize {
-        if !self.dig_every_site_active(g) {
+        if !self.digs_every_site(g, pid) {
             return 0;
         }
         if !g.players[pid]
@@ -134,7 +144,7 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, f64)> {
-        if !self.dig_every_site_active(g) {
+        if !self.digs_every_site(g, pid) {
             return None;
         }
         let city = g.cities.get(&cid)?;
@@ -201,7 +211,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<(f64, u32, Item, Option<Item>)> {
-        if !self.dig_every_site_active(g) {
+        if !self.digs_every_site(g, pid) {
             return None;
         }
         let at_major_war = g.at_war_with_a_major(pid);
@@ -281,7 +291,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> bool {
-        if !self.dig_every_site_active(g) {
+        if !self.digs_every_site(g, pid) {
             return false;
         }
         let budget = g.players[pid].gold - self.purchase_upkeep_floor(g, pid, 0.0);

@@ -47,7 +47,7 @@ impl AdvancedAi {
         // `culture-digs-every-site` carries this gene: the bonus lasts until
         // the Museums its reachable sites want stand. See
         // `advanced/culture_digs_every_site.rs`.
-        if self.dig_every_site_active(g)
+        if self.digs_every_site(g, pid)
             && g.building_is_family(building, crate::name!("archaeological_museum"))
         {
             let wanted = self.dig_museums_wanted(g, pid);

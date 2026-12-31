@@ -1208,7 +1208,7 @@ impl AdvancedAi {
                     self.base.commander_step(g, pid, uid)
                 }
                 // `culture-digs-every-site`: see `advanced/culture_digs_every_site.rs`.
-                "archaeologist" if self.dig_every_site_active(g) => {
+                "archaeologist" if self.digs_every_site(g, pid) => {
                     self.dig_every_site_step(g, pid, uid)
                 }
                 "archaeologist" => self.base.archaeologist_step(g, pid, uid),
