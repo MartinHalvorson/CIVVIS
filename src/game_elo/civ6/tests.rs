@@ -14,6 +14,7 @@ const PRINCE_EMPIRE: Figures = Figures {
     diplomacy: 2.0,
     tourists: 0.0,
     space: 0.0,
+    arrives: None,
 };
 const DEITY_EMPIRE: Figures = Figures {
     score: 610.0,
@@ -27,6 +28,7 @@ const DEITY_EMPIRE: Figures = Figures {
     diplomacy: 3.0,
     tourists: 0.03,
     space: 0.0,
+    arrives: None,
 };
 
 /// Ours with this empire, then five of the game's AI at `level` with theirs.
@@ -85,6 +87,55 @@ fn the_reading_follows_the_board_and_ends_with_the_outcome() {
     let end = readings(150.0, &lost);
     assert!(end[0].elo <= end[0].own && end[3].elo > 1944.0);
     assert!((end[3].elo - end[3].if_won).abs() < 1e-9);
+}
+
+/// Playtest 12 (2026-12-30) was lost to an expedition six light years and one turn from
+/// its goal, while the page gave the winner 3% and the person 88%.
+#[test]
+fn an_expedition_about_to_arrive_has_as_good_as_won() {
+    let flying = |flights: &[(usize, f64)]| {
+        let mut seats = table_of(DEITY_EMPIRE, 4, PRINCE_EMPIRE);
+        for (at, turns) in flights {
+            seats[*at].figures.as_mut().unwrap().arrives = Some(*turns);
+        }
+        let table = table(156.0, &seats).unwrap();
+        let total: f64 = table.iter().map(|seat| seat.now).sum();
+        assert!((total - 1.0).abs() < 1e-9, "{total}");
+        table
+    };
+    let none = flying(&[]);
+    assert!(none[0].now > 0.8 && none[3].now < 0.05);
+    let near = flying(&[(3, 1.0)]);
+    assert!((0.85..0.95).contains(&near[3].now), "{}", near[3].now);
+    assert!(near[0].now < 0.12 && near[0].now > near[1].now && near[1].now > 0.0);
+    assert!(near[3].standing > near[0].standing && near[0].standing < none[0].standing);
+    let (lost, before) = (near[0].reading.unwrap(), none[0].reading.unwrap());
+    assert!(
+        lost.elo - lost.if_lost < 40.0 && lost.elo < before.elo,
+        "{lost:?}"
+    );
+    // The nearer it is the surer, and one forty turns away says little.
+    let chance: Vec<f64> = [0.0, 1.0, 5.0, 12.0, 40.0]
+        .map(|turns| flying(&[(3, turns)])[3].now)
+        .into();
+    assert!(
+        chance.windows(2).all(|pair| pair[0] > pair[1]),
+        "{chance:?}"
+    );
+    assert!(chance[0] <= 0.995 && chance[4] < 0.05);
+    // The first of two has it, and two that arrive together share it.
+    let race = flying(&[(3, 1.0), (4, 9.0)]);
+    assert!((race[3].now - near[3].now).abs() < 0.01);
+    let level = flying(&[(3, 4.0), (4, 4.0)]);
+    assert!((level[3].now - level[4].now).abs() < 1e-9 && level[3].now > 0.3);
+    // One that is out of the game flies nowhere, and a won game is won.
+    let mut seats = table_of(DEITY_EMPIRE, 4, PRINCE_EMPIRE);
+    seats[3].figures.as_mut().unwrap().arrives = Some(1.0);
+    seats[0].won = true;
+    assert!((table(156.0, &seats).unwrap()[0].now - 1.0).abs() < 1e-9);
+    seats[0].won = false;
+    seats[3].alive = false;
+    assert_eq!(table(156.0, &seats).unwrap()[3].now, 0.0);
 }
 
 #[test]
