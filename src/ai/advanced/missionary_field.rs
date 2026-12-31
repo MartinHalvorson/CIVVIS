@@ -52,8 +52,9 @@
 //! beside a city it can convert: the spread consumes the unit, so nothing
 //! is exposed by taking it. An own city and a tile under a friendly
 //! military unit are refuges: a raider takes the first only by taking the
-//! city and reaches the second only by attacking the guard. Sea raiders are
-//! ignored — a galley cannot condemn.
+//! city and reaches the second only by attacking the guard. A raiding ship
+//! condemns only what is embarked, so it is kept out of on the water and
+//! ignored from the shore.
 //!
 //! All three genes ship off and are priced by the standard screen like every
 //! other opt-in; `docs/gene_screens/fires/` carries their fires probes.
@@ -94,9 +95,14 @@ pub(super) struct MissionaryExplore {
 }
 
 impl AdvancedAi {
-    /// The visible barbarian raiders that could stand on a land tile before
-    /// this unit moves again. Sea threats are dropped: a galley cannot
-    /// condemn.
+    /// The visible barbarian raiders, each with the tiles it could condemn a
+    /// religious unit on before that unit moves again.
+    ///
+    /// Until 2026-12-31 ships were left out ("a galley cannot condemn"), and
+    /// `condemners_near` leaves the Barbarians to this rule, so nothing read
+    /// one. In 80 simulated Deity games a Religion seat lost 2.5 preachers a
+    /// game to them by turn 150, holding nine charges, and with this 1.2 and
+    /// four. Over 1,800 maps it won no more games for it (98 to 97).
     pub(super) fn religious_raider_threats(
         &self,
         g: &Game,
@@ -105,8 +111,27 @@ impl AdvancedAi {
         let visible = self.battlefront_visibility(g, pid);
         self.visible_barbarian_capture_threats(g, pid, &visible)
             .into_iter()
-            .filter(|threat| !threat.sea)
+            .map(|threat| Self::condemning_threat(g, threat.capture_tiles, threat.sea))
             .collect()
+    }
+
+    /// The tiles of `reach` on which a soldier condemns a religious unit: all
+    /// of them for one on land, the water ones for a ship, which does it to an
+    /// embarked unit and reaches nothing on the shore. `sea` is false either
+    /// way: that flag is the Builder's rule, a raider taking the shore tile
+    /// from the water beside it.
+    pub(super) fn condemning_threat(
+        g: &Game,
+        mut reach: Vec<Pos>,
+        ship: bool,
+    ) -> BarbarianCaptureThreat {
+        if ship {
+            reach.retain(|pos| g.map.get(*pos).is_some_and(|tile| g.rules.is_water(tile)));
+        }
+        BarbarianCaptureThreat {
+            capture_tiles: reach,
+            sea: false,
+        }
     }
 
     /// What the flee and the march keep `uid` out of: the raiders, and under
