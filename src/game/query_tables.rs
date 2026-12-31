@@ -156,6 +156,9 @@ pub(crate) struct QueryTables {
     /// What each unit's movement costs before the tile is even named. A flood
     /// asks it for every neighbour of every tile it reaches.
     pub(in crate::game) movement: Table<u32, MovementProfile>,
+    /// Where a trip from a tile ends. Each road search can revisit the
+    /// same entrances for a different destination.
+    pub(in crate::game) tunnel_exits: Table<usize, Vec<usize>>,
     /// By player and whether for water: the improvements their Builders may
     /// build.
     pub(in crate::game) builder_candidates: Table<(usize, bool), BuilderImprovements>,
@@ -302,6 +305,7 @@ impl QueryTables {
             district_yields: CITY,
             traversal: MOVEMENT,
             movement: MOVEMENT,
+            tunnel_exits: MOVEMENT,
             builder_candidates: ALL,
             amenities: CITY | NEXT_CITY | LIKE_DECK,
             housing: CITY,

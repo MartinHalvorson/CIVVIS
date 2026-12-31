@@ -277,7 +277,16 @@ impl Game {
         {
             return Vec::new();
         }
-        self.ways_from(tunnels, from)
+        // Once ships have been ruled out, the exits depend on the ground
+        // alone. Keep them only for the life of a read-only movement query.
+        // A single range could connect every entrance to every other, so
+        // leave large networks uncached (at most 128 x 128 indices kept).
+        let exits = &self.memo.tunnel_exits;
+        if exits.is_open() && tunnels.beside.len() <= 128 {
+            exits.remembered(from, || self.ways_from(tunnels, from))
+        } else {
+            self.ways_from(tunnels, from)
+        }
     }
 
     /// The same for the Trader of a route, which no borders stop, from every
@@ -305,12 +314,13 @@ impl Game {
             return Vec::new();
         }
         let mut ways: Vec<usize> = Vec::new();
-        let mut entered: Vec<usize> = Vec::new();
+        // Tunnels::of records all the holes of one range together.
+        let mut entered = None;
         for &(_, range) in holes {
-            if entered.contains(&range) {
+            if entered == Some(range) {
                 continue;
             }
-            entered.push(range);
+            entered = Some(range);
             for &(door, _) in &tunnels.ranges[range].doors {
                 let to = door as usize;
                 if to != from

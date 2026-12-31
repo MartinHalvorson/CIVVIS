@@ -246,6 +246,62 @@ fn ships_and_embarked_units_do_not_go_through() {
     assert!(!g.can_move(galley, there));
 }
 
+#[test]
+fn searches_share_the_exits_until_the_board_can_change() {
+    let (mut g, horse, here, there) = at_the_north_hole("horseman");
+    let ship = g.spawn_unit("galley", 0, here);
+    let from = g.map.tiles.index_of(here).unwrap();
+    let to = g.map.tiles.index_of(there).unwrap();
+    let check = |g: &Game, dry| {
+        let tunnels = g.tunnels().unwrap();
+        let expected = g.ways_from(&tunnels, from);
+        assert_eq!(expected.contains(&to), dry);
+        let ask = |unit| g.ways_through(&tunnels, &g.units[&unit], from);
+        let memo = &g.memo.tunnel_exits;
+        assert_eq!(ask(horse), expected);
+        assert!(memo.get(&from).is_none());
+        {
+            let _search = g.movement_query_memo();
+            assert!(ask(ship).is_empty());
+            assert!(memo.get(&from).is_none());
+            assert_eq!(ask(horse), expected);
+            assert_eq!(memo.get(&from).as_ref(), Some(&expected));
+            let _nested = g.query_memo();
+            assert_eq!(ask(horse), expected);
+            assert!(ask(ship).is_empty());
+        }
+        assert!(memo.get(&from).is_none());
+    };
+    check(&g, true);
+    g.map.tiles.get_mut(&there).unwrap().terrain = crate::name!("coast");
+    check(&g, false);
+    g.map.tiles.get_mut(&there).unwrap().terrain = crate::name!("plains");
+    check(&g, true);
+}
+
+#[test]
+fn all_the_entrances_of_a_range_give_the_same_order_without_repeats() {
+    let mut g = walled(&[NORTH, (4, 4), SOUTH, (9, 5)]);
+    let here = beside(&g, NORTH, 3);
+    let unit = g.spawn_unit("warrior", 0, here);
+    let tunnels = g.tunnels().unwrap();
+    let _query = g.query_memo();
+    assert!(tunnels.beside.values().any(|holes| holes.len() > 1));
+    for &index in tunnels.beside.keys() {
+        let from = index as usize;
+        let tiles = g.map.tiles.values().as_slice();
+        let expected: Vec<_> = tunnels
+            .beside
+            .keys()
+            .map(|&i| i as usize)
+            .filter(|&i| g.wdist(tiles[i].pos, tiles[from].pos) > 1)
+            .collect();
+        for _ in 0..2 {
+            assert_eq!(g.ways_through(&tunnels, &g.units[&unit], from), expected);
+        }
+    }
+}
+
 /// Where a unit may stop, and every tile it can be on with what is left there.
 type Flood = (Vec<Pos>, Vec<(Pos, f64)>);
 
