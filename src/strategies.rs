@@ -326,7 +326,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         id: "tally",
         handle: "RunUpTheScore",
         tilt: "Score",
-        blurb: "Plays for the highest score at the turn limit. If only Score can win, it also takes a neighbour's cities.",
+        blurb: "Runs up the score first, then goes for Science. If only Score can win, it takes a neighbour's cities instead.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Score),
         plan: OwnPlan::Points,
@@ -400,10 +400,10 @@ pub const ROSTER: &[PlayerStrategy] = &[
 /// not offer them, and the watched table does not deal them, because the mod's
 /// civvis.ai lineup has to seat the players the website seats.
 ///
-/// `tally` waits here for a reason to go to players. With every victory open
-/// almost no game is settled on score: 4 of 3,000 of the standard tables of the
-/// batch of 2026-12-30, where a Score seat won 4.7% and the average seat 16.7%
-/// (`docs/gene_screens/2026-12-30-*.json`, `by_table`).
+/// `tally` waits here for the Steam mod, which has to offer it on the day the
+/// watched table deals it. Until 2026-12-31 it was kept from players: almost no
+/// game with every victory open is settled on score, and it won 3 to 5 of 100.
+/// It now turns to a victory in time and wins its share.
 pub const BY_NAME_ONLY: &[&str] = &["tally"];
 
 impl PlayerStrategy {
