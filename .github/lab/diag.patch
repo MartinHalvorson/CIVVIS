@@ -1,123 +1,63 @@
-diff --git a/src/ai/advanced/policies/deck.rs b/src/ai/advanced/policies/deck.rs
-index 847c90847f..1d67d10ce1 100644
---- a/src/ai/advanced/policies/deck.rs
-+++ b/src/ai/advanced/policies/deck.rs
-@@ -314,6 +314,7 @@ impl AdvancedAi {
-         self.measure_the_legacy(g, &now, &mut deck);
-         self.drop_cards_that_no_longer_suit(g, &now, &deck);
-         self.seat_the_wanted(g, &now, &mut deck);
-+        super::legacy_seat::say_what_was_read(&deck, g.turn as u32);
-     }
- 
-     // A successor card removes its predecessor from the policy menu.  An
-diff --git a/src/ai/advanced/policies/legacy_seat.rs b/src/ai/advanced/policies/legacy_seat.rs
-index b27a1d9356..94b2cdd7af 100644
---- a/src/ai/advanced/policies/legacy_seat.rs
-+++ b/src/ai/advanced/policies/legacy_seat.rs
-@@ -32,6 +32,35 @@ use super::*;
- 
- const LEGACY: &str = "gov_classical_republic";
- 
-+thread_local! {
-+    pub(super) static READ: std::cell::RefCell<BTreeSet<Name>> =
-+        const { std::cell::RefCell::new(BTreeSet::new()) };
-+}
-+
-+pub(super) fn note_read(card: Name) {
-+    READ.with(|read| {
-+        read.borrow_mut().insert(card);
-+    });
-+}
-+
-+pub(super) fn say_what_was_read(deck: &Deck, turn: u32) {
-+    if deck.beside_the_legacy.is_empty() {
-+        return;
-+    }
-+    READ.with(|read| {
-+        let read = read.borrow();
-+        let scored = read
-+            .iter()
-+            .filter(|card| {
-+                deck.beside_the_legacy
-+                    .get(*card)
-+                    .is_some_and(|w| w.is_finite())
-+            })
+diff --git a/src/game/visibility.rs b/src/game/visibility.rs
+index e80ae74334..d199bc3b27 100644
+--- a/src/game/visibility.rs
++++ b/src/game/visibility.rs
+@@ -4413,6 +4413,36 @@ impl Game {
+                         && visible.is_subset_of_span(&seat.turn_visible_bits.bits, span.0, span.1)
+                 }
+         });
++        let why = self.remembered_under.get(pid).map_or(1u32, |under| {
++            let mut why = 0u32;
++            let mut mark = |bit: u32, on: bool| {
++                if on {
++                    why |= 1 << bit;
++                }
++            };
++            mark(0, (under.turn_vis_flags & TV_VALID) == 0);
++            mark(1, (under.turn_vis_flags & TV_HAS_AIR_PATROL) != 0);
++            mark(2, under.turn_vis_turn != self.turn);
++            mark(3, under.turn_vis_unit_epoch != unit_epoch);
++            mark(4, under.turn_vis_seat_epoch != seat_epoch);
++            mark(5, under.turn_vis_map_len != map_len);
++            mark(
++                6,
++                (under.turn_vis_flags & TV_STEALTH) != 0
++                    && under.turn_vis_extra_stamp != extra_stamp_of(self),
++            );
++            mark(7, (under.turn_vis_flags & TV_STEALTH) != 0);
++            why
++        });
++        let patrols = (self.units.values())
++            .filter(|unit| unit.owner != pid && unit.air_patrol_pos.is_some())
 +            .count();
-+        eprintln!("LEGR t{turn} read={} finite={scored}", read.len());
-+    });
-+}
-+
- impl AdvancedAi {
-     /// Measures Republican Legacy, every seated card and every card that asks for a seat.
-     pub(super) fn measure_the_legacy(&self, g: &mut Game, now: &Outlook, deck: &mut Deck) {
-@@ -49,6 +78,8 @@ impl AdvancedAi {
-         cards.push(legacy);
-         cards.sort();
-         cards.dedup();
-+        let held = g.players[now.pid].policies.contains(&legacy);
-+        let seated = g.players[now.pid].policies.len();
-         let mut beside = self.worth_beside_the_deck(g, now, &cards);
-         let planning = self.plays_planning_rules();
-         for (card, worth) in &mut beside {
-@@ -58,6 +89,30 @@ impl AdvancedAi {
-                 *worth = f64::INFINITY;
-             }
-         }
-+        let endless = beside.values().filter(|worth| worth.is_infinite()).count();
-+        let own = beside.get(&legacy).copied().unwrap_or(0.0);
-+        let open: Vec<&Name> = deck
-+            .cards
-+            .iter()
-+            .filter_map(|card| beside.get_key_value(&Name::new(card)).map(|(name, _)| name))
-+            .filter(|card| !g.players[now.pid].policies.contains(*card))
-+            .collect();
-+        let stays = open.iter().filter(|card| own > beside[**card]);
 +        eprintln!(
-+            "LEGM t{} p{} held={} seated={} priced={} endless={} open={} beaten={} earns={}",
-+            g.turn,
-+            now.pid,
-+            held as u8,
-+            seated,
-+            beside.len(),
-+            endless,
-+            open.len(),
-+            stays.count(),
-+            now.cities
-+                .iter()
-+                .any(|cid| g.city_earns_republican_legacy(&g.cities[cid])) as u8,
++            "TVIS t{} p{pid} why={why} skip={} units={} patrols={patrols}",
++            self.turn,
++            can_skip as u8,
++            self.units.len()
 +        );
-+        READ.with(|read| read.borrow_mut().clear());
-         deck.beside_the_legacy = beside;
-     }
- 
-@@ -184,6 +239,7 @@ impl AdvancedAi {
-     /// `current` answers nothing that cannot wait. `None` when nothing was measured.
-     pub(super) fn legacy_takes_the_seat(deck: &Deck, current: &str) -> Option<bool> {
-         let worth = deck.beside_the_legacy.get(&Name::new(LEGACY))?;
-+        note_read(Name::new(LEGACY));
-         let seated = Name::new(current);
-         Some(
-             !deck.is_spoken_for(current)
-@@ -206,6 +262,7 @@ impl AdvancedAi {
- 
- impl Deck {
-     fn worth_beside_the_legacy(&self, card: &Name) -> f64 {
-+        note_read(*card);
-         self.beside_the_legacy.get(card).copied().unwrap_or(0.0)
-     }
- 
-diff --git a/src/ai/advanced/policies/measured.rs b/src/ai/advanced/policies/measured.rs
-index 449439fba9..d0e5d5f61c 100644
---- a/src/ai/advanced/policies/measured.rs
-+++ b/src/ai/advanced/policies/measured.rs
-@@ -105,6 +105,10 @@ impl AdvancedAi {
-         {
-             return false;
+         if can_skip && !audit {
+             return;
          }
-+        if current == "gov_classical_republic" {
-+            super::legacy_seat::note_read(current);
-+            super::legacy_seat::note_read(Name::new(card));
-+        }
-         let asking = measured.get(&Name::new(card)).copied();
-         *worth > asking.unwrap_or(0.0)
-     }
+@@ -4472,6 +4502,7 @@ impl Game {
+                     pos_in_diff(rpos)
+                 });
+             if ghost_reentered {
++                eprintln!("TVGHOST t{}", self.turn);
+                 return None;
+             }
+             let tile_count = tiles.len();
+@@ -4712,6 +4743,13 @@ impl Game {
+             | if has_air_patrol { TV_HAS_AIR_PATROL } else { 0 };
+         let stamp =
+             audited_stamp.unwrap_or((unit_epoch, seat_epoch, extra_stamp, map_len, flags, false));
++        eprintln!(
++            "TVFULL t{} retain={} changed={} vis={}",
++            self.turn,
++            needs_retain as u8,
++            changed.len(),
++            needs_visible_update as u8
++        );
+         if !needs_retain && changed.is_empty() && !needs_visible_update {
+             in_sight.clear();
+             IN_SIGHT_SCRATCH.with(|cell| {
