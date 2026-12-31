@@ -1099,6 +1099,12 @@ impl ReadingParts {
                         let _ = probe.city_is_powered(city);
                     }
                 }
+                // Which city keeps which Great Work is settled for the whole
+                // empire by what each work draws, and Heritage Tourism and
+                // Satellite Broadcasts change that. Asked first by a city, it
+                // stood in that city's record alone, and the others kept the
+                // Culture of works they no longer held.
+                let _ = probe.housed_great_works(pid);
                 (trace.finish(), probe.copy_deck_tables())
             };
             let cities = city_ids
@@ -1270,74 +1276,12 @@ impl ReadingParts {
             } else if shared == SharedReach::Everything {
                 empire_terms_income(g, pid, w, self.player_income)
             } else {
-                let handed: Vec<Yields> = if any_city_affected {
-                    with_card
+                let percent = if any_city_affected {
+                    g.empire_percent_of(pid, || with_card)
                 } else {
-                    self.cities.iter().map(|city| city.yields).collect()
+                    g.empire_percent_of(pid, || self.cities.iter().map(|city| city.yields))
                 };
-                let percent = g.empire_percent_of(pid, || handed.iter().copied());
-                let fresh = g.empire_percent_yields(pid);
-                if cfg!(debug_assertions) && percent != fresh {
-                    static SEEN: std::sync::atomic::AtomicUsize =
-                        std::sync::atomic::AtomicUsize::new(0);
-                    let count = SEEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    eprintln!(
-                        "DIAG {count} turn {} seat {pid} civ {} any {any_city_affected} shared {shared:?} outermost {outermost} deck {:?}",
-                        g.turn, g.players[pid].civ, g.players[pid].policies,
-                    );
-                    let staged = |g: &Game, cid: u32| {
-                        let ys = g.city_yields_before_districts(cid, None);
-                        let ys = g.city_yields_from_districts_to_palace(cid, ys);
-                        g.city_yields_from_palace(cid, ys, true)
-                    };
-                    let with = g.clone();
-                    for (index, city) in self.cities.iter().enumerate() {
-                        let cid = city.cid;
-                        let now = g.city_yields(cid);
-                        if now == handed[index] {
-                            continue;
-                        }
-                        let traced = {
-                            let _memo = with.query_memo();
-                            let _trace = with.trace_policy_reads(pid);
-                            staged(&with, cid)
-                        };
-                        eprintln!(
-                            "DIAG  city {cid} {:?} pop {} stage {:?} kept {:.4}/{:.4} handed {:.4}/{:.4} now {:.4}/{:.4} clone {:.4} staged {:.4} traced {:.4}",
-                            g.cities[&cid].name, g.cities[&cid].pop, stages.get(index),
-                            city.yields.science, city.yields.culture,
-                            handed[index].science, handed[index].culture, now.science, now.culture,
-                            with.city_yields(cid).culture, staged(&with, cid).culture, traced.culture,
-                        );
-                        let told = with.diag_city_notes(cid);
-                        for card in g.players[pid].policies.iter().copied() {
-                            let mut other = g.clone();
-                            other.players[pid].policies.remove(&card);
-                            other.board_written();
-                            let plain = other.city_yields(cid);
-                            let by_stage = staged(&other, cid);
-                            let traced = {
-                                let _memo = other.query_memo();
-                                let _trace = other.trace_policy_reads(pid);
-                                staged(&other, cid)
-                            };
-                            eprintln!(
-                                "DIAG   without {card}: {:.4}/{:.4} staged {:.4} traced {:.4}",
-                                plain.science, plain.culture, by_stage.culture, traced.culture,
-                            );
-                            if plain != now {
-                                let then = other.diag_city_notes(cid);
-                                for line in told.iter().filter(|line| !then.contains(line)) {
-                                    eprintln!("DIAG     only with it: {line}");
-                                }
-                                for line in then.iter().filter(|line| !told.contains(line)) {
-                                    eprintln!("DIAG     only without it: {line}");
-                                }
-                            }
-                        }
-                    }
-                    assert!(count < 12, "DIAG twelve seen");
-                }
+                debug_assert_eq!(percent, g.empire_percent_yields(pid));
                 price_income(g, pid, w, self.player_income, percent)
             },
         };
