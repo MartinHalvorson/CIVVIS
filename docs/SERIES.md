@@ -289,3 +289,4 @@ its start. The games run on `mbp-m5-max-128`.
 
 | Game | Build | Map seed | Seats (0 first) | Winner |
 |---:|---|---:|---|---|
+| 1 | `c5c96a8a` | 1917743489 | 0 PETER_GREAT **Jack** · 1 JAYAVARMAN · 2 VICTORIA **Holy** · 3 PHILIP_II · 4 PACHACUTI **Moonshot** · 5 DIDO · 6 MENELIK · 7 CHANDRAGUPTA **Siege** · 8 JOHN_CURTIN · 9 WILHELMINA **Tourist** | CIVVIS MoonshotFactory, Science, turn 149 |
