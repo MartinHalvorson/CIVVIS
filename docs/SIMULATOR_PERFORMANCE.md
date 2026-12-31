@@ -6483,3 +6483,51 @@ change to the globe with `--workload site` or `--shape planet`.
 Built beside it and dropped: keeping the Trade Routes that lie far from a
 changed tile (#10248). It saved 0.05% on flat maps, 0.13% on the site's world
 and 0.30% on the gate's shape on a globe, for two hundred lines.
+
+## 2026-12-31: late turns, what paid in two days and what did not
+
+Turns 110 to 170 of four games, counted by callgrind on both sides of each change.
+Every change plays the same games: recorded decisions, and whole random games on
+flat maps and on the globe, line for line.
+
+| Change | Instructions |
+| --- | ---: |
+| a rival's kept numbers outlive a deal, an ally's cards and a missionary (#13311) | -1.43% |
+| dear questions are asked only where the answer is read (#13247) | -1.60% |
+| a card that pays Amenities reads again only the cities whose mood it moves (#13240) | -1.1% |
+| which cities a regional building reaches is measured once (#13289) | -0.61% |
+| a Settler near home and a soldier after a civilian ask the cheap question first (#13238) | -0.56% |
+| whether a land road exists is asked of the kept land areas first (#13245) | -0.54% |
+| what an empire's government and Wonders give is asked once (#13273) | -0.53% |
+| a view changes in place when a city is founded or captured (#13228) | -0.5% |
+| demand for Power reads only the buildings that need some (#13235) | -0.47% |
+| a gun's way to its post is searched toward the post (#13224) | -0.43% |
+| war first, saved work, kept tables: three small questions (#13300) | -0.40% |
+
+A shared sort that compares through one indirect call instead of three (#13298) shows
+only in WebAssembly: 1.27% to 0.70% of a late turn in the browser.
+
+### Where they were
+
+- A condition on the whole world that turned a fast path off: one open deal, one
+  ally, one Emergency anywhere.
+- A dear question asked before the cheap one that settles it.
+- The stamp of a kept answer that holds more than the answer reads.
+- Work that does not change inside a loop, done again for each item.
+
+### Counted and left out
+
+The first two were built and played the same; the third was only counted.
+
+- Regional buildings in each city's stamp instead of the empire's (#13319): +0.09%,
+  and +1.13% with what holds at a turn's start taken over. Filling the rates a view
+  lends costs about 190,000 instructions each time, and it was filled more often.
+- A far mountain keeps what a view knows of its rivals (#13314): +0.02%. All the
+  times a view forgets its rivals come to 0.4% at most, before the check.
+- Skipping a policy card's second reading where only Housing or Amenities move:
+  about 6,000 of 26,000 come out the same, and proving which costs the reading.
+
+⚠ How often a kept answer is thrown out for one reason is not what that reason costs.
+Most cities thrown out by an ally's rank change for another reason too: sparing 16% of
+them spared 0.5% of the calls. Count a change first and prove its play after: the first
+two above were proven the same before the count closed them.

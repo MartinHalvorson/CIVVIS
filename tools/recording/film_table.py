@@ -17,6 +17,13 @@ once the game is being played and its desktop is out of sight, the window moves 
 that exists only in memory (`film_display.m`) and is filmed there. It returns to its place
 when the person is back on its desktop. `--stay` leaves it there in any case.
 
+Behind another app Civ VI waits twice as long between pictures, and macOS stretches that wait
+(App Nap): Game 11 was filmed at 5 to 8 pictures a second like that and at 29 in front. So
+both are off while a table is filmed, and the owner's settings are put back after it.
+
+If the picture freezes on the film's screen while the table keeps ordering moves,
+the game returns to its desktop and filming continues there for the rest of the table.
+
 The game's own logs, which its next start overwrites, are copied into the run's `game-logs`.
 
 The film is `~/civvis-civ6-runs/films/TAG/NN.mp4`, one file for each time the
@@ -27,9 +34,12 @@ it to the run's `events.jsonl`; `NN.log` is the recorder's own log. It takes abo
 from __future__ import annotations
 
 import argparse
+import contextlib
+import datetime as dt
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -37,11 +47,16 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import civ6_env  # noqa: E402
+
 SOURCE = Path(__file__).resolve().parent / "match_recorder.swift"
 SCREEN = SOURCE.with_name("film_display.m")
 HOME = Path.home() / "civvis-civ6-runs"
 SWIFTC, CLANG = "/usr/bin/swiftc", "/usr/bin/clang"
 GAME = "Civ6_Exe_Child"
+#: Civ VI's own settings and its macOS preference for how it runs behind another app.
+BUNDLE, NAP, TICK, IDLE_TICK = "com.aspyr.civ6.steam", "NSAppSleepDisabled", "TickIntervalInMS", "InactiveTickIntervalInMS"
 FPS, BITRATE = 30, 24_000_000
 #: A 250-turn game of ten players filmed for 4 h 18 min took 46 GB (2026-12-29).
 ROOM_GB = 80
@@ -80,11 +95,53 @@ def recorder(bin_dir: Path) -> Path:
     return built_from(SOURCE, "match-recorder", bin_dir, [SWIFTC, "-swift-version", "5", "-O"])
 
 
+def tail(path: Path, size: int = 4096) -> list[str]:
+    """Complete lines only. Any of the three writers may be between writes."""
+    try:
+        with path.open("rb") as f:
+            start = max(0, f.seek(0, os.SEEK_END) - size)
+            f.seek(start)
+            return f.read(size).decode(errors="replace").split("\n")[int(start > 0):-1]
+    except OSError:
+        return []
+
+
+def frozen_away(screen: Path, recorder: Path, events: Path, now: float) -> bool:
+    """Two recent move orders after both the transfer and the last change of picture."""
+    try:
+        move = next(json.loads(line) for line in reversed(tail(screen)) if line.startswith("{"))
+        if move.get("moved") != "away":
+            return False
+        note = next(line for line in reversed(tail(recorder)) if "picture " in line or "recording started" in line)
+        if "picture still " not in note:
+            return False
+        since, through = map(float, note.split("picture still ")[-1].split())
+        start = max(since, float(move["at"]), through - 15)
+        if not (0 <= now - through <= 3 and through - start >= 6):
+            return False
+        orders = set()
+        for line in reversed(tail(events, 32768)):
+            if '"watch_action"' not in line:
+                continue
+            order = json.loads(line)
+            if order.get("kind") != "watch_action" or order.get("verb") != "MOVE_TO":
+                continue
+            at = dt.datetime.fromisoformat(order["relay_utc"].replace("Z", "+00:00")).timestamp()
+            if start < at <= through:
+                orders.add(at)
+                if len(orders) >= 2:
+                    return True
+    except (StopIteration, ValueError, KeyError, TypeError, AttributeError, OverflowError, OSError):
+        pass
+    return False
+
+
 class Screen:
     """The film's own screen. A game is filmed without it when macOS does not make one."""
 
-    def __init__(self, command: list[str], log: Path, begun=lambda: True):
+    def __init__(self, command: list[str], log: Path, begun=lambda: True, events: Path | None = None):
         self.begun, self.told, self.on = begun, False, None
+        self.log, self.events = log, events
         log.parent.mkdir(parents=True, exist_ok=True)
         try:
             with open(log, "a") as out:
@@ -92,13 +149,18 @@ class Screen:
         except OSError as why:
             say("no screen of its own for the film:", why)
 
-    def look(self) -> None:
+    def look(self, recorder: Path | None = None) -> None:
         """Setup clicks on the window where it is. Only a game in play may move."""
-        if self.on is None or self.told:
+        if self.on is None:
             return
         if self.on.poll() is not None:
             say(f"no screen of its own for the film (exit {self.on.returncode})")
             self.on = None
+        elif self.told:
+            if self.events and recorder and frozen_away(self.log, recorder, self.events, time.time()):
+                say("picture frozen during move orders, returning the game to its desktop and continuing the film")
+                self.close()
+                self.on = None
         elif self.begun():
             self.told = True
             try:
@@ -115,6 +177,37 @@ class Screen:
             except subprocess.TimeoutExpired:
                 self.on.kill()
                 self.on.wait()
+
+
+def _defaults(*words: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["/usr/bin/defaults", *words], capture_output=True, text=True)
+
+
+@contextlib.contextmanager
+def wide_awake(options: Path | None = None, defaults=_defaults):
+    """While its table is filmed, Civ VI draws as fast behind another app as in front.
+
+    The game reads both settings when it starts, so this comes before the table. `civ6_lab.py`
+    starts its games the same way.
+    """
+    before = defaults("read", BUNDLE, NAP)
+    tick = None
+    try:
+        options = options or civ6_env.app_options_path()
+        tick = civ6_env.set_options(options, {IDLE_TICK: civ6_env.read_option(options, TICK) or 16}).get(IDLE_TICK, (None,))[0]
+        defaults("write", BUNDLE, NAP, "-bool", "YES")
+    except (OSError, SystemExit) as why:
+        say("the film may be slow while another app is in front:", why)
+    try:
+        yield
+    finally:
+        if before.returncode:
+            defaults("delete", BUNDLE, NAP)
+        else:
+            defaults("write", BUNDLE, NAP, "-bool", "YES" if before.stdout.strip() == "1" else "NO")
+        if tick is not None:
+            with contextlib.suppress(OSError, SystemExit):
+                civ6_env.set_options(options, {IDLE_TICK: tick})
 
 
 def in_play(run: Path) -> bool:
@@ -134,7 +227,20 @@ def keep_logs(run: Path, since: float, logs: Path = GAME_LOGS) -> int:
     for path in fresh:
         (run / "game-logs").mkdir(exist_ok=True)
         shutil.copy2(path, run / "game-logs" / path.name)
-    return len(fresh)
+    # A major can be eliminated without meeting a CIVVIS seat. Preserve
+    # the resolved draw for the movie, outside all the players' journals.
+    core = logs / "GameCore.log"
+    if not core.is_file() or core.stat().st_mtime < since:
+        return len(fresh)
+    pattern = (r"Player (\d+): Civilization - (CIVILIZATION_[A-Z0-9_]+) \(-?\d+\)\s+"
+               r"Leader - (LEADER_[A-Z0-9_]+) \(-?\d+\), - Level - CIVILIZATION_LEVEL_FULL_CIV\b")
+    players = {(int(seat), leader, civ) for seat, civ, leader in re.findall(pattern, core.read_text(errors="replace"))}
+    if not players:
+        return len(fresh)
+    saved = run / "game-logs" / "StartingPlayers.json"
+    saved.parent.mkdir(exist_ok=True)
+    saved.write_text(json.dumps(sorted(players), indent=2) + "\n")
+    return len(fresh) + 1
 
 
 def check(program: Path, out: Path, room_gb: float = ROOM_GB) -> None:
@@ -190,7 +296,7 @@ def play(command, program: Path, out: Path, *, find=None, pause: float = 1.0, af
                     report(base, film.returncode)
                 film = None
             if screen is not None:
-                screen.look()
+                screen.look(base.with_suffix(".log") if film is not None else None)
             time.sleep(pause)
     finally:
         if film is not None:
@@ -244,9 +350,11 @@ def main(argv=None) -> int:
         say("this computer can film a game")
         return 0
     run, began = args.runs / args.tag, time.time()
-    screen = display and Screen([str(display), *map(str, SCREEN_SIZE), GAME], args.films / args.tag / "screen.log", lambda: in_play(run))
+    screen = display and Screen([str(display), *map(str, SCREEN_SIZE), GAME], args.films / args.tag / "screen.log",
+                                lambda: in_play(run), run / "events.jsonl")
     try:
-        return play(command, program, args.films / args.tag, sound=args.sound, screen=screen)
+        with wide_awake():
+            return play(command, program, args.films / args.tag, sound=args.sound, screen=screen)
     finally:
         try:
             say(f"{keep_logs(run, began)} of the game's own logs kept with the run")

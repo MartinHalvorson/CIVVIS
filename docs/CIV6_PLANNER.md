@@ -294,7 +294,9 @@ verification and live site check before a Steam upload.
    These are recorded boards. The next observation comes from the recording,
    so a matched attack order alone cannot prove that Civ VI took the city.
 3. Load the actual generated pages in Lua 5.1. Replay identical requests and
-   compare every output byte, including the genome and frame headers.
+   compare every output byte, including the genome and frame headers. Count the
+   Lua instructions between two breaks as well, since Civ VI cannot draw while
+   the planner works. More than 1.5 million at once stop the build.
 4. Cache only a completed run under `target/workshop-planner.zip`. The receipt
    identifies the sources and all generated pages by SHA-256. A changed input
    triggers a rebuild. A corrupt cache, unsupported instruction, missing

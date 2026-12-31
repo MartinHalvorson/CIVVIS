@@ -50,6 +50,12 @@ When the person is back on that desktop it returns to its place. A window that i
 covered films at full speed and stays. `--stay` never moves it. Each move is a line in
 `films/TAG/screen.log`.
 
+A second cause is the game itself. Behind another app Civ VI waits 32 ms between pictures
+instead of 16, and macOS stretches such waits (App Nap). Game 11 was filmed at 5 to 8 pictures
+a second like that and at 29 once it was in front. Both are off while a table is filmed: the
+`NSAppSleepDisabled` preference of Civ VI and `InactiveTickIntervalInMS` in its
+`AppOptions.txt`. The owner's values are put back when the table ends.
+
 The game's own logs are copied to the run's `game-logs` when the table ends.
 
 It refuses to start a game it could not film: macOS has to let the terminal record

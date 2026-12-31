@@ -155,22 +155,26 @@ def brief_holds(gaps, actions):
 
 
 def camera(runs, films, spans):
-    """Check actual picture times. A static menu or quiet pause needs no commentary."""
-    gaps, changes, brief = [], {}, {}
+    """Both a missing picture and a frozen camera can hide orders. Only the first changes where we seek."""
+    gaps, frozen, changes, brief = [], [], {}, {}
     for run in runs:
-        missing = []
+        missing, held = [], []
+        actions = [(wall(e), e) for e in rows(run / "events.jsonl", "watch_action") if e.get("text") and isinstance(e.get("turn"), int)]
+        kept = [(t, e) for t, e in actions if any(a <= t < b for a, b in spans)]
         for start, end, path in films[run.name]:
             until = min(end, spans[-1][1]) - start
             if until >= 0.75:
                 times = json.loads(subprocess.check_output([mixer(), "--gaps", path, str(until)]))
                 missing.extend((start + a, start + b) for a, b in times)
-        if missing:
-            gaps.extend(missing)
-            actions = [(wall(e), e) for e in rows(run / "events.jsonl", "watch_action") if e.get("text") and isinstance(e.get("turn"), int)]
-            kept = [(t, e) for t, e in actions if any(a <= t < b for a, b in spans)]
-            changes.update(camera_changes([(a, b) for a, b in missing if b - a >= 5], kept))
-            brief.update(brief_holds(missing, kept))
-    return gaps, changes, brief
+            orders = [t - start for t, _ in kept if start <= t < start + until]
+            if orders and until >= 5:
+                stills = subprocess.check_output([mixer(), "--frozen", path, str(until)], input=json.dumps(orders).encode())
+                held.extend((start + a, start + b) for a, b in json.loads(stills))
+        gaps.extend(missing)
+        frozen.extend(held)
+        changes.update(camera_changes([(a, b) for a, b in missing if b - a >= 5] + held, kept))
+        brief.update(brief_holds(missing, kept))
+    return gaps, frozen, changes, brief
 
 
 def pieces(spans, films, panels, gaps=()):
@@ -1146,6 +1150,76 @@ def series_history(ledger: str, series: int, game: int, score: tuple[int, int]) 
     return prior
 
 
+def game_roster(board: Board, logs: Path) -> None:
+    """Supply missing identities only. Contact and map visibility still come from the observations."""
+    seats = range(board.table.count)
+    setup, stats = logs / "StartingPlayers.json", logs / "Player_Stats.csv"
+    if not (setup.is_file() and stats.is_file()):
+        return
+    players = json.loads(setup.read_text())
+    if sorted(p for p, _, _ in players) != list(seats):
+        raise ValueError("incomplete or conflicting native starting seats")
+    draw = {p: (leader, civ) for p, leader, civ in players}
+    with stats.open(encoding="utf-8-sig", newline="") as source:
+        rows = csv.reader(source, skipinitialspace=True)
+        next(rows, None)
+        for p in seats:
+            row = next(rows, [])
+            if len(row) < 2 or row[0] != "1" or row[1] != draw[p][1]:
+                raise ValueError(f"native draw disagrees with first-turn statistics for seat {p}")
+            for known, name in zip(board.who.get(p, ()), draw[p]):
+                if known and known != name:
+                    raise ValueError(f"native draw disagrees with the observed player in seat {p}")
+    board.who.update(draw)
+
+
+def field_reports(board: Board, runs: list[Path]) -> dict[int, dict[int, tuple[int, int]]]:
+    """Production and land plus naval units, for the finished film's standings only.
+
+    Player_Stats names a civilization, not a seat. Never attribute a row to one
+    of two identical civilizations. A later save replaces the earlier attempt
+    from the turn it begins, even when its statistics are incomplete.
+    """
+    if not board.table.won:
+        return {}
+    seats = {civ: p for p, (_, civ) in board.who.items() if civ and 0 <= p < board.table.count}
+    if len(seats) != board.table.count:
+        return {}
+    reports: dict[int, dict[int, tuple[int, int]]] = {}
+    for i, run in enumerate(runs):
+        start = 1
+        if i:
+            begin = next(rows(run / "events.jsonl", "watch_seat_begin"), None)
+            if not begin or not isinstance(begin.get("turn"), int):
+                return {}
+            start = begin["turn"]
+            reports = {t: values for t, values in reports.items() if t < start}
+        stats = run / "game-logs" / "Player_Stats.csv"
+        if not stats.is_file():
+            continue
+        seen = set()
+        with stats.open(encoding="utf-8-sig", errors="replace", newline="") as source:
+            records = csv.DictReader(source, skipinitialspace=True)
+            for row in records:
+                seat = seats.get(row.get("Player"))
+                if seat is None:
+                    continue
+                try:
+                    turn = int(row["Game Turn"])
+                    if turn < start:
+                        continue
+                    if (turn, seat) in seen:
+                        reports.get(turn, {}).pop(seat, None)
+                        continue
+                    seen.add((turn, seat))
+                    prod, land, sea = (int(row[k]) for k in ("Production", "Land Units", "Naval Units"))
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if min(prod, land, sea) >= 0:
+                    reports.setdefault(turn, {})[seat] = (prod, land + sea)
+    return reports
+
+
 def record(results: list | None) -> dict | None:
     if results is None:
         return None
@@ -1353,7 +1427,9 @@ def describe(title: str, args, table: Table, board: Board, chapters: list[tuple[
              "All settings: https://civvis.ai/github/blob/main/docs/SERIES.md", "",
              "CIVVIS plays without bonuses. RHAI plays with the game's bonuses for its level and the mod's own.",
              *(["This is the short version. The full game is a separate video."] if short else []),
-             "The panels show what the CIVVIS players know between them. No player sees them.",
+             "The map combines what the CIVVIS players could see. No player sees these video panels.",
+             "Starred columns use the previous turn’s production and land plus naval unit counts (L+S) from the game log. "
+             "The editor adds them after play ends.",
              "Under the map are the goal, plan and reasons that the CIVVIS player on camera wrote down while it played.",
              "Every 25 turns a card shows the trends, the ranking and what has happened since the last one.",
              "City shares include the known city-states. Dashes mean a reading is unavailable. "
@@ -1420,11 +1496,13 @@ def main() -> int:
     events, spans = read(table, tags, runs)
     for _, _, event in events:
         board.introduce(event)
+    game_roster(board, runs[0] / "game-logs")
+    reports = field_reports(board, runs)
     if args.minutes:
         stop = spans[0][0] + args.minutes * 60
         spans = [(a, min(b, stop)) for a, b in spans if a < stop]
 
-    gaps, changes, brief = camera(runs, films, spans)
+    gaps, frozen, changes, brief = camera(runs, films, spans)
     interruptions = sorted({order["turn"] for group in (changes, brief) for at, log in group.items()
                             if log and at <= spans[-1][1] for order in log})
     if interruptions:
@@ -1471,7 +1549,8 @@ def main() -> int:
     try:
         def put(at: float, shot: dict) -> None:
             path = work / f"{len(panels):05d}.jpg"
-            page.draw({**common, "score": args.score, **shot}, path)
+            # The current turn can include rows written after this picture.
+            page.draw({**common, "score": args.score, **shot, "field": reports.get(shot["turn"] - 1)}, path)
             if shot.get("orders") or shot.get("notices"):
                 hold_turns[str(path)] = {order["turn"] for k in ("orders", "notices") for order in shot.get(k) or []}
             panels.append({"wall": at, "picture": str(path), "orders": shot.get("orders") is not None})
@@ -1539,7 +1618,7 @@ def main() -> int:
     saved = []
     intro = [(0.0, "Series record and setup"), (CARD_SECONDS["before"] + CARD_SECONDS["settings"], "Starting lineup")]
     for short, heading, video in jobs:
-        shown = highlights(begins, actions, board.news, spans, gaps) if short else spans
+        shown = highlights(begins, actions, board.news, spans, gaps + frozen) if short else spans
         play = pieces(halved(shown, [at for at, _ in recaps]), reels, panels, gaps)
         made = opening + with_cards(play, recaps) + whole + closing
         chapters = chaptered(marks(made), intro)

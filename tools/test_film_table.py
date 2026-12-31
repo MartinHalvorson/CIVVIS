@@ -97,7 +97,8 @@ class FilmTableTest(unittest.TestCase):
         # --stay: a test never makes a screen on the computer it runs on.
         command = ["g1", "--films", str(self.root / "films"), "--stay", "--runs", str(self.root), "--", sys.executable, "-c",
                    f"open({str(started)!r}, 'w')", "--watch"]
-        with mock.patch.multiple(film_table, recorder=lambda _: self.program, game_pid=lambda: None):
+        with mock.patch.multiple(film_table, recorder=lambda _: self.program, game_pid=lambda: None,
+                                 wide_awake=contextlib.nullcontext):
             with mock.patch.dict(os.environ, FILM_CHECK="6"):
                 self.assertEqual(film_table.main(command), 6)
             self.assertEqual(film_table.main(command[:3] + ["--room-gb", "1e9"] + command[3:]), 6)
@@ -140,6 +141,51 @@ class FilmTableTest(unittest.TestCase):
         run.mkdir()
         self.assertEqual(film_table.keep_logs(run, 100, logs), 1)
         self.assertEqual([p.name for p in (run / "game-logs").iterdir()], ["City_BuildQueue.csv"])
+
+    def test_only_this_games_resolved_major_players_go_to_the_film(self):
+        logs, run = self.root / "Logs", self.root / "run"
+        logs.mkdir()
+        run.mkdir()
+        core = logs / "GameCore.log"
+        line = ("[3411530.272] Player 1: Civilization - CIVILIZATION_POLAND (1147588701)  "
+                "Leader - LEADER_JADWIGA (-1632488649), - Level - CIVILIZATION_LEVEL_FULL_CIV, SlotStatus - AI\n")
+        core.write_text("unrelated\n" + line.replace("FULL_CIV", "CITY_STATE").replace("POLAND", "GENEVA")
+                        + line.replace("LEADER_JADWIGA", "(null)") + line + line)
+        os.utime(core, (99, 99))
+        self.assertEqual(film_table.keep_logs(run, 100, logs), 0)
+        os.utime(core, (101, 101))
+        self.assertEqual(film_table.keep_logs(run, 100, logs), 1)
+        saved = (run / "game-logs" / "StartingPlayers.json").read_text()
+        self.assertEqual(json.loads(saved), [[1, "LEADER_JADWIGA", "CIVILIZATION_POLAND"]])
+
+    def test_civ_draws_at_full_speed_behind_others_and_the_owners_settings_come_back(self):
+        options = self.root / "AppOptions.txt"
+        for owner in (None, "0", "1"):
+            kept = {} if owner is None else {film_table.NAP: owner}
+
+            def defaults(verb, bundle, key, *value):
+                self.assertEqual(bundle, "com.aspyr.civ6.steam")
+                found = key in kept
+                if verb == "write":
+                    kept[key] = {"YES": "1", "NO": "0"}[value[1]]
+                elif verb == "delete":
+                    kept.pop(key, None)
+                return subprocess.CompletedProcess([], 0 if found or verb == "write" else 1, kept.get(key, "") + "\n", "")
+
+            text = "[Performance]\nTickIntervalInMS 16\nInactiveTickIntervalInMS 32\nThrottleWhileInactive 0\n"
+            options.write_text(text)
+            with self.assertRaises(KeyboardInterrupt), film_table.wide_awake(options, defaults):
+                self.assertEqual(kept, {film_table.NAP: "1"})
+                self.assertEqual(options.read_text(), text.replace("InMS 32", "InMS 16"))
+                raise KeyboardInterrupt
+            self.assertEqual(kept, {} if owner is None else {film_table.NAP: owner})
+            self.assertEqual(options.read_text(), text)
+
+    def test_a_computer_without_civs_options_still_films(self):
+        ran = []
+        with film_table.wide_awake(self.root / "missing.txt", lambda *a: subprocess.CompletedProcess(a, 1, "", "")):
+            ran.append(1)
+        self.assertEqual(ran, [1])
 
     def test_a_table_with_its_cover_on_is_refused(self):
         with self.assertRaises(SystemExit):
