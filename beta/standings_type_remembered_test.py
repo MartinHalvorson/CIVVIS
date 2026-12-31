@@ -57,7 +57,7 @@ TABLE = (
     "const RESPONSIVE_TYPE_WHOLE_EVERY_MS = 4000, RESPONSIVE_TYPE_SETTLE_MS = 4000;\n"
     "const responsiveTypeFits = new WeakMap(), responsiveTypeRoots = new Set(), responsiveTypeWholeRoots = new Set();\n"
     "const responsiveTypeWholeAt = new WeakMap(), responsiveTypeSettling = new Set();\n"
-    "let responsiveTypeFrame = 0, responsiveTypeSettleTimer = 0, boxes = 0, measured = [];\n"
+    "const responsiveTypeColumnCells = new Map(); let responsiveTypeReady = true, responsiveTypeFrame = 0, responsiveTypeSettleTimer = 0, boxes = 0, measured = [];\n"
     "const setTimeout = () => 1, clearTimeout = () => {}, settleResponsiveType = () => {};\n"
     "const responsiveTypeRootEpoch = new WeakMap();\n"
     + function("app_setup.js", "bumpResponsiveTypeEpoch")
@@ -241,8 +241,9 @@ class ARememberedSize(unittest.TestCase):
             said.row = look(a => a.row.className += " focus-player");
             said.tracks = look(() => bumpResponsiveTypeEpoch(hud));
             // The table has another width: the watcher of its size says so.
-            const width = wide => noteStandingsWidth([{target: {classList: {contains: () => false}}, contentRect: {width: 9}},
-              {target: {classList: {contains: name => name === "diplomacy-ribbon"}}, contentRect: {width: wide}}]);
+            const width = wide => noteStandingsWidth([{target: {classList: {contains: () => false}}},
+              {target: {classList: {contains: name => name === "diplomacy-ribbon"}, offsetWidth: 1000, clientWidth: 994,
+                        getBoundingClientRect: () => ({width: wide + 6})}}]);
             width(994);
             said.width = look(() => width(991));
             said.nothing.push(...look(() => width(991.2)));
@@ -255,6 +256,84 @@ class ARememberedSize(unittest.TestCase):
         self.assertIn("new ResizeObserver(entries => {\n      noteStandingsWidth(entries);", watcher)
         for what, measured in out.items():
             self.assertEqual(measured, ["Korea"], what)
+
+    def test_the_width_a_table_is_fitted_for_is_not_news(self):
+        """The first world was fitted, and then the watcher of the table's width
+        told of it for the first time and all of it was fitted again."""
+        out = node(TABLE + r"""
+            const table = {classList: {contains: name => name === "diplomacy-ribbon"}, offsetWidth: 1000, clientWidth: 994, wide: 1000,
+                           getBoundingClientRect() { return {width: this.wide}; }};
+            const asked = [], tell = () => { noteStandingsWidth([{target: table}]);
+                                             asked.push(responsiveTypeRootEpoch.get(hud) || 0); };
+            tell();                              // never fitted: it is
+            standingsWidthFitted = standingsWidth(table); tell();
+            table.wide = 1000.3; tell(); table.wide = 997; tell(); tell();
+            table.clientWidth = 989; tell();     // a scroll bar
+            console.log(JSON.stringify(asked));""")
+        self.assertEqual(out, [1, 1, 1, 2, 2, 3])
+        fit = function("app.js", "responsiveFit")
+        # Read where the sizes are, between the largest type and the fitted one.
+        read = fit.index("if (standings) standingsWidthFitted = standingsWidth(standings);")
+        self.assertLess(fit.index("element.style.fontSize = maxCss;"), read)
+        self.assertLess(read, fit.index("element.clientWidth"))
+        self.assertIn("responsiveFit(stale, targets, round ? null : standings);", function("app.js", "fitResponsiveType"))
+
+    def test_a_panel_that_is_only_taller_has_its_boxes_gone_over(self):
+        out = node("const calls = [], paintMapOnceAfter = run => run(), state = null;\n"
+                   "let watch; class ResizeObserver { constructor(run) { watch = run; } }\n"
+                   "const syncResponsiveTypeBox = (root, width, height) => calls.push(`${width}x${height}`);\n"
+                   "const scheduleResponsiveType = () => calls.push('all'), recheckResponsiveType = () => calls.push('boxes');\n"
+                   + cut("app.js", "const responsiveTypeWidths = ", "function registerResponsiveTypeRoot(") + r"""
+            const panel = {}, size = (width, height) => watch([{target: panel, contentRect: {width, height}}]);
+            size(191, 221); size(191, 220); size(191, 240); size(190.5, 240); size(191, 240);
+            console.log(JSON.stringify(calls));""")
+        self.assertEqual(out, ["191x221", "all", "191x220", "boxes", "191x240", "boxes", "190.5x240", "all", "191x240", "all"])
+        again = function("app.js", "recheckResponsiveType")
+        self.assertIn("responsiveTypeRoots.add(root); responsiveTypeSettling.add(root);", again)
+        self.assertNotIn("responsiveTypeWholeRoots", again)
+        # A text that was cut down, whose parent is wider now, is measured again.
+        out = node("const kept = new Map(), responsiveTypeFits = kept, responsiveTypeRoots = new Set(), responsiveTypeSettling = new Set();\n"
+                   "let responsiveTypeFrame = 0; const requestAnimationFrame = () => 7, fitResponsiveType = () => {};\n" + again + r"""
+            const text = (css, room, now) => { const element = {parentElement: {clientWidth: now}}; kept.set(element, {rule: {max: 13}, css, room, box: "b"}); return element; };
+            const texts = [text("11px", 200, 200), text("11px", 200, 215), text("13px", 200, 215)];
+            const responsiveTextTargets = () => new Map(texts.map(element => [element, {max: 13}]));
+            recheckResponsiveType({isConnected: true});
+            console.log(JSON.stringify([texts.map(element => kept.get(element).box), responsiveTypeFrame]));""")
+        self.assertEqual(out, [["b", None, "b"], 7])
+        # Going over the boxes finds the text whose room is another now, and no other.
+        out = node(TABLE + r"""
+            const rule = {max: 15}, a = cell("", "Rome", 40), b = cell("", "Korea", 40);
+            targets = new Map([[a, rule], [b, rule]]); turn();
+            bumpResponsiveTypeEpoch(hud); const same = turn();
+            bumpResponsiveTypeEpoch(hud); a.box = 60; a.room = 20; const moved = turn();
+            console.log(JSON.stringify([same, moved.measured, sizes()]));""")
+        self.assertEqual(out, [{"measured": [], "boxes": 2}, ["Rome"], "5px,8px"])
+
+    def test_a_column_that_loses_its_longest_name_is_measured_again(self):
+        """Three of the four empires of Three Fronts leave the standings with the
+        second turn, and "Rome" stood at the size of the longest name of them."""
+        out = node(TABLE + r"""
+            const rule = {max: 13, together: true}, a = cell("civ", "Macedon", 77), b = cell("civ", "Rome", 77), other = cell("gold", "9", 77);
+            targets = new Map([[a, rule], [b, rule], [other, {max: 15}]]); turn(); const four = b.style.fontSize;
+            targets.delete(a); const left = turn(), alone = b.style.fontSize, after = turn();
+            targets = new Map([[a, rule], ...targets]); const back = turn();
+            console.log(JSON.stringify([four, left.measured, alone, after, b.style.fontSize, back.measured]));""")
+        self.assertEqual(out[:4], ["11px", ["Rome"], "13px", {"measured": [], "boxes": 0}])
+        self.assertEqual(out[4], "11px")
+
+    def test_nothing_is_fitted_before_it_is_known_what_to_leave_out(self):
+        """`app_setup.js` leaves out the text of shut sections. The fitter ran at
+        the end of `app.js`, before that, and measured all of it."""
+        out = node(TABLE + r"""
+            targets = new Map([[cell("", "Rome", 40), {max: 15}]]);
+            responsiveTypeReady = false; const early = turn().measured, waiting = responsiveTypeRoots.size;
+            responsiveTypeReady = true; console.log(JSON.stringify([early, waiting, turn().measured]));""")
+        self.assertEqual(out, [[], 1, ["Rome"]])
+        self.assertIn("\nlet responsiveTypeReady = false;\n", source("app.js"))
+        setup = source("app_setup.js")
+        ready = setup.index("\nresponsiveTypeReady = true;\n")
+        self.assertGreater(ready, setup.rindex("responsiveTextTargets = function (root) {"))
+        self.assertIn("requestAnimationFrame(fitResponsiveType);", setup[ready:ready + 200])
 
     def test_the_turn_plate_is_measured_as_one(self):
         out = node(TABLE + r"""
