@@ -356,7 +356,11 @@ function tracker(s) {
     const speed = r.speed == null ? '' : '<small>+' + num(r.speed) + ' ly/t</small>';
     // At the speed reported this turn. Extra lasers and power cuts can change it.
     const arrival = flight != null && r.speed > 0 ? pace((r.goal - r.distance) / r.speed) : '';
-    const text = flying ? num(r.distance) + '/' + num(r.goal) + ' ly' + speed + arrival : num(r.launches) + '/4';
+    const target = flight == null ? '' : '/' + num(r.goal);
+    const distance = r.distance == null ? 'Expedition' : num(r.distance) + target + ' ly';
+    const stage = r.spaceMilestone ? esc(r.spaceMilestone) + ' ' : '';
+    const progress = r.launches == null ? '' : stage + num(r.launches) + '/4';
+    const text = flying ? distance + speed + arrival : progress;
     return [[flying ? 4 : r.launches, flight, r.techs, r.science], stat(r.techs) + text,
             meter(ratio(r.techs, s.techTotal)) + race, flight >= 1];
   });

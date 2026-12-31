@@ -49,7 +49,13 @@ LEVELS = {"SETTLER": 1, "CHIEFTAIN": 2, "WARLORD": 3, "PRINCE": 4, "KING": 5, "E
 WINS = {"VICTORY_TECHNOLOGY": "Science", "VICTORY_CONQUEST": "Domination", "VICTORY_RELIGIOUS": "Religious",
         "VICTORY_CULTURE": "Culture", "VICTORY_DIPLOMATIC": "Diplomatic", "VICTORY_SCORE": "Score"}
 ERAS = ["Ancient", "Classical", "Medieval", "Renaissance", "Industrial", "Modern", "Atomic", "Information", "Future"]
-LAUNCHES = {"PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_LAUNCH_MOON_LANDING", "PROJECT_LAUNCH_MARS_BASE", "PROJECT_LAUNCH_EXOPLANET_EXPEDITION"}
+# Project order, tracker labels and play-by-play share the same native IDs.
+LAUNCHES = {
+    "PROJECT_LAUNCH_EARTH_SATELLITE": ("Satellite", "launches its first satellite"),
+    "PROJECT_LAUNCH_MOON_LANDING": ("Moon", "lands on the Moon"),
+    "PROJECT_LAUNCH_MARS_BASE": ("Mars", "founds a colony on Mars"),
+    "PROJECT_LAUNCH_EXOPLANET_EXPEDITION": ("Expedition", "launches the exoplanet expedition"),
+}
 WORKING = {"watch_seat_begin", "watch_action", "watch_beat", "watch_camera", "watch_seat_turn", "defeat"}
 # The camera announces an order before Civ VI finishes it. In Series 5 Game 9
 # some battles resolved over twelve seconds inside what looked like a wait.
@@ -495,9 +501,10 @@ class Board:
 
     def launch(self, player: int, projects: list[str] | None) -> None:
         had = self.launches.setdefault(player, set())
-        for project in [p for p in LAUNCHED if p in (projects or []) and p not in had]:
-            had.add(project)
-            self.tell("launch", f"{self.civ(player)} {LAUNCHED[project]}", player)
+        for project, (_, action) in LAUNCHES.items():
+            if project in (projects or []) and project not in had:
+                had.add(project)
+                self.tell("launch", f"{self.civ(player)} {action}", player)
 
     def turn_faith(self, player: int, cities: int | None) -> None:
         """A civilization most of whose cities follow another player's religion, told once for each religion."""
@@ -541,6 +548,9 @@ class Board:
             converted = sum(sum(cities) * 2 > len(cities) for cities in following.values())
             target = self.table.count
         projects = known.get("science_projects")
+        completed = [p for p in LAUNCHES if p in (projects or [])]
+        # A partial report can count one known launch without saying it was the first one.
+        milestone = LAUNCHES[completed[-1]][0] if completed and completed == list(LAUNCHES)[:len(completed)] else None
 
         def nonnegative(key):
             value = known.get(key)
@@ -553,8 +563,8 @@ class Board:
                 "tour": known.get("tourism_per_turn", known.get("tourism")), "faith": known.get("faith_per_turn"), "gold": known.get("gold_per_turn"),
                 "mil": known.get("military"), "score": known.get("score"),
                 "prod": stats.get("production"), "units": stats.get("unit_count"),
-                "launches": len(LAUNCHES.intersection(projects)) if projects is not None else None,
-                "launched": "PROJECT_LAUNCH_EXOPLANET_EXPEDITION" in (projects or []),
+                "launches": len(completed) if projects is not None else None, "spaceMilestone": milestone,
+                "launched": "PROJECT_LAUNCH_EXOPLANET_EXPEDITION" in completed,
                 "distance": nonnegative("science_victory_points"), "goal": nonnegative("science_victory_points_needed"),
                 "speed": nonnegative("science_victory_points_per_turn"), "dvp": nonnegative("dvp"),
                 "faiths": nonnegative("cities_following_religion") if self.faith.get(player) else None,
@@ -638,8 +648,6 @@ def read(table: Table, tags: list[str], runs: list[Path]):
     return sorted(events, key=lambda row: row[0]), spans
 
 
-LAUNCHED = {"PROJECT_LAUNCH_EARTH_SATELLITE": "launches its first satellite", "PROJECT_LAUNCH_MOON_LANDING": "lands on the Moon",
-            "PROJECT_LAUNCH_MARS_BASE": "founds a colony on Mars", "PROJECT_LAUNCH_EXOPLANET_EXPEDITION": "launches the exoplanet expedition"}
 #: The recap comes at these turns. The highlights use the same ones.
 RECAPS = 25
 SMALL = {"a", "an", "and", "for", "in", "of", "on", "or", "over", "the", "to"}
@@ -939,7 +947,7 @@ class Story:
     """Every player's numbers turn by turn, and the events between two recaps."""
 
     KEYS = ("score", "science", "culture", "mil", "city", "techs", "civics", "tourists", "needed", "cultureTurns",
-            "launches", "launched", "distance", "goal", "speed", "faiths", "converted", "religionTarget", "capitals", "prod")
+            "launches", "spaceMilestone", "launched", "distance", "goal", "speed", "faiths", "converted", "religionTarget", "capitals", "prod")
 
     def __init__(self, sides: dict[int, str]):
         self.sides = sides
@@ -995,11 +1003,17 @@ class Story:
         p = best("stage", "flight", "techs", "science")
         if p is not None:
             r = rows[p]
-            text = f"{r['launches']} of 4 launches" if r["launches"] else "Expedition launched"
-            if r["stage"] == 4 and r["flight"] is not None:
-                text = f"{round(r['distance'])}/{round(r['goal'])} ly"
+            if r["stage"] == 4:
+                text = "Expedition launched"
+                if r["distance"] is not None:
+                    target = f"/{round(r['goal'])}" if r["flight"] is not None else ""
+                    text = f"{round(r['distance'])}{target} ly"
                 if r["speed"] is not None:
                     text += f"  +{round(r['speed'])} ly/t"
+            elif r["spaceMilestone"]:
+                text = f"{r['spaceMilestone']}  {r['launches']}/4"
+            else:
+                text = f"{r['launches']} of 4 launches"
             out.append(("SCIENCE", p, text))
         elif (p := best("techs", "science")) is not None:
             out.append(("SCIENCE", p, f"{rows[p]['techs']} technologies"))
@@ -1460,7 +1474,7 @@ def describe(title: str, args, table: Table, board: Board, chapters: list[tuple[
              "Under the map are the goal, plan and reasons that the CIVVIS player on camera wrote down while it played.",
              "Every 25 turns a card shows the trends, the ranking and what has happened since the last one.",
              "City shares include the known city-states. Dashes mean a reading is unavailable. "
-             "The science tracker shows light-years and speed per turn after launch.", "", "Chapters",
+             "Science shows completed space projects, then light-years traveled and speed per turn.", "", "Chapters",
              *(f"{clock(at)} {name}" for at, name in chapters), "", "CIVVIS  ·  https://civvis.ai", ""]
     if interruptions:
         label = "turn" if len(interruptions) == 1 else "turns"
