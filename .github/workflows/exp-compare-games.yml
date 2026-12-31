@@ -17,7 +17,7 @@ jobs:
       matrix:
         line: [1]
         # With the audit on every kept number is worked out again and compared.
-        half: [{seed: 40, audit: 0}, {seed: 41, audit: 1}]
+        half: [{seed: 42, audit: 0}, {seed: 43, audit: 1}]
     env:
       CARGO_INCREMENTAL: 0
     steps:
@@ -51,4 +51,6 @@ jobs:
           cargo build --features developer-tools --profile ci --bin gene_screen && cp target/ci/gene_screen ../new-screen
       - env:
           CIVVIS_PUBLIC_RATE_AUDIT: ${{ matrix.half.audit }}
-        run: python3 tools/compare_games.py ../old-screen ../new-screen --games 120 --seed ${{ matrix.half.seed }} --jobs 4
+        run: |
+          if [ "$CIVVIS_PUBLIC_RATE_AUDIT" = 1 ]; then export CIVVIS_GW_CACHE_AUDIT=1; fi
+          python3 tools/compare_games.py ../old-screen ../new-screen --games 120 --seed ${{ matrix.half.seed }} --jobs 4
