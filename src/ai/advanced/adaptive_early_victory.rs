@@ -339,15 +339,7 @@ impl AdvancedAi {
             .skip(pid + 1)
             .filter(|p| p.is_major() && !g.is_human_seat(p.id))
             .count();
-        // TRIAL, not for merging: among three beside a person our second seat plays for
-        // Culture at every level. The person's own chair keeps its choice.
-        let beside_a_person = majors == 3 && !g.human_seats.is_empty() && !g.is_human_seat(pid);
-        let races = if beside_a_person && rules.culture && g.world_era < MEDIEVAL {
-            &[Religion][..]
-        } else {
-            Self::scarce_races(g, majors)
-        };
-        let taken = races
+        let taken = Self::scarce_races(g, majors)
             .iter()
             .copied()
             .filter(|lane| rules.is_enabled(lane.as_str()))
