@@ -60,8 +60,8 @@ fn ground_without_a_road_is_searched_once() {
 #[test]
 fn ground_without_a_road_is_known_on_the_next_board_too() {
     let (mut g, start) = plains();
-    for player in &mut g.players {
-        player.civics.insert(crate::name!("early_empire"));
+    for pid in 0..2 {
+        g.players[pid].civics.insert(crate::name!("early_empire"));
     }
     let city = g.found_city_for(1, (18, 3), None);
     let to = (14, 10);
@@ -90,9 +90,9 @@ fn ground_kept_as_closed_is_closed() {
     let mut refused = 0;
     for seed in 0..4 {
         let mut g = Game::new_full(3, 30, 20, 9_100 + seed, 200, 0, false);
-        for player in &mut g.players {
-            player.civics.insert(crate::name!("early_empire"));
-            player.techs.insert(crate::name!("sailing"));
+        for pid in 0..3 {
+            g.players[pid].civics.insert(crate::name!("early_empire"));
+            g.players[pid].techs.insert(crate::name!("sailing"));
         }
         let tiles: Vec<Pos> = g.map.tiles.keys().copied().collect();
         let mut dice = crate::rng::Rng::new(seed);
