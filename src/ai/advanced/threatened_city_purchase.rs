@@ -26,6 +26,8 @@
 
 use super::*;
 
+mod faith;
+
 /// How near a hostile land soldier must stand to the threatened city.
 pub(super) const THREATENED_PURCHASE_REACH: i32 = 3;
 
