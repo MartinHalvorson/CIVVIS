@@ -1,5 +1,6 @@
 //! The planning board contains observations, never authoritative hidden state.
 //! Keep this inside Game so derived indexes can be rebuilt after redaction.
+use super::city::BeforeRoutes;
 use super::visibility::{GridSight, SightSet};
 use super::*;
 use crate::small_list::SmallList;
@@ -652,6 +653,8 @@ struct OwnerRatesStamp {
 struct PublicCityRatesEntry {
     stamps: OwnerRatesStamp,
     per_city: Vec<PerCityYieldRecord>,
+    /// What each city of `per_city` makes ahead of its Trade Routes, where that is known.
+    before_routes: Vec<Option<BeforeRoutes>>,
     amenities: Option<CachedAmenitySnapshot>,
 }
 
@@ -2652,17 +2655,28 @@ impl Game {
                         .iter()
                         .map(|&(cid, _, _, y)| (cid, y))
                         .collect();
-                    (yields, entry.amenities.clone().unwrap())
+                    let before = entry.per_city.iter().zip(&entry.before_routes);
+                    let before: Vec<(u32, BeforeRoutes)> = before
+                        .filter_map(|(kept, before)| Some((kept.0, (*before)?)))
+                        .collect();
+                    (yields, before, entry.amenities.clone().unwrap())
                 })
         };
-        let Some((city_yields, (local_amenities, lux_alloc))) = cached else {
+        let Some((city_yields, before_routes, (local_amenities, lux_alloc))) = cached else {
             return false;
         };
         if public_rate_audit_enabled() {
-            self.audit_kept_cities(pid, &lux_alloc, &local_amenities, &city_yields);
+            self.audit_kept_cities(
+                pid,
+                &lux_alloc,
+                &local_amenities,
+                &city_yields,
+                &before_routes,
+            );
         }
         let tables = &self.memo;
         tables.yields.keep_all(city_yields.iter().copied());
+        tables.before_routes.keep_all(before_routes);
         self.credit_kept_yield_reuses(pid, city_yields.iter().map(|&(cid, _)| cid));
         tables.amenities.keep_all(local_amenities.iter().copied());
         tables.lux_alloc.keep(pid, lux_alloc);
@@ -2677,6 +2691,7 @@ impl Game {
         luxuries: &BTreeMap<u32, i64>,
         locals: &[(u32, i64)],
         yields: &[(u32, crate::rules::Yields)],
+        before_routes: &[(u32, BeforeRoutes)],
     ) {
         let turn = self.turn;
         for &(cid, local) in locals {
@@ -2701,6 +2716,13 @@ impl Game {
                 "CIVVIS_PUBLIC_RATE_AUDIT city_yields mismatch on turn {turn} city {cid}"
             );
         }
+        for &(cid, before) in before_routes {
+            assert_eq!(
+                self.memo.before_routes.get(&cid).map(|fresh| fresh.paid),
+                Some(before.paid),
+                "CIVVIS_PUBLIC_RATE_AUDIT before_routes mismatch on turn {turn} city {cid}"
+            );
+        }
     }
 
     /// Puts into the open tables what is kept of `pid`'s cities and still holds, though
@@ -2714,7 +2736,7 @@ impl Game {
         shared_empire_stamp: u64,
         city_sigs: &[(u32, u64)],
     ) -> Option<BTreeMap<u32, i64>> {
-        let mut unreached: Vec<PerCityYieldRecord> = Vec::new();
+        let mut unreached: Vec<(PerCityYieldRecord, Option<BeforeRoutes>)> = Vec::new();
         let mut locals: Vec<(u32, i64)> = Vec::new();
         {
             let cache = self.query_memo.public_city_rates.borrow();
@@ -2732,7 +2754,7 @@ impl Game {
                 if kept.1 != now.1 {
                     continue;
                 }
-                unreached.push(*kept);
+                unreached.push((*kept, entry.before_routes.get(at).copied().flatten()));
                 let local = supplied.and_then(|locals| locals.get(at));
                 locals.extend(local.filter(|(cid, _)| *cid == kept.0));
             }
@@ -2746,13 +2768,17 @@ impl Game {
         let dealt = |cid: u32| luxuries.get(&cid).copied().unwrap_or(0);
         let as_before = unreached
             .iter()
-            .filter(|&&(cid, _, had, _)| had == Some(dealt(cid)));
+            .filter(|&&((cid, _, had, _), _)| had == Some(dealt(cid)));
         let yields: Vec<(u32, crate::rules::Yields)> =
-            as_before.map(|&(cid, _, _, y)| (cid, y)).collect();
+            (as_before.clone().map(|&((cid, _, _, y), _)| (cid, y))).collect();
+        let before_routes: Vec<(u32, BeforeRoutes)> = as_before
+            .filter_map(|&(kept, before)| Some((kept.0, before?)))
+            .collect();
         if public_rate_audit_enabled() {
-            self.audit_kept_cities(pid, &luxuries, &locals, &yields);
+            self.audit_kept_cities(pid, &luxuries, &locals, &yields, &before_routes);
         }
         self.memo.yields.keep_all(yields.iter().copied());
+        self.memo.before_routes.keep_all(before_routes);
         self.credit_kept_yield_reuses(pid, yields.iter().map(|&(cid, _)| cid));
         Some(luxuries)
     }
@@ -2765,6 +2791,11 @@ impl Game {
             .map(|cid| Some((*cid, amenities.get(cid)?)))
             .collect();
         Some((locals?, lux_alloc))
+    }
+
+    fn known_before_routes(&self, cids: &[u32]) -> Vec<Option<BeforeRoutes>> {
+        let known = |cid| self.memo.before_routes.get(cid);
+        cids.iter().map(known).collect()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2801,6 +2832,7 @@ impl Game {
         cache.entries[pid] = Some(PublicCityRatesEntry {
             stamps,
             per_city,
+            before_routes: self.known_before_routes(own_cities),
             amenities,
         });
     }
@@ -2896,6 +2928,7 @@ impl Game {
         cache.entries[other] = Some(PublicCityRatesEntry {
             stamps,
             per_city,
+            before_routes: self.known_before_routes(&cids),
             amenities,
         });
         (science, culture)

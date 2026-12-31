@@ -16,6 +16,26 @@ pub(in crate::game::city) struct CityRoutes {
     pub(in crate::game::city) arrivals_pay: Option<Yields>,
 }
 
+/// What a city makes ahead of its Trade Routes. The routes come late in the sum, and late
+/// in a game they are most of what sets a city apart from the same city on another board.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::game) struct BeforeRoutes {
+    pub(in crate::game) paid: Yields,
+    /// Whether its citizens might work other jobs if the routes brought other Food.
+    pub(in crate::game) placed_by_routes: bool,
+}
+
+/// How a city's yields come by what it makes ahead of its Trade Routes.
+#[derive(Clone, Copy)]
+pub(in crate::game::city) enum UpToRoutes {
+    /// It is in the sum.
+    Paid,
+    /// It is in the sum, and is kept for as long as the query lasts.
+    Kept { placed_by_routes: bool },
+    /// It is known, and the sum goes on from it.
+    Known(Yields),
+}
+
 impl Game {
     #[inline(never)]
     pub(in crate::game::city) fn city_routes(&self, city: &City) -> CityRoutes {
@@ -132,6 +152,20 @@ impl Game {
             game.city_routes(city).foreign_arrivals + game.foreign_routes_through(city)
         };
         !paid || passing(self) == passing(other)
+    }
+
+    /// Whether each route city `cid` sends brings it as much Food on `other` as here, as its
+    /// citizens' plan counts it.
+    pub(in crate::game) fn routes_feed_as_on(&self, other: &Game, cid: u32) -> bool {
+        let owner = self.cities[&cid].owner;
+        let brought = |game: &Game| -> Vec<f64> {
+            let sent = game.routes.iter().filter(|route| route.origin == cid);
+            let known = sent.filter_map(|route| game.cities.get(&route.dest));
+            known
+                .map(|dest| game.route_yields_for_city(dest, dest.owner == owner).food)
+                .collect()
+        };
+        self.observed_route_yields.is_empty() && brought(self) == brought(other)
     }
 
     /// Whether the Trade Routes city `cid` sends and receives pay it on `other` what they

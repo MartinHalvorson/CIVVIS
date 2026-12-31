@@ -30,7 +30,9 @@ fn plot_of(game: &Game, city: u32) -> Pos {
 /// does, they must be the view's own.
 fn takes(game: &Game, view: &Game, city: u32) -> bool {
     let bridge = OwnCityBridge::open(game, view, 0, false, false, None);
-    let takes = bridge.is_some_and(|bridge| bridge.pays_the_same(view, city));
+    let takes = bridge.is_some_and(|bridge| {
+        bridge.routes_pay_the_same(view, city) && bridge.land_pays_the_same(view, city)
+    });
     if takes {
         assert_eq!(game.city_yields_model(city), view.city_yields_model(city));
     }
@@ -216,6 +218,67 @@ fn the_view_takes_over_what_the_board_kept_of_the_city() {
     let held = view.query_memo.own_yields.borrow();
     assert_eq!(held.yields.get(&home), Some(&yields));
     assert_eq!(held.plans.get(&home), Some(&plan));
+}
+
+/// Has the bridge tell the view of `home`, and returns whether the view then has what the
+/// city makes ahead of its routes. Its yields must be those a copy works out by itself.
+fn takes_all_but_the_routes(game: &Game, view: &Game, home: u32) -> bool {
+    let (_board, _view) = (game.query_memo(), view.query_memo());
+    let yields = game.city_yields(home);
+    let bridge = OwnCityBridge::open(game, view, 0, false, false, None).unwrap();
+    let mut known = [None];
+    let split = view.luxury_split_in_memo(0);
+    bridge.take_the_boards_answers(view, &[home], &[yields], &split, None, &mut known);
+    assert_eq!(known, [None]);
+    let takes = view.memo.before_routes.get(&home).is_some();
+    let fresh = view.clone().city_yields_model(home);
+    assert_eq!(view.city_yields_model(home), fresh);
+    takes
+}
+
+#[test]
+fn where_only_routes_part_the_two_the_view_takes_the_rest() {
+    let (mut game, home, abroad) = two_empires();
+    game.players[0].civ = "Egypt".to_string();
+    game.routes = vec![route(&game, abroad, home, 1)];
+    let mut view = game.player_decision_view(0);
+    assert_ne!(game.city_yields_model(home), view.city_yields_model(home));
+    assert!(takes_all_but_the_routes(&game, &view, home));
+
+    // Not where its land parts them too.
+    let plot = plot_of(&game, home);
+    view.map.tiles.get_mut(&plot).unwrap().hills = true;
+    assert!(!takes_all_but_the_routes(&game, &view, home));
+}
+
+/// A city short of Food places its citizens by what its routes bring.
+#[test]
+fn a_city_its_routes_feed_is_worked_out_where_they_are_not_known() {
+    let (mut game, home, _) = two_empires();
+    let sister = game.found_city_for(0, (8, 18), None);
+    let mut answers = BTreeSet::new();
+    for pop in 1..=16 {
+        game.cities.get_mut(&home).unwrap().pop = pop;
+        game.routes = vec![route(&game, home, sister, 0)];
+        game.board_written();
+        let mut view = game.player_decision_view(0);
+        view.routes.clear();
+        view.board_written();
+        let by_routes = {
+            let _memo = game.query_memo();
+            game.city_yields_model(home);
+            let before = game.memo.before_routes.get(&home).unwrap();
+            before.placed_by_routes
+        };
+        let takes = takes_all_but_the_routes(&game, &view, home);
+        assert_eq!(takes, !by_routes, "{pop} citizens");
+        answers.insert(takes);
+    }
+    assert_eq!(
+        answers.len(),
+        2,
+        "fixture: a city that is fed, and one that is not"
+    );
 }
 
 /// Reyna, settled in `city`, is paid for each foreign route that enters or crosses it.

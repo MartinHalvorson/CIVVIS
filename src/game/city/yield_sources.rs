@@ -9,6 +9,8 @@ use super::placed_districts::Seat;
 use super::*;
 
 mod route_arrivals;
+pub(in crate::game) use route_arrivals::BeforeRoutes;
+pub(in crate::game::city) use route_arrivals::UpToRoutes;
 mod route_sender;
 mod tables;
 pub(crate) use tables::BuildingYieldTables;
