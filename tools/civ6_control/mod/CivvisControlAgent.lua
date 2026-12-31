@@ -35396,6 +35396,16 @@ CivvisQueue.drain = function(player, pid, turn)
 									q.departing[subject] = true;
 								end
 							else
+								-- A refused walk has no landing to wait for. The three
+								-- verbs below all go through MOVE_TO in operate, which
+								-- stamps unitOrderAt before even a throwing request.
+								-- Keep the caption dwell and the next unit's lead.
+								local pace = CivvisPace;
+								if safe and ok == false and pace.last == subject
+										and (verb == "MOVE_TO" or verb == "ATTACK" or verb == "CAPTURE")
+										and (q.unitOrderAt == nil or q.unitOrderAt < pace.lastAt) then
+									pace.last = nil;
+								end
 								q.stats.refused = q.stats.refused + 1;
 								local key = tostring(why);
 								q.stats.refusals[key] = (q.stats.refusals[key] or 0) + 1;
