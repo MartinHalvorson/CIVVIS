@@ -33,11 +33,13 @@ fn kept(game: &Game, pid: usize) -> impl PartialEq + std::fmt::Debug {
     )
 }
 
-/// Where two documents differ, and what each says there.
+/// Where two views' documents differ, and what each says there. A kept view may say an
+/// older turn for when a tile was last seen (`Game::hide_own_locked_resources`), which no
+/// planner reads.
 fn compare(one: &Value, other: &Value, at: &str, differing: &mut Vec<String>) {
     match (one, other) {
         (Value::Object(one), Value::Object(other)) if one.keys().eq(other.keys()) => {
-            for (key, value) in one {
+            for (key, value) in one.iter().filter(|(key, _)| *key != "seen_turn") {
                 compare(value, &other[key], &format!("{at}/{key}"), differing);
             }
         }
