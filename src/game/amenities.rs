@@ -340,6 +340,26 @@ impl Game {
             .remembered(city.id, || self.regional_building_effects_uncached(city))
     }
 
+    /// Whatever `city`'s owner's regional buildings decide in it: which ones reach it, what
+    /// is special about them, and whether they have Power. Two boards that say the same here
+    /// have the same [`Self::regional_building_effects`] from them.
+    pub(super) fn regional_buildings_reaching(&self, city: &City, mut key: impl FnMut(u64)) {
+        let slots = self.regional_slots(city.owner);
+        if slots.is_empty() {
+            return;
+        }
+        let rows = &amenity_rule_tables(&self.rules).regional_buildings;
+        for slot in slots.reaching(self, city) {
+            let powered =
+                rows[slot.building].uses_power && self.city_is_powered(&self.cities[&slot.source]);
+            key(u64::from(slot.building.id()));
+            key(u64::from(slot.source == city.id) << 1 | u64::from(powered));
+            for bonus in [slot.production, slot.amenity, slot.at_home] {
+                key(bonus.to_bits());
+            }
+        }
+    }
+
     pub(super) fn regional_slots(&self, pid: usize) -> Arc<RegionalSlots> {
         self.memo.regional_slots.remembered(pid, || {
             let slots = self.regional_slots_uncached(pid);
