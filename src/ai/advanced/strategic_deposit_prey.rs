@@ -41,51 +41,46 @@ impl AdvancedAi {
         {
             return 0.0;
         }
-        let wanted = self.strategic_deposits_wanted(g, pid);
-        if wanted.is_empty() {
-            return 0.0;
+        // Few cities have any, and what the empire draws of one takes far longer to tell.
+        let mut held: Vec<Name> = Vec::new();
+        for pos in g.map.disk(city.pos, STRATEGIC_DEPOSIT_RADIUS) {
+            let tile = g.map.get(pos).filter(|t| t.owner_city == Some(city.id));
+            let resource = tile.and_then(|tile| tile.resource);
+            if let Some(resource) = resource.filter(|resource| !held.contains(resource)) {
+                held.push(resource);
+            }
         }
-        let held: BTreeSet<&Name> = g
-            .map
-            .disk(city.pos, STRATEGIC_DEPOSIT_RADIUS)
-            .into_iter()
-            .filter_map(|pos| g.map.get(pos))
-            .filter(|tile| tile.owner_city == Some(city.id))
-            .filter_map(|tile| tile.resource.as_ref())
-            .filter(|resource| wanted.contains(*resource))
-            .collect();
+        held.retain(|resource| {
+            Self::army_calls_for(g, pid).any(|needed| needed == *resource)
+                && Self::deposit_wanted(g, pid, *resource)
+        });
         held.len() as f64 * STRATEGIC_DEPOSIT_PREY_VALUE
     }
 
     /// Strategic resources a military unit we have the tech for requires,
     /// revealed to us, of which the empire draws no income.
     pub(super) fn strategic_deposits_wanted(&self, g: &Game, pid: usize) -> BTreeSet<Name> {
-        let player = &g.players[pid];
-        let known =
-            |tech: &Option<Name>| tech.as_ref().is_none_or(|tech| player.techs.contains(tech));
-        let mut seen = Vec::new();
-        let mut wanted = BTreeSet::new();
-        for spec in g.rules.units.values() {
-            if spec.class != "military" || spec.tech.is_none() || !known(&spec.tech) {
-                continue;
-            }
-            let Some(resource) = spec.requires_resource else {
-                continue;
-            };
-            if seen.contains(&resource) {
-                continue;
-            }
-            seen.push(resource);
-            if g.rules
-                .resources
-                .get(resource)
-                .is_some_and(|rspec| rspec.class == "strategic" && known(&rspec.tech))
-                && g.strategic_resource_rate(pid, resource.as_str()) <= 0.0
-            {
-                wanted.insert(resource);
-            }
-        }
+        let mut wanted: BTreeSet<Name> = Self::army_calls_for(g, pid).collect();
+        wanted.retain(|resource| Self::deposit_wanted(g, pid, *resource));
         wanted
+    }
+
+    /// What the military units we have the tech for require, once for each of them.
+    fn army_calls_for(g: &Game, pid: usize) -> impl Iterator<Item = Name> + '_ {
+        let techs = &g.players[pid].techs;
+        let known = |tech: &Name| techs.contains(tech);
+        (g.rules.units.values())
+            .filter(move |spec| spec.class == "military" && spec.tech.as_ref().is_some_and(known))
+            .filter_map(|spec| spec.requires_resource)
+    }
+
+    /// Whether `resource` is a strategic one, revealed to us, of which the empire draws no
+    /// income.
+    fn deposit_wanted(g: &Game, pid: usize, resource: Name) -> bool {
+        let techs = &g.players[pid].techs;
+        g.rules.resources.get(resource).is_some_and(|spec| {
+            spec.class == "strategic" && spec.tech.as_ref().is_none_or(|tech| techs.contains(tech))
+        }) && g.strategic_resource_rate(pid, resource.as_str()) <= 0.0
     }
 }
 
@@ -178,5 +173,47 @@ mod tests {
             ai.strategic_deposit_prey_value(&g, 0, &g.cities[&oil], GrandStrategy::Conquest),
             0.0
         );
+    }
+
+    /// The city's own deposits are looked at first; the answer is that of the whole list.
+    #[test]
+    fn a_city_is_worth_the_wanted_deposits_on_its_own_ground() {
+        let (mut g, plain, oil) = board();
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        ai.enable_strategic_deposit_prey();
+        let mut draw = crate::rng::Rng::new(20);
+        let deposits = [
+            "iron", "horses", "niter", "coal", "oil", "aluminum", "wheat",
+        ];
+        let deposits = deposits.map(crate::name::Name::new);
+        let techs: Vec<_> = g.rules.techs.keys().copied().collect();
+        let mut worth = std::collections::BTreeSet::new();
+        for _ in 0..60 {
+            for tile in g.map.tiles.values_mut() {
+                let at = draw.next_u64() as usize % (deposits.len() * 5);
+                tile.resource = deposits.get(at).copied();
+            }
+            for tech in &techs {
+                if draw.next_u64() % 4 == 0 {
+                    g.players[0].techs.remove(tech);
+                } else {
+                    g.players[0].techs.insert(*tech);
+                }
+            }
+            let wanted = ai.strategic_deposits_wanted(&g, 0);
+            for city in [plain, oil].map(|id| &g.cities[&id]) {
+                let ground = g.map.disk(city.pos, super::STRATEGIC_DEPOSIT_RADIUS);
+                let own = ground.into_iter().filter_map(|pos| g.map.get(pos));
+                let own = own.filter(|tile| tile.owner_city == Some(city.id));
+                let held: std::collections::BTreeSet<_> = own
+                    .filter_map(|tile| tile.resource)
+                    .filter(|resource| wanted.contains(resource))
+                    .collect();
+                let value = ai.strategic_deposit_prey_value(&g, 0, city, GrandStrategy::Conquest);
+                assert_eq!(value, held.len() as f64 * STRATEGIC_DEPOSIT_PREY_VALUE);
+                worth.insert(held.len());
+            }
+        }
+        assert!(worth.len() > 2, "{worth:?}");
     }
 }
