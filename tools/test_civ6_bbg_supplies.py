@@ -41,6 +41,11 @@ class StrategicSupply(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "strategic supply"):
                     supplies.apply(tables, catalogue)
                 row[field] = previous
+        self.assertEqual(supplies.everybody(tables), 5)
+        coal = tables["ModifierArguments"]["COAL_BASE_AMOUNT_MODIFIER", "Amount"]
+        coal["Value"] = "2"
+        with self.assertRaisesRegex(ValueError, "every player: .'COAL_BASE_AMOUNT_MODIFIER'"):
+            supplies.everybody(tables)
         del tables["BuildingModifiers"]["BUILDING_ORDU", "BBG_HORSES_FOR_STABLES"]
         with self.assertRaisesRegex(ValueError, "ORDU"):
             supplies.apply(tables, catalogue)

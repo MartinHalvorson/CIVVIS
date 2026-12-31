@@ -46,6 +46,26 @@ fn supply_rates(game: &Game) -> [f64; 7] {
     scalar
 }
 
+/// Horses, Iron, Niter, Coal, Oil, Aluminum and Uranium that the league gives every
+/// player who can see them.
+const EVERY_PLAYERS: [f64; 7] = [0., 0., 1., 1., 1., 1., 1.];
+
+#[test]
+fn the_league_gives_every_major_player_one_of_each_late_resource_it_can_see() {
+    let mut game = strategic_game_for(crate::setup::BaseRuleset::Bbg);
+    game.players[0].civ = "Rome".into();
+    assert_eq!(supply_rates(&game), EVERY_PLAYERS);
+    let coal = crate::name!("coal");
+    game.players[0].strategic_resources.insert(coal, 0.);
+    game.process_strategic_resources(0);
+    assert_eq!(game.strategic_stockpile(0, coal), 1.);
+    let mut unseen = game.clone();
+    unseen.players[0].techs.clear();
+    assert_eq!(supply_rates(&unseen), [0.; 7]);
+    game.players[0].is_minor = true;
+    assert_eq!(supply_rates(&game), [0.; 7], "a city-state");
+}
+
 #[test]
 fn each_league_building_supplies_only_its_listed_resources() {
     use crate::setup::BaseRuleset;
@@ -60,7 +80,12 @@ fn each_league_building_supplies_only_its_listed_resources() {
         for name in ["encampment", "harbor", "aerodrome", "government_plaza"] {
             install_test_district(&mut game, id, name);
         }
-        assert_eq!(supply_rates(&game), [0.; 7]);
+        let given = if base.uses_bbg() {
+            EVERY_PLAYERS
+        } else {
+            [0.; 7]
+        };
+        assert_eq!(supply_rates(&game), given);
         for (building, amounts) in [
             ("barracks", [0., 2., 0., 0., 0., 0., 0.]),
             ("basilikoi_paides", [0., 2., 0., 0., 0., 0., 0.]),
@@ -77,14 +102,15 @@ fn each_league_building_supplies_only_its_listed_resources() {
             let mut g = game.clone();
             let name = Name::new(building);
             g.cities.get_mut(&id).unwrap().buildings.push(name);
-            let expected = if base.uses_bbg() { amounts } else { [0.; 7] };
+            let amounts = if base.uses_bbg() { amounts } else { [0.; 7] };
+            let expected: [f64; 7] = std::array::from_fn(|i| given[i] + amounts[i]);
             assert_eq!(supply_rates(&g), expected, "{base:?} {name}");
             g.cities
                 .get_mut(&id)
                 .unwrap()
                 .pillaged_buildings
                 .insert(name);
-            assert_eq!(supply_rates(&g), [0.; 7], "pillaged {name}");
+            assert_eq!(supply_rates(&g), given, "pillaged {name}");
         }
     }
 }
@@ -109,7 +135,7 @@ fn free_building_supplies_respect_visibility_and_reach_the_stockpile() {
     game.players[0].techs.insert(crate::name!("bronze_working"));
     assert_eq!(supply_rates(&game), [0., 4., 0., 0., 0., 1., 0.]);
     game.players[0].techs = all;
-    assert_eq!(supply_rates(&game), [2., 4., 2., 2., 2., 4., 3.]);
+    assert_eq!(supply_rates(&game), [2., 4., 3., 3., 3., 5., 4.]);
     let iron = crate::name!("iron");
     game.players[0].strategic_resources.insert(iron, 0.);
     game.process_strategic_resources(0);

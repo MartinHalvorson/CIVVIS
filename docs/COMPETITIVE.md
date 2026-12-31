@@ -394,6 +394,10 @@ That is the mod's database. Its text for Országház says 25%. Not carried: Jebe
 Amenities from improved Strategic resources, the Natural Wonders that Machu Picchu counts
 as Mountains, Warrior Monks for Faith beside Kotoku-in, and Gorgo's bonus from the Alhambra.
 
+Every player gets 1 Niter, Coal, Oil, Aluminum and Uranium a turn from the moment it can
+see the resource, with or without a source (`tools/civ6_bbg_supplies.py` checks the rows).
+Not carried: 1 Favor a turn less for a player who holds a city taken from a city-state.
+
 The World Congress is the league's too, 16 of its resolutions
 (`tools/civ6_congress.py` reads the mod's database, `data/parameters.json` has CIVVIS's):
 

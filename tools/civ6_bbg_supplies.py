@@ -20,6 +20,33 @@ SUPPLIES = {
 }
 
 
+# ``Game::league_base_income``: one of each a turn, for all the major leaders.
+EVERY_PLAYER = ("ALUMINUM", "COAL", "NITER", "OIL", "URANIUM")
+
+
+def everybody(tables):
+    """Fail unless every major leader has these grants and no other of their kind."""
+    shared = {key for trait, key in tables["TraitModifiers"] if trait == "TRAIT_LEADER_MAJOR_CIV"}
+    found = {}
+    for key in sorted(shared):
+        details = ability_values.circumstances(tables, key, set())
+        if details["type"] in (IMPORT, EXTRACT):
+            found[key] = details
+    expected = {
+        f"{resource}_BASE_AMOUNT_MODIFIER": {
+            "type": IMPORT, "once": ("0", "0"), "for whom": None,
+            "to what": (None, (("REQUIREMENT_PLAYER_HAS_RESOURCE_VISIBILITY", "0",
+                                (("ResourceType", "RESOURCE_" + resource),), None),)),
+            "arguments": [("Amount", "1"), ("ResourceType", "RESOURCE_" + resource)],
+        }
+        for resource in EVERY_PLAYER
+    }
+    if found != expected:
+        differ = sorted(key for key in found.keys() | expected.keys() if found.get(key) != expected.get(key))
+        raise ValueError(f"Different resources for every player: {differ}")
+    return len(found)
+
+
 def apply(tables, buildings):
     expected = {}
     for building, resources in SUPPLIES.items():

@@ -2430,6 +2430,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         problems.append("Huszár combat grants differ from the city-state roster or suzerainty rules")
     try:
         written["Building resource grants"] = supplies.apply(modded.tables, ours.file("buildings"))
+        written["Resources for every player"] = supplies.everybody(modded.tables)
     except ValueError as error:
         problems.append(str(error))
     try:
