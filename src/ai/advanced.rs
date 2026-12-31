@@ -23291,6 +23291,10 @@ impl AdvancedAi {
                 1
             };
             let attack_reach = attack_range + spec.moves.ceil() as i32;
+            let distance = g.wdist(unit.pos, pos);
+            if distance > attack_reach {
+                return false;
+            }
             // A ranged hostile breaks a stacked guard with the strength it
             // will actually use on the civilian tile.  The melee strength is
             // deliberately lower for units such as the Crossbowman (30
@@ -23303,10 +23307,6 @@ impl AdvancedAi {
                 g.unit_strength(unit, false)
             };
             let attacker = crate::game::effective_strength(attacker_base, unit.hp);
-            let distance = g.wdist(unit.pos, pos);
-            if distance > attack_reach {
-                return false;
-            }
             // T030430Z, turn 62. A 47 HP Swordsman passed the 1.5× test
             // at exactly 45 vs 30. The adjacent Man-at-Arms took both it
             // and the Settler. Check the hit against remaining HP as well.
