@@ -7,7 +7,7 @@
 > — normal Civ VI rules (no modded units or balance changes), fast deterministic
 > AI (not an LLM) running 100% offline inside Civ VI, proven beating Lv 8 Deity
 > with zero AI bonuses (see
-> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) or
+> [Steam Mod: CIVVIS AI fix](https://civvis.ai/steam-mod-civvis-ai-fix/) or
 > [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md)).
 
 CIVVIS was built AI-simulator-first, and its browser client grew up around the

@@ -40,7 +40,8 @@ h3{font-size:13px;letter-spacing:2.4px;color:#ffd577;font-weight:700;margin-bott
 .r{position:relative;display:flex;gap:9px;align-items:baseline;font-size:15.5px;line-height:21px;height:26px;white-space:nowrap}
 .r em{font-style:normal;overflow:hidden;text-overflow:ellipsis;margin-right:auto}
 .r em::before{content:"";display:inline-block;width:8px;height:8px;border-radius:5px;margin:0 6px 1px 1px;background:var(--k);box-shadow:0 0 0 1px #fff5}
-.r small{font-size:14px;color:#bfd1dd}.r strong{color:#ffe07a;font-size:13px}
+.r small{font-size:14px;color:#bfd1dd}.c strong{color:#ffe07a;font-size:13px}
+.r em.winner{color:#ffe07a;font-weight:700}
 .meters{position:absolute;left:15px;right:0;bottom:1px;display:flex;gap:6px}
 .meter,.dots{flex:1;display:flex;height:4.5px;border-radius:3px;background:var(--track,#303947);overflow:hidden}
 .meter:first-child:not(:last-child){flex:1.65}
@@ -239,7 +240,8 @@ function tracker(s) {
   const rows = s.rows.filter(r => r.met && !r.gone);
   const ratio = (value, goal) => value != null && goal > 0 ? value / goal : null;
   const stat = n => '<small>' + num(n) + '</small>';
-  const share = n => s.cityTotal && n != null ? stat(n) + '<small>' + num(100 * n / s.cityTotal) + '%</small>' : stat(n);
+  const share = n => s.cityTotal > 0 && n != null && n <= s.cityTotal
+    ? stat(n) + '<small>' + num(100 * n / s.cityTotal) + '%</small>' : stat(n);
   const most = key => Math.max(1, ...rows.map(r => r[key] ?? 0));
 
   function lane(kind, title, tone, hint, detail) {
@@ -248,8 +250,8 @@ function tracker(s) {
       const won = Boolean(kind && r.won && s.victory === kind);
       const fields = detail(r);
       if (!fields && !won) continue;
-      const [rank, text, bars] = fields || [[], '', ''];
-      entries.push({r, won, rank, text, bars});
+      const [rank, text, bars, reached] = fields || [[], '', ''];
+      entries.push({r, won, rank, text, bars, reached});
     }
     entries.sort((a, b) => {
       if (a.won !== b.won) return b.won - a.won;
@@ -260,11 +262,17 @@ function tracker(s) {
       return a.r.id - b.r.id;
     });
     const empty = kind === 'Religious' ? 'No religion reported yet' : 'Awaiting the first rankings';
-    return '<div class="c" style="--tone:' + tone + '"><div class="t l">' + title + '<span>' + hint + '</span></div>' +
+    // The result sometimes arrives before the last numbers. Only keep the
+    // figures next to a win when that reading also shows a completed race.
+    const badge = '<strong>WON</strong>';
+    const complete = entries[0]?.won && entries[0].reached;
+    return '<div class="c" style="--tone:' + tone + '"><div class="t l">' + title + (complete ? badge : '') + '<span>' + hint + '</span></div>' +
       (entries.length ? '' : '<p>' + empty + '</p>') +
-      entries.slice(0, 3).map(({r, won, text, bars}) =>
-        '<div class="r" style="--k:' + r.colors[0] + '"><em>' + esc(r.name) + '</em>' +
-        (won ? '<strong>WON</strong>' : text) + '<div class="meters">' + (won ? meter(1) : bars) + '</div></div>').join('') + '</div>';
+      entries.slice(0, 3).map(({r, won, text, bars}) => {
+        const resultOnly = won && !complete;
+        return '<div class="r" style="--k:' + r.colors[0] + '">' + (won ? '<em class="winner">' : '<em>') + esc(r.name) + '</em>' +
+          (resultOnly ? badge : text) + '<div class="meters">' + (resultOnly ? meter(1) : bars) + '</div></div>';
+      }).join('') + '</div>';
   }
 
   const science = lane('Science', 'SCIENCE', '#69c8ff', 'TECHS · SPACE RACE', r => {
@@ -276,31 +284,31 @@ function tracker(s) {
     const speed = r.speed == null ? '' : '<small>+' + num(r.speed) + ' ly/t</small>';
     const text = flying ? num(r.distance) + '/' + num(r.goal) + ' ly' + speed : num(r.launches) + '/4';
     return [[flying ? 4 : r.launches, flight, r.techs, r.science], stat(r.techs) + text,
-            meter(ratio(r.techs, s.techTotal)) + race];
+            meter(ratio(r.techs, s.techTotal)) + race, flight >= 1];
   });
   const culture = lane('Culture', 'CULTURE', '#d59bff', 'CIVICS · TOURISTS', r => {
     if (r.civics == null && r.tourists == null) return;
     const progress = ratio(r.tourists, r.needed);
     const estimate = !s.over && r.cultureTurns > 0 && r.cultureTurns < 100 ? '<small>~' + Math.ceil(r.cultureTurns) + 't</small>' : '';
     return [[progress, r.tourists, r.civics, r.culture], stat(r.civics) + num(r.tourists) + '/' + num(r.needed) + estimate,
-            meter(ratio(r.civics, s.civicTotal)) + meter(progress)];
+            meter(ratio(r.civics, s.civicTotal)) + meter(progress), progress >= 1];
   });
   const religion = lane('Religious', 'RELIGION', '#f3f0d8', 'CITIES · CIVS', r => {
     if (r.faiths == null) return;
     const progress = ratio(r.converted, r.religionTarget);
     return [[progress, r.faiths], share(r.faiths) + num(r.converted) + '/' + num(r.religionTarget),
-            meter(ratio(r.faiths, s.cityTotal)) + meter(progress)];
+            meter(ratio(r.faiths, s.cityTotal)) + meter(progress), progress >= 1];
   });
   const domination = lane('Domination', 'DOMINATION', '#ff8880', 'CITIES · CAPITALS', r => {
     if (r.capitals == null) return;
     return [[r.capitals, r.city, r.mil], share(r.city) + num(r.capitals) + '/' + s.rows.length,
-            meter(ratio(r.city, s.cityTotal)) + meter(r.capitals / s.rows.length)];
+            meter(ratio(r.city, s.cityTotal)) + meter(r.capitals / s.rows.length), r.capitals >= s.rows.length];
   });
-  const points = (key, max) => r => r[key] == null ? null : [[r[key]], num(r[key]), meter(r[key] / max)];
+  const points = (key, max) => r => r[key] == null ? null : [[r[key]], num(r[key]), meter(r[key] / max), r[key] >= max];
   const score = lane('Score', 'SCORE', '#ffe07a', 'TURN ' + s.turn + '/' + s.max, points('score', most('score')));
   const sixth = s.diplomatic
     ? lane('Diplomatic', 'DIPLOMACY', '#80eabe', 'VICTORY POINTS', r =>
-        r.dvp == null ? null : [[r.dvp], num(r.dvp) + '/20', meter(r.dvp / 20)])
+        r.dvp == null ? null : [[r.dvp], num(r.dvp) + '/20', meter(r.dvp / 20), r.dvp >= 20])
     : lane(null, 'MILITARY', '#ffab96', 'STRENGTH', points('mil', most('mil')));
   return science + culture + religion + domination + score + sixth;
 }

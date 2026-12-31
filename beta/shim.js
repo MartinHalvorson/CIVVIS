@@ -525,6 +525,8 @@
 
   function ask(method, path, body, raw = false) {
     if (takingOver) return takingOver.then(() => ask(method, path, body, raw));
+    if (turnOpening) return turnOpening.then(() => ask(method, path, body, raw));
+    if (!keepsTurnAhead(method, path)) dropTurnAhead();
     return new Promise((resolve, reject) => {
       const id = nextId++;
       pending.set(id, { resolve, reject, path, raw });
@@ -630,9 +632,12 @@
 
   // A new engine that is `from` as it stands: its memory between two of its
   // requests, so it is everything `from` was asked before this, and nothing
-  // asked after.
-  async function forkOf(from) {
-    const { module, memory } = await tell(from, { fork: "leave", wasmUrl: WASM_URL }, [], "/forks", true);
+  // asked after. An `idle` one is not made, and `null` is the answer, while
+  // making it would keep the engine's other requests waiting (`worker.js`).
+  async function forkOf(from, idle = false) {
+    const left = await tell(from, { fork: "leave", idle, wasmUrl: WASM_URL }, [], "/forks", true);
+    if (!left) return null;
+    const { module, memory } = left;
     const home = new Worker(ENGINE_SCRIPT);
     home.onmessage = answered;
     home.onerror = (event) => release(home, event.message || "a world's engine stopped");
@@ -916,6 +921,8 @@
     if (!Number.isInteger(count) || count < 0 || count > FORKS_MOST) {
       throw new Error(`a count of forks is 0 to ${FORKS_MOST}`);
     }
+    // An engine about to be another one (`takeTurnAhead`) is not copied.
+    if (turnOpening) await turnOpening;
     const started = performance.now();
     while (forks.length > count) release(forks.pop(), "that fork was let go");
     if (count === 0) return { forks: 0 };
@@ -1878,6 +1885,7 @@
     report.stopped = { error, seed: world && world.seed, turn: world && world.turn };
     console.error(`CIVVIS: the engine stopped: ${error}`);
     dropAhead(false);
+    dropTurnAhead();
     endPausedHolds();
     finaleEndsAt = null;
     const now = Date.now();
@@ -1906,6 +1914,134 @@
     const state = await window.fetch("/state").then((answer) => answer.json());
     if (state.error || typeof window.render !== "function" || typeof window.adoptTiles !== "function") return;
     window.render(window.adoptTiles(state));
+  }
+
+  // ------------------------------------------------ the next turn, played ahead
+  //
+  // In a played game every rival moves when the person ends the turn, and the
+  // person waited for all of them: 40 ms at turn 40 on a fast computer, 150
+  // at turn 125, and several times that on a slow one or at a large table.
+  // Before that the engine stood idle, for as long as the person looked at
+  // the map.
+  //
+  // So once the page says that nothing is left to order (`civvisTurnReady`,
+  // called by `drawTurnLoop` in web/assets/app.js), or that the person steps
+  // the AI Debugger a turn at a time (`debugStep`), the turn is ended on a
+  // fork (`forkOf`). When the person then ends it with the very request the
+  // fork was given, the answer is the fork's, and the fork is the page's
+  // engine from there on. A fork is the engine's memory, byte for byte, and
+  // the engine reads nothing else, so it is the turn the engine would have
+  // played: rivals, chance, saved game and all.
+  //
+  // Anything asked of the engine in between that may change the world drops
+  // the fork (`keepsTurnAhead`), and so does an answer that gives the page
+  // another list of tiles, since the request names the list (`tiles_held`).
+  // What does not work out costs nothing but the other core: the engine
+  // itself has not moved, and plays the turn as it always did.
+  //
+  // `?turnahead=0` turns it off, which is how its effect is measured. A phone
+  // or a computer with little memory never does it: late in a game the engine
+  // holds some 300 MB, and the fork as much again.
+  const TURN_AHEAD = GOES_ON && new URL(window.location.href).searchParams.get("turnahead") !== "0" &&
+    (navigator.hardwareConcurrency || 0) >= 4 && (navigator.deviceMemory || 8) > 4 &&
+    !/iPhone|iPad|Android/.test(navigator.userAgent) &&
+    !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); // an iPad that says it is a Mac
+  // Orders come in bursts: units walked on as a turn opens, a city's queue.
+  const TURN_AHEAD_AFTER_MS = 60;
+  // Forks in one turn that the person then went on giving orders after, and
+  // forks in a row that could not be made or stopped: then no more of them.
+  const TURN_AHEAD_UNUSED_MOST = 4;
+  const TURN_AHEAD_FAILED_MOST = 3;
+  let turnSoon = null; // { body, timer }: about to be played
+  let turnAhead = null; // { body, engine, answer, gone }: being played, or played
+  let turnOpening = null; // while the person's End Turn is answered by a fork
+  let turnAheadOf = null; // the turn the count below is of
+  let turnAheadUnused = 0;
+  let turnAheadFailed = 0;
+  report.turnAheadPlayed = 0; // turns a fork has played
+  report.turnAheadHits = 0;   // and those the person then ended just so
+  report.turnAheadMisses = 0;
+
+  // The requests that leave the world as it is (`only_reads`, src/server/panes.rs),
+  // but for a read that names the frame it holds: that one asks for the next.
+  function keepsTurnAhead(method, path) {
+    if (method === "GET") return !/[?&]have=/.test(path);
+    return path === "/route" || path === "/forecast" || path === "/shop" || path === "/intel";
+  }
+
+  function dropTurnAhead() {
+    if (turnSoon) { clearTimeout(turnSoon.timer); turnSoon = null; }
+    if (!turnAhead) return;
+    const held = turnAhead;
+    turnAhead = null;
+    held.gone = true;
+    report.turnAheadMisses++;
+    turnAheadUnused++;
+    if (held.engine) letTurnGo(held.engine);
+  }
+
+  function letTurnGo(engine) {
+    release(engine, "that turn was not the one played");
+    meters.delete(engine);
+  }
+
+  // The page has nothing left to order, and would end the turn with `body`.
+  // It says so each time it draws the button.
+  window.civvisTurnReady = (body, path = "/action") => {
+    const now = turnAhead || turnSoon;
+    if (!TURN_AHEAD || (now && now.body === body && now.path === path)) return;
+    dropTurnAhead();
+    turnSoon = { body, path, timer: setTimeout(() => { turnSoon = null; playTurnAhead(body, path); }, TURN_AHEAD_AFTER_MS) };
+  };
+
+  function playTurnAhead(body, path) {
+    if (takingOver || turnOpening || overForGood || halvesHeld || forks.length || !onTable || !onTable.played ||
+        document.visibilityState === "hidden" || turnAheadFailed >= TURN_AHEAD_FAILED_MOST) return;
+    const turn = `${onTable.seed}:${onTable.turn}`;
+    if (turnAheadOf !== turn) { turnAheadOf = turn; turnAheadUnused = 0; }
+    if (turnAheadUnused >= TURN_AHEAD_UNUSED_MOST) return;
+    const held = turnAhead = { body, path, engine: null, answer: null, gone: false };
+    held.answer = forkOf(worker, true).then((engine) => {
+      if (!engine) return null; // not yet: the page asks again as it draws
+      if (held.gone) { letTurnGo(engine); throw new Error("that turn was not the one played"); }
+      held.engine = engine;
+      return tell(engine, { method: "POST", path, body, wasmUrl: WASM_URL, seed: OPENING_SEED }, [], path, true);
+    });
+    held.answer.then((bytes) => {
+      if (bytes) report.turnAheadPlayed++;
+      else if (turnAhead === held) turnAhead = null;
+    }, () => {
+      if (!held.gone) turnAheadFailed++;
+      if (turnAhead === held) { turnAhead = null; if (held.engine) letTurnGo(held.engine); }
+    });
+  }
+
+  // The person ends the turn: the fork's answer, where a fork is playing it or
+  // has. One that is still being made is behind an engine that starts now.
+  function takeTurnAhead(method, target, body) {
+    const held = turnAhead;
+    if (!held || !held.engine || method !== "POST" || target !== held.path || held.body !== body) return null;
+    turnAhead = null;
+    const was = worker;
+    const opened = held.answer.then((bytes) => {
+      const answer = JSON.parse(UTF8_DECODER.decode(bytes));
+      held.engine.onerror = was.onerror;
+      worker = held.engine;
+      report.turnAheadHits++;
+      turnAheadFailed = 0;
+      // The engine before it is let go behind whatever it was still asked.
+      const done = () => letTurnGo(was);
+      tell(was, { method: "GET", path: "/runtime", body: "", wasmUrl: WASM_URL, seed: OPENING_SEED }, [], "/runtime", true)
+        .then(done, done);
+      return answer;
+    }, () => {
+      letTurnGo(held.engine);
+      return tell(was, { method, path: target, body, wasmUrl: WASM_URL, seed: OPENING_SEED }, [], target, false);
+    });
+    // Whatever is asked meanwhile is asked of the engine that has the new turn.
+    const settled = () => { turnOpening = null; };
+    turnOpening = opened.then(settled, settled);
+    return opened;
   }
 
   // Another engine with a world in it. Says which: "save", "new", or null.
@@ -2115,7 +2251,7 @@
     const reusedPaused = pausedKey !== null && pausedAnswer !== null && pausedAnswer.key === pausedKey;
     let answer = reusedPaused
       ? clonePausedAnswer(pausedAnswer.answer)
-      : await ((worldRead && takeAhead(target)) || askOpening(method, target, body));
+      : await ((worldRead && takeAhead(target)) || takeTurnAhead(method, target, body) || askOpening(method, target, body));
     if (!reusedPaused && pausedKey !== null && paused && answer &&
         answer.paused === true && !answer.error && answer.autosave_due == null) {
       pausedAnswer = { key: pausedKey, answer: clonePausedAnswer(answer) };

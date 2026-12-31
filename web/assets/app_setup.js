@@ -211,7 +211,11 @@ function endTurnSeek() {
 function syncTurnSeek(st) {
   const row = document.getElementById("seek-row"), trail = SPEC ? st.trail : null, {step, pressed} = TURN_SEEK;
   // The picture of a game being played elsewhere has no turns to go to.
-  if (row.hidden !== (SPEC && !trail)) row.hidden = SPEC && !trail;
+  const none = SPEC && !trail;
+  if (row.hidden !== none) {
+    row.hidden = none;
+    document.querySelector(".shortcut-arrows")?.classList.toggle("no-turns", none); // the arrow keys go with the row
+  }
   if (!trail) return;
   const at = step?.to ?? st.turn, over = !step && gameFinished(st);
   // An arena is fought in one era. Every game sends `tactics`, so that says nothing.
