@@ -15,5 +15,5 @@ with ThreadPoolExecutor(4) as pool:
     for options, code, err in pool.map(play, [g for g in C.drawn_games(count, seed) if not only or only in g]):
         if code:
             bad += 1
-            print("CRASH", code, " ".join(options), "\n", err[max(0, err.find("panicked at") - 200):][:9000], flush=True)
+            print("\n".join(l[:3000] for l in err.splitlines() if l.startswith("DIAG"))); print("CRASH", code, " ".join(options), "\n", err[max(0, err.find("panicked at") - 200):][:9000], flush=True)
 print("done", bad, "crashed")

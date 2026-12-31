@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        games: ['16 120 945622', '15 120']
+        games: ['16 120 945622']
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_CI_DEBUG: line-tables-only
@@ -31,5 +31,6 @@ jobs:
             !/docs/eval/
             !/docs/gene_screens/
       - uses: dtolnay/rust-toolchain@stable
+      - run: git apply -v "$RUNNER_TEMP/lab/crash.patch"
       - run: cargo build --features developer-tools --profile ci --bin gene_screen
       - run: python3 "$RUNNER_TEMP/lab/find_crash.py" target/ci/gene_screen ${{ matrix.games }}
