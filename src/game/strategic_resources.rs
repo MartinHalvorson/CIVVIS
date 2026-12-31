@@ -598,6 +598,15 @@ impl Game {
         f64::from(u8::from(given))
     }
 
+    /// The player's income of `res` without the one a turn that the league gives
+    /// everybody: what it has found for itself. A rule that looks for a first source
+    /// asks this.
+    pub fn strategic_income_of_its_own(&self, pid: usize, res: &str) -> f64 {
+        let resource = StrategicNames::get().resource_name(res);
+        let rate = self.strategic_resource_rate(pid, res);
+        (rate - self.league_base_income(pid, resource)).max(0.0)
+    }
+
     /// What a policy card pays each turn of a resource its owner can see,
     /// with or without a source of it. Only the league's rules have such cards.
     fn card_resource_income(&self, pid: usize, resource: Name, names: &StrategicNames) -> f64 {

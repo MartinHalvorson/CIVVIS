@@ -36,7 +36,7 @@ impl AdvancedAi {
                 let resource = next.requires_resource?;
                 (g.resource_visible_to(pid, resource.as_str())
                     && g.strategic_stockpile(pid, resource) <= 10.0
-                    && g.strategic_resource_rate(pid, resource.as_str()) <= 0.0)
+                    && g.strategic_income_of_its_own(pid, resource.as_str()) <= 0.0)
                     .then_some(resource)
             })
             .collect();
@@ -45,7 +45,7 @@ impl AdvancedAi {
             if g.rules.resources.contains_key(resource)
                 && g.resource_visible_to(pid, res_name)
                 && g.strategic_stockpile(pid, resource) <= 10.0
-                && g.strategic_resource_rate(pid, res_name) <= 0.0
+                && g.strategic_income_of_its_own(pid, res_name) <= 0.0
             {
                 needed.insert(resource);
             }
@@ -99,7 +99,7 @@ impl AdvancedAi {
                     let resource = next.requires_resource?;
                     (g.resource_visible_to(pid, resource.as_str())
                         && g.strategic_stockpile(pid, resource) <= 0.0
-                        && g.strategic_resource_rate(pid, resource.as_str()) <= 0.0)
+                        && g.strategic_income_of_its_own(pid, resource.as_str()) <= 0.0)
                         .then_some(resource)
                 })
                 .collect()

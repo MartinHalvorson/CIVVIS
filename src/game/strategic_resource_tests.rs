@@ -59,6 +59,7 @@ fn the_league_gives_every_major_player_one_of_each_late_resource_it_can_see() {
     game.players[0].strategic_resources.insert(coal, 0.);
     game.process_strategic_resources(0);
     assert_eq!(game.strategic_stockpile(0, coal), 1.);
+    assert_eq!(game.strategic_income_of_its_own(0, "coal"), 0.);
     let mut unseen = game.clone();
     unseen.players[0].techs.clear();
     assert_eq!(supply_rates(&unseen), [0.; 7]);
