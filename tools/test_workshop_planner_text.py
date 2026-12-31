@@ -148,7 +148,7 @@ local function check(text,key,a,b)
     M.step=saved
     assert(left==0 and m[16]==(at and 1 or 0) and m[17]==(at and at-1 or -1))
 end
-for _,key in ipairs({'"turn"','aaaaaa','ababab','a\0\255a\0\255','abcdefg','1234567890',
+for _,key in ipairs({'"turn"','aaaaaa','ababab','ababac','a\0\255a\0\255','abcdefg','1234567890',
                      '1234567890a','UNIT_ANTI_TANKS','0123456789abcdefgh','0123456789abcdefghi',
                      'aaaaaaaaaaaaabcdefghijk','abcabcabcabcabcabcabcabc','aaaaabaaaaaaaaaaaaaa'}) do
     -- A complete key just beyond the slice must not turn a miss into a hit.
@@ -171,6 +171,13 @@ local key="UNIT_CAVALRY_UPGRADE"
 check(("UNIT_CAVALRY_ATTACK"):rep(300)..key,key,4097,1026)
 key="WORDabcdefghijklmno"
 check(("WORD"):rep(300).."?"..key,key,4096,1025)
+-- Two close false hits. A real match can follow the group immediately,
+-- including across a boundary between 512-word blocks.
+for _,width in ipairs({0,2016,2032,2048}) do
+    for i=0,15 do
+        check(("?"):rep(width)..("WORD"):rep(8)..("?"):rep(i)..key,key,4096,1027)
+    end
+end
 
 -- Count reads of the haystack alone. A repeated prefix must not cause
 -- the full key to be compared at every word.
@@ -188,6 +195,8 @@ local function miss(text,key,limit)
     assert(view[16]==0 and reads>0 and reads<=limit,reads)
 end
 miss(("?"):rep(8192),key,512)
+-- A lone false hit should leave the rest of the scan at full stride.
+miss(("?"):rep(12).."WORD"..("?"):rep(8176),key,520)
 miss(("WORD"):rep(2048),"WORDabcdefg",2048+4)
 miss(("a"):rep(8192),"aaaaaaaaaaaaabcdefghijk",2048)
 """

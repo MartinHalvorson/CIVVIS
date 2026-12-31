@@ -106,15 +106,17 @@ do
         local load32 = M.load32
         local head, tail = load32(m,b), load32(m,b+k-4)
         if k==6 then
-            -- Six bytes may split into two threes. In that case only
-            -- the low three bytes of this word belong to the key.
+            -- Six bytes may split into two threes. In all four alignments
+            -- the low three bytes can rule a word out in one lookup.
             local mid, low = load32(m,b+1), (tail-tail%256)/256
+            local want = {[head%16777216]=true, [mid%16777216]=true,
+                [tail%16777216]=true, [low]=true}
             while i<stop do
                 local pause = i+512
                 if pause>stop then pause=stop end
                 for j=i,pause-1 do
                     local u = m[j]
-                    if u%16777216==low or u==tail or u==mid or u==head then
+                    if want[u%16777216] then
                         -- Try all four alignments in order of start.
                         local p, offset = 4*j
                         if u%16777216==low and p-3>=a and p-3<=last and load32(m,p-3)==head then
@@ -155,27 +157,39 @@ do
             end
             want[word] = s
         end
-        -- A repeated word or a common prefix can give a long run of
-        -- false matches. Fall back to just the last seven bytes.
+        -- With a repeated word in the key, stick to its last seven bytes.
+        -- Do the same if the extra offsets give two false hits within
+        -- eight words. A single shared prefix can occur in a long log.
         if prior then stride,start = 1,k-7 end
+        local near = -1
         while i<stop do
             local pause = i+512
             if pause>stop then pause=stop end
-            local j = i
-            while j<pause do
-                local s = want[m[j]]
-                while s and s>=start do
-                    -- The largest offset gives the earliest start.
-                    local p = j*4-s
-                    if p>=a and p<=last and same(m,p,b,k,head,tail) then
-                        m[o]=1 m[o+1]=p-a
-                        return
+            local from = i
+            repeat
+                local first = from
+                from = nil
+                for j=first,pause-1,stride do
+                    local s = want[m[j]]
+                    if s and s>=start then
+                        repeat
+                            -- The largest offset gives the earliest start.
+                            local p = j*4-s
+                            if p>=a and p<=last and same(m,p,b,k,head,tail) then
+                                m[o]=1 m[o+1]=p-a
+                                return
+                            end
+                            if s<k-7 then
+                                -- Finish this group, then change stride at the next.
+                                if j<=near then from,stride,start = j+stride,1,k-7 end
+                                near = j+8
+                            end
+                            s = prior and prior[s]
+                        until not s or s<start
+                        if from then break end
                     end
-                    if s<k-7 then stride,start = 1,k-7 end
-                    s = prior and prior[s]
                 end
-                j = j+stride
-            end
+            until not from
             M.step(m,(pause-i)/4)
             i = pause
         end
