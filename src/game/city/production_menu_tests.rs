@@ -561,3 +561,67 @@ fn a_broken_encampment_wall_holds_up_the_next_walls() {
     (city.wall_hp, city.encampment_wall_hp) = (99, 100);
     assert_eq!(offered(&g), (false, false));
 }
+
+#[test]
+fn district_offers_narrow_the_sites_before_ranking_them() {
+    let (mut game, cid) = capital();
+    let campus = crate::name!("campus");
+    game.players[0].techs.insert(crate::name!("writing"));
+    let centre = game.cities[&cid].pos;
+    for pos in game.nbrs(centre) {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+    }
+    let sites = game.district_sites(cid, campus);
+    assert!(sites.len() >= 4);
+    let offered = |game: &Game| {
+        let items = game.fresh_producible_items(0, cid);
+        // The trace still enumerates each district's sites separately.
+        let _trace = game.trace_policy_reads(0);
+        assert_eq!(items, game.fresh_producible_items(0, cid));
+        items
+            .into_iter()
+            .filter_map(|item| match item {
+                Item::District { district, pos } if district == campus => Some(pos),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let best = offered(&game);
+    assert_eq!(best.len(), 2);
+    let rest: Vec<_> = sites
+        .into_iter()
+        .filter(|pos| !best.contains(pos))
+        .collect();
+    for n in 0..=rest.len() {
+        let plots = rest[..n].iter().copied().chain([centre]).collect();
+        game.replace_host_menus(
+            BTreeMap::new(),
+            BTreeMap::new(),
+            [(cid, [(campus, plots)].into())].into(),
+        );
+        let choices = offered(&game);
+        assert_eq!(choices.len(), n.min(2));
+        assert!(choices.iter().all(|pos| rest[..n].contains(pos)));
+    }
+    // A begun Campus outside the host's list cannot be replaced with a fresh one.
+    game.map
+        .tiles
+        .get_mut(&best[0])
+        .unwrap()
+        .district_foundation = Some(crate::world::DistrictFoundation {
+        district: campus,
+        cost: 25.0,
+    });
+    assert!(offered(&game).is_empty());
+    Arc::make_mut(&mut game.host_district_plots)
+        .get_mut(&cid)
+        .unwrap()
+        .get_mut(&campus)
+        .unwrap()
+        .insert(best[0]);
+    assert_eq!(offered(&game), vec![best[0]]);
+}

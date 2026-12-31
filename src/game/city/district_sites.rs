@@ -1153,6 +1153,7 @@ impl Game {
         spec: &crate::rules::DistrictSpec,
         accepts_new_city_gates: bool,
         want_extra_dry_pad: bool,
+        offered: Option<&BTreeSet<Pos>>,
         items: &mut Vec<Item>,
     ) {
         if !self.blocked_districts.is_empty()
@@ -1212,8 +1213,12 @@ impl Game {
         if !scan.foundations.is_empty() {
             for &(pos, fd, _) in &scan.foundations {
                 if fd == dname {
+                    // Even a foundation absent from the host offer still
+                    // prevents a fresh start elsewhere.
                     is_begun = true;
-                    if !self.map.tiles[&pos].flooded {
+                    if !self.map.tiles[&pos].flooded
+                        && offered.is_none_or(|sites| sites.contains(&pos))
+                    {
                         foundations.push(pos);
                     }
                 }
@@ -1362,7 +1367,11 @@ impl Game {
             };
 
             for st in &scan.tiles {
-                if (st.flags & SITE_DIST_BASE_OK) == 0 {
+                // Intersect with the complete offer before ranking, as
+                // `host_offered_district_sites` does for the separate walk.
+                if (st.flags & SITE_DIST_BASE_OK) == 0
+                    || offered.is_some_and(|sites| !sites.contains(&st.pos))
+                {
                     continue;
                 }
                 if gaul_specialty && st.dist == 1 {
