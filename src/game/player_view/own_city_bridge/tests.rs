@@ -256,6 +256,10 @@ fn where_only_routes_part_the_two_the_view_takes_the_rest() {
 fn a_city_its_routes_feed_is_worked_out_where_they_are_not_known() {
     let (mut game, home, _) = two_empires();
     let sister = game.found_city_for(0, (8, 18), None);
+    // On grass each citizen feeds itself, and where all plots are worked nobody has a choice.
+    for plot in game.cities[&home].owned_tiles.clone() {
+        game.map.tiles.get_mut(&plot).unwrap().terrain = crate::name!("plains");
+    }
     let mut answers = BTreeSet::new();
     for pop in 1..=16 {
         game.cities.get_mut(&home).unwrap().pop = pop;
