@@ -1242,7 +1242,7 @@ class TheSiteList(unittest.TestCase):
                 # The order asked on 2026-12-25 (operator: "first lets have battle
                 # civvis... then civvis, then ai debugger, then home, then
                 # other").
-                ("site-link", "../../battle-civvis-ai-in-civ-6/", 'Battle CIVVIS AI in Civ 6 ⚔️'),
+                ("site-link", "../../steam-mod-civvis-ai-fix/", 'Steam Mod:\nCIVVIS AI fix'),
                 ("site-link", "../../", "CIVVIS"),
                 ("site-link", "../../debugger", "AI Debugger"),
                 ("site-link", "../../home/", "Home"),
