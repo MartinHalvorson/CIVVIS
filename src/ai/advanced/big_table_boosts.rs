@@ -28,6 +28,7 @@ use super::{AdvancedAi, StrategicPlan, VictoryTarget};
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
 use crate::reasoning::plain;
+use crate::shared_sort::SharedSort;
 use crate::think;
 
 /// How many unknown steps before the node, itself not counted, it looks ahead.
@@ -190,7 +191,7 @@ impl AdvancedAi {
                 });
             }
         }
-        wants.sort_by(|a, b| b.worth.total_cmp(&a.worth).then(a.node.cmp(&b.node)));
+        wants.sort_by_shared(|a, b| b.worth.total_cmp(&a.worth).then(a.node.cmp(&b.node)));
         wants
     }
 
@@ -340,7 +341,7 @@ impl AdvancedAi {
             if offers.len() < missing {
                 continue;
             }
-            offers.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
+            offers.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
             offers.truncate(missing);
             let price: f64 = offers.iter().map(|offer| offer.1).sum();
             if price > PRICE * want.worth {
@@ -384,7 +385,7 @@ impl AdvancedAi {
             if offers.len() < missing {
                 continue;
             }
-            offers.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            offers.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             offers.truncate(missing);
             let bill: f64 = offers.iter().map(|offer| offer.0).sum();
             if bill > GOLD_PRICE * want.worth || g.players[pid].gold - bill < GOLD_KEPT {
@@ -400,3 +401,6 @@ impl AdvancedAi {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
