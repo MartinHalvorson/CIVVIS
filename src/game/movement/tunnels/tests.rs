@@ -247,7 +247,7 @@ fn ships_and_embarked_units_do_not_go_through() {
 }
 
 #[test]
-fn searches_share_the_exits_until_the_board_can_change() {
+fn searches_share_exits_but_a_new_shore_has_its_own() {
     let (mut g, horse, here, there) = at_the_north_hole("horseman");
     let ship = g.spawn_unit("galley", 0, here);
     let from = g.map.tiles.index_of(here).unwrap();
@@ -257,24 +257,23 @@ fn searches_share_the_exits_until_the_board_can_change() {
         let expected = g.ways_from(&tunnels, from);
         assert_eq!(expected.contains(&to), dry);
         let ask = |unit| g.ways_through(&tunnels, &g.units[&unit], from);
-        let memo = &g.memo.tunnel_exits;
+        let kept = || KEPT.with_borrow(|boards| boards[0].exits.as_ref()?.from.get(&from).cloned());
+        assert!(ask(ship).is_empty());
+        assert!(kept().is_none());
         assert_eq!(ask(horse), expected);
-        assert!(memo.get(&from).is_none());
-        {
-            let _search = g.movement_query_memo();
-            assert!(ask(ship).is_empty());
-            assert!(memo.get(&from).is_none());
-            assert_eq!(ask(horse), expected);
-            assert_eq!(memo.get(&from).as_ref(), Some(&expected));
-            let _nested = g.query_memo();
-            assert_eq!(ask(horse), expected);
-            assert!(ask(ship).is_empty());
-        }
-        assert!(memo.get(&from).is_none());
+        assert_eq!(kept().as_ref(), Some(&expected));
+        let _search = g.movement_query_memo();
+        assert_eq!(ask(horse), expected);
+        assert!(ask(ship).is_empty());
     };
     check(&g, true);
+    let dry = g.clone();
     g.map.tiles.get_mut(&there).unwrap().terrain = crate::name!("coast");
     check(&g, false);
+    // A search on a second board may have brought its tunnels to the front.
+    let wet = g.tunnels().unwrap();
+    dry.tunnels().unwrap();
+    assert!(!g.ways_through(&wet, &g.units[&horse], from).contains(&to));
     g.map.tiles.get_mut(&there).unwrap().terrain = crate::name!("plains");
     check(&g, true);
 }

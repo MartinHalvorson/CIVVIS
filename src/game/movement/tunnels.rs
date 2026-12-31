@@ -45,6 +45,14 @@ pub(crate) struct Tunnels {
 struct KeptTunnels {
     grid: crate::world::TileGridWeak,
     tunnels: Option<Arc<Tunnels>>,
+    // A mountain range survives a change to a shore. Its exits do not.
+    exits: Option<Box<Exits>>,
+}
+
+struct Exits {
+    shape: (crate::world::Topology, i32),
+    rules: u64,
+    from: BTreeMap<usize, Vec<usize>>,
 }
 
 thread_local! {
@@ -244,6 +252,7 @@ impl Game {
                 KeptTunnels {
                     grid: grid.weak_token(),
                     tunnels: tunnels.clone(),
+                    exits: None,
                 },
             );
             tunnels
@@ -277,16 +286,45 @@ impl Game {
         {
             return Vec::new();
         }
-        // Once ships have been ruled out, the exits depend on the ground
-        // alone. Keep them only for the life of a read-only movement query.
-        // A single range could connect every entrance to every other, so
-        // leave large networks uncached (at most 128 x 128 indices kept).
-        let exits = &self.memo.tunnel_exits;
-        if exits.is_open() && tunnels.beside.len() <= 128 {
-            exits.remembered(from, || self.ways_from(tunnels, from))
-        } else {
-            self.ways_from(tunnels, from)
+        // A rival can search thousands of roads through the same few
+        // entrances. Keep their exits on the exact board that was read.
+        // Bound the space even if every door leads to every other one.
+        use crate::world::Topology;
+        let map = &self.map;
+        if tunnels.beside.len() > 64
+            || !matches!(map.topology, Topology::Cylinder | Topology::Rectangle)
+            || map.sphere().is_some()
+        {
+            return self.ways_from(tunnels, from);
         }
+        KEPT.with_borrow_mut(|kept| {
+            let Some(board) = kept.first_mut().filter(|board| {
+                board.grid.matches(&map.tiles)
+                    && board
+                        .tunnels
+                        .as_deref()
+                        .is_some_and(|t| std::ptr::eq(t, tunnels))
+            }) else {
+                return self.ways_from(tunnels, from);
+            };
+            let shape = (map.topology, map.width);
+            let rules = self.rules.id();
+            let exits = board.exits.get_or_insert_with(|| {
+                Box::new(Exits {
+                    shape,
+                    rules,
+                    from: BTreeMap::new(),
+                })
+            });
+            if exits.shape != shape || exits.rules != rules {
+                return self.ways_from(tunnels, from);
+            }
+            exits
+                .from
+                .entry(from)
+                .or_insert_with(|| self.ways_from(tunnels, from))
+                .clone()
+        })
     }
 
     /// The same for the Trader of a route, which no borders stop, from every
