@@ -430,7 +430,10 @@ fn next_tile_memory_epoch() -> u64 {
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
-const TILE_MEMORY_WRITE_LOG: usize = 64;
+/// How many writes a memory can name. Late in a game a player who shares an ally's sight sees
+/// more than a hundred tiles change from one turn to the next, and a view whose player's
+/// memory cannot name them is built from the whole map.
+const TILE_MEMORY_WRITE_LOG: usize = 512;
 
 /// JSON cannot directly encode tuple-keyed maps. Keep fast position lookup at
 /// runtime while serializing player map memory as a stable list of snapshots.

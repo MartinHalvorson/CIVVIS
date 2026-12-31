@@ -3763,7 +3763,7 @@ impl Game {
             return None;
         }
         let mem_written = memory.writes_since(&cached.memories)?;
-        if mem_written.len() > 256 {
+        if mem_written.len() > 512 {
             return None;
         }
         let src_tiles = self.map.tiles.values().as_slice();
