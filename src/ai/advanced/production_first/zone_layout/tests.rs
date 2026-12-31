@@ -128,3 +128,20 @@ fn only_a_science_seat_among_ten_under_the_leagues_rules_lays_its_zones_out() {
     assert_eq!(named(10, BaseRuleset::Civ6, science), None);
     assert_eq!(named(6, BaseRuleset::Bbg, science), None);
 }
+
+/// EXPERIMENT: the coin arms the layout for any goal and at any table.
+#[test]
+fn by_coin_a_seat_at_another_table_lays_its_zones_out() {
+    let named = |coin: bool| {
+        let mut options = crate::game::GameOptions::new(6, 76, 48, 713_021, 250, 0);
+        options.barbarians = false;
+        let mut g = Game::new_with(options);
+        if coin {
+            (g.players[0].counters).insert("exp_zones".to_string(), 1);
+        }
+        AdvancedAi::targeting(VictoryTarget::Culture).lay_out_the_zones(&mut g, 0);
+        g.zone_layout_for
+    };
+    assert_eq!(named(true), Some(0));
+    assert_eq!(named(false), None);
+}

@@ -52,6 +52,14 @@ impl AdvancedAi {
             && Self::the_space_race_decides(g, pid)
     }
 
+    /// EXPERIMENT: whether this seat was dealt `rule` at a table the rule does not answer for.
+    pub(super) fn holds_the_coin(&self, g: &Game, pid: usize, rule: &str) -> bool {
+        self.plays_planning_rules()
+            && !self.base.minor
+            && !self.base.barb
+            && g.players[pid].counters.contains_key(rule)
+    }
+
     /// Its civic comes right after the first government.
     pub(super) fn colosseum_wants_its_civic(&self, g: &Game, pid: usize) -> bool {
         !g.players[pid]

@@ -33,6 +33,7 @@ pub(super) fn play_game_with_target(
     let table = Table::new(profile, genes, game, seed, genomes, change);
     let mut world = table.world();
     let seating = table.seating(&world);
+    deal_the_wider_rules(&mut world, &table, &seating);
     let mut host_only_off: Vec<Vec<String>> = vec![Vec::new(); seating.majors.len()];
     let mut ais: Vec<AdvancedAi> = (0..world.players.len())
         .map(
@@ -109,6 +110,34 @@ pub(super) fn play_game_with_target(
         rows.push(row);
     }
     rows
+}
+
+/// EXPERIMENT: from seed 1,030,000,000 on every measured seat holds the zone layout by a coin
+/// of its own (`exp_zones`) and under the league's rules, on Science or free, the Trader hub
+/// (`exp_hub`), at tables where neither rule answers yet.
+fn deal_the_wider_rules(world: &mut Game, table: &Table<'_>, seating: &Seating) {
+    if !(1_030_000_000..1_031_000_000).contains(&table.seed) {
+        return;
+    }
+    let mut rng = Rng::new(table.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x3C6E_F372_FE94_F82B);
+    let league = world.base_ruleset.uses_bbg();
+    for (index, &pid) in seating.majors.iter().enumerate() {
+        let (zones, hub) = (rng.below(2) == 0, rng.below(2) == 0);
+        if !seating.measured.contains(&pid) {
+            continue;
+        }
+        let races = matches!(
+            table.target(index),
+            SeatPlan::Open | SeatPlan::Lane(VictoryTarget::Science)
+        );
+        let coins = &mut world.players[pid].counters;
+        if zones {
+            coins.insert("exp_zones".to_string(), 1);
+        }
+        if hub && races && league {
+            coins.insert("exp_hub".to_string(), 1);
+        }
+    }
 }
 
 /// What one game is played on and by whom. All of it follows from the profile,

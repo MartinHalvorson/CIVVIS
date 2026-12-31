@@ -33,7 +33,7 @@ const TITLES_FOR_THE_LAUNCHES: [&str; 4] =
 
 impl AdvancedAi {
     fn gathers_its_routes(&self, g: &Game, pid: usize) -> bool {
-        self.plays_the_league_space_race(g, pid)
+        self.plays_the_league_space_race(g, pid) || self.holds_the_coin(g, pid, "exp_hub")
     }
 
     /// Pingala's next title for a seat that gathers its routes in his city, or `None`

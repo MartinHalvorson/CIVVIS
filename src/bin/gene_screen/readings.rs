@@ -296,6 +296,12 @@ impl<'a> Readings<'a> {
         row.trace = readings.trace;
         row.edge_marks = readings.edge_marks;
         row.project_turns = readings.project_turns;
+        // EXPERIMENT: the coins this seat was dealt.
+        for coin in ["exp_zones", "exp_hub"] {
+            if world.players[seat].counters.contains_key(coin) {
+                row.project_turns.insert(coin.to_string(), 1);
+            }
+        }
         row.world_era_turns = self.world_eras.clone();
         (row.rival_moods, row.rival_openings, row.rival_contacts) = self.moods.take(seat);
         if counts_wars {
