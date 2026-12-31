@@ -1,75 +1,51 @@
-diff --git a/src/game/trade_routes/range.rs b/src/game/trade_routes/range.rs
-index 8229b3e..e5e2059 100644
---- a/src/game/trade_routes/range.rs
-+++ b/src/game/trade_routes/range.rs
-@@ -88,6 +88,8 @@ pub(in crate::game) struct Way {
- /// The cities a Trader reaches, each with the way there.
- pub(in crate::game) type TradeWays = Arc<BTreeMap<Pos, Way>>;
- 
-+thread_local!(static DIAG_POPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
-+
- /// By tile index, the tiles that tunnels lead to from there.
- type Trips = BTreeMap<usize, Vec<usize>>;
- 
-@@ -182,6 +184,11 @@ impl Game {
-             *least = Self::least_of_use(ground, to_a_city);
+diff --git a/src/game/visibility.rs b/src/game/visibility.rs
+index b5e1c6f..9d62f42 100644
+--- a/src/game/visibility.rs
++++ b/src/game/visibility.rs
+@@ -4468,6 +4468,7 @@ impl Game {
+                 }
+         });
+         if can_skip && !audit {
++            eprintln!("RV turn {} skip", self.turn);
+             return (None, true);
          }
-         let cities = self.cities_a_trader_reaches(ground, trips, least, origin, &range);
-+        let walked = DIAG_POPS.with(|p| p.get());
-+        let legal = self.diag_legal(ground, trips);
-+        let again = self.cities_a_trader_reaches(ground, trips, &legal, origin, &range);
-+        let then = DIAG_POPS.with(|p| p.get());
-+        eprintln!("TL turn {} walked {walked} legal {then} same {} cities {}", self.turn, again == cities, cities.len());
-         let cities = Arc::new(cities);
-         kept.insert((pid, origin), (range, Arc::clone(&cities)));
-         cities
-@@ -505,6 +512,41 @@ impl Game {
-         steps
-     }
- 
-+    fn diag_legal(&self, ground: &[u8], trips: &Trips) -> Vec<[u8; 2]> {
-+        let mut steps = vec![[u8::MAX; 2]; ground.len()];
-+        let mut queue: Vec<(usize, usize)> = Vec::new();
-+        for at in 0..ground.len() {
-+            if ground[at] & CITY != 0 {
-+                steps[at] = [0; 2];
-+                queue.push((at, BY_LAND));
-+                queue.push((at, BY_WATER));
-+            }
-+        }
-+        let mut asked = 0;
-+        while let Some(&(at, by)) = queue.get(asked) {
-+            asked += 1;
-+            let away = steps[at][by].saturating_add(1);
-+            let beside = self.map.neighbor_indices(at);
-+            let beside = beside.as_slice().iter().map(|&near| near as usize);
-+            let through: &[usize] = if by == BY_LAND { trips_from(trips, at) } else { &[] };
-+            for near in beside.chain(through.iter().copied()) {
-+                let found = ground[near];
-+                let its_own = (found & WATER != 0) == (by == BY_WATER) && found & OPEN != 0;
-+                if !(its_own || found & (MEETS | PORTAL) != 0) {
-+                    continue;
-+                }
-+                let modes: &[usize] = if found & MEETS != 0 { &[BY_LAND, BY_WATER] } else if by == BY_LAND { &[BY_LAND] } else { &[BY_WATER] };
-+                for &mode in modes {
-+                    if steps[near][mode] > away {
-+                        steps[near][mode] = away;
-+                        queue.push((near, mode));
-+                    }
-+                }
-+            }
-+        }
-+        steps
-+    }
-+
-     /// By tile, the tiles a Trader must have left to be of use there, by land
-     /// and by water: enough to get to a city still, and more than any has where
-     /// that way of travel does not go.
-@@ -650,6 +692,7 @@ impl Game {
+         // Incremental fast path on the same turn when no foreign unit changed
+@@ -4525,6 +4526,7 @@ impl Game {
+                 pos_in_diff(rpos)
+             });
+             if ghost_reentered {
++                eprintln!("RV turn {} ghost", self.turn);
+                 return None;
              }
-             spent += 1;
-         }
-+        DIAG_POPS.with(|p| p.set(trail.len()));
-         cities
-     }
- }
+             let tile_count = tiles.len();
+@@ -4595,6 +4597,7 @@ impl Game {
+             if let Some((changed, needs_visible_update, extra_stamp, flags, was_subset)) =
+                 incremental_res
+             {
++                eprintln!("RV turn {} incremental", self.turn);
+                 if !changed.is_empty() || needs_visible_update {
+                     let tiles = &self.map.tiles;
+                     let player = self.players.sight_mut(pid).memory();
+@@ -4633,6 +4636,22 @@ impl Game {
+             }
+             None
+         };
++        match self.remembered_under.get(pid) {
++            None => eprintln!("RV turn {} full none", self.turn),
++            Some(u) => eprintln!(
++                "RV turn {} full valid {} air {} turn_same {} units_same {} seat_same {} map_same {} stealth {} stamp_same {} units {}",
++                self.turn,
++                u.turn_vis_flags & TV_VALID != 0,
++                u.turn_vis_flags & TV_HAS_AIR_PATROL != 0,
++                u.turn == self.turn,
++                u.turn_vis_unit_epoch == unit_epoch,
++                u.turn_vis_seat_epoch == seat_epoch,
++                u.turn_vis_map_len == map_len,
++                u.turn_vis_flags & TV_STEALTH != 0,
++                u.turn_vis_extra_stamp == extra_stamp_of(self),
++                self.units.len(),
++            ),
++        }
+         // This runs behind every action the seat takes. A foreign unit that
+         // stood in sight at the last action and has not changed is already
+         // recorded exactly as a fresh clone would record it, so only the new
