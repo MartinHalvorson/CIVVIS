@@ -580,8 +580,31 @@ impl Game {
                 + great_person
                 + per_turn
                 + self.card_resource_income(pid, resource, names)
-                + self.building_resource_income(pid, resource, true);
+                + self.building_resource_income(pid, resource, true)
+                + self.league_base_income(pid, resource);
         }
+    }
+
+    /// What the league gives every player each turn of a resource it can see, source or
+    /// not: `COAL_BASE_AMOUNT_MODIFIER` and its four siblings hang on the trait that all
+    /// major leaders share. Horses and Iron have none.
+    fn league_base_income(&self, pid: usize, resource: Name) -> f64 {
+        let given = self.base_ruleset.uses_bbg()
+            && self.players[pid].is_major()
+            && matches!(
+                resource.as_str(),
+                "niter" | "coal" | "oil" | "aluminum" | "uranium"
+            );
+        f64::from(u8::from(given))
+    }
+
+    /// The player's income of `res` without the one a turn that the league gives
+    /// everybody: what it has found for itself. A rule that looks for a first source
+    /// asks this.
+    pub fn strategic_income_of_its_own(&self, pid: usize, res: &str) -> f64 {
+        let resource = StrategicNames::get().resource_name(res);
+        let rate = self.strategic_resource_rate(pid, res);
+        (rate - self.league_base_income(pid, resource)).max(0.0)
     }
 
     /// What a policy card pays each turn of a resource its owner can see,

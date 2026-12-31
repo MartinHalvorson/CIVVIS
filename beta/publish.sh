@@ -1213,9 +1213,9 @@ else
 fi
 
 # A first visit's engine, in parts: its world plays once the first is in,
-# little more than half of the download, and the others are fetched behind it
-# (`engine_halves.mjs`, "worker.js", "an engine in parts"). The functions
-# an opening uses are counted on the worlds baked above, so this comes after
+# two fifths of the download, and the others are fetched behind it
+# (`engine_halves.mjs`, "worker.js", "an engine in parts"). The code an
+# opening uses is counted on the worlds baked above, so this comes after
 # them; it writes the parts' addresses into shim.js, so before cache_bust. The
 # engine itself is left as it is, and a visit that holds one is sent no part.
 # A failure costs only the head start: a first visit waits for all of it.

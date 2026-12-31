@@ -1836,14 +1836,15 @@ mod wartime_continuity_tests {
         );
 
         // 4. BBG strategic-resource buildings (Hangar +1 Aluminum/t, Warlord's Throne)
-        //    earn real planning value over frozen legacy scoring.
+        //    earn real planning value over frozen legacy scoring. The league gives every
+        //    player one Aluminum a turn, so the Hangar's is the second, not the first.
         let hangar = Item::Building {
             building: crate::name!("hangar"),
         };
         let hangar_live = sci_ai.production_value(&g, 0, cid, &hangar, &sci_plan, &counts);
         let hangar_frozen = frozen_sci.production_value(&g, 0, cid, &hangar, &sci_plan, &counts);
         assert!(
-            hangar_live > hangar_frozen + 2.0,
+            hangar_live > hangar_frozen + 1.5,
             "BBG Hangar (+1 Aluminum/t) should earn Space Race strategic income value: live={hangar_live}, frozen={hangar_frozen}"
         );
 
