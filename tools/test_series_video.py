@@ -209,7 +209,7 @@ class FieldReports(unittest.TestCase):
     def test_both_sides_use_the_same_completed_round_and_no_copies_of_corps(self):
         self.write(self.run, [1, 2, 3])
         reports = video.field_reports(self.board, [self.run])
-        self.assertEqual(reports[2], {0: (20, 5), 1: (21, 6), 2: (22, 7)})
+        self.assertEqual(reports[2]["field"], {0: (20, 5), 1: (21, 6), 2: (22, 7)})
         self.assertFalse(self.board.row(1)["met"])
         self.assertIsNone(self.board.row(1)["prod"])
         self.board.table.won = None
@@ -223,8 +223,8 @@ class FieldReports(unittest.TestCase):
         for bad in ("", line.replace(", 20", ", -1"), line.replace(", 20", ", "), line + "\n" + line):
             stats.write_text(valid.replace(line + "\n", (bad + "\n") if bad else ""))
             reports = video.field_reports(self.board, [self.run])
-            self.assertNotIn(0, reports.get(2, {}))
-            self.assertEqual(reports[3][0], (30, 5))
+            self.assertNotIn(0, reports[2]["field"])
+            self.assertEqual(reports[3]["field"][0], (30, 5))
         stats.write_text(valid.replace("Naval Units", "Other Units"))
         self.assertEqual(video.field_reports(self.board, [self.run]), {})
         stats.write_text(valid)
@@ -240,11 +240,54 @@ class FieldReports(unittest.TestCase):
         stats = self.write(later, [2, 3, 4])
         stats.write_text(stats.read_text().replace(", 20\n", ", 77\n").replace(", 30\n", ", 99\n"))
         reports = video.field_reports(self.board, [self.run, later])
-        self.assertEqual(reports[2][0], (20, 5))
-        self.assertEqual(reports[3][0], (99, 5))
+        self.assertEqual(reports[2]["field"][0], (20, 5))
+        self.assertEqual(reports[3]["field"][0], (99, 5))
         self.assertNotIn(5, reports)
         (later / "events.jsonl").write_text("")
         self.assertFalse(video.field_reports(self.board, [self.run, later]))
+
+    def test_city_shares_include_unseen_city_states_and_free_cities_but_never_a_partial_round(self):
+        stats = self.write(self.run, [])
+        header = "Game Turn, Player, Num Cities\n"
+        whole = "".join(f"2, {civ}, {i + 1}\n" for i, (_, civ) in enumerate(LEADERS))
+        whole += "2, CIVILIZATION_KANDY, 1\n2, CIVILIZATION_FREE_CITIES, 2\n"
+
+        def check(body):
+            stats.write_text(header + body)
+            return video.field_reports(self.board, [self.run]).get(2, {}).get("cityTotal")
+
+        self.assertEqual(check(whole), 9)
+        self.assertFalse(self.board.row(1)["met"])
+        for problem in (whole.split("2, CIVILIZATION_FREE")[0], whole.replace("KANDY, 1", "KANDY, -1"),
+                        whole.replace("KANDY, 1", "KANDY, ?"), whole.replace("ROME", "POLAND"),
+                        whole + whole, whole.replace("2, CIVILIZATION_GERMANY, 2\n", "")):
+            self.assertIsNone(check(problem), problem)
+        self.board.who[2] = self.board.who[1]
+        self.assertEqual(check(whole.replace("ROME", "GERMANY")), 9)
+        self.board.table.won = None
+        self.assertIsNone(check(whole.replace("ROME", "GERMANY")))
+
+    def test_a_resumed_round_never_reuses_the_first_attempts_city_count(self):
+        stats = self.write(self.run, [])
+        prefix = "".join(f"2, {civ}, 4\n" for _, civ in LEADERS)
+        stats.write_text("Game Turn, Player, Num Cities\n" + prefix + "2, CIVILIZATION_FREE_CITIES, 0\n")
+        self.assertEqual(video.field_reports(self.board, [self.run]), {2: {"cityTotal": 12}})
+        later = self.run.parent / "later"
+        later.mkdir()
+        (later / "events.jsonl").write_text('{"kind":"watch_seat_begin","turn":2}\n')
+        self.assertEqual(video.field_reports(self.board, [self.run, later]), {})
+
+    def test_only_a_reported_elimination_can_explain_a_missing_major_seat(self):
+        stats = self.write(self.run, [])
+        body = "".join(f"{turn}, {civ}, 1\n" for turn in (2, 3)
+                       for civ in ("CIVILIZATION_ZULU", "CIVILIZATION_ROME", "CIVILIZATION_FREE_CITIES"))
+        stats.write_text("Game Turn, Player, Num Cities\n" + body)
+        events = [(0., -1, {"kind": "defeat", "player": 1, "turn": 3})]
+        self.assertEqual(video.field_reports(self.board, [self.run], events), {3: {"cityTotal": 3}})
+        # A second host log can reveal a missing city-state row in the first.
+        other = stats.with_name("Player_Stats_2.csv")
+        other.write_text(stats.read_text().replace("3, CIVILIZATION_FREE", "3, CIVILIZATION_KANDY, 1\n3, CIVILIZATION_FREE"))
+        self.assertEqual(video.field_reports(self.board, [self.run], events), {})
 
 
 class Names(unittest.TestCase):
@@ -299,6 +342,8 @@ class Names(unittest.TestCase):
                     board.introduce({"kind": "seat", "local_player": p, "leader": leader, "civ": civ})
                 args = SimpleNamespace(score=(4, 5), game=10)
                 return video.describe(game.title(5, 10), args, game, board, [], args.score)
+
+            self.assertIn("previous turn’s world total, including city-states and Free Cities", notes())
 
             path.write_text(packet(1, "science") + packet(100, "culture"))
             text = notes()
@@ -364,7 +409,8 @@ class News(unittest.TestCase):
         self.assertIsNone(self.board.shot()["cityTotal"])
         self.board.take(2, state(139, [], public_stats={"city_count": 8}, science_victory_points=-1))
         shot = self.board.shot()
-        self.assertEqual((shot["techTotal"], shot["civicTotal"], shot["cityTotal"]), (77, 57, 30))
+        self.assertEqual((shot["techTotal"], shot["civicTotal"]), (77, 57))
+        self.assertIsNone(shot["cityTotal"])  # All three majors are known, but not every city-state.
         self.assertFalse(shot["diplomatic"])
         a, b, c = (self.board.row(i) for i in range(3))
         self.assertEqual((a["launched"], a["launches"], a["distance"], a["goal"], a["speed"]), (True, 4, 12, 25, 7))
@@ -885,6 +931,10 @@ const late = tracker(s);
 for (const value of ['12/25 ly', '+7 ly/t', 'width:48%', '152/274', '~11t', '35%', '2/3', '20%', '1/3', 'MILITARY'])
   assert.ok(late.includes(value), value);
 for (const value of ['Unknown', 'Gone', 'NaN', 'DIPLOMACY']) assert.ok(!late.includes(value));
+assert.ok(late.includes('≈35%</small>') && late.includes('≈20%</small>'));
+const stale = tracker({...s, cityTotal: 24});
+assert.ok(!stale.includes('117%</small>') && !stale.includes('≈100%</small>'));
+assert.ok(stale.includes('>28</small>') && stale.includes('2/3'));
 const early = tracker({...s, rows: [{...row, launched: false, launches: 2, distance: 0}], diplomatic: true, cityTotal: null});
 assert.equal((early.match(/class="on"/g) || []).length, 2);
 assert.ok(early.includes('2/4') && early.includes('9/20') && !early.includes('0/25 ly') && !early.includes('MILITARY'));

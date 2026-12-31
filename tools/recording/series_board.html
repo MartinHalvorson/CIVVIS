@@ -306,8 +306,10 @@ function tracker(s) {
   const stat = n => '<small>' + num(n) + '</small>';
   const pace = turns => !s.over && turns > 0 && turns < 100
     ? '<small class="eta">~' + Math.ceil(turns) + 't</small>' : '';
-  const share = n => s.cityTotal > 0 && n != null && n <= s.cityTotal
-    ? stat(n) + '<small>' + num(100 * n / s.cityTotal) + '%</small>' : stat(n);
+  // The numerator is live. The denominator comes from the last completed round.
+  const cityShare = n => n <= s.cityTotal ? ratio(n, s.cityTotal) : null;
+  const share = n => cityShare(n) == null ? stat(n)
+    : stat(n) + '<small>≈' + num(100 * cityShare(n)) + '%</small>';
   const most = key => Math.max(1, ...rows.map(r => r[key] ?? 0));
 
   function lane(kind, title, tone, hint, detail) {
@@ -374,12 +376,12 @@ function tracker(s) {
     if (r.faiths == null) return;
     const progress = ratio(r.converted, r.religionTarget);
     return [[progress, r.faiths], share(r.faiths) + num(r.converted) + '/' + num(r.religionTarget),
-            meter(ratio(r.faiths, s.cityTotal)) + meter(progress), progress >= 1];
+            meter(cityShare(r.faiths)) + meter(progress), progress >= 1];
   });
   const domination = lane('Domination', 'DOMINATION', '#ff8880', 'CITIES · CAPITALS', r => {
     if (r.capitals == null) return;
     return [[r.capitals, r.city, r.mil], share(r.city) + num(r.capitals) + '/' + s.rows.length,
-            meter(ratio(r.city, s.cityTotal)) + meter(r.capitals / s.rows.length), r.capitals >= s.rows.length];
+            meter(cityShare(r.city)) + meter(r.capitals / s.rows.length), r.capitals >= s.rows.length];
   });
   const points = (key, max) => r => r[key] == null ? null : [[r[key]], num(r[key]), meter(r[key] / max), r[key] >= max];
   const score = lane('Score', 'SCORE', '#ffe07a', 'TURN ' + s.turn + '/' + s.max, points('score', most('score')));
