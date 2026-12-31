@@ -1925,7 +1925,8 @@
   // the map.
   //
   // So once the page says that nothing is left to order (`civvisTurnReady`,
-  // called by `drawTurnLoop` in web/assets/app.js) the turn is ended on a
+  // called by `drawTurnLoop` in web/assets/app.js), or that the person steps
+  // the AI Debugger a turn at a time (`debugStep`), the turn is ended on a
   // fork (`forkOf`). When the person then ends it with the very request the
   // fork was given, the answer is the fork's, and the fork is the page's
   // engine from there on. A fork is the engine's memory, byte for byte, and
@@ -1986,24 +1987,25 @@
 
   // The page has nothing left to order, and would end the turn with `body`.
   // It says so each time it draws the button.
-  window.civvisTurnReady = (body) => {
-    if (!TURN_AHEAD || (turnAhead || turnSoon || {}).body === body) return;
+  window.civvisTurnReady = (body, path = "/action") => {
+    const now = turnAhead || turnSoon;
+    if (!TURN_AHEAD || (now && now.body === body && now.path === path)) return;
     dropTurnAhead();
-    turnSoon = { body, timer: setTimeout(() => { turnSoon = null; playTurnAhead(body); }, TURN_AHEAD_AFTER_MS) };
+    turnSoon = { body, path, timer: setTimeout(() => { turnSoon = null; playTurnAhead(body, path); }, TURN_AHEAD_AFTER_MS) };
   };
 
-  function playTurnAhead(body) {
+  function playTurnAhead(body, path) {
     if (takingOver || turnOpening || overForGood || halvesHeld || forks.length || !onTable || !onTable.played ||
         document.visibilityState === "hidden" || turnAheadFailed >= TURN_AHEAD_FAILED_MOST) return;
     const turn = `${onTable.seed}:${onTable.turn}`;
     if (turnAheadOf !== turn) { turnAheadOf = turn; turnAheadUnused = 0; }
     if (turnAheadUnused >= TURN_AHEAD_UNUSED_MOST) return;
-    const held = turnAhead = { body, engine: null, answer: null, gone: false };
+    const held = turnAhead = { body, path, engine: null, answer: null, gone: false };
     held.answer = forkOf(worker, true).then((engine) => {
       if (!engine) return null; // not yet: the page asks again as it draws
       if (held.gone) { letTurnGo(engine); throw new Error("that turn was not the one played"); }
       held.engine = engine;
-      return tell(engine, { method: "POST", path: "/action", body, wasmUrl: WASM_URL, seed: OPENING_SEED }, [], "/action", true);
+      return tell(engine, { method: "POST", path, body, wasmUrl: WASM_URL, seed: OPENING_SEED }, [], path, true);
     });
     held.answer.then((bytes) => {
       if (bytes) report.turnAheadPlayed++;
@@ -2018,7 +2020,7 @@
   // has. One that is still being made is behind an engine that starts now.
   function takeTurnAhead(method, target, body) {
     const held = turnAhead;
-    if (!held || !held.engine || method !== "POST" || target !== "/action" || held.body !== body) return null;
+    if (!held || !held.engine || method !== "POST" || target !== held.path || held.body !== body) return null;
     turnAhead = null;
     const was = worker;
     const opened = held.answer.then((bytes) => {

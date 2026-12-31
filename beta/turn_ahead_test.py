@@ -17,6 +17,7 @@ What is checked:
   * a fork that stops takes nothing with it: the engine plays on;
   * a page that goes on giving orders has a few forks a turn and no more;
   * an engine that is still arriving is asked again, however often it says no;
+  * a step of the AI Debugger is played ahead the same way (`/debug`);
   * `?turnahead=0`, a computer of 4 GB and a phone make none.
 
 That a fork of the real engine plays the same turn, to the same saved game, is
@@ -196,6 +197,23 @@ def check_a_few_a_turn(dev: Devtools) -> None:
     print("a page that goes on giving orders has a few forks a turn and no more.")
 
 
+def check_a_step(dev: Devtools) -> None:
+    got = dev.evaluate("""(async () => {
+      const step = JSON.stringify({op: "step", strategy: "jack"}), start = told().hits;
+      const here = (await said("/status")).n, played = __civvisBeta.turnAheadPlayed;
+      civvisTurnReady(step, "/debug");
+      while (__civvisBeta.turnAheadPlayed === played) await rest(10);
+      const one = (await said("/debug", step)).n, hit = told().hits - start;
+      civvisTurnReady(step, "/debug");
+      while (__civvisBeta.turnAheadPlayed === played + 1) await rest(10);
+      const other = (await said("/action", step)).n;
+      return {here, one, hit, other, after: told().hits - start};
+    })()""")
+    assert got["one"] == (got["here"] + 1) % 10 and got["hit"] == 1, got
+    assert got["other"] == (got["here"] + 2) % 10 and got["after"] == 1, got
+    print("a step of the AI Debugger is played ahead too, and is the answer to that request alone.")
+
+
 def check_not_yet(dev: Devtools) -> None:
     got = dev.evaluate("""(async () => {
       const here = (await said("/status")).n, made = engines.made;
@@ -237,6 +255,7 @@ def main() -> int:
         ("", check_a_fork_that_stops),
         ("", check_a_few_a_turn),
         ("", check_not_yet),
+        ("", check_a_step),
         ("?turnahead=0", lambda dev: check_none(dev, "`?turnahead=0`")),
         ("?memory=4", lambda dev: check_none(dev, "a computer of 4 GB")),
         ("?phone", lambda dev: check_none(dev, "a phone")),

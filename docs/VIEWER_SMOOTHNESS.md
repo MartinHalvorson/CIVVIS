@@ -5599,9 +5599,10 @@ the fork is the page's engine from there on. Otherwise the fork is dropped and
 the engine, which has not moved, plays the turn as before
 (`beta/shim.js`, "the next turn, played ahead").
 
-It reaches a seat played by hand in the Single player view: the AI Debugger
-with that switch on, and Edge of Tomorrow. The Debugger view steps turns
-another way and is as it was. A phone, a computer that reports 4 GB or less and
+It reaches a seat played by hand in the Single player view (the AI Debugger with
+that switch on, and Edge of Tomorrow), and the Debugger view's Next turn, where
+the seat's Civ AI plays as well: there a turn is played ahead once the person has
+stepped one. A phone, a computer that reports 4 GB or less and
 one with fewer than four threads do without: at turn 125 the engine held
 309 MB, and a fork is that much again until the turn is over.
 
@@ -5613,6 +5614,8 @@ every question and then thinks for half a second or more:
 |---|---:|---:|
 | 9 to 18, seed 21 | 41 ms | 57, 57 ms |
 | 91 to 97, seed 7 | 58 ms | 133, 138 ms |
+| 21 to 28, seed 21, Debugger view | 31 ms | 61, 49 ms |
+| 101 to 107, seed 7, Debugger view | 38 ms | 189, 172 ms |
 
 What is left is the page's own drawing. Asked of the shim alone, with nothing
 drawn, the wait at turns 96 to 107 fell from 87 ms to 1 ms.
