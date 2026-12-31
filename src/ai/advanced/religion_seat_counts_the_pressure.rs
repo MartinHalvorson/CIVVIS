@@ -57,6 +57,7 @@
 //! Religion seat chose its cities by population. It now reads the city's own
 //! pressure ([`FlipRows::read`]), the number the host's rows show.
 
+use super::adaptive_early_victory::CRUSADE_MAJORS;
 use super::*;
 use crate::shared_sort::SharedSort;
 
@@ -89,6 +90,9 @@ pub(super) const SOLO_FLIP_BONUS: i32 = 45;
 /// unpromoted Apostle: a Translator or Proselytizer goes where its promotion
 /// counts, and leaves the cheap cities to the rest.
 pub(super) const ADVANTAGE_BONUS: i32 = 25;
+
+/// TRIAL, not for merging: paid to a campaign city of a person we are at peace with.
+const PERSON_FIRST: i32 = 120;
 
 /// Paid against a major's city outside its campaign.
 pub(super) const OUTSIDE_CAMPAIGN: i32 = 180;
@@ -620,6 +624,15 @@ impl AdvancedAi {
                 .and_then(|stats| stats.city_count)
                 .map_or(cities.len(), |count| count.max(cities.len()));
             let owed = (count / 2 + 1).saturating_sub(held);
+            // The last civilization left goes to war with us, and only a person resists.
+            let small = g.players.iter().filter(|p| p.is_major()).count() <= CRUSADE_MAJORS;
+            let first =
+                if small && self.converts_a_person(g, pid, rival.id) && !g.is_at_war(pid, rival.id)
+                {
+                    PERSON_FIRST
+                } else {
+                    0
+                };
             let mut open: Vec<(u32, u32, FlipRows)> = cities
                 .iter()
                 .filter(|city| g.city_religion(city) != Some(religion))
@@ -664,6 +677,7 @@ impl AdvancedAi {
                         }
                         + reference.saturating_sub(needed) as i32 * ADVANTAGE_BONUS
                         + travel
+                        + first
                 } else {
                     -OUTSIDE_CAMPAIGN
                 };
