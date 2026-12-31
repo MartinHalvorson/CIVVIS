@@ -1548,9 +1548,10 @@
   let engineHeard;
   const engineCame = new Promise((resolve) => { engineHeard = () => resolve(null); });
 
-  // An opening read without the units' next turns, for which the engine plays a
-  // turn on a copy of the world: a file has none, and what the engine answers
-  // beside a file is read by nobody. The first turn's own answer brings them.
+  // An opening read without the units' next turns, for which the engine would
+  // play a turn: a file has none to hold against them, and the marks are
+  // answered before the engine comes to that. The first turn's own answer
+  // brings them.
   const withoutPaths = (target) => target.replace(/&paths=\d+/, "");
   // The engine's answer or the baked one, whichever comes first. (A world made
   // ahead is on this computer: its file is waited for, as it is less to read

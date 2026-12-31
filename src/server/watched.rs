@@ -288,20 +288,15 @@ impl Session {
         // The copy plays on, with what it has worked out for itself, and the
         // table has a copy of it.
         let mut game = preview.game.clone();
-        game.chronicle.unit_move_trails =
-            std::mem::take(&mut self.game.chronicle.unit_move_trails);
+        game.chronicle.unit_move_trails = std::mem::take(&mut self.game.chronicle.unit_move_trails);
         let trails = game.chronicle.unit_move_trails_mut();
         trails.extend(preview.paths.drain(..).map(|(_, path)| path));
         trails.trim();
         self.game = game;
         self.ais = seats;
         self.simultaneous_census = preview.census.clone();
-        let mut cut = 0;
-        let thoughts = preview.said.drain(..).flat_map(|(_, thoughts, more)| {
-            cut += more;
-            thoughts
-        });
-        let thoughts: Vec<_> = thoughts.collect();
+        let cut = preview.said.iter().map(|(.., cut)| cut).sum();
+        let thoughts = preview.said.drain(..).flat_map(|(_, thoughts, _)| thoughts);
         self.journal.join(&preview.journal, thoughts, cut);
         self.trail_turn_opened();
         true
