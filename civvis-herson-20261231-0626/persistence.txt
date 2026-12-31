@@ -1,0 +1,10 @@
+dev possible 28 4 zero 28
+1 seen 27 1+ dark 26 2+ dark 23 stock<10 27 zero 27
+2 seen 27 1+ dark 25 2+ dark 20 stock<10 27 zero 27
+3 seen 27 1+ dark 24 2+ dark 21 stock<10 27 zero 27
+5 seen 23 1+ dark 22 2+ dark 19 stock<10 23 zero 23
+check possible 114 20 zero 113
+1 seen 109 1+ dark 108 2+ dark 101 stock<10 109 zero 106
+2 seen 103 1+ dark 101 2+ dark 91 stock<10 103 zero 99
+3 seen 99 1+ dark 96 2+ dark 81 stock<10 99 zero 94
+5 seen 93 1+ dark 89 2+ dark 73 stock<10 92 zero 85

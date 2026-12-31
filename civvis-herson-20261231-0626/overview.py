@@ -1,7 +1,7 @@
 import csv,sys,statistics as s
 from collections import Counter
 d=list(csv.DictReader(open(sys.argv[1]+'.csv')))
-for k in ['campus','library','education','university','industrialization','chemistry','rocketry','lab','powered_lab','spaceport','grants','oxford_option','oxford_started','oxford','scientific_theory','chem_ready','satellites','nanotechnology','smart_materials']+[k for k in d[0] if k.startswith("PROJECT")]:
+for k in ['campus','library','education','university','industrialization','chemistry','rocketry','lab','powered_lab','spaceport','grants','oxford_option','oxford_started','oxford','scientific_theory','satellites','nanotechnology','smart_materials']+[k for k in d[0] if k.startswith("PROJECT")]:
  a=[int(r.get(k))for r in d if r.get(k)];print(k,len(a),s.median(a)if a else '-',min(a,default=None),max(a,default=None))
 for kind in ['lib','uni','lab']:
  print(kind,[(suffix,sum(int(r.get(kind+suffix)or 0)for r in d))for suffix in ['available','idle','waiting','overlap','paused','short_wait']])

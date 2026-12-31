@@ -12,6 +12,8 @@ def fuelrows(case):
   x=json.loads(l);t=x['turn']
   if t not in turns or x.get('terminal_snapshot'):continue
   turns.remove(t)
+  yield from grid(x,case,t)
+def grid(x,case,t):
   cities=x['cities']
   def loc(c):return c['x'],c['y']
   def zone(c):

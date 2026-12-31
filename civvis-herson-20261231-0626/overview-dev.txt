@@ -1,0 +1,34 @@
+campus 65 42 32 109
+library 63 54 32 125
+education 59 77 55 127
+university 51 96 65 139
+industrialization 55 110 88 157
+chemistry 41 144 114 191
+rocketry 32 150.0 126 173
+lab 31 150 119 193
+powered_lab 25 150 119 200
+spaceport 21 162 139 182
+grants 36 126.5 55 190
+oxford_option 5 104 90 121
+oxford_started 0 - None None
+oxford 0 - None None
+scientific_theory 50 122.5 85 157
+satellites 24 158.5 132 179
+nanotechnology 16 174.0 153 200
+smart_materials 8 175.0 156 204
+PROJECT_LAUNCH_EARTH_SATELLITE 20 164.5 140 211
+PROJECT_LAUNCH_MOON_LANDING 14 167.5 147 193
+PROJECT_LAUNCH_MARS_BASE 12 176.5 154 195
+PROJECT_LAUNCH_EXOPLANET_EXPEDITION 7 182 164 214
+lib [('available', 3471), ('idle', 829), ('waiting', 2323), ('overlap', 10), ('paused', 461), ('short_wait', 1339)]
+uni [('available', 6934), ('idle', 1079), ('waiting', 4609), ('overlap', 7), ('paused', 852), ('short_wait', 1253)]
+lab [('available', 4969), ('idle', 701), ('waiting', 3677), ('overlap', 104), ('paused', 974), ('short_wait', 1305)]
+100 [('cities', 6.0), ('science', 59.5), ('techs', 26.0), ('campuses', 4.0), ('libraries', 3.0), ('universities', 1.0), ('labs', 0.0), ('powered', 0.0)]
+120 [('cities', 7), ('science', 93), ('techs', 33), ('campuses', 5), ('libraries', 5), ('universities', 3), ('labs', 0), ('powered', 0)]
+150 [('cities', 8), ('science', 131), ('techs', 41), ('campuses', 6), ('libraries', 6), ('universities', 5), ('labs', 0), ('powered', 0)]
+[('labturns', 3783), ('poweredturns', 1950), ('grantturns', 433)]
+education university 51 12
+campus library 63 6
+university chemistry 38 49.5
+chemistry lab 31 5
+lab powered_lab 25 0
