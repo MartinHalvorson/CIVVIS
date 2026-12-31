@@ -11,6 +11,7 @@
 //! it belongs to in [`QueryTables::each`]: nothing else lists them.
 
 use super::city::{BuilderImprovements, CityTileBonuses};
+use super::tourism::GreatWorkSlots;
 use super::*;
 use crate::fast_map::FastMap;
 use std::cell::{Cell, Ref, RefCell, RefMut};
@@ -187,8 +188,8 @@ pub(crate) struct QueryTables {
     /// Each city-state's Suzerain, a poll of every major's Envoys. A route
     /// search asks it at every border it crosses.
     pub(in crate::game) suzerain: Table<usize, Option<usize>>,
-    /// Every Great Work slot an empire has, by city.
-    pub(in crate::game) gw_slots: Table<usize, Vec<(u32, String)>>,
+    /// Every Great Work slot an empire has, by city, and how many of each kind.
+    pub(in crate::game) gw_slots: Table<usize, GreatWorkSlots>,
     /// Whether so many more works of a kind would find a home.
     pub(in crate::game) gw_housing: Table<(usize, String, usize), bool>,
     /// What every regional building of the empire sends this city: yields and

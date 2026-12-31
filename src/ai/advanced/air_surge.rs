@@ -1267,7 +1267,8 @@ impl AdvancedAi {
             .filter(|rival| fronts.contains(rival))
             .or_else(|| fronts.first().copied().filter(|_| !team));
         let mut best: Option<(f64, usize, u32, AirSurge)> = None;
-        let mut coverage = None;
+        // Read once a rival has a city to ask about.
+        let coverage = std::cell::LazyCell::new(|| AirSurgeCoverage::planning(g, pid));
         for target in g.players.iter().filter(|player| {
             player.id != pid
                 && player.alive
@@ -1276,16 +1277,16 @@ impl AdvancedAi {
                 && (!team || fronts.contains(&player.id))
                 && self.campaign_target_legal(g, pid, player.id)
         }) {
-            let objectives: Vec<_> = g
+            // The wing has to be able to hit it from home. What a city is worth takes far
+            // longer to tell, so none is priced that the wing does not reach.
+            let mut objectives: Vec<(f64, &crate::game::City)> = g
                 .cities
                 .values()
                 .filter(|city| {
                     city.owner == target.id
                         && (!team || g.players[pid].explored.contains(&city.pos))
+                        && coverage.reaches(g, city.pos)
                 })
-                .collect();
-            let mut objectives: Vec<(f64, &crate::game::City)> = objectives
-                .into_iter()
                 .map(|city| {
                     (
                         self.air_surge_objective_value_in(g, pid, city, &context),
@@ -1297,13 +1298,8 @@ impl AdvancedAi {
                 left.0.total_cmp(&right.0).then(left.1.id.cmp(&right.1.id))
             });
             for (score, city) in objectives {
-                // The wing has to be able to hit it from home, and the escort
-                // has to be able to walk to it. Either alone is half a surge.
-                if !coverage
-                    .get_or_insert_with(|| AirSurgeCoverage::planning(g, pid))
-                    .reaches(g, city.pos)
-                    || !self.army_reaches_staging(g, pid, target.id, city.pos)
-                {
+                // The escort has to be able to walk to it. The wing alone is half a surge.
+                if !self.army_reaches_staging(g, pid, target.id, city.pos) {
                     continue;
                 }
                 let opened_at_war = fronts.contains(&target.id);

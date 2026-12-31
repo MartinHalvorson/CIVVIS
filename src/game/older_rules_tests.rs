@@ -189,6 +189,37 @@ fn what_an_expansion_brought_is_not_there_before_it() {
     }
 }
 
+/// A Spy goes to a city-state since Rise and Fall, and a Lumber Mill into Rainforest
+/// since Gathering Storm. In one base game, turns 366 to 426, Civ VI refused all 144
+/// such journeys and all 24 such Mills, and none of 51 Mills in Woods.
+#[test]
+fn a_place_an_expansion_opened_is_closed_before_it() {
+    for base in [OLDER[0], OLDER[1], BaseRuleset::Civ6] {
+        let (mut g, city) = board(base);
+        let rival = g.player_city_ids(1)[0];
+        let abroad = g.cities[&rival].pos;
+        g.players[0].explored.insert(abroad);
+        let spy = 900;
+        let row = serde_json::json!({ "id": spy, "owner": 0, "level": 0, "city": city });
+        g.spies.insert(spy, serde_json::from_value(row).unwrap());
+        let post = Action::AssignSpy { spy, city: rival };
+        assert!(g.legal_spy_actions(0, spy).contains(&post), "{base:?}");
+        g.players[1].is_minor = true;
+        let open = g.legal_spy_actions(0, spy).contains(&post);
+        assert_eq!(open, base != BaseRuleset::Standard, "{base:?}");
+
+        let mut plots = g.cities[&city].owned_tiles.iter().copied();
+        let plot = plots.find(|pos| *pos != HOME).unwrap();
+        for (feature, sited) in [("forest", true), ("jungle", base == BaseRuleset::Civ6)] {
+            g.map.tiles.get_mut(&plot).unwrap().feature = Some(Name::new(feature));
+            g.board_written();
+            let offered = g.valid_improvements(0, plot);
+            let mill = offered.contains(&crate::name!("lumber_mill"));
+            assert_eq!(mill, sited, "{feature} {base:?}");
+        }
+    }
+}
+
 /// Prices and pay an expansion changed. The game's own numbers: a Swordsman asks
 /// for 50 Production more than a Warrior, and Gathering Storm charges all of it.
 #[test]

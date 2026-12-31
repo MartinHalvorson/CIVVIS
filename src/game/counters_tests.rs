@@ -13,11 +13,19 @@ fn mixed() -> Counters {
 fn the_rules_tallies_and_the_agents_notes_live_apart() {
     let counters = mixed();
     assert_eq!(
-        counters.rules().keys().collect::<Vec<_>>(),
+        counters
+            .rules()
+            .keys()
+            .map(|key| &**key)
+            .collect::<Vec<_>>(),
         ["goody_huts_claimed", "great_work:writing"]
     );
     assert_eq!(
-        counters.notes().keys().collect::<Vec<_>>(),
+        counters
+            .notes()
+            .keys()
+            .map(|key| &**key)
+            .collect::<Vec<_>>(),
         ["commit:made", "raid_wars"]
     );
     // One map to every caller.
@@ -25,7 +33,7 @@ fn the_rules_tallies_and_the_agents_notes_live_apart() {
     assert_eq!(counters.get("commit:made"), Some(&3));
     assert!(counters.contains_key("raid_wars"));
     assert_eq!(counters.len(), 4);
-    let keys: Vec<&String> = counters.iter().map(|(key, _)| key).collect();
+    let keys: Vec<&str> = counters.iter().map(|(key, _)| key).collect();
     assert_eq!(
         keys,
         [

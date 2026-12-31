@@ -505,7 +505,7 @@ fn commitment_census() {
             }
             for (key, n) in &game.players[pid].counters {
                 if key.starts_with("commit:") && !ai.commitments().exports(key) {
-                    *gene_counters.entry(key.clone()).or_default() += n;
+                    *gene_counters.entry(key.to_string()).or_default() += n;
                 }
             }
         }

@@ -372,12 +372,33 @@ impl Game {
     /// The same from a known origin, with what the origin's own land adds to
     /// a route abroad.
     pub(crate) fn trade_route_yields_from(&self, owner: usize, origin: u32, dest: u32) -> Yields {
+        let offered = |origin: &City, dest: &City| self.offered_way_gold(owner, origin, dest);
+        self.trade_route_yields_by_way(owner, origin, dest, offered)
+    }
+
+    /// What a route on the road pays, an alliance's part with it: as the offer of the same
+    /// route, but by the way its Trader took.
+    pub(crate) fn running_route_yields(&self, route: &TradeRoute) -> Yields {
+        let owner = route.owner;
+        let taken = |origin: &City, dest: &City| self.taken_way_gold(owner, origin, dest);
+        let yields = self.trade_route_yields_by_way(owner, route.origin, route.dest, taken);
+        self.with_alliance_route_yields(owner, route.dest, yields)
+    }
+
+    /// The yields of a route with `way_gold` for its way, asked for a route abroad alone.
+    fn trade_route_yields_by_way(
+        &self,
+        owner: usize,
+        origin: u32,
+        dest: u32,
+        way_gold: impl FnOnce(&City, &City) -> f64,
+    ) -> Yields {
         let mut yields = self.trade_route_yields(owner, dest);
         let dest = &self.cities[&dest];
         if let Some(origin) = self.cities.get(&origin) {
             if dest.owner != owner {
                 yields.gold += self.origin_land_route_gold(origin);
-                yields.gold += self.offered_way_gold(owner, origin, dest);
+                yields.gold += way_gold(origin, dest);
             }
             yields = self.with_leader_route_yields(origin, dest, yields);
             self.expanded_route_yields(origin, dest, &mut yields);
@@ -550,6 +571,11 @@ impl Game {
         {
             return Err("host rejected that trade route");
         }
+        if let Some(menu) = &self.route_menu {
+            if menu.bars(origin_city.pos, dc.pos) {
+                return Err("no Trader gets there");
+            }
+        }
         if !self.active_congress_effects.is_empty() && self.trade_ban_covers(pid, dc.owner) {
             let banned = |of| {
                 let policy = self.congress_side_on("trade_policy", of);
@@ -562,9 +588,21 @@ impl Game {
         // The native chooser's CanStartRoute offers account for extended
         // range and trading posts. A current offer for this exact pair is
         // stronger evidence than the search of `trade_routes/range.rs`.
-        if !self.observed_route_options.contains_key(&(origin, dest)) {
+        // TradeRouteChooser.lua:227 asks CanStartRoute for a directed
+        // city pair. Firaxis offers a destination already served from a
+        // different city, including our own capital.
+        let active = || {
+            self.routes
+                .iter()
+                .any(|route| route.owner == pid && route.origin == origin && route.dest == dest)
+        };
+        if self.route_offer(origin, dest).is_none() {
             if self.observed_empty_route_menus.contains(&origin) {
                 return Err("host offers no routes from this city");
+            }
+            // Asked before the search, which is long.
+            if active() {
+                return Err("route already active");
             }
             if !reaches(origin_city.pos, dc.pos) {
                 return Err("destination out of range");
@@ -581,14 +619,7 @@ impl Game {
                 return Err("Portugal trades abroad between coastal cities only");
             }
         }
-        // TradeRouteChooser.lua:227 asks CanStartRoute for a directed
-        // city pair. Firaxis offers a destination already served from a
-        // different city, including our own capital.
-        if self
-            .routes
-            .iter()
-            .any(|route| route.owner == pid && route.origin == origin && route.dest == dest)
-        {
+        if active() {
             return Err("route already active");
         }
         Ok(())
@@ -958,9 +989,7 @@ impl Game {
         let own_post_gold = self.civ_effect(owner, names.own_trading_post_route_gold);
         let free_own_posts =
             own_post_gold != 0.0 && self.civ_effect(owner, names.free_trading_posts) > 0.0;
-        let counters = &self.players[owner].counters;
-        let has_foreign_posts = counters.has_trading_post_rules()
-            && counters.has_rule_in_range("trading_post_city:", "trading_post_city;");
+        let has_foreign_posts = !self.players[owner].counters.trading_posts().is_empty();
         let foreign_post_gold =
             if has_foreign_posts && self.grants_city_state_unique_bonus(owner, "Bandar Brunei") {
                 2.0
@@ -999,11 +1028,8 @@ impl Game {
         if !ctx.free_own_posts && !ctx.has_foreign_posts {
             return 0.0;
         }
-        let counters = &self.players[owner].counters;
+        let posts = self.players[owner].counters.trading_posts();
         let mut gold = 0.0;
-        let mut key_buf = [0u8; 32];
-        const PREFIX: &[u8] = b"trading_post_city:";
-        key_buf[..PREFIX.len()].copy_from_slice(PREFIX);
         let offered;
         let way: &[Pos] = match self.way_on_the_road(origin_city.id, dest_city.id) {
             Some(way) => &way.tiles,
@@ -1029,26 +1055,8 @@ impl Game {
                 if ctx.free_own_posts {
                     gold += ctx.own_post_gold;
                 }
-            } else if ctx.has_foreign_posts {
-                let mut digits = [0u8; 10];
-                let mut n = cid;
-                let mut pos = digits.len();
-                loop {
-                    pos -= 1;
-                    digits[pos] = b'0' + (n % 10) as u8;
-                    n /= 10;
-                    if n == 0 {
-                        break;
-                    }
-                }
-                let digit_len = digits.len() - pos;
-                let total = PREFIX.len() + digit_len;
-                key_buf[PREFIX.len()..total].copy_from_slice(&digits[pos..]);
-                if std::str::from_utf8(&key_buf[..total])
-                    .is_ok_and(|key| counters.contains_key(key))
-                {
-                    gold += ctx.foreign_post_gold;
-                }
+            } else if posts.binary_search(&cid).is_ok() {
+                gold += ctx.foreign_post_gold;
             }
         }
         gold

@@ -369,10 +369,19 @@ fn the_bonus_grows_with_the_railroads_laid_under_a_trader() {
         with_route >= before + 3.0 + left_with - 1e-9,
         "{before} to {with_route}"
     );
+    // The page shows what the route pays, not what one that left now would.
+    let shown = |game: &Game| game.running_route_yields(&game.routes[0]).gold;
+    let quoted = |game: &Game| game.quoted_route_yields(0, home, far).gold;
+    assert_eq!(shown(&game), quoted(&game));
     railroad(&mut game, 9..=12);
     assert_eq!(paid(&game, home, far), left_with, "counted as a turn ends");
+    assert_eq!(quoted(&game) - shown(&game), 3.0 - left_with);
     game.traders_step(0);
     assert_eq!(paid(&game, home, far), 3.0);
+    assert_eq!(shown(&game), quoted(&game));
+    let mut unknown = game.clone();
+    unknown.route_ways.clear();
+    assert_eq!(shown(&unknown), quoted(&unknown), "the way to take now");
     // The way is saved with the game, seen by its owner, and gone with the route.
     let saved = serde_json::to_string(&game).unwrap();
     let loaded: Game = serde_json::from_str(&saved).unwrap();

@@ -27,6 +27,20 @@ impl WarRecord {
     }
 }
 
+/// Each seat's military strength in a war record, worked out once however many
+/// wars it is in: nothing that this counts changes while the records do.
+#[derive(Default)]
+struct Strengths(Vec<Option<i64>>);
+
+impl Strengths {
+    fn of(&mut self, game: &Game, seat: usize) -> i64 {
+        if self.0.len() <= seat {
+            self.0.resize(seat + 1, None);
+        }
+        *self.0[seat].get_or_insert_with(|| game.military_power(seat).round() as i64)
+    }
+}
+
 impl Game {
     pub(super) fn allocate_conflict_id(&mut self) -> u32 {
         let id = self.next_id;
@@ -179,10 +193,15 @@ impl Game {
                     .map(|suzerain| (player.id, suzerain))
             })
             .collect::<Vec<_>>();
-        self.sync_war_participants_from(key, &city_states);
+        self.sync_war_participants_from(key, &city_states, &mut Strengths::default());
     }
 
-    fn sync_war_participants_from(&mut self, key: (usize, usize), city_states: &[(usize, usize)]) {
+    fn sync_war_participants_from(
+        &mut self,
+        key: (usize, usize),
+        city_states: &[(usize, usize)],
+        strengths: &mut Strengths,
+    ) {
         let Some(front) = self.wars.get(&key) else {
             return;
         };
@@ -205,7 +224,7 @@ impl Game {
             .map(|entry| {
                 (
                     (entry.player, entry.entered),
-                    self.military_power(entry.player).round() as i64,
+                    strengths.of(self, entry.player),
                 )
             })
             .collect::<BTreeMap<_, _>>();
@@ -217,14 +236,7 @@ impl Game {
                     .iter()
                     .any(|entry| entry.player == *player && entry.exited.is_none())
             })
-            .map(|(player, side, suzerain)| {
-                (
-                    player,
-                    side,
-                    suzerain,
-                    self.military_power(player).round() as i64,
-                )
-            })
+            .map(|(player, side, suzerain)| (player, side, suzerain, strengths.of(self, player)))
             .collect();
         let turn = self.turn;
         let war = self.wars.get_mut(&key).unwrap();
@@ -432,8 +444,9 @@ impl Game {
                     .map(|suzerain| (player.id, suzerain))
             })
             .collect::<Vec<_>>();
+        let mut strengths = Strengths::default();
         for key in active.iter().copied() {
-            self.sync_war_participants_from(key, &city_states);
+            self.sync_war_participants_from(key, &city_states, &mut strengths);
         }
         let ended: Vec<(usize, usize)> = self
             .wars

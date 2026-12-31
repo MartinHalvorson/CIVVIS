@@ -28,15 +28,17 @@ fn offered_or_all<'a>(
     origin: u32,
     mut all: impl Iterator<Item = u32> + 'a,
 ) -> impl Iterator<Item = u32> + 'a {
-    let offers = &g.observed_route_options;
+    let offers = if pid == MIRRORED_SEAT {
+        g.route_offers_from(origin)
+    } else {
+        Vec::new()
+    };
     let mut current = offers
-        .range((origin, 0)..=(origin, u32::MAX))
-        .filter_map(move |(&(_, dest), _)| {
-            g.can_establish_trade_route(pid, origin, dest)
-                .then_some(dest)
-        })
+        .into_iter()
+        .map(|(dest, _)| dest)
+        .filter(move |&dest| g.can_establish_trade_route(pid, origin, dest))
         .peekable();
-    let use_menu = pid == MIRRORED_SEAT && !offers.is_empty() && current.peek().is_some();
+    let use_menu = current.peek().is_some();
     std::iter::from_fn(move || if use_menu { current.next() } else { all.next() })
 }
 

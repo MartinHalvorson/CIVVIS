@@ -1088,6 +1088,13 @@
   /* The content box does not take the section's spare height as a flex item,
      so on a tall window it is given it directly: everything but the label. */
   #strategysec[open]::details-content { height: calc(100% - 43px); }
+  /* While the page opens a shut section has no body at all. Chrome only hides
+     one, and lays it out whenever it is asked about something inside: its
+     form filler asks about each of the 92 controls in here as the page
+     finishes loading, section by section, and its page reader about the rest
+     a moment later. `app_setup.js` makes the sections `findable` after that:
+     Ctrl+F finds words in a shut section, and opens it. */
+  #side .sidebar-section:not([open], .findable)::details-content { display: none; }
   .section-label {
     min-height: 43px; display: flex; align-items: center; gap: 9px; padding: 8px 9px;
     color: #bac8c2; background: linear-gradient(135deg, #162622, #101c19);

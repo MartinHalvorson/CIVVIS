@@ -28,6 +28,10 @@ body{width:1920px;height:1080px;background:#04060f;color:#eef2f4;font:600 15px/1
 h3{font-size:13px;letter-spacing:2.4px;color:#ffd577;font-weight:700;margin-bottom:5px}
 #news p{font-size:16px;line-height:19.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #news p i{font-style:normal;color:#8fa3ad;display:inline-block;width:58px;font-weight:700}
+#news .notice{display:flex;align-items:baseline}
+#news .notice i{flex:none}
+#news .notice span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#news .notice b{margin-left:10px;color:#9fd8ff;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
 .war{color:#ff9d8f}.peace{color:#8fe6ad}.take{color:#ffc77d}.faith{color:#d9e2ff}.wonder{color:#ffe9a6}.launch{color:#9fd8ff}
 #race h2{height:22px;font-size:14px;font-weight:700;letter-spacing:2px;align-items:center;padding-bottom:2px}
 #clock{width:132px;color:#ffe07a;font-size:13px;letter-spacing:.5px;display:flex;gap:6px;align-items:center}
@@ -169,6 +173,11 @@ function drawKey(g, key) {
   }
 }
 
+function labelConnector({x, y}, [l, t, w, h]) {
+  const X = Math.min(l + w - 10, Math.max(l + 10, x)), Y = t > y ? t : t + h;
+  return {X, Y, span: [Math.min(x, X), Math.min(y, Y), Math.abs(x - X), Math.abs(y - Y)]};
+}
+
 function civLabels(sites, at, g, height) {
   const {width} = g.canvas, pins = [], labels = [];
   for (const {row, home} of sites) {
@@ -190,11 +199,15 @@ function civLabels(sites, at, g, height) {
           if (cost >= distance) continue;
           const box = [left, top, w, h];
           if (labels.some(l => overlaps(l.box, box, 9)) || pins.some(p => overlaps([p.x, p.y, 0, 0], box, 12))) continue;
-          best = box; distance = cost;
+          // Check both directions. Keep a crowded fallback if no clear route fits.
+          const line = labelConnector(pin, box);
+          const blocked = labels.some(l => overlaps(line.span, l.box, 7) || overlaps(l.line.span, box, 7));
+          const score = cost + (blocked ? width + height : 0);
+          if (score < distance) { best = {...pin, box, line}; distance = score; }
         }
       }
     }
-    if (best) labels.push({...pin, box: best});
+    if (best) labels.push(best);
   }
   return labels;
 }
@@ -207,8 +220,7 @@ function labelInk(colour) {
 }
 
 function drawCivs(g, labels) {
-  for (const {row, x, y, box: [l, t, w, h]} of labels) {
-    const X = Math.min(l + w - 10, Math.max(l + 10, x)), Y = t > y ? t : t + h;
+  for (const {row, x, y, line: {X, Y}} of labels) {
     g.beginPath(); g.moveTo(x, y); g.lineTo(X, Y);
     g.lineWidth = 7; g.strokeStyle = '#07101e'; g.stroke();
     g.lineWidth = 3.5; g.strokeStyle = '#fff'; g.stroke();
@@ -267,7 +279,8 @@ function drawMap(s) {
   }
   const font = '700 31px "Avenir Next",Arial';
   g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
-  const labels = civLabels(sites, at, g, height), put = labels.flatMap(l => [l.box, [l.x - 10, l.y - 10, 20, 20]]);
+  const labels = civLabels(sites, at, g, height);
+  const put = labels.flatMap(l => [l.box, l.line.span, [l.x - 10, l.y - 10, 20, 20]]);
   const F = 20, r = Math.max(5, R * .62);
   for (const c of s.cities) {
     const [X, Y] = at(c.x, c.y), k = s.colors[c.o] || ['#ddd', '#222'];
@@ -302,8 +315,10 @@ function tracker(s) {
   const stat = n => '<small>' + num(n) + '</small>';
   const pace = turns => !s.over && turns > 0 && turns < 100
     ? '<small class="eta">~' + Math.ceil(turns) + 't</small>' : '';
-  const share = n => s.cityTotal > 0 && n != null && n <= s.cityTotal
-    ? stat(n) + '<small>' + num(100 * n / s.cityTotal) + '%</small>' : stat(n);
+  // The numerator is live. The denominator comes from the last completed round.
+  const cityShare = n => n <= s.cityTotal ? ratio(n, s.cityTotal) : null;
+  const share = n => cityShare(n) == null ? stat(n)
+    : stat(n) + '<small>≈' + num(100 * cityShare(n)) + '%</small>';
   const most = key => Math.max(1, ...rows.map(r => r[key] ?? 0));
 
   function lane(kind, title, tone, hint, detail) {
@@ -352,7 +367,11 @@ function tracker(s) {
     const speed = r.speed == null ? '' : '<small>+' + num(r.speed) + ' ly/t</small>';
     // At the speed reported this turn. Extra lasers and power cuts can change it.
     const arrival = flight != null && r.speed > 0 ? pace((r.goal - r.distance) / r.speed) : '';
-    const text = flying ? num(r.distance) + '/' + num(r.goal) + ' ly' + speed + arrival : num(r.launches) + '/4';
+    const target = flight == null ? '' : '/' + num(r.goal);
+    const distance = r.distance == null ? 'Expedition' : num(r.distance) + target + ' ly';
+    const stage = r.spaceMilestone ? esc(r.spaceMilestone) + ' ' : '';
+    const progress = r.launches == null ? '' : stage + num(r.launches) + '/4';
+    const text = flying ? distance + speed + arrival : progress;
     return [[flying ? 4 : r.launches, flight, r.techs, r.science], stat(r.techs) + text,
             meter(ratio(r.techs, s.techTotal)) + race, flight >= 1];
   });
@@ -366,12 +385,12 @@ function tracker(s) {
     if (r.faiths == null) return;
     const progress = ratio(r.converted, r.religionTarget);
     return [[progress, r.faiths], share(r.faiths) + num(r.converted) + '/' + num(r.religionTarget),
-            meter(ratio(r.faiths, s.cityTotal)) + meter(progress), progress >= 1];
+            meter(cityShare(r.faiths)) + meter(progress), progress >= 1];
   });
   const domination = lane('Domination', 'DOMINATION', '#ff8880', 'CITIES · CAPITALS', r => {
     if (r.capitals == null) return;
     return [[r.capitals, r.city, r.mil], share(r.city) + num(r.capitals) + '/' + s.rows.length,
-            meter(ratio(r.city, s.cityTotal)) + meter(r.capitals / s.rows.length), r.capitals >= s.rows.length];
+            meter(cityShare(r.city)) + meter(r.capitals / s.rows.length), r.capitals >= s.rows.length];
   });
   const points = (key, max) => r => r[key] == null ? null : [[r[key]], num(r[key]), meter(r[key] / max), r[key] >= max];
   const score = lane('Score', 'SCORE', '#ffe07a', 'TURN ' + s.turn + '/' + s.max, points('score', most('score')));
@@ -469,23 +488,32 @@ function orderText(text) {
     (_, belief) => 'Apostle selects ' + belief.replace(/\b[a-z]/g, c => c.toUpperCase()));
 }
 
+function orderTiles(e) {
+  const tile = p => Array.isArray(p) && p.length === 2 && p.every(n => Number.isSafeInteger(n) && n >= 0) && p[0] < W ? p.join(', ') : '';
+  const from = tile(e.from), to = tile(e.to);
+  return from && to && to !== from ? from + ' → ' + to : from;
+}
+
 function showOrders(s) {
   $('camera').hidden = !s.orders;
   if (!s.orders) return;
   $('last').hidden = drawOrder(s, s.orders.at(-1));
   $('orderMap').hidden = !$('last').hidden;
-  const tile = p => Array.isArray(p) && p.length === 2 && p.every(n => Number.isInteger(n) && n >= 0) ? p.join(', ') : '';
   $('moves').innerHTML = s.orders.slice().reverse().map(e => {
     const r = s.rows.find(row => row.id === e.pid && row.met);
     const colors = r ? r.colors : ['#26364a', '#fff'];
-    const from = tile(e.from), to = tile(e.to), where = from ? from + (to && to !== from ? ' → ' + to : '') : '';
     return `<article><div class="l"><b style="background:${colors[0]};color:${ink(colors)}">${esc(r ? r.name : 'Player ' + e.pid)}</b>` +
-      `<span>${where}</span><span>Turn ${esc(e.turn)}</span></div><p>${esc(orderText(e.text))}</p></article>`;
+      `<span>${orderTiles(e)}</span><span>Turn ${esc(e.turn)}</span></div><p>${esc(orderText(e.text))}</p></article>`;
   }).join('');
 }
 
 // Whose turn is on camera, what it plays for and why. The reasons are its own log's.
-const GOALS = {Science: '#69c8ff', Culture: '#d59bff', Religion: '#f3f0d8', Conquest: '#ff8880', Diplomacy: '#80eabe', Score: '#ffe07a'};
+const GOALS = {Science: '#69c8ff', Culture: '#d59bff', Religion: '#f3f0d8', Domination: '#ff8880', Diplomacy: '#80eabe', Score: '#ffe07a'};
+function planLabel(m) {
+  if (!m.goal) return '';
+  const before = m.previousGoal ? `${esc(m.previousGoal)} →` : 'PLAYS FOR';
+  return `<em>${before}<i>${esc(m.goal)}</i></em>`;
+}
 function mind(s) {
   const m = s.mind, box = $('mind');
   if (!m) { box.innerHTML = '<div class="l"><span>The first turn is about to start</span></div>'; return; }
@@ -497,7 +525,7 @@ function mind(s) {
   }
   const r = s.rows.find(row => row.id === m.seat);
   box.style.setProperty('--tone', GOALS[m.goal] || '');
-  box.innerHTML = `<div class="l"><div>${r ? chip(r) : ''}<span>${esc(m.handle)}</span></div>` + (m.goal ? `<em>PLAYS FOR<i>${esc(m.goal)}</i></em>` : '') + '</div>' +
+  box.innerHTML = `<div class="l"><div>${r ? chip(r) : ''}<span>${esc(m.handle)}</span></div>${planLabel(m)}</div>` +
     m.lines.map(([label, text]) => `<p><i>${esc(label)}</i><span>${esc(text)}</span></p>`).join('');
   for (const line of box.querySelectorAll('p span')) fit(line, 15.5, 13);
 }
@@ -511,11 +539,25 @@ function news(s) {
   if (s.notices?.length) {
     return '<h3>RECORDED ORDERS · BRIEF CAMERA HOLD</h3>' + s.notices.slice().reverse().map(e => {
       const r = s.rows.find(row => row.id === e.pid && row.met);
-      return '<p><i>T' + esc(e.turn) + '</i>' + esc(r ? r.name : 'Player ' + e.pid) + ' · ' + esc(orderText(e.text)) + '</p>';
+      const who = esc(r ? r.name : 'Player ' + e.pid), where = orderTiles(e);
+      return `<p class="notice"><i>T${esc(e.turn)}</i><span>${who} · ${esc(orderText(e.text))}</span>` +
+        (where ? `<b>${where}</b>` : '') + '</p>';
     }).join('');
   }
   return '<h3>LATEST EVENTS</h3>' + s.news.map(e =>
     '<p class="' + e.kind + '"><i>T' + esc(e.turn) + '</i>' + esc(e.text) + '</p>').join('');
+}
+
+function drawNews(s) {
+  $('news').innerHTML = news(s);
+  for (const line of $('news').querySelectorAll('.notice span')) {
+    fit(line, 16, 13);
+    // Keep the whole order even when a long name leaves no room for tiles.
+    if (line.scrollWidth > line.clientWidth && line.nextElementSibling) {
+      line.nextElementSibling.remove();
+      fit(line, 16, 13);
+    }
+  }
 }
 
 function drawTurn(s) {
@@ -559,7 +601,7 @@ function draw(s) {
     w.querySelector('.more')?.remove(); [...w.querySelectorAll('span')].pop().remove(); w.insertAdjacentHTML('beforeend', `<span class="more">+${hid} more</span>`);
   }
   mind(s);
-  $('news').innerHTML = news(s);
+  drawNews(s);
   $('clock').innerHTML = 'T' + s.turn + '/' + s.max + meter(s.max ? s.turn / s.max : null);
   $('diplo').textContent = s.diplomatic ? 'Diplomacy on' : 'Diplomacy off';
   $('diplo').style.color = s.diplomatic ? '#80eabe' : '';

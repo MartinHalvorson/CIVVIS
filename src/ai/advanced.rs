@@ -9955,6 +9955,9 @@ mod launched_racer;
 /// Under the league's rules the first real government is Autocracy. See
 /// `advanced/league_autocracy.rs`.
 mod league_autocracy;
+/// At a league table of ten a Science seat goes for the Colosseum early. See
+/// `advanced/league_colosseum.rs`.
+mod league_colosseum;
 /// Nobody stays on contaminated ground who can walk off it. See
 /// `advanced/leave_the_fallout.rs`.
 mod leave_the_fallout;
@@ -23789,7 +23792,7 @@ impl AdvancedAi {
     }
 
     /// The same valuation from a known origin. Where the host has priced this
-    /// exact pair (`Game::observed_route_options` — the shipped chooser's own
+    /// exact pair (`Game::route_offer` — the shipped chooser's own
     /// `CalculateOriginYieldFromPotentialRoute` sum, exported while a route
     /// slot is open), its figure stands in for the model's route yields: the
     /// model cannot see a destination's districts in fog. The premiums on top
@@ -23802,8 +23805,7 @@ impl AdvancedAi {
         city: &crate::game::City,
         strategy: GrandStrategy,
     ) -> f64 {
-        let observed =
-            origin.and_then(|origin| g.observed_route_options.get(&(origin, city.id)).copied());
+        let observed = origin.and_then(|origin| g.route_offer(origin, city.id));
         let yields = observed.unwrap_or_else(|| match origin {
             Some(origin) => g.trade_route_yields_from(pid, origin, city.id),
             None => g.trade_route_yields(pid, city.id),

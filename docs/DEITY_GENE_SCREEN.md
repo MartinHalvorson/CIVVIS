@@ -877,3 +877,46 @@ lost 13, and was not merged.
 Science. With Emperor's bonuses it read the other way round, 26 and 90 (#12811), but
 only because the simulated rivals went to war with a founder that had more bonuses than
 they did. Without that the two are level, 149 and 144 of 150.
+
+## What the Religion plan is worth at Deity (2026-12-31)
+
+A dated study; do not update it by hand. `python3 tools/codemap.py --gene TAG` prints a
+rule's row, and [the table](gene_screens/studies/2026-12-31-deity-religion-list.json) has them
+all, with the hand-set numbers.
+
+**The games.** 8,000 whole games on `deity-no-diplo` at `3117e383da`, our seat dealt Religion:
+the seat of the 100-game benchmark. It plays 640 rules, 608 of them in simulated games; in each
+game each of those stayed on with probability 0.9. In the same games each of 21 numbers the plan sets by
+hand (how many Missionaries, when an Apostle retreats, what a Holy Site is worth) kept its
+value in half of the games and took one of two others in the rest. One regression reads
+all of them, on the win and on the mean of four standardised results (win, turn margin, majors
+that follow us and Faith a turn, both at turn 100). What would count was written down before the games.
+
+**What it says**
+
+- **About ten rules carry the plan.** `religion-seat-spends-the-bank` is worth 17.4 ± 1.7 points of
+  win rate, `religion-seat-builds-holy-sites` 14.0, `engine-faith-price` 9.8,
+  `domination-specializes-earlier` 7.4, `religion-seat-takes-the-faith-beliefs` 6.3 and
+  `religion-seat-founds-first` 6.0. Without the ten strongest, the squares of the other 598 z values add up
+  to 576, where chance gives 598.
+- **No rule should come off.** The twelve that read worst cost 3.6 points each on average in
+  these games. In 3,000 new ones, with only those twelve drawn, they cost 0.2.
+- **The numbers are right where they are.** None of the 41 other values reached z 2 with more
+  wins. Nor does the best value depend on the state at turn 60, beyond what chance gives.
+- **Early Faith goes with winning.** The third of the games with the most Faith a turn at
+  turn 60 won 45%, the third with the least 8%. Read together at turn 60, one standard deviation of Faith
+  is worth 10.9 points of wins and one of Production 7.8, or about 0.45 points for one a turn
+  of either. More cities or more Science, at the same Faith and Production, are worth nothing.
+
+**A Holy Site first in every new city was tried on that reading and is not in.** A city founded by turn 50
+finishes its Holy Site a median 27 turns later, because the claim waits for a second
+citizen and an idle queue. Without that wait the seat made more Faith (z 6 at turn 60 in each block) and
+about 3 less Production at turn 100. On the maps it was chosen on it won 129 of 300 against 110; on 600
+new ones, 239 against 225 (z 1.3). The bar was +3 points and z 2.
+
+**The pantheon does not decide games either.** Desert Folklore, Dance of the Aurora and Sacred
+Path pay a Holy Site for the ground beside it, Work Ethic pays that Faith again as Production, and
+the seat prices all three at nothing. In 4,000 more games two thirds of the seats drew their
+pantheon, the better the ground paid it the likelier. Which one a seat held did not move its wins (χ² 21.6
+on 17). The best-paid of the three read between 0.1 more and 0.8 fewer points than the seat's own choice on
+ground that pays up to 4 Faith, and less where it pays more. The choice stays.

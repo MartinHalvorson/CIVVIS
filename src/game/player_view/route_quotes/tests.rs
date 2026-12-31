@@ -60,12 +60,12 @@ fn a_seat_reads_what_a_route_abroad_pays_without_reading_the_rival() {
     let view = game.player_decision_view(0);
     // Three Gold for the city and three for its Hub, a Science for the Campus
     // and two for six technologies, a Culture for three civics.
-    let quote = view.observed_route_options[&(home, abroad)];
+    let quote = view.route_offer(home, abroad).unwrap();
     assert_eq!((quote.gold, quote.science, quote.culture), (6.0, 3.0, 1.0));
     assert_eq!(quote, game.trade_route_yields_from(0, home, abroad));
     assert_eq!(
-        view.observed_route_options[&(home, second)],
-        game.trade_route_yields_from(0, home, second)
+        view.route_offer(home, second),
+        Some(game.trade_route_yields_from(0, home, second))
     );
     // The board under the quote is as blind as before.
     assert!(view.cities[&abroad].districts.is_empty());
@@ -77,7 +77,7 @@ fn a_seat_reads_what_a_route_abroad_pays_without_reading_the_rival() {
 #[test]
 fn an_alliance_is_in_the_quote() {
     let (mut game, home, _, abroad) = a_rich_neighbour();
-    let plain = game.player_decision_view(0).observed_route_options[&(home, abroad)];
+    let plain = game.player_decision_view(0).route_offer(home, abroad);
     let alliance = AllianceState {
         kind: "research".to_string(),
         points: 0.0,
@@ -86,8 +86,8 @@ fn an_alliance_is_in_the_quote() {
     };
     game.players[0].alliances.insert(1, alliance.clone());
     game.players[1].alliances.insert(0, alliance);
-    let allied = game.player_decision_view(0).observed_route_options[&(home, abroad)];
-    assert_eq!(allied.science, plain.science + 2.0);
+    let allied = game.player_decision_view(0).route_offer(home, abroad);
+    assert_eq!(allied.unwrap().science, plain.unwrap().science + 2.0);
 }
 
 #[test]
@@ -97,8 +97,8 @@ fn only_routes_the_seat_could_start_are_quoted() {
     let mut war = game.clone();
     war.at_war.insert((0, 1));
     let view = war.player_decision_view(0);
-    assert!(view.observed_route_options.contains_key(&(home, second)));
-    assert!(!view.observed_route_options.contains_key(&(home, abroad)));
+    assert!(view.route_offer(home, second).is_some());
+    assert!(view.route_offer(home, abroad).is_none());
     // A city the seat has never seen.
     let mut unseen = game.clone();
     unseen.players[0].explored.clear();
@@ -106,14 +106,12 @@ fn only_routes_the_seat_could_start_are_quoted() {
     unseen.refresh_player_visibility(0);
     let view = unseen.player_decision_view(0);
     assert!(!view.cities.contains_key(&abroad));
-    assert!(!view.observed_route_options.contains_key(&(home, abroad)));
+    assert!(view.route_offer(home, abroad).is_none());
     // No slot open.
     let mut full = game.clone();
     full.observed_trade_capacity = Arc::new([(0, 0)].into_iter().collect());
-    assert!(full
-        .player_decision_view(0)
-        .observed_route_options
-        .is_empty());
+    let view = full.player_decision_view(0);
+    assert!(view.route_offers_from(home).is_empty());
 }
 
 #[test]
@@ -125,14 +123,12 @@ fn a_mirrored_board_keeps_the_hosts_quotes() {
     };
     game.observed_route_options = Arc::new([((home, abroad), host)].into_iter().collect());
     let view = game.player_decision_view(0);
-    assert_eq!(view.observed_route_options, game.observed_route_options);
+    assert_eq!(view.route_offers_from(home), [(abroad, host)]);
     // Seen by the host, no quotes sent: the model stays in charge.
     game.observed_route_options = Default::default();
     game.host_observed = Arc::new([(8, 12)].into_iter().collect());
-    assert!(game
-        .player_decision_view(0)
-        .observed_route_options
-        .is_empty());
+    let view = game.player_decision_view(0);
+    assert!(view.route_offers_from(home).is_empty());
 }
 
 #[test]
@@ -172,7 +168,7 @@ fn hidden_impassable_fog_between_known_cities_blocks_the_route_on_the_view() {
         "remembered destination remains on the decision view"
     );
     assert!(
-        !view.observed_route_options.contains_key(&(home, abroad)),
+        view.route_offer(home, abroad).is_none(),
         "chooser offers no quote across the hidden barrier"
     );
     assert!(
@@ -202,4 +198,85 @@ fn hidden_impassable_fog_between_known_cities_blocks_the_route_on_the_view() {
         game.blocked_trade_routes.is_empty(),
         "authoritative board is untouched"
     );
+}
+
+#[test]
+fn a_late_question_is_answered_from_the_board_the_view_was_made_of() {
+    let (mut game, home, second, abroad) = a_rich_neighbour();
+    let started = TradeRoute {
+        owner: 0,
+        origin: second,
+        dest: home,
+        ends: game.turn + 20,
+    };
+    game.routes.push(started);
+    game.observed_trade_capacity = Arc::new([(0, 2)].into_iter().collect());
+    let quotes = |board: &Game, from: u32| -> Vec<(u32, Yields)> {
+        board
+            .trade_route_destinations(0, from)
+            .map(|to| (to, board.quoted_route_yields(0, from, to)))
+            .collect()
+    };
+    let expected = [home, second].map(|from| quotes(&game, from));
+    assert_eq!(expected[0].len(), 2);
+    assert_eq!(expected[1].len(), 1, "one of its two is on the road");
+
+    let view = game.player_decision_view(0);
+    // Asked for at once, and later from a copy of the view.
+    assert_eq!(view.route_offers_from(home), expected[0]);
+    let copy = view.clone();
+    game.at_war.insert((0, 1));
+    game.routes.clear();
+    let rich = game.cities.get_mut(&abroad).unwrap();
+    rich.districts.remove(crate::name!("campus"));
+    for x in 9..14 {
+        for y in 0..24 {
+            let wall = game.map.tiles.get_mut(&(x, y));
+            wall.into_iter()
+                .for_each(|tile| tile.terrain = crate::name!("mountain"));
+        }
+    }
+    for board in [&view, &copy] {
+        for (from, expected) in [home, second].into_iter().zip(&expected) {
+            assert_eq!(&board.route_offers_from(from), expected);
+            for to in [home, second, abroad] {
+                let quoted = expected.iter().any(|(dest, _)| *dest == to);
+                assert_eq!(board.can_establish_trade_route(0, from, to), quoted);
+            }
+        }
+        // Nobody may start a route from another seat's city.
+        assert!(board.route_offers_from(abroad).is_empty());
+    }
+}
+
+#[test]
+fn a_search_made_for_the_view_serves_the_game_until_the_ground_differs() {
+    let (mut game, home, second, _) = a_rich_neighbour();
+    let (from, to) = (game.cities[&home].pos, game.cities[&second].pos);
+    let view = game.player_decision_view(0);
+    assert!(view.route_offer(home, second).is_some());
+    let kept = |game: &Game| game.query_memo.trade_reaches.borrow().searches_kept();
+    assert_eq!(kept(&game), 1);
+    let before = game.trade_route_way(0, from, to).unwrap();
+    assert_eq!(kept(&game), 1);
+    // A road is another ground: the game searches again, the view does not.
+    game.map.tiles.get_mut(&(11, 12)).unwrap().road = 1;
+    let after = game.trade_route_way(0, from, to).unwrap();
+    assert!(!Arc::ptr_eq(&before.tiles, &after.tiles));
+    assert_eq!(view.route_offers_from(home).len(), 2);
+}
+
+#[test]
+fn a_copy_with_other_ground_keeps_its_searches_to_itself() {
+    let (mut game, home, second, _) = a_rich_neighbour();
+    let (from, to) = (game.cities[&home].pos, game.cities[&second].pos);
+    let copy = game.clone_for_route_searches();
+    let kept = |game: &Game| game.query_memo.trade_reaches.borrow().searches_kept();
+    // Nothing has been looked for yet, and the ground already differs.
+    assert_eq!((kept(&game), kept(&copy)), (0, 0));
+    game.map.tiles.get_mut(&(11, 12)).unwrap().road = 1;
+    let on_the_road = game.trade_route_way(0, from, to).unwrap();
+    assert_eq!((kept(&game), kept(&copy)), (1, 0));
+    let without = copy.trade_route_way(0, from, to).unwrap();
+    assert!(!Arc::ptr_eq(&on_the_road.tiles, &without.tiles));
 }
