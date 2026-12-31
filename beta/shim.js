@@ -632,10 +632,12 @@
 
   // A new engine that is `from` as it stands: its memory between two of its
   // requests, so it is everything `from` was asked before this, and nothing
-  // asked after. An `idle` one is refused where making it would keep the
-  // engine's other requests waiting (`worker.js`).
+  // asked after. An `idle` one is not made, and `null` is the answer, while
+  // making it would keep the engine's other requests waiting (`worker.js`).
   async function forkOf(from, idle = false) {
-    const { module, memory } = await tell(from, { fork: "leave", idle, wasmUrl: WASM_URL }, [], "/forks", true);
+    const left = await tell(from, { fork: "leave", idle, wasmUrl: WASM_URL }, [], "/forks", true);
+    if (!left) return null;
+    const { module, memory } = left;
     const home = new Worker(ENGINE_SCRIPT);
     home.onmessage = answered;
     home.onerror = (event) => release(home, event.message || "a world's engine stopped");
@@ -1998,11 +2000,15 @@
     if (turnAheadUnused >= TURN_AHEAD_UNUSED_MOST) return;
     const held = turnAhead = { body, engine: null, answer: null, gone: false };
     held.answer = forkOf(worker, true).then((engine) => {
+      if (!engine) return null; // not yet: the page asks again as it draws
       if (held.gone) { letTurnGo(engine); throw new Error("that turn was not the one played"); }
       held.engine = engine;
       return tell(engine, { method: "POST", path: "/action", body, wasmUrl: WASM_URL, seed: OPENING_SEED }, [], "/action", true);
     });
-    held.answer.then(() => { report.turnAheadPlayed++; }, () => {
+    held.answer.then((bytes) => {
+      if (bytes) report.turnAheadPlayed++;
+      else if (turnAhead === held) turnAhead = null;
+    }, () => {
       if (!held.gone) turnAheadFailed++;
       if (turnAhead === held) { turnAhead = null; if (held.engine) letTurnGo(held.engine); }
     });

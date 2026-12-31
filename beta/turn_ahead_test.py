@@ -16,6 +16,7 @@ What is checked:
   * what is asked while the fork answers is answered after the turn;
   * a fork that stops takes nothing with it: the engine plays on;
   * a page that goes on giving orders has a few forks a turn and no more;
+  * an engine that is still arriving is asked again, however often it says no;
   * `?turnahead=0`, a computer of 4 GB and a phone make none.
 
 That a fork of the real engine plays the same turn, to the same saved game, is
@@ -54,6 +55,12 @@ const Real = window.Worker;
 window.Worker = class extends Real {
   constructor(...args) { super(...args); engines.made++; }
   terminate() { engines.gone++; super.terminate(); }
+  // An engine whose second part is still on its way makes no fork yet (`worker.js`).
+  postMessage(message, ...rest) {
+    if (message.fork !== "leave" || !(window.notYet > 0)) return super.postMessage(message, ...rest);
+    notYet--;
+    setTimeout(() => this.onmessage({target: this, data: {id: message.id, ok: true, answer: null}}));
+  }
 };
 </script><script src="shim.js"></script></body></html>"""
 
@@ -189,6 +196,19 @@ def check_a_few_a_turn(dev: Devtools) -> None:
     print("a page that goes on giving orders has a few forks a turn and no more.")
 
 
+def check_not_yet(dev: Devtools) -> None:
+    got = dev.evaluate("""(async () => {
+      const here = (await said("/status")).n, made = engines.made;
+      window.notYet = 5;
+      while (notYet) { civvisTurnReady(END); await rest(100); }
+      const during = engines.made - made;
+      await ready();
+      return {here, during, turn: (await said("/action", END)).n, ...told()};
+    })()""")
+    assert got["during"] == 0 and got["hits"] == 1 and got["turn"] == (got["here"] + 1) % 10, got
+    print("while part of the engine is on its way there is no fork, and after that there is.")
+
+
 def check_none(dev: Devtools, why: str) -> None:
     got = dev.evaluate("""(async () => {
       civvisTurnReady(END);
@@ -216,6 +236,7 @@ def main() -> int:
         ("", check_the_turn),
         ("", check_a_fork_that_stops),
         ("", check_a_few_a_turn),
+        ("", check_not_yet),
         ("?turnahead=0", lambda dev: check_none(dev, "`?turnahead=0`")),
         ("?memory=4", lambda dev: check_none(dev, "a computer of 4 GB")),
         ("?phone", lambda dev: check_none(dev, "a phone")),

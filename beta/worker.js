@@ -728,7 +728,10 @@ self.onmessage = async (event) => {
       // One that is only wanted if it costs no wait (`shim.js`, "the next
       // turn, played ahead") is not made while the rest is on its way:
       // everything asked meanwhile would wait for that as well.
-      if (behind && event.data.idle) throw new Error("the rest of the engine is still on its way");
+      if (behind && event.data.idle) {
+        self.postMessage({ id, ok: true, answer: null });
+        return;
+      }
       // A copy is a copy of all of it.
       if (behind) await (ready = behind.rest.catch(() => {}).then(() => engine));
       if (behind) throw new Error("the rest of the engine could not be loaded");
