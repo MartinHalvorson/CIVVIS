@@ -38,7 +38,7 @@ game under way keeps the release it started with.
 
 | | [Series 1](#series-1) | [Series 2](#series-2) | [Series 3](#series-3) | [Series 4](#series-4) | [Series 5](#series-5) | [Series 6](#series-6) |
 |---|---|---|---|---|---|---|
-| Dates (2026) | Dec 16 to 22 | Dec 23 to 26 | Dec 26 to 28 | Dec 28 | since Dec 28 | from Dec 30 |
+| Dates (2026) | Dec 16 to 22 | Dec 23 to 26 | Dec 26 to 28 | Dec 28 | since Dec 28 | Dec 30 to 31 |
 | Players | 3 CIVVIS, 3 RHAI | 3 CIVVIS, 3 RHAI | 3 CIVVIS, 3 RHAI | 5 CIVVIS, 5 RHAI | 5 CIVVIS, 5 RHAI | 5 CIVVIS, 5 RHAI |
 | Sides | CIVVIS seats play as a team from Game 5 | each for itself | each for itself | each for itself | each for itself | each for itself |
 | CIVVIS level | 4, Prince | 4, Prince | 4, Prince | 4, Prince | 4, Prince | 4, Prince |
@@ -51,7 +51,7 @@ game under way keeps the release it started with.
 | Victories off | none | none | none | Diplomatic | Diplomatic | Diplomatic |
 | League mods | none | none | none | BBG, BBM, MPH | BBG, BBM, MPH | BBG, BBM, MPH |
 | Seats | CIVVIS first | CIVVIS first | drawn | drawn | drawn | drawn |
-| Result, CIVVIS first | 13 to 4 | 11 to 0 | 9 to 1 | 0 to 3 | see below | see below |
+| Result, CIVVIS first | 13 to 4 | 11 to 0 | 9 to 1 | 0 to 3 | see below | 3 to 0 |
 
 Prince gives neither side a difficulty bonus. Above it, RHAI's seats get the
 computer's usual ones. RHAI also gives its seats discounts of its own at every
@@ -314,3 +314,4 @@ its start. The games run on `mbp-m5-max-128`.
 |---:|---|---:|---|---|
 | 1 | `c5c96a8a` | 1917743489 | 0 PETER_GREAT **Jack** · 1 JAYAVARMAN · 2 VICTORIA **Holy** · 3 PHILIP_II · 4 PACHACUTI **Moonshot** · 5 DIDO · 6 MENELIK · 7 CHANDRAGUPTA **Siege** · 8 JOHN_CURTIN · 9 WILHELMINA **Tourist** | CIVVIS MoonshotFactory, Science, turn 149 |
 | 2 | `8122d43a` | -1075719423 | 0 AMANITORE **Moonshot** · 1 POUNDMAKER · 2 SHAKA **Holy** · 3 ROBERT_THE_BRUCE **Tourist** · 4 WILHELMINA **Siege** · 5 LAUTARO · 6 PHILIP_II · 7 GITARJA **Jack** · 8 CYRUS · 9 SALADIN | CIVVIS MoonshotFactory, Science, turn 153 (Civ VI crashed on turn 117; played on from the save of turn 110) |
+| 3 | `3f93c651` | 955981185 | 0 HAMMURABI **Holy** · 1 DIDO **Siege** · 2 TAMAR · 3 MATTHIAS_CORVINUS · 4 LAUTARO **Jack** · 5 ALEXANDER · 6 WU_ZETIAN **Tourist** · 7 CATHERINE_DE_MEDICI · 8 KRISTINA · 9 TRAJAN **Moonshot** | CIVVIS LeapOfFaith, Religious, turn 132 (Civ VI crashed on turn 104; played on from the save of turn 100) |
