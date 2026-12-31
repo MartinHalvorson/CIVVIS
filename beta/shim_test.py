@@ -59,9 +59,6 @@ window.fetch = (input, init) => {
   return harnessFetch(input, init);
 };
 window.betweenGameCountdownMs = 10000;
-// `?site=1` is the public site, whose viewer opens at Lightning. The real
-// page sets this from its hostname in the script after the shim's.
-window.CIVVIS_PUBLISHED_SITE = new URL(location.href).searchParams.has("site");
 // A watched world, played the way the module plays one: a request naming the
 // frame on the table plays the next, and any other is answered as it stands.
 // It opens at Blitz, as the module does.
@@ -220,7 +217,14 @@ window.Worker = class {
   }
 };
 </script>
-<script src="shim.js"></script></head><body></body></html>"""
+<script src="shim.js"></script>
+<script>
+// `?site=1` is the public site, whose viewer opens at Lightning. The real page
+// sets this from its hostname, in a script after the shim's, and here it has to
+// be after it too: until 2026-12-31 it was before, and what the shim read too
+// soon passed here and failed on the site.
+window.CIVVIS_PUBLISHED_SITE = new URL(location.href).searchParams.has("site");
+</script></head><body></body></html>"""
 
 
 def check_opening_settings_match_the_viewer(here: pathlib.Path) -> None:
@@ -595,7 +599,7 @@ def stage_a_baked_opening(stage: pathlib.Path) -> None:
     shim = (stage / "shim.js").read_text(encoding="utf-8")
     placeholder = "const OPENING_BANK = null;"
     assert shim.count(placeholder) == 1, "shim.js lost the bank placeholder bake_openings.mjs fills"
-    bank = {"settings": {"ms": 0, "between_game_countdown_ms": 5000}, "engine_pace": 500,
+    bank = {"settings": {"ms": 0, "between_game_countdown_ms": 5000}, "engine_pace": 0,
             "seeds": {str(BAKED_SEED): "0123456789abcdef"}}
     (stage / "shim-baked.js").write_text(
         shim.replace(placeholder, f"const OPENING_BANK = {json.dumps(bank)};"), encoding="utf-8")
@@ -803,12 +807,17 @@ def check_a_visit_back_draws_the_world_made_ahead(dev, port: int) -> None:
 
     # Made for another engine, or at another pace, it is not this visit's.
     seed = made("again")
-    for name, edit in (("otherengine", "{...note, engine: note.engine + '?v=1'}"), ("otherpace", "{...note, settings: '{}'}"),
+    for name, edit in (("otherengine", "{...note, engine: note.engine + '?v=1'}"), ("othersettings", "{...note, settings: '{}'}"),
                        ("noseed", "{...note, seed: 'x'}"), ("nothing", "7")):
         kept = json.dumps(dev.evaluate(note))
         dev.evaluate(f"(() => {{ const note = {kept}; localStorage.setItem('civvis-next-world', JSON.stringify({edit})); return true; }})()")
         from_the_engine(name)
         dev.evaluate(f"localStorage.setItem('civvis-next-world', {json.dumps(kept)}), true")
+    # Nor when the visitor has chosen another pace since.
+    dev.evaluate("localStorage.setItem('civvis-watch-pace', '1000'), true")
+    from_the_engine("otherpace")
+    dev.evaluate("localStorage.removeItem('civvis-watch-pace'), true")
+    assert dev.evaluate(note)["seed"] == seed
     # A link that names its world leaves it for a visit that names none.
     from_the_engine("named", "&game=31")
     assert dev.evaluate(note)["seed"] == seed
@@ -875,7 +884,7 @@ def stage_a_modes_baked_world(stage: pathlib.Path) -> None:
     """A copy of the harness whose shim's bank holds the AI Debugger's world,
     as `bake_openings.mjs` leaves it: named by the request that makes it."""
     shim = (stage / "shim.js").read_text(encoding="utf-8")
-    bank = {"settings": {"ms": 0, "between_game_countdown_ms": 5000}, "engine_pace": 500, "seeds": {},
+    bank = {"settings": {"ms": 0, "between_game_countdown_ms": 5000}, "engine_pace": 0, "seeds": {},
             "modes": {"play": {"preset": MODE_REQUEST, "at": "0a1b2c3d4e5f-",
                                "seeds": {str(MODE_SEED): "0123456789abcdef"}}}}
     (stage / "shim-mode.js").write_text(
@@ -1005,7 +1014,7 @@ def stage_a_watched_world_ahead_of_its_engine(stage: pathlib.Path) -> None:
         opening = {"state": {**state, **(more or {})}, "rules": {"baked": "rules"}}
         (openings / name).write_bytes(gzip.compress(json.dumps(opening).encode()))
 
-    settings = {"settings": {"ms": 0, "between_game_countdown_ms": 5000}, "engine_pace": 500}
+    settings = {"settings": {"ms": 0, "between_game_countdown_ms": 5000}, "engine_pace": 0}
     world(f"{STILL_SEED}.json.gz")
     lane("still", {**settings, "seeds": {str(STILL_SEED): "0123456789abcdef"}})
     # The bank's seed is the address of its files. The world in them, and the

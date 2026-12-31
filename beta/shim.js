@@ -1204,7 +1204,7 @@
   const DEFAULT_FINALE_MS = 5000;
   const ALWAYS_PLAY_ON_KEY = "civvis-always-one-more-turn";
   let openingSettingsSent = false;
-  function openingSettings() {
+  function openingSettings(published = window.CIVVIS_PUBLISHED_SITE) {
     const stored = (key) => {
       try {
         const value = localStorage.getItem(key);
@@ -1219,7 +1219,7 @@
       const kept = stored(WATCH_PACE_KEY);
       const picked = kept === 4000 ? 5000 : kept;
       if (WATCH_PACES_MS.has(picked)) settings.ms = picked;
-      else if (window.CIVVIS_PUBLISHED_SITE) settings.ms = PUBLISHED_SITE_PACE_MS;
+      else if (published) settings.ms = PUBLISHED_SITE_PACE_MS;
     }
     const hold = stored(FINALE_KEY);
     settings.between_game_countdown_ms = FINALE_OPTIONS_MS.has(hold) ? hold : DEFAULT_FINALE_MS;
@@ -1364,11 +1364,14 @@
   //
   // It is good for this engine and these settings only, which its note says
   // (`NEXT_WORLD_KEY`), and the seed in the answers is held against the note's.
+  // The settings are what the visitor chose, without the site's own pace: this
+  // script runs before the page says it is the site's (web/index.html), so the
+  // next visit reads the note not knowing that, and it was written knowing it.
   const NEXT_WORLD_KEY = "civvis-next-world";
   const NEXT_WORLD_AFTER_MS = 8000;
   const NEXT_WORLD_READ_MS = 1000; // how long its file may still take once the engine has answered
   const nextWorldUrl = (seed) => new URL(`next-world/${seed}.json${new URL(WASM_URL).search}`, here).href;
-  const nextWorldNote = (seed) => ({ engine: WASM_URL, settings: JSON.stringify(openingSettings()), seed });
+  const nextWorldNote = (seed) => ({ engine: WASM_URL, settings: JSON.stringify(openingSettings(false)), seed });
   function nextWorldNoted() {
     try {
       const { engine, settings, seed } = JSON.parse(localStorage.getItem(NEXT_WORLD_KEY)) || {};
@@ -1403,7 +1406,7 @@
       const asks = (method, path, body = "") => tell(maker, { method, path, body, wasmUrl: WASM_URL, seed }, [], path, true);
       const [, , state, rules] = await Promise.all([
         tell(maker, { fork: "fresh", module: code.module }, [], "/forks", true),
-        asks("POST", "/pace", JSON.stringify({ ...JSON.parse(note.settings), state: false })),
+        asks("POST", "/pace", JSON.stringify({ ...openingSettings(), state: false })),
         asks("GET", "/state?painted=&viewer=ahead&think=0&planet=1"),
         asks("GET", "/rules"),
       ]);
