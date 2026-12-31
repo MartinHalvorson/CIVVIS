@@ -426,6 +426,7 @@ impl Game {
         if !self.city_can_be_razed_by(pid, &city) {
             return Err("that captured city cannot be razed".into());
         }
+        self.settle_yields_of(city.owner);
         let had_slot = self.caesar_wildcard(pid);
         let former = city.held_before.unwrap_or(defeated);
         let (grievances, _) = self.capture_rewards(pid, former, cid, true);

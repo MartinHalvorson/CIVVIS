@@ -58,7 +58,7 @@ impl AdvancedAi {
         if cities.len() < FIRST_CAMPUS_CITIES
             || !g.has_met(pid, rival.id)
             || g.is_at_war(pid, rival.id)
-            || !g.observed_yield_adjustments.contains_key(&rival.id)
+            || !g.has_yield_correction(rival.id)
             || !cities.iter().any(|cid| {
                 g.cities[cid]
                     .buildings
@@ -81,9 +81,7 @@ impl AdvancedAi {
                 .sum::<f64>()
                 + g.player_yield_extras(seat).science
                 + g.arena_side_yields(seat).science
-                + g.observed_yield_adjustments
-                    .get(&seat)
-                    .map_or(0.0, |y| y.science)
+                + g.yield_correction(seat).map_or(0.0, |y| y.science)
         };
         let (ours, theirs) = (science(pid), science(rival.id));
         if !ours.is_finite()

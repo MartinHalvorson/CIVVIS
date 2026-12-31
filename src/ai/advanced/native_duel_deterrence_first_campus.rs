@@ -42,7 +42,7 @@ impl AdvancedAi {
             || plan.threatened_city.is_some()
             || g.max_turns.saturating_sub(g.turn) < RESEARCH_PAYBACK_TURNS
             || g.players[pid].gold_per_turn < 1.0
-            || !g.observed_yield_adjustments.contains_key(&rival)
+            || !g.has_yield_correction(rival)
             || Self::capital_watch_city(g, pid) != Some(cid)
         {
             return None;

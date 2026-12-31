@@ -105,7 +105,13 @@ impl Game {
         let locked = LockedResources::of(self, pid, table);
         let remembered = self.known_foreign_cities(pid, &viewers, visible);
 
+        // The view has other cities than this board. What it lacks of a rival's figures is
+        // worked out below, on top of what this board lacks of them.
+        for &seat in self.observed_rival_yields.keys() {
+            self.yield_correction(seat);
+        }
         let mut view = self.clone_for_decision_view(pid, visible);
+        view.settle_told_yields();
         view.occ.clear();
         view.observed_settlement_loyalty = self
             .observed_settlement_loyalty
