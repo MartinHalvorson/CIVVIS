@@ -125,6 +125,31 @@ class Cut(unittest.TestCase):
         self.assertEqual(len(changes[55]), 1)
         self.assertIsNone(changes[60])
 
+    def test_frozen_film_with_continuous_timestamps_uses_orders_but_not_an_earlier_seek(self):
+        # Game 11 received 1,970 pictures of Ottawa while 152 orders were issued.
+        moves = [{"turn": 2, "pid": p, "text": f"Order {p}", "relay_utc": f"1970-01-01T00:02:{second:02d}Z"}
+                 for p, second in enumerate((0, 14, 26, 39))]
+
+        def scan(args, **kwargs):
+            if args[1] == "--gaps":
+                return b"[[10,11]]"
+            self.assertEqual(args, ["mix", "--frozen", Path("01.mp4"), "30.0"])
+            self.assertEqual(json.loads(kwargs["input"]), [4.0, 16.0, 29.0])
+            return b"[[2,25]]"
+
+        films = {"run": [(130., 180., Path("01.mp4"))]}
+        with patch.object(video, "mixer", return_value="mix"), patch.object(video, "rows", return_value=moves), \
+                patch.object(subprocess, "check_output", side_effect=scan):
+            gaps, frozen, orders, brief = video.camera([Path("run")], films, [(131., 160.)])
+        self.assertEqual(gaps, [(140., 141.)])
+        self.assertEqual(frozen, [(132., 155.)])
+        self.assertEqual([e["pid"] for e in orders[146.]], [1, 2])
+        self.assertIsNone(orders[155.])
+        self.assertNotIn(159., orders)
+        self.assertEqual(brief, {})
+        cut, = video.pieces([(145., 158.)], films["run"], [{"wall": 130., "picture": "first"}], gaps)
+        self.assertNotIn("seek", cut)
+
     def test_brief_camera_holds_only_put_the_affected_orders_in_the_news(self):
         actions = [(n, {"pid": 0, "turn": 12, "text": str(n)}) for n in range(1, 30)]
         seen = video.brief_holds([(2, 3), (5, 6), (10, 15), (18, 19)], actions)
