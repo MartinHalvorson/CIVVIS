@@ -10023,7 +10023,7 @@ fn record_host_observed(game: &mut crate::game::Game, snapshot: &Snapshot) {
     // outside the reconstructed sight radius. Older exports lack plot sight.
     if sight_exported {
         let seat = &mut game.players[crate::game::MIRRORED_SEAT];
-        seat.turn_visible = observed.clone();
+        seat.turn_visible = observed.clone().into();
         // A different set can have exactly the same length.
         seat.turn_visible_bits = Default::default();
     }
@@ -10458,7 +10458,7 @@ impl LiveMirror {
         // the synthetic views from the pieces planted during reconciliation.
         let same_turn = self.game.turn == state.turn.max(1);
         let us = &mut self.game.players[crate::game::MIRRORED_SEAT];
-        let mut earlier = std::mem::take(&mut us.turn_visible);
+        let earlier = std::mem::take(&mut us.turn_visible);
         us.turn_visible_bits = Default::default();
         self.observed_gold_income = state.gold_per_turn.filter(|net| net.is_finite());
         // ⚠ Bisect switches. Persistent sync silences CIVVIS completely — 0 actions on
@@ -11559,7 +11559,7 @@ impl LiveMirror {
         if same_turn && !earlier.is_empty() {
             self.game.players[crate::game::MIRRORED_SEAT]
                 .turn_visible
-                .append(&mut earlier);
+                .extend(&earlier);
         }
         // The posting can name a newly observed foreign city. Resolve it
         // after the same whole-board reconstruction as the district itself.
