@@ -1,0 +1,63 @@
+name: exp-compare-deciders
+# TEMPORARY, on this branch only: tools/compare_deciders.py on the fourteen recorded Deity games
+# that live-decisions replays. The pairs are in .github/lab/compare-deciders.txt, NAME OLD NEW.
+on:
+  push:
+    branches: ['agent/*/claude-late-speed/exact-late-call-counts-*']
+    paths: ['.github/lab/compare-deciders.txt']
+permissions:
+  contents: read
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      pairs: ${{ steps.l.outputs.pairs }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {sparse-checkout: .github/lab}
+      - id: l
+        run: echo "pairs=$(jq -Rnc '[inputs|select(length>0)|split(" ")|{name:.[0],old:.[1],new:.[2]}]' < .github/lab/compare-deciders.txt)" >> "$GITHUB_OUTPUT"
+  deciders:
+    needs: list
+    name: ${{ matrix.pair.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        pair: ${{ fromJSON(needs.list.outputs.pairs) }}
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_CI_LTO: "off"
+      CARGO_PROFILE_CI_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.pair.old }}
+          fetch-depth: 1
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            !/docs/performance/**/*.gz
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --profile ci --bin civvis_orders --locked && cp target/ci/civvis_orders "$RUNNER_TEMP/old"
+      - run: |
+          git fetch --quiet --depth 1 origin ${{ matrix.pair.new }}
+          git checkout --quiet --detach ${{ matrix.pair.new }}
+          cargo build --profile ci --bin civvis_orders --locked && cp target/ci/civvis_orders "$RUNNER_TEMP/new"
+      - name: Fetch the recorded games
+        run: |
+          git config remote.origin.promisor true
+          git config remote.origin.partialclonefilter blob:none
+          git fetch --quiet --depth 1 --filter=blob:none origin +refs/heads/ledger:refs/remotes/origin/ledger
+          python3 tools/live_decisions.py games --out "$RUNNER_TEMP/games"
+          for log in "$RUNNER_TEMP"/games/*.gz; do
+            tag=$(basename "$log" .gz); mkdir -p "$RUNNER_TEMP/runs/$tag"; gunzip -c "$log" > "$RUNNER_TEMP/runs/$tag/events.jsonl"
+          done
+          ls "$RUNNER_TEMP/runs"
+      - run: python3 tools/compare_deciders.py "$RUNNER_TEMP/old" "$RUNNER_TEMP/new" --runs "$RUNNER_TEMP/runs" --from-events --games 14
+      - if: always()
+        run: python3 tools/compare_deciders.py "$RUNNER_TEMP/old" "$RUNNER_TEMP/new" --runs "$RUNNER_TEMP/runs" --from-events --games 14 --whole-games
