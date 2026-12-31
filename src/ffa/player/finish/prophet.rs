@@ -27,7 +27,7 @@ pub(super) fn sites(v: &Game, pid: usize, city: u32) -> impl Iterator<Item = (It
 }
 
 impl Choice {
-    pub(in crate::ffa::player) fn prophet_order(
+    pub(in super::super) fn prophet_order(
         &self,
         v: &Game,
         pid: usize,
