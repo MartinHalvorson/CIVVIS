@@ -12,7 +12,6 @@ falling-city-calls-the-takers
 friendship-asks-the-embattled
 granary-before-the-army-2
 industry-before-the-army-3
-magnus-chop-and-cluster-diamonds
 napoleon-carries-the-entrenching-tool
 napoleon-masses-before-the-walls
 naval-recon-2
@@ -20,8 +19,5 @@ power-the-laboratory-2
 science-seat-races-the-congress
 science-threat-denial
 settle-sooner
-siege-assault-turn-solver
-simultaneous-turn-initiative
 spies-take-machiavellianism
-timing-push-upgrade-wave
 trade-production-to-launch
