@@ -50,6 +50,7 @@ impl AdvancedAi {
         // the industrial plan at turn 75, as the league player does
         // (`src/ffa/player/races.rs`, `stay_with_industry`).
         if g.turn == 75
+            && g.seed == u64::MAX // off in this version
             && pid % 2 == 0
             && self.victory_target == Some(VictoryTarget::Science)
             && Self::the_space_race_decides(g, pid)

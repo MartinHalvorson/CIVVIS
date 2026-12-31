@@ -17,13 +17,19 @@ impl Game {
         if kind != "scientist" {
             return;
         }
+        self.exp_count(recruiter, "exp_scientists", 1);
         for pid in 0..self.players.len() {
             if pid == recruiter || !self.players[pid].alive {
                 continue;
             }
             let boosts =
                 self.empire_wonder_effect(pid, crate::name!("rival_scientist_tech_boosts"));
-            self.grant_earliest_boosts(pid, boosts as usize, true);
+            if boosts > 0.0 {
+                self.exp_count(pid, "exp_library_own", 1);
+            }
+            let given = self.exp_gift_library(pid);
+            self.exp_count(pid, "exp_library_given", given);
+            self.grant_earliest_boosts(pid, boosts as usize + given, true);
         }
     }
 }

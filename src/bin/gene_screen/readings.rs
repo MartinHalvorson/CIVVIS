@@ -296,6 +296,16 @@ impl<'a> Readings<'a> {
         row.trace = readings.trace;
         row.edge_marks = readings.edge_marks;
         row.project_turns = readings.project_turns;
+        // EXPERIMENT: Great Scientists taken, and the Eurekas the Great Library
+        // paid this seat for its rivals' ones, by its own Wonder and as a gift.
+        for name in ["exp_scientists", "exp_library_own", "exp_library_given"] {
+            let count = counter(world, seat, name) as u32;
+            row.project_turns.insert(name.to_string(), count);
+        }
+        let holds = (world.player_city_ids(seat).iter())
+            .any(|city| (world.cities[city].wonders).contains_key(&civvis::name!("great_library")));
+        row.project_turns
+            .insert("exp_library_held".to_string(), u32::from(holds));
         row.world_era_turns = self.world_eras.clone();
         (row.rival_moods, row.rival_openings, row.rival_contacts) = self.moods.take(seat);
         if counts_wars {

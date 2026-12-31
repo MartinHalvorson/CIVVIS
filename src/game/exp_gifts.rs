@@ -10,6 +10,8 @@
 //! - bit 5, Scouts: two on turn 2.
 //! - bit 6, Culture: three a turn from turn 5 to turn 35.
 //! - bit 7, Pantheon: the Faith for one on turn 8.
+//! - bit 8, Library: from turn 58 a Eureka each time a rival recruits a Great
+//!   Scientist, as the Great Library pays. The only one this version deals.
 use super::*;
 
 const AMENITIES: &str = "exp_gift_amenities";
@@ -28,7 +30,8 @@ impl Game {
         let mut x = self.seed.wrapping_mul(16).wrapping_add(pid as u64);
         x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        (x ^ (x >> 31)) & 255
+        // Only the Great Library's half is dealt in this version.
+        (x ^ (x >> 31)) & 256
     }
 
     /// The seat's planning board copies its own counters, so it sees these too.
@@ -52,6 +55,18 @@ impl Game {
             .get(HOUSING)
             .copied()
             .unwrap_or(0) as f64
+    }
+
+    /// The Great Library's Eureka for a rival's Great Scientist, without the Wonder.
+    pub(super) fn exp_gift_library(&self, pid: usize) -> usize {
+        usize::from(self.turn >= 58 && self.exp_gift_bits(pid) >> 8 & 1 == 1)
+    }
+
+    pub(super) fn exp_count(&mut self, pid: usize, name: &str, by: usize) {
+        *self.players[pid]
+            .counters
+            .entry(name.to_string())
+            .or_insert(0) += by as i64;
     }
 
     pub(super) fn exp_give_gifts(&mut self, pid: usize) {
