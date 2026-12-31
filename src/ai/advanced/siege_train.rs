@@ -2226,9 +2226,7 @@ impl AdvancedAi {
                 return false;
             }
         }
-        let our_power: f64 = force.iter().map(|uid| unit_power(g, *uid)).sum();
-        let mut enemy_count = 0usize;
-        let mut enemy_power = 0.0;
+        let mut enemies = Vec::new();
         for unit in g.units.values() {
             if unit.owner == pid || unit.hp <= 0 || !g.is_at_war(pid, unit.owner) {
                 continue;
@@ -2238,11 +2236,11 @@ impl AdvancedAi {
                 continue;
             }
             if g.wdist(unit.pos, city.pos) <= STAGING_FAR + 1 && g.unit_visible_to(unit.id, pid) {
-                enemy_count += 1;
-                enemy_power += unit_power(g, unit.id);
+                enemies.push(unit.id);
             }
         }
-        enemy_count >= 4 && enemy_power >= 0.50 * our_power.max(1.0)
+        let power = |army: &[u32]| army.iter().map(|uid| unit_power(g, *uid)).sum::<f64>();
+        enemies.len() >= 4 && power(&enemies) >= 0.50 * power(force).max(1.0)
     }
 
     /// Stateless wrapper around [`Self::relief_army_contests`] using the land

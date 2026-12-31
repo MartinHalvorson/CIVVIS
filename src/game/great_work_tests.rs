@@ -68,6 +68,39 @@ fn great_work_queries_share_ordered_allocations_within_one_scope() {
     assert!(Arc::ptr_eq(&pieces, &game.housed_great_work_pieces(0)));
 }
 
+/// Every order in a city used to have the works of its whole empire housed again.
+#[test]
+fn only_what_moves_a_work_has_them_housed_again() {
+    let (mut game, city) = game_with_work_collection(4_127);
+    let kept = |game: &Game| {
+        let _memo = game.query_memo();
+        let housed = game.housed_great_works(0);
+        assert_eq!(*housed, game.housed_great_works_uncached(0));
+        housed
+    };
+    let before = kept(&game);
+    game.cities.get_mut(&city).unwrap().pop += 1;
+    assert!(Arc::ptr_eq(&before, &kept(&game)));
+    let rules = Arc::clone(&game.rules);
+    game.world_era = 5;
+    let modern = kept(&game);
+    let mut multipliers = 0;
+    for (&building, spec) in &rules.buildings {
+        if spec.effects.get("modern_civ_tourism_pct").is_none() {
+            continue;
+        }
+        multipliers += 1;
+        game.cities.get_mut(&city).unwrap().buildings.push(building);
+        assert!(!Arc::ptr_eq(&modern, &kept(&game)), "{building}");
+        game.cities.get_mut(&city).unwrap().buildings.pop();
+    }
+    assert!(multipliers > 0);
+    let museum = crate::name!("archaeological_museum");
+    let buildings = &mut game.cities.get_mut(&city).unwrap().buildings;
+    buildings.retain(|building| *building != museum);
+    assert_ne!(*modern, *kept(&game));
+}
+
 #[test]
 fn retained_great_work_snapshots_do_not_hide_a_museum_lost_or_regained() {
     let (mut game, city) = game_with_work_collection(4_125);
@@ -87,6 +120,13 @@ fn retained_great_work_snapshots_do_not_hide_a_museum_lost_or_regained() {
     assert!(!game.memo.housed_pieces.is_open());
     assert_eq!(old_counts[&city].get("artifact"), Some(&2));
     assert_eq!(old_pieces[&city].len(), 3);
+    {
+        let _memo = game.query_memo();
+        let without = game.housed_great_works(0);
+        assert_eq!(*without, game.housed_great_works_uncached(0));
+        assert_eq!(without[&city].get("artifact"), None);
+        assert_eq!(game.housed_great_work_pieces(0)[&city].len(), 1);
+    }
 
     game.cities.get_mut(&city).unwrap().buildings = standing;
     let _memo = game.query_memo();
@@ -94,7 +134,8 @@ fn retained_great_work_snapshots_do_not_hide_a_museum_lost_or_regained() {
     let regained_pieces = game.housed_great_work_pieces(0);
     assert_eq!(regained_counts, old_counts);
     assert_eq!(regained_pieces, old_pieces);
-    assert!(!Arc::ptr_eq(&regained_counts, &old_counts));
+    // The same slots and works as before: the counts housed then may answer again.
+    assert_eq!(*regained_counts, game.housed_great_works_uncached(0));
     assert!(!Arc::ptr_eq(&regained_pieces, &old_pieces));
 }
 

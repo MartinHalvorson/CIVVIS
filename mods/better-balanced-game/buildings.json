@@ -19,7 +19,8 @@
   },
   "arena": {
     "effects": {
-      "tourism": 3
+      "tourism": 3,
+      "tourism_after_conservation": null
     }
   },
   "armory": {
@@ -313,7 +314,8 @@
     "amenity": 1,
     "cost": 100,
     "effects": {
-      "tourism": 3
+      "tourism": 3,
+      "tourism_after_conservation": null
     },
     "regional_range": 6,
     "yields": {

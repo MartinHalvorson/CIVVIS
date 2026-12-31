@@ -193,6 +193,15 @@ fn the_leagues_districts_house_feed_and_teach_otherwise() {
             g.players[0].techs.insert(crate::name!("iron_working"));
             g.players[0].civics.insert(crate::name!("drama_poetry"));
             g.cities.get_mut(&own[0]).unwrap().pop = 10;
+            // Gaul's districts keep off the City Center, so the land reaches further.
+            let (center, land) = (g.cities[&own[0]].pos, g.cities[&own[0]].owned_tiles.clone());
+            let ring: Vec<Pos> = g.map.tiles.keys().copied().collect();
+            for at in ring {
+                if g.wdist(center, at) == 2 && !land.contains(&at) {
+                    g.map.tiles.get_mut(&at).unwrap().owner_city = Some(own[0]);
+                    g.cities.get_mut(&own[0]).unwrap().owned_tiles.push(at);
+                }
+            }
             for at in g.cities[&own[0]].owned_tiles.clone() {
                 g.map.tiles.get_mut(&at).unwrap().hills = true;
             }
@@ -206,5 +215,27 @@ fn the_leagues_districts_house_feed_and_teach_otherwise() {
         let envoys = finished("Greece", "acropolis").0;
         assert_eq!(envoys, i64::from(!league));
         assert_eq!(finished("Gaul", "oppidum").1, !league);
+    }
+}
+
+#[test]
+fn nuclear_program_pays_the_leagues_research_labs() {
+    for base in RULES {
+        let (mut g, own, _) = board(base);
+        settle(&mut g, own[0], "campus");
+        for city in [own[0], own[1]] {
+            let labs = crate::name!("research_lab");
+            g.cities.get_mut(&city).unwrap().buildings.push(labs);
+        }
+        g.board_written();
+        let science = |g: &Game, city: usize| g.city_yields(own[city]).science;
+        let before = [science(&g, 0), science(&g, 1)];
+        g.players[0].civics.insert(crate::name!("nuclear_program"));
+        g.board_written();
+        let gained = science(&g, 0) - before[0];
+        // The city's Amenities take or give a share of it.
+        let expected = if base.uses_bbg() { 2.0..4.0 } else { 0.0..1e-9 };
+        assert!(expected.contains(&gained), "{base:?} {gained}");
+        assert_eq!(science(&g, 1), before[1], "a Lab without a Campus");
     }
 }
