@@ -20,7 +20,7 @@
 //! 6 (Macedon, 094034Z), 8 (Germany, 095636Z), 18 (Russia, 122122Z) and 5
 //! (Canada, 152046Z). Macedon's first pad was pillaged on the turn it
 //! launched the Exoplanet Expedition (t168), Germany's two turns after
-//! (t156); nothing at a pad stops a launched expedition. Meanwhile, between
+//! (t156); without BBG nothing at a pad stops a launched expedition. Meanwhile, between
 //! the winner's Earth Satellite and its expedition, 319 of 496 Spy-turns (64%)
 //! were spent outside the winner's cities: 191 with another racer within a
 //! project of the lead (which did not win), 88 with racers further back, 40 at
@@ -44,8 +44,8 @@
 //! stand a completed Spaceport we have seen (the board carries a foreign
 //! district only once it is complete) and
 //!
-//! - have not launched the Exoplanet Expedition (nothing at a pad stops a
-//!   launched one),
+//! - have not launched the Exoplanet Expedition (without BBG nothing at a pad stops a
+//!   launched one; with it a pillaged pad does, see `Game::pad_counts`),
 //! - are within one project of the racer that has landed the most and has
 //!   not launched, and
 //! - lead us in the space race: more space progress than ours, or as much and
