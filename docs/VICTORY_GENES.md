@@ -1517,6 +1517,9 @@ The same maps as above, with the rule above in both columns:
 | Even, free, on Diplomacy or Culture | 4 | 300 | 0 | **0** | 235 to 234 |
 | Strong, on Science, Culture or Diplomacy | 3 | 300 | 199 | **173** | 87 to 115 |
 
+Where our seats have King's bonuses, on 100 maps each: an even person won 0 games before
+and 0 now, one with King's bonuses on Science 1 and 1, one with Emperor's 15 and 9.
+
 With six players a strong person on Science won 19 of 100 games before and 17 with it.
 
 ### A live seat above Prince opens on Religion when Diplomacy is closed (2026-12-24)
