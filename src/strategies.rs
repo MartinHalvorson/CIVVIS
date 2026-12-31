@@ -436,6 +436,7 @@ impl PlayerStrategy {
                     row: self,
                     target: None,
                     switches: Vec::new(),
+                    points: [None; 2],
                 };
                 let ai = named
                     .planner()
@@ -492,7 +493,7 @@ pub fn find(name: &str) -> Option<&'static PlayerStrategy> {
 /// by.
 pub fn build_named(name: &str) -> Result<(Box<dyn Ai + Send>, String), String> {
     let named = Named::parse(name)?;
-    if named.target.is_none() && named.switches.is_empty() {
+    if named.target.is_none() && named.switches.is_empty() && named.points == [None; 2] {
         return Ok((named.row.build(), named.row.id.to_string()));
     }
     Ok((Box::new(named.planner()?), named.written()))
@@ -540,6 +541,8 @@ struct Named<'a> {
     row: &'a PlayerStrategy,
     target: Option<VictoryTarget>,
     switches: Vec<(&'static crate::ai::Gene, bool)>,
+    /// EXPERIMENT: `points_from` and `points_until`.
+    points: [Option<u32>; 2],
 }
 
 impl Named<'_> {
@@ -556,6 +559,7 @@ impl Named<'_> {
             .map(|target| target.parse::<VictoryTarget>())
             .transpose()?;
         let mut switches: Vec<(&'static crate::ai::Gene, bool)> = Vec::new();
+        let mut points = [None; 2];
         let mut rest = &name[start..];
         while let Some(on) = rest.chars().next().map(|c| c == '+') {
             let body = &rest[1..];
@@ -563,6 +567,14 @@ impl Named<'_> {
             let tag = body[..end].trim();
             rest = &body[end..];
             if tag.is_empty() {
+                continue;
+            }
+            // EXPERIMENT.
+            let timed = [("points-from-", 0), ("points-until-", 1)]
+                .into_iter()
+                .find_map(|(name, at)| Some((at, tag.strip_prefix(name)?.parse::<u32>().ok()?)));
+            if let Some((at, turn)) = timed {
+                points[at] = Some(turn);
                 continue;
             }
             let gene = crate::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
@@ -578,6 +590,7 @@ impl Named<'_> {
             row,
             target,
             switches,
+            points,
         })
     }
 
@@ -611,6 +624,7 @@ impl Named<'_> {
             OwnPlan::Points => ai.play_for_points(),
             OwnPlan::Conquest => ai.plan_wars_around_pacts(),
         }
+        [ai.points_from, ai.points_until] = self.points;
         for tag in row.genes {
             let gene = crate::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
             (gene.enable)(&mut ai);

@@ -8186,6 +8186,10 @@ pub struct AdvancedAi {
     /// That plan's war is on: the seat plays the Domination army for the points
     /// its captures add.
     points_war_is_on: bool,
+    /// EXPERIMENT: the turns of a 250-turn game from which the plan shops for
+    /// points and at which it turns to a victory, in place of its own.
+    pub points_from: Option<u32>,
+    pub points_until: Option<u32>,
     /// `production-first`: this turn's Builder jobs and the turn they were
     /// read on, dropped when one is done.
     production_first_jobs: Option<(u32, Vec<production_first::Job>)>,
