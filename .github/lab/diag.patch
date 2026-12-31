@@ -1,38 +1,31 @@
 diff --git a/src/game/player_view.rs b/src/game/player_view.rs
-index 8e69a31215..e1b1371009 100644
+index 8e69a31215..e18ba2e524 100644
 --- a/src/game/player_view.rs
 +++ b/src/game/player_view.rs
-@@ -4844,6 +4844,7 @@ impl Game {
+@@ -4844,6 +4844,23 @@ impl Game {
  
          // 1. Own modeled yields on `view`
          let mut known: Vec<Option<crate::rules::Yields>> = vec![None; own_cities.len()];
 +        let told_by_board: Vec<bool>;
++        let parts: BTreeMap<u32, (bool, bool)> = self_kept_opt
++            .as_ref()
++            .map(|(kept, _)| {
++                (kept.yields.keys())
++                    .map(|&cid| {
++                        (
++                            cid,
++                            (
++                                kept.plans.contains_key(&cid),
++                                kept.housing.contains_key(&cid),
++                            ),
++                        )
++                    })
++                    .collect()
++            })
++            .unwrap_or_default();
          let modeled_own: Vec<(u32, crate::rules::Yields)> = {
              let _memo = view.query_memo();
              let bridge = OwnCityBridge::open(
-@@ -4854,6 +4855,22 @@ impl Game {
-                 need_route_walk,
-                 self_lux_for_bridge,
-             );
-+            let parts: BTreeMap<u32, (bool, bool)> = self_kept_opt
-+                .as_ref()
-+                .map(|(kept, _)| {
-+                    (kept.yields.keys())
-+                        .map(|&cid| {
-+                            (
-+                                cid,
-+                                (
-+                                    kept.plans.contains_key(&cid),
-+                                    kept.housing.contains_key(&cid),
-+                                ),
-+                            )
-+                        })
-+                        .collect()
-+                })
-+                .unwrap_or_default();
-             if let Some(bridge) = bridge.filter(|_| !own_cities.is_empty()) {
-                 bridge.take_the_boards_answers(
-                     view,
 @@ -4864,11 +4881,62 @@ impl Game {
                      &mut known,
                  );
