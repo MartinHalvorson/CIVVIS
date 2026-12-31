@@ -890,11 +890,10 @@ fn sized_json(
 /// Every comparison of two texts in the engine. Rust's library brings a `memcmp` that
 /// compares one byte after another and gives way to this one.
 ///
-/// The Workshop mod's planner is translated to Lua, which has its own.
+/// The Workshop mod's planner has no part of this file, and Lua compares for it.
 ///
 /// # Safety
 /// As the C library's: `a` and `b` must each point to `n` readable bytes.
-#[cfg(not(feature = "embedded-orders"))]
 #[no_mangle]
 #[inline(never)]
 pub unsafe extern "C" fn memcmp(a: *const u8, b: *const u8, n: usize) -> i32 {
