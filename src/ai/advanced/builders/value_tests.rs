@@ -366,3 +366,35 @@ fn planning_builder_prices_city_park_amenity_housing_and_adjacent_appeal() {
         "BBG City Park on Culture also prices +2 adjacent Appeal on owned land neighbors: live={live_cul}, frozen={frozen_cul}"
     );
 }
+
+/// Whether a tile holds a job is asked without the city's income where that cannot change the
+/// answer. It is the answer the whole list of jobs gives, on every tile of a grown empire.
+#[test]
+fn a_tile_is_worth_a_job_when_the_list_of_jobs_names_one() {
+    let mut game = Game::new(2, 32, 20, 88_214, 70, 0);
+    let mut ais: Vec<AdvancedAi> = (0..2).map(|_| AdvancedAi::new()).collect();
+    for ai in &mut ais {
+        ai.enable_builders_improve_the_worked_for_production();
+    }
+    crate::ai::run_game(&mut game, &mut ais);
+    let (mut jobs, mut none) = (0, 0);
+    for (pid, ai) in ais.iter().enumerate() {
+        for cid in game.player_city_ids(pid) {
+            for &pos in &game.cities[&cid].owned_tiles {
+                for strategy in [GrandStrategy::Science, GrandStrategy::Expansion] {
+                    let named = !ai
+                        .worthwhile_improvements(&game, pid, pos, strategy)
+                        .is_empty();
+                    assert_eq!(
+                        ai.is_worth_a_job(&game, pid, pos, strategy),
+                        named,
+                        "{pos:?}"
+                    );
+                    jobs += usize::from(named);
+                    none += usize::from(!named);
+                }
+            }
+        }
+    }
+    assert!(jobs > 20 && none > 20, "{jobs} with a job, {none} without");
+}

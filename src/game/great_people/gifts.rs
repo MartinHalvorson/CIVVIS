@@ -68,16 +68,18 @@ impl Game {
             }
         }
         // Few people are paid for what stands anywhere, and a view is a search of the whole map.
-        let counts: [(&str, fn(&Self, usize) -> usize); 4] = [
-            ("science_per_adjacent_mountain", Self::best_mountain_view),
-            ("science_per_rainforest", Self::best_rainforest_view),
-            ("science_per_natural_wonder", Self::best_natural_wonder_view),
-            ("science_per_artifact", Self::artifacts_held),
-        ];
-        let paid = counts.into_iter().filter(|(key, _)| effect(key) != 0.0);
-        let sites = paid.fold(0.0, |sum, (key, count)| {
-            sum + effect(key) * count(self, pid) as f64
-        });
+        let paid = |key: &str, count: fn(&Self, usize) -> usize| {
+            let each = effect(key);
+            if each == 0.0 {
+                0.0
+            } else {
+                each * count(self, pid) as f64
+            }
+        };
+        let sites = paid("science_per_adjacent_mountain", Self::best_mountain_view)
+            + paid("science_per_rainforest", Self::best_rainforest_view)
+            + paid("science_per_natural_wonder", Self::best_natural_wonder_view)
+            + paid("science_per_artifact", Self::artifacts_held);
         self.players[pid].research_overflow += self.game_speed.scale(sites);
         for _ in 0..effect("relics") as usize {
             self.grant_great_work(pid, "relic", spec.era, &spec.name);
