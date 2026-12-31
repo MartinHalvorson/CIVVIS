@@ -49,8 +49,9 @@
 //! unsafe, so the corps paced just short of its targets: from t143 to t158
 //! `20261224T022943Z` had 40 to 60 charges within four tiles of cities it
 //! still needed, spent about one a turn, and lost at t166 holding 148. On such
-//! a seat a unit at [`FIT_TO_STAND`] or more reads no threat, and a weaker one
-//! avoids only the tiles beside a rival it sees.
+//! a seat a unit at [`FIT_TO_STAND`] or more does not flee. A charged native
+//! spreader still routes around two visible Debaters who can kill it together
+//! without either moving. A weaker unit avoids tiles beside a rival it sees.
 //!
 //! Exactly the shipped behaviour with the gene off or no threat in sight.
 
@@ -573,12 +574,13 @@ impl AdvancedAi {
 /// Per-unit theological threat context hoisted across the target loop of
 /// `advanced_missionary_step` so multi-target religious searches compute
 /// enemy Apostle and wartime condemner reaches once instead of once per city.
+#[derive(Default)]
 pub(super) struct ApostleMarchContext {
     threats: Vec<TheologicalThreat>,
+    guard_charges: bool,
     soldiers: Vec<super::BarbarianCaptureThreat>,
-    /// Adjacent tiles `uid` can legally move to that are outside both
-    /// `threats` and `soldiers`. Empty when `!active` or when every legal
-    /// neighbor is threatened.
+    /// Legal first steps clear of the threats, including tunnel exits when
+    /// guarding charges. Empty when inactive or every step is threatened.
     pub(super) safe_legal_nbrs: SafeSteps,
     pub(super) active: bool,
 }
@@ -598,6 +600,63 @@ impl ApostleMarchDecision {
 }
 
 impl AdvancedAi {
+    /// Series 5 game 11, turn 121. A full-health Apostle with five charges
+    /// marched between two visible Debaters. Their blows of 48 and 52 killed
+    /// it there. Keep pressing past one rival and never retreat on this read.
+    fn guards_charges_on_march(&self, g: &Game, pid: usize, uid: u32) -> bool {
+        self.spreader_steps_out_of_the_apostle
+            && self.corps_comes_home_alive
+            && self.plays_planning_rules()
+            && pid == crate::game::MIRRORED_SEAT
+            && !g.host_observed.is_empty()
+            && self.religion_seat_presses_on(g, pid)
+            && g.units.get(&uid).is_some_and(|unit| {
+                unit.owner == pid
+                    && unit.hp >= FIT_TO_STAND
+                    && unit.charges > 1
+                    && matches!(unit.kind.as_str(), "apostle" | "missionary")
+                    && unit.religion == g.players[pid].religion
+            })
+    }
+
+    /// Two separate blows from the same opponent's current positions. The
+    /// promotions are observed here, so use the preview without a multiplier.
+    fn lethal_debaters(&self, g: &Game, pid: usize, uid: u32, at: Pos) -> bool {
+        let ours = &g.units[&uid];
+        let mut blows = Vec::new();
+        for pos in g.nbrs(at) {
+            for &id in g.unit_ids_at(pos) {
+                let other = &g.units[&id];
+                if other.owner == pid
+                    || other.kind != "apostle"
+                    || other.hp <= 0
+                    || other.religion.is_none()
+                    || other.religion == ours.religion
+                    || !g.host_observed.contains(&pos)
+                    || !self.battlefront_unit_visible(g, pid, id)
+                    || g.same_team(pid, other.owner)
+                    || !other.promotions.contains(&crate::name!("debater"))
+                    || g.city_at(at)
+                        .is_some_and(|city| g.cities[&city].owner != other.owner)
+                {
+                    continue;
+                }
+                let Some((damage, _, hp)) =
+                    g.theological_exchange_preview_with_defender_at(id, uid, at)
+                else {
+                    continue;
+                };
+                if blows.iter().any(|&(owner, first, dealt)| {
+                    owner == other.owner && first != id && dealt + damage >= f64::from(hp)
+                }) {
+                    return true;
+                }
+                blows.push((other.owner, id, damage));
+            }
+        }
+        false
+    }
+
     pub(super) fn apostle_march_context(
         &self,
         g: &Game,
@@ -605,38 +664,47 @@ impl AdvancedAi {
         uid: u32,
     ) -> ApostleMarchContext {
         let threats = self.theological_threats(g, pid, uid);
-        if threats.is_empty() {
-            return ApostleMarchContext {
-                threats,
-                soldiers: Vec::new(),
-                safe_legal_nbrs: SafeSteps::default(),
-                active: false,
-            };
+        let guard_charges = threats.is_empty() && self.guards_charges_on_march(g, pid, uid);
+        let safe = |position| {
+            Self::theological_tile_is_safe(g, uid, position, &threats)
+                && !(guard_charges && self.lethal_debaters(g, pid, uid, position))
+        };
+        if threats.is_empty() && !guard_charges {
+            return ApostleMarchContext::default();
         }
         let current = g.units[&uid].pos;
-        if g.nbrs(current)
-            .into_iter()
-            .all(|position| Self::theological_tile_is_safe(g, uid, position, &threats))
+        // Canada's Apostle entered a tunnel. Check the exit where it would
+        // land. Ignore steps the march already refuses, including a reversal
+        // by a spreader that just left the pair.
+        let adjacent = g.nbrs(current);
+        let roads = guard_charges.then(|| g.first_steps(uid));
+        let steps = roads.as_deref().unwrap_or(&adjacent);
+        let can_step = |pos| {
+            g.can_move(uid, pos)
+                && (!guard_charges || self.base.path_step_allowed(g, uid, current, pos, false))
+        };
+        if steps
+            .iter()
+            .all(|&pos| safe(pos) || (guard_charges && !can_step(pos)))
         {
             return ApostleMarchContext {
                 threats,
-                soldiers: Vec::new(),
-                safe_legal_nbrs: SafeSteps::default(),
-                active: false,
+                ..Default::default()
             };
         }
         let soldiers = self.condemners_near(g, pid, uid);
-        let safe_legal_nbrs = g
-            .nbrs(current)
-            .into_iter()
+        let safe_legal_nbrs = steps
+            .iter()
+            .copied()
             .filter(|&position| {
-                g.can_move(uid, position)
-                    && Self::theological_tile_is_safe(g, uid, position, &threats)
+                can_step(position)
+                    && safe(position)
                     && !Self::religious_tile_in_reach(g, pid, position, &soldiers)
             })
             .collect();
         ApostleMarchContext {
             threats,
+            guard_charges,
             soldiers,
             safe_legal_nbrs: SafeSteps::new(safe_legal_nbrs),
             active: true,
@@ -669,6 +737,7 @@ impl AdvancedAi {
             }
             let safe = |position| {
                 Self::theological_tile_is_safe(g, uid, position, &ctx.threats)
+                    && !(ctx.guard_charges && self.lethal_debaters(g, pid, uid, position))
                     && !Self::religious_tile_in_reach(g, pid, position, &ctx.soldiers)
             };
             if let Some(next) = self.native_spreader_detour(g, pid, uid, target, stop_range, safe) {
