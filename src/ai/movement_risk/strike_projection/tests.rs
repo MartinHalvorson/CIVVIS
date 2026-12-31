@@ -60,6 +60,28 @@ fn every_tile_matches_the_eager_union_with_blockers_terrain_and_a_locked_enemy()
         })
         .collect();
     assert!(!expected[2].1.is_empty());
+    // A row that was told the strike reach answers alike and floods nothing.
+    for row in table.0.iter() {
+        let strikes = crate::ai::advanced::movement_strike_reach(&g, 0, row.id);
+        let told = Projection {
+            id: row.id,
+            raw: row.raw.clone(),
+            bounds: row.bounds,
+            strikes: OnceCell::from(Arc::from(strikes)),
+            combined: OnceCell::new(),
+        };
+        for tile in g.map.tiles.keys() {
+            assert_eq!(
+                told.covers(&g, 0, *tile),
+                (expected.iter()).any(|(id, reach)| *id == row.id && reach.contains(tile)),
+                "{tile:?}"
+            );
+        }
+        assert!(told.combined.get().is_none());
+        let whole: Vec<Pos> = told.complete(&g, 0).iter().copied().collect();
+        assert!((expected.iter())
+            .any(|(id, reach)| *id == row.id && reach.iter().all(|tile| whole.contains(tile))));
+    }
     // Ask far away first so an early local query cannot hide a bad bound.
     let mut tiles: Vec<_> = g.map.tiles.keys().copied().collect();
     tiles.sort_by_key(|p| std::cmp::Reverse(g.wdist(pos, *p)));

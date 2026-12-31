@@ -209,6 +209,16 @@ fn a_shared_reading_lets_a_gun_into_the_firing_ring() {
 
     let mut probe = g.speculative_clone();
     let mut plain = AdvancedAi::new();
+    // The kept reaches price a stand as a board read from nothing does.
+    for tile in g.wdisk(city, 4) {
+        for seat in [&ai, &plain] {
+            assert_eq!(
+                seat.approach_danger(&g, 0, tile, gun),
+                seat.approach_danger_after(&g, 0, tile, gun),
+                "{tile:?}"
+            );
+        }
+    }
     assert_eq!(plain.approach(&mut probe, 0, gun, transit, city), None);
     assert_eq!(ai.approach(&mut g, 0, gun, transit, city), Some(true));
     assert_eq!(g.units[&gun].pos, transit);

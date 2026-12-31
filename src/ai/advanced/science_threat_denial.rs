@@ -309,9 +309,15 @@ impl AdvancedAi {
         threats
     }
 
+    /// [`Self::science_threats`] in the same order for a caller that asks whether a rival
+    /// has a pad and not which: naming the one to aim at weighs what its cities produce.
+    fn science_threats_ranked(&self, g: &Game, pid: usize) -> Vec<ScienceThreat> {
+        self.science_threats_with(g, pid, |rival| Self::known_pads(g, pid, rival).next())
+    }
+
     /// The threatening seats alone, for the filters that only need the set.
     pub(crate) fn science_threat_seats(&self, g: &Game, pid: usize) -> BTreeSet<usize> {
-        self.science_threats_with(g, pid, |rival| Self::known_pads(g, pid, rival).next())
+        self.science_threats_ranked(g, pid)
             .into_iter()
             .map(|threat| threat.rival)
             .collect()
@@ -371,7 +377,7 @@ impl AdvancedAi {
     /// for the other rungs.
     pub(crate) fn science_threat_denunciation(&self, g: &mut Game, pid: usize) -> Option<usize> {
         let mut ranked: Vec<usize> = self
-            .science_threats(g, pid)
+            .science_threats_ranked(g, pid)
             .into_iter()
             .filter(|threat| {
                 !self.science_denounce_waits_for_the_race

@@ -1887,6 +1887,34 @@ fn the_seats_danger_field_is_the_fresh_field_and_keeps_what_did_not_change() {
                 "{step}, strike reach {strike}"
             );
         }
+        // Without the plain flood every tile is priced the same.
+        let mut lean = DangerField::on_strike_reach(g, 0);
+        let mut full = DangerField::with_reach(g, 0, true);
+        for tile in g.map.tiles.keys() {
+            assert_eq!(
+                lean.contributions(*tile, ours),
+                full.contributions(*tile, ours),
+                "{step}, {tile:?}"
+            );
+        }
+        // What is kept beside an envelope is what a fresh flood gives.
+        for (id, envelope) in ai.base.enemy_attack_envelopes(g, 0).iter() {
+            assert_eq!(
+                kept_strike_reach(0, *id, envelope).as_deref(),
+                Some(strike_reach_of(g, 0, *id).as_slice()),
+                "{step}, hostile {id}"
+            );
+        }
+        for unit in g.units.values().filter(|unit| unit.owner == 1) {
+            for _ in 0..2 {
+                assert_eq!(
+                    &*crate::ai::BasicAi::kept_attack_reach(g, unit.id),
+                    g.attack_reach(unit.id).as_slice(),
+                    "{step}, hostile {}",
+                    unit.id
+                );
+            }
+        }
     };
     let reads = || STRIKE_REACH_READS.with(std::cell::Cell::get);
 
