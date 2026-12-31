@@ -385,6 +385,33 @@ impl Game {
         yields
     }
 
+    /// EXPERIMENT: what a route from `origin` to `dest` would pay its city if it left now, as
+    /// it is paid on the road. `trade_route_yields_from` leaves out the owner's policy cards,
+    /// its government and its city-states.
+    pub(crate) fn exp_offered_route_yields(&self, owner: usize, origin: u32, dest: u32) -> Yields {
+        let (Some(from), Some(to)) = (self.cities.get(&origin), self.cities.get(&dest)) else {
+            return Yields::default();
+        };
+        let route = TradeRoute {
+            origin,
+            dest,
+            owner,
+            ends: self.turn,
+        };
+        let mut paid = self.whole_route_yields(&route);
+        if self.kept_way(origin, dest).is_none() {
+            paid.gold += self.offered_way_gold(owner, from, to);
+        }
+        paid
+    }
+
+    /// EXPERIMENT: whether Wisselbanken and Democracy pay a route between these two.
+    pub(crate) fn exp_partner_route(&self, owner: usize, dest: u32) -> bool {
+        self.cities.get(&dest).is_some_and(|city| {
+            city.owner != owner && self.government_trade_partner(owner, city.owner)
+        })
+    }
+
     /// What Sovereignty's first option adds to a Trade Route to a city-state of its type.
     ///
     /// `MINOR_CIV_*_SEND_TRADE_ROUTE_BONUS` gives every such route 1 of the type's yield, or

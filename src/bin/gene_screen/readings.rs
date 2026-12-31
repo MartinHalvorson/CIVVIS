@@ -257,6 +257,15 @@ impl<'a> Readings<'a> {
                             }
                         }
                     }
+                    for civic in [
+                        civvis::name!("civil_service"),
+                        civvis::name!("diplomatic_service"),
+                    ] {
+                        if game.players[seat].civics.contains(&civic) {
+                            let key = format!("spcivic:{}", civic.as_str());
+                            readings.project_turns.entry(key).or_insert(game.turn);
+                        }
+                    }
                     for tech in [
                         civvis::name!("satellites"),
                         civvis::name!("nanotechnology"),
@@ -420,6 +429,7 @@ impl<'a> Readings<'a> {
             "exp_two_techs",
             "exp_last_chops",
             "exp_hub",
+            "exp_allied",
             "exp_chopped_exoplanet_expedition",
             "exp_chopped_lagrange_laser_station",
             "exp_chopped_terrestrial_laser_station",

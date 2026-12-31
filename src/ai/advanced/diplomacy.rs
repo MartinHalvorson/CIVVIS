@@ -892,6 +892,7 @@ impl AdvancedAi {
         if !nobel_peace_alliance_pays
             && !research_first
             && !friend_alliance_ready
+            && !Self::exp_seeks_an_ally(g, pid)
             && g.turn % 12 != pid as u32 % 12
         {
             return;

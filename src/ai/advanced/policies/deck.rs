@@ -447,6 +447,10 @@ impl AdvancedAi {
         self.hasten_the_walls(g, now, &mut deck);
         self.keep_the_army_paid(g, now, &mut deck);
         self.protect_empire_yield_cards(g, now, &mut deck);
+        if self.exp_wisselbanken_pays(g, now.pid, now.objective) {
+            deck.leave_out("merchant_confederation");
+            deck.lead_with("wisselbanken");
+        }
         deck.protected = deck.cards.iter().copied().collect();
         deck
     }

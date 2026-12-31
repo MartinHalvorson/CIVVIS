@@ -10768,6 +10768,7 @@ mod nearly_built_keeps_its_queue;
 /// `advanced/science_seat_campus_before_the_settler.rs`.
 mod science_seat_campus_before_the_settler;
 
+mod allied_routes;
 mod barbarian_research_prices_the_field;
 /// `unbreachable-capital-yields-the-front`: see
 /// `advanced/unbreachable_capital_yields_the_front.rs`.
@@ -23792,7 +23793,12 @@ impl AdvancedAi {
     ) -> f64 {
         let observed =
             origin.and_then(|origin| g.observed_route_options.get(&(origin, city.id)).copied());
+        // EXPERIMENT: by coin the whole pay, with the cards, the government and the alliance.
+        let whole = observed.is_none()
+            && origin.is_some()
+            && g.players[pid].counters.contains_key("exp_allied");
         let yields = observed.unwrap_or_else(|| match origin {
+            Some(origin) if whole => g.exp_offered_route_yields(pid, origin, city.id),
             Some(origin) => g.trade_route_yields_from(pid, origin, city.id),
             None => g.trade_route_yields(pid, city.id),
         });
@@ -23813,7 +23819,7 @@ impl AdvancedAi {
             }
             // The host's CalculateOriginYieldFromPotentialRoute already
             // includes alliance yields. Only the native fallback needs them.
-            if observed.is_none() {
+            if observed.is_none() && !whole {
                 value += self.yield_value(yields, strategy);
             }
             let already_connected = g.routes.iter().any(|route| {

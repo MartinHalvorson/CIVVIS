@@ -186,7 +186,7 @@ impl Game {
             {
                 continue;
             }
-            let paid = self.trade_route_yields_from(pid, route.origin, route.dest);
+            let paid = self.whole_route_yields(route);
             for (name, more) in [
                 ("food", paid.food),
                 ("production", paid.production),
@@ -196,8 +196,19 @@ impl Game {
             ] {
                 *told.entry(format!("route:{name}")).or_insert(0.0) += more;
             }
+            if self.exp_partner_route(pid, route.dest) {
+                *told.entry("route:to_a_partner".to_string()).or_insert(0.0) += 1.0;
+            }
             if own(route.dest) {
                 *into.entry(route.dest).or_insert(0.0) += 1.0;
+            }
+        }
+        if let Some(government) = &self.players[pid].government {
+            told.insert(format!("rule:{government}"), 1.0);
+        }
+        for alliance in self.players[pid].alliances.values() {
+            if alliance.ends > self.turn {
+                *told.entry(format!("ally:{}", alliance.kind)).or_insert(0.0) += 1.0;
             }
         }
         let hub = into.values().copied().fold(0.0, f64::max);
