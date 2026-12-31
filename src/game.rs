@@ -11798,6 +11798,10 @@ pub struct HostMirror {
     /// without income to spare cannot promise. Set by the seat each turn;
     /// `None` changes nothing.
     pub lump_quote_viewer: Option<usize>,
+    /// The seat whose orders for an Industrial Zone, an Aqueduct or a Dam go to the plot
+    /// where they pay each other most. Set by the seat each turn on its planning copy;
+    /// `None` changes nothing. See `game/adjacency/zone_layout.rs`.
+    pub zone_layout_for: Option<usize>,
     /// The seats whose World Congress ballots the live host moves onto the
     /// side the other cast votes carry before the session resolves
     /// (`CivvisWcJoinCast` / `DvJoinCast` in `CivvisControlAgent.lua`, armed
