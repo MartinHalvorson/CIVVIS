@@ -77,7 +77,7 @@ def source_id() -> str:
     files = [ROOT / name for name in worker.inputs()]
     files.extend([Path(__file__).resolve(), Path(workshop_sources.__file__).resolve(), *EVENTS, rivals.SOURCE / "CivvisSetup.sql",
                   ROOT / "tools/civ6_brain.py", ROOT / "tools/civ6_hotseat.py", ROOT / "tools/civ6_tactics_ledger.py",
-                  ROOT / "tools/civ6_solo.py", ROOT / "tools/hotseat_options.py",
+                  ROOT / "tools/civ6_solo.py", ROOT / "tools/hotseat_options.py", ROOT / "tools/strategy_roster.py",
                   # The native reference resolves lane overrides and their switch in Python.
                   ROOT / "tools/lane_force.py", ROOT / "tools/verification_policy.py",
                   ROOT / "tools/civ6_control/solo.py", ROOT / "tools/civ6_control/mod/CivvisSoloEmbedded.lua"])
