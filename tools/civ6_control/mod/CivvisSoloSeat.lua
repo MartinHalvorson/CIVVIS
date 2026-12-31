@@ -762,7 +762,10 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- hurt. What was finished, learned, met or offered in between breaks nothing. The
 	-- early board still shows it under way, so the plan leaves it alone, and `news` has
 	-- the seat look again once the orders are out. In a late turn not all of it is worth
-	-- another look (`patient`).
+	-- another look (`patient`), and of the enemies only the person's break a plan then: on
+	-- 1,440 simulated maps seats whose plans no enemy near them broke won 1.9 +/- 1.0 points
+	-- more often and scored 0.2 +/- 0.5% more. In late rounds with nine rivals one or two such
+	-- plans were made again while the person waited, and as many while others moved.
 	do
 		local NEAR, HURT, REACH = 4, 10, 8;
 		local reading, plan = nil, nil;
@@ -819,8 +822,16 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end
 			return false;
 		end
-		-- Why a plan made on `was` does not stand on `now`, or nil.
-		local function broken(was, now)
+		-- From this turn on a later look has to be worth its time: a board to read and a plan
+		-- to wait for. In a real game with nine rivals (2026-12-30) nine late turns of ten had
+		-- one, for a tenth of the orders. Simulated on 720 maps, seats that looked again only
+		-- where no technology, civic or build was under way won 0.7 +/- 1.4 points more often
+		-- and scored 0.1 +/- 0.7% more than with the looks they had before. Turns and not eras:
+		-- a unit walks as far in one at every speed.
+		local function patient(turn) return turn >= (CivvisFrames.GROUND_LOOKS_TO or math.huge); end
+		CivvisSolo.patient = patient;
+		-- Why a plan made on `was` for `turn` does not stand on `now`, or nil.
+		local function broken(was, now, turn)
 			for id in pairs(was.wars) do if not now.wars[id] then return "peace"; end end
 			for id in pairs(now.wars) do if not was.wars[id] then return "war"; end end
 			for id in pairs(now.crises) do if not was.crises[id] then return "emergency"; end end
@@ -836,15 +847,28 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end
 			for id in pairs(now.cities) do if not was.cities[id] then return "cities"; end end
 			local moved = {};
+			local person = patient(turn) and "^" .. tostring(CivvisSolo.person()) .. ":" or "";
 			local function compare(one, other)
 				for id, foe in pairs(one) do
 					local is = other[id];
-					if not is or is.x ~= foe.x or is.y ~= foe.y or is.hurt ~= foe.hurt then moved[#moved + 1] = foe; end
+					if (not is or is.x ~= foe.x or is.y ~= foe.y or is.hurt ~= foe.hurt) and string.find(id, person) then
+						moved[#moved + 1] = foe;
+					end
 				end
 			end
 			compare(was.foes, now.foes);
 			compare(now.foes, was.foes);
 			return close(now, moved, NEAR) and "enemies" or nil;
+		end
+		-- The plots that an enemy has left since `was`. An attack on one would be a walk.
+		local function left(was, now)
+			local at, stands = {}, {};
+			for _, foe in pairs(now.foes) do stands[foe.x .. "," .. foe.y] = true; end
+			for _, foe in pairs(was.foes) do
+				local plot = foe.x .. "," .. foe.y;
+				if not stands[plot] then at[plot] = true; end
+			end
+			return at;
 		end
 		-- What waits for a word of this seat. Each on its own: a rule set can lack any.
 		local ASKED = {
@@ -926,14 +950,6 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end);
 			return at;
 		end
-		-- From this turn on a later look has to be worth its time: a board to read and a plan
-		-- to wait for. In a real game with nine rivals (2026-12-30) nine late turns of ten had
-		-- one, for a tenth of the orders. Simulated on 720 maps, seats that looked again only
-		-- where no technology, civic or build was under way won 0.7 +/- 1.4 points more often
-		-- and scored 0.1 +/- 0.7% more than with the looks they had before. Turns and not eras:
-		-- a unit walks as far in one at every speed.
-		local function patient(turn) return turn >= (CivvisFrames.GROUND_LOOKS_TO or math.huge); end
-		CivvisSolo.patient = patient;
 		-- What was new when the turn opened and cannot do without another look then. A
 		-- Governor title: unspent, it ends the turn by the switch (CivvisSoloMark.lua,
 		-- `governed`), which costs more than the look. An offer of the person's: they wait for
@@ -956,11 +972,19 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			return not idle;
 		end
 		-- An order planned before the turn for a city, or for a next technology, on the
-		-- word that what is under way there would be done by now. It is not.
+		-- word that what is under way there would be done by now. It is not. Or a blow at an
+		-- enemy who has left, where no city or district stands either.
 		function CivvisSolo.premature(row)
 			local waiting = CivvisSolo.unfinished;
-			return waiting ~= nil and (row.kind == "produce" and waiting[tonumber(row.subject)]
-				or row.kind == "research" and waiting.research) or false;
+			if waiting == nil then return false; end
+			if row.kind == "unit" then
+				if row.verb ~= "ATTACK" and row.verb ~= "CAPTURE" then return false; end
+				local x, y = tonumber(row.x), tonumber(row.y);
+				return x ~= nil and y ~= nil and CivvisSolo.vacated[x .. "," .. y] == true
+					and CityManager.GetDistrictAt(Map.GetPlot(x, y)) == nil;
+			end
+			return row.kind == "produce" and waiting[tonumber(row.subject)]
+				or row.kind == "research" and waiting.research or false;
 		end
 		-- What the orders of a plan made ahead leave open: `research` or `civic` where none is
 		-- under way and none of them begins one, and in an early turn an order that the game
@@ -1088,14 +1112,14 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			local early, pid = plan, CivvisSolo.seat;
 			if early == nil or reading ~= nil then return false; end
 			CivvisSolo.looking = true;
-			local ok, why = pcall(function() return broken(early.ground, ground(Players[pid], pid)); end);
+			local ok, why = pcall(function() return broken(early.ground, ground(Players[pid], pid), early.turn); end);
 			CivvisSolo.looking = nil;
 			return ok and why ~= nil;
 		end
 		-- This seat's turn has opened (`beginTurn`, in the thread that reads its board).
 		-- True when a plan made ahead stands and is this turn's first answer.
 		function CivvisSolo.foresaw(player, pid, turn)
-			CivvisSolo.news, CivvisSolo.wide, CivvisSolo.unfinished = nil, nil, {};
+			CivvisSolo.news, CivvisSolo.wide, CivvisSolo.unfinished, CivvisSolo.vacated = nil, nil, {}, {};
 			local channel = CivvisSolo.channel;
 			if reading ~= nil then
 				-- Half of the ground is noted as sent. Send the other half too; the rest
@@ -1110,7 +1134,11 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			local early, why = plan, "old";
 			plan = nil;
 			if ahead and early ~= nil and early.turn == turn then
-				local ok, reason = pcall(function() return broken(early.ground, ground(player, pid)); end);
+				local ok, reason = pcall(function()
+					local now = ground(player, pid);
+					CivvisSolo.vacated = left(early.ground, now);
+					return broken(early.ground, now, turn);
+				end);
 				why = reason;
 				if not ok then why = "error"; CivvisK.noteError(reason, "look ahead"); end
 			end

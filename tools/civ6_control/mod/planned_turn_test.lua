@@ -137,6 +137,24 @@ do
 	check("one that is learned", held({ kind = "research" }) == true, false)
 	CivvisSolo.unfinished, F.current = { research = true }, 1
 	check("nor is one of a later look dropped", held({ kind = "research" }) == true, false)
+	-- A blow at an enemy who has left the plot since. Civ VI would walk the unit there.
+	local district
+	CityManager = { GetDistrictAt = function(plot) return plot == "5/6" and district or nil end }
+	Map = { GetPlot = function(x, y) return x .. "/" .. y end }
+	CivvisSolo.unfinished, CivvisSolo.vacated, F.current = {}, { ["5,6"] = true }, 0
+	local function blow(verb, x, y) return held({ kind = "unit", subject = "21", verb = verb, x = x, y = y }) == true end
+	check("a blow at a plot that was left", blow("ATTACK", "5", "6"), true)
+	check("a capture there", blow("CAPTURE", 5, 6), true)
+	check("a walk there goes on", blow("MOVE_TO", 5, 6), false)
+	check("the game judges a shot", blow("RANGE_ATTACK", 5, 6), false)
+	check("a blow elsewhere", blow("ATTACK", 6, 5), false)
+	check("an order without a plot", blow("ATTACK"), false)
+	district = {}
+	check("a city whose garrison left", blow("ATTACK", 5, 6), false)
+	district, F.current = nil, 1
+	check("a blow of a later look", blow("ATTACK", 5, 6), false)
+	F.current, CivvisSolo.vacated = 0, {}
+	check("an enemy who stayed", blow("ATTACK", 5, 6), false)
 	F.foreseen, F.current, CivvisSolo.unfinished = nil, 0, nil
 	check("nothing was foreseen", CivvisSolo.premature(row), false)
 end

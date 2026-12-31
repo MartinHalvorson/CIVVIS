@@ -330,6 +330,26 @@ do
 	local seat = g.seats[1].env
 	seat.CivvisFrames.GROUND_LOOKS_TO = g.turn - 20
 	stands("late, a new unit", function() g.unit(1, 15, 1, 5, 5) end)
+	-- No enemy near breaks a plan now, but for the person's.
+	local at = { foe.x, foe.y, foe.hurt }
+	check("late, nothing was left", next(seat.CivvisSolo.vacated), nil)
+	stands("late, an enemy that came near", function() foe.x, foe.y = own.x + 2, own.y end)
+	check("late, the plot it left", seat.CivvisSolo.vacated[at[1] .. "," .. at[2]], true)
+	stands("late, an enemy near that was hurt", function() foe.hurt = 30 end)
+	check("late, it is still there", next(seat.CivvisSolo.vacated), nil)
+	stands("late, an enemy near that left sight", function() foe.hidden = true end)
+	check("late, its plot is free", seat.CivvisSolo.vacated[own.x + 2 .. "," .. own.y], true)
+	foe.hidden, foe.x, foe.y, foe.hurt = nil, at[1], at[2], at[3]
+	stands("late, and back where it was", function() end)
+	g.wars["1>0"] = true
+	broken("late, a war with the person", function() end)
+	local guest = g.unit(0, 51, 1, own.x + 5, own.y)
+	stands("late, the person's unit far away", function() guest.x = own.x + 6 end)
+	broken("late, the person's unit that came near", function() guest.x = own.x + 4 end)
+	broken("late, the person's unit near that was hurt", function() guest.hurt = 20 end)
+	stands("late, the person's unit near that stands", function() end)
+	g.units[0], g.wars["1>0"] = nil, nil
+	broken("late, a peace with the person", function() end)
 	stands("late, an Envoy", function() g.envoys = 1 end)
 	-- Unspent, a title would end the turn by the switch.
 	stands("late, a Governor title", function() g.titles = 1 end, "titles")
