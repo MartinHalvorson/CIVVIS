@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        games: ['15 120', '16 120']
+        games: ['17 120']
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_CI_DEBUG: line-tables-only
@@ -23,7 +23,7 @@ jobs:
       - run: cp -r lab/.github/lab "$RUNNER_TEMP/lab"; rm -rf lab
       - uses: actions/checkout@v4
         with:
-          ref: 9ca987d6df87aa89b57dd1d772944cde45cc2b56
+          ref: df807da8af86a26215a3af6a6fb4c4cb0c3717a9
           fetch-depth: 1
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -31,6 +31,6 @@ jobs:
             !/docs/eval/
             !/docs/gene_screens/
       - uses: dtolnay/rust-toolchain@stable
-      - run: git apply -v "$RUNNER_TEMP/lab/crash.patch"
+      - run: git apply -v "$RUNNER_TEMP/lab/fix-13281.patch" "$RUNNER_TEMP/lab/crash.patch"
       - run: cargo build --features developer-tools --profile ci --bin gene_screen
       - run: python3 "$RUNNER_TEMP/lab/find_crash.py" target/ci/gene_screen ${{ matrix.games }}
