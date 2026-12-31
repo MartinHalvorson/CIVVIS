@@ -717,6 +717,7 @@ impl AdvancedAi {
                 && g.route_step(uid, *goal, self.charting_stop_range(g, uid, *goal))
                     .is_some()
                 && (all_anchors.is_empty()
+                    || (self.x_gap_search(g) && (unlocated || unmet))
                     || all_anchors
                         .iter()
                         .any(|anchor| g.wdist(*anchor, *goal) <= CHARTING_RADIUS))
@@ -728,7 +729,18 @@ impl AdvancedAi {
         let near = charting_choices(g, origin, &all_anchors, open, |p| {
             g.route_step(uid, p, 0).is_some()
         });
-        let goal = if near.is_empty() {
+        // EXPERIMENT, arm 256: half of the units that search look for the unseen one.
+        let index = crate::ai::unit_turn::scouting_index(g, pid, uid);
+        let gap = ((unlocated || unmet) && (near.is_empty() || index % 2 == 0))
+            .then(|| {
+                self.x_gap_goal(g, pid, uid, false, |p| {
+                    open(p) && g.route_step(uid, p, self.charting_stop_range(g, uid, p)).is_some()
+                })
+            })
+            .flatten();
+        let goal = if gap.is_some() {
+            gap
+        } else if near.is_empty() {
             self.far_shore_goal(g, pid, uid, &threats)
                 .or_else(|| {
                     unlocated
