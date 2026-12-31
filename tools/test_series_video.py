@@ -76,6 +76,69 @@ class Cut(unittest.TestCase):
             self.assertEqual(video.handovers(run, 20), [(4.4, 5.8)])
         self.assertEqual(video.without([(0, 5), (7, 9)], [(4, 8)]), [(0, 4), (8, 9)])
 
+    def test_never_cut_a_spectator_order_between_seats(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game = table(Path(folder))
+            run = Path(folder) / "game"
+            journal(run, (1, "watch_seat_begin", 1), (4, "watch_seat_turn", 1), (5, "watch_action", 1),
+                    (7, "watch_seat_begin", 2), (9, "watch_seat_turn", 2))
+            with patch.object(video, "mixer", side_effect=AssertionError):
+                _, spans, pending = video.timeline(game, ["game"], [run])
+                spans, _ = video.trim_handovers(spans, pending, {"game": [(0, 10, Path("01.mp4"))]}, {}, {})
+            self.assertEqual(spans, [(1, 9)])
+
+    def test_cut_battle_results_only_when_the_source_shows_the_waiting_screen(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game = table(Path(folder))
+            run = Path(folder) / "game"
+            journal(run, (1, "watch_seat_begin", 1), (4, "watch_seat_turn", 1), (7, "watch_seat_begin", 2),
+                    (9, "watch_seat_turn", 2), (13, "watch_seat_begin", 3), (15, "watch_seat_turn", 3))
+            journal(run / "game-p0", (5, "host_move", 1), (10, "combat", 2), (11, "unit_lost", 2))
+            journal(run / "game-p2", (10, "combat", 2))
+            with patch.object(video, "mixer", return_value="mix"), patch.object(
+                    subprocess, "check_output", return_value=b"[true, true, false]") as read:
+                _, spans, pending = video.timeline(game, ["game"], [run])
+                spans, waiting = video.trim_handovers(spans, pending, {"game": [(1, 16, Path("source.mp4"))]}, {}, {})
+            self.assertEqual(waiting, {"game": [{"start": 4.4, "end": 6.8, "times": [5]}]})
+            self.assertEqual(read.call_count, 1)
+            self.assertEqual(read.call_args.args[0], ["mix", "--waiting", "source.mp4"])
+            self.assertEqual(json.loads(read.call_args.kwargs["input"]), [4, 9, 10])
+            self.assertEqual(spans, [(1, 4.4), (6.8, 15)])
+            self.assertEqual(video.read(game, ["game"], [run])[1], [(1, 15)])
+
+    def test_keep_time_to_read_the_last_order_and_the_following_notice(self):
+        # Game 11: the Scout and Warrior at the end of turn 15 were
+        # readable on the original clock, but another cut hid the last second.
+        gaps = [(508.8, 510.4), (512, 512.5), (516.2, 516.4)]
+        pending = {"game": (gaps, [], [])}
+        actions = {507.02: ["Scout"], 507.67: ["Scout", "Warrior"], 510.23: None}
+        notices = {510.23: ["notice"], 514.23: None}
+        spans, _ = video.trim_handovers([(505, 520)], pending, {}, actions, notices)
+        self.assertEqual(spans, [(505, 516.2), (516.4, 520)])
+
+    def test_unreadable_or_ambiguous_frames_keep_the_wait(self):
+        gaps = [(3, 5), (7, 9), (10, 12)]
+        films = [(0, 5, Path("a")), (4, 6, Path("b"))]
+        with patch.object(video, "mixer", side_effect=AssertionError):
+            self.assertEqual(video.quiet_handovers(gaps, [], [4, 8], films), {(10, 12): []})
+        with patch.object(video, "mixer", return_value="mix"):
+            for result in [b"[]", b"[1]", b"invalid"]:
+                with patch.object(subprocess, "check_output", return_value=result):
+                    self.assertEqual(list(video.quiet_handovers(gaps, [], [3, 9], films)), gaps[1:])
+            with patch.object(subprocess, "check_output", side_effect=subprocess.TimeoutExpired("mix", 60)):
+                self.assertEqual(list(video.quiet_handovers(gaps, [], [3], films)), gaps[1:])
+
+    def test_the_plan_distinguishes_an_effect_under_a_cover_from_a_missing_picture(self):
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            waiting = {"game": [{"start": 4.4, "end": 6.8, "times": [5]}]}
+            mixed = SimpleNamespace(returncode=0, stdout='{"seconds": 3.4}')
+            with patch.object(video, "mixer", return_value="mix"), patch.object(
+                    subprocess, "run", return_value=mixed), patch.object(shutil, "move"):
+                video.mix(work, [{"from": 1, "to": 4.4}], work / "out.mp4", video.MBPS, waiting=waiting)
+            plan = json.loads((work / "plan.json").read_text())
+            self.assertEqual(plan["waiting"], waiting)
+
     def test_a_resume_replaces_the_old_copy_of_a_turn(self):
         with tempfile.TemporaryDirectory() as folder:
             game = table(Path(folder))
