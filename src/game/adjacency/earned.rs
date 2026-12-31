@@ -236,6 +236,22 @@ impl Game {
         self.adjacency_supposing(dname, dpos, supposing, None)
     }
 
+    /// EXPERIMENT: what the neighbours pay `district` at `pos` before any card, with
+    /// foundations counted, for `settler` and with `bare` in the place of one tile.
+    pub(super) fn exp_points(&self, district: Name, pos: Pos, settler: usize, bare: &Tile) -> f64 {
+        let supposing = Supposing {
+            plan: PlanAssumption {
+                city_center: None,
+                foundations: true,
+            },
+            settler: Some(settler),
+            placed: Some(bare),
+            before_shares: true,
+        };
+        self.adjacency_supposing(district, pos, supposing, None)
+            .total()
+    }
+
     fn adjacency_supposing(
         &self,
         dname: Name,
@@ -287,6 +303,12 @@ impl Game {
         let mut earned = Earned::default();
         let payee = city.map_or(Payee::Nobody, Payee::City);
         self.earn_adjacency(district, plot, payee, around, &mut earned);
+        // EXPERIMENT: two points more for every district, where the coin says so.
+        if let (Some(city), Some(family)) = (city, district.family) {
+            if self.players[city.owner].counters.contains_key("exp_points") {
+                earned.pay("gift", 1, family.earns(2.0), family.earns(2.0));
+            }
+        }
         if let Some(city) = city {
             // The row asks about the city: the Dockyard's own tile is water,
             // which no continent holds.

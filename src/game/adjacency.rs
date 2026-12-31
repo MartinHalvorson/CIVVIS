@@ -185,6 +185,64 @@ impl Game {
             .collect()
     }
 
+    /// EXPERIMENT: the points of the district of `cid` at `pos`, of the best other site
+    /// on the city's own ground, and of the best within three tiles that no other city
+    /// owns. Before cards, foundations counted, `pos` itself bare.
+    pub fn exp_site_points(&self, cid: u32, district: Name, pos: Pos) -> Option<[f64; 3]> {
+        let city = &self.cities[&cid];
+        let mut bare = self.map.get(pos)?.clone();
+        bare.district = None;
+        bare.district_foundation = None;
+        let here = self.exp_points(district, pos, city.owner, &bare);
+        let mut best = [here; 3];
+        for at in self.wdisk(city.pos, 3) {
+            let Some(tile) = self.map.get(at).filter(|_| at != pos && at != city.pos) else {
+                continue;
+            };
+            let ours = tile.owner_city == Some(cid);
+            let mut free = tile.clone();
+            free.owner_city = None;
+            if !(ours || tile.owner_city.is_none())
+                || !self.tile_could_hold_a_district(&free)
+                || !self.plot_fits_placement(city.owner, district, at, city.pos)
+            {
+                continue;
+            }
+            let points = self.exp_points(district, at, city.owner, &bare);
+            if ours {
+                best[1] = best[1].max(points);
+            }
+            best[2] = best[2].max(points);
+        }
+        Some(best)
+    }
+
+    /// EXPERIMENT: every district of `pid` that its neighbours pay, finished or founded:
+    /// its city, its name, its family, its tile, whether it is finished, and what it
+    /// earns now before cards.
+    pub fn exp_paid_districts(&self, pid: usize) -> Vec<(u32, Name, Name, Pos, bool, f64)> {
+        let mut found = Vec::new();
+        for cid in self.player_city_ids(pid) {
+            let city = &self.cities[&cid];
+            let mut note = |name: Name, pos: Pos, done: bool| {
+                if !self.rules.districts[name].adjacency.is_empty() {
+                    let now = self.district_base_adjacency(name, pos).total();
+                    found.push((cid, name, self.district_family(name), pos, done, now));
+                }
+            };
+            for (name, pos) in &city.districts {
+                note(*name, *pos, true);
+            }
+            for pos in &city.owned_tiles {
+                let tile = self.map.get(*pos);
+                if let Some(begun) = tile.and_then(|tile| tile.district_foundation.as_ref()) {
+                    note(begun.district, *pos, false);
+                }
+            }
+        }
+        found
+    }
+
     /// Unclaimed, physically buildable plots within `radius` of `center`.
     fn settlement_candidates(&self, center: Pos, radius: i32) -> Vec<Pos> {
         self.wdisk(center, radius)

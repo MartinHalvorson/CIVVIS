@@ -102,6 +102,8 @@ struct SeatReadings {
     edge_marks: Vec<edge_ledger::EdgeMark>,
     /// The turn each space project was first seen finished.
     project_turns: BTreeMap<String, u32>,
+    /// EXPERIMENT: the districts whose site was weighed, by city and tile.
+    weighed_sites: BTreeSet<(u32, civvis::Pos)>,
     war_starts: Vec<u32>,
     /// The first and last turn of each war both sides outlived.
     war_peaces: Vec<[u32; 2]>,
@@ -274,6 +276,56 @@ impl<'a> Readings<'a> {
                             .project_turns
                             .entry(step.to_string())
                             .or_insert(made);
+                    }
+                }
+                // EXPERIMENT: each district's points against the best site its city had,
+                // on the turn it is founded; tenths, with 10,000 added.
+                if game.turn <= 125 {
+                    let mark = [60, 80, 100, 125].contains(&game.turn);
+                    let mut told: BTreeMap<String, f64> = BTreeMap::new();
+                    for (cid, name, family, pos, done, now) in game.exp_paid_districts(seat) {
+                        let family = family.as_str();
+                        if mark && done {
+                            let key = format!("am{}:ad:{family}", game.turn);
+                            *told.entry(format!("{key}:n")).or_insert(0.0) += 1.0;
+                            *told.entry(format!("{key}:now")).or_insert(0.0) += now;
+                        }
+                        if !readings.weighed_sites.insert((cid, pos)) {
+                            continue;
+                        }
+                        let Some(points) = game.exp_site_points(cid, name, pos) else {
+                            continue;
+                        };
+                        let [here, own, near] = points;
+                        for (what, sum) in [("n", 1.0), ("got", here), ("own", own), ("near", near)]
+                        {
+                            *told.entry(format!("site:{family}:{what}")).or_insert(0.0) += sum;
+                        }
+                    }
+                    if mark {
+                        let mut friends = 0.0;
+                        let mut allies = 0.0;
+                        let mut levels = 0.0;
+                        for &other in &self.seating.majors {
+                            if other == seat {
+                                continue;
+                            }
+                            friends += f64::from(u8::from(game.are_friends(seat, other)));
+                            if let Some(alliance) = game.alliance_with(seat, other) {
+                                allies += 1.0;
+                                levels += f64::from(alliance.level);
+                            }
+                        }
+                        for (what, sum) in
+                            [("friends", friends), ("allies", allies), ("levels", levels)]
+                        {
+                            told.insert(format!("am{}:{what}", game.turn), sum);
+                        }
+                    }
+                    for (key, sum) in told {
+                        let tenths = (sum * 10.0).round() as i64;
+                        let held = readings.project_turns.entry(key).or_insert(10_000);
+                        *held = (i64::from(*held) + tenths).max(0) as u32;
                     }
                 }
                 // EXPERIMENT: tenths, with 10,000 added so that a loss fits.

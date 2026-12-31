@@ -39,9 +39,11 @@
 //! - bit 26, Arenas: no gift. A city builds the Complex and its Arena once nothing else
 //!   pays for itself sooner (`ai/advanced/production_first/arenas.rs`).
 //!
-//! This version deals none of them: `gene_screen` gives one seat a table the rule that
-//! claims the Colosseum. The one
-//! before dealt bits 24 and 25, and the one before that bits 11, 13 and 15. A seat with bit 11 now has the league's
+//! - bit 27, Points: every district that its neighbours pay earns two points more,
+//!   which the doubling cards double too (`adjacency/earned.rs`).
+//!
+//! This version deals bit 27 alone. An earlier one
+//! dealt bits 24 and 25, and the one before that bits 11, 13 and 15. A seat with bit 11 now has the league's
 //! swap offers on every turn, and does not repeat a swap that was refused within
 //! [`REFUSAL_LASTS`] turns; one with bit 15 takes Drama and Poetry right after its
 //! first government.
@@ -125,8 +127,7 @@ impl Game {
         let mut x = self.seed.wrapping_mul(16).wrapping_add(pid as u64);
         x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        // Bit 40 gives nothing: the hash deals no gift in this version.
-        (x ^ (x >> 31)) & (1 << 40)
+        (x ^ (x >> 31)) & (1 << 27)
     }
 
     /// The seat's planning board copies its own counters, so it sees these too.
@@ -373,6 +374,7 @@ impl Game {
             (15, "exp_librule"),
             (24, "exp_lib"),
             (26, "exp_arenas"),
+            (27, "exp_points"),
         ] {
             if bits >> bit & 1 == 1 && !self.players[pid].counters.contains_key(name) {
                 self.players[pid].counters.insert(name.to_string(), 1);
