@@ -159,6 +159,62 @@ fn founding_exclusions_match_owned_disks_at_seams_and_borders() {
 }
 
 #[test]
+fn the_same_grid_can_gain_or_lose_a_city_between_two_scans() {
+    let mut game = Game::new_full(2, 24, 18, 9143274, 120, 0, false);
+    let west = (2, 6);
+    let east = (12, 6);
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+    }
+    let grid = &game.map.tiles;
+    let i = grid.index_of(west).unwrap();
+    let j = grid.index_of(east).unwrap();
+    let scan = |cities: &[Pos]| founding_exclusions(&game, cities.iter().copied());
+    let mut first = scan(&[west]);
+    assert!(first.contains(i) && !first.contains(j));
+    first.remove(i);
+    assert!(scan(&[west]).contains(i));
+    let moved = scan(&[east]);
+    assert!(!moved.contains(i) && moved.contains(j));
+    let both = scan(&[west, east]);
+    assert!(both.contains(i) && both.contains(j));
+    assert!(!scan(&[]).contains(j));
+    assert!(scan(&[east, west]) == both);
+}
+
+#[test]
+fn founding_exclusions_follow_the_channel_even_when_the_cities_stay_put() {
+    let mut game = Game::new_full(2, 24, 18, 9143275, 120, 0, false);
+    let home = (2, 6);
+    let bridge = (3, 6);
+    let close = (4, 6);
+    let island = (5, 6);
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("coast");
+    }
+    for pos in [home, close, island] {
+        game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("grassland");
+    }
+    for joined in [false, true, false] {
+        let land = if joined {
+            crate::name!("grassland")
+        } else {
+            crate::name!("coast")
+        };
+        game.map.tiles.get_mut(&bridge).unwrap().terrain = land;
+        let tiles = &game.map.tiles;
+        for _ in 0..2 {
+            let bits = founding_exclusions(&game, [home].into_iter());
+            assert!(bits.contains(tiles.index_of(close).unwrap()));
+            assert_eq!(bits.contains(tiles.index_of(island).unwrap()), joined);
+            for (i, &pos) in tiles.keys().enumerate() {
+                assert_eq!(bits.contains(i), game.founding_conflict(home, pos));
+            }
+        }
+    }
+}
+
+#[test]
 fn the_site_scan_and_individual_check_allow_the_same_third_ring_island() {
     let mut game = Game::new_full(2, 24, 18, 9143271, 120, 0, false);
     game.clear_mirror_cities();

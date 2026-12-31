@@ -1001,6 +1001,7 @@ impl BoardSettlingCache {
 #[cfg(feature = "embedded-orders")]
 pub(super) fn forget_boards() {
     BOARD_SETTLING_CACHE.with_borrow_mut(|slots| *slots = Vec::new());
+    LAST_EXCLUSIONS.with_borrow_mut(|entry| *entry = None);
 }
 
 thread_local! {
@@ -5120,16 +5121,66 @@ impl AdvancedAi {
     }
 }
 
+struct ExcludedSites {
+    areas: u64,
+    dimensions: (i32, i32),
+    cities: Vec<Pos>,
+    bits: TileBits,
+}
+
+thread_local! {
+    static LAST_EXCLUSIONS: std::cell::RefCell<Option<ExcludedSites>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 /// The union of what every city in `cities` rules out at the stock spacing.
 fn founding_exclusions(g: &Game, cities: impl Iterator<Item = Pos>) -> TileBits {
-    let mut bits = TileBits::with_capacity(g.map.tiles.len());
     let spacing = g.founding_spacing(4.0);
-    for city in cities {
+    let mark = |bits: &mut TileBits, city| {
         g.for_each_excluded_site(&spacing, city, |index| {
             bits.insert(index);
         });
+    };
+    let map = &g.map;
+    let areas = spacing.stamp();
+    if !cfg!(any(
+        test,
+        all(target_arch = "wasm32", feature = "embedded-orders")
+    )) || areas == 0
+        || map.sphere().is_some()
+        || map.portal_zones().is_some()
+        || !map.tiles.is_complete_dense()
+    {
+        let mut bits = TileBits::with_capacity(map.tiles.len());
+        for city in cities {
+            mark(&mut bits, city);
+        }
+        return bits;
     }
-    bits
+    // Several Settlers, cities and forecasts can ask the same question
+    // between two moves. The land-area stamp identifies the slot layout,
+    // topology and channel labels. A bridge far from the site can change
+    // those labels. Compare the actual centres, even on an unchanged grid.
+    let dimensions = (map.width, map.height);
+    let cities: Vec<_> = cities.collect();
+    LAST_EXCLUSIONS.with_borrow_mut(|entry| {
+        if let Some(kept) = entry {
+            if kept.areas == areas && kept.dimensions == dimensions && kept.cities == cities {
+                return kept.bits.clone();
+            }
+        }
+        let mut bits = TileBits::with_capacity(map.tiles.len());
+        for &city in &cities {
+            mark(&mut bits, city);
+        }
+        *entry = Some(ExcludedSites {
+            areas,
+            dimensions,
+            cities,
+            bits: bits.clone(),
+        });
+        bits
+    })
 }
 
 fn prefilter_order(left: &(Pos, f64), right: &(Pos, f64)) -> std::cmp::Ordering {
