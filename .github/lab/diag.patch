@@ -11,6 +11,82 @@ index bd6d2fa3c1..c63084e940 100644
  pub use host_policy_windows::HostPolicyWindow;
  pub use native_settlement_loyalty::NativeSettlementPressure;
  use serde::{Deserialize, Serialize};
+diff --git a/src/game/pathfinding/roads.rs b/src/game/pathfinding/roads.rs
+index dfa04bde58..000da4a5db 100644
+--- a/src/game/pathfinding/roads.rs
++++ b/src/game/pathfinding/roads.rs
+@@ -272,6 +272,15 @@ impl Game {
+     ) -> Option<Vec<Pos>> {
+         let uid = unit.id;
+         let board = self.map.tiles.state_id();
++        let lab_first: Vec<bool> = {
++            let near = self.map.neighbor_indices(start);
++            let at = self.map.tiles.values().as_slice();
++            near.as_slice()
++                .iter()
++                .map(|&n| self.can_enter_neighbor(uid, at[start].pos, at[n as usize].pos))
++                .collect()
++        };
++        let mut lab_looked = 0u64;
+         let rules_ptr = Arc::as_ptr(&self.rules) as usize;
+         let tiles = self.map.tiles.values().as_slice();
+         let tables = movement::movement_tables(&self.rules);
+@@ -396,6 +405,7 @@ impl Game {
+             if roads.reached[at].spent != spent {
+                 continue;
+             }
++            lab_looked += 1;
+             let from = &tiles[at];
+             if kind as u32 + least == spent {
+                 end = Some(at);
+@@ -548,6 +558,47 @@ impl Game {
+             }
+         }
+         roads.prices.push(prices);
++        {
++            use crate::game::player_view::why;
++            use std::collections::HashMap;
++            use std::hash::{Hash, Hasher};
++            type Seen = HashMap<u64, (u64, u64, u64, u32)>;
++            thread_local!(static SEEN: RefCell<(u32, Seen)> = RefCell::default());
++            let of = |parts: &dyn Fn(&mut std::collections::hash_map::DefaultHasher)| {
++                let mut h = std::collections::hash_map::DefaultHasher::new();
++                parts(&mut h);
++                h.finish()
++            };
++            let asked = of(&|h| (uid, start, to, range, unit.moves_left.to_bits()).hash(h));
++            let kind = of(&|h| (unit.kind, start, to, range, unit.moves_left.to_bits()).hash(h));
++            let cities = Arc::as_ptr(self.city_by_pos.slots()) as usize;
++            let access = of(&|h| (ground.access, cities).hash(h));
++            let first = of(&|h| lab_first.hash(h));
++            let result = if end.is_some() { "found" } else { "none" };
++            SEEN.with(|seen| {
++                let (turn, seen) = &mut *seen.borrow_mut();
++                if *turn != self.turn {
++                    *turn = self.turn;
++                    seen.clear();
++                }
++                let now = (board, access, first, uid);
++                let what = match seen.insert(asked, now) {
++                    None => match seen.get(&(kind ^ 1)) {
++                        Some(old) if old.0 == board && old.3 != uid => "another unit's",
++                        _ => "new",
++                    },
++                    Some(old) if old == now => "again",
++                    Some(old) if old.0 == board && old.1 == access => "again, first step",
++                    Some(old) if old.0 == board => "again, access",
++                    Some(_) => "again, other board",
++                };
++                seen.insert(kind ^ 1, now);
++                why::count(&format!("road {result} {what}"), lab_looked);
++                why::count("road all", lab_looked);
++                let bucket = lab_looked.next_power_of_two();
++                why::count(&format!("road size {bucket}"), lab_looked);
++            });
++        }
+         end.map(|at| roads.road_to(at, tiles))
+     }
+ 
 diff --git a/src/game/player_view.rs b/src/game/player_view.rs
 index 62237084f7..631e07a8f8 100644
 --- a/src/game/player_view.rs
