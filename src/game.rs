@@ -4349,7 +4349,7 @@ impl<'a> PlayerSight<'a> {
 /// One seat's sight memory, written: see [`PlayerSight::memory`].
 pub(crate) struct SightMemory<'a> {
     pub(crate) explored: &'a mut crate::explored_set::ExploredSet,
-    pub(crate) turn_visible: &'a mut BTreeSet<Pos>,
+    pub(crate) turn_visible: &'a mut crate::explored_set::ExploredSet,
     pub(crate) turn_visible_bits: &'a mut TurnSightBits,
     pub(crate) turn_units: &'a mut BTreeMap<u32, Unit>,
     pub(crate) remembered_tiles: &'a mut TileMemory,
@@ -4983,17 +4983,9 @@ struct MemoryUnder {
     sight: TileBits,
     /// The turn the pass marked every covered tile seen on.
     turn: u32,
-    /// Fast-skip memo for `Game::record_turn_visibility`: the ground on which
-    /// it has recorded every foreign unit, on `turn_vis_turn` and under the
-    /// stamps below. Not `sight`, which may stay wider than the last pass for
-    /// the cities' sake. No unit was looked for on that extra ground.
-    turn_vis_sight: TileBits,
-    turn_vis_turn: u32,
-    turn_vis_unit_epoch: u64,
-    turn_vis_seat_epoch: u64,
-    turn_vis_extra_stamp: u64,
-    turn_vis_map_len: u32,
-    turn_vis_flags: u8,
+    /// The other seats' units it wrote down this turn. Its ground is not `sight`, which may
+    /// stay wider than the last pass for the cities' sake.
+    turn_record: visibility::turn_record::TurnRecord,
     /// True when populated by the explored-only (`!keeps_memory`) fast path,
     /// where `covered` persists across turns while `explored_state_id` matches.
     explored_only: bool,
@@ -8827,7 +8819,7 @@ pub struct PlayerAside {
     /// short-lived union exists so the map can keep the just-seen frame lit
     /// until this player's End Turn, then fall back to ordinary fog memory.
     #[serde(default)]
-    pub turn_visible: BTreeSet<Pos>,
+    pub turn_visible: crate::explored_set::ExploredSet,
     /// `turn_visible` as map-grid bits, so a refresh adds only the hexes the
     /// union lacks; see `Game::record_turn_visibility`. Never saved: a set
     /// whose size has moved since they were taken has them rebuilt first.
