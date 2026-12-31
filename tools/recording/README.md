@@ -54,7 +54,9 @@ A second cause is the game itself. Civ VI draws only 5 to 8 pictures a second wh
 app is active, on any screen, and 29 when it is active itself. Turning off App Nap for it and
 its longer `InactiveTickIntervalInMS` did not help (Game 12). So when nobody has touched the
 Mac for two minutes the game becomes the active app, and when somebody does, the app before it
-is active again. While you use another app the film is choppy.
+is active again. While you use another app the film is choppy. If the picture freezes on the
+film's screen, the window goes back to its desktop for the rest of the game, and only this
+change of the active app goes on.
 
 The game's own logs are copied to the run's `game-logs` when the table ends.
 

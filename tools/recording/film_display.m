@@ -11,7 +11,8 @@
 // picture). When the person has been back on its desktop for a second, it returns to its place there.
 // Each move prints {"moved": "away" or "back", "frame": ...}. When nobody has touched the Mac for two
 // minutes the game becomes the active app, and the app that was active is active again as soon as
-// somebody does. Each change prints {"active": "game" or "person"}. The screen stays until SIGINT or
+// somebody does. Each change prints {"active": "game" or "person"}. After the line "home" the window
+// goes back to its desktop for good and only the active app still changes. The screen stays until SIGINT or
 // SIGTERM, or until standard input closes, so it cannot outlive the film.
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
@@ -180,7 +181,7 @@ int main(int argc, const char **argv) { @autoreleasepool {
     NSWindow *mark = [[NSWindow alloc] initWithContentRect:NSMakeRect(1, 1, 1, 1) styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
     mark.releasedWhenClosed = NO; mark.ignoresMouseEvents = YES; mark.alphaValue = 0.01;
     __block int out = 0, back = 0;
-    __block BOOL follow = NO, moved = NO;
+    __block BOOL follow = NO, moved = NO, stay = NO;
     __block CGRect home = CGRectZero, last = CGRectZero;
     dispatch_source_t look = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
     dispatch_source_set_timer(look, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), NSEC_PER_SEC, NSEC_PER_SEC / 10);
@@ -196,12 +197,12 @@ int main(int argc, const char **argv) { @autoreleasepool {
             keep(process);
             if (person != IN_SIGHT) { [mark orderOut:nil]; [mark orderFrontRegardless]; }
         }
-        if (follow && now == IN_SIGHT) take_turns(CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateHIDSystemState, kCGAnyInputEventType));
+        if (follow) take_turns(CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateHIDSystemState, kCGAnyInputEventType));
         last = at;
         out = now == AWAY ? out + 1 : 0;
         back = moved && here && person == IN_SIGHT ? back + 1 : 0;
         if (back >= 2) to = home;
-        else if (follow && home.size.width && out >= 3 && (out - 3) % 10 == 0) to = CGRectMake(mine.origin.x, mine.origin.y + mine.size.height - 1108, 1920, 1108);
+        else if (follow && !stay && home.size.width && out >= 3 && (out - 3) % 10 == 0) to = CGRectMake(mine.origin.x, mine.origin.y + mine.size.height - 1108, 1920, 1108);
         else return;
         const char *way = back >= 2 ? "back" : "away";
         at = move(to);
@@ -229,7 +230,19 @@ int main(int argc, const char **argv) { @autoreleasepool {
         CFBridgingRetain(end);
     }
     dispatch_source_t parent = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, 0, 0, dispatch_get_main_queue());
-    dispatch_source_set_event_handler(parent, ^{ char some[64]; if (read(0, some, sizeof some) <= 0) exit(0); follow = YES; });
+    dispatch_source_set_event_handler(parent, ^{
+        char some[64];
+        ssize_t got = read(0, some, sizeof some);
+        if (got <= 0) exit(0);
+        follow = YES;
+        if (!memmem(some, got, "home", 4)) return;
+        stay = YES;
+        if (!moved) return;
+        CGRect at = move(home);
+        moved = NO;
+        printf("{\"moved\": \"back\", \"at\": %.0f, \"frame\": [%.0f, %.0f, %.0f, %.0f]}\n", [NSDate date].timeIntervalSince1970, at.origin.x, at.origin.y, at.size.width, at.size.height);
+        fflush(stdout);
+    });
     dispatch_resume(parent);
     CFRunLoopRun();
     (void)display;

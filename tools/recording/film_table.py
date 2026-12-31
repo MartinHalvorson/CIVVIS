@@ -34,6 +34,7 @@ it to the run's `events.jsonl`; `NN.log` is the recorder's own log. It takes abo
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -103,7 +104,7 @@ def tail(path: Path, size: int = 4096) -> list[str]:
 def frozen_away(screen: Path, recorder: Path, events: Path, now: float) -> bool:
     """Two recent move orders after both the transfer and the last change of picture."""
     try:
-        move = next(json.loads(line) for line in reversed(tail(screen)) if line.startswith("{"))
+        move = next(json.loads(line) for line in reversed(tail(screen)) if line.startswith("{") and '"active"' not in line)
         if move.get("moved") != "away":
             return False
         note = next(line for line in reversed(tail(recorder)) if "picture " in line or "recording started" in line)
@@ -153,15 +154,16 @@ class Screen:
         elif self.told:
             if self.events and recorder and frozen_away(self.log, recorder, self.events, time.time()):
                 say("picture frozen during move orders, returning the game to its desktop and continuing the film")
-                self.close()
-                self.on = None
+                self.events = None                               # once is enough: it stays there
+                self.tell(b"home\n")
         elif self.begun():
             self.told = True
-            try:
-                self.on.stdin.write(b"follow\n")
-                self.on.stdin.flush()
-            except OSError:
-                pass
+            self.tell(b"follow\n")
+
+    def tell(self, what: bytes) -> None:
+        with contextlib.suppress(OSError):
+            self.on.stdin.write(what)
+            self.on.stdin.flush()
 
     def close(self) -> None:
         if self.on is not None:
