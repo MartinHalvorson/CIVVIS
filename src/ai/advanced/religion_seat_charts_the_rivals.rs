@@ -613,7 +613,11 @@ impl AdvancedAi {
         corps.sort();
         let seekers = self.charting_seekers(g, pid, religion, offensive);
         let surplus = Self::campaign_charges_known(g, pid, religion)
-            .map_or(0, |demand| self.surplus_scouts(&corps, &seekers, demand));
+            .map_or(0, |demand| {
+                // EXPERIMENT, arm 255: see `game/x_merge.rs`.
+                let demand = if g.max_turns == 255 { demand * 3 } else { demand };
+                self.surplus_scouts(&corps, &seekers, demand)
+            });
         let scouts = under_charted
             .min(corps.len() / SCOUT_SHARE)
             .saturating_sub(seekers.len())

@@ -1728,6 +1728,21 @@ const LIVE_BAND_GAME_TURN: u32 = 60;
 const MAHABODHI_TEMPLE: &str = "mahabodhi_temple";
 
 /// The player whose city holds `wonder`, or `None` when none stands.
+/// EXPERIMENT: living majors other than `pid` for which `test` holds, given how many of
+/// their cities stand on ground `pid` has explored and how many they have.
+fn x_majors_known_by(game: &Game, pid: usize, test: impl Fn(usize, usize) -> bool) -> usize {
+    let explored = &game.players[pid].explored;
+    let majors = game.players.iter();
+    majors
+        .filter(|other| other.id != pid && other.alive && other.is_major())
+        .filter(|other| {
+            let theirs = || game.cities.values().filter(|city| city.owner == other.id);
+            let known = theirs().filter(|city| explored.contains(&city.pos)).count();
+            test(known, theirs().count())
+        })
+        .count()
+}
+
 fn wonder_owner(game: &Game, wonder: &str) -> Option<usize> {
     game.cities
         .values()
@@ -1840,6 +1855,14 @@ struct TraceSample {
     /// those over +4 food (11-04). Absent in older batches.
     /// EXPERIMENT: Universities, Research Labs, Chemistry known, and the cost of the
     /// known technologies that do not lead to it.
+    /// Charges on Missionaries and Apostles, living majors none of whose cities is known,
+    /// and those fewer than half of whose cities are.
+    #[serde(default)]
+    spread_left: i64,
+    #[serde(default)]
+    unseen_majors: usize,
+    #[serde(default)]
+    short_majors: usize,
     #[serde(default)]
     race_techs: usize,
     #[serde(default)]
@@ -2002,6 +2025,15 @@ impl TraceSample {
                     .count()
             }),
             walled,
+            spread_left: g
+                .units
+                .values()
+                .filter(|unit| unit.owner == pid)
+                .filter(|unit| matches!(unit.kind.as_str(), "missionary" | "apostle"))
+                .map(|unit| i64::from(unit.charges))
+                .sum(),
+            unseen_majors: x_majors_known_by(g, pid, |known, _| known == 0),
+            short_majors: x_majors_known_by(g, pid, |known, all| known < all / 2 + 1),
             race_techs: ["rocketry", "satellites", "nanotechnology", "smart_materials", "offworld_mission"]
                 .iter()
                 .filter(|tech| g.players[pid].techs.contains(&civvis::name::Name::new(tech)))
@@ -11665,6 +11697,9 @@ mod tests {
             cities_following: 0,
             majors_following: 0,
             walled: 0,
+            spread_left: 0,
+            unseen_majors: 0,
+            short_majors: 0,
             race_techs: 0,
             launches: 0,
             light: 0.0,

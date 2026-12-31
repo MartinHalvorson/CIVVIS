@@ -5,6 +5,9 @@
 //! - 251: at turn 60 the larger of the two nearest seats of ours gets the other's cities.
 //! - 252: the same for two pairs of our seats.
 //! - 253: at turn 100 our largest seat gets the cities of the nearest rival.
+//! - 254: from turn 90 a founder of ours knows where every city of every major stands.
+//! - 255: a founder's corps keeps three times the charges for known cities before it searches
+//!   (`ai/advanced/religion_seat_charts_the_rivals.rs`).
 //!
 //! The one who loses its cities keeps its capital. A seat that founded a religion takes no
 //! part. "Ours" are the seats without the rivals' bonuses (`handicap_exempt`).
@@ -20,6 +23,9 @@ impl Game {
                     self.x_every_eureka(pid);
                 }
             }
+        }
+        if self.max_turns == 254 && self.turn >= 90 {
+            self.x_founders_know_the_map();
         }
         let pairs = match (self.max_turns, self.turn) {
             (251, 60) => 1,
@@ -98,6 +104,36 @@ impl Game {
             .collect();
         for tech in due {
             self.grant_eureka(pid, tech);
+        }
+    }
+
+    /// A gift: the cities of every living major are on the map of each founder of ours.
+    fn x_founders_know_the_map(&mut self) {
+        let founders: Vec<usize> = self
+            .handicap_exempt
+            .iter()
+            .copied()
+            .filter(|&pid| self.players[pid].alive && self.players[pid].religion.is_some())
+            .collect();
+        for pid in founders {
+            let rivals: Vec<usize> = (0..self.players.len())
+                .filter(|&other| other != pid)
+                .filter(|&other| self.players[other].alive && self.players[other].is_major())
+                .collect();
+            for rival in rivals {
+                if !self.has_met(pid, rival) {
+                    self.record_contact(pid, rival);
+                }
+                let there: Vec<Pos> = self
+                    .cities
+                    .values()
+                    .filter(|city| city.owner == rival)
+                    .map(|city| city.pos)
+                    .collect();
+                for pos in there {
+                    self.players[pid].explored.insert(pos);
+                }
+            }
         }
     }
 
