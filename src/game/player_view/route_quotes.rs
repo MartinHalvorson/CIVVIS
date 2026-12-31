@@ -10,11 +10,98 @@
 //! for every destination it offers, and the live bridge already reads those
 //! sums into [`Game::observed_route_options`]. This gives a simulated seat
 //! the same table, while it has a route slot open, as the live export does.
+//!
+//! How far a Trader gets from a city is a long search, and a seat asks about
+//! two or three of its cities in ten. So the view keeps the game's board as it
+//! was, and a city's routes are looked for on it when the seat first asks.
 
 use super::*;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+/// The routes one seat may start, for its view. Copies of the view share it.
+#[derive(Clone)]
+pub(in crate::game) struct RouteMenu(Arc<Mutex<Menu>>);
+
+struct Menu {
+    /// The game's board when the view was made.
+    board: Game,
+    pid: usize,
+    /// The cities the view knew then: where they stand, and whose it takes
+    /// them for.
+    known: Vec<(Pos, u32, usize)>,
+    /// By the city a route starts from, once somebody asked: what it pays by
+    /// destination.
+    offers: BTreeMap<u32, Arc<BTreeMap<u32, Yields>>>,
+}
+
+impl Menu {
+    fn from(&mut self, origin: u32) -> Arc<BTreeMap<u32, Yields>> {
+        let Self {
+            board,
+            pid,
+            known,
+            offers,
+        } = self;
+        let find = || {
+            let _memo = board.query_memo();
+            let on_the_view = |dest: &u32| known.iter().any(|(_, id, _)| id == dest);
+            let reached = board.trade_route_destinations(*pid, origin);
+            let reached = reached.filter(on_the_view);
+            Arc::new(
+                reached
+                    .map(|dest| (dest, board.quoted_route_yields(*pid, origin, dest)))
+                    .collect(),
+            )
+        };
+        Arc::clone(offers.entry(origin).or_insert_with(find))
+    }
+
+    /// See [`RouteMenu::bars`].
+    fn bars(&mut self, from: Pos, to: Pos) -> bool {
+        let (board, pid) = (&self.board, self.pid);
+        let Some(origin) = board.city_at(from) else {
+            return false;
+        };
+        if board.cities.owner_of(origin) != Some(pid) {
+            return false;
+        }
+        let open = |&&(at, dest, owner): &&(Pos, u32, usize)| {
+            let started =
+                |route: &TradeRoute| (route.owner, route.origin, route.dest) == (pid, origin, dest);
+            at == to
+                && dest != origin
+                && !board.is_at_war(pid, owner)
+                && !board.routes.iter().any(started)
+        };
+        let there: Vec<u32> = self.known.iter().filter(open).map(|city| city.1).collect();
+        !there.is_empty() && {
+            let offers = self.from(origin);
+            there.iter().any(|dest| !offers.contains_key(dest))
+        }
+    }
+}
+
+impl RouteMenu {
+    fn menu(&self) -> MutexGuard<'_, Menu> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether the game refuses a route between those two places though the
+    /// view knows both.
+    ///
+    /// Unexplored tiles on a view carry passable unknown terrain, so where
+    /// hidden ocean, mountains, ice or embarkation rules block the way, the
+    /// view's own search would offer a route that the game then refuses. War
+    /// and routes already on the road are left to the checks of
+    /// `validate_trade_route`, so that peace made on the same turn still
+    /// opens a legal route.
+    pub(in crate::game) fn bars(&self, from: Pos, to: Pos) -> bool {
+        self.menu().bars(from, to)
+    }
+}
 
 impl Game {
-    /// Quote on `view`, `pid`'s board, every route `pid` may start now to a
+    /// Let `view`, `pid`'s board, quote every route `pid` may start now to a
     /// city that board knows. Only the sums go across: the rival's districts
     /// and research stay hidden. A board that mirrors a host keeps the host's
     /// own quotes, or its lack of them.
@@ -22,45 +109,40 @@ impl Game {
         if !self.players[pid].is_major()
             || !self.host_observed.is_empty()
             || !self.observed_route_options.is_empty()
+            || self.route_menu.is_some()
             || self.active_routes(pid) >= self.trade_capacity(pid)
         {
             return;
         }
-        let mut quotes = BTreeMap::new();
-        let mut blocked = BTreeSet::new();
-        for origin in self.player_city_ids(pid) {
-            let origin_pos = self.cities[&origin].pos;
-            for dest in self.trade_route_destinations(pid, origin) {
-                if view.cities.contains_key(&dest) {
-                    quotes.insert((origin, dest), self.quoted_route_yields(pid, origin, dest));
-                }
-            }
-            // Unexplored tiles on `view` carry passable unknown terrain, so a
-            // destination absent from `quotes` because hidden ocean, mountains,
-            // ice, or coastal embarkation rules block the route would otherwise
-            // pass `view.validate_trade_route`'s fallback range search and be
-            // refused by the authoritative board. Leave war and already-active
-            // routes to `validate_trade_route`'s own live checks so same-frame
-            // peace still reopens legal trade.
-            for (&dest, dest_city) in &view.cities {
-                if dest != origin
-                    && !quotes.contains_key(&(origin, dest))
-                    && !self.is_at_war(pid, dest_city.owner)
-                    && !self
-                        .routes
-                        .iter()
-                        .any(|r| r.owner == pid && r.origin == origin && r.dest == dest)
-                {
-                    blocked.insert((origin_pos, dest_city.pos));
-                }
-            }
+        let known = view.cities.values();
+        view.route_menu = Some(RouteMenu(Arc::new(Mutex::new(Menu {
+            board: self.clone_for_route_searches(),
+            pid,
+            known: known.map(|city| (city.pos, city.id, city.owner)).collect(),
+            offers: BTreeMap::new(),
+        }))));
+    }
+
+    /// What a route from `origin` to `dest` would pay if it started now: the
+    /// host's own sum, or on a seat's view the game's. `None` where neither
+    /// offers one.
+    pub fn route_offer(&self, origin: u32, dest: u32) -> Option<Yields> {
+        if let Some(menu) = &self.route_menu {
+            return menu.menu().from(origin).get(&dest).copied();
         }
-        if !quotes.is_empty() {
-            view.observed_route_options = Arc::new(quotes);
+        self.observed_route_options.get(&(origin, dest)).copied()
+    }
+
+    /// Every such route from `origin`, by destination.
+    pub fn route_offers_from(&self, origin: u32) -> Vec<(u32, Yields)> {
+        if let Some(menu) = &self.route_menu {
+            let offers = menu.menu().from(origin);
+            return offers.iter().map(|(&dest, &pays)| (dest, pays)).collect();
         }
-        if !blocked.is_empty() {
-            Arc::make_mut(&mut view.blocked_trade_routes).extend(blocked);
-        }
+        self.observed_route_options
+            .range((origin, 0)..=(origin, u32::MAX))
+            .map(|(&(_, dest), &pays)| (dest, pays))
+            .collect()
     }
 
     /// The route's own yields and what an alliance adds, which the host's sum
