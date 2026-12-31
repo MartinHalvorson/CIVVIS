@@ -450,6 +450,7 @@ class Board:
         self.faith: dict[int, str] = {}
         self.wonders: dict[int, int] = {}
         self.wars: set[tuple[int, int]] | None = None
+        self.treaties: dict[int, dict[tuple[int, int], list[bool]]] | None = None
         self.gone: set[int] = set()
         self.names: dict[tuple[int, int], str] = {}              # (player, how many it has then) -> the wonder, for a game without its own logs
         self.built: list[tuple[int, str, int | None, str]] | None = None    # from the game's own logs: every finished wonder
@@ -495,8 +496,9 @@ class Board:
         leader = self.who.get(player, ("", ""))[0]
         return (self.labels.get(leader) or {}).get("label") or leader.replace("LEADER_", "").replace("_", " ").title()
 
-    def tell(self, kind: str, text: str, *who: int, stage: int = 0) -> None:
-        self.news.append({"turn": self.turn, "kind": kind, "text": text, "who": who, "at": self.at, "stage": stage})
+    def tell(self, kind: str, text: str, *who: int, stage: int = 0, turn: int | None = None) -> None:
+        self.news.append({"turn": self.turn if turn is None else turn, "kind": kind, "text": text, "who": who,
+                          "at": self.at, "stage": stage})
 
     def take(self, seat: int, event: dict) -> None:
         if event["kind"] == "tiles":
@@ -509,12 +511,16 @@ class Board:
         elif event["kind"] == "defeat":
             if event["player"] < self.table.count and event["player"] not in self.gone:
                 self.gone.add(event["player"])
+                if self.wars:
+                    self.wars = {pair for pair in self.wars if event["player"] not in pair}
                 self.tell("war", f"{self.civ(event['player'])} is eliminated", event["player"])
         elif event["kind"] == "state":
             self.look(seat, event)
 
     def look(self, seat: int, event: dict) -> None:
         self.turn = max(self.turn, event.get("turn") or 0)
+        if self.treaties is not None:
+            self.settle_wars(self.turn - 1)
         previous = self.state.get(seat, {})
         followed = (event.get("turn") == self.turn and previous.get("cities") is not None
                     and previous.get("turn") in (self.turn - 1, self.turn))
@@ -546,6 +552,19 @@ class Board:
         for player in [{**event, "player": seat}] + [r for r in event.get("rivals") or [] if r["player"] not in self.table.seats]:
             self.launch(player["player"], player.get("science_projects"))
             self.turn_faith(player["player"], (player.get("public_stats") or {}).get("city_count"))
+        if self.treaties is not None:
+            if event.get("turn") == self.turn and self.turn in self.treaties:
+                # A missing rival is not a report of peace. The bridge only
+                # lists third parties this particular seat has met.
+                rivals = {r["player"]: r for r in event.get("rivals") or []}
+                seen = {}
+                for a, b in self.treaties[self.turn]:
+                    if seat in (a, b):
+                        seen[a, b] = rivals.get(b if a == seat else a, {}).get("at_war")
+                    elif a in rivals and b in rivals and rivals[a].get("at_war_with") is not None:
+                        seen[a, b] = b in rivals[a]["at_war_with"]
+                self.settle_wars(self.turn, seen)
+            return
         wars = set()
         for s, state in self.state.items():
             for rival in state.get("rivals") or []:
@@ -554,6 +573,40 @@ class Board:
                 if rival["player"] not in self.table.seats:
                     wars |= {tuple(sorted((rival["player"], o))) for o in rival.get("at_war_with") or []
                              if o < self.table.count and o not in self.table.seats}
+        self.change_wars(wars, self.turn)
+
+    def settle_wars(self, through: int, seen: dict | None = None) -> None:
+        """Show a change when witnessed, or when its entire turn has passed.
+
+        The game's diplomacy log has turn numbers but no camera timestamps.
+        Keep both events when a peace and another war occur on the same turn.
+        """
+        if self.treaties is None:
+            return
+        if self.wars is None:
+            self.wars = set()
+        for turn in list(self.treaties):
+            if turn > through:
+                break
+            pairs = self.treaties[turn]
+            while pairs:
+                wars = self.wars.copy()
+                for pair, steps in list(pairs.items()):
+                    if seen is not None and seen.get(pair) != steps[0]:
+                        continue
+                    if steps.pop(0):
+                        wars.add(pair)
+                    else:
+                        wars.discard(pair)
+                    if not steps:
+                        del pairs[pair]
+                self.change_wars(wars, turn)
+                if seen is not None:
+                    break
+            if not pairs:
+                del self.treaties[turn]
+
+    def change_wars(self, wars: set[tuple[int, int]], turn: int) -> None:
         wars = {pair for pair in wars if not self.gone.intersection(pair)}
         if self.wars is not None:
             begun = sorted(wars - self.wars)
@@ -563,9 +616,9 @@ class Board:
                 foes = [a if b == who else b for a, b in begun if who in (a, b)]
                 begun = [pair for pair in begun if who not in pair]
                 pair = [who, *foes] if len(foes) > 1 else sorted([who, *foes])
-                self.tell("war", f"War: {self.civ(pair[0])} and {', '.join(self.civ(p) for p in pair[1:])}", *pair)
+                self.tell("war", f"War: {self.civ(pair[0])} and {', '.join(self.civ(p) for p in pair[1:])}", *pair, turn=turn)
             for a, b in sorted(p for p in self.wars - wars if not self.gone.intersection(p)):
-                self.tell("peace", f"Peace: {self.civ(a)} and {self.civ(b)}", a, b)
+                self.tell("peace", f"Peace: {self.civ(a)} and {self.civ(b)}", a, b, turn=turn)
         self.wars = wars
 
     def town(self, owner: int, city: dict, *, followed: bool = False) -> None:
@@ -1410,6 +1463,53 @@ def game_roster(board: Board, logs: Path) -> None:
     board.who.update(draw)
 
 
+def war_log(board: Board, runs: list[Path]) -> dict[int, dict[tuple[int, int], list[bool]]] | None:
+    """Use the completed game's own diplomacy history only in the movie.
+
+    Require one uninterrupted log covering the draw through victory. With a
+    restart or incomplete evidence keep using what the seats actually saw.
+    """
+    if not board.table.won or len(runs) != 1:
+        return None
+    logs = runs[0] / "game-logs"
+    stats, history = logs / "Player_Stats.csv", logs / "DiplomacySummary.csv"
+    if not stats.is_file() or not history.is_file():
+        return None
+    changes = {}
+    active = set()
+    count = board.table.count
+    last = 0
+    try:
+        with stats.open(encoding="utf-8-sig", newline="") as source:
+            players = csv.DictReader(source, skipinitialspace=True)
+            for p in range(count):
+                player = next(players)
+                if player["Game Turn"] != "1" or not player["Player"] or player["Player"] != board.who[p][1]:
+                    return None
+        with history.open(encoding="utf-8-sig", newline="") as source:
+            for row in csv.DictReader(source, skipinitialspace=True):
+                turn = int(row["Game Turn"])
+                if (not last and turn != 1) or turn < last or not row["Action"]:
+                    return None
+                last = turn
+                if row["Action"] not in ("At War", "Peace"):
+                    continue
+                a, b = sorted((int(row["Initiator"]), int(row["Recipient"])))
+                if not 0 <= a < b < count:
+                    continue
+                war = row["Action"] == "At War"
+                if war == ((a, b) in active):
+                    return None
+                if war:
+                    active.add((a, b))
+                else:
+                    active.remove((a, b))
+                changes.setdefault(turn, {}).setdefault((a, b), []).append(war)
+    except (csv.Error, KeyError, StopIteration, TypeError, ValueError):
+        return None
+    return changes if changes and last == board.table.won["turn"] else None
+
+
 def player_rounds(path: Path, start: int) -> dict[int, list[dict]]:
     rounds = {}
     with path.open(encoding="utf-8-sig", errors="replace", newline="") as source:
@@ -1789,6 +1889,7 @@ def main() -> int:
     for _, _, event in events:
         board.introduce(event)
     game_roster(board, runs[0] / "game-logs")
+    board.treaties = war_log(board, runs)
     reports = field_reports(board, runs, events)
     if args.minutes:
         stop = spans[0][0] + args.minutes * 60
@@ -1894,6 +1995,7 @@ def main() -> int:
         if not panels:
             raise SystemExit(f"missing opening board for seats {sorted(waiting)}")
         if closing and table.won and table.won["at"] < spans[-1][1]:
+            board.settle_wars(table.won["turn"])
             w, last = table.won, board.shot()
             for row in last["rows"]:
                 row["won"] = row["id"] == w["who"]
