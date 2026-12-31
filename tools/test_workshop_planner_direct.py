@@ -31,6 +31,20 @@ class DirectCalls(unittest.TestCase):
         self.assertEqual(list(bind_calls([code], len(block))), [block])
         self.assertEqual(list(bind_calls([code], len(block) - 1)), [code])
 
+    def test_aliases_and_templates_can_separate_callers_but_page_locals_cannot(self):
+        a = "F[0]=function(m) return F[2](m) end\n"
+        b = "F[1]=function(m) return F[2](m) end\n"
+        middle = "F[2]=F[9]\n", "do\nlocal function f(slot,K0)\nF[slot]=function(m) F[2](m) end\nend\nend\n"
+        block, = bind_calls([a, *middle, "", b], 4000)
+        self.assertIn("".join(middle), block)
+        self.assertEqual(block.count("F[2](m)"), 1)
+        self.assertEqual(block.count("return ya(m)"), 2)
+        for code in ("local keep=F[2]\n", "F[7]=function(m) return ya end\n"):
+            first, kept, last = bind_calls([a, code, b], 4000)
+            self.assertEqual(code, kept)
+            self.assertIn("D.ready", first)
+            self.assertIn("D.ready", last)
+
     @bench.TOOLS
     def test_each_body_has_its_own_capture_limit_even_inside_a_block(self):
         self.assertLessEqual(len(planner._ALIASES) + 11 + CAPTURES, 60)
