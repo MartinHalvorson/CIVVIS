@@ -6504,6 +6504,7 @@ flat maps and on the globe, line for line.
 | which cities a regional building reaches is measured once (#13289) | -0.61% |
 | a Settler near home and a soldier after a civilian ask the cheap question first (#13238) | -0.56% |
 | whether a land road exists is asked of the kept land areas first (#13245) | -0.54% |
+| ground without a way out is searched once, a unit's two strengths come from one question (#13433) | -0.53% |
 | what an empire's government and Wonders give is asked once (#13273) | -0.53% |
 | a view changes in place when a city is founded or captured (#13228) | -0.5% |
 | demand for Power reads only the buildings that need some (#13235) | -0.47% |
@@ -6556,6 +6557,10 @@ thrown out. The list of tiles a city can work (#13412) cost 0.46% at first and s
 0.44% now, with the same tiles kept. A seat's view has a `Rules` object of its own, so
 one list for view and board was thrown out by each in turn. And what an owner has learned
 differs between them, though it seldom changes what a tile pays: compare what is paid.
+
+- Whole roads kept for any board where the ground, the rules and the unit are the same:
+  4,102 of 58,739 searches, but only 4% of the tiles looked at. Searches that find
+  nothing look at 12% of them, and closed ground is what is kept now (#13433).
 
 ⚠ How often a kept answer is thrown out for one reason is not what that reason costs.
 Most cities thrown out by an ally's rank change for another reason too: sparing 16% of
