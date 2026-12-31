@@ -6517,7 +6517,7 @@ only in WebAssembly: 1.27% to 0.70% of a late turn in the browser.
 
 ### Counted and left out
 
-Each of these played the same games and cost as much as it saved.
+The first two were built and played the same; the third was only counted.
 
 - Regional buildings in each city's stamp instead of the empire's (#13319): +0.09%,
   and +1.13% with what holds at a turn's start taken over. Filling the rates a view
@@ -6529,5 +6529,5 @@ Each of these played the same games and cost as much as it saved.
 
 ⚠ How often a kept answer is thrown out for one reason is not what that reason costs.
 Most cities thrown out by an ally's rank change for another reason too: sparing 16% of
-them spared 0.5% of the calls. Count a change first and prove its play after: two of
-the three above were proven the same over 360 games before the count closed them.
+them spared 0.5% of the calls. Count a change first and prove its play after: the first
+two above were proven the same before the count closed them.
