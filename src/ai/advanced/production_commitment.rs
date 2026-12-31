@@ -65,7 +65,7 @@ impl AdvancedAi {
             return None;
         }
         let district = crate::name!("spaceport");
-        let pos = *city.districts.get(&district)?;
+        let pos = *city.districts.get(district)?;
         let offer = Item::District { district, pos };
         if g.host_production_turns(cid, &offer) != Some(1.0)
             || g.blocked_production
