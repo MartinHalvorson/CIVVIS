@@ -170,6 +170,38 @@ impl Game {
     /// that could bring more. For the experiment's rows.
     pub fn exp_amenity_report(&self, pid: usize) -> Vec<(String, f64)> {
         let mut told: BTreeMap<String, f64> = BTreeMap::new();
+        // Its Governors with their titles, and what its Trade Routes bring and where they go.
+        for (name, state) in &self.players[pid].governor_roster {
+            told.insert(format!("gov:{name}"), 1.0 + state.promotions.len() as f64);
+            for title in &state.promotions {
+                told.insert(format!("title:{name}:{title}"), 1.0);
+            }
+        }
+        let mut into: BTreeMap<u32, f64> = BTreeMap::new();
+        for route in &self.routes {
+            let own = |id: u32| self.cities.get(&id).is_some_and(|city| city.owner == pid);
+            if route.owner != pid
+                || route.ends <= self.turn
+                || !self.cities.contains_key(&route.dest)
+            {
+                continue;
+            }
+            let paid = self.trade_route_yields_from(pid, route.origin, route.dest);
+            for (name, more) in [
+                ("food", paid.food),
+                ("production", paid.production),
+                ("science", paid.science),
+                ("culture", paid.culture),
+                ("gold", paid.gold),
+            ] {
+                *told.entry(format!("route:{name}")).or_insert(0.0) += more;
+            }
+            if own(route.dest) {
+                *into.entry(route.dest).or_insert(0.0) += 1.0;
+            }
+        }
+        let hub = into.values().copied().fold(0.0, f64::max);
+        told.insert("route:into_one_city".to_string(), hub);
         for id in self.player_city_ids(pid) {
             let city = &self.cities[&id];
             for (by, paid) in self.city_amenity_sources(city) {

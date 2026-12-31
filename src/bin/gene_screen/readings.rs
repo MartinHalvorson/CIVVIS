@@ -419,6 +419,7 @@ impl<'a> Readings<'a> {
             "exp_oxford",
             "exp_two_techs",
             "exp_last_chops",
+            "exp_hub",
             "exp_chopped_exoplanet_expedition",
             "exp_chopped_lagrange_laser_station",
             "exp_chopped_terrestrial_laser_station",

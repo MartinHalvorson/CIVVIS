@@ -1029,6 +1029,26 @@ impl AdvancedAi {
         governor: &str,
     ) -> Option<String> {
         let available = g.available_governor_promotions(pid, governor);
+        // EXPERIMENT: the league's players send every Trader to Pingala's city, where each
+        // route then brings 3 Science and 1 Food more. The title for it also opens the way
+        // to the Space Initiative, one title sooner than the Campus buildings do.
+        if governor == "pingala"
+            && g.base_ruleset.uses_bbg()
+            && g.players[pid].counters.contains_key("exp_hub")
+        {
+            let racing = g.players[pid].techs.contains(&crate::name!("rocketry"));
+            let order = if racing {
+                ["researcher", "domestic_trade", "space_initiative", "grants"]
+            } else {
+                ["researcher", "domestic_trade", "grants", "campus_buildings"]
+            };
+            let wanted = order
+                .iter()
+                .find(|title| available.iter().any(|a| a == *title));
+            if let Some(title) = wanted {
+                return Some((*title).to_string());
+            }
+        }
         let strategy = self.pingala_title_strategy(g, strategy, governor);
         self.governor_promotion_priority(g, strategy, governor)
             .iter()
