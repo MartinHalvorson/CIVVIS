@@ -1337,6 +1337,16 @@ script. It starts no game.
   CIVVIS stands in for people here. It wins more often than an AI with the same
   board, and the difference grows with the number of rivals. A rival you have
   not met counts as the mean of those you have.
+* **Who plays the rivals.** One CIVVIS plays has the same advantage over Civ VI's
+  own AI as you. So with only CIVVIS rivals nobody has it, and the boards alone
+  decide. In 1,060 finished test games of December 2026 with five such rivals, the
+  sixth player was Civ VI's own AI and won twice. Giving the advantage to that
+  seat, as if it were a person against ordinary AIs, promised it 45% in the
+  opening. That was worse than six even chances (log loss 2.26, even is 1.79).
+  With the advantage where CIVVIS plays it is 1.47 in turns 20 to 45, 1.26 to turn
+  95, 1.01 to turn 125 and 0.87 after that, each of 120 to 172 starts counting the
+  same. The games say nothing about people: that you play as well as CIVVIS is
+  still an assumption.
 * **An expedition under way.** The rankings show how far it is and how fast it
   goes, and nothing short of another victory stops it. So the first one due takes
   99% of the chances when it arrives this turn, 90% with one turn to go, 60% with
