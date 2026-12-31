@@ -1090,11 +1090,18 @@ function hudFitsOf(root) {
 // Every column is a share of the table's width. A turn whose sizes are all known
 // reads no box, so a table that is given another width says so here: a wider
 // turn plate beside it, or a scroll bar at its edge.
+// The table says its width when it is first watched too, so a fit from nothing
+// notes the one it is for: the first world was fitted twice.
 let standingsWidthFitted = 0;
+// Less the border and the scroll bar.
+function standingsWidth(table) {
+  return table.getBoundingClientRect().width - (table.offsetWidth - table.clientWidth);
+}
 function noteStandingsWidth(entries) {
   const table = entries.find(entry => entry.target.classList.contains("diplomacy-ribbon"));
-  if (!table || Math.abs(table.contentRect.width - standingsWidthFitted) < .5) return;
-  standingsWidthFitted = table.contentRect.width;
+  const width = table ? standingsWidth(table.target) : 0;
+  if (!table || Math.abs(width - standingsWidthFitted) < .5) return;
+  standingsWidthFitted = width;
   scheduleResponsiveType(document.getElementById("playerhud"));
 }
 function hudFitPlace(element, root) {

@@ -18,6 +18,15 @@ fn capital() -> (Game, u32) {
 // Reconstruct the two building blocks in their original catalogue order.
 // Ask for every price independently, even if the city has no religion.
 fn compare(g: &Game, cid: u32) -> (Vec<Name>, Vec<Name>) {
+    let buyer = Buyer::of(g, 0);
+    let shop = Shop::of(&buyer, cid).unwrap();
+    for &building in g.rules.buildings.keys() {
+        assert_eq!(
+            shop.gold_price_unless_ordered(building),
+            g.building_purchase_cost(0, cid, &building, "gold"),
+            "{building}"
+        );
+    }
     let (gold, faith) = g.legal_purchase_actions_for_city(0, cid);
     let check = |actions: Vec<Action>, currency: &str, balance: f64| {
         let mut expected = Vec::new();
@@ -284,4 +293,25 @@ fn the_host_can_quote_a_locked_building_in_either_currency_then_refuse_it() {
     g.replace_blocked_purchases(BTreeMap::from([(cid, BTreeSet::from([key]))]));
     assert_eq!(compare(&g, cid), (vec![], vec![]));
     assert_eq!(g.building_purchase_cost(0, cid, "library", "faith"), None);
+}
+
+#[test]
+fn a_building_on_order_has_no_gold_price_for_who_asks_about_many() {
+    let (mut g, cid) = capital();
+    let granary = crate::name!("granary");
+    if let Some(tech) = g.rules.buildings[granary].tech {
+        g.players[0].techs.insert(tech);
+    }
+    let price = |g: &Game| {
+        let buyer = Buyer::of(g, 0);
+        Shop::of(&buyer, cid)
+            .unwrap()
+            .gold_price_unless_ordered(granary)
+    };
+    assert!(price(&g).is_some());
+    let ordered = Item::Building { building: granary };
+    g.cities.get_mut(&cid).unwrap().queue.push(ordered);
+    assert_eq!(price(&g), None);
+    compare(&g, cid);
+    assert!(Shop::of(&Buyer::of(&g, 1), cid).is_none());
 }

@@ -8112,8 +8112,12 @@ fn strategic_units_use_a_complete_civ6_icon_atlas() {
     assert!(
         EMBEDDED_INDEX.contains("drawUnitPictogram(u.type, seat.x, seat.y, seat.size, tokenInk)")
     );
-    assert!(EMBEDDED_INDEX
-        .contains("drawUnitPictogram(unit.type, seat.x, seat.y, seat.size, tokenInk)"));
+    // The globe's flag shows the unit's own type unless it is told another,
+    // which only the pictures of flags too small to show one are.
+    assert!(EMBEDDED_INDEX.contains(
+        "function drawPlanetUnitFlag(unit, x, y, r, outline, style = civ6UnitFlagStyle(unit), type = unit.type) {"
+    ));
+    assert!(EMBEDDED_INDEX.contains("drawUnitPictogram(type, seat.x, seat.y, seat.size, tokenInk)"));
     assert!(
         EMBEDDED_INDEX.contains("drawUnitPictogram(d.type, seat.x, seat.y, seat.size, tokenInk)")
     );
@@ -12247,14 +12251,75 @@ fn the_civ6_endpoints_answer_on_any_host() {
 /// style and layout time while spectating. The two rules that did it ask the
 /// same question of the element itself through its later siblings, which
 /// only holds while those siblings follow it in `#maparea` — pinned here.
+///
+/// Until 2026-12-30 this looked for `body:has(` as it is written, so
+/// `body.watching-sim:has(` and `html.fronts:has(` went past it: a turn of
+/// Three Fronts restyled 2,600 elements where 340 do. The whole compound is
+/// read now, in the page and in the styles its scripts carry.
 #[test]
 fn no_has_selector_is_anchored_on_the_body_or_the_map_area() {
-    for anchor in ["body:has(", "html:has(", ":root:has(", "#maparea:has("] {
-        assert!(
-            !EMBEDDED_INDEX.contains(anchor),
-            "a `{anchor}` rule restyles the whole subtree at every text change inside it"
-        );
+    /// The compound selector the `:has(` at the end of `before` belongs to.
+    /// One that is alone in a `:not(` or a `:where(` belongs to what that is on.
+    fn anchor(before: &str) -> &str {
+        let (mut depth, mut end) = (0, before.len());
+        for (at, letter) in before.char_indices().rev() {
+            match letter {
+                ')' => depth += 1,
+                '(' if depth > 0 => depth -= 1,
+                '(' if at + 1 == end => end = before[..at].rfind(':').unwrap_or(at),
+                '(' | '{' | '}' | ',' | '>' | '~' | '+' | '`' if depth == 0 => {
+                    return &before[at + 1..end];
+                }
+                _ if depth == 0 && letter.is_whitespace() => {
+                    return &before[at + letter.len_utf8()..end];
+                }
+                _ => {}
+            }
+        }
+        &before[..end]
     }
+    fn holds_the_page(anchor: &str) -> bool {
+        ["body", "html", ":root", "#maparea"].iter().any(|root| {
+            anchor.strip_prefix(root).is_some_and(|rest| {
+                !rest.starts_with(|next: char| next.is_alphanumeric() || "-_".contains(next))
+            })
+        })
+    }
+    for (rule, held) in [
+        ("body:has(", true),
+        ("a, body.watching-sim:not(.x, .y > b):has(", true),
+        ("html.fronts:has(", true),
+        ("}\n:root:not(:has(", true),
+        ("body.civ6-frame #ubar:has(", false),
+        ("#winner:not(:has(", false),
+        ("body > .body-row:has(", false),
+    ] {
+        let before = rule.strip_suffix(":has(").unwrap();
+        assert_eq!(holds_the_page(anchor(before)), held, "{rule}");
+    }
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("web/assets");
+    let scripts = std::fs::read_dir(assets)
+        .expect("the page's scripts")
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|kind| kind == "js"))
+        .map(|path| {
+            (
+                path.display().to_string(),
+                std::fs::read_to_string(&path).unwrap(),
+            )
+        });
+    let mut read = 0;
+    for (name, text) in scripts.chain([("web/index.html".into(), EMBEDDED_INDEX.to_string())]) {
+        for (at, _) in text.match_indices(":has(") {
+            let anchor = anchor(&text[..at]);
+            read += 1;
+            assert!(
+                !holds_the_page(anchor),
+                "{name}: `{anchor}:has(` restyles everything under it at every text change there"
+            );
+        }
+    }
+    assert!(read > 50, "only {read} `:has()` rules were found");
     for piece in [
         "#livepause:has(~ #empire.open, ~ #diplomacy.open, ~ #cityscreen.open, ~ #pedia.open, ~ #tree.open, ~ #trade.open, ~ #winner.visible) {\n    z-index: 14;",
         ":where(body.overlay-players-hidden) #victoryhud, #victoryhud:where(:has(~ #playerhud.standings-collapsed)) {",

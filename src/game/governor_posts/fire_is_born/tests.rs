@@ -130,6 +130,64 @@ fn two_separate_delegations_affect_counts_yields_and_suzerainty_until_recall() {
     assert!(!g.grants_city_state_unique_bonus(0, "Auckland"));
 }
 
+/// Of a Suzerain whose Envoys the Emissary brings, as of one who sent three by hand. Game 453
+/// of 20261231000 stopped on turn 11: with two of its own and two of his at Nan Madol, one
+/// reading of an Entertainment Complex by the sea had the Culture and the other had not.
+#[test]
+fn cities_are_paid_the_suzerain_bonuses_that_the_emissary_brings() {
+    use crate::game::city::*;
+    let (mut g, home, post, _) = board();
+    let mut by_hand = g.clone();
+    by_hand.land_envoys(0, 2, 3);
+    g.do_appoint_governor(0, FIRE, post).unwrap();
+    g.land_envoys(0, 2, 1);
+    g.turn += 3;
+    for sent in [&g, &by_hand] {
+        assert_eq!((sent.envoys_at(0, 2), sent.suzerain_of(2)), (3, Some(0)));
+    }
+    for (name, bonus) in [
+        ("Nan Madol", CS_BONUS_NAN_MADOL),
+        ("Anshan", CS_BONUS_ANSHAN),
+        ("Kandy", CS_BONUS_KANDY),
+        ("Johannesburg", CS_BONUS_JOHANNESBURG),
+        ("Singapore", CS_BONUS_SINGAPORE),
+        ("Chinguetti", CS_BONUS_CHINGUETTI),
+        ("Hunza", CS_BONUS_HUNZA),
+        ("Kumasi", CS_BONUS_KUMASI),
+        ("Venice", CS_BONUS_VENICE),
+        ("Stockholm", CS_BONUS_STOCKHOLM),
+        ("Bologna", CS_BONUS_BOLOGNA),
+        ("Auckland", CS_BONUS_AUCKLAND),
+        ("Geneva", CS_BONUS_GENEVA),
+        ("Taruga", CS_BONUS_TARUGA),
+        ("Jerusalem", CS_BONUS_JERUSALEM),
+        ("Mogadishu", CS_BONUS_MOGADISHU),
+    ] {
+        g.players[2].civ = name.into();
+        by_hand.players[2].civ = name.into();
+        let paid = |game: &Game| game.city_yield_cs_bonus_mask(0, bonus);
+        assert_eq!(paid(&g), paid(&by_hand), "{name}");
+    }
+
+    let campus = crate::name!("campus");
+    let center = g.cities[&home].pos;
+    let site = g.nbrs(center)[0];
+    let inland = |at: &Pos| *at != center && !g.nbrs(center).contains(at);
+    let sea = g.nbrs(site).into_iter().find(inland).unwrap();
+    g.map.tiles.get_mut(&sea).unwrap().terrain = crate::name!("coast");
+    let tile = g.map.tiles.get_mut(&site).unwrap();
+    tile.owner_city = Some(home);
+    tile.district = Some(campus);
+    let city = g.cities.get_mut(&home).unwrap();
+    city.districts.insert(campus, site);
+    let mut culture = |state: &str| {
+        g.players[2].civ = state.into();
+        g.city_yields(home).culture
+    };
+    // Kumasi pays for Trade Routes, and there are none.
+    assert!(culture("Nan Madol") > culture("Kumasi"));
+}
+
 #[test]
 fn outpost_counts_a_trade_connection_once_and_pays_its_exact_radius() {
     let (mut g, home, post, other) = board();

@@ -65,6 +65,20 @@ fn a_hit_point_lost_costs_a_tenth_of_a_point_and_the_preview_prints_it_whole() {
 }
 
 #[test]
+fn a_blow_kept_by_its_step_is_the_one_worked_out() {
+    // Every 256th of a point up to 130, past both ends of what is kept.
+    for apart in -130 * 256..=130 * 256 {
+        let gap = f64::from(apart) / 256.0;
+        let steps = (f64::from(apart) * 10.0 / 256.0).floor();
+        assert_eq!(
+            crate::game::blow_scale(200.0 + gap, 200.0),
+            crate::math::exp(steps / 256.0),
+            "{gap}"
+        );
+    }
+}
+
+#[test]
 fn a_blow_is_one_and_four_hundredths_a_point_as_the_host_previews_it() {
     // `(attacker less defender, damage)` of live previews, both sides unhurt:
     // the host previews the middle of its roll as 30.

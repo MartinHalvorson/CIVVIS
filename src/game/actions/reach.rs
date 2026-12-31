@@ -35,6 +35,9 @@
 //! after which its seat's are not what they were drops everything. Culture it spent drops the
 //! cities a Trade Route joins to its own (`felt_abroad`).
 //!
+//! **Who is culturally dominant over whom** pays the Trade Routes between two civilizations, and
+//! a third one's Tourism or Culture can settle it (`dominant_routes`).
+//!
 //! The unit roster's epoch, the city roster's generation and the seats' epoch beyond sight tell
 //! the last two, with the garrison plot at both ends. Anything else a step writes (the unit
 //! itself, sight, trails, zone-of-control flags) no city yield reads.
@@ -73,6 +76,8 @@ enum Watch {
         others: u64,
         epoch: u64,
         chain: u64,
+        /// By Trade Route: whether its owner is culturally dominant over where it goes.
+        dominant: Vec<bool>,
     },
 }
 
@@ -332,7 +337,22 @@ impl Game {
             others: self.others_stamp(next, Some(self.current)),
             epoch: self.map.tiles.epoch(),
             chain: self.map.tiles.write_chain(),
+            dominant: self.dominant_routes(),
         }
+    }
+
+    /// By Trade Route: whether its owner is culturally dominant over the one it goes to,
+    /// which pays 4 Gold. The visitors of anybody settle that, not only of those two:
+    /// they come out of the tourists the other keeps at home. So a third seat's turn
+    /// changes it (game 33 of 20261231000, turn 130: a city of seat 5 as seat 1's began).
+    fn dominant_routes(&self) -> Vec<bool> {
+        let _memo = self.query_memo();
+        (self.routes.iter())
+            .map(|route| {
+                (self.cities.owner_of(route.dest))
+                    .is_some_and(|over| self.culturally_dominates(route.owner, over))
+            })
+            .collect()
     }
 
     /// The action is over, `done` or refused: keep what it did not reach.
@@ -391,6 +411,7 @@ impl Game {
                 others,
                 epoch,
                 chain,
+                dominant,
             } => {
                 if done
                     && !self.is_finished()
@@ -401,6 +422,14 @@ impl Game {
                     memo.finish_end_turn_transition(next, &self.cities, settings, epoch, epoch_now);
                     // `next` may have learned something as its turn began.
                     self.forget_route_partners(next);
+                    // The same routes: `others_stamp` reads who sends each of them where.
+                    let now = self.dominant_routes();
+                    for (route, _) in (self.routes.iter())
+                        .zip(dominant.iter().zip(&now))
+                        .filter(|(_, (was, is))| was != is)
+                    {
+                        memo.forget_kept_city(route.origin);
+                    }
                     return;
                 }
                 ActionReach::Board
@@ -415,6 +444,9 @@ impl Game {
         memo.action_ends(reach);
         if reach == ActionReach::OwnCities || culture != before.1 {
             self.forget_route_partners(pid);
+        }
+        if culture != before.1 {
+            self.forget_routes_abroad();
         }
     }
 
@@ -440,6 +472,18 @@ impl Game {
                 (true, false) => self.query_memo.forget_kept_city(route.origin),
                 (false, true) => self.query_memo.forget_kept_city(route.dest),
                 _ => {}
+            }
+        }
+    }
+
+    /// Drop what is kept about every city that sends a Trade Route abroad. More Culture
+    /// makes more tourists, and once a civilization has fewer than are drawn from it,
+    /// everybody's visitors grow with it: whoever draws them may become culturally
+    /// dominant over a third one. A new civic that spends what waited for it is rare.
+    fn forget_routes_abroad(&self) {
+        for route in &self.routes {
+            if self.cities.owner_of(route.origin) != self.cities.owner_of(route.dest) {
+                self.query_memo.forget_kept_city(route.origin);
             }
         }
     }

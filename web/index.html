@@ -4346,7 +4346,7 @@
   .shortcut-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
   .shortcut-grid span { color: var(--muted); font-size: var(--type-small); }
   body.watching-sim .shortcut-city, body:not(.watching-sim) .shortcut-turn { display: none; }
-  body.watching-sim:has(#seek-row[hidden]) .shortcut-arrows { display: none; }
+  body.watching-sim .shortcut-arrows.no-turns { display: none; }
   /* A four-group legend needs its groups named, and a heading is the one row
      that spans both columns. */
   kbd { display: inline-grid; min-width: 19px; height: 18px; place-items: center; margin-right: 5px; padding: 0 4px; border-radius: 5px; color: #cbd5d0; background: #091310; border: 1px solid #354c44; box-shadow: inset 0 -1px #000; font: 700 var(--type-label)/1 var(--font-ui); }
@@ -7675,7 +7675,7 @@
     background: #0a1512f5; border: 1px solid #d7b66a66; border-radius: 12px; box-shadow: 0 14px 38px #000a;
   }
   #combat-forecast[hidden] { display: none; }
-  body.civ6-frame:has(#combat-forecast:not([hidden])) #modeline { visibility: hidden; }
+  body.civ6-frame #combat-forecast:not([hidden]) ~ #modeline { visibility: hidden; }
   @media (min-width: 641px) and (max-width: 900px) and (min-height: 521px) {
     #combat-forecast {
       bottom: max(220px, calc(var(--solo-unit-height, 0px) + var(--panel-control-height, 40px) + 2 * var(--panel-edge, 8px) + 12px));
@@ -7692,7 +7692,7 @@
     .cf-hp { margin-top: 2px; font-size: 11px; }
     .cf-verdict { margin-top: 3px; font-size: 11.5px; }
     .cf-strike { min-height: 36px; margin-top: 5px; font-size: 14px; }
-    body.civ6-frame:has(#combat-forecast:not([hidden])) #moments { visibility: hidden; }
+    body.civ6-frame #moments:has(~ :where(#maparea) > #combat-forecast:not([hidden])) { visibility: hidden; }
   }
   .cf-head { font: 700 11px/1.2 var(--font-ui); letter-spacing: .14em; text-transform: uppercase; color: #a9bbb4; text-align: center; }
   .cf-sides { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: center; margin-top: 6px; }
@@ -7770,10 +7770,10 @@
     body.civ6-frame #actionpanel.asks #actionoptions { display: grid; grid-column: 1 / -1; order: -1; max-height: 30vh; }
     body.civ6-frame #actionpanel.asks #actionoptions .action-sub { display: block; }
     body.civ6-frame #actionpanel.asks :is(.action-option, .ballot button, .ballot select) { min-height: 44px; }
-    body.civ6-frame:has(#actionpanel.asks) #ubar { bottom: calc(var(--solo-action-height) + 12px); }
-    body.civ6-frame:has(#actionpanel.asks) :is(#map-controls-dock, #notify) { display: none; }
-    body.civ6-frame:has(#actionpanel.asks) #modeline { visibility: hidden; }
-    body.civ6-frame:has(#actionpanel.asks) #moments { top: 8px; z-index: 10; }
+    body.civ6-frame #ubar:has(~ #actionpanel.asks) { bottom: calc(var(--solo-action-height) + 12px); }
+    body.civ6-frame :is(#map-controls-dock, #notify):has(~ #actionpanel.asks) { display: none; }
+    body.civ6-frame #actionpanel.asks ~ #modeline { visibility: hidden; }
+    body.civ6-frame #moments:has(~ :where(#maparea) > #actionpanel.asks) { top: 8px; z-index: 10; }
     body.civ6-frame #actionpanel .action-title { font-size: 13.5px; line-height: 1.2; white-space: normal; }
     body.civ6-frame #actionpanel #endturn { width: auto; min-height: 0; padding: 8px 11px; font-size: 12px; letter-spacing: .04em; }
     body.civ6-frame #actionpanel #endturn .endturn-hint { display: none; }

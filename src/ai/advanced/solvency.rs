@@ -15,8 +15,9 @@
 //! gun, an air unit, a unit an active siege needs, or a city's garrison.
 //!
 //! `bankruptcy-exits-the-drain-2`: the same levers, entered while the
-//! treasury holds less than [`DRAIN_RUNWAY_TURNS`] turns of the deficit, and
-//! no unit disbanded within [`DRAIN_FRONT_RADIUS`] of a visible soldier of an
+//! treasury holds less than [`DRAIN_RUNWAY_TURNS`] turns of the deficit.
+//! Stop disbanding when the remaining deficit fits that budget. Keep
+//! every unit within [`DRAIN_FRONT_RADIUS`] of a visible soldier of an
 //! empire at war with us. Live Deity `civvis-20261105T111305Z` t194: income
 //! fell from +11.8 to -76.6 in one turn, leaving 243 Gold, 3.2 turns. Version
 //! one waits for under one turn, and the recovery queue started a Bank. Gold
@@ -459,6 +460,14 @@ impl AdvancedAi {
                 "bankruptcy-exits-the-drain: a gold card slotted this turn pays from the next");
             return;
         }
+        // Each fresh native board may ask again in the same turn. Only
+        // confirmed disbands from this seat spend the turn's allowance.
+        let spent = crate::mirror::military_disbands_this_turn(g, pid);
+        let remaining = DRAIN_DISBANDS_PER_TURN.saturating_sub(spent);
+        if remaining == 0 {
+            return;
+        }
+        let v2 = self.drain_v2_active(g);
         let mut income = g.players[pid].gold_per_turn;
         let mut candidates: Vec<(f64, u32, f64)> = g
             .player_unit_ids(pid)
@@ -499,8 +508,8 @@ impl AdvancedAi {
             })
             .collect();
         candidates.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        for (_, uid, upkeep) in candidates.into_iter().take(DRAIN_DISBANDS_PER_TURN) {
-            if income >= 0.0 {
+        for (_, uid, upkeep) in candidates.into_iter().take(remaining) {
+            if income >= 0.0 || (v2 && g.players[pid].gold >= -income * DRAIN_RUNWAY_TURNS) {
                 break;
             }
             let kind = g.units[&uid].kind;

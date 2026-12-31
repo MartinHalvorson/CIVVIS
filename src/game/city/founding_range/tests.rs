@@ -100,6 +100,24 @@ fn mountains_and_unobserved_land_can_connect_two_shores() {
     assert!(game.founding_conflict(HOME, ISLAND));
 }
 
+/// A land walk needs its two ends on one piece of land. Unseen ground may be the bridge, and
+/// is on the piece itself; water is on none.
+#[test]
+fn a_piece_of_land_holds_the_unseen_ground_it_touches() {
+    let mut game = channel();
+    game.edit_rules().enable_unknown_terrain();
+    let at = |game: &Game, pos: Pos| game.pieces_of_land()(game.map.tiles.index_of(pos).unwrap());
+    let bridge = [(3, 6), (4, 6)];
+    assert_eq!(bridge.map(|pos| at(&game, pos)), [0, 0]);
+    assert!(at(&game, HOME) != 0 && at(&game, ISLAND) != 0);
+    assert_ne!(at(&game, HOME), at(&game, ISLAND));
+    for pos in bridge {
+        game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("unknown");
+    }
+    assert_eq!(at(&game, HOME), at(&game, ISLAND));
+    assert_eq!(bridge.map(|pos| at(&game, pos)), [at(&game, HOME); 2]);
+}
+
 #[test]
 fn land_going_around_the_bay_counts_even_across_the_wrap() {
     let mut game = channel();

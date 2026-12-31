@@ -1074,6 +1074,8 @@ few or no tiles. Check a stationary map and repeat while dragging it.
 The target per draw is 16 ms, or 8 ms during a pan or zoom above 30 fps.
 After 0.8 seconds a slow read gets 32 ms per draw to catch up. These are
 targets checked between batches. A single host call can take longer.
+With a Trader ready to leave, a rival asks about routes only from the cities
+where its Traders stand, and from all of them if those offer none.
 Continue the same save with the original Firaxis AI for comparison: that
 stopped for 45 ms or more two or three times a round.
 
@@ -2069,6 +2071,13 @@ and nobody won more or less.
 The whole rule of civvis.ai, where a conquest with nothing under way is left from turn 75, was tried
 on the first 160 maps. SiegeTheDay won 16 instead of 7, but the person's stand-in won 88 instead of
 77 (within chance), so live games keep their later clock.
+
+**It keeps the way free for a war it wants.** A friendship or an alliance bars a war for 21 turns of
+an Online game. Since 2026-12-31 SiegeTheDay works out when it wants to attack each player, and signs
+no pact that would still stand then, a person's offers included
+(`src/ai/advanced/friendship_waits_for_the_war.rs`; the numbers are in [ELO.md](ELO.md)). It does
+so only where it plays conquest to the end: where only Domination and Score are open, or while it
+holds another player's original capital. Otherwise it makes friends as before.
 
 **With three players it leaves at turn 75.** There a SiegeTheDay rival that is at peace and has taken
 no city by turn 75 of an Online game now turns to Culture on Prince and below, and to Science above

@@ -268,3 +268,70 @@ fn a_new_civic_ends_the_gold_a_culturally_dominant_rivals_route_was_paid() {
     read_again_after(&mut game, theirs, &Action::Civic { civic });
     assert!(!game.culturally_dominates(1, 0));
 }
+
+/// Four civilizations that have met, a city each, twelve tiles apart, and a Trade Route
+/// from seat 3 to seat 2. Seat 2's Culture has made `tourists`, and `pulls` is the
+/// Tourism of seats 1 and 3 toward it, in visitors.
+fn a_route_between_two_others(tourists: f64, pulls: [f64; 2]) -> (Game, u32) {
+    let mut game = Game::new_full(4, 60, 24, 86_942, 200, 0, false);
+    for unit in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(unit);
+    }
+    for pos in game.map.tiles.keys().copied().collect::<Vec<_>>() {
+        let mut tile = crate::world::Tile::new(pos);
+        tile.terrain = crate::name!("grassland");
+        // As in `neighbours`: a road laid as the turn ends would drop everything.
+        tile.road = 1;
+        *game.map.tiles.get_mut(&pos).unwrap() = tile;
+    }
+    let cities: Vec<u32> = (0..4)
+        .map(|pid| game.place_city(pid, (8 + 12 * pid as i32, 12), None))
+        .collect();
+    for pid in 0..4 {
+        game.players[pid].civ = "Rome".to_string();
+        (game.players[pid].civics).insert(crate::name!("foreign_trade"));
+        for other in 0..pid {
+            game.record_contact(other, pid);
+        }
+    }
+    let trader = game.place_new_unit("trader", 3, (44, 12)).unwrap();
+    game.do_trade_route(3, trader, cities[2]).unwrap();
+    game.players[2].culture_lifetime = 100.0 * tourists;
+    let visitor = game.tourism_per_visitor();
+    for (pid, pull) in [1, 3].into_iter().zip(pulls) {
+        (game.players[pid].tourism_pressure).insert(2, pull * visitor);
+    }
+    game.current = 0;
+    (game, cities[3])
+}
+
+/// Of five tourists seat 2 keeps two at home, as many as visit seat 3. As seat 1's turn
+/// begins its Wonder draws one more of them, which leaves seat 3 culturally dominant.
+#[test]
+fn a_third_seats_tourism_pays_the_route_of_the_one_it_makes_dominant() {
+    let (mut game, sends) = a_route_between_two_others(5.0, [1.9999, 2.0]);
+    let wonder = game.nbrs((20, 12))[0];
+    let theirs = game.city_at((20, 12)).unwrap();
+    (game.cities.get_mut(&theirs).unwrap().wonders).insert(crate::name!("oracle"), wonder);
+    assert!(!game.culturally_dominates(3, 2));
+    keep(&mut game);
+    read_again_after(&mut game, sends, &Action::EndTurn);
+    assert!(game.culturally_dominates(3, 2));
+    assert_eq!(game.current, 1);
+}
+
+/// Seat 0's new civic makes it a second tourist. Seat 3 would draw two and had only one:
+/// both visit it now, more than the one seat 2 keeps at home.
+#[test]
+fn a_new_civic_pays_the_route_its_tourists_make_dominant() {
+    let (mut game, sends) = a_route_between_two_others(1.0, [0.0, 0.0]);
+    let visitor = game.tourism_per_visitor();
+    game.players[3].tourism_pressure.insert(0, 2.0 * visitor);
+    game.players[0].culture_lifetime = 190.0;
+    game.players[0].civic_overflow = 12.0;
+    assert!(!game.culturally_dominates(3, 2));
+    keep(&mut game);
+    let civic = "code_of_laws".into();
+    read_again_after(&mut game, sends, &Action::Civic { civic });
+    assert!(game.culturally_dominates(3, 2));
+}

@@ -190,9 +190,13 @@ class WorkshopGalleryTest(unittest.TestCase):
             self.assertIn(phrase, bonuses)
         self.assertNotIn("hidden Prince AI", bonuses)
 
-        # Single naming rule across all cards (matching Workshop.txt: no legacy Rivals wording).
+        # Single naming rule across all cards (matching Workshop.txt: no legacy Rivals wording
+        # and no retired battle-civvis-ai-in-civ-6 URL).
+        self.assertIn("civvis.ai/steam-mod-civvis-ai-fix", setup)
+        self.assertIn("civvis.ai/steam-mod-civvis-ai-fix", tools)
         for filename, html_text in cards.items():
             self.assertNotRegex(html_text, r"(?i)\brivals?\b", filename)
+            self.assertNotIn("battle-civvis-ai-in-civ-6", html_text, filename)
 
     def test_committed_jpegs_meet_steam_workshop_specs(self):
         for filename in gallery.cards_html():

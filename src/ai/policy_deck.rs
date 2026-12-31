@@ -1099,6 +1099,12 @@ impl ReadingParts {
                         let _ = probe.city_is_powered(city);
                     }
                 }
+                // Which city keeps which Great Work is settled for the whole
+                // empire by what each work draws, and Heritage Tourism and
+                // Satellite Broadcasts change that. Asked first by a city, it
+                // stood in that city's record alone, and the others kept the
+                // Culture of works they no longer held.
+                let _ = probe.housed_great_works(pid);
                 (trace.finish(), probe.copy_deck_tables())
             };
             let cities = city_ids

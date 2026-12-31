@@ -80,7 +80,7 @@ pub(super) fn offer(
 
 /// A turn's first frame with no other deal or diplomatic order to share the
 /// working deal with.
-fn quiet(state: &StateSnapshot, orders: &[Order]) -> bool {
+pub(super) fn quiet(state: &StateSnapshot, orders: &[Order]) -> bool {
     state.frame == 0
         && state.deals.is_none()
         && !orders.iter().any(|order| {
@@ -90,6 +90,7 @@ fn quiet(state: &StateSnapshot, orders: &[Order]) -> bool {
                     | "buy"
                     | "deal"
                     | "favor_market"
+                    | "luxury_market"
                     | "war"
                     | "peace"
                     | "alliance"
@@ -260,6 +261,21 @@ mod tests {
             rivals: vec![buyer(5, 1), buyer(2, 2)],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_market_sale_leaves_no_session_for_a_lab_refill() {
+        let mut state = board();
+        assert!(quiet(&state, &[]));
+        let niter = Order {
+            kind: "luxury_market",
+            subject: Some(1),
+            verb: Some("RESOURCE_NITER=10;2".into()),
+            pos: Some((100, 0)),
+        };
+        assert!(!quiet(&state, &[niter]));
+        state.frame = 1;
+        assert!(!quiet(&state, &[]));
     }
 
     #[test]

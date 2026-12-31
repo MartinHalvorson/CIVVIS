@@ -260,3 +260,177 @@ fn religion_goal_fallback_wonder_filter_skips_off_lane_wonders_for_prayers_with_
         Some(Item::Wonder { wonder, .. }) if wonder.as_str() == "great_library"
     ));
 }
+
+// Niani on turn 122 had four turns of Manhattan Project or a single
+// turn of Campus Research Grants. Tawdenni saw the same choice with
+// Operation Ivy after the expedition was in flight.
+fn delegated_pick(
+    g: &Game,
+    city: u32,
+    goal: Option<&'static str>,
+    offered: &[&str],
+) -> Option<Item> {
+    delegated_menu(g, city, goal, offered, &[])
+}
+
+fn delegated_menu(
+    g: &Game,
+    city: u32,
+    goal: Option<&'static str>,
+    offered: &[&str],
+    turns: &[f64],
+) -> Option<Item> {
+    let mut g = g.clone();
+    // The test seat can found its capital with a free Monument.
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .retain(|b| b.as_str() != "monument");
+    let menu = offered
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let item = project(name);
+            (
+                Game::production_block_key(&item),
+                crate::game::HostMenuEntry {
+                    turns: turns.get(i).copied(),
+                    ..Default::default()
+                },
+            )
+        })
+        .chain([(
+            Game::production_block_key(&monument()),
+            crate::game::HostMenuEntry::default(),
+        )])
+        .collect();
+    std::sync::Arc::make_mut(&mut g.host_buildable).insert(city, menu);
+    assert!(
+        g.can_produce(0, city, &monument()),
+        "ordinary build available"
+    );
+    for name in offered {
+        assert!(g.can_produce(0, city, &project(name)), "{name}");
+    }
+    let mut ai = BasicAi::new();
+    ai.goal_project = goal;
+    ai.pick_item(&g, 0, city, 3, 3, 6, 4, 2, 10, 5, 5)
+}
+
+fn monument() -> Item {
+    Item::Building {
+        building: crate::name!("monument"),
+    }
+}
+
+fn project(name: &str) -> Item {
+    Item::Project {
+        project: Name::new(name),
+    }
+}
+
+#[test]
+fn a_science_spaceport_with_a_campus_keeps_working_towards_the_launch() {
+    let mut g = Game::new_full(8, 84, 54, 140_821, 250, 0, false);
+    let city = g.found_city_for(0, (12, 12), None);
+    install_test_district(&mut g, city, "campus");
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("library"));
+    g.players[0].techs.insert(crate::name!("nuclear_fission"));
+    let grants = "campus_research_grants";
+    let project_name = "manhattan_project";
+    let menu = [project_name, grants];
+    let science = crate::ai::AdvancedAi::targeting(crate::ai::VictoryTarget::Science);
+    let goal = science.goal_project_for_test(&g, 0);
+    assert_eq!(goal, Some(grants));
+    let first = Some(project(project_name));
+    assert_eq!(delegated_pick(&g, city, goal, &menu), first, "no Spaceport");
+    // When Niani ran grants, Timbuktu could start the same project
+    // in nine turns. Both cities had already seen the Moon Landing.
+    let moon = "launch_moon_landing".to_string();
+    g.players[0].science_projects.insert(moon.clone());
+    assert_eq!(
+        delegated_menu(&g, city, goal, &menu, &[9.0, 2.0]),
+        Some(project(grants))
+    );
+    g.players[0].science_projects.remove(&moon);
+    install_test_district(&mut g, city, "spaceport");
+    assert_eq!(delegated_pick(&g, city, goal, &menu), Some(project(grants)));
+    assert_eq!(
+        delegated_menu(&g, city, goal, &menu, &[1.0, 1.0]),
+        first,
+        "no time saved"
+    );
+    assert_eq!(delegated_menu(&g, city, goal, &menu, &[2.0, 3.0]), first);
+    assert_eq!(delegated_pick(&g, city, None, &menu), first);
+    assert_eq!(
+        delegated_pick(&g, city, Some("holy_site_prayers"), &menu),
+        first
+    );
+    assert_eq!(delegated_pick(&g, city, goal, &[project_name]), first);
+    g.victory_conditions.science = false;
+    assert_eq!(delegated_pick(&g, city, goal, &menu), first);
+    g.victory_conditions.science = true;
+    // The host can have a paused project even with an empty simulator queue.
+    let key = Game::production_block_key(&project(project_name));
+    g.replace_host_saved_work([(city, [(key, 496.0)].into())].into());
+    assert_eq!(
+        delegated_menu(&g, city, goal, &menu, &[3.0, 1.0]),
+        first,
+        "paid work reported only on the native menu"
+    );
+    g.replace_host_saved_work(Default::default());
+    // Manhattan is unique. Giving all four idle cities grants instead
+    // would also displace three unrelated builds in the same sweep.
+    let other = g.found_city_for(0, (24, 12), None);
+    g.cities.get_mut(&other).unwrap().queue = vec![project(grants)];
+    assert_eq!(delegated_pick(&g, city, goal, &menu), Some(monument()));
+    g.cities.get_mut(&other).unwrap().production = 90.0;
+    assert_eq!(delegated_pick(&g, city, goal, &menu), Some(project(grants)));
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .production_progress
+        .insert(Game::item_progress_key(&project(project_name)), 496.0);
+    assert_eq!(delegated_pick(&g, city, goal, &menu), first, "paid work");
+}
+
+#[test]
+fn an_expedition_in_flight_also_protects_research_away_from_the_spaceport() {
+    let mut g = Game::new_full(8, 84, 54, 140_822, 250, 0, false);
+    let city = g.found_city_for(0, (12, 12), None);
+    install_test_district(&mut g, city, "campus");
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("library"));
+    g.players[0].techs.insert(crate::name!("nuclear_fusion"));
+    g.players[0]
+        .science_projects
+        .insert("manhattan_project".to_string());
+    let grants = "campus_research_grants";
+    let menu = ["operation_ivy", grants];
+    let science = crate::ai::AdvancedAi::targeting(crate::ai::VictoryTarget::Science);
+    let goal = science.goal_project_for_test(&g, 0);
+    assert_eq!(
+        delegated_pick(&g, city, goal, &menu),
+        Some(project("operation_ivy"))
+    );
+    for stage in ["launch_mars_colony", "exoplanet_expedition"] {
+        g.players[0].science_projects.insert(stage.to_string());
+        assert_eq!(delegated_pick(&g, city, goal, &menu), Some(project(grants)));
+        // Yerevan already knew how to build laser stations.
+        g.players[0].techs.insert(crate::name!("offworld_mission"));
+        assert_eq!(
+            delegated_pick(&g, city, goal, &menu),
+            Some(project("operation_ivy"))
+        );
+        g.players[0].techs.remove(&crate::name!("offworld_mission"));
+        g.players[0].science_projects.remove(stage);
+    }
+}

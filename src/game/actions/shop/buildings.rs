@@ -33,6 +33,18 @@ fn family_of(game: &Game, spec: &BuildingSpec) -> Option<Name> {
 }
 
 impl Shop<'_, '_> {
+    /// [`Game::building_purchase_cost`] in Gold, for a caller that asks one city about many
+    /// buildings.
+    pub(crate) fn gold_price_unless_ordered(&self, building: Name) -> Option<f64> {
+        let is_ordered = (self.city.queue.iter()).any(
+            |item| matches!(item, Item::Building { building: ordered } if *ordered == building),
+        );
+        if is_ordered {
+            return None;
+        }
+        self.building_price(building, Currency::Gold)
+    }
+
     /// What the city asks for the building now, whether or not its owner has that much.
     /// `None` where it does not sell it for this currency.
     pub(in crate::game::actions) fn building_price(
