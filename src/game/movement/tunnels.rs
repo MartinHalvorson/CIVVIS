@@ -275,15 +275,23 @@ impl Game {
     /// The tiles one trip takes `unit` to from the tile at index `from`, in
     /// map order. It says nothing of what stands there: ask that as of a
     /// neighbour. Whose mountains the tunnels are in does not matter.
+    #[inline]
     pub(in crate::game) fn ways_through(
         &self,
         tunnels: &Tunnels,
         unit: &Unit,
         from: usize,
     ) -> Vec<usize> {
-        if tunnels.to_door[from] != 0
-            || movement_tables(&self.rules).unit_flags(unit.kind) & MOV_U_SEA != 0
-        {
+        // A road search asks at every tile. Only set up the exit lookup
+        // on the few tiles which actually touch a tunnel.
+        if tunnels.to_door[from] != 0 {
+            return Vec::new();
+        }
+        self.ways_at_door(tunnels, unit, from)
+    }
+
+    fn ways_at_door(&self, tunnels: &Tunnels, unit: &Unit, from: usize) -> Vec<usize> {
+        if movement_tables(&self.rules).unit_flags(unit.kind) & MOV_U_SEA != 0 {
             return Vec::new();
         }
         // A rival can search thousands of roads through the same few
