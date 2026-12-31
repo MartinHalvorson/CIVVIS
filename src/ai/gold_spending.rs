@@ -141,6 +141,11 @@ impl BasicAi {
                     if !matches_role {
                         continue;
                     }
+                    // A weaker one than the best so far is not bought at any
+                    // price, and the price is the dear question.
+                    if best.is_some_and(|(strongest, ..)| power <= strongest - 1e-9) {
+                        continue;
+                    }
                     // Current controllers budget the actual purchase quote.
                     // The historical anchor retains its original price and
                     // predicate order, together with its old recon eligibility.

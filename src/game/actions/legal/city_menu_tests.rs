@@ -345,6 +345,14 @@ fn the_city_menu_is_the_one_priced_a_unit_at_a_time() {
                         matches!(act, Action::BuyBuilding { currency, .. } if currency == "faith")
                     });
                     assert_eq!(game.legal_faith_building_purchases(pid), buildings);
+                    let mut units = game.legal_purchase_actions(pid);
+                    units.retain(|act| {
+                        let preacher =
+                            |unit: &Name| game.rules.units[*unit].class.as_str() == "religious";
+                        matches!(act, Action::Buy { currency, unit, .. }
+                            if currency == "faith" && !preacher(unit))
+                    });
+                    assert_eq!(game.legal_faith_unit_purchases(pid), units);
                     bought_with_faith += buildings.len();
                     for act in &stock {
                         let kind = match act {

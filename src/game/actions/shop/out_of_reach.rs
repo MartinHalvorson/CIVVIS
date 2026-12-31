@@ -19,7 +19,7 @@ impl Game {
         let mut sold = Vec::new();
         shop.add_buildings(Currency::Gold, &mut sold);
         shop.add_districts(&mut sold);
-        shop.add_units(false, &mut sold);
+        shop.add_units(&Currency::ALL, false, &mut sold);
         shop.add_empire_purchases(false, &mut sold);
         // Missionaries and their like stand among the units and again among the preachers.
         let mut seen = Vec::new();

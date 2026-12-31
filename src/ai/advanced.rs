@@ -4816,7 +4816,8 @@ pub struct AdvancedAi {
     /// bulldoze at the start of this turn (improvement, feature, pillaged),
     /// so a fresh placement on one can be undone before the turn ends.
     /// Empty while the gene is off.
-    bulldoze_snapshot: BTreeMap<Pos, (Option<Name>, Option<Name>, bool)>,
+    /// By position.
+    bulldoze_snapshot: Vec<(Pos, (Option<Name>, Option<Name>, bool))>,
     /// `acropolis-before-the-deterrent`: a quick first Theater Square passes a
     /// deterrent unit at peace. See `advanced/acropolis_before_the_deterrent.rs`.
     acropolis_before_the_deterrent: bool,
@@ -17821,17 +17822,17 @@ impl AdvancedAi {
         }
         let mut options = Vec::new();
         let memo = g.query_memo();
-        for action in self.legal_purchase_actions(g, pid) {
+        for action in g.legal_faith_unit_purchases(pid) {
             let Action::Buy {
                 city,
                 unit,
                 formation,
-                currency,
+                ..
             } = &action
             else {
                 continue;
             };
-            if currency != "faith" || g.rules.units[unit].class != "military" {
+            if g.rules.units[unit].class != "military" {
                 continue;
             }
             // A ship is Faith-purchasable only under Gitarja, and only
@@ -24904,7 +24905,7 @@ impl AdvancedAi {
             return;
         }
         let candidates: Vec<(Action, Pos, bool)> = g
-            .legal_actions_within(pid, ActionFamilies::EMPIRE)
+            .legal_nuclear_strikes(pid)
             .into_iter()
             .filter_map(|action| match action {
                 Action::WmdStrike {
