@@ -2389,6 +2389,7 @@ impl AdvancedAi {
                     } else {
                         score
                     };
+                    let score = self.x_envoy_score(g, pid, minor.id, score);
                     (
                         score,
                         std::cmp::Reverse(needed),

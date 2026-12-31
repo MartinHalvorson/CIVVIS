@@ -1841,6 +1841,10 @@ struct TraceSample {
     /// EXPERIMENT: Universities, Research Labs, Chemistry known, and the cost of the
     /// known technologies that do not lead to it.
     #[serde(default)]
+    env_all: i64,
+    #[serde(default)]
+    env_sci: i64,
+    #[serde(default)]
     unis: usize,
     #[serde(default)]
     labs: usize,
@@ -1990,6 +1994,8 @@ impl TraceSample {
                     .count()
             }),
             walled,
+            env_all: x_envoys(g, pid, None),
+            env_sci: x_envoys(g, pid, Some("scientific")),
             unis: x_count(g, &cities, "university"),
             labs: x_count(g, &cities, "research_lab"),
             chem: g.players[pid].techs.contains(&civvis::name!("chemistry")),
@@ -11638,6 +11644,8 @@ mod tests {
             cities_following: 0,
             majors_following: 0,
             walled: 0,
+            env_all: 0,
+            env_sci: 0,
             unis: 0,
             labs: 0,
             chem: false,
@@ -13555,4 +13563,13 @@ fn x_count(g: &Game, cities: &[u32], building: &str) -> usize {
         g.cities[cid].buildings.iter().any(|b| b.as_str() == building || g.rules.buildings[b].replaces.as_deref() == Some(building))
     };
     cities.iter().filter(held).count()
+}
+
+/// EXPERIMENT: this player's Envoys, at city-states of one kind or at all of them.
+fn x_envoys(g: &Game, pid: usize, kind: Option<&str>) -> i64 {
+    let minors = g.players.iter().filter(|minor| minor.is_minor && minor.alive);
+    minors
+        .filter(|minor| kind.is_none_or(|kind| g.cs_type(&minor.civ) == kind))
+        .map(|minor| g.envoys_at(pid, minor.id))
+        .sum()
 }

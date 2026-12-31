@@ -16,6 +16,9 @@ const X_FACTORS: &[&[&str]] = &[
     &["no_wing"],
     // Upgrades for an army at war only when one technology away.
     &["short_upgrades"],
+    // Envoys: priced by the buildings to come, a Scientific city-state three times as dear,
+    // or every Scientific city-state to six before any other.
+    &["env_future", "env_sci3", "env_sci_first"],
 ];
 
 impl AdvancedAi {
@@ -61,6 +64,74 @@ impl AdvancedAi {
             && !known(crate::name!("chemistry"))
             && Self::science_drive_universities(g, pid) >= 1)
             .then_some("chemistry")
+    }
+
+    /// What the next Envoy at this city-state is worth to this seat, against `score`, the
+    /// rule of the day's answer, which counts the buildings that stand now.
+    pub(super) fn x_envoy_score(&self, g: &Game, pid: usize, minor: usize, score: i64) -> i64 {
+        if self.base.x_key.is_none() || self.victory_target == Some(VictoryTarget::Religion) {
+            return score;
+        }
+        let kind = g.cs_type(&g.players[minor].civ);
+        let mine = g.envoys_at(pid, minor);
+        if mine >= 6 {
+            return score;
+        }
+        if self.x_set("env_sci_first") {
+            return if kind == "scientific" {
+                // The nearest tier first.
+                let step = [1, 3, 6].into_iter().find(|&tier| tier > mine).unwrap_or(6);
+                10_000 - 100 * (step - mine) + mine
+            } else {
+                score
+            };
+        }
+        let culture = self.victory_target == Some(VictoryTarget::Culture);
+        let (times, shares) = if self.x_set("env_future") {
+            let shares = match kind {
+                "scientific" => [0.7, 0.7, 0.35],
+                "industrial" => [0.65, 0.55, 0.25],
+                "trade" => [0.5, 0.35, 0.15],
+                "cultural" if culture => [0.7, 0.5, 0.2],
+                "cultural" => [0.3, 0.15, 0.05],
+                _ => [0.1, 0.05, 0.0],
+            };
+            (1.0, shares)
+        } else if self.x_set("env_sci3") && kind == "scientific" {
+            (3.0, [0.4, 0.3, 0.1])
+        } else {
+            return score;
+        };
+        let cities = g.player_city_ids(pid).len().max(6) as f64;
+        let scale = if kind == "trade" { 2.0 } else { 1.0 };
+        let pays = |envoys: i64| {
+            let mut sum = 0.0;
+            for (tier, (share, each)) in [1, 3, 6].into_iter().zip(shares.into_iter().zip([1.0, 2.0, 3.0])) {
+                if envoys >= tier {
+                    sum += share * cities * each * scale;
+                }
+            }
+            sum
+        };
+        let lane = if culture { GrandStrategy::Culture } else { GrandStrategy::Science };
+        let best = [1, 3, 6]
+            .into_iter()
+            .filter(|&tier| tier > mine)
+            .map(|tier| {
+                let gain = pays(tier) - pays(mine);
+                let mut yields = Yields::default();
+                match kind {
+                    "scientific" => yields.science = gain,
+                    "cultural" => yields.culture = gain,
+                    "religious" => yields.faith = gain,
+                    "militaristic" | "industrial" => yields.production = gain,
+                    _ => yields.gold = gain,
+                }
+                (self.yield_value(yields, lane) * 14.0 * times / (tier - mine) as f64) as i64
+            })
+            .max()
+            .unwrap_or(0);
+        score.max(best)
     }
 
     /// Whether an upgrade this seat's army wants is too many technologies away.
