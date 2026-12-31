@@ -135,6 +135,7 @@ impl AdvancedAi {
         Self::add_policy_slot_and_governor_wonder_value(g, pid, spec, equivalent, &mut direct);
         if self.plays_planning_rules() {
             Self::add_bbg_empire_wonder_yields(g, pid, spec, lane, equivalent);
+            Self::add_league_route_and_land_wonders(g, pid, spec, equivalent, &mut direct);
         }
         direct
     }
@@ -183,6 +184,73 @@ impl AdvancedAi {
                     .count();
             }
             equivalent.faith += (tiles as f64 * 0.65) * wr_faith;
+        }
+    }
+
+    /// EXPERIMENT: by the coin `exp_wonders`, what the league's Wonders pay on routes and on
+    /// the land of the whole empire: Great Zimbabwe's two routes and two Traders, the
+    /// University of Sankore's Science and Gold on every route, Chichen Itza's Rainforest and
+    /// Mont St. Michel's Floodplains. A route more is worth what the seat's routes pay now.
+    fn add_league_route_and_land_wonders(
+        g: &Game,
+        pid: usize,
+        spec: &crate::rules::WonderSpec,
+        equivalent: &mut crate::rules::Yields,
+        direct: &mut f64,
+    ) {
+        if !g.base_ruleset.uses_bbg() || !g.players[pid].counters.contains_key("exp_wonders") {
+            return;
+        }
+        let more = effect(spec, "trade_route_capacity");
+        let science = effect(spec, "empire_route_science");
+        let gold = effect(spec, "empire_route_gold");
+        if more + science + gold != 0.0 {
+            let mut paid = crate::rules::Yields::default();
+            let mut running = 0.0;
+            for route in g.routes.iter().filter(|route| route.owner == pid) {
+                paid.add(g.exp_offered_route_yields(pid, route.origin, route.dest));
+                running += 1.0;
+            }
+            if running > 0.0 {
+                equivalent.add_scaled(paid, more / running);
+            }
+            equivalent.science += (running + more) * science;
+            equivalent.gold += (running + more) * gold;
+        }
+        *direct += effect(spec, "free_trader") * STRATEGIC_WONDER_FREE_UNIT;
+        let land = [
+            ("empire_rainforest_production", "empire_rainforest_culture"),
+            ("empire_floodplain_food", "empire_floodplain_culture"),
+        ];
+        for (row, (first, culture)) in land.into_iter().enumerate() {
+            let (first, culture) = (effect(spec, first), effect(spec, culture));
+            if first + culture == 0.0 {
+                continue;
+            }
+            let names: &[Name] = if row == 0 {
+                &[crate::name!("jungle")]
+            } else {
+                &[
+                    crate::name!("floodplains"),
+                    crate::name!("grassland_floodplains"),
+                    crate::name!("plains_floodplains"),
+                ]
+            };
+            let mut worked = 0.0;
+            for cid in g.player_city_ids(pid) {
+                for pos in &g.city_citizen_plan(cid).worked_tiles {
+                    let feature = g.map.get(*pos).and_then(|tile| tile.feature);
+                    if feature.is_some_and(|it| names.contains(&it)) {
+                        worked += 1.0;
+                    }
+                }
+            }
+            equivalent.culture += worked * culture;
+            if row == 0 {
+                equivalent.production += worked * first;
+            } else {
+                equivalent.food += worked * first;
+            }
         }
     }
 

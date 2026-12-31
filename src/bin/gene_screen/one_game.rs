@@ -164,7 +164,11 @@ fn deal_one_wonder_each(world: &mut Game, table: &Table<'_>, seating: &Seating) 
         let passed = ["exp_hub", "exp_setups", "exp_mills", "exp_labs"];
         // From seed 1,025,000,000 on districts placed for their neighbours too.
         let together = ["exp_together", "exp_setups"];
-        let (rules, dealt) = if table.seed >= 1_025_000_000 {
+        // From seed 1,026,000,000 on what the league's Wonders pay on routes and land.
+        let wonders = ["exp_wonders"];
+        let (rules, dealt) = if table.seed >= 1_026_000_000 {
+            (&wonders[..], 1)
+        } else if table.seed >= 1_025_000_000 {
             (&together[..], 2)
         } else if table.seed >= 1_024_000_000 {
             (&passed[..], 4)

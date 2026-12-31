@@ -203,3 +203,38 @@ fn bbg_hagia_sophia_prices_empire_shrines_and_meenakshi_prices_woods_rainforest_
         "BBG Meenakshi Temple prices empire Woods/Rainforest Faith ({meenakshi_woods} vs {meenakshi_bare})"
     );
 }
+
+/// EXPERIMENT: by coin, the league's route Wonders are worth what routes pay.
+#[test]
+fn by_coin_the_leagues_route_wonders_are_priced_by_the_routes() {
+    let mut g = Game::new_with(crate::game::GameOptions {
+        base_ruleset: crate::setup::BaseRuleset::Bbg,
+        barbarians: false,
+        ..crate::game::GameOptions::new(2, 24, 16, 44_303, 250, 0)
+    });
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    let home = g.found_city_for(0, (6, 6), None);
+    let other = g.found_city_for(0, (11, 6), None);
+    g.routes.push(crate::game::TradeRoute {
+        origin: home,
+        dest: other,
+        owner: 0,
+        ends: g.turn + 30,
+    });
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let worth = |g: &Game, wonder: &str| {
+        let spec = g.rules.wonders[wonder].clone();
+        ai.strategic_wonder_value(g, 0, home, &spec, GrandStrategy::Science)
+    };
+    for wonder in ["great_zimbabwe", "university_of_sankore"] {
+        let plain = worth(&g, wonder);
+        let mut dealt = g.clone();
+        (dealt.players[0].counters).insert("exp_wonders".to_string(), 1);
+        let priced = worth(&dealt, wonder);
+        assert!(priced > plain + 40.0, "{wonder}: {priced} against {plain}");
+    }
+}
