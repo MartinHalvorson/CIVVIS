@@ -8357,7 +8357,7 @@ let lastSpecFrameAt = Date.now();
 let specRestUntil = 0; // a finished world is asked about at a rest (`heldFinishedWorld`)
 // The turn buttons' presses, and the one being carried out (app_setup.js). The
 // loop below asks for nothing while there is one: it would play on past it.
-const TURN_SEEK = {step: null, steps: [], pressed: null, stop: false, run: 0, drawing: false, turnMs: 100};
+const TURN_SEEK = {step: null, steps: [], pressed: null, held: null, wake: null, stop: false, run: 0, drawing: false};
 function specFetch() {
   if (!SPEC || specFetching || specPending || TURN_SEEK.step || worldTransitionPending()) return;
   if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
@@ -8408,6 +8408,11 @@ addEventListener("pointermove", event => { if (event.buttons) handDragAt = perfo
 // standings and all else are the complete one.
 const TURN_FITS_MS = 10; // the browser's own share of a sixtieth of a second is left over
 const TURN_FITS_TWO_MS = 22; // past this, two pictures are longer than two refreshes each
+// In a browser the simulation runs on this computer too. At maximum speed
+// budget 40% of the main thread for complete turns, including their panels.
+// The wait overlaps the next turn's computation and never discards a frame.
+const WATCH_TURN_SHARE = .4;
+let lastTurnBegan = -Infinity;
 // The first world is drawn before it is shown (`exhibition-boot`, app_setup.js), and a
 // turn drawn in between would keep it out of sight for as long as that takes.
 let stageHeld = false;
@@ -8443,6 +8448,9 @@ function completeTurn() {
   if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }
   if (stageHeld) return;
   const began = performance.now();
+  if (st.trail && window.__civvisBeta && st.pace === 0 && !st.paused && !st.finished &&
+      st.seed === state?.seed && st.turn > state.turn &&
+      began - lastTurnBegan < Math.min(250, turnCost / WATCH_TURN_SHARE)) return;
   if (began < turnGivesWayUntil && (handOnCamera(began) || began - handDragAt < HAND_ON_CAMERA_MS)) return;   // this frame is the hand's
   specPending = null;
   try {
@@ -8455,6 +8463,7 @@ function completeTurn() {
     // The ground it changes is painted beside the page: the globe goes on with the
     // turn before until that is there, and `st` is the next one to be drawn again.
     if (typeof workerGroundBakeHold === "function" && workerGroundBakeHold(st)) return;
+    lastTurnBegan = began;
     mapFirst = turnTakesTwoPictures();
     try { render(st); } finally { mapFirst = false; if (typeof workerGroundBakeDropReady === "function") workerGroundBakeDropReady(); }
     turnCost = performance.now() - began;
@@ -39143,7 +39152,20 @@ function bindingFor(ev) {
   const table = ev.shiftKey ? SHIFT_KEY_ACTIONS : KEY_ACTIONS;
   return table.get(ev.key) || table.get(ev.key.toLowerCase());
 }
+function releaseTurnKey() {
+  if (!TURN_SEEK.held) return;
+  TURN_SEEK.held = null;
+  TURN_SEEK.wake?.();
+}
+document.addEventListener("keyup", ev => {
+  if (ev.key === TURN_SEEK.held?.key) releaseTurnKey();
+}, true);
+window.addEventListener("blur", releaseTurnKey);
+document.addEventListener("visibilitychange", releaseTurnKey);
+document.addEventListener("pointerdown", releaseTurnKey, true);
+document.addEventListener("focusin", releaseTurnKey);
 document.addEventListener("keydown", ev => {
+  if (!ev.repeat) releaseTurnKey();
   const tag = (document.activeElement || {}).tagName;
   // A screen that opens with its search box focused — the Civilopedia does —
   // would otherwise swallow every key including the one that closes it. Escape
@@ -39188,7 +39210,7 @@ document.addEventListener("keydown", ev => {
       const button = document.querySelector(`#seek-row button[data-seek="${binding.seek}"]`);
       if (!button || button.disabled) return;
       ev.preventDefault();
-      if (!ev.repeat) button.click();
+      if (!ev.repeat) pressTurnSeek(button, ev.key);
       return;
     }
     if ((SPEC || debuggerView() || window.civvisSeatLookOnly) && !binding.spectator) return;
@@ -39763,6 +39785,7 @@ function animationRefreshInterval(now = performance.now()) {
 // simulation sharing this machine. This is a share, rather than a magic
 // multiplier, so the scheduling promise and the arithmetic cannot drift apart.
 const MAX_ANIMATION_PAINT_SHARE = .5;
+const WATCH_ANIMATION_SHARE = .25;
 const MAX_GPU_OVERLAY_PAINT_SHARE = .6;
 const MAX_SPINNING_PAINT_SHARE = .75;
 // A hand on the camera (a drag, a wheel, a pinch, a throw still gliding) feels
@@ -39842,7 +39865,11 @@ function animTick(now) {
   // Still worlds keep half the main thread free; turning may use three quarters.
   // Measured cost decides: an idle 60ms Canvas frame gets 120ms; a cheap frame on a
   // high-refresh panel is allowed to use its actual 4.17/6.94/8.33ms slot.
-  const cadence = animationPaintInterval(now, spinning);
+  let cadence = animationPaintInterval(now, spinning);
+  // During a simulation some frames already paint the whole map. Limit
+  // additional Canvas paints between them while the camera is unattended.
+  if (state.trail && window.__civvisBeta && !userCameraMoving && !followCameraMoving && !handOnCamera(now))
+    cadence = Math.max(cadence, drawCost / WATCH_ANIMATION_SHARE);
   if (active && now - lastIdleDraw > cadence) {
     lastIdleDraw = now;
     // Before the paint, which may find it needs another one.

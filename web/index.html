@@ -4244,12 +4244,23 @@
   }
   /* Back on the left, on to the right, the nearest in the middle, and each as
      wide as its words ask on the narrowest deck. */
-  .seek-row { display: grid; grid-template-columns: 1.4fr 1.2fr 1fr 1fr 1.2fr 1.4fr; gap: 4px; margin-top: 6px; }
+  #specbar { container-type: inline-size; }
+  .seek-row { display: grid; grid-template-columns: 1.3fr 1fr 1.4fr 1.4fr 1fr 1.3fr; gap: 4px; margin-top: 6px; }
   .seek-row[hidden] { display: none !important; }
   .seek-row button {
     min-width: 0; min-height: 30px; margin: 0; padding: 0; color: #c7ccca;
     font-size: var(--type-secondary); font-weight: 800; font-variant-numeric: tabular-nums;
     letter-spacing: -.01em; white-space: nowrap;
+  }
+  .seek-row button[aria-keyshortcuts] {
+    display: flex; justify-content: center; align-items: center; gap: 3px; line-height: 1;
+  }
+  .seek-row kbd { margin: 0; padding: 0; min-width: 16px; height: 15px; border-radius: 4px; font-size: 12px; }
+  @container (max-width: 239px) {
+    .seek-row { grid-template-columns: 1.4fr 1.2fr 1fr 1fr 1.2fr 1.4fr; gap: 3px; }
+    .seek-row button { font-size: var(--type-small); }
+    .seek-row button[aria-keyshortcuts] { flex-direction: column; gap: 0; }
+    .seek-row kbd { order: 1; height: 12px; border: 0; background: none; box-shadow: none; color: inherit; }
   }
   .seek-row button:disabled { opacity: .4; }
   .seek-row button.going { color: #17130c; background: linear-gradient(135deg, #d8b663, #b58435); border-color: #d8b763; }
@@ -8744,8 +8755,8 @@ CIVVIS AI fix</a>
         <div class="seek-row" id="seek-row" role="group" aria-label="Move the simulation to another turn">
           <button type="button" data-seek-era="-1" title="Go back to the start of this era or, from there, of the era before">−era</button>
           <button type="button" data-seek="-10" title="Go back 10 turns">−10</button>
-          <button type="button" data-seek="-1" aria-keyshortcuts="ArrowLeft" title="Go back 1 turn (←)">−1</button>
-          <button type="button" data-seek="1" aria-keyshortcuts="ArrowRight" title="Play 1 turn (→)">+1</button>
+          <button type="button" data-seek="-1" aria-keyshortcuts="ArrowLeft" title="Go back 1 turn. Hold ← to keep going."><kbd aria-hidden="true">←</kbd>−1</button>
+          <button type="button" data-seek="1" aria-keyshortcuts="ArrowRight" title="Play 1 turn. Hold → to keep going.">+1<kbd aria-hidden="true">→</kbd></button>
           <button type="button" data-seek="10" title="Play 10 turns">+10</button>
           <button type="button" data-seek-era="1" title="Play on to the start of the next era">+era</button>
         </div>
@@ -9605,7 +9616,7 @@ CIVVIS AI fix</a>
         <span><kbd>.</kbd>Next unit</span><span><kbd>,</kbd>Previous unit</span>
         <span><kbd>]</kbd>Next city</span><span><kbd>[</kbd>Previous city</span>
         <span><kbd>\</kbd>Capital</span>
-        <span class="shortcut-arrows"><kbd>→</kbd><kbd>←</kbd>Next · previous <span class="shortcut-city">city</span><span class="shortcut-turn">turn</span></span>
+        <span class="shortcut-arrows"><kbd>→</kbd><kbd>←</kbd>Next · previous <span class="shortcut-city">city</span><span class="shortcut-turn">turn (hold to repeat)</span></span>
         <span><kbd>T</kbd>Tech tree</span><span><kbd>C</kbd>Civics tree</span>
         <span><kbd>L</kbd>Religion</span><span><kbd>O</kbd>Great People</span>
         <span><kbd>D</kbd>Quick Deals</span><span><kbd>F7</kbd>Government</span>
