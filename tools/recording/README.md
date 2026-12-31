@@ -140,8 +140,12 @@ on the second turn. A missing report never establishes a switch.
 
 `series_mix.swift` combines full-screen cards (`series_cards.html`), the film and
 the labeled map, events, tracker and standings (`series_board.html`). The edit
-shortens waits longer than four seconds, and the "Please wait" screen between two
-players to half a second. During a camera hold with orders, the
+shortens waits longer than four seconds and leaves about half a second of
+the "Please wait" screen between players. A spectator order keeps the handover.
+When a move or battle resolves during a handover, the editor checks the source
+picture at each reported time and trims only if each shows "Please wait".
+A missing picture or an unreadable message keeps that part of play.
+During a camera hold with orders, the
 news shows those orders from 750 ms up to five seconds. The unit's tile
 and the requested destination distinguish otherwise identical orders. A
 single tile marks the unit's location. Longer holds give the orders a

@@ -31,6 +31,7 @@ import subprocess
 import sys
 import time
 import unicodedata
+from bisect import bisect_left
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -118,6 +119,41 @@ def handovers(run: Path, until: float) -> list[tuple[float, float]]:
                 covers.append((ended + COVER[0], at - COVER[1]))
             ended = None
     return covers
+
+
+def waiting_frames(films, times: list[float]) -> set[float]:
+    """Check the actual source at each disputed time, never the next available picture."""
+    covered = set()
+    for start, end, path in films:
+        here = times[bisect_left(times, start):bisect_left(times, end)]
+        if not here:
+            continue
+        try:
+            raw = subprocess.check_output([str(mixer()), "--waiting", str(path)],
+                                          input=json.dumps([at - start for at in here]).encode(),
+                                          timeout=60 + len(here))
+            found = json.loads(raw)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            say("Keeping unconfirmed handovers", error)
+            continue
+        if isinstance(found, list) and len(found) == len(here) and all(type(v) is bool for v in found):
+            covered.update(at for at, hidden in zip(here, found) if hidden)
+    return covered
+
+
+def quiet_handovers(covers, busy, effects, films):
+    """Keep all orders. A delayed result can be cut only under the game's own waiting screen."""
+    markers = sorted(busy)
+    hits = sorted(set(effects))
+    candidates = {}
+    for left, right in covers:
+        if bisect_left(markers, left) == bisect_left(markers, right):
+            candidates[left, right] = hits[bisect_left(hits, left):bisect_left(hits, right)]
+    # No screen evidence in a recording gap or at an ambiguous overlap.
+    times = {at for group in candidates.values() for at in group
+             if sum(start <= at < end for start, end, _ in films) == 1}
+    hidden = waiting_frames(films, sorted(times))
+    return {gap: group for gap, group in candidates.items() if all(at in hidden for at in group)}
 
 
 def without(spans: list[tuple[float, float]], covers: list[tuple[float, float]]) -> list[tuple[float, float]]:
@@ -662,10 +698,10 @@ def boards(events: list[tuple[float, int, dict]]):
         yield since, batch
 
 
-def read(table: Table, tags: list[str], runs: list[Path]):
+def timeline(table: Table, tags: list[str], runs: list[Path]):
     """The seats' boards in order, and the stretches to show: each run up to the turn its successor plays again."""
     begins = {tag: [(wall(e), e["turn"]) for e in rows(run / "events.jsonl", "watch_seat_begin")] for tag, run in zip(tags, runs)}
-    events, spans = [], []
+    events, spans, pending = [], [], {}
     for i, (tag, run) in enumerate(zip(tags, runs)):
         later = [turn for after in tags[i + 1:] for _, turn in begins[after][:1]]
         until = min((taken_over(begins[tag], turn) for turn in later), default=float("inf"))
@@ -688,16 +724,40 @@ def read(table: Table, tags: list[str], runs: list[Path]):
                     effects.append(at)                              # edit timing only, never part of a board
                 else:
                     events.append((at, seat, e))
+        proposed = handovers(run, min(until, table.won["at"]) if ends_here else until)
+        pending[tag] = proposed, busy, effects
         if effects:
             # If the recording ends mid-turn, keep the last move through
             # its aftermath, stopping where a continuation takes over.
             last = min(until, max(effects) + KEEP / 2)
             if last > max(busy, default=0):
                 busy.append(last)
-            busy.extend(effects)
-        spans += without(lively(busy), handovers(run, min(until, table.won["at"]) if ends_here else until))
+        spans += lively(busy + effects)
         events += [(wall(e), -1, e) for e in rows(run / "events.jsonl", "defeat") if wall(e) < until]
-    return sorted(events, key=lambda row: row[0]), spans
+    return sorted(events, key=lambda row: row[0]), spans, pending
+
+
+def trim_handovers(spans, pending, films, changes, brief):
+    """Leave the order list and the four-second notices time to be read before cutting."""
+    # The last two seconds of a hold feed brief_holds. A handover must
+    # not turn an earlier order into another last-second flash.
+    reading = [(at, at + seconds + 1 / FPS) for log, seconds in ((changes, 2), (brief, 4))
+               for at, group in log.items() if group]
+    waiting = {}
+    cuts = []
+    for tag, (proposed, busy, effects) in pending.items():
+        free = [(a, b) for a, b in proposed if not any(t < b and a < end for t, end in reading)]
+        covers = quiet_handovers(free, busy, effects, films.get(tag, []))
+        # The full edit's audit can distinguish verified loading screens from lost action.
+        waiting[tag] = [{"start": a, "end": b, "times": times} for (a, b), times in covers.items() if times]
+        cuts.extend(covers)
+    return without(spans, cuts), waiting
+
+
+def read(table: Table, tags: list[str], runs: list[Path]):
+    """Journal-only inspection. Without a film, keep every handover that has activity."""
+    events, spans, pending = timeline(table, tags, runs)
+    return events, trim_handovers(spans, pending, {}, {}, {})[0]
 
 
 #: The recap comes at these turns. The highlights use the same ones.
@@ -1543,12 +1603,14 @@ def chaptered(marks: list[tuple[float, str]], first: list[tuple[float, str]]) ->
     return chapters
 
 
-def mix(work: Path, made: list[dict], video: Path, mbps: float, *, one_copy: bool = False) -> dict:
+def mix(work: Path, made: list[dict], video: Path, mbps: float, *, one_copy: bool = False, waiting=None) -> dict:
     """The pieces as one file at `video`."""
     length = sum(piece["to"] - piece["from"] for piece in made)
     partial = work / "video.mp4"
     plan = work / ("plan.json" if mbps == MBPS else "plan-highlights.json")
     spec = {"out": str(partial), "fps": FPS, "mbps": mbps, "pieces": made}
+    if waiting and any(waiting.values()):
+        spec["waiting"] = waiting
     if one_copy:
         if __package__:
             from .series_faststart import finish
@@ -1676,7 +1738,7 @@ def main() -> int:
         raise SystemExit(f"no film of {tags[0]} under {args.films}")
     say(title)
 
-    events, spans = read(table, tags, runs)
+    events, spans, pending = timeline(table, tags, runs)
     for _, _, event in events:
         board.introduce(event)
     game_roster(board, runs[0] / "game-logs")
@@ -1686,6 +1748,7 @@ def main() -> int:
         spans = [(a, min(b, stop)) for a, b in spans if a < stop]
 
     gaps, frozen, changes, brief = camera(runs, films, spans)
+    spans, covered_times = trim_handovers(spans, pending, films, changes, brief)
     interruptions = sorted({order["turn"] for group in (changes, brief) for at, log in group.items()
                             if log and at <= spans[-1][1] for order in log})
     if interruptions:
@@ -1813,7 +1876,8 @@ def main() -> int:
         play = pieces(halved(shown, [at for at, _ in recaps]), reels, panels, gaps)
         made = opening + with_cards(play, recaps) + whole + closing
         chapters = chaptered(marks(made), intro)
-        done = mix(work, made, video, 2 * MBPS if short else MBPS, one_copy=args.one_copy)
+        done = mix(work, made, video, 2 * MBPS if short else MBPS, one_copy=args.one_copy,
+                   waiting=None if short or args.minutes else covered_times)
         holds = sorted({t for piece in play for _, picture, *_ in piece["panels"] for t in hold_turns.get(picture, ())})
         notes = describe(heading, args, table, board, chapters, after, holds if short else interruptions, short=short)
         video.with_suffix(".txt").write_text(notes, encoding="utf-8")
