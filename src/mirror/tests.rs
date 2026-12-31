@@ -9859,7 +9859,7 @@ fn a_soldier_without_a_name_or_a_class_lands_by_its_strength() {
         ("HERO_ANANSI", "_RANGED", 28, 40, 1, "crouching_tiger"),
         ("HERO_ANANSI", "_RANGED", 48, 60, 1, "crouching_tiger"),
         ("HERO_MULAN", "_RANGED", 48, 60, 2, "field_cannon"),
-        ("NOT_A_REAL_UNIT", "_OF_ITS_OWN", 15, 38, 1, "crouching_tiger"),
+        ("NOT_A_REAL_UNIT", "_OWN", 15, 38, 1, "crouching_tiger"),
     ] {
         let (short, ..) = seen(&format!(
             r#""type":"UNIT_{kind}","class":"PROMOTION_CLASS{class}","combat":{combat},"ranged":{ranged},"range":{range}"#
