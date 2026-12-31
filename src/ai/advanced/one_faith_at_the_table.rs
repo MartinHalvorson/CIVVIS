@@ -64,8 +64,15 @@ impl AdvancedAi {
     /// a founder may be one of those, so there it is nobody's.
     pub(super) fn is_our_tables_faith(&self, g: &Game, rival: usize) -> bool {
         let told = self.table_seats.len();
-        if !self.table_has_one_faith || told < 2 || g.is_human_seat(rival) {
+        if !self.table_has_one_faith || g.is_human_seat(rival) {
             return false;
+        }
+        if told < 2 {
+            // TRIAL, not for merging: beside a person nobody tells the seats their table.
+            let is_free = |seat: usize| self.line_up.get(seat) == Some(&SeatPlan::Free);
+            return self.plays_planning_rules()
+                && !g.human_seats.is_empty()
+                && (self.line_up.is_empty() || is_free(rival));
         }
         let majors = || g.players.iter().filter(|p| p.is_major());
         let people = majors().filter(|p| g.is_human_seat(p.id)).count();
