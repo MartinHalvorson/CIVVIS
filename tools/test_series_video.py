@@ -502,6 +502,41 @@ class Reasons(unittest.TestCase):
                 ["TALKS", "Asks Poland for peace: army strength 791 against 2,006"],
                 ["TECH", "Horseback Riding, a step to Rocketry"]]})
 
+    def test_a_switch_needs_confirmed_goals_on_both_turns_for_this_player(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "game"
+            seat = run / "game-p0"
+            seat.mkdir(parents=True)
+
+            def decision(t, goal, owner=seat.name):
+                return json.dumps({"run": owner, "decision": {"turn": t, "victory_portfolio": {"primary": goal}}})
+
+            (seat / "decisions.jsonl").write_text("\n".join([
+                decision(74, "domination"), decision(75, "domination"), decision(75, "science"),
+                decision(75, "religious", "game-p1"), decision(76, "unknown"), decision(77, "culture")]))
+            minds = video.Minds(["game"], [run], [0])
+
+            def strip(t):
+                return minds.on(0, t, "Mongolia", "SiegeTheDay")
+
+            self.assertIsNone(strip(73)["goal"])
+            self.assertEqual(strip(75), {"seat": 0, "civ": "Mongolia", "handle": "SiegeTheDay",
+                                         "goal": "Science", "previousGoal": "Domination", "lines": []})
+            self.assertEqual(strip(76)["goal"], "Science")
+            self.assertEqual(strip(77)["goal"], "Culture")
+            for turn in (74, 76, 77):
+                self.assertNotIn("previousGoal", strip(turn))
+
+            # The second run takes over turn 75 without a report from this player.
+            resumed = Path(tmp) / "again"
+            (resumed / "again-p0").mkdir(parents=True)
+            (resumed / "events.jsonl").write_text('{"kind":"watch_seat_begin","turn":75,"relay_utc":"2026-12-31T00:00:00Z"}')
+            (resumed / "again-p0" / "decisions.jsonl").write_text(decision(76, "religious", "again-p0"))
+            minds = video.Minds(["game", "again"], [run, resumed], [0])
+            self.assertEqual(strip(75)["goal"], "Domination")
+            self.assertEqual(strip(76)["goal"], "Religion")
+            self.assertNotIn("previousGoal", strip(76))
+
     def test_the_weightiest_matter_of_the_turn_comes_first(self):
         minds = self.minds(
             "t9 Strategy/Strategy Campaign aimed at Aztec | already at war; first objective Chalco",
@@ -720,6 +755,14 @@ const civ = (id, name) => ({id, name, met: true, gone: false});
 const labels = (rows, cities) => civLabels(civSites({rows, cities}), (x, y) => [x, y], g, g.canvas.height);
 """ + check, text=True, capture_output=True, timeout=15)
         self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_change_of_goal_keeps_the_new_plan_in_the_tracker_color(self):
+        self.check_map("""
+assert.equal(planLabel({}), '');
+assert.equal(planLabel({goal: 'Science'}), '<em>PLAYS FOR<i>Science</i></em>');
+assert.equal(planLabel({previousGoal: 'Domination', goal: 'Science'}), '<em>Domination →<i>Science</i></em>');
+assert.equal(GOALS.Domination, '#ff8880');
+""")
 
     def test_tracker_keeps_separate_progress_and_reports_only_observed_numbers(self):
         self.check_map("""

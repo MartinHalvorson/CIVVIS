@@ -796,11 +796,12 @@ def thoughts(folder: Path) -> dict[int, dict]:
     return turns
 
 
-AIMS = {"religious": "Religion", "domination": "Conquest", "diplomatic": "Diplomacy"}
+AIMS = {name.lower(): name for name in WINS.values()}
+AIMS.update(religious="Religion", diplomatic="Diplomacy")
 
 
 def goals(folder: Path) -> dict[int, str]:
-    """The victory a CIVVIS player pursues, by turn."""
+    """The last known victory plan from this player's decisions in each turn."""
     out = {}
     try:
         lines = (folder / "decisions.jsonl").read_text(encoding="utf-8", errors="replace").splitlines()
@@ -808,8 +809,13 @@ def goals(folder: Path) -> dict[int, str]:
         return out
     for line in lines:
         try:
-            decision = json.loads(line)["decision"]
-            out[decision["turn"]] = AIMS.get(decision["victory_portfolio"]["primary"], decision["victory_portfolio"]["primary"].title())
+            packet = json.loads(line)
+            if packet.get("run", folder.name) != folder.name:
+                continue
+            decision = packet["decision"]
+            turn = decision["turn"]
+            if type(turn) is int and turn > 0:
+                out[turn] = AIMS[decision["victory_portfolio"]["primary"]]
         except (ValueError, KeyError, TypeError, AttributeError):
             continue
     return out
@@ -820,7 +826,14 @@ class Minds:
 
     def __init__(self, tags: list[str], runs: list[Path], seats: list[int]):
         self.said, self.goal = {}, {}
-        for tag, run in zip(tags, runs):                              # a continuation's turns replace the old copy's
+        for tag, run in zip(tags, runs):
+            # Discard the superseded plans even if the continuation has holes.
+            if self.goal and (run / "events.jsonl").exists():
+                first = next(rows(run / "events.jsonl", "watch_seat_begin"), None)
+                if first:
+                    for history in (self.said, self.goal):
+                        for seat in seats:
+                            history[seat] = {t: v for t, v in history[seat].items() if t < first["turn"]}
             for seat in seats:
                 self.said.setdefault(seat, {}).update(thoughts(run / f"{tag}-p{seat}"))
                 self.goal.setdefault(seat, {}).update(goals(run / f"{tag}-p{seat}"))
@@ -842,7 +855,10 @@ class Minds:
     def on(self, seat: int, turn: int, name: str, handle: str) -> dict:
         known = self.goal.get(seat, {})
         goal = known.get(turn) or next((known[t] for t in sorted(known, reverse=True) if t <= turn), None)
-        return {"seat": seat, "civ": name, "handle": handle, "goal": goal, "lines": self.lines(seat, turn)}
+        strip = {"seat": seat, "civ": name, "handle": handle, "goal": goal, "lines": self.lines(seat, turn)}
+        if turn in known and turn - 1 in known and known[turn - 1] != goal:
+            strip["previousGoal"] = known[turn - 1]
+        return strip
 
 
 # ---------------------------------------------------------------- wonders by name
