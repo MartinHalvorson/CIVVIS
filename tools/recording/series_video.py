@@ -41,6 +41,9 @@ HOME = Path.home() / "civvis-civ6-runs"
 FPS, MBPS = 30, 8
 #: A wait longer than this many seconds is cut down to it.
 KEEP = 4.0
+#: "Please wait" covers the game from 0.2 s after a player's turn ends to 0.1 s after the next one's
+#: begins. What stays of it: up to this long after the end, and from this long before the begin.
+COVER = 0.4, 0.2
 #: Boards closer together than this many seconds are one picture.
 NEAR = 1.5
 #: Longest time to keep after a victory, and the default when the log does not say.
@@ -99,6 +102,29 @@ def lively(moments: list[float], keep: float = KEEP) -> list[tuple[float, float]
         else:
             spans.append([at, at])
     return [(a, b) for a, b in spans if b > a]
+
+
+def handovers(run: Path, until: float) -> list[tuple[float, float]]:
+    """Where "Please wait" can be cut: between the end of one player's turn and the next one's begin."""
+    covers, ended = [], None
+    for e in rows(run / "events.jsonl", "watch_seat_turn", "watch_seat_begin"):
+        at = wall(e)
+        if at >= until:
+            break
+        if e["kind"] == "watch_seat_turn":
+            ended = at
+        elif ended is not None:
+            if at - ended > sum(COVER):
+                covers.append((ended + COVER[0], at - COVER[1]))
+            ended = None
+    return covers
+
+
+def without(spans: list[tuple[float, float]], covers: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """The spans less the covers."""
+    for left, right in covers:
+        spans = [part for a, b in spans for part in ((a, min(b, left)), (max(a, right), b)) if part[1] > part[0]]
+    return spans
 
 
 def taken_over(begins: list[tuple[float, int]], first_turn: int) -> float:
@@ -669,7 +695,7 @@ def read(table: Table, tags: list[str], runs: list[Path]):
             if last > max(busy, default=0):
                 busy.append(last)
             busy.extend(effects)
-        spans += lively(busy)
+        spans += without(lively(busy), handovers(run, min(until, table.won["at"]) if ends_here else until))
         events += [(wall(e), -1, e) for e in rows(run / "events.jsonl", "defeat") if wall(e) < until]
     return sorted(events, key=lambda row: row[0]), spans
 

@@ -64,6 +64,18 @@ class Cut(unittest.TestCase):
             self.assertEqual(spans, [(1, 11), (22, 30), (43, 45)])
             self.assertEqual([(at, seat, e["kind"]) for at, seat, e in events], [(1, 0, "state"), (34, 2, "state")])
 
+    def test_the_cover_between_two_players_is_cut_to_a_beat(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game = table(Path(folder))
+            run = Path(folder) / "game"
+            journal(run, (1, "watch_seat_begin", 1), (4, "watch_seat_turn", 1), (6, "watch_seat_begin", 1), (8, "watch_action", 1),
+                    (9, "watch_seat_turn", 1), (29, "watch_seat_begin", 2), (31, "watch_seat_turn", 2))
+            _, spans = video.read(game, ["game"], [run])
+            self.assertEqual([(round(a, 2), round(b, 2)) for a, b in spans], [(1, 4.4), (5.8, 9.4), (28.8, 31)])
+            # A victory comes after the last turn: its movie is no cover.
+            self.assertEqual(video.handovers(run, 20), [(4.4, 5.8)])
+        self.assertEqual(video.without([(0, 5), (7, 9)], [(4, 8)]), [(0, 4), (8, 9)])
+
     def test_a_resume_replaces_the_old_copy_of_a_turn(self):
         with tempfile.TemporaryDirectory() as folder:
             game = table(Path(folder))
