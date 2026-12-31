@@ -27,6 +27,23 @@ MATCH_BYTES = re.compile(
     r"\1,\4=N\.zero_byte_mask\(\1,\4\)$"
 )
 
+# IdMap multiplies an unsigned ID by 0x9e3779b97f4a7c15 and masks the
+# XOR of the two words. Accept only two adjacent, complete assignments
+# to registers. Either word of the product may be needed again.
+ROSTER_SLOT = re.compile(
+    r"(?m)^([vs]\d+),([wt]\d+)=N\.mul64\(([vswt]\d+),0,2135587861,2654435769\)\n"
+    r"([vs]\d+)=N\.masked_xor\(([vswt]\d+),(?:\1,\2|\2,\1)\)$"
+)
+
+
+def roster_slot(match: re.Match[str]) -> str:
+    lo, hi, key, out, mask = match.groups()
+    # The mask must already have its final value before the multiplication.
+    # Keep the three destinations distinct for a single Lua assignment.
+    if mask in (lo, hi) or out in (lo, hi):
+        return match[0]
+    return f"{lo},{hi},{out}=N.roster_slot({key},{mask})"
+
 
 def compact(blocks: list[Block]) -> list[Block]:
     """Resolve trivial jumps, then coalesce simple fall-throughs."""
@@ -494,6 +511,8 @@ class Output:
             return
         if "N.zero_byte_mask(" in code:
             code = MATCH_BYTES.sub(r"\1=N.match_word(\2,\3,0)\n\4=N.match_word(\5,\6,\1)", code)
+        if "N.masked_xor(" in code:
+            code = ROSTER_SLOT.sub(roster_slot, code)
         # Each exit can return its register or integer directly. A call may
         # yield extra results, and split functions have a separate protocol.
         if "s0" in names and "return s0\n" in code:
