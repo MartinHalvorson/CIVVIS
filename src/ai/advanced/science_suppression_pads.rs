@@ -7,7 +7,8 @@
 //! flight nothing in the host stops it short of conquering that player (the
 //! game's own advisor text: "the only way to prevent a player from achieving
 //! a Science Victory is to win another kind of Victory first, or conquer that
-//! player"). The siege has to land on a pad before the launch.
+//! player"). The siege has to land on a pad before the launch. (BBG is the exception: a
+//! pillaged Spaceport there stops the ship, see `Game::pad_counts`.)
 //!
 //! Live Emperor G408 (civvis-20261008T143512Z) lost to Nubia's Science
 //! Victory at turn 241. Nubia landed the Moon by 190, the Mars base by about
