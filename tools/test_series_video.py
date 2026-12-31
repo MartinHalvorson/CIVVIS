@@ -423,6 +423,35 @@ class News(unittest.TestCase):
     def said(self):
         return [line["text"] for line in self.board.news]
 
+    def test_first_sighting_of_a_small_rival_city_is_not_a_founding_date(self):
+        # In Series 5 Game 11 a city first seen on turn 123 had production on turn 96.
+        self.board.take(0, state(122, [], [rival(1)]))
+        town = city("Bonn", 6, 1, pop=1)
+        self.board.take(0, state(123, [], [rival(1, [town])]))
+        self.board.take(2, state(123, [], [rival(1, [town])]))
+        self.assertEqual(self.said(), ["Bonn spotted (Germany)"])
+        line, = self.board.news
+        self.assertEqual((line["turn"], line["kind"], line["who"]), (123, "city", (1,)))
+
+    def test_a_new_settlement_on_the_owners_board_still_has_a_founding(self):
+        self.board.take(0, state(12, []))
+        first = city("Kawa", 4, 0, pop=1)
+        self.board.take(0, state(12, [first]))
+        self.board.take(0, state(13, [first, city("Bonn", 5, 1, pop=1)]))
+        self.assertEqual(self.said(), ["Zulu founds Kawa", "Bonn spotted (Zulu)"])
+
+    def test_no_founding_is_inferred_across_a_gap_or_on_a_saved_opening(self):
+        first = city("Kawa", 4, 0, pop=2)
+        self.board.take(0, state(43, [first]))
+        self.board.take(0, state(49, [first, city("Nongoma", 5, 0, pop=1)]))
+        self.assertEqual(self.said(), ["Kawa spotted (Zulu)", "Nongoma spotted (Zulu)"])
+
+    def test_a_settlement_can_start_with_two_population(self):
+        # Ratumacos in Game 9 had two people when the Settler founded it.
+        self.board.take(0, state(49, []))
+        self.board.take(0, state(50, [city("Ratumacos", 4, 0, pop=2)]))
+        self.assertEqual(self.said(), ["Zulu founds Ratumacos"])
+
     def test_tracker_uses_the_host_scale_and_world_rankings(self):
         self.board.introduce(state(1, [], research_tree=[{}] * 77, civic_tree=[{}] * 57))
         self.board.introduce(state(2, [], research_tree=[{}] * 69))
