@@ -1524,8 +1524,8 @@ With six players a strong person on Science won 19 of 100 games before and 17 wi
 
 ### What did not convert the last opponent (2026-12-31)
 
-With both rules above a strong person still wins about half of these games among three
-and a third among four. Mostly everybody else follows our faith by then and the person
+With both rules above a strong person still wins 173 of 300 of these games among three
+and 156 of 450 among four. Mostly everybody else follows our faith by then and the person
 alone holds out for some 60 turns. Tried on `cf8996dfa3`, 400 maps a row, a strong person
 on Culture or Diplomacy among three and four unless the row says otherwise. Games the
 person won; "price" is a thing handed over for free, to see what it would be worth:
