@@ -434,7 +434,7 @@ impl CityYieldNames {
 
 /// Amenities over a city's need at which it is Euphoric, a level the league's
 /// rules add over Ecstatic. Its yields are Ecstatic's.
-const EUPHORIC_AMENITIES: i64 = 8;
+pub(super) const EUPHORIC_AMENITIES: i64 = 8;
 
 /// `YIELD_FOOD_CITY_TERRAIN_REPLACE` and `YIELD_PRODUCTION_CITY_TERRAIN_REPLACE`: the
 /// least the ground under a City Center pays.
