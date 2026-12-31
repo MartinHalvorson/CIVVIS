@@ -654,8 +654,10 @@ impl AdvancedAi {
         // unspent stays unspent: the ancillary fallback must not place it.
         let banked_by_base = self.base.bank_envoys;
         self.base.bank_envoys |= self.envoy_order_budget.is_some();
+        self.base.keeps_religious_orders = self.religion_seat_keeps_the_orders(g, pid);
         self.base
             .research_without_government_with_pool(g, pid, self.work_pool.as_deref());
+        self.base.keeps_religious_orders = false;
         self.base.bank_envoys = banked_by_base;
         self.strategic_government(g, pid, plan.strategy);
         self.advanced_products(g, pid, plan.strategy);

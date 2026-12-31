@@ -113,6 +113,8 @@ pub(super) struct Deck {
     /// `republican-legacy-claims-its-seat`: what Republican Legacy, each seated card and each
     /// card that asks for a seat is worth. Empty with the gene off.
     pub(super) beside_the_legacy: Worths,
+    /// Religious Orders leads the deck and keeps its Economic seat.
+    pub(super) orders_stay: bool,
     /// Cards kept because the army is paid with them, and the reason to log.
     pub(super) kept_for_the_army: BTreeMap<Name, String>,
 }
@@ -445,6 +447,10 @@ impl AdvancedAi {
         self.hasten_the_walls(g, now, &mut deck);
         self.keep_the_army_paid(g, now, &mut deck);
         self.protect_empire_yield_cards(g, now, &mut deck);
+        deck.orders_stay = self.religion_seat_keeps_the_orders(g, now.pid);
+        if deck.orders_stay {
+            deck.lead_with("religious_orders");
+        }
         deck.protected = deck.cards.iter().copied().collect();
         deck
     }

@@ -369,3 +369,125 @@ fn bbg_planning_founder_auto_slots_religious_orders_for_missionary_or_apostle() 
     ai.strategic_policies(&mut g, 0, GrandStrategy::Religion);
     assert_eq!(g.players[0].policies, before);
 }
+
+/// Six majors on a board as wide as the filmed table's, under Better Balanced
+/// Game. Seat 0 founded Buddhism, may slot the card and has an Apostle with
+/// `charges`; its one Economic card is `seated`.
+fn large_board(charges: i32, seated: &str, barbarians: bool) -> (Game, AdvancedAi, u32) {
+    let mut options = crate::game::GameOptions::new(6, 76, 48, 132_953, 250, 0);
+    options.barbarians = barbarians;
+    options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    let mut g = Game::new_with(options);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    let city = g.found_city_for(0, (10, 10), None);
+    g.cities.get_mut(&city).unwrap().pop = 5;
+    let pos = g.cities[&city].pos;
+    g.turn = 84;
+    g.players[0].religion = Some("Buddhism".into());
+    g.players[0].government = Some("chiefdom".into());
+    g.players[0].civics.extend(
+        [
+            "code_of_laws",
+            "craftsmanship",
+            "foreign_trade",
+            "early_empire",
+            "political_philosophy",
+            "recorded_history",
+            "theology",
+            "divine_right",
+            "civil_service",
+            "reformed_church",
+        ]
+        .into_iter()
+        .map(Name::new),
+    );
+    g.players[0].policies = ["retainers", seated].into_iter().map(Name::new).collect();
+    let apostle = g.spawn_unit("apostle", 0, pos);
+    let unit = g.units.get_mut(&apostle).unwrap();
+    unit.religion = Some("Buddhism".into());
+    unit.charges = charges;
+    std::sync::Arc::make_mut(&mut g.host)
+        .host_policy_windows
+        .insert(
+            0,
+            crate::game::HostPolicyWindow {
+                turn: g.turn,
+                open: true,
+            },
+        );
+    g.board_written();
+    (g, AdvancedAi::targeting(VictoryTarget::Religion), apostle)
+}
+
+#[test]
+fn the_card_stays_only_for_a_large_boards_founder_with_charges_to_spend() {
+    let (g, ai, apostle) = large_board(3, "urban_planning", false);
+    assert!(ai.religion_seat_keeps_the_orders(&g, 0));
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        !frozen.religion_seat_keeps_the_orders(&g, 0),
+        "a rival on frozen rules"
+    );
+    let science = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(
+        !science.religion_seat_keeps_the_orders(&g, 0),
+        "a seat with another goal"
+    );
+
+    let mut foreign = g.clone();
+    foreign.units.get_mut(&apostle).unwrap().religion = Some("Hinduism".into());
+    assert!(
+        !ai.religion_seat_keeps_the_orders(&foreign, 0),
+        "an Apostle of another faith"
+    );
+    let mut never_founded = g.clone();
+    never_founded.players[0].religion = None;
+    assert!(!ai.religion_seat_keeps_the_orders(&never_founded, 0));
+
+    let (few, ai, _) = large_board(2, "urban_planning", false);
+    assert!(!ai.religion_seat_keeps_the_orders(&few, 0), "two charges");
+    let (barbarians, ai, _) = large_board(3, "urban_planning", true);
+    assert!(!ai.religion_seat_keeps_the_orders(&barbarians, 0));
+}
+
+#[test]
+fn the_yield_review_puts_the_card_down_unless_it_is_told_to_keep_it() {
+    let (g, ai, _) = large_board(3, "religious_orders", false);
+    let mut dropped = g.clone();
+    ai.base
+        .research_without_government_with_pool(&mut dropped, 0, None);
+    assert!(
+        !has(&dropped, "religious_orders"),
+        "a card without a yield loses its seat: {:?}",
+        dropped.players[0].policies
+    );
+
+    let mut kept = g;
+    let mut base = ai.base.clone();
+    base.keeps_religious_orders = true;
+    base.research_without_government_with_pool(&mut kept, 0, None);
+    assert!(
+        has(&kept, "religious_orders"),
+        "{:?}",
+        kept.players[0].policies
+    );
+}
+
+#[test]
+fn the_card_takes_the_economic_seat_of_a_wanted_card_but_not_simultaneums() {
+    let (mut on, mut ai, _) = large_board(3, "scripture", false);
+    ai.strategic_policies(&mut on, 0, GrandStrategy::Religion);
+    assert!(has(&on, "religious_orders"), "{:?}", on.players[0].policies);
+    assert!(!has(&on, "scripture"));
+    ai.strategic_policies(&mut on, 0, GrandStrategy::Religion);
+    assert!(has(&on, "religious_orders"), "it stays on a second review");
+
+    let (mut g, mut ai, _) = large_board(3, "simultaneum", false);
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Religion);
+    assert!(has(&g, "simultaneum"), "{:?}", g.players[0].policies);
+    assert!(!has(&g, "religious_orders"));
+}
