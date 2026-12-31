@@ -955,18 +955,32 @@ pub(super) fn apply_territory(
     // Who seals how much, majors only — the passage-purchase lane's shopping
     // list. See [`crate::game::Game::sealed_border_owners`].
     let mut sealed_by: std::collections::BTreeMap<usize, u32> = Default::default();
-    let is_major = |seat: usize| {
-        game.players
-            .get(seat)
-            .is_some_and(|p| seat != 0 && p.is_major())
-    };
     let mut improved_abroad: Vec<crate::Pos> = Vec::new();
-    // A plot mostly has the owner of the one before it.
-    let holder = |player: i32| {
-        let seat = seat_of.get(&player).copied();
-        (player, seat, seat.and_then(|seat| centres.get(&seat)))
+    // A plot mostly has the owner of the one before it. The owner's
+    // diplomacy and city centres stay fixed for the whole scan.
+    #[derive(Clone, Copy)]
+    struct Holder<'a> {
+        seat: usize,
+        cities: Option<&'a [(u32, crate::Pos)]>,
+        major: bool,
+        closed: bool,
+    }
+    let holder = |game: &crate::game::Game, player: i32| {
+        let &seat = seat_of.get(&player)?;
+        let p = &game.players[seat];
+        let granted = p
+            .open_borders_until
+            .get(&0)
+            .is_some_and(|until| *until > game.turn);
+        Some(Holder {
+            seat,
+            cities: centres.get(&seat).map(Vec::as_slice),
+            major: seat != 0 && p.is_major(),
+            closed: seat != 0 && !granted && !game.is_at_war(0, seat),
+        })
     };
-    let mut held = holder(-1);
+    let neutral = !seat_of.contains_key(&-1);
+    let mut held = (None, None);
     let mut last_parent = None;
     for y in 0..snapshot.height.max(1) {
         for (x, plot) in snapshot.revealed.row(y, snapshot.width.max(1)) {
@@ -974,6 +988,16 @@ pub(super) fn apply_territory(
             let Some(tile) = game.map.get(pos) else {
                 continue;
             };
+            // Empty ground needs no attribution. Still clear stale owners
+            // and import improvements made outside the builder's borders.
+            if plot.o == -1
+                && neutral
+                && plot.io.is_none()
+                && tile.improvement_owner.is_none()
+                && tile.owner_city.is_none()
+            {
+                continue;
+            }
             // Each coordinate occurs once. Improvement ownership can change
             // below, but tile ownership waits until the end of the scan.
             let previous = tile.owner_city;
@@ -987,16 +1011,16 @@ pub(super) fn apply_territory(
             if tile.improvement_owner != improver {
                 game.map.tiles.get_mut(&pos).unwrap().improvement_owner = improver;
             }
-            if held.0 != plot.o {
-                held = holder(plot.o);
+            if held.0 != Some(plot.o) {
+                held = (Some(plot.o), holder(game, plot.o));
             }
-            let (_, seat, cities) = held;
-            // What this seat's Builders made in a city-state it leads or led.
-            let in_a_city_state = seat.is_some_and(|seat| game.players[seat].is_city_state());
-            if improvement_owner == Some(0) && in_a_city_state {
-                improved_abroad.push(pos);
-            }
-            let Some(seat) = seat else {
+            let Some(Holder {
+                seat,
+                cities,
+                major,
+                closed,
+            }) = held.1
+            else {
                 // `o = -1` is nobody, and Civilization VI is authoritative about that
                 // too: a tile CIVVIS thinks it owns and the game says is neutral is
                 // the same class of error in the other direction.
@@ -1040,6 +1064,10 @@ pub(super) fn apply_territory(
                 assign_to(None);
                 continue;
             };
+            // What this seat's Builders made in a city-state it leads or led.
+            if improvement_owner == Some(0) && game.players[seat].is_city_state() {
+                improved_abroad.push(pos);
+            }
             // The owner is enough for passage even if the parent city is
             // unknown. Keep these out of the completed district roster.
             if seat != 0 && plot.dc == Some(false) && plot.vis && !plot.p {
@@ -1098,7 +1126,7 @@ pub(super) fn apply_territory(
                 nearest.map(|(_, cid)| cid)
             };
             if let Some(cid) = owner {
-                if is_major(seat)
+                if major
                     && plot.oc.is_some()
                     && plot.d.as_deref() == Some("DISTRICT_SPACEPORT")
                     && plot.dc != Some(false)
@@ -1110,7 +1138,7 @@ pub(super) fn apply_territory(
                 // belong to a nearer city this seat has not seen. Beyond that
                 // ring it must be unseen. Mark either case for the live
                 // settlement Loyalty guard.
-                if is_major(seat)
+                if major
                     && plot.oc.is_none()
                     && nearest.is_some_and(|(distance, _)| distance >= CIV6_CITY_OWNERSHIP_REACH)
                 {
@@ -1123,15 +1151,8 @@ pub(super) fn apply_territory(
                 // much: a major whose border we can see and cannot cross is
                 // exactly the seat Open Borders is bought from, and until now
                 // only fogged ground made that list.
-                if is_major(seat) && !game.is_at_war(0, seat) && game.enforces_borders(seat) {
-                    let granted = game
-                        .players
-                        .get(seat)
-                        .and_then(|p| p.open_borders_until.get(&0))
-                        .is_some_and(|until| *until > game.turn);
-                    if !granted {
-                        *sealed_by.entry(seat).or_insert(0) += 1;
-                    }
+                if major && closed && game.enforces_borders(seat) {
+                    *sealed_by.entry(seat).or_insert(0) += 1;
                 }
                 assign_to(owner);
             } else if seat == 0 {
@@ -1139,7 +1160,7 @@ pub(super) fn apply_territory(
                     assign_to(None);
                 }
             } else {
-                if is_major(seat) {
+                if major {
                     unseen_major.insert(pos);
                 }
                 // A seat we can NAME but that holds no city on this board —
@@ -1169,14 +1190,9 @@ pub(super) fn apply_territory(
                 // import above wrote it onto the seat), the host itself will
                 // let our units through, so sealing would waste exactly the
                 // passage the buy lane just paid for.
-                let granted = game
-                    .players
-                    .get(seat)
-                    .and_then(|p| p.open_borders_until.get(&0))
-                    .is_some_and(|until| *until > game.turn);
-                if !game.is_at_war(0, seat) && !granted {
+                if closed {
                     sealed.insert(pos);
-                    if is_major(seat) {
+                    if major {
                         *sealed_by.entry(seat).or_insert(0) += 1;
                     }
                 }
