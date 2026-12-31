@@ -13594,8 +13594,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 			upgradeBlocked = (type(reasons) == "table" and reasons[1] ~= nil)
 				and tostring(reasons[1]) or "unnamed";
 		end);
-		-- A Hero has no successor, but the soldier that stands for one on the board has.
-		if upgradeTo == nil and CivvisK.heroName(name) ~= nil then upgradeBlocked = "a Hero"; end
+		-- The soldier that stands on the board for one of these may have a successor.
+		if upgradeTo == nil then upgradeBlocked = CivvisK.endOfLine(name) or upgradeBlocked; end
 		-- Activity: `UnitManager.GetActivityType`, the WorldTracker.lua:544
 		-- status read. The stock UnitActivities.artdef supplies the named
 		-- activity values below; `NO_ACTIVITY` is also exposed by ActivityTypes.
@@ -31467,6 +31467,28 @@ CivvisK.HERO_WORK = {
 -- "HERCULES" for UNIT_HERO_HERCULES, nil for any other unit.
 function CivvisK.heroName(kind)
 	return type(kind) == "string" and string.match(kind, "^UNIT_HERO_(.+)$") or nil;
+end
+
+-- Why no unit of this kind can ever be upgraded, or nil. Heroes, zombies and vampires
+-- have no successor in Civ VI, but the board shows each as a soldier of the rules that
+-- has one: the Netherlands (t259) asked twice in a turn to upgrade a zombie.
+CivvisK.lineEnds = {};
+function CivvisK.endOfLine(kind)
+	local why = CivvisK.lineEnds[kind];
+	if why == nil then
+		why = CivvisK.heroName(kind) ~= nil and "a Hero" or false;
+		if not why then
+			try(function()
+				if (GameInfo.Units[kind].Combat or 0) <= 0 then return; end
+				for row in GameInfo.UnitUpgrades() do
+					if row.Unit == kind then return; end
+				end
+				why = "no successor";
+			end);
+		end
+		CivvisK.lineEnds[kind] = why;
+	end
+	return why or nil;
 end
 
 -- The Hero project that this production hash stands for, or nil.
