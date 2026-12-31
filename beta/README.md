@@ -272,7 +272,7 @@ to be movable.
 | `beta/bake_openings_test.py` | Holds that nothing in the bake or in `shim.js` records a turn or hands one over, the other pages' worlds to the requests `shim.js` posts for them, the watched page's to the eyes it is seen through, and the brotli copies to their files' text. Needs node; no browser, no network. |
 | `beta/engine_delta.mjs` | Writes, at publish, what turns each engine the site has lately served into this lane's, so a browser that holds one downloads the difference in place of the engine. `publish.sh` runs it; `CIVVIS_ENGINE_DELTAS=0` leaves it out. |
 | `beta/engine_delta_test.py` | Holds the differences' format (read forwards by `worker.js` itself, backwards by the publisher) and the carrying of a site's engines from build to build. Needs node; no browser, no network. |
-| `beta/engine_halves.mjs` | Writes, at publish, the lane's engine a second time in three parts: a first visit's world plays once the first is in, and the others are fetched behind it. (A lane of a revision from before 2026-12-31 gets two.) Which functions go first is counted on the baked worlds. `publish.sh` runs it; `CIVVIS_ENGINE_HALVES=0` leaves it out. |
+| `beta/engine_halves.mjs` | Writes, at publish, the lane's engine a second time in four parts: a first visit's world plays once the first is in, and the others are fetched behind it, each as the difference from those before. (A lane of an older revision gets three or two, of whole functions.) Which code goes first is counted on the baked worlds. `publish.sh` runs it; `CIVVIS_ENGINE_HALVES=0` leaves it out. |
 | `beta/engine_halves_test.py` | Holds, on a small engine of its own, that the parts answer what the engine answers (before the others are in, while they are waited for, after, and when they cannot be had) and make the engine again byte for byte. Needs node; no browser, no network. |
 | `beta/slow_line.py` | A rate-limited relay to the real site, for timing a start as a slow line sees it: the site's own server decides the order, which a browser's throttle cannot show. |
 | `beta/slow_line_test.py` | Holds the relay to its rate and to being one line: two downloads at once share it. No browser, no network. |
@@ -512,19 +512,23 @@ to 2s before the sim starts"):
   good, so it is a warning on the run. `engine_delta_test.py` holds the format
   and the carrying from build to build; `engine_download_test.py` the
   browser's half; `verify.py` that the table, the files and the index agree.
-- **A first visit plays on the first of the engine's three parts.** Its world
+- **A first visit plays on the first of the engine's four parts.** Its world
   was drawn in a second or two and then stood still until all of the engine
-  was in, and of those 4.6 MB a world's first thirty turns call little more
-  than half. `engine_halves.mjs` writes the engine a second time as three
-  modules (`assets/engine-halves/`), each with every function at its own
-  number and with its body in one of them; `civvis.wasm` stays what it was.
-  The world plays from the moment the first is in, and `worker.js` puts the
-  others in as they come: the second takes a baked world from turn 30 to turn
-  100 and the third has the rest. A watched world that gets there before the
-  part it needs waits for it at that turn. Should a function be wanted sooner
-  (another map, a press on something no opening uses), the engine stops at
-  its empty body and nothing is answered: the request waits for the rest, and
-  a new engine is asked everything again, which comes to the same place. If a
+  was in, and of its code a world's first thirty turns run little more than a
+  quarter. `engine_halves.mjs` writes the engine a second time
+  (`assets/engine-halves/`); `civvis.wasm` stays what it was. The first part
+  is the engine with everything left out that no opening runs in those turns.
+  The second is an engine on the memory of the first, with whole functions,
+  and the game goes over to it for good; the third takes a baked world from
+  turn 50 to turn 100 and the fourth has the rest. Each after the first is
+  sent as the difference from those before it. The world plays from the
+  moment the first is in, and `worker.js` puts the others in as they come. A
+  watched world does not run ahead of them: the turns it can still take are
+  spread over the time the next part needs. Should something left out be
+  wanted sooner (another map, a press on something no opening uses), the
+  engine stops where it would be and nothing is answered: the request waits
+  for the rest, and a new engine is asked everything again, which comes to the
+  same place. If a
   part cannot be had, the whole engine is fetched in its place. A browser that
   has all the parts has the engine (`civvis-engine-parts`), and the next build
   comes to it as a difference like any other. Only a visit that opens on a

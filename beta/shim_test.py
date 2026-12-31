@@ -1140,7 +1140,8 @@ def check_a_browser_holding_an_older_engine_patches_it(dev, port: int) -> None:
 
 #: This build's engine in parts.
 PARTS = {"first": "assets/engine-halves/0123456789abcdef.wasm?v=01", "second": "assets/engine-halves/fedcba9876543210.wasm?v=fe",
-         "third": "assets/engine-halves/00112233445566ff.wasm?v=00", "bytes": [9_000_000, 2_000_000, 4_000_000], "turns": [30, 100]}
+         "third": "assets/engine-halves/00112233445566ff.wasm?v=00", "fourth": "assets/engine-halves/ff66554433221100.wasm?v=ff",
+         "bytes": [9_000_000, 1_500_000, 500_000, 4_000_000], "turns": [30, 50, 100]}
 
 
 def stage_an_engine_in_parts(stage: pathlib.Path) -> None:
@@ -1163,7 +1164,9 @@ def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
     holds: the next visit takes them from its cache, and a later build's engine
     is made from them."""
     site = f"http://127.0.0.1:{port}"
-    first, second, third = parts = [f"{site}/{PARTS[part]}" for part in ("first", "second", "third")]
+    names = ("first", "second", "third", "fourth")
+    parts = [f"{site}/{PARTS[part]}" for part in names]
+    noted = dict(zip(names, parts))
     seen, kept = ("localStorage.getItem('civvis-engine-seen')", "JSON.parse(localStorage.getItem('civvis-engine-parts'))")
     told = lambda: (dev.evaluate("window.engineHalvesTold"), dev.evaluate("window.engineFromTold"))
 
@@ -1215,7 +1218,7 @@ def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
     assert dev.evaluate(note) == "Loading the rest of the game engine · 50%", dev.evaluate(note)
     dev.evaluate("window.engineTells({ behind: true, held: true }), true")
     assert dev.evaluate(note) is None, dev.evaluate(note)
-    assert dev.evaluate(kept) == {"whole": f"{site}/civvis.wasm", "first": first, "second": second, "third": third}, dev.evaluate(kept)
+    assert dev.evaluate(kept) == {"whole": f"{site}/civvis.wasm", **noted}, dev.evaluate(kept)
     assert dev.evaluate(seen) is None, dev.evaluate(seen)
 
     # The next visit has them in its cache, and opens on a world of its own.
@@ -1229,16 +1232,19 @@ def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
     dev.evaluate(f"localStorage.setItem('civvis-engine-parts', {json.dumps(json.dumps(older))}), true")
     visit("partsolder")
     assert told()[1] == [{"held": [older["first"], older["second"]], "delta": f"{site}/{OLDER_DELTA}"}], told()
-    # So are three, of a build that had as many.
-    dev.evaluate(f"localStorage.setItem('civvis-engine-parts', {json.dumps(json.dumps({**older, 'third': f'{site}/c.wasm'}))}), true")
-    visit("partsolderthree")
-    assert told()[1] == [{"held": [f"{site}/{name}.wasm" for name in "abc"], "delta": f"{site}/{OLDER_DELTA}"}], told()
+    # So are three, or four, of a build that had as many.
+    for name in ("third", "fourth"):
+        older[name] = f"{site}/{name}.wasm"
+        dev.evaluate(f"localStorage.setItem('civvis-engine-parts', {json.dumps(json.dumps(older))}), true")
+        visit(f"partsolder{name}")
+        assert told()[1] == [{"held": [older[part] for part in names if part in older], "delta": f"{site}/{OLDER_DELTA}"}], told()
     # Should that fail, this build's are taken as on a first visit.
     assert [parts["held"] for parts in told()[0]] == [False], told()
 
-    # This engine cut for other worlds, or in two, is files this browser has
+    # This engine cut for other worlds, or in fewer, is files this browser has
     # not got.
-    for name, other in (("partscut", {"first": f"{site}/a.wasm", "second": second, "third": third}), ("partsintwo", {"first": first, "second": second})):
+    fewer = lambda count: {name: noted[name] for name in names[:count]}
+    for name, other in (("partscut", {**noted, "first": f"{site}/a.wasm"}), ("partsintwo", fewer(2)), ("partsinthree", fewer(3))):
         forget_the_visits_before(dev, port)
         dev.evaluate(f"localStorage.setItem('civvis-engine-parts', {json.dumps(json.dumps({'whole': f'{site}/civvis.wasm', **other}))}), true")
         visit(name)

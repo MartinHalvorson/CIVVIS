@@ -1238,28 +1238,30 @@ def check_engine_deltas(lane: Lane) -> None:
 
 
 #: What the shim calls the parts, in the order they are fetched.
-ENGINE_PARTS = ("first", "second", "third")
+ENGINE_PARTS = ("first", "second", "third", "fourth")
 
 
 def check_engine_halves(lane: Lane) -> None:
     """The engine in parts (beta/engine_halves.mjs): the shim's addresses, and
-    modules at them that are the files the addresses name. A lane published
-    without them (the step failed) has the slot still `null`, and no files. A
-    lane from before 2026-12-31 has two and not three. That they are the
-    engine, and answer as it does, is proved where they are made."""
+    at them the files they name, the first a module and each of the others the
+    difference that makes one. A lane published without them (the step failed)
+    has the slot still `null`, and no files. A lane from before 2026-12-31 has
+    two, and one of that day's morning three, and theirs are all modules. That
+    they are the engine, and answer as it does, is proved where they are made."""
     if "ENGINE_HALVES" not in lane.shim:
         return
     parts = lane.shim_table("ENGINE_HALVES", "the published shim does not state its engine's parts once") or {}
     folder = lane.folder / "assets" / "engine-halves"
     named = []
-    told = ENGINE_PARTS[:3 if "third" in parts else 2]
+    told = [part for at, part in enumerate(ENGINE_PARTS) if at < 2 or part in parts]
     for part, size in zip(told, parts.get("bytes", ())):
         found = re.fullmatch(r"assets/engine-halves/(([0-9a-f]{16})\.wasm)\?v=([0-9a-f]{64})", str(parts.get(part)))
         file = folder / found.group(1) if found else None
         if file is None or not file.is_file():
             raise Refused(f"the engine's {part} part is not where the shim says")
-        module = file.read_bytes()
-        if (module[:4] != b"\0asm" or len(module) != size or hashlib.sha256(module).hexdigest() != found.group(3)
+        sent = file.read_bytes()
+        begins = b"CVD1" if part != "first" and "fourth" in parts else b"\0asm"
+        if (sent[:4] != begins or len(sent) != size or hashlib.sha256(sent).hexdigest() != found.group(3)
                 or not found.group(3).startswith(found.group(2))):
             raise Refused(f"the engine's {part} part is not the file its address names")
         named.append(file.name)
