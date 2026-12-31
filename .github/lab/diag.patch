@@ -1,95 +1,224 @@
---- a/src/lib.rs
-+++ b/src/lib.rs
-@@ -37,8 +37,71 @@
- // dependency graph for `cargo check --target wasm32-unknown-unknown`.
- #[cfg(not(target_arch = "wasm32"))]
- #[global_allocator]
--static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
-+static GLOBAL: sizes::Counting = sizes::Counting;
+diff --git a/src/game.rs b/src/game.rs
+index bd6d2fa3c1..c63084e940 100644
+--- a/src/game.rs
++++ b/src/game.rs
+@@ -9,7 +9,7 @@ pub use duel_deals::DuelTrades;
+ #[cfg(test)]
+ mod host_trade_tests;
+ mod native_settlement_loyalty;
+-mod player_view;
++pub(crate) mod player_view;
+ pub use host_policy_windows::HostPolicyWindow;
+ pub use native_settlement_loyalty::NativeSettlementPressure;
+ use serde::{Deserialize, Serialize};
+diff --git a/src/game/player_view.rs b/src/game/player_view.rs
+index 62237084f7..8f61fd85fd 100644
+--- a/src/game/player_view.rs
++++ b/src/game/player_view.rs
+@@ -690,6 +690,55 @@ fn public_rate_audit_enabled() -> bool {
+ #[derive(Clone, Copy)]
+ struct StampMix(u64);
  
-+/// Lab only: how many blocks of every size are asked for.
-+pub mod sizes {
-+    use std::alloc::{GlobalAlloc, Layout};
-+    use std::sync::atomic::{AtomicI64, Ordering::Relaxed};
-+    pub struct Counting;
-+    const N: usize = 80;
-+    const Z: AtomicI64 = AtomicI64::new(0);
-+    static ASKED: [AtomicI64; N] = [Z; N];
-+    static GROWN: [AtomicI64; N] = [Z; N];
-+    static LIVE: [AtomicI64; N] = [Z; N];
-+    static PEAK: [AtomicI64; N] = [Z; N];
-+    /// Four classes for every doubling.
-+    fn class(size: usize) -> usize {
-+        if size <= 16 {
-+            return 0;
-+        }
-+        let top = usize::BITS as usize - 1 - (size - 1).leading_zeros() as usize;
-+        let quarter = ((size - 1) >> (top - 2)) & 3;
-+        ((top - 4) * 4 + quarter + 1).min(N - 1)
++/// Lab only: which part of a stamp changed when the numbers kept under it were of no use.
++pub mod why {
++    use std::cell::RefCell;
++    use std::collections::{BTreeMap, HashMap};
++    type Parts = Vec<(&'static str, u64)>;
++    thread_local! {
++        static SEEN: RefCell<HashMap<(u8, u64, u64), Parts>> = RefCell::default();
++        static COUNT: RefCell<BTreeMap<String, [u64; 2]>> = RefCell::default();
 +    }
-+    fn took(size: usize) {
-+        let c = class(size);
-+        ASKED[c].fetch_add(1, Relaxed);
-+        let live = LIVE[c].fetch_add(1, Relaxed) + 1;
-+        PEAK[c].fetch_max(live, Relaxed);
++    pub fn saw(kind: u8, of: u64, stamp: u64, parts: Parts) {
++        SEEN.with(|seen| seen.borrow_mut().insert((kind, of, stamp), parts));
 +    }
-+    fn gave(size: usize) {
-+        LIVE[class(size)].fetch_sub(1, Relaxed);
++    pub fn count(what: &str, weight: u64) {
++        COUNT.with(|count| {
++            let mut count = count.borrow_mut();
++            let entry = count.entry(what.to_string()).or_default();
++            entry[0] += 1;
++            entry[1] += weight;
++        });
 +    }
-+    pub fn print(what: &str) {
-+        for c in 0..N {
-+            if ASKED[c].load(Relaxed) > 0 {
-+                let upto = if c == 0 { 16 } else { (4 + (c - 1) % 4 + 1) << ((c - 1) / 4 + 2) };
-+                eprintln!(
-+                    "SIZE {what} upto {upto} asked {} grown {} live {} peak {}",
-+                    ASKED[c].load(Relaxed), GROWN[c].load(Relaxed),
-+                    LIVE[c].load(Relaxed), PEAK[c].load(Relaxed),
-+                );
++    pub fn missed(name: &str, kind: u8, of: u64, old: u64, new: u64, weight: u64) {
++        SEEN.with(|seen| {
++            let seen = seen.borrow();
++            let (Some(a), Some(b)) = (seen.get(&(kind, of, old)), seen.get(&(kind, of, new))) else {
++                return count(&format!("{name} unknown"), weight);
++            };
++            let changed: Vec<&str> = a.iter().zip(b).filter(|(a, b)| a.1 != b.1).map(|(a, _)| a.0).collect();
++            count(&format!("{name} all"), weight);
++            for part in &changed {
++                count(&format!("{name} part {part}"), weight);
 +            }
-+        }
++            count(&format!("{name} set {}", changed.join("+")), weight);
++        });
 +    }
-+    unsafe impl GlobalAlloc for Counting {
-+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-+            took(layout.size());
-+            mimalloc::MiMalloc.alloc(layout)
-+        }
-+        unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
-+            gave(layout.size());
-+            mimalloc::MiMalloc.dealloc(block, layout)
-+        }
-+        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-+            took(layout.size());
-+            mimalloc::MiMalloc.alloc_zeroed(layout)
-+        }
-+        unsafe fn realloc(&self, block: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-+            gave(layout.size());
-+            took(size);
-+            GROWN[class(size)].fetch_add(1, Relaxed);
-+            mimalloc::MiMalloc.realloc(block, layout, size)
-+        }
++    pub fn print(when: &str) {
++        COUNT.with(|count| {
++            for (what, [n, weight]) in count.borrow().iter() {
++                eprintln!("WHY {when} | {what} | {n} | {weight}");
++            }
++        });
 +    }
 +}
 +
- // The browser build has no mimalloc to use. Its small blocks come from
- // per-size pools laid over the target's own allocator (`pools.rs`), which is
- // sound for exactly the build it is switched on for: one thread.
---- a/src/server/site_bench.rs	2026-12-30 22:54:33
-+++ b/src/server/site_bench.rs	2026-12-30 22:54:33
-@@ -225,6 +225,9 @@
++fn mixed(what: impl std::fmt::Debug) -> u64 {
++    let mut h = StampMix::new(1);
++    h.bytes(format!("{what:?}").as_bytes());
++    h.finish()
++}
++
+ impl StampMix {
+     #[inline]
+     fn new(seed: u64) -> Self {
+@@ -2474,6 +2523,33 @@ impl Game {
+                     }
+                 }
+                 let csig = ch.finish();
++                let mut faith = StampMix::new(7);
++                if need_follower_counts {
++                    faith.bytes(format!("{:?}{}", c.pressure, c.atheist_pressure).as_bytes());
++                } else {
++                    faith.bytes(format!("{:?}", self.city_religion(c)).as_bytes());
++                }
++                let project = matches!(c.queue.first(), Some(Item::Project { .. }));
++                why::saw(1, u64::from(cid), csig, vec![
++                    ("tiles", cache.city_tile_epoch.get(&cid).copied().unwrap_or(0)),
++                    ("pop", c.pop as i64 as u64),
++                    ("owned", c.owned_tiles.len() as u64),
++                    ("buildings", mixed((&c.buildings, &c.pillaged_buildings, &c.ruined))),
++                    ("districts", mixed((&c.districts.0, &c.wonders))),
++                    ("faith", faith.finish()),
++                    ("settler_food", if matches!(c.queue.first(), Some(Item::Unit { unit }) if *unit == settler_name) { c.food.to_bits() } else { 0 }),
++                    ("loyalty", mixed((Self::loyalty_yield_mult(c.loyalty).to_bits(), c.loyalty >= 100.0 - f64::EPSILON))),
++                    ("reactor", u64::from(c.reactor_age)),
++                    ("queue", mixed(c.queue.first())),
++                    ("project_work", if project { Self::leftover_production(c).to_bits() } else { 0 }),
++                    ("project_cost", match c.queue.first() { Some(Item::Project { project }) => self.item_cost_for_city(c.owner, cid, &Item::Project { project: *project }).to_bits(), _ => 0 }),
++                    ("garrison", u64::from(need_garrison && self.garrison_formation(c).is_some())),
++                    ("routes", ctx.city_routes_stamp.get(&cid).map_or(0, |rs| rs.finish())),
++                    ("directive", mixed(owner_player.city_directives.get(&cid).map(|d| (d.emphasis, d.role.as_str(), d.pressure.to_bits(), d.halt_growth)))),
++                    ("locks", mixed((owner_player.citizen_locks.get(&cid), owner_player.specialist_locks.get(&cid)))),
++                    ("focus", mixed(owner_player.citizen_focus.get(&cid))),
++                    ("power", mixed(owner_player.city_power.get(&cid))),
++                ]);
+                 out_city_sigs.push((cid, csig));
+                 full_fold.u64(csig);
+             }
+@@ -2647,6 +2723,56 @@ impl Game {
+             shared_cities_stamp,
+             cities_stamp,
+         );
++        let player = &self.players[other];
++        let tf = TerrainFlagsTable::get(&self.rules);
++        let techs: Vec<_> = player.techs.iter().filter(|t| tf.tech_affects_yields.get(t.id() as usize).copied().unwrap_or(false)).collect();
++        let civics: Vec<_> = player.civics.iter().filter(|t| tf.civic_affects_yields.get(t.id() as usize).copied().unwrap_or(false)).collect();
++        let suzerain = ctx.suzerain_of_minor[other];
++        let mut allies = StampMix::new(3);
++        for (&partner, alliance) in &player.alliances {
++            allies.usize(partner);
++            allies.bool(alliance.ends > self.turn);
++            allies.u64(alliance.level as i64 as u64);
++            if alliance.ends > self.turn {
++                self.hash_player_gov_and_policies(&mut allies, partner);
++            }
++        }
++        let mut gov = StampMix::new(4);
++        self.hash_player_gov_and_policies(&mut gov, other);
++        let mut sight = StampMix::new(5);
++        if let Some(s) = suzerain {
++            self.hash_a_suzerains_sight(&mut sight, s);
++        }
++        let mut abroad = StampMix::new(6);
++        self.stamp_works_abroad(&mut abroad, other);
++        why::saw(0, other as u64, shared_empire_stamp, vec![
++            ("world", ctx.global_stamp),
++            ("tiles_global", global_tile_epoch),
++            ("tiles_shared", owner_shared_tile_epoch),
++            ("suzerain", suzerain.map_or(u64::MAX, |s| s as u64)),
++            ("war", ctx.at_war_stamp[other].finish()),
++            ("suzerain_war", suzerain.map_or(0, |s| ctx.at_war_stamp[s].finish())),
++            ("suzerain_sight", sight.finish()),
++            ("suzerained", ctx.suzerained_stamp[other].finish()),
++            ("deals", ctx.deals_stamp[other].finish()),
++            ("cities_shared", shared_cities_stamp),
++            ("player", player_stamp),
++            ("p_era", self.player_era(other) as u64),
++            ("p_techs", mixed(techs)),
++            ("p_civics", mixed(civics)),
++            ("p_gov", gov.finish()),
++            ("p_age", mixed((&player.age, &player.dedications, &player.pantheon))),
++            ("p_envoys", mixed(&player.envoys)),
++            ("p_abroad", abroad.finish()),
++            ("p_weariness", self.war_weariness_stamp(other)),
++            ("p_bankrupt", mixed(player.bankruptcy_amenity_penalty)),
++            ("p_food_bias", player.citizen_food_bias.to_bits()),
++            ("p_directives", player.city_directives.len() as u64),
++            ("p_people", mixed((player.great_people.len().min(15), &player.gp_claimed))),
++            ("p_works", mixed(&player.great_work_pieces)),
++            ("p_governors", mixed((&player.governors, &player.governor_roster))),
++            ("p_allies", allies.finish()),
++        ]);
+         let resolved = OwnerRatesStamp {
+             stamp,
+             shared_empire_stamp,
+@@ -2897,8 +3023,21 @@ impl Game {
+             return self.with_empire_percent(other, extras.science, extras.culture);
+         }
+         let mut city_sigs: Vec<(u32, u64)> = Vec::new();
++        let old = self.query_memo.public_city_rates.borrow().entries.get(other)
++            .and_then(Option::as_ref).map(|entry| entry.stamps.shared_empire_stamp);
+         let (stamps, full_hit, shared_hit) =
+             self.resolve_owner_rates_stamp(other, ctx, &mut city_sigs);
++        let held = self.cities.with_ids_for_owner(other, |cids| cids.len()) as u64;
++        why::count("rival asked", held);
++        if full_hit {
++            why::count("rival full", held);
++        } else if shared_hit {
++            why::count("rival partial", held);
++        } else if let Some(old) = old {
++            why::missed("rival", 0, other as u64, old, stamps.shared_empire_stamp, held);
++        } else {
++            why::count("rival nothing_kept", held);
++        }
+         if full_hit {
+             let cached = {
+                 let cache = self.query_memo.public_city_rates.borrow();
+@@ -2991,6 +3130,11 @@ impl Game {
+                                         }
+                                         (cid, csig, cur_lux, Some(prev.3))
+                                     } else {
++                                        if prev.1 == csig {
++                                            why::count("city luxury_only", 1);
++                                        } else {
++                                            why::missed("city", 1, u64::from(cid), prev.1, csig, 1);
++                                        }
+                                         (cid, csig, cur_lux, None)
+                                     }
+                                 })
+diff --git a/src/server/site_bench.rs b/src/server/site_bench.rs
+index 092ab2f035..2e5a78c43d 100644
+--- a/src/server/site_bench.rs
++++ b/src/server/site_bench.rs
+@@ -223,8 +223,13 @@ pub fn run_with(seed: u64, turns: u32, options: Options) -> Report {
+         // baseline every later tile patch is taken against.
+         frame_document(&session, &mut marks, &mut cursor);
      }
++    let mut told = false;
      while session.game.turn <= turns && !session.game.is_finished() {
          let turn = session.game.turn;
-+        if turn == 110 {
-+            crate::sizes::print("t110");
++        if turn >= 110 && !told {
++            told = true;
++            crate::game::player_view::why::print("t110");
 +        }
          let band = bands
              .iter_mut()
              .find(|band| band.first <= turn && turn <= band.last)
-@@ -264,6 +267,7 @@
+@@ -260,6 +265,7 @@ pub fn run_with(seed: u64, turns: u32, options: Options) -> Report {
+             checkpoints.push(checkpoint(&session));
+         }
+     }
++    crate::game::player_view::why::print("end");
+     if checkpoints.last().map(|last| last.turn) != Some(session.game.turn) {
          checkpoints.push(checkpoint(&session));
      }
-     bands.retain(|band| band.frames > 0);
-+    crate::sizes::print("end");
-     Report {
-         bands,
-         checkpoints,
