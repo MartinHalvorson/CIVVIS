@@ -596,6 +596,36 @@ assert.ok(!end.includes('12/25 ly') && !end.includes('~11t'));
 assert.ok(news({...s, notices: [{pid: 0, turn: 12, text: 'Move <east>'}]}).includes('Mali · Move &#60;east&#62;'));
 """)
 
+    def test_winner_keeps_the_finishing_figures_only_if_the_board_already_shows_them(self):
+        self.check_map("""
+const win = (victory, data) => {
+  const row = {...civ(7, 'Mali'), colors: ['#eeddaa'], won: true, ...data};
+  const other = {...civ(1, 'Gaul'), colors: ['#229966'], techs: 77, science: 1110, score: 800};
+  const result = tracker({victory, rows: [other, row], over: 'Won', cityTotal: 80,
+    turn: 141, max: 250, techTotal: 77, civicTotal: 57, diplomatic: true});
+  assert.equal(result.match(/>WON</g).length, 1);
+  for (const absent of ['NaN', 'Infinity', 'undefined', '~11t']) assert.ok(!result.includes(absent));
+  return result;
+};
+const last = win('Science', {techs: 76, launched: true, distance: 31, goal: 25, speed: 15});
+for (const value of ['31/25 ly', '+15 ly/t', '>76</small>', 'width:100%']) assert.ok(last.includes(value), value);
+assert.ok(last.indexOf('Mali') < last.indexOf('Gaul'));
+assert.ok(win('Culture', {tourists: 151, needed: 151, cultureTurns: 11}).includes('151/151'));
+assert.ok(win('Religious', {faiths: 56, converted: 2, religionTarget: 2}).includes('2/2'));
+const partial = win('Religious', {faiths: 88, converted: 2, religionTarget: 2});
+assert.ok(partial.includes('>88</small>') && !partial.includes('110%</small>'));
+assert.ok(win('Domination', {capitals: 2, city: 24}).includes('2/2'));
+assert.ok(win('Diplomatic', {dvp: 21}).includes('21/20'));
+assert.ok(win('Score', {score: 1156}).includes('1156'));
+assert.ok(!win('Science', {launched: true, distance: 8, goal: 0, speed: 2}).includes('8/0'));
+assert.ok(!win('Culture', {tourists: 145, needed: 146}).includes('145/146'));
+assert.ok(!win('Religious', {faiths: 56, converted: 1, religionTarget: 2}).includes('>1/2<'));
+assert.ok(!win('Domination', {capitals: 1, city: 24}).includes('>1/2<'));
+assert.ok(!win('Diplomatic', {dvp: 19}).includes('19/20'));
+assert.ok(!win('Score', {score: 799}).includes('799'));
+assert.ok(win('Science', {}).includes('Mali</em><strong>WON</strong>'));
+""")
+
     def test_turn_box_names_the_match_before_play_through_the_result(self):
         self.check_map("""
 const fields = {};
