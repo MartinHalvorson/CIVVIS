@@ -687,6 +687,10 @@ fn at_population(citizens: i32, ten: f64, twenty: f64) -> f64 {
     ten + if citizens >= 20 { twenty } else { 0.0 }
 }
 
+/// Trial only, set once by `clock_export --price`: 1 and 2 take a person's Great Works'
+/// Tourism from turn 60 or 90 on, 3 gives every other seat half as many tourists again.
+pub static TRIAL_PRICE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
 impl Game {
     pub(super) fn starting_major_count(&self) -> usize {
         self.players
@@ -747,7 +751,95 @@ impl Game {
 
     /// Every tourist `pid`'s Culture has made, at home or abroad.
     fn tourists_made(&self, pid: usize) -> i64 {
-        (self.players[pid].culture_lifetime / 100.0).floor() as i64
+        // Trial only: every seat but the person's makes half as many again.
+        let more = if TRIAL_PRICE.load(std::sync::atomic::Ordering::Relaxed) == 3
+            && !self.is_human_seat(pid)
+        {
+            1.5
+        } else {
+            1.0
+        };
+        (self.players[pid].culture_lifetime * more / 100.0).floor() as i64
+    }
+
+    /// The part of `pid`'s Tourism before the empire's percentages that Great Works pay.
+    fn great_works_share(&self, pid: usize) -> f64 {
+        let (paid, _) = self.tourism_by_source(pid);
+        let all: f64 = paid.iter().map(|(_, amount)| amount).sum();
+        let works: f64 = paid
+            .iter()
+            .filter(|(by, _)| matches!(by, PaidBy::GreatWorks))
+            .map(|(_, amount)| amount)
+            .sum();
+        if all > 0.0 {
+            (works / all).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// Trial only: a person's cities without what their Great Works pay, from the turn
+    /// the price starts. `None` when nothing is taken.
+    pub(super) fn trial_kept_tourism(
+        &self,
+        pid: usize,
+        cities: &[CityTourism],
+    ) -> Option<Vec<CityTourism>> {
+        let from = match TRIAL_PRICE.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => 60,
+            2 => 90,
+            _ => return None,
+        };
+        if self.turn < from || !self.is_human_seat(pid) {
+            return None;
+        }
+        let kept = 1.0 - self.great_works_share(pid);
+        Some(
+            cities
+                .iter()
+                .map(|city| CityTourism {
+                    secular: city.secular * kept,
+                    religious: city.religious * kept,
+                    modern_pct: city.modern_pct,
+                })
+                .collect(),
+        )
+    }
+
+    /// Trial only: how `pid` stands in the Culture race. Tourism a turn, the part Great
+    /// Works pay, visitors, the most tourists a rival keeps at home, and the Spies of all
+    /// others, in all and in a city of `pid`.
+    pub fn trial_culture(&self, pid: usize) -> [f64; 6] {
+        let spies: Vec<&Spy> = self
+            .spies
+            .values()
+            .filter(|spy| {
+                spy.owner != pid && self.players[spy.owner].is_major() && spy.captured_by.is_none()
+            })
+            .collect();
+        let here = spies
+            .iter()
+            .filter(|spy| {
+                spy.city
+                    .and_then(|cid| self.cities.get(&cid))
+                    .is_some_and(|city| city.owner == pid)
+            })
+            .count();
+        let bar = self
+            .players
+            .iter()
+            .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
+            .map(|rival| self.domestic_tourists(rival.id))
+            .max()
+            .unwrap_or(0);
+        [
+            self.tourism_per_turn(pid),
+            self.great_works_share(pid),
+            self.foreign_tourists(pid) as f64,
+            bar as f64,
+            spies.len() as f64,
+            here as f64,
+        ]
     }
 
     pub fn domestic_tourists(&self, pid: usize) -> i64 {

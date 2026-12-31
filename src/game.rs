@@ -778,6 +778,7 @@ pub(crate) use power::{lagrange_laser_key, terrestrial_laser_key, EXPEDITION_CIT
 mod outright_conversion;
 mod religion;
 pub use religion::ObservedCityFaith;
+pub use tourism::TRIAL_PRICE;
 /// Antiquity Sites, Shipwrecks and what is dug up there. See
 /// `game/antiquities.rs`.
 mod antiquities;
@@ -17329,6 +17330,9 @@ impl Game {
     /// a Cultural Alliance shares, `from_ally`, reaches each of them whole: the
     /// library adds it behind the percentages (0x8e8694).
     fn add_passive_tourism(&mut self, pid: usize, cities: &[tourism::CityTourism], from_ally: f64) {
+        // Trial only (`TRIAL_PRICE`): what a person's Great Works send abroad is taken away.
+        let kept = self.trial_kept_tourism(pid, cities);
+        let cities = kept.as_deref().unwrap_or(cities);
         // A per-turn total is a sum of percentage-scaled sources and can come
         // out below zero.
         let made = cities.iter().map(|city| city.total()).sum::<f64>().max(0.0);

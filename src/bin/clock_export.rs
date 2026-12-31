@@ -518,6 +518,7 @@ fn main() {
         "--games",
         "--jobs",
         "--start-seed",
+        "--price",
         "--every",
         "--field",
         "--roster",
@@ -549,6 +550,9 @@ fn main() {
     let jobs: usize = number(&args, "--jobs", "1");
     let first_seed: u64 = number(&args, "--start-seed", "20261222000000");
     let every: u32 = number(&args, "--every", "5");
+    // Trial only: see `TRIAL_PRICE`.
+    let price: u8 = number(&args, "--price", "0");
+    civvis::game::TRIAL_PRICE.store(price, std::sync::atomic::Ordering::Relaxed);
     let field = option(&args, "--field", "site");
     let speed_id = option(&args, "--speed", "online");
     let difficulty = option(&args, "--difficulty", "prince");
@@ -788,6 +792,8 @@ fn main() {
             }
         }
         let mut faith_trace: Vec<Value> = Vec::new();
+        let mut culture_trace: Vec<Value> = Vec::new();
+        let mut culture_seen = 0;
         while game.winner.is_none() && game.turn <= game.max_turns {
             if faith_turn != Some(game.turn) {
                 faith_turn = Some(game.turn);
@@ -804,6 +810,12 @@ fn main() {
                             .collect();
                     }
                     faith_trace.push(entry);
+                }
+            }
+            if culture_seen != game.turn && game.turn.is_multiple_of(5) {
+                culture_seen = game.turn;
+                if let Some(&person) = majors.iter().find(|&&pid| game.is_human_seat(pid)) {
+                    culture_trace.push(json!([game.turn, game.trial_culture(person)]));
                 }
             }
             if !brief && observed_turn != Some(game.turn) {
@@ -927,7 +939,7 @@ fn main() {
             "winners": game.winning_players(), "end_turn": game.turn,
             "victory": game.victory_type,
             "alive": majors.iter().map(|&pid| game.players[pid].alive).collect::<Vec<_>>(),
-            "pulse": pulse, "samples": samples, "holdouts": faith_trace,
+            "pulse": pulse, "samples": samples, "holdouts": faith_trace, "culture_race": culture_trace,
             "condemned": majors.iter().map(|&pid| game.players[pid].counters.iter()
                 .filter(|(name, _)| name.starts_with("condemned:"))
                 .map(|(_, n)| *n).sum::<i64>()).collect::<Vec<_>>(),
