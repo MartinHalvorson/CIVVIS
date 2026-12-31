@@ -682,6 +682,31 @@ assert.ok(!end.includes('12/25 ly') && !end.includes('~11t'));
 assert.ok(news({...s, notices: [{pid: 0, turn: 12, text: 'Move <east>'}]}).includes('Mali · Move &#60;east&#62;'));
 """)
 
+    def test_four_leaders_per_race_and_only_a_live_flight_has_an_arrival_estimate(self):
+        self.check_map("""
+const rows = Array.from({length: 5}, (_, i) => ({
+  ...civ(i, 'Player ' + i), colors: ['#2266aa'], score: 520 - i, mil: 2048 - i,
+  launches: 4, launched: true, techs: 76, distance: 12 - i, goal: 25, speed: 7,
+  civics: 48, tourists: 130 - i, needed: 190, converted: 5 - i, religionTarget: 10,
+  faiths: 42 - i, capitals: 5 - i, city: 15 - i, dvp: 14 - i
+}));
+const s = {rows: rows.slice().reverse(), max: 250, turn: 138, techTotal: 77, civicTotal: 57, cityTotal: 80};
+for (const diplomatic of [false, true]) {
+  const html = tracker({...s, diplomatic});
+  assert.equal((html.match(/class="r"/g) || []).length, 24);
+  for (let i = 0; i < 4; ++i) assert.equal(html.split('Player ' + i).length - 1, 6);
+  assert.ok(!html.includes('Player 4'));
+  assert.ok(html.includes('12/25 ly') && html.includes('+7 ly/t') && html.includes('~2t'));
+}
+const single = (data, over = null) => tracker({...s, rows: [{...rows[0], ...data}], over});
+assert.ok(single({distance: 0, speed: 1}).includes('~25t'));
+for (const change of [{speed: 0}, {speed: null}, {goal: null}, {distance: null},
+                       {distance: 25}, {distance: 31}, {launched: false, distance: 0, launches: 3}]) {
+  assert.ok(!single(change).includes('~'));
+}
+assert.ok(!single({}, 'Won').includes('~'));
+""")
+
     def test_winner_keeps_the_finishing_figures_only_if_the_board_already_shows_them(self):
         self.check_map("""
 const win = (victory, data) => {
