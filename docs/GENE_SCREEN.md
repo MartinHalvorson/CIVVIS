@@ -11,7 +11,7 @@
 > against the winning zero-cheat strategies inside normal Civilization VI (no
 > modded units or balance changes, 100% offline), subscribe to
 > [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
-> ([setup guide](https://civvis.ai/battle-civvis-ai-in-civ-6/)).
+> ([setup guide](https://civvis.ai/steam-mod-civvis-ai-fix/)).
 
 ## The genome doctrine (operator, 2026-08-20, restated 2026-08-23)
 

@@ -7,7 +7,7 @@
 > **Advanced Setup → CIVVIS bonuses** (try **Lv 4 (Prince) - No bonuses** first
 > — CIVVIS is proven beating Lv 8 Deity with zero AI bonuses — or scale up to
 > Deity Lv 8 and beyond to Lv 10). See the
-> [Battle CIVVIS AI in Civ 6 bonus guide](https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels)
+> [Steam Mod: CIVVIS AI fix bonus guide](https://civvis.ai/steam-mod-civvis-ai-fix/#bonus-levels)
 > or [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md#choosing-an-ai-difficulty). The
 > sections below document the command-line flags used by maintainers and
 > automated test harnesses.

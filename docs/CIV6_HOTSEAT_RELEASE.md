@@ -1,7 +1,7 @@
 # Civilization VI hotseat against CIVVIS: the download
 
 The steps a player follows are on the site, at
-[civvis.ai/battle-civvis-ai-in-civ-6](https://civvis.ai/battle-civvis-ai-in-civ-6/)
+[civvis.ai/steam-mod-civvis-ai-fix](https://civvis.ai/steam-mod-civvis-ai-fix/)
 (`beta/battle.html`): Windows and Mac, three steps each. That page is
 the canonical setup; this guide is the reference behind it. A change to what
 a player does is made there.
@@ -59,13 +59,13 @@ copy does not have.
    with Civ VI closed, then open **Single Player → Create Game** with
    **Computer** opponents. Leave **Choose AI** on its default
    (**CIVVIS - civvis.ai lineup**; see
-   [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/#steam-workshop)).
+   [Steam Mod: CIVVIS AI fix](https://civvis.ai/steam-mod-civvis-ai-fix/#steam-workshop)).
    From **version 13 onward**, the Steam Workshop mod runs the full CIVVIS AI
    engine — cities, research, fair deals, and every unit move and battle under
    full fog of war — completely offline inside Civ VI. Browse the
-   [8 named playbooks](https://civvis.ai/battle-civvis-ai-in-civ-6/#strategies),
-   [CIVVIS bonus tiers](https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels),
-   or [Single Player FAQ](https://civvis.ai/battle-civvis-ai-in-civ-6/#faq). (On
+   [8 named playbooks](https://civvis.ai/steam-mod-civvis-ai-fix/#strategies),
+   [CIVVIS bonus tiers](https://civvis.ai/steam-mod-civvis-ai-fix/#bonus-levels),
+   or [Single Player FAQ](https://civvis.ai/steam-mod-civvis-ai-fix/#faq). (On
    version 12 or earlier, the mod sets strategy priorities and Civ VI moves
    units.)
 2. **Optional desktop app (faster turns in Gathering Storm, or Hot Seat):**
@@ -73,7 +73,7 @@ copy does not have.
    to play **Hot Seat** against CIVVIS opponents — open the free CIVVIS desktop
    app, choose **Single Player** (or a Hot Seat preset), and press **Play**
    before starting or loading your game (see
-   [Use the desktop app for faster AI turns](https://civvis.ai/battle-civvis-ai-in-civ-6/#full-engine)).
+   [Use the desktop app for faster AI turns](https://civvis.ai/steam-mod-civvis-ai-fix/#full-engine)).
    With the Steam mod enabled, the desktop app honors **Choose AI** and
    **CIVVIS bonuses** and keeps each opponent's strategy on reload. Network games
    default to Firaxis.

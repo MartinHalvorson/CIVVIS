@@ -7,7 +7,7 @@
 > Want to watch a game live or play against the resulting zero-cheat AI inside
 > normal Civilization VI (no modded units or balance changes, 100% offline, not
 > an LLM)? Open [civvis.ai](https://civvis.ai/) or
-> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/).
+> [Steam Mod: CIVVIS AI fix](https://civvis.ai/steam-mod-civvis-ai-fix/).
 
 How fast the simulator plays one game, and how many games a second one
 machine plays, with no screen to draw.
