@@ -6551,16 +6551,15 @@ The first two were built and played the same; the others were only counted.
   (#13399): -0.08%. The six neighbours were counted 418,017 times instead of
   1,029,370, but finding and comparing a kept answer costs about 700 instructions,
   nearly what the count costs.
+- Whole roads kept for any board where the ground, the rules and the unit are the same:
+  4,102 of 58,739 searches, but only 4% of the tiles looked at. Searches that find
+  nothing look at 12% of them, and closed ground is what is kept now (#13433).
 
 ⚠ A kept answer that is compared before each use pays only if it is dear and seldom
 thrown out. The list of tiles a city can work (#13412) cost 0.46% at first and saves
 0.44% now, with the same tiles kept. A seat's view has a `Rules` object of its own, so
 one list for view and board was thrown out by each in turn. And what an owner has learned
 differs between them, though it seldom changes what a tile pays: compare what is paid.
-
-- Whole roads kept for any board where the ground, the rules and the unit are the same:
-  4,102 of 58,739 searches, but only 4% of the tiles looked at. Searches that find
-  nothing look at 12% of them, and closed ground is what is kept now (#13433).
 
 ⚠ How often a kept answer is thrown out for one reason is not what that reason costs.
 Most cities thrown out by an ally's rank change for another reason too: sparing 16% of
