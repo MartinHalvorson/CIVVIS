@@ -256,5 +256,45 @@ UI.HasSentTurnComplete = function() return false end
 check("the end turn waits", CivvisQueue.requestEndTurn(79), false)
 check("while the visit is open", logged("activate:31:true"), 1)
 
+-- Series 6 Game 3 lost Civ VI 0.12 s after a delegation was let in 0.27 s behind a
+-- walk (2026-12-31, t104). A visit waits until the core rests, for two seconds at
+-- most, and a note left standing is opened the next turn.
+UI = setmetatable({}, { __index = function() return function() return false end end })
+UI.IsGameCoreBusy, UI.IsProcessingMessages = function() return false end, function() return false end
+for _, why in ipairs({ "IsGameCoreBusy", "IsProcessingMessages" }) do
+	fresh(80); add(40, "DIPLOMATIC_DELEGATION", 0, 900)
+	local idle = UI[why]
+	UI[why] = function() return true end
+	check(why .. ": the turn waits", trade.missionHolds(80), true)
+	clock = clock + 1
+	check(why .. ": and still", trade.missionHolds(80), true)
+	check(why .. ": nothing opened", logged("activate:40:true"), 0)
+	UI[why] = function() return false end
+	check(why .. ": at rest it is let in", trade.missionHolds(80), true)
+	check(why .. ": once", logged("activate:40:true"), 1)
+	open = {}; trade.missionHolds(80)
+	UI[why] = idle
+	trade.mission.tried = {}; trade.mission.turn = nil; trade.mission.busyTurn = nil
+end
+fresh(81); add(41, "DIPLOMATIC_DELEGATION", 0, 901)
+UI.IsGameCoreBusy = function() return true end
+trade.missionHolds(81); clock = clock + trade.OPEN_WAIT_SECONDS + 0.01
+check("a core that never rests: the turn may end", trade.missionHolds(81), false)
+check("with the note untouched", logged("activate:41:true"), 0)
+turn = 82
+for _ = 1, trade.OPEN_MISSION_ASKS do trade.missionHolds(82) end
+check("nor for ever when the clock stands", trade.missionHolds(82), false)
+UI.IsGameCoreBusy = function() return false end
+turn = 83
+check("the next turn lets it in", trade.missionHolds(83), true)
+check("the same note", logged("activate:41:true"), 1)
+open = {}; trade.missionHolds(83)
+fresh(84); add(42, "DIPLOMATIC_DELEGATION", 0, 902); CivvisQueue.unitOrderAt = clock
+check("behind a walk: the turn waits", trade.missionHolds(84), true)
+check("and nothing is opened", logged("activate:42:true"), 0)
+clock = clock + 0.2
+trade.missionHolds(84)
+check("0.2 s behind it: let in", logged("activate:42:true"), 1)
+
 if failures > 0 then error(failures .. " failed") end
 realPrint("all passed")
