@@ -7,7 +7,7 @@
 > RHAI scales from Prince through Emperor and Immortal (plus RHAI's own AI-only
 > bonuses). Want to play against CIVVIS AI in Civilization VI yourself? Get the
 > free Steam Workshop mod at
-> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) or
+> [Steam Mod: CIVVIS AI fix](https://civvis.ai/steam-mod-civvis-ai-fix/) or
 > browse live results on
 > [ELO Rankings](https://civvis.ai/charts/elo-rankings/).
 

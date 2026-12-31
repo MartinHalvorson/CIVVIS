@@ -22283,7 +22283,9 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 		for key, _ in pairs(theirs) do
 			if key ~= want then matches = false; end
 		end
-		if luxuryTurns and not readAll then matches = false; end
+		if (luxuryTurns or (pending.strategic and pending.quote_awaited)) and not readAll then
+			matches = false;
+		end
 	elseif pending ~= nil then
 		for key, amount in pairs(pending.gave or {}) do
 			offered = offered + 1;
@@ -22385,9 +22387,16 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 		end
 	end
 	local luxuryQuote = buying and trade.luxuryQuote(pending, worth);
+	-- China's Science seat (042750Z, t158) closed its Coal request on
+	-- the first refusal at 128 of 620 Gold. Keep the EQUALIZE session
+	-- for a possible quote. Never propose the refused deal back.
+	local coalQuote = buying and readAll and cfg.VictoryLane == "science" and pending.strategic
+		and pending.gave == nil and not pending.cash_bid_requested and pending.cash_offer_bid == nil
+		and activeSession ~= nil and activeSession.action == "EQUALIZE"
+		and type(pending.verb) == "string" and string.match(pending.verb, "^RESOURCE_COAL=%d+$") ~= nil;
 	local quoted = buying and type(pending.want) == "string"
 		and (string.find(pending.want, "^GREATWORK:") ~= nil
-			or pending.want == "OPEN_BORDERS" or luxuryQuote);
+			or pending.want == "OPEN_BORDERS" or luxuryQuote or coalQuote);
 	if quoted and not pending.quote_awaited and action == DealProposalAction.REJECTED
 			and activeSession ~= nil and activeSession.kind == "buy" and activeSession.sent
 			and matches and foreign == 0 and pay > 0 and withinBudget then
