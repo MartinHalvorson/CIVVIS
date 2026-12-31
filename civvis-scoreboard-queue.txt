@@ -7,7 +7,6 @@
 # 2026-12-29 Elo round 2 (The op's goal: accurate, sensible tables): every strategy once at each level, same builds, random leaders
 # 2026-12-30: game 20261231T054706Z hung at turn 70 (unfinished, unrated), put back
 # Stock run 20261231 (06:25 UTC), block A. T11 standard, separate no-diplo, no-diplo/religion and duels. Keep prior deals in order.
-religious c6nd DIFFICULTY_DEITY
 diplomatic c6 DIFFICULTY_DEITY
 diplomatic c6 DIFFICULTY_IMMORTAL
 diplomatic c6 DIFFICULTY_EMPEROR
