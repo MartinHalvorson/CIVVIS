@@ -65,6 +65,22 @@ impl AdvancedAi {
             && self.victory_target != Some(VictoryTarget::Religion)
     }
 
+    /// TRIAL, not for merging. Whether this seat races for a Great Prophet only to keep it
+    /// from the person: a held Prophet fills a religion's place, and this seat founds none.
+    /// Only where our seats can fill every place, and until the person has one.
+    pub(super) fn takes_a_prophet_from_the_person(&self, g: &Game, pid: usize) -> bool {
+        let majors = || g.players.iter().filter(|p| p.is_major() && p.alive);
+        let ours = majors().filter(|p| !g.is_human_seat(p.id)).count();
+        self.plays_planning_rules()
+            && self.leaves_the_prophets(g, pid)
+            && !g.players[pid].prophet_pending
+            && majors().count() <= CRUSADE_MAJORS
+            && ours >= g.max_religions()
+            && majors()
+                .filter(|p| g.is_human_seat(p.id))
+                .all(|p| p.religion.is_none() && !p.prophet_pending)
+    }
+
     /// Whether a religion `rival` founded is the one our own table plays for: this
     /// seat was told its table, one at it plays for Religion, and every computer
     /// seat is of that table. Where Civilization VI plays some of the rivals itself
