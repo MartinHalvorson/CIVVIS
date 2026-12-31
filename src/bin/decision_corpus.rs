@@ -57,6 +57,7 @@ use civvis::ai::{AdvancedAi, Ai, VictoryTarget};
 use civvis::game::{Action, Game, GameOptions, Item, RivalYieldCurve, VictoryConditions};
 use civvis::host_tactics::{HostTactics, HostTacticsSeat, FIRAXIS_RATES, RHAI_RATES};
 use civvis::rival_war_pace::{rollout_seed_offset, Pace, PacedSeat};
+use civvis::rng::Rng;
 use civvis::setup::{GameSpeed, MapScript};
 use civvis::Pos;
 use serde::{Deserialize, Serialize};
@@ -896,6 +897,19 @@ fn clear_rollout_rankers(ai: &mut AdvancedAi) {
     ai.set_war_decision_ranker(None);
 }
 
+/// The board one repeat is played on. Every candidate of a repeat meets the same
+/// dice, and every repeat other ones: with the board's own dice in all of them a
+/// fight, a village or a Barbarian camp would fall out the same way each time,
+/// and the mean over the repeats would keep that luck. Repeat 0 is the board as
+/// it stands, so `--rollout-repeats 1` plays as it always did.
+fn clone_world_for_repeat(world: &Game, repeat_index: usize) -> Game {
+    let mut sim = world.clone();
+    if repeat_index > 0 {
+        sim.rng = Rng::new(rollout_seed_offset(sim.rng.next_u64(), repeat_index));
+    }
+    sim
+}
+
 fn clone_seats_for_repeat(seats: &[EvalSeat], repeat_index: usize) -> Vec<EvalSeat> {
     seats
         .iter()
@@ -1241,7 +1255,7 @@ fn collect_game_decisions(
                         let mut end_turn_sum = 0u64;
 
                         for repeat_idx in 0..repeats {
-                            let mut sim = world.clone();
+                            let mut sim = clone_world_for_repeat(&world, repeat_idx);
                             let mut sim_seats = clone_seats_for_repeat(&seats, repeat_idx);
                             clear_rollout_rankers(&mut sim_seats[0].inner.ai);
                             sim_seats[0]
@@ -1410,7 +1424,7 @@ fn collect_prod_game_decisions(
                         let mut end_turn_sum = 0u64;
 
                         for repeat_idx in 0..repeats {
-                            let mut sim = world.clone();
+                            let mut sim = clone_world_for_repeat(&world, repeat_idx);
                             let mut sim_seats = clone_seats_for_repeat(&seats, repeat_idx);
                             clear_rollout_rankers(&mut sim_seats[0].inner.ai);
                             sim_seats[0].inner.ai.set_forced_early_prod(Some((
@@ -1697,7 +1711,7 @@ fn collect_war_game_decisions(
                                 let mut end_turn_sum = 0u64;
 
                                 for repeat_idx in 0..repeats {
-                                    let mut sim = world.clone();
+                                    let mut sim = clone_world_for_repeat(&world, repeat_idx);
                                     let mut sim_seats = clone_seats_for_repeat(&seats, repeat_idx);
                                     clear_rollout_rankers(&mut sim_seats[0].inner.ai);
                                     sim_seats[0]
@@ -1953,7 +1967,7 @@ fn collect_peace_game_decisions(
                     let mut end_turn_sum = 0u64;
 
                     for repeat_idx in 0..repeats {
-                        let mut sim = world.clone();
+                        let mut sim = clone_world_for_repeat(&world, repeat_idx);
                         let mut sim_seats = clone_seats_for_repeat(&seats, repeat_idx);
                         clear_rollout_rankers(&mut sim_seats[0].inner.ai);
                         sim_seats[0]
@@ -3105,6 +3119,24 @@ mod tests {
             repeat2[1].host.as_ref().unwrap().seed,
             seats[1].host.as_ref().unwrap().seed
         );
+    }
+
+    #[test]
+    fn a_repeat_rolls_its_own_dice_and_its_candidates_share_them() {
+        let (world, _) = build_deity_world(
+            DeityProfile::DeityNoDiploReligion,
+            95_210_002,
+            &WorldConfig::default(),
+        );
+        let dice = |repeat| {
+            let mut sim = clone_world_for_repeat(&world, repeat);
+            [(); 4].map(|()| sim.rng.next_u64())
+        };
+        let mut own = world.rng.clone();
+        assert_eq!(dice(0), [(); 4].map(|()| own.next_u64()));
+        assert_eq!(dice(1), dice(1), "two candidates of one repeat");
+        assert_ne!(dice(1), dice(0));
+        assert_ne!(dice(1), dice(2));
     }
 
     #[test]
