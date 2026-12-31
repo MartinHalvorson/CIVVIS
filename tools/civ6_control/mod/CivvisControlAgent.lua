@@ -35374,7 +35374,7 @@ CivvisQueue.drain = function(player, pid, turn)
 							if safe then ok, why = res1, res2;
 							else CivvisK.orderThrew(res1, row, turn, "queued_order"); end
 							if ok and row._civvis_admiral_ship then
-								CivvisQueue.admiralTransfer(pid, turn, subject, row, CivvisQueue.expectFor(row));
+								CivvisBoard.queueAdmiralTransfer(pid, turn, subject, row, CivvisQueue.expectFor(row));
 							end
 							if row == entry.approach_order then entry.approach_sent = ok; end
 							ran = ran + 1;
@@ -36089,7 +36089,7 @@ end;
 
 -- The walk can start in applyOrders or later, when the camera is ready.
 -- In either case wait for the same city before trying the transfer.
-CivvisQueue.admiralTransfer = function(pid, turn, subject, row, expect)
+CivvisBoard.queueAdmiralTransfer = function(pid, turn, subject, row, expect)
 	local want = row._civvis_move_want;
 	local transfer = { kind = "unit", verb = "MOVE_TO", subject = subject,
 		x = want[1], y = want[2], ship = row._civvis_admiral_ship,
@@ -40038,7 +40038,7 @@ local function applyOrders(player, pid, turn, rows)
 							emit("fishing_approach", { turn = turn, unit = subject, via = { row.x, row.y }, to = { tail.x, tail.y } });
 						end
 						if row._civvis_admiral_ship then
-							CivvisQueue.admiralTransfer(pid, turn, subject, row, firstRun[subject].expect);
+							CivvisBoard.queueAdmiralTransfer(pid, turn, subject, row, firstRun[subject].expect);
 						end
 					end
 				end
