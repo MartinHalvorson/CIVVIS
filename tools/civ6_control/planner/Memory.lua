@@ -36,11 +36,13 @@ do
     -- The sandbox can expose collectgarbage but deny a particular
     -- operation. A failed constructor must be able to free its stack
     -- before the ordinary table grows.
+    local function used_kb(collect)
+        local ok,kb = pcall(collect,"count")
+        if ok and type(kb)=="number" then return kb end
+    end
     local function can_sweep()
         local collect = collectgarbage
-        if not (collect and pcall) then return false end
-        local ok,kb = pcall(collect,"count")
-        if not ok or type(kb)~="number" then return false end
+        if not (collect and pcall and used_kb(collect)) then return false end
         local works,over = pcall(collect,"step",1)
         return works and type(over)=="boolean"
     end
@@ -89,15 +91,17 @@ do
     function M.sweep(tick)
         local collect, ends = collectgarbage, 0
         if not (collect and pcall and tick) then return end
-        local ok, before = pcall(collect,"count")
-        if not (ok and before) then return end
+        local before = used_kb(collect)
+        if not before then return end
         for _=1,20000 do
             tick()
             local fine, over = pcall(collect,"step",1000)
-            if not fine then return end
+            if not fine or type(over)~="boolean" then return end
             if over then
                 ends = ends+1
-                if ends==2 or collect("count")<before-20480 then return end
+                if ends==2 then return end
+                local now = used_kb(collect)
+                if not now or now<before-20480 then return end
             end
         end
     end

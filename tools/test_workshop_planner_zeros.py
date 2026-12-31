@@ -74,6 +74,39 @@ class PlannerZeros(unittest.TestCase):
             with self.subTest(mode=mode):
                 subprocess.run([LUA, "-", mode], input=code, check=True, text=True)
 
+    def test_cleanup_stops_when_the_host_changes_its_answer(self):
+        code = """
+        local M, initial, maximum = {}, 1, 512
+        local counts, steps = 0, 0
+        local mode = arg[1]
+        collectgarbage = function(action, work)
+            if action == "count" then
+                counts = counts + 1
+                if counts == 3 then
+                    if mode == "denied" then error("no more counts") end
+                    if mode == "empty" then return end
+                end
+                if counts == 2 and mode == "invalid" then return {} end
+                return 24000
+            end
+            if work == 1 then return false end
+            steps = steps + 1
+            if mode == "stub" then return end
+            return true
+        end
+        string.byte = function(_, _, last)
+            if last > 8192 then error("allocation refused") end
+        end
+        """ + self.memory.read_text(encoding="utf-8") + """
+        function M.step() end
+        local m = M.new()
+        assert(not m.room and m[16383] == 0)
+        assert(steps == (mode == "invalid" and 0 or 1))
+        """
+        for mode in ("denied", "empty", "invalid", "stub"):
+            with self.subTest(mode=mode):
+                subprocess.run([LUA, "-", mode], input=code, check=True, text=True)
+
     def test_stock_limit_skips_the_large_allocation(self):
         code = """
         local M, initial, maximum = {}, 1, 512
