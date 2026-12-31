@@ -11,6 +11,76 @@ use crate::world::Tile;
 /// the atlas is asked the most.
 const TURNS: u32 = 70;
 
+#[test]
+fn a_rebuilt_map_compares_every_tile_a_saved_site_can_read() {
+    use crate::world::WorldMap;
+
+    let mut g = Game::new_with(GameOptions::new(2, 44, 28, 3_770_014, TURNS, 0));
+    let ai = AdvancedAi::new();
+    let mut inputs = ai.settlement_inputs(&g, 0);
+    let reach = super::SITE_READS_WONDERS_WITHIN;
+    // Narrow cylinders, partial rows and all remainders of the width.
+    for width in [1, 3, 4, 7, 8, 44, 45, 46, 47] {
+        for map in [WorldMap::new(width, 13), WorldMap::arena(width, 13)] {
+            g.map = map;
+            inputs.topology = g.map.topology;
+            let ground = SettlementGround::new(&g, inputs, None);
+            for tile in g.map.tiles.values_mut() {
+                tile.hills = !tile.hills;
+            }
+            let mut atlas = SettlementAtlas::default();
+            atlas.values.ensure_map(&g.map);
+            atlas.growth.ensure_map(&g.map);
+            for col in [0, 3, 4, width / 2, width - 3, width - 1] {
+                if !(0..width).contains(&col) {
+                    continue;
+                }
+                for row in [0, 3, 4, 7, 8, 11, 12] {
+                    let pos = crate::hex::offset_to_axial(col, row);
+                    // Check the two maps independently. The whole can be
+                    // gone while its growth part is still worth keeping.
+                    if row % 2 == 0 {
+                        atlas.growth.insert(&g.map, pos, 0.0);
+                    } else {
+                        atlas.values.insert(&g.map, pos, 1.0);
+                    }
+                    let changed = atlas.plots_near_sites(&ground, &g).unwrap();
+                    if width >= 44 {
+                        assert!(changed.len() < g.map.tiles.len() / 2);
+                    }
+                    for plot in g.map.disk(pos, reach) {
+                        if g.map.tiles.contains_key(&plot) {
+                            assert!(changed.contains(&plot), "{width} {pos:?} missed {plot:?}");
+                        }
+                    }
+                    atlas.values.clear();
+                    atlas.growth.clear();
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn logged_writes_and_off_board_sites_use_the_general_comparison() {
+    let mut g = Game::new_with(GameOptions::new(2, 44, 28, 3_770_015, TURNS, 0));
+    let ai = AdvancedAi::new();
+    let ground = SettlementGround::new(&g, ai.settlement_inputs(&g, 0), None);
+    let mut atlas = SettlementAtlas::default();
+    let pos = crate::hex::offset_to_axial(0, 0);
+    atlas.values.insert(&g.map, pos, 1.0);
+    atlas.growth.insert(&g.map, pos, 1.0);
+    g.map.tiles.get_mut(&pos).unwrap().hills = !ground.tiles[&pos].hills;
+    assert!(atlas.plots_near_sites(&ground, &g).is_none());
+    let tiles = g.map.tiles.values().copied().collect();
+    g.map.tiles.replace_tiles_in_order(tiles);
+    assert_eq!(atlas.plots_near_sites(&ground, &g), Some(vec![pos]));
+    atlas.growth.insert(&g.map, (-20, -20), 1.0);
+    assert!(atlas.plots_near_sites(&ground, &g).is_none());
+    let changed = ground.changed_plots(&g, None, Some(&atlas)).unwrap();
+    assert!(changed.iter().any(|change| change.plot == pos));
+}
+
 /// One native game of four production players and three city-states, the
 /// atlas set up as `test` says. Returns the final board and how many kept
 /// values the audit checked.

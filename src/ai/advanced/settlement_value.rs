@@ -1788,7 +1788,7 @@ impl AdvancedAi {
                 // brings an answer on fresh water, and comparing the ground
                 // that often costs more than the scores it keeps.
                 let changed = (ground.same_context(g, inputs) && ground.same_water(g))
-                    .then(|| ground.changed_plots(g, explored))
+                    .then(|| ground.changed_plots(g, explored, None))
                     .flatten();
                 match changed {
                     Some(changed) => {
@@ -3549,9 +3549,13 @@ impl SettlementGround {
         &self,
         g: &Game,
         explored: Option<&crate::explored_set::ExploredSet>,
+        atlas: Option<&SettlementAtlas>,
     ) -> Option<Vec<ChangedPlot>> {
         let mut changed = Vec::new();
-        for plot in self.tiles.differing_positions(&g.map.tiles)? {
+        let plots = atlas
+            .and_then(|atlas| atlas.plots_near_sites(self, g))
+            .or_else(|| self.tiles.differing_positions(&g.map.tiles))?;
+        for plot in plots {
             let (mut old, new) = (self.tiles[&plot], &g.map.tiles[&plot]);
             if old.owner_city != new.owner_city
                 && self.city_then(old.owner_city) == city_now(g, new.owner_city)
@@ -3682,6 +3686,93 @@ fn growth_reach(reach: i32) -> i32 {
 }
 
 impl SettlementAtlas {
+    /// A rebuilt Workshop board can have no history in common with the last
+    /// one. Comparing every field of every tile in Lua is expensive. Only
+    /// compare tiles that could dislodge a value this atlas actually holds.
+    /// All the non-tile inputs, including transfers of city numbers, are
+    /// still checked independently by `changed_plots` and `restart`.
+    fn plots_near_sites(&self, ground: &SettlementGround, g: &Game) -> Option<Vec<Pos>> {
+        use crate::world::Topology;
+
+        let tiles = &g.map.tiles;
+        let old = &ground.tiles;
+        if !cfg!(any(
+            test,
+            all(target_arch = "wasm32", feature = "embedded-orders")
+        )) || !matches!(g.map.topology, Topology::Rectangle | Topology::Cylinder)
+            || g.map.sphere().is_some()
+            || !tiles.is_complete_dense()
+            || !old.weak_token().same_shape(tiles)
+            || !Arc::ptr_eq(old.slot_arc(), tiles.slot_arc())
+            || tiles.single_writes_since_state(old.state_id()).is_some()
+            || [&self.values, &self.growth]
+                .into_iter()
+                .any(|scores| !scores.unslotted.is_empty() || !scores.matches_grid(tiles))
+        {
+            return None;
+        }
+        let width = usize::try_from(g.map.width).ok()?;
+        let height = usize::try_from(g.map.height).ok()?;
+        let slots = tiles.slot_slice();
+        if width == 0
+            || height == 0
+            || width.checked_mul(height)? != slots.len()
+            || slots.len() != tiles.len()
+        {
+            return None;
+        }
+
+        // A hex step changes each offset coordinate by at most one.
+        // Group plots in squares as wide as the farthest read. A site's
+        // square and eight neighbours cover it, even across the seam if
+        // the last column absorbs the remainder. Counting the seam on a
+        // rectangle too only makes us check some extra ground.
+        const SIDE: usize = SITE_READS_WONDERS_WITHIN as usize;
+        let before = old.values().as_slice();
+        let after = tiles.values().as_slice();
+        let across = (width / SIDE).max(1);
+        let mut near = vec![false; (height.div_ceil(SIDE) + 2) * across];
+        for (y, row) in slots.chunks_exact(width).enumerate() {
+            for (x, &i) in row.iter().enumerate() {
+                let i = i as usize;
+                if before[i].pos != after[i].pos {
+                    return None;
+                }
+                // Empty slots hold this NaN. Any other bit pattern, even
+                // another NaN, can only enlarge the region we check.
+                if self.growth.by_slot[i].to_bits() == f64::NAN.to_bits()
+                    && self.values.by_slot[i].to_bits() == f64::NAN.to_bits()
+                {
+                    continue;
+                }
+                let c = (x / SIDE).min(across - 1);
+                let left = if c == 0 { across - 1 } else { c - 1 };
+                let right = if c + 1 == across { 0 } else { c + 1 };
+                // One padding row above and one below.
+                for r in y / SIDE..y / SIDE + 3 {
+                    near[r * across + left] = true;
+                    near[r * across + c] = true;
+                    near[r * across + right] = true;
+                }
+            }
+        }
+        let mut changed = Vec::new();
+        for (y, row) in slots.chunks_exact(width).enumerate() {
+            for (x, block) in row.chunks(SIDE).enumerate() {
+                if !near[(1 + y / SIDE) * across + x.min(across - 1)] {
+                    continue;
+                }
+                for &slot in block {
+                    let i = slot as usize;
+                    if !before[i].same_contents(&after[i]) {
+                        changed.push(after[i].pos);
+                    }
+                }
+            }
+        }
+        Some(changed)
+    }
+
     /// Refresh the atlas after a change of turn, view or settlement inputs.
     ///
     /// It used to start empty. A static value reads only the ground within
@@ -3709,7 +3800,7 @@ impl SettlementAtlas {
             .as_ref()
             .filter(|ground| !forget && !few && ground.same_growth_context(g, inputs));
         let same_context = ground.is_some_and(|ground| ground.same_context(g, inputs));
-        match ground.and_then(|ground| ground.changed_plots(g, explored)) {
+        match ground.and_then(|ground| ground.changed_plots(g, explored, Some(self))) {
             Some(changed) => {
                 if !same_context {
                     self.values.clear();
