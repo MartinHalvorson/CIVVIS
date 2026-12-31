@@ -492,11 +492,8 @@ fn a_city_keeps_its_rates_until_its_land_pays_something_else() {
     assert_ne!(told(&g, 0).1.stamp, routed.stamp, "its own cards");
 }
 
-/// Whatever is written on the land of two neighbours and around it, both are told what they
-/// make.
-#[test]
-fn kept_rates_follow_every_change_of_the_ground() {
-    let (mut g, _, away, _) = board();
+/// Player 1's city, and a second one it has five tiles or fewer from there, both grown.
+fn two_sisters(g: &mut Game, away: u32) -> u32 {
     let center = g.cities[&away].pos;
     let near = (g.wring(center, 5).into_iter()).find(|&at| {
         let tile = &g.map.tiles[&at];
@@ -506,86 +503,186 @@ fn kept_rates_follow_every_change_of_the_ground() {
     for city in [away, sister] {
         g.cities.get_mut(&city).unwrap().pop = 14;
     }
+    sister
+}
+
+/// Changes one tile around `away` in one of ten ways.
+fn change_the_ground(g: &mut Game, rng: &mut crate::rng::Rng, away: u32, sister: u32) {
+    let center = g.cities[&away].pos;
     let sites: Vec<Pos> = (1..=5).flat_map(|ring| g.wring(center, ring)).collect();
+    let at = sites[rng.below(sites.len())];
+    if g.city_at(at).is_some() {
+        return;
+    }
+    let pick = |rng: &mut crate::rng::Rng, names: &[&str]| Name::new(names[rng.below(names.len())]);
+    match rng.below(10) {
+        0 => {
+            let kind = pick(
+                rng,
+                &["plains", "grassland", "desert", "tundra", "mountain"],
+            );
+            g.map.tiles.get_mut(&at).unwrap().terrain = kind;
+        }
+        1 => {
+            let kind = pick(rng, &["forest", "jungle", "marsh", "geothermal_fissure"]);
+            let grows = rng.below(2) == 0;
+            g.map.tiles.get_mut(&at).unwrap().feature = grows.then_some(kind);
+        }
+        2 => {
+            let kind = pick(rng, &["tea", "coffee", "aluminum", "wheat", "silk"]);
+            g.map.tiles.get_mut(&at).unwrap().resource = Some(kind);
+        }
+        3 => {
+            let kind = pick(rng, &["mine", "farm", "plantation", "seaside_resort"]);
+            g.map.tiles.get_mut(&at).unwrap().improvement = Some(kind);
+        }
+        4 => g.map.tiles.get_mut(&at).unwrap().pillaged ^= true,
+        5 => g.map.tiles.get_mut(&at).unwrap().disaster_science += 1,
+        6 => g.map.tiles.get_mut(&at).unwrap().build_road(1),
+        8 if rng.below(6) == 0 => {
+            let tile = g.map.tiles.get_mut(&at).unwrap();
+            tile.terrain = crate::name!("coast");
+            (tile.submerged, tile.hills, tile.pillaged) = (true, false, false);
+            (tile.feature, tile.resource, tile.improvement) = (None, None, None);
+        }
+        7 => {
+            // The one sister gives the other a plot and gets another for it.
+            let given = |g: &Game, city: u32| {
+                let plots = g.cities[&city].owned_tiles.iter().copied();
+                let mut plots = plots.filter(|&at| g.city_at(at).is_none());
+                plots.find(|at| g.map.tiles[at].district.is_none())
+            };
+            if let (Some(one), Some(other)) = (given(g, away), given(g, sister)) {
+                for (plot, from, to) in [(one, away, sister), (other, sister, away)] {
+                    let giver = g.cities.get_mut(&from).unwrap();
+                    giver.owned_tiles.retain(|&own| own != plot);
+                    g.cities.get_mut(&to).unwrap().owned_tiles.push(plot);
+                    let tile = g.map.tiles.get_mut(&plot).unwrap();
+                    tile.change_hands(Some(to));
+                }
+            }
+        }
+        _ => {
+            let owner = g.map.tiles[&at].owner_city;
+            let campus = crate::name!("campus");
+            if let Some(owner) =
+                owner.filter(|owner| !g.cities[owner].districts.contains_key(campus))
+            {
+                g.map.tiles.get_mut(&at).unwrap().district = Some(campus);
+                g.cities
+                    .get_mut(&owner)
+                    .unwrap()
+                    .districts
+                    .insert(campus, at);
+            }
+        }
+    }
+}
+
+/// Whatever is written on the land of two neighbours and around it, both are told what they
+/// make.
+#[test]
+fn kept_rates_follow_every_change_of_the_ground() {
+    let (mut g, _, away, _) = board();
+    let sister = two_sisters(&mut g, away);
     let mut rng = crate::rng::Rng::new(20_261_231);
     let (mut changed, mut before) = (0, (0.0, 0.0));
     for _ in 0..800 {
-        let at = sites[rng.below(sites.len())];
-        if g.city_at(at).is_some() {
-            continue;
-        }
-        let pick =
-            |rng: &mut crate::rng::Rng, names: &[&str]| Name::new(names[rng.below(names.len())]);
-        match rng.below(10) {
-            0 => {
-                let kind = pick(
-                    &mut rng,
-                    &["plains", "grassland", "desert", "tundra", "mountain"],
-                );
-                g.map.tiles.get_mut(&at).unwrap().terrain = kind;
-            }
-            1 => {
-                let kind = pick(
-                    &mut rng,
-                    &["forest", "jungle", "marsh", "geothermal_fissure"],
-                );
-                let grows = rng.below(2) == 0;
-                g.map.tiles.get_mut(&at).unwrap().feature = grows.then_some(kind);
-            }
-            2 => {
-                let kind = pick(&mut rng, &["tea", "coffee", "aluminum", "wheat", "silk"]);
-                g.map.tiles.get_mut(&at).unwrap().resource = Some(kind);
-            }
-            3 => {
-                let kind = pick(&mut rng, &["mine", "farm", "plantation", "seaside_resort"]);
-                g.map.tiles.get_mut(&at).unwrap().improvement = Some(kind);
-            }
-            4 => g.map.tiles.get_mut(&at).unwrap().pillaged ^= true,
-            5 => g.map.tiles.get_mut(&at).unwrap().disaster_science += 1,
-            6 => g.map.tiles.get_mut(&at).unwrap().build_road(1),
-            8 if rng.below(6) == 0 => {
-                let tile = g.map.tiles.get_mut(&at).unwrap();
-                tile.terrain = crate::name!("coast");
-                (tile.submerged, tile.hills, tile.pillaged) = (true, false, false);
-                (tile.feature, tile.resource, tile.improvement) = (None, None, None);
-            }
-            7 => {
-                // The one sister gives the other a plot and gets another for it.
-                let given = |g: &Game, city: u32| {
-                    let plots = g.cities[&city].owned_tiles.iter().copied();
-                    let mut plots = plots.filter(|&at| g.city_at(at).is_none());
-                    plots.find(|at| g.map.tiles[at].district.is_none())
-                };
-                if let (Some(one), Some(other)) = (given(&g, away), given(&g, sister)) {
-                    for (plot, from, to) in [(one, away, sister), (other, sister, away)] {
-                        let giver = g.cities.get_mut(&from).unwrap();
-                        giver.owned_tiles.retain(|&own| own != plot);
-                        g.cities.get_mut(&to).unwrap().owned_tiles.push(plot);
-                        let tile = g.map.tiles.get_mut(&plot).unwrap();
-                        tile.change_hands(Some(to));
-                    }
-                }
-            }
-            _ => {
-                let owner = g.map.tiles[&at].owner_city;
-                let campus = crate::name!("campus");
-                if let Some(owner) =
-                    owner.filter(|owner| !g.cities[owner].districts.contains_key(campus))
-                {
-                    g.map.tiles.get_mut(&at).unwrap().district = Some(campus);
-                    g.cities
-                        .get_mut(&owner)
-                        .unwrap()
-                        .districts
-                        .insert(campus, at);
-                }
-            }
-        }
+        change_the_ground(&mut g, &mut rng, away, sister);
         let (now, _) = told(&g, 1);
         changed += usize::from(now != before);
         before = now;
     }
     assert!(changed > 40, "fixture: {changed} changes");
+}
+
+/// Player 0 looks at the cities of player 1 from all around them.
+fn watched(g: &mut Game, cities: [u32; 2]) {
+    for city in cities {
+        let center = g.cities[&city].pos;
+        for at in g.wring(center, 2) {
+            g.spawn_unit("scout", 0, at);
+        }
+    }
+    g.refresh_all_visibility();
+}
+
+/// What the view of player 0 makes of player 1's cities: its Science and Culture, which has
+/// to be what the view itself makes of them, and the signature each city is kept under.
+fn modelled(g: &Game) -> ((f64, f64), Vec<(u32, u64)>) {
+    let mut view = g.player_decision_view(0);
+    view.board_written();
+    let modelled = view.public_science_and_culture(1);
+    let mut clean = g.clone();
+    clean.board_written();
+    let made = clean.public_science_and_culture(1);
+    let unseen = view.yield_correction(1).expect("a met civilization");
+    assert_eq!(unseen.science, made.0 - modelled.0);
+    assert_eq!(unseen.culture, made.1 - modelled.1);
+    let rates = g.query_memo.public_city_rates.borrow();
+    let kept = rates.view_modeled[0].as_ref().unwrap();
+    let cities = &kept.entries[1].as_ref().expect("a city in sight").per_city;
+    (
+        modelled,
+        cities.iter().map(|kept| (kept.0, kept.1)).collect(),
+    )
+}
+
+/// The same of what a player sees of them.
+#[test]
+fn a_view_follows_every_change_of_a_rivals_ground() {
+    let (mut g, _, away, _) = board();
+    let sister = two_sisters(&mut g, away);
+    watched(&mut g, [away, sister]);
+    let mut rng = crate::rng::Rng::new(20_270_101);
+    let (mut changed, mut before) = (0, (0.0, 0.0));
+    for _ in 0..400 {
+        change_the_ground(&mut g, &mut rng, away, sister);
+        let (now, _) = modelled(&g);
+        changed += usize::from(now != before);
+        before = now;
+    }
+    assert!(changed > 20, "fixture: {changed} changes");
+}
+
+#[test]
+fn a_view_keeps_a_rivals_city_while_its_sister_grows() {
+    let (mut g, home, away, _) = board();
+    let sister = two_sisters(&mut g, away);
+    watched(&mut g, [away, sister]);
+    send(&mut g, home, away);
+    let (_, kept) = modelled(&g);
+    assert_eq!(kept.len(), 2);
+    let of = |cities: &[(u32, u64)], city: u32| {
+        let mut cities = cities.iter();
+        cities.find(|kept| kept.0 == city).unwrap().1
+    };
+
+    g.cities.get_mut(&sister).unwrap().pop += 1;
+    let (_, now) = modelled(&g);
+    assert_eq!(of(&now, away), of(&kept, away), "it did not grow");
+    assert_ne!(of(&now, sister), of(&kept, sister));
+
+    // Far off, the ground changes, and the route is known by another way.
+    let center = g.cities[&home].pos;
+    g.map.tiles.get_mut(&g.nbrs(center)[0]).unwrap().terrain = crate::name!("mountain");
+    g.route_ways[0].share += 1;
+    let (_, later) = modelled(&g);
+    assert_eq!(later, now);
+}
+
+#[test]
+fn a_view_pays_a_rivals_rink_for_the_viewers_own_stadium() {
+    let (mut g, home, away, _) = board();
+    let kind = "entertainment_complex";
+    let (plot, _) = next_door(&mut g, away, home, kind, &["arena", "zoo"]);
+    g.map.tiles.get_mut(&plot).unwrap().improvement = Some(crate::name!("ice_hockey_rink"));
+    watched(&mut g, [away, away]);
+    let ((_, before), _) = modelled(&g);
+    let stadium = crate::name!("stadium");
+    assert!(g.complete_item(0, home, &Item::Building { building: stadium }));
+    let ((_, paid), _) = modelled(&g);
+    assert!(paid > before, "{before} {paid}");
 }
 
 #[test]

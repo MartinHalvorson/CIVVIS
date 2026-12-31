@@ -53,7 +53,6 @@ struct OwnCities {
     /// What working the yields out left behind, for the view to take over.
     kept: Option<(KeptDerivations, u64)>,
     luxuries: Option<BTreeMap<u32, i64>>,
-    stamps: Option<OwnerRatesStamp>,
 }
 
 /// What a player's strategic income depends on.
@@ -222,11 +221,8 @@ impl Game {
             hidden_unit_at_home,
             &rated,
             &has_view_city,
-            &met_minors,
             carry_yields,
-            rates.as_deref(),
-            own.stamps,
-            tiles.view_tiles_delta.as_ref(),
+            rates.is_some(),
         );
         let readings: Vec<(f64, f64)> = (rated.iter())
             .map(|&other| match rates.as_deref() {
@@ -425,7 +421,6 @@ impl Game {
             loyalty,
             kept,
             luxuries,
-            stamps,
         }
     }
 
