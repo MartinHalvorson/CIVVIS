@@ -68,6 +68,21 @@ const press = label => buttons[["-era", "-10", "-1", "+1", "+10", "+era"].indexO
 const off = () => buttons.map(b => b.disabled ? 1 : 0).join("");
 """
 
+# Run the board's key handler against the same turn buttons and engine.
+KEYBOARD = """
+let keydown, modal = false;
+const window = {}, cities = [], cycleCity = by => cities.push(by);
+const screenHoldsKeyboard = () => modal, debuggerView = () => false;
+document.addEventListener = (type, listener) => { if (type === "keydown") keydown = listener; };
+document.querySelector = selector => buttons.find(b => selector === `#seek-row button[data-seek="${b.dataset.seek}"]`);
+for (const button of buttons) button.click = () => button.onclick();
+function key(name, options = {}) {
+  let handled = false;
+  keydown({key: name, preventDefault() { handled = true; }, ...options});
+  return handled;
+}
+""" + APP[APP.index("const CIVVIS_SHORTCUTS = ["):APP.index("function anyScreenOpen()")]
+
 
 @unittest.skipUnless(shutil.which("node"), "no node on this host; CI runners have one")
 class TheTurnButtonsMoveTheSimulation(unittest.TestCase):
@@ -76,6 +91,32 @@ class TheTurnButtonsMoveTheSimulation(unittest.TestCase):
         done = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
+
+    def test_arrows_step_turns_while_watching_and_cities_while_playing(self):
+        out = self.play("""
+            const right = key("ArrowRight"); key("ArrowRight", {repeat: true}); await settled();
+            const forward = state.turn, left = key("ArrowLeft"); await settled();
+            SPEC = false; key("ArrowLeft"); key("ArrowRight");
+            console.log(JSON.stringify([right, forward, left, state.turn, cities, errors]));
+        """, KEYBOARD)
+        self.assertEqual(out, [True, 31, True, 30, [-1, 1], []])
+
+    def test_arrows_leave_controls_and_unavailable_turns_alone(self):
+        out = self.play("""
+            const right = options => key("ArrowRight", options);
+            const handled = ["shiftKey", "ctrlKey", "metaKey", "altKey", "defaultPrevented", "isComposing"]
+              .map(flag => right({[flag]: true}));
+            for (const tagName of ["INPUT", "SELECT", "TEXTAREA"]) {
+              document.activeElement = {tagName}; handled.push(right());
+            }
+            document.activeElement = {isContentEditable: true}; handled.push(right());
+            document.activeElement = null; modal = true; handled.push(right()); modal = false;
+            engine.turn = 1; state = stateNow(); syncTurnSeek(state); handled.push(key("ArrowLeft"));
+            engine.turn = 60; state = stateNow(); syncTurnSeek(state); handled.push(right());
+            state = {turn: 30}; syncTurnSeek(state); handled.push(key("ArrowLeft"));
+            await settled(); console.log(JSON.stringify([handled.some(Boolean), engine.asked, cities]));
+        """, KEYBOARD)
+        self.assertEqual(out, [False, [], []])
 
     def test_each_button_goes_where_it_says(self):
         for label, to in (("-10", 20), ("-1", 29), ("+1", 31), ("+10", 40), ("-era", 20), ("+era", 45)):
