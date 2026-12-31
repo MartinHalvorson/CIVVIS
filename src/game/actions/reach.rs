@@ -132,12 +132,22 @@ fn fold_dealings(p: &Player, mut watch: u64) -> u64 {
 
 impl Game {
     pub fn apply(&mut self, pid: usize, action: &Action) -> Result<(), String> {
+        if self.query_memo.keeps_rival_yields.get() {
+            let line = format!(
+                "{:p} {:?} turn {} p{pid} {action:?}",
+                self, self.planning_role, self.turn
+            );
+            crate::game::city::trail(line);
+        }
         let watch = self.watch(pid, action);
         let abroad = self.felt_abroad(pid);
         let steps = matches!(watch, Watch::Step { .. });
         self.query_memo.action_begins(watch.meanwhile());
         let may_earn = self.may_earn_a_boost(pid, action);
         let result = self.take(pid, action);
+        if self.query_memo.keeps_rival_yields.get() {
+            crate::game::city::trail(format!("  -> {result:?} {}", self.nan_madol_now()));
+        }
         self.stop_watching(pid, watch, abroad, result.is_ok());
         if result.is_ok() {
             self.earn_boosts_at_once(pid, may_earn);

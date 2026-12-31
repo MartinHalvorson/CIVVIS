@@ -3849,6 +3849,7 @@ impl Game {
     /// Something about the board was written without an action and without
     /// touching a tile. Drops what [`Game::keep_rival_yields`] holds.
     pub fn board_written(&mut self) {
+        trail(format!("board_written {:p}", self));
         self.query_memo.rival_yields.borrow_mut().clear();
         self.query_memo.own_yields.borrow_mut().clear();
     }
@@ -4313,13 +4314,23 @@ impl Game {
                 self.district_yields_uncached(dname, dpos)
             };
             memo.auditing_rival_yields.set(false);
-            assert!(
-                fresh == kept,
-                "a kept district yield went stale: district {dname} at {dpos:?} in city {cid} of \
-                 seat {owner} on turn {} while seat {} acts. Kept {kept:?}, board gives {fresh:?}.",
-                self.turn,
-                self.current,
-            );
+            if fresh != kept {
+                let trace = std::backtrace::Backtrace::force_capture().to_string();
+                let frames: Vec<&str> = (trace.lines())
+                    .filter(|line| line.contains("civvis"))
+                    .take(40)
+                    .collect();
+                panic!(
+                    "a kept district yield went stale: district {dname} at {dpos:?} in city {cid} of \
+                     seat {owner} on turn {} while seat {} acts. Kept {kept:?}, board gives {fresh:?}.\n\
+                     NOW {}\nFRAMES {}\nTRAIL {}",
+                    self.turn,
+                    self.current,
+                    self.nan_madol_now(),
+                    frames.join(" < "),
+                    TRAIL.with(|t| t.borrow().iter().cloned().collect::<Vec<_>>().join("\n  ")),
+                );
+            }
         }
         Some(kept)
     }
@@ -4334,6 +4345,13 @@ impl Game {
         ys: Yields,
     ) {
         if let Some(held) = self.kept_derivations_for(owner) {
+            if self.audits_kept_yields() && dname == crate::name!("entertainment_complex") {
+                trail(format!(
+                    "keep city {cid} culture {} {}",
+                    ys.culture,
+                    self.nan_madol_now()
+                ));
+            }
             let mut map = held.borrow_mut();
             let list = map.district_yields.entry(cid).or_default();
             if let Some(existing) = list.iter_mut().find(|(n, p, _)| *n == dname && *p == dpos) {
@@ -7827,5 +7845,66 @@ mod adj_yield_mask_tests {
             after.production > before.production,
             "a Factory in c1 reaches c0 under Mexico City: before={before:?} after={after:?}"
         );
+    }
+}
+
+thread_local! {
+    static TRAIL: std::cell::RefCell<std::collections::VecDeque<String>> =
+        const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
+}
+
+pub(in crate::game) fn trail(line: String) {
+    TRAIL.with(|t| {
+        let mut t = t.borrow_mut();
+        if t.len() >= 90 {
+            t.pop_front();
+        }
+        t.push_back(line);
+    });
+}
+
+impl Game {
+    pub(in crate::game) fn nan_madol_now(&self) -> String {
+        let minor = self
+            .players
+            .iter()
+            .find(|p| p.is_minor && p.civ == "Nan Madol");
+        let rows: Vec<String> = (self.players.iter())
+            .filter(|p| !p.is_minor)
+            .map(|p| {
+                let m = minor.map_or(0, |m| m.id);
+                format!(
+                    "p{} raw{:?} eff{} post{:?} gov{:?}",
+                    p.id,
+                    p.envoys.iter().find(|(x, _)| *x == m),
+                    self.envoys_at(p.id, m),
+                    self.emissary_minor(p.id),
+                    p.governor_roster
+                        .iter()
+                        .map(|(n, g)| format!(
+                            "{n}@{:?}/{}/{}",
+                            g.city, g.assigned_turn, g.disabled_until
+                        ))
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .collect();
+        format!(
+            "[{:p} role {:?} turn {} current {} acting {} tiles {} players {}/{} minor {:?} alive {:?} suzerain {:?} uncached {:?} effects {:?} | {}]",
+            self,
+            self.planning_role,
+            self.turn,
+            self.current,
+            self.query_memo.acting.get(),
+            self.map.tiles.epoch(),
+            self.players.epoch(),
+            self.players.epoch_beyond_sight(),
+            minor.map(|m| m.id),
+            minor.map(|m| m.alive),
+            minor.map(|m| self.suzerain_of(m.id)),
+            minor.map(|m| self.suzerain_of_uncached(m.id)),
+            self.active_congress_effects,
+            rows.join("; "),
+        )
     }
 }
