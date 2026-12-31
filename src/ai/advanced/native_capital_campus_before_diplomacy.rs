@@ -114,7 +114,7 @@ impl AdvancedAi {
             || ours <= 0.0
             || !rivals.iter().any(|rival| {
                 g.has_met(pid, rival.id)
-                    && g.observed_yield_adjustments.contains_key(&rival.id)
+                    && g.has_yield_correction(rival.id)
                     && Self::seat_science_per_turn(g, rival.id) >= RIVAL_SCIENCE_RATIO * ours
             })
         {

@@ -1,17 +1,17 @@
 # Elo for Civ AI Agents
 
-> **Looking for the live ratings?** Browse the [ELO Rankings](https://civvis.ai/charts/elo-rankings/) leaderboard, or try these AI strategies inside your own Civilization VI games with the free Steam Workshop mod on [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/).
+> **Looking for the live ratings?** Browse the [ELO Rankings](https://civvis.ai/charts/elo-rankings/) leaderboard, or play against these AI strategies inside Civilization VI with the free [CIVVIS AI fix Steam Workshop mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201) ([setup guide](https://civvis.ai/battle-civvis-ai-in-civ-6/)) — normal Civ VI rules (no modded units or balance changes), fast deterministic AI (not an LLM) running 100% offline in Single Player, proven beating Lv 8 Deity with zero AI bonuses.
 
 ## In plain English
 
 - **How to read the numbers:** Just like chess Elo, **Lv 4 (Prince) is anchored at 1000**, and by definition of the logistic Elo scale, a **400-point** gap corresponds to roughly **10-to-1** win odds in a head-to-head match.
-- **Compare within the same column:** **Firaxis play** ratings come from real Civilization VI games against Civ VI's built-in AI and AI mods; **CIVVIS self-play** ratings come from games inside the fast CIVVIS simulator. Keep each scale separate.
+- **Compare within the same column:** **Firaxis play** ratings come from real Civilization VI games against Civ VI's built-in AI and AI mods; **CIVVIS self-play** ratings come from games inside the fast CIVVIS simulator (checking **Cheating** in self-play also shows CIVVIS strategies rated with King–Deity AI bonuses alongside Firaxis stand-ins). Keep each scale separate.
 - **How player names work:** Every entry follows **Level · Player · Version** (for example, `Lv 4 (Prince) CIVVIS LeapOfFaith 20261224` for a no-bonus CIVVIS strategy, or `Lv 8 (Deity) Firaxis` for Civ VI's built-in Deity AI). See [What a player is called](#what-a-player-is-called).
 - **No hidden cheats:** Every CIVVIS agent plans strictly through fog of war on only what its civilization can see. Handicap bonuses are tracked separately on the [Scale of Cheating](CHEAT_SCALE.md).
 
 ---
 
-A **Civ AI Agent** is one of our controllers frozen at a named genome and given
+A **Civ AI Agent** is one of CIVVIS's controllers frozen at a named genome and given
 a gamer handle: `SiegeTheDay` comes for your capital, `MoonshotFactory` races to
 the launch pad. Each one carries a measured Elo, and the scale is pinned to
 Civilization VI's own difficulty levels, so somebody who beats that game at

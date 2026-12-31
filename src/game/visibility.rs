@@ -5702,8 +5702,7 @@ impl Game {
         let mut cities: BTreeMap<u32, &RememberedCity> = BTreeMap::new();
         for other in members.iter().filter(|&&other| other != pid) {
             let other = &self.players[*other];
-            let unknown = |pos: &&Pos| !seat.explored.contains(pos);
-            news.ground.extend(other.explored.iter().filter(unknown));
+            news.ground.extend(other.explored.beyond(&seat.explored));
             let theirs = &other.remembered_tiles;
             for (pos, tile) in theirs.iter() {
                 let (seen, known) = (theirs.seen_turn(pos), mine.seen_turn(pos));

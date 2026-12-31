@@ -98,7 +98,10 @@ const LOCAL_EMERGENCY: i32 = 6;
 const FAR_FROM_HOME: i32 = 8;
 
 /// `wounded-spreader-spends-far-from-home`: a target this near is one turn
-/// of a spreader's movement on open ground.
+/// of a spreader's movement on open ground. Whole simulated Deity games on the
+/// same maps, 450 a row, against 4: without the rule 14 won and 31 lost; 2
+/// tiles 19 and 21; half the way home 9 and 19; anything nearer than home 14
+/// and 20 (`docs/VICTORY_GENES.md`).
 const SPEND_REACH: i32 = 4;
 
 /// How far from a religious unit a soldier at war with us is read. A unit

@@ -1,4 +1,4 @@
-"""Short names for the local variables of a Lua 5.1 script.
+"""Short names for the local variables of a Lua 5.1 script, and for globals that are its own.
 
 Civ VI drops a script of about 1 MiB without a word, and the agent is close to that
 (`LUA_SIZE_KNOWN_GOOD` in install.py). A program does not care what its local variables are
@@ -6,7 +6,8 @@ called. A person who reads an error message does, so a long name keeps its begin
 
     python3 tools/civ6_control/lua_names.py [SHORT...]
 
-says what it stands for. Names of fields and of globals are never touched. The script is
+says what it stands for. Names of fields are never touched. A global gets a short name only
+if the caller says that nobody else knows it, and that one starts with `_`. The script is
 read by Lua's grammar, because only that tells a local from a global with the same name.
 """
 
@@ -30,7 +31,7 @@ _BINARY = frozenset("+ - * / ^ % .. < <= > >= == ~= and or".split())
 
 class _Reader:
     """Walks a script once. `locals` gets every place a local variable is named, in
-    order, `globals` every global name."""
+    order, `shared` the same for the globals, and `globals` every name of one."""
 
     def __init__(self, code: str) -> None:
         self.code, self.at = code, 0
@@ -39,6 +40,7 @@ class _Reader:
         self.tokens.append((len(code), ""))  # nothing in a script is an empty token
         self.scopes: list[set[str]] = []
         self.locals: list[tuple[int, str]] = []
+        self.shared: list[tuple[int, str]] = []
         self.globals: set[str] = set()
         self.block("")
 
@@ -80,6 +82,7 @@ class _Reader:
         if any(place[1] in scope for scope in self.scopes):
             self.locals.append(place)
         else:
+            self.shared.append(place)
             self.globals.add(place[1])
 
     def block(self, *ends: str, names: Iterable[str] = ()) -> None:
@@ -226,6 +229,11 @@ class _Reader:
                 return
 
 
+def strings(code: str) -> list[str]:
+    """Every string in the script, as it is written."""
+    return [text for text in _TOKEN.findall(code) if text[:1] in ('"', "'")]
+
+
 def _shorter(name: str, most: int) -> Iterable[str]:
     yield name[:most]
     first, *others = re.findall(r"[A-Z]?[a-z]+|[A-Z]+|[\d_]+", name)
@@ -246,13 +254,17 @@ def _shorter(name: str, most: int) -> Iterable[str]:
             yield initial + "".join(tail)
 
 
-def short_names(code: str, most: int, keep: Iterable[str] = ()) -> tuple[str, dict[str, str]]:
+def short_names(code: str, most: int, keep: Iterable[str] = (),
+                own: Iterable[str] = ()) -> tuple[str, dict[str, str]]:
     """The script with no local name above `most` letters, and what each new name stands for.
 
     The whole script has one short name for a long one, and no two share theirs, so
     nothing can be mistaken for something else, whatever hides what where. A name in
     `keep` stays, and so does one that is a global's somewhere. A method's `self` is
     declared nowhere, so it counts as a global's.
+
+    A global in `own` gets `_` and at most `most - 1` letters of what follows `Civvis`.
+    Civ VI has no global like that, and a local variable never takes a name in use.
     """
     script = _Reader(code)
     uses = collections.Counter(name for _, name in script.locals)
@@ -262,8 +274,17 @@ def short_names(code: str, most: int, keep: Iterable[str] = ()) -> tuple[str, di
         if name not in stays:
             new[name] = next(short for short in _shorter(name, most) if short not in taken)
             taken.add(new[name])
+    places, wanted = script.locals, set(own) - set(keep)
+    uses = collections.Counter(name for _, name in script.shared if name in wanted)
+    for name, _ in sorted(uses.items(), key=lambda use: (-use[1], use[0])):
+        if len(name) > most:
+            short = _shorter(name.removeprefix("Civvis") or name, most - 1)
+            new[name] = next("_" + rest for rest in short if "_" + rest not in taken)
+            taken.add(new[name])
+    if uses:
+        places = sorted(places + [place for place in script.shared if place[1] in uses])
     parts, end = [], 0
-    for start, name in script.locals:
+    for start, name in places:
         parts += [code[end:start], new.get(name, name)]
         end = start + len(name)
     return "".join(parts) + code[end:], {short: name for name, short in new.items()}

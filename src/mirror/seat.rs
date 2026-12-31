@@ -655,6 +655,7 @@ pub(super) fn apply_observed_host_metrics(
 ) {
     Arc::make_mut(&mut game.observed_trade_capacity).clear();
     Arc::make_mut(&mut game.observed_yield_adjustments).clear();
+    Arc::make_mut(&mut game.observed_rival_yields).clear();
     Arc::make_mut(&mut game.observed_public_empire_stats).clear();
     Arc::make_mut(&mut game.observed_majority_religion).clear();
     Arc::make_mut(&mut game.observed_visiting_tourists).clear();
@@ -791,7 +792,8 @@ pub(super) fn apply_observed_host_metrics(
     // board read Nubia at 174 Science against the host's 141, 329 Food against
     // 229, every rival over by its own growth. Same reason the seat's own
     // Dedications are applied before this function runs (`apply_player_ages`
-    // in both callers). Rival owners come from the stable host-seat map, not
+    // in both callers). A rival's correction is now worked out on the finished
+    // board, and only for who asks (`Game::yield_correction`). Rival owners come from the stable host-seat map, not
     // from the met-gated export position.
     let seat_of_host = host_major_seat_map(state, modeled_major_player_count(game));
     for rival in &state.rivals {

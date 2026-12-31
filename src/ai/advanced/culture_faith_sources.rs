@@ -154,9 +154,7 @@ impl AdvancedAi {
             .sum::<f64>()
             + g.player_yield_extras(pid).faith
             + g.arena_side_yields(pid).faith
-            + g.observed_yield_adjustments
-                .get(&pid)
-                .map_or(0.0, |yield_| yield_.faith);
+            + g.yield_correction(pid).map_or(0.0, |yield_| yield_.faith);
         let (per_city, ceiling) = if self.culture_faith_site_per_theater_3 {
             (CULTURE_FAITH_PER_THEATER_INCOME_3, f64::INFINITY)
         } else if per_theater {

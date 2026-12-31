@@ -2155,8 +2155,8 @@ pub(crate) fn empire_output(g: &Game, pid: usize) -> crate::rules::Yields {
     for cid in g.player_city_ids(pid) {
         output.add(g.city_yields(cid));
     }
-    if let Some(adjustment) = g.observed_yield_adjustments.get(&pid) {
-        output.add(*adjustment);
+    if let Some(adjustment) = g.yield_correction(pid) {
+        output.add(adjustment);
     }
     output.add(g.player_yield_extras(pid));
     // An arena grants Gold and Science to the side rather than to a
