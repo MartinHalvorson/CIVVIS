@@ -16,8 +16,8 @@
 +            g.turn,
 +            beside.len(),
 +            beside.values().filter(|worth| worth.is_infinite()).count(),
-+            beside.keys().filter(|card| held.contains(card)).count(),
-+            beside.iter().filter(|(card, worth)| held.contains(card) && worth.is_infinite()).count(),
++            beside.keys().filter(|card| held.contains(*card)).count(),
++            beside.iter().filter(|(card, worth)| held.contains(*card) && worth.is_infinite()).count(),
 +            held.contains(&legacy),
 +        );
          deck.beside_the_legacy = beside;
