@@ -171,7 +171,7 @@ fn deal_one_wonder_each(world: &mut Game, table: &Table<'_>, seating: &Seating) 
         // From seed 1,028,000,000 on Liang's City Parks, free.
         let parks = ["exp_free_parks", "exp_parks_soon"];
         // From seed 1,029,000,000 on Liang lays them herself, for three titles.
-        let round = ["exp_liang", "exp_liang_soon"];
+        let round = ["exp_liang", "exp_liang_first"];
         // From seed 1,032,000,000 on whose points win, and city sites chosen for them.
         let points = [
             "exp_points_campus",

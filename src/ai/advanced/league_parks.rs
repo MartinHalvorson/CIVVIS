@@ -6,11 +6,14 @@
 //! seven to nine into Moksha and the last of Magnus.
 //!
 //! By the coin `exp_liang` a Science seat of a league table of ten
-//! - takes her once Pingala has his title for incoming routes, or with `exp_liang_soon`
-//!   once Magnus has his first two, and gives her the two titles a Park asks for;
+//! - takes her right after Magnus and his title for Settlers, as Herson does, or with
+//!   `exp_liang_first` before Magnus, and gives her the two titles a Park asks for. Parks
+//!   given free won 10.4 of 100 from turn 50 and 4.1 from turn 70, so after Pingala is
+//!   too late;
 //! - posts her to its largest city that has room for a Park and none yet, and moves her on
 //!   as soon as the Park stands;
-//! - sends the nearest Builder ahead, so that it waits on the tile when she is settled.
+//! - sends the nearest Builder ahead, so that it waits on the tile when she is settled,
+//!   and has her city train one where none is near.
 //!   Where all the flat ground is farmed it takes the Farm away first. The first look (40
 //!   maps) left that out: 3.4 Parks on turn 120 in 11 cities, as she waited for good in a
 //!   city whose only flat ground had a Farm.
@@ -77,13 +80,8 @@ impl AdvancedAi {
             (player.governor_roster.get(governor))
                 .is_some_and(|state| state.promotions.contains(title))
         };
-        let soon = player.counters.contains_key("exp_liang_soon");
-        let turn = if soon {
-            has("magnus", "provision") && has("magnus", "industrialist")
-        } else {
-            has("pingala", "domestic_trade")
-        };
-        if !turn {
+        let first = player.counters.contains_key("exp_liang_first");
+        if !first && !has("magnus", "industrialist") {
             return false;
         }
         let governor = crate::name!("liang");
@@ -128,6 +126,56 @@ impl AdvancedAi {
         }
         if let Some(city) = Self::next_park_city(g, pid) {
             let _ = g.apply(pid, &Action::ReassignGovernor { governor, city });
+        }
+    }
+
+    /// Her city trains a Builder where none is near and she is settled or soon will be.
+    /// Not over a Settler, a district, a Wonder or what is two turns from done.
+    pub(super) fn claim_park_builder(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        if !self.lays_city_parks(g, pid) {
+            return;
+        }
+        let Some(state) = g.players[pid].governor_roster.get("liang") else {
+            return;
+        };
+        let Some(cid) = state
+            .city
+            .filter(|_| state.promotions.contains("parks_and_recreation"))
+        else {
+            return;
+        };
+        let takes = g.rules.governors[crate::name!("liang")].establish_turns;
+        let settled = state.assigned_turn + g.governor_establishment_turns(takes);
+        let Some(city) = g.cities.get(&cid).filter(|city| city.owner == pid) else {
+            return;
+        };
+        let hit = city.last_attacked;
+        if settled > g.turn + 3
+            || plan.threatened_city == Some(cid)
+            || (hit > 0 && g.turn.saturating_sub(hit) <= 4)
+        {
+            return;
+        }
+        let Some(ground) = Self::park_ground(g, cid) else {
+            return;
+        };
+        let near = (g.units.values()).any(|unit| {
+            unit.owner == pid
+                && unit.kind == "builder"
+                && unit.charges > 0
+                && g.wdist(unit.pos, ground) <= CALL
+        });
+        let item = Item::Unit {
+            unit: crate::name!("builder"),
+        };
+        let made = g.city_yields(cid).production.max(0.5);
+        let waits = city.queue.first().is_none_or(|head| match head {
+            Item::Unit { unit } if *unit == "settler" || *unit == "builder" => false,
+            Item::District { .. } | Item::Wonder { .. } => false,
+            _ => g.item_remaining_cost_for_city(pid, cid, head) > 2.0 * made,
+        });
+        if !near && waits && g.can_produce(pid, cid, &item) {
+            let _ = g.apply(pid, &Action::Produce { city: cid, item });
         }
     }
 

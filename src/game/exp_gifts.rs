@@ -539,6 +539,48 @@ impl Game {
         }
     }
 
+    /// What Liang waits for this turn on her round, for the experiment's rows.
+    fn exp_park_wait(&self, pid: usize) -> Option<&'static str> {
+        let park = crate::name!("city_park");
+        let titled = (self.players[pid].governor_roster.get("liang"))
+            .filter(|state| state.promotions.contains("parks_and_recreation"));
+        let Some(state) = titled else {
+            return Some("exp_park:titles");
+        };
+        let Some(city) = state.city.and_then(|cid| self.cities.get(&cid)) else {
+            return Some("exp_park:unposted");
+        };
+        let tiles = || (city.owned_tiles.iter()).filter_map(|pos| self.map.get(*pos));
+        if tiles().any(|tile| tile.improvement == Some(park)) {
+            return Some("exp_park:moving");
+        }
+        let takes = self.rules.governors[crate::name!("liang")].establish_turns;
+        if self.turn < state.assigned_turn + self.governor_establishment_turns(takes) {
+            return Some("exp_park:settling");
+        }
+        let near = (self.player_unit_ids(pid).iter())
+            .map(|id| &self.units[id])
+            .filter(|unit| unit.kind == "builder" && unit.charges > 0)
+            .map(|unit| self.wdist(unit.pos, city.pos))
+            .min();
+        let bare = tiles().any(|tile| {
+            !tile.hills
+                && tile.improvement.is_none()
+                && tile.feature.is_none()
+                && tile.resource.is_none()
+                && tile.district.is_none()
+                && !tile.is_a_building_site()
+                && tile.wonder.is_none()
+        });
+        Some(match near {
+            None => "exp_park:no_builder",
+            Some(far) if far > 9 => "exp_park:no_builder",
+            Some(far) if far > 3 => "exp_park:walking",
+            Some(_) if !bare => "exp_park:farm",
+            Some(_) => "exp_park:there",
+        })
+    }
+
     /// Four things priced from seed 1,022,000,000 on, each by a coin of its own: 40
     /// Culture a turn from turn 75, the civic of the league's Communism on turn 100, the
     /// University of Sankore on turn 80 and the Forbidden City on turn 90.
@@ -583,6 +625,11 @@ impl Game {
         };
         if self.turn >= start && self.turn % 5 == 0 && holds(self, "exp_free_parks") {
             self.exp_give_park(pid);
+        }
+        if (40..=120).contains(&self.turn) && holds(self, "exp_liang") {
+            if let Some(why) = self.exp_park_wait(pid) {
+                self.exp_count(pid, why, 1);
+            }
         }
         if self.turn >= 75 && holds(self, "exp_free_culture") && self.players[pid].civic.is_some() {
             self.players[pid].civic_progress += 40.0;

@@ -28,15 +28,14 @@ fn table() -> (Game, u32, u32) {
     player.civics.insert(crate::name!("games_recreation"));
     (player.counters).insert("district_governor_titles".to_string(), 3);
     (player.counters).insert("exp_liang".to_string(), 1);
-    (player.counters).insert("exp_liang_soon".to_string(), 1);
     g.current = 0;
     g.turn = 60;
     g.board_written();
     (g, small, large)
 }
 
-fn magnus_has_his_titles(g: &mut Game) {
-    let titles = ["provision", "industrialist"];
+fn magnus_has_his_title(g: &mut Game) {
+    let titles = ["industrialist"];
     let state = crate::game::GovernorState {
         city: None,
         assigned_turn: 0,
@@ -55,7 +54,7 @@ fn she_lays_a_park_in_the_largest_city_and_moves_on() {
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
     let (mut g, small, large) = table();
     assert!(!ai.park_title(&mut g, 0), "Magnus comes first");
-    magnus_has_his_titles(&mut g);
+    magnus_has_his_title(&mut g);
     g.players[0]
         .counters
         .insert("district_governor_titles".to_string(), 6);
@@ -81,12 +80,22 @@ fn she_lays_a_park_in_the_largest_city_and_moves_on() {
 #[test]
 fn a_seat_without_the_coin_or_on_culture_leaves_her_out() {
     let (mut g, ..) = table();
-    magnus_has_his_titles(&mut g);
+    magnus_has_his_title(&mut g);
     let culture = AdvancedAi::targeting(VictoryTarget::Culture);
     assert!(!culture.park_title(&mut g, 0));
     g.players[0].counters.remove("exp_liang");
     let science = AdvancedAi::targeting(VictoryTarget::Science);
     assert!(!science.park_title(&mut g, 0));
+}
+
+#[test]
+fn by_the_second_coin_she_comes_before_magnus() {
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let (mut g, _, large) = table();
+    assert!(!ai.park_title(&mut g, 0));
+    (g.players[0].counters).insert("exp_liang_first".to_string(), 1);
+    assert!(ai.park_title(&mut g, 0));
+    assert_eq!(seat(&g), Some(large));
 }
 
 /// A Builder lays nothing over a Farm, so the Farm goes first and the Park follows on the
@@ -95,7 +104,7 @@ fn a_seat_without_the_coin_or_on_culture_leaves_her_out() {
 fn a_farm_on_the_only_flat_ground_makes_way_for_the_park() {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     let (mut g, _, large) = table();
-    magnus_has_his_titles(&mut g);
+    magnus_has_his_title(&mut g);
     (g.players[0].counters).insert("district_governor_titles".to_string(), 6);
     for _ in 0..3 {
         assert!(ai.park_title(&mut g, 0));
