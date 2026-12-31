@@ -21,7 +21,7 @@ jobs:
       - id: base
         run: |
           cp .github/lab/view-diag.patch "$RUNNER_TEMP/diag.patch"
-          echo "ref=e42b5b7cc717d973af6f657e143405888d4038b1" >> "$GITHUB_OUTPUT"
+          echo "ref=aceae87584dccbb1858c12a21298caf2a9da89ca" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           ref: ${{ steps.base.outputs.ref }}

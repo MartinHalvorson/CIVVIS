@@ -1,41 +1,70 @@
-diff --git a/src/game/player_view/own_city_bridge.rs b/src/game/player_view/own_city_bridge.rs
-index 0597f98cfd..16481fb58e 100644
---- a/src/game/player_view/own_city_bridge.rs
-+++ b/src/game/player_view/own_city_bridge.rs
-@@ -98,13 +98,15 @@ impl<'a> OwnCityBridge<'a> {
-     ) {
-         let share = |split: &BTreeMap<u32, i64>, cid| split.get(&cid).copied().unwrap_or(0);
-         for ((&cid, &yields), known) in cities.iter().zip(observed).zip(known) {
--            if known.is_some()
--                || share(&self.luxuries, cid) != share(view_luxuries, cid)
--                || !self.pays_the_same(view, cid)
--            {
-+            if share(&self.luxuries, cid) != share(view_luxuries, cid) {
-+                eprintln!("DIAG city {} luxury", self.board.turn);
-+                continue;
-+            }
-+            if known.is_some() || !self.pays_the_same(view, cid) {
-                 continue;
-             }
-             *known = Some(yields);
-+            eprintln!("DIAG city {} taken", self.board.turn);
-             if let Some(held) = view.kept_derivations_for(self.pid) {
-                 let mut held = held.borrow_mut();
-                 if let Some(board_kept) = board_kept.as_deref_mut() {
-@@ -175,8 +177,14 @@ impl<'a> OwnCityBridge<'a> {
-                 || (route.origin == cid
-                     && (self.walks_posts || view.cities.owner_of(route.dest) != Some(pid)))
-         };
--        board.passing_routes_pay_as_on(view, cid)
--            && (!board.routes.iter().any(beyond) || board.routes_pay_as_on(view, cid))
-+        let passing = board.passing_routes_pay_as_on(view, cid);
-+        let same = passing && (!board.routes.iter().any(beyond) || board.routes_pay_as_on(view, cid));
-+        if !same {
-+            let into = board.routes.iter().any(|r| r.dest == cid && r.owner != pid);
-+            let out = board.routes.iter().any(|r| r.origin == cid && view.cities.owner_of(r.dest) != Some(pid));
-+            eprintln!("DIAG city {} parted{}{}{}", board.turn, if passing { "" } else { "_reyna" }, if into { "_in" } else { "" }, if out { "_out" } else { "" });
-+        }
-+        same
-     }
+diff --git a/src/game/player_view.rs b/src/game/player_view.rs
+index 94193e48f4..2fc3dd51e6 100644
+--- a/src/game/player_view.rs
++++ b/src/game/player_view.rs
+@@ -2874,6 +2874,7 @@ impl Game {
+         let mut city_sigs: Vec<(u32, u64)> = Vec::new();
+         let (stamps, full_hit, shared_hit) =
+             self.resolve_owner_rates_stamp(other, ctx, &mut city_sigs);
++        eprintln!("DIAG reading {} {} {} {} {}", self.turn, other, if full_hit { "full" } else if shared_hit { "partial" } else { "none" }, city_sigs.len(), if self.players[other].is_minor { "minor" } else { "major" });
+         if full_hit {
+             let cached = {
+                 let cache = self.query_memo.public_city_rates.borrow();
+@@ -5831,6 +5832,7 @@ mod client_luxuries;
+ mod concert_halls;
+ mod deal_quotes;
+ mod decision_view;
++pub(in crate::game) use decision_view::DIAG_ASKED;
+ mod emergency_menu;
+ use decision_view::{CachedOwnRedactedAside, CachedStrategicIncome};
+ mod own_city_bridge;
+diff --git a/src/game/player_view/decision_view.rs b/src/game/player_view/decision_view.rs
+index 4ba2571063..8d3c5a2714 100644
+--- a/src/game/player_view/decision_view.rs
++++ b/src/game/player_view/decision_view.rs
+@@ -12,6 +12,10 @@ use super::*;
  
-     /// Whether `seen` is `tile` as its city's owner sees it. A resource the
+ mod ffa;
+ 
++thread_local! {
++    pub(in crate::game) static DIAG_ASKED: std::cell::RefCell<BTreeSet<usize>> = const { std::cell::RefCell::new(BTreeSet::new()) };
++}
++
+ /// The resources a seat cannot see yet, for want of their technology or civic.
+ struct LockedResources<'a> {
+     names: SmallList<Name, 16>,
+@@ -379,6 +383,7 @@ impl Game {
+         if let Some(rates) = rates.filter(|_| !ids.is_empty()) {
+             let (resolved, full_hit, shared_hit) =
+                 self.resolve_owner_rates_stamp(pid, rates, &mut sigs);
++            eprintln!("DIAG own {} {} {}", self.turn, pid, if full_hit { "full" } else if shared_hit { "partial" } else { "none" });
+             if full_hit {
+                 seeded = self.preseed_own_city_cache(pid, resolved.stamp);
+             } else if shared_hit && !self.game_mode("monopolies") {
+@@ -861,6 +866,7 @@ impl Game {
+         modeled: Vec<(usize, (f64, f64))>,
+         readings: Vec<((f64, f64), Option<String>)>,
+     ) {
++        DIAG_ASKED.with(|asked| asked.borrow_mut().clear());
+         for ((other, modeled), ((science, culture), religion)) in modeled.into_iter().zip(readings)
+         {
+             let correction = Arc::make_mut(&mut self.observed_yield_adjustments)
+diff --git a/src/game/told_yields.rs b/src/game/told_yields.rs
+index 3fd15e35ed..0abd249ba0 100644
+--- a/src/game/told_yields.rs
++++ b/src/game/told_yields.rs
+@@ -138,7 +138,14 @@ impl Game {
+ 
+     /// What `seat` makes beyond its cities and its own income
+     /// ([`Game::player_yield_extras`]), as the host told it. `None` where it told nothing.
++    #[track_caller]
+     pub fn yield_correction(&self, seat: usize) -> Option<Yields> {
++        if self.observed_yield_adjustments.contains_key(&seat)
++            && super::player_view::DIAG_ASKED.with(|asked| asked.borrow_mut().insert(seat))
++        {
++            let at = std::panic::Location::caller();
++            eprintln!("DIAG asked {} {} {}:{}", self.turn, seat, at.file(), at.line());
++        }
+         if let Some(rival) = self.observed_rival_yields.get(&seat) {
+             let work_out = || rival.told.beyond(&self.modeled_yields(seat));
+             return Some(*rival.correction.get_or_init(work_out));
