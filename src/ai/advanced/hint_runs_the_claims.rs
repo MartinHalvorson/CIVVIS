@@ -129,6 +129,8 @@ impl AdvancedAi {
         // `production-first`: every other idle, safe city builds what pays for
         // itself soonest. Exact no-op while the gene is off. See
         // `advanced/production_first.rs`.
+        // EXPERIMENT: by coin, an Aqueduct or a Dam that pays by the zones beside it.
+        self.claim_the_setups(g, pid, plan);
         self.claim_production_first_queues(g, pid, plan);
         // `aqueduct-claims-the-capped-queue`: the most capped city's legal
         // Aqueduct, after the backlog Builder and ahead of the Prophet race

@@ -190,7 +190,7 @@ impl Game {
     /// owns. Before cards, foundations counted, `pos` itself bare.
     pub fn exp_site_points(&self, cid: u32, district: Name, pos: Pos) -> Option<[f64; 3]> {
         let city = &self.cities[&cid];
-        let mut bare = self.map.get(pos)?.clone();
+        let mut bare = *self.map.get(pos)?;
         bare.district = None;
         bare.district_foundation = None;
         let here = self.exp_points(district, pos, city.owner, &bare);
@@ -200,7 +200,7 @@ impl Game {
                 continue;
             };
             let ours = tile.owner_city == Some(cid);
-            let mut free = tile.clone();
+            let mut free = *tile;
             free.owner_city = None;
             if !(ours || tile.owner_city.is_none())
                 || !self.tile_could_hold_a_district(&free)
@@ -215,6 +215,128 @@ impl Game {
             best[2] = best[2].max(points);
         }
         Some(best)
+    }
+
+    /// EXPERIMENT: the plots beside `at` where a city of `pid` could still build an Aqueduct,
+    /// one a city, or a Dam. An Industrial Zone at `at` would earn 2 points from each.
+    pub(crate) fn exp_supports_beside(&self, pid: usize, at: Pos) -> usize {
+        let (aqueduct, dam) = (crate::name!("aqueduct"), crate::name!("dam"));
+        let mut served: Vec<u32> = Vec::new();
+        let mut dams = 0;
+        for plot in self.nbrs(at) {
+            let Some(tile) = self.map.get(plot) else {
+                continue;
+            };
+            let mut free = *tile;
+            free.owner_city = None;
+            if self.city_at(plot).is_some() || !self.tile_could_hold_a_district(&free) {
+                continue;
+            }
+            let theirs = |cid: u32| tile.owner_city.is_none_or(|owner| owner == cid);
+            let host = self.player_city_ids(pid).into_iter().find(|cid| {
+                let city = &self.cities[cid];
+                theirs(*cid)
+                    && !served.contains(cid)
+                    && self.nbrs(plot).contains(&city.pos)
+                    && !self.city_has_district_family(city, aqueduct)
+                    && self.city_foundation_count(city, Some(aqueduct)) == 0
+                    && self.plot_fits_placement(pid, aqueduct, plot, city.pos)
+            });
+            if let Some(cid) = host {
+                served.push(cid);
+                continue;
+            }
+            let owner = tile.owner_city.and_then(|cid| self.cities.get(&cid));
+            if owner.is_some_and(|city| {
+                city.owner == pid && self.plot_fits_placement(pid, dam, plot, city.pos)
+            }) && self.dam_has_available_river(plot)
+            {
+                dams += 1;
+            }
+        }
+        served.len() + dams
+    }
+
+    /// EXPERIMENT: the Production a turn an Aqueduct or a Dam of `pid` at `at` adds to the
+    /// Industrial Zones beside it. The card that doubles their adjacency is held by four of
+    /// five seats from Guilds on and is counted before; a coal plant pays the points again. A
+    /// city without a zone that could found one beside it counts for half, once.
+    pub(crate) fn exp_support_production(&self, pid: usize, at: Pos) -> f64 {
+        let family = crate::name!("industrial_zone");
+        let card = self.policy_effect(pid, crate::name!("industrial_zone_adjacency_pct"));
+        let point = 1.0 + (card / 100.0).max(1.0);
+        let (mut paid, mut planned) = (0.0, false);
+        for plot in self.nbrs(at) {
+            let Some(tile) = self.map.get(plot) else {
+                continue;
+            };
+            let owner = tile.owner_city.and_then(|cid| self.cities.get(&cid));
+            let Some(city) = owner.filter(|city| city.owner == pid) else {
+                continue;
+            };
+            let begun = tile.district_foundation.as_ref().map(|it| it.district);
+            if let Some(district) = tile.district.or(begun) {
+                if self.district_family(district) == family {
+                    let plant = city.buildings.contains(&crate::name!("coal_power_plant"));
+                    paid += 2.0 * point * if plant { 2.0 } else { 1.0 };
+                }
+                continue;
+            }
+            let mut free = *tile;
+            free.owner_city = None;
+            planned |= self.city_at(plot).is_none()
+                && self.tile_could_hold_a_district(&free)
+                && !self.city_has_district_family(city, family)
+                && self.city_foundation_count(city, Some(family)) == 0;
+        }
+        paid + if planned { point } else { 0.0 }
+    }
+
+    /// EXPERIMENT: by the coin `exp_setups`, the same build on a better plot of the city: an
+    /// Industrial Zone where the most Aqueducts and Dams stand or could still stand beside
+    /// it, and an Aqueduct or a Dam where it serves the most zones. `None` where it stands
+    /// best already.
+    pub(crate) fn exp_setup_item(
+        &self,
+        pid: usize,
+        cid: u32,
+        item: &super::Item,
+    ) -> Option<super::Item> {
+        let super::Item::District { district, pos } = item else {
+            return None;
+        };
+        if !self.players[pid].counters.contains_key("exp_setups")
+            || self.map.get(*pos)?.district_foundation.is_some()
+        {
+            return None;
+        }
+        let family = self.district_family(*district);
+        let zone = family == crate::name!("industrial_zone");
+        if !zone && family != crate::name!("aqueduct") && family != crate::name!("dam") {
+            return None;
+        }
+        let worth = |at: Pos| -> f64 {
+            if !zone {
+                return self.exp_support_production(pid, at);
+            }
+            let Some(mut bare) = self.map.get(at).copied() else {
+                return 0.0;
+            };
+            bare.district = None;
+            let supports = self.exp_supports_beside(pid, at).min(3);
+            self.exp_points(*district, at, pid, &bare) + 2.0 * supports as f64
+        };
+        let mut best = (worth(*pos), *pos);
+        for at in self.district_sites(cid, *district) {
+            let paid = worth(at);
+            if paid > best.0 + 1e-9 {
+                best = (paid, at);
+            }
+        }
+        (best.1 != *pos).then_some(super::Item::District {
+            district: *district,
+            pos: best.1,
+        })
     }
 
     /// EXPERIMENT: every district of `pid` that its neighbours pay, finished or founded:

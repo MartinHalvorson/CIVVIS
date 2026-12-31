@@ -3691,6 +3691,12 @@ impl Game {
         if !self.can_produce(pid, cid, item) {
             return Err("cannot produce that".into());
         }
+        if let Some(better) = self.exp_setup_item(pid, cid, item) {
+            if self.can_produce(pid, cid, &better) {
+                self.exp_count(pid, "exp_setups_moved", 1);
+                return self.do_produce(pid, cid, &better);
+            }
+        }
         if let Item::District { district, pos } = item {
             if !self.place_district_foundation(pid, cid, district, *pos) {
                 return Err("district placement failed".into());

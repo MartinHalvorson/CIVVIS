@@ -67,6 +67,7 @@ use returns::Works;
 mod arenas;
 mod crews;
 mod returns;
+mod setups;
 #[cfg(test)]
 mod tests;
 

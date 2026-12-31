@@ -287,6 +287,29 @@ impl Game {
                 told.insert(format!("{whose}:{wonder}"), 1.0);
             }
         }
+        // Each Industrial Zone's Aqueducts, Dams and Canals, and those it could still get.
+        for id in self.player_city_ids(pid) {
+            for (district, at) in self.cities[&id].districts.iter() {
+                if self.district_family(*district) != crate::name!("industrial_zone") {
+                    continue;
+                }
+                let beside = (self.nbrs(*at).into_iter()).filter(|plot| {
+                    let stands = self.map.get(*plot).and_then(|tile| tile.district);
+                    stands.is_some_and(|it| {
+                        let family = self.district_family(it);
+                        [
+                            crate::name!("aqueduct"),
+                            crate::name!("dam"),
+                            crate::name!("canal"),
+                        ]
+                        .contains(&family)
+                    })
+                });
+                *told.entry("zone:held".to_string()).or_insert(0.0) += beside.count() as f64;
+                *told.entry("zone:open".to_string()).or_insert(0.0) +=
+                    self.exp_supports_beside(pid, *at) as f64;
+            }
+        }
         for id in self.player_city_ids(pid) {
             let city = &self.cities[&id];
             for (district, _) in city.districts.iter() {
