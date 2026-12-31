@@ -73,16 +73,25 @@ do
         local o, last = out/4, a+n-k
         if k<6 then
             local load8 = M.load8
-            local first = load8(m,b)
-            local p = a
+            -- JSON has a quotation mark every few bytes. Look for what follows it.
+            local skip = k>1 and load8(m,b)==34 and 1 or 0
+            local byte = load8(m,b+skip)
+            local p, work = a, 0
             while p<=last do
-                X.memchr(m,out,first,p,last-p+1)
+                X.memchr(m,out,byte,p+skip,last-p+1)
                 if m[o]==0 then return end
-                p = p+m[o+1]
-                local i = 1
+                local far = m[o+1]
+                p = p+far
+                local i = 0
                 while i<k and load8(m,p+i)==load8(m,b+i) do i=i+1 end
                 if i>=k then m[o+1]=p-a return end
                 p = p+1
+                -- `memchr` counts its work only in long runs. From one near miss
+                -- to the next is mostly a short one, so add those up here: `"gp"`
+                -- searched a whole game's log without a pause, 33 ms on an M5 Max.
+                work = work+8
+                if far<2048 then work = work+far/8 end
+                if work>=256 then M.step(m,work) work = 0 end
             end
             m[o] = 0
             return
