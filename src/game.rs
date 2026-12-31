@@ -2086,9 +2086,9 @@ struct VisionInputMemoKey {
     arena_no_fog: bool,
 }
 
-/// Per-pid final visibility-input signatures, beside the conservative inputs
-/// that produced them. The final signature is what validates a `VisionFrame`;
-/// this cache only avoids rebuilding it on an unchanged world.
+/// Each seat's sight sources on the board, beside the conservative inputs
+/// that produced their signature. For the mirrored seat the host's plots
+/// join that signature on every read before validating a `VisionFrame`.
 type InputStampCache = std::cell::RefCell<Option<(VisionInputMemoKey, Vec<Option<u64>>)>>;
 
 /// Runtime-only per-seat visibility frames.  A cloned game inherits its
