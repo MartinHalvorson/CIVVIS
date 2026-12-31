@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Short names for the agent's local variables (civ6_control/lua_names.py)."""
+"""Short names for the agent's local variables and own globals (civ6_control/lua_names.py)."""
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import io
+import re
 import shutil
 import subprocess
 import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+TOOLS = Path(__file__).resolve().parent
+sys.path.insert(0, str(TOOLS))
 
 import workshop_dispatch as dispatch  # noqa: E402
 from civ6_control import install, lua_names  # noqa: E402
@@ -68,6 +71,16 @@ class ShortNamesTest(unittest.TestCase):
                          ("local abc, ab2, ab3, uni, unN, en2 = 1 return abc, en2, ab2",
                           {"ab2": "abcd", "ab3": "abcde", "uni": "unitName", "unN": "unitNumber", "en2": "endless"}))
 
+    def test_a_global_of_its_own_gets_a_short_name_wherever_it_is_a_global(self) -> None:
+        source = ("CivvisTrade = {} function CivvisTrade.CivvisTrade(a) return CivvisTrade[a].CivvisTrade end "
+                  "CivvisTrades, _T2 = { CivvisTrade = Game }, 'CivvisTrade' "
+                  "do local CivvisTrade, _Tr = 1 end CivvisTile, CivvisX = 2, _Ti")
+        self.assertEqual(short_names(source, 3, {"CivvisTile"}, {"CivvisTrade", "CivvisTrades", "CivvisTile", "CivvisX"}),
+                         ("_T3 = {} function _T3.CivvisTrade(a) return _T3[a].CivvisTrade end "
+                          "_T4, _T2 = { CivvisTrade = Game }, 'CivvisTrade' "
+                          "do local _T3, _Tr = 1 end CivvisTile, _X = 2, _Ti",
+                          {"_T3": "CivvisTrade", "_T4": "CivvisTrades", "_X": "CivvisX"}))
+
     def test_many_names_with_one_prefix_still_start_with_a_letter(self) -> None:
         # The controller already has dozens of s-prefixed names competing
         # for the same numeric suffixes. A variable cannot be called 100.
@@ -103,6 +116,30 @@ class AgentNamesTest(unittest.TestCase):
         around = lua_names._Reader(dispatch.TRACE).globals
         self.assertIn("awaiting", around)
         self.assertFalse(around & set(install.agent_names().values()))
+
+    def test_a_global_that_something_else_names_keeps_its_name(self) -> None:
+        source = install._agent_source()
+        renamed = install.agent_globals(source) - install.AGENT_NAMES_KEPT
+        self.assertIn("CivvisLedger", renamed)
+        self.assertNotIn("CivvisTrade", renamed, "CivvisHotseatCover.lua reads it")
+        told: dict[str, set[str]] = {}
+        for path in [*install.MOD_SOURCE.parent.rglob("*.lua"), *install.MOD_SOURCE.parent.rglob("*.py"),
+                     *TOOLS.glob("*.py")]:
+            if path.name.startswith("test_") or path.name.endswith("_test.lua") or path.name == "CivvisControlAgent.lua":
+                continue
+            code = path.read_text(encoding="utf-8")
+            if renamed.isdisjoint(re.findall(r"Civvis\w+", code)):
+                continue
+            if path.suffix == ".py":  # what it can write into a script, not what it says of one
+                tree = ast.parse(code)
+                notes = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+                code = " ".join(node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)
+                                and isinstance(node.value, str) and id(node) not in notes)
+            else:
+                code = "\n".join(line.split("--")[0] for line in code.splitlines())
+            for name in renamed.intersection(re.findall(r"\w+", code)):
+                told.setdefault(name, set()).add(path.name)
+        self.assertEqual(told, {}, "add these to AGENT_NAMES_KEPT in tools/civ6_control/install.py")
 
     def test_a_short_name_can_be_looked_up(self) -> None:
         short, name = next(iter(install.agent_names().items()))
