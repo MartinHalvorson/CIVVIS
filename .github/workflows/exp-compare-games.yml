@@ -16,7 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         line: [1]
-        seed: [21, 22]
+        # In the first half every kept number is worked out again and compared.
+        half: [{seed: 23, audit: 1}, {seed: 24, audit: 0}]
     env:
       CARGO_INCREMENTAL: 0
     steps:
@@ -48,4 +49,6 @@ jobs:
           for change in $CHANGES; do git fetch -q origin "$change"; git merge -q --no-edit "$change"; done
           git diff --stat ${{ steps.l.outputs.base }} -- src crates
           cargo build --features developer-tools --profile ci --bin gene_screen && cp target/ci/gene_screen ../new-screen
-      - run: python3 tools/compare_games.py ../old-screen ../new-screen --games 120 --seed ${{ matrix.seed }} --jobs 4
+      - env:
+          CIVVIS_PUBLIC_RATE_AUDIT: ${{ matrix.half.audit }}
+        run: python3 tools/compare_games.py ../old-screen ../new-screen --games 120 --seed ${{ matrix.half.seed }} --jobs 4
