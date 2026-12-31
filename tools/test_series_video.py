@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -400,6 +401,37 @@ class Reasons(unittest.TestCase):
 
 
 class Recaps(unittest.TestCase):
+    def test_the_last_turn_can_have_a_recurring_recap_and_a_result(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(video, "Page") as page:
+            def draw(card, path):
+                path.write_text("result" if card.get("over") else "so far")
+
+            page.return_value.draw.side_effect = draw
+            cards = video.draw_recaps(Path(tmp), [(9.5, {"turn": 150}), (float("inf"), {"turn": 150, "over": True})])
+            self.assertEqual([(at, Path(row["still"]).read_text()) for at, row in cards], [(9.5, "so far"), (float("inf"), "result")])
+
+    def test_progress_and_ties_follow_the_tracker_in_recaps(self):
+        story = video.Story({0: "CIVVIS", 1: "RHAI"})
+
+        def leader(a, b, lane="SCIENCE"):
+            rows = [dict.fromkeys(video.Story.KEYS) | {"id": p, "name": f"P{p}", "gone": False, "met": True, "colors": []} | values
+                    for p, values in enumerate((a, b))]
+            story.note({"turn": 125, "rows": rows})
+            return next((r["name"], r["text"]) for r in story.races(125) if r["race"] == lane)
+
+        self.assertEqual(leader({"techs": 55, "launches": 2}, {"techs": 62, "launches": 2}), ("P1", "2 of 4 launches"))
+        fast = {"launches": 4, "distance": 12, "goal": 25, "speed": 7}
+        self.assertEqual(leader({"launches": 4, "distance": 6, "goal": 25}, fast), ("P1", "12/25 ly  +7 ly/t"))
+        self.assertEqual(leader({"techs": 70}, {"distance": 8, "goal": 25}), ("P1", "8/25 ly"))
+        self.assertEqual(leader({"launches": 4, "met": False}, {"techs": 43}), ("P1", "43 technologies"))
+        self.assertEqual(leader({"civics": 12}, {"civics": 14}, "CULTURE"), ("P1", "14 civics"))
+        self.assertEqual(leader({"tourists": 50, "needed": 100}, {"tourists": 40, "needed": 55, "cultureTurns": 6.1}, "CULTURE"),
+                         ("P1", "40/55 tourists  ~7t"))
+        self.assertEqual(story.races(125, final=True)[0]["text"], "40/55 tourists")
+        self.assertEqual(leader({"converted": 4, "faiths": 36, "religionTarget": 10}, {"converted": 4, "faiths": 45, "religionTarget": 10}, "RELIGION"),
+                         ("P1", "45 cities  4/10 civs"))
+        self.assertEqual(leader({"capitals": 2, "city": 5}, {"capitals": 2, "city": 8}, "DOMINATION"), ("P1", "2 of 2 capitals"))
+
     def test_trends_stop_at_the_turn_and_the_ranking_shows_who_moved(self):
         story = video.Story({0: "CIVVIS", 1: "RHAI"})
         for turn, scores in ((1, (5, 0)), (25, (50, 80)), (50, (120, 100)), (51, (130, 101))):
@@ -430,11 +462,44 @@ class Recaps(unittest.TestCase):
         self.assertTrue(all(a < b <= c for (a, b), (c, _) in zip(clips, clips[1:])))
         self.assertEqual({int(a // 500) for a, _ in clips}, {0, 1, 2})
 
+    def test_highlights_prefer_filmed_action_to_an_interrupted_turn(self):
+        begins = [(100, 0, 11), (170, 1, 11), (220, 0, 12)]
+        moves = [(111, 0, "ATTACK"), (112, 0, "ATTACK"), (153, 0, "FOUND_CITY"), (184, 1, "ATTACK")]
+        gaps = [(100, 130), (175, 192), (1150, 1190)]
+        clips = video.highlights(begins, moves, [], [(0, 1200)], gaps)
+        self.assertEqual(clips[0], (0, 22))
+        self.assertTrue(any(a < 153 < b for a, b in clips))
+        self.assertFalse(any(a < y and b > x for a, b in clips for x, y in gaps[:2]))
+        self.assertEqual(clips[-1], (1125, 1200))
+
     def test_both_titles_fit_youtube(self):
         with tempfile.TemporaryDirectory() as folder:
             game = table(Path(folder))
         self.assertEqual(game.title(5, 9, short=True), "[Highlights] Series 5, Game 9: CIVVIS (Lv 4 no-cheat) vs RHAI v5.227 (Lv 6 Cheats) | No Diplo")
         self.assertLessEqual(max(len(game.title(5, 100)), len(game.title(5, 100, short=True))), 100)
+
+    def test_each_cut_protects_its_movie_and_notes_and_can_be_built_separately(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            game = table(root, members=[2], turn=150, at="2026-12-31T00:00:00Z", victory_type="VICTORY_SCIENCE")
+            args = SimpleNamespace(only=None, series=5, game=9, minutes=None)
+            full, short = video.editions(game, args, root)
+            self.assertEqual([full[0], short[0]], [False, True])
+            short[2].with_suffix(".txt").write_text("Keep these notes")
+            with self.assertRaisesRegex(SystemExit, "there already"):
+                video.editions(game, args, root)
+            args.only = "full"
+            self.assertEqual(video.editions(game, args, root), [full])
+            short[2].with_suffix(".txt").unlink()
+            full[2].touch()
+            args.only = "highlights"
+            self.assertEqual(video.editions(game, args, root), [short])
+            short[2].touch()
+            with self.assertRaisesRegex(SystemExit, "there already"):
+                video.editions(game, args, root)
+            args.minutes = 1
+            with self.assertRaisesRegex(SystemExit, "finished game"):
+                video.editions(game, args, root)
 
 
 class SeriesCards(unittest.TestCase):
