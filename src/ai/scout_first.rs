@@ -9,7 +9,11 @@ pub(crate) const OPENING_SCOUT_LOSS_TURNS: u32 = 37;
 
 impl BasicAi {
     pub(super) fn play_scout_first_opening(&mut self, g: &mut Game, pid: usize, cid: u32) -> bool {
-        if !self.scout_first_opening || self.minor || self.barb || self.book_pos != 0 {
+        // EXPERIMENT: a second Scout right after the first by coin. See
+        // `game/exp_gifts.rs`.
+        let second =
+            self.book_pos == 1 && g.turn <= 20 && g.players[pid].counters.contains_key("exp_scout");
+        if !self.scout_first_opening || self.minor || self.barb || (self.book_pos != 0 && !second) {
             return false;
         }
         let city = &g.cities[&cid];
@@ -27,10 +31,12 @@ impl BasicAi {
                 && spec.promotion_class != "recon"
                 && g.wdist(home, unit.pos) <= 5
         });
-        let has_recon = g
+        let standing = g
             .player_unit_ids(pid)
             .into_iter()
-            .any(|uid| Self::unit_doctrine(g, uid) == UnitDoctrine::Recon)
+            .filter(|&uid| Self::unit_doctrine(g, uid) == UnitDoctrine::Recon)
+            .count();
+        let has_recon = standing > usize::from(second)
             || g.player_city_ids(pid).into_iter().any(|city| {
                 g.cities[&city].queue.iter().any(|item| match item {
                     Item::Unit { unit } | Item::Formation { unit, .. } => g

@@ -230,7 +230,7 @@ impl<'a> Readings<'a> {
                     readings.trace.push(TraceSample::observe(game, seat));
                 }
                 // EXPERIMENT: tenths, with 10,000 added so that a loss fits.
-                if [40, 60, 80, 100, 120].contains(&game.turn) {
+                if [20, 40, 60, 80, 100, 120].contains(&game.turn) {
                     for (name, sum) in game.exp_amenity_report(seat) {
                         let told = (sum * 10.0).round() as i64 + 10_000;
                         let key = format!("am{}:{name}", game.turn);

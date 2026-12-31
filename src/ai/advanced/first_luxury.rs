@@ -197,10 +197,15 @@ impl AdvancedAi {
                 // share. An owned but UNIMPROVED tile is not one of them.
                 && g.resource_access_count(pid, resource.as_str()) == 0
         });
-        if !first_copy {
+        // EXPERIMENT: a second copy is worth the same by coin, for the league's swaps.
+        // See `game/exp_gifts.rs`.
+        let to_swap = !first_copy
+            && g.players[pid].counters.contains_key("exp_dupes")
+            && luxury_at(g, pos).is_some_and(|resource| works_resource(g, improvement, resource));
+        if !first_copy && !to_swap {
             return 0.0;
         }
-        if self.first_luxury_first_2 {
+        if self.first_luxury_first_2 && first_copy {
             let deficit = self
                 .empire_amenity_deficit(g, pid)
                 .min(FIRST_COPY_DEFICIT_CAP);

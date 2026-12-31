@@ -21,7 +21,12 @@
 //! - bit 12, Retainers: no gift. Retainers leads its cards once known, and an idle
 //!   soldier garrisons each city below five Amenities.
 //!
-//! This version deals only the last two.
+//! - bit 13, Duplicates: no gift. A Builder values one more copy of a luxury the seat
+//!   holds as it values the first, to have something to swap.
+//!
+//! - bit 14, Scout: no gift. The capital builds a second Scout right after its first.
+//!
+//! This version deals only bits 11, 13 and 14.
 use super::*;
 
 const AMENITIES: &str = "exp_gift_amenities";
@@ -40,8 +45,8 @@ impl Game {
         let mut x = self.seed.wrapping_mul(16).wrapping_add(pid as u64);
         x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        // Only the swaps and the garrisons are dealt in this version.
-        (x ^ (x >> 31)) & (2048 | 4096)
+        // Only the swaps, the duplicates and the Scout are dealt in this version.
+        (x ^ (x >> 31)) & (2048 | 8192 | 16384)
     }
 
     /// The seat's planning board copies its own counters, so it sees these too.
@@ -114,6 +119,38 @@ impl Game {
                 *told.entry(name.to_string()).or_insert(0.0) += f64::from(u8::from(holds));
             }
         }
+        // Luxury tiles of its own that no improvement works, seen by the seat, and those of
+        // a kind it already has.
+        let (mut idle, mut idle_dupes) = (0.0, 0.0);
+        for id in self.player_city_ids(pid) {
+            for pos in &self.cities[&id].owned_tiles {
+                let Some(tile) = self.map.get(*pos) else {
+                    continue;
+                };
+                let Some(resource) = tile.resource else {
+                    continue;
+                };
+                if tile.improvement.is_none()
+                    && *pos != self.cities[&id].pos
+                    && tile.owner_city == Some(id)
+                    && self.is_luxury(resource)
+                    && self.resource_visible_to(pid, resource.as_str())
+                {
+                    idle += 1.0;
+                    if self.resource_access_count(pid, resource.as_str()) > 0 {
+                        idle_dupes += 1.0;
+                    }
+                }
+            }
+        }
+        let scouts = self
+            .player_unit_ids(pid)
+            .into_iter()
+            .filter(|unit| self.units[unit].kind == "scout")
+            .count();
+        told.insert("scouts".to_string(), scouts as f64);
+        told.insert("idle_luxuries".to_string(), idle);
+        told.insert("idle_duplicates".to_string(), idle_dupes);
         // Luxuries it could swap away today, and the kinds it could get for them.
         let own = self.exportable_luxuries(pid);
         let spare = self
@@ -145,6 +182,8 @@ impl Game {
             (10, "exp_spread"),
             (11, "exp_swaps"),
             (12, "exp_retain"),
+            (13, "exp_dupes"),
+            (14, "exp_scout"),
         ] {
             if bits >> bit & 1 == 1 && !self.players[pid].counters.contains_key(name) {
                 self.players[pid].counters.insert(name.to_string(), 1);
