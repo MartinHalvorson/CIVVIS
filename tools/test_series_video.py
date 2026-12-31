@@ -1095,6 +1095,28 @@ const [pin] = civLabels(sites, (x, y) => [x, y], g, h);
 assert(pin.box[1] + pin.box[3] < h);
 """)
 
+    def test_a_map_connector_can_be_traced_to_its_own_civ(self):
+        self.check_map("""
+// Series 5 Game 11, turn 43. Brazil's nearest free box put France across the line to Brazil.
+const homes = [
+  ['America', 705, 261, 151], ['Canada', 603, 85, 140], ['Scythia', 718, 474, 135],
+  ['Poland', 929, 344, 131], ['Khmer', 616, 250, 127], ['France', 589, 438, 126],
+  ['Persia', 344, 391, 117], ['Brazil', 500, 356, 111]
+];
+g.measureText = name => ({width: homes.find(([c]) => c === name)[3] - 26});
+const pins = labels(homes.map(([name], i) => civ(i, name)), homes.map(([, x, y], o) => ({x, y, o})));
+assert.equal(pins.length, homes.length);
+for (const pin of pins) {
+  const {x, y, box: [l, t, w, h]} = pin;
+  const X = Math.min(l + w - 10, Math.max(l + 10, x)), Y = t > y ? t : t + h;
+  for (let i = 0; i <= 32; ++i) {
+    const dot = [x + (X - x) * i / 32, y + (Y - y) * i / 32, 0, 0];
+    for (const q of pins) if (q !== pin)
+      assert(!overlaps(dot, q.box, 7), pin.row.name + ' passes behind ' + q.row.name);
+  }
+}
+""")
+
     def test_labels_fit_the_edges_and_stay_put_as_ranks_change(self):
         self.check_map("""
 const rows = ['Gran Colombia', 'Inca', 'Ottomans', 'Ottomans', 'Māori', 'Japan'].map((name, i) => civ(i, name));
