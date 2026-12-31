@@ -186,11 +186,13 @@ impl AdvancedAi {
     /// is still finishing that item, but the next Spaceport can already be
     /// built in parallel in another city.
     pub(super) fn science_project_is_queued(g: &Game, pid: usize, project: &str) -> bool {
-        g.player_city_ids(pid).into_iter().any(|cid| {
-            g.cities[&cid]
-                .queue
-                .iter()
-                .any(|item| matches!(item, Item::Project { project: queued } if queued == project))
+        g.cities.with_ids_for_owner(pid, |ids| {
+            ids.iter().any(|cid| {
+                let mut queue = g.cities[cid].queue.iter();
+                queue.any(
+                    |item| matches!(item, Item::Project { project: queued } if queued == project),
+                )
+            })
         })
     }
 
