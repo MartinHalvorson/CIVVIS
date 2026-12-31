@@ -8185,14 +8185,6 @@ pub struct AdvancedAi {
     /// That plan's war is on: the seat plays the Domination army for the points
     /// its captures add.
     points_war_is_on: bool,
-    /// EXPERIMENT: the share of the clock at which the plan turns to a victory.
-    pub points_turn: Option<(f64, char)>,
-    /// EXPERIMENT: the Online turn RunUpTheScore's district claim opens at, and
-    /// how much further its wonder races go.
-    pub points_early: Option<(u32, u8)>,
-    /// EXPERIMENT: the Online turn RunUpTheScore starts to shop for points at, and
-    /// with what.
-    pub points_shop: Option<(u32, char)>,
     /// `production-first`: this turn's Builder jobs and the turn they were
     /// read on, dropped when one is done.
     production_first_jobs: Option<(u32, Vec<production_first::Job>)>,

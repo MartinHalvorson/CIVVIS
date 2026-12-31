@@ -64,6 +64,7 @@
 //! the Aztec seat lost the tally by 27 while its distant assault still lacked
 //! a working breach and several safe city menus had finishable alternatives.
 
+use super::runs_up_the_score::POINTS_SHOP_TURNS;
 use super::*;
 use crate::shared_sort::SharedSort;
 use std::collections::BTreeSet;
@@ -104,9 +105,6 @@ const CLOSE_NATIVE_SCORE_GAP: u64 = 60;
 
 /// Turns a finished Settler is allowed to walk to its site before the tally.
 const SCORE_SPRINT_SETTLER_WALK: f64 = 4.0;
-
-/// EXPERIMENT: how far ahead the mid-game shopping looks, in turns.
-const POINTS_SHOP_TURNS: u32 = 12;
 
 /// At most this many purchases per currency a turn.
 const TALLY_SPRINT_MAX_BUYS: usize = 16;
@@ -347,7 +345,7 @@ impl AdvancedAi {
     pub(super) fn claim_score_sprint_queues(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let native = self.native_close_score_left(g, pid);
         let sprint = native.or_else(|| self.points_sprint_left(g));
-        let shopping = sprint.is_none() && self.points_shops_with(g, "queues");
+        let shopping = sprint.is_none() && self.points_shopping(g);
         let Some(turns) = sprint.or(shopping.then_some(POINTS_SHOP_TURNS)) else {
             return;
         };
@@ -387,7 +385,7 @@ impl AdvancedAi {
         }
         for cid in cities {
             if !Self::score_sprint_may_take(g, plan, cid, at_war)
-                || (shopping && self.points_shop_leaves(g, pid, cid))
+                || (shopping && Self::points_shopping_leaves(g, pid, cid))
             {
                 continue;
             }
@@ -574,9 +572,7 @@ impl AdvancedAi {
     /// fewest coins a point. Exact no-op off and outside the window.
     pub(super) fn score_sprint_purchases(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let native = self.native_close_score_left(g, pid);
-        let sprint = native.or_else(|| self.points_sprint_left(g));
-        let shopping = sprint.is_none() && self.points_shops_with(g, "faith");
-        let Some(left) = sprint.or(shopping.then_some(POINTS_SHOP_TURNS)) else {
+        let Some(left) = native.or_else(|| self.points_sprint_left(g)) else {
             return;
         };
         let tag = if native.is_some() {
@@ -589,9 +585,6 @@ impl AdvancedAi {
         // an Admiral cost 630 Faith or 1,025 Gold, and Gold's next best was
         // a 580-Gold Bank.
         for currency in ["faith", "gold"] {
-            if shopping && !self.points_shops_with(g, currency) {
-                continue;
-            }
             let reserve = self.score_sprint_reserve(g, pid, plan, currency, left);
             let income = Self::score_sprint_income(g, pid, currency);
             // Income still to come before the tally's last purchase.

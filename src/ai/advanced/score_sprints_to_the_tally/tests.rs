@@ -328,48 +328,62 @@ fn the_reserve_stays_in_the_bank() {
 
 // ---- `score-seat-sprints-to-the-tally-2` ----
 
-/// RunUpTheScore shops for points in the middle of the game, with what its
-/// setting names, and only while it plays for Score.
+/// RunUpTheScore's queues shop for points in the middle of the game while it plays
+/// for Score, and leave a Builder alone.
 #[test]
-fn the_mid_game_shopping_buys_points_and_leaves_a_builder_alone() {
-    let (mut game, city) = late_city();
-    // The setting names Online turns.
-    game.game_speed = crate::setup::GameSpeed::Online;
-    game.turn = 60;
-    let (cheapest, price) = cheapest_gold_building(&mut game);
+fn the_mid_game_queues_shop_for_points() {
+    let (game, city) = late_city();
     let builder = Item::Unit {
         unit: Name::new("builder"),
     };
-    let shopper = |how: Option<char>, target: VictoryTarget| {
-        let mut ai = AdvancedAi::targeting(target);
-        ai.play_for_points();
-        ai.points_shop = how.map(|how| (60, how));
-        ai
-    };
     let score = VictoryTarget::Score;
-    for (how, target, turn, buys, queues) in [
-        (None, score, 60, false, false),
-        (Some('f'), score, 60, false, false),
-        (Some('b'), score, 60, true, false),
-        (Some('a'), score, 60, true, true),
-        (Some('e'), score, 60, false, true),
-        (Some('a'), score, 59, false, false),
-        (Some('a'), VictoryTarget::Science, 60, false, false),
+    for (plays, target, turn, shops) in [
+        (true, score, 60, true),
+        (true, score, 59, false),
+        (true, VictoryTarget::Science, 60, false),
+        (false, score, 60, false),
     ] {
         let mut game = game.clone();
+        // Turn 90 at Standard speed.
+        game.game_speed = crate::setup::GameSpeed::Online;
         game.turn = turn;
-        let ai = shopper(how, target);
+        let mut ai = AdvancedAi::targeting(target);
+        if plays {
+            ai.play_for_points();
+        }
         let plan = ai.assess(&game, 0);
         head(&mut game, city, project());
         ai.claim_score_sprint_queues(&mut game, 0, &plan);
         let took = game.cities[&city].queue.first() != Some(&project());
-        assert_eq!(took, queues, "{how:?} {target:?} {turn}: a project's queue");
+        assert_eq!(took, shops, "{plays} {target:?} {turn}: a project's queue");
         head(&mut game, city, builder.clone());
         ai.claim_score_sprint_queues(&mut game, 0, &plan);
         assert_eq!(game.cities[&city].queue, vec![builder.clone()]);
-        game.players[0].gold = TALLY_SPRINT_GOLD_RESERVE + price + 1.0;
-        ai.score_sprint_purchases(&mut game, 0, &plan);
-        let bought = game.cities[&city].buildings.contains(&cheapest);
-        assert_eq!(bought, buys, "{how:?} {target:?} {turn}: the bank");
     }
+}
+
+/// That shopping never sets aside what grows the economy, a civilian, or a
+/// soldier the empire is short of.
+#[test]
+fn the_mid_game_shopping_leaves_the_economy_alone() {
+    let (mut game, city) = late_city();
+    let building = |name: &str| Item::Building {
+        building: Name::new(name),
+    };
+    let unit = |name: &str| Item::Unit {
+        unit: Name::new(name),
+    };
+    let leaves = |game: &mut Game, item: Item| {
+        head(game, city, item);
+        AdvancedAi::points_shopping_leaves(game, 0, city)
+    };
+    assert!(leaves(&mut game, building("library")), "a Campus building");
+    assert!(leaves(&mut game, building("workshop")));
+    assert!(leaves(&mut game, unit("builder")));
+    assert!(!leaves(&mut game, building("monument")));
+    assert!(!leaves(&mut game, project()));
+    assert!(leaves(&mut game, unit("warrior")), "no soldier yet");
+    let home = game.cities[&city].pos;
+    game.spawn_test_unit("warrior", 0, home);
+    assert!(!leaves(&mut game, unit("warrior")), "one for the one city");
 }

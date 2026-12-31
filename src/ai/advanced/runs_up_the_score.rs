@@ -6,11 +6,19 @@
 //! strategy carries it and no genome draws it. Every other strategy, and a seat
 //! merely assigned Score, plays exactly as before.
 //!
-//! It is in force only where Score is the one victory open
-//! ([`AdvancedAi::only_the_count_ends`]). With every victory open all 240 tables
-//! (120 maps, each played twice) ended before the limit, half of them by turn
-//! 162, and the war was never paid back: 2 games won against 11 for the same
-//! seat without the plan.
+//! The first part is the same whatever can win. From [`POINTS_SHOP_STANDARD`]
+//! standard turns the queues shop for the cheapest points
+//! ([`AdvancedAi::points_shopping`]), and never set aside what grows the economy.
+//!
+//! What follows depends on the victories open:
+//!
+//! - **Only Score** ([`AdvancedAi::only_the_count_ends`]): the war for cities and
+//!   the last sprint, below. With every victory open all 240 tables (120 maps,
+//!   each played twice) ended before the limit, half of them by turn 162, and the
+//!   war was never paid back: 2 games won against 11 for the same seat without it.
+//! - **Any other**: at [`POINTS_TURN_SHARE`] of the clock the seat turns to a
+//!   victory ([`AdvancedAi::turn_to_a_victory`]). A seat that never turned won 3
+//!   to 5 of 100 six-player games.
 //!
 //! ## Why
 //!
@@ -49,6 +57,16 @@ use super::*;
 /// of 250. Opened at turn 90 or 120 it scored less (80 maps, and 80 and 120).
 pub(crate) const POINTS_WAR_SHARE: f64 = 0.42;
 
+/// The standard turn from which the queues shop for points: turn 60 of 250.
+const POINTS_SHOP_STANDARD: u32 = 90;
+
+/// How far ahead that shopping looks, in turns.
+pub(super) const POINTS_SHOP_TURNS: u32 = 12;
+
+/// The share of the clock after which the seat turns to a victory: turn 80 of
+/// 250.
+const POINTS_TURN_SHARE: f64 = 0.32;
+
 /// What a rival as strong as us adds to the tiles between us when the prey is
 /// chosen, and the most its strength can add, in multiples of ours.
 const PREY_POWER_TILES: f64 = 10.0;
@@ -67,28 +85,34 @@ impl AdvancedAi {
         self.enable_score_seat_fills_its_district_slots();
     }
 
-    /// EXPERIMENT: what the seat shops for points with before it names a victory:
-    /// `f` spare Faith, `b` Faith and Gold, `a` both and the queues, `e` the
-    /// queues alone and never a head that grows the economy.
-    pub(super) fn points_shops_with(&self, g: &Game, what: &str) -> bool {
-        self.points_shop.is_some_and(|(online, how)| {
-            self.plays_for_points
-                && self.victory_target == Some(VictoryTarget::Score)
-                && !g.is_arena()
-                && g.turn >= g.standard_duration(online * 3 / 2)
-                && match what {
-                    "faith" => how != 'e',
-                    "gold" => !matches!(how, 'f' | 'e'),
-                    _ => matches!(how, 'a' | 'e'),
-                }
-        })
+    /// Whether the queues shop for the cheapest points: from
+    /// [`POINTS_SHOP_STANDARD`] until the seat turns to a victory or goes to war.
+    pub(super) fn points_shopping(&self, g: &Game) -> bool {
+        self.plays_for_points
+            && self.victory_target == Some(VictoryTarget::Score)
+            && !g.is_arena()
+            && g.turn >= g.standard_duration(POINTS_SHOP_STANDARD)
     }
 
-    /// EXPERIMENT: a queue the mid-game shopping leaves alone: a civilian at its
-    /// head, or a soldier while the empire has fewer of them than cities.
-    pub(super) fn points_shop_leaves(&self, g: &Game, pid: usize, cid: u32) -> bool {
-        let head = g.cities[&cid].queue.first();
-        let home = match head {
+    /// A queue that shopping leaves alone: a Campus, Industrial Zone, Commercial
+    /// Hub or Harbor or a building of theirs, a civilian, or a soldier while the
+    /// empire has fewer of them than cities.
+    pub(super) fn points_shopping_leaves(g: &Game, pid: usize, cid: u32) -> bool {
+        let home = match g.cities[&cid].queue.first() {
+            Some(Item::Unit { unit } | Item::Formation { unit, .. }) => {
+                let soldier = |kind: &Name| {
+                    g.rules
+                        .units
+                        .get(kind)
+                        .is_some_and(|spec| spec.class == "military")
+                };
+                return !soldier(unit)
+                    || g.units
+                        .values()
+                        .filter(|other| other.owner == pid && soldier(&other.kind))
+                        .count()
+                        < g.player_city_ids(pid).len();
+            }
             Some(Item::District { district, .. }) => Some(*district),
             Some(Item::Building { building }) => g
                 .rules
@@ -97,49 +121,12 @@ impl AdvancedAi {
                 .and_then(|spec| spec.district),
             _ => None,
         };
-        let grows = home.is_some_and(|home| {
+        home.is_some_and(|home| {
             matches!(
                 g.district_family(home).as_str(),
                 "campus" | "industrial_zone" | "commercial_hub" | "harbor"
             )
-        });
-        if grows && self.points_shop.is_some_and(|(_, how)| how == 'e') {
-            return true;
-        }
-        let Some(Item::Unit { unit } | Item::Formation { unit, .. }) = head else {
-            return false;
-        };
-        let soldier = |kind: &Name| {
-            g.rules
-                .units
-                .get(kind)
-                .is_some_and(|spec| spec.class == "military")
-        };
-        !soldier(unit)
-            || g.units
-                .values()
-                .filter(|other| other.owner == pid && soldier(&other.kind))
-                .count()
-                < g.player_city_ids(pid).len()
-    }
-
-    /// EXPERIMENT: the Standard turn the district claim opens at.
-    pub(super) fn points_slot_start(&self, usual: u32) -> u32 {
-        self.points_early
-            .map_or(usual, |(online, _)| online * 3 / 2)
-    }
-
-    /// EXPERIMENT: wonder races beside the usual ones, once those are open.
-    pub(super) fn points_extra_wonder_lanes(&self) -> usize {
-        self.points_early
-            .map_or(0, |(_, more)| usize::from(more > 0))
-    }
-
-    /// EXPERIMENT: the Standard turn until which Settlers hold the wonder races.
-    pub(super) fn points_wonder_hold(&self, usual: u32) -> u32 {
-        self.points_early
-            .filter(|(_, more)| *more > 1)
-            .map_or(usual, |_| 75)
+        })
     }
 
     /// Whether Score is the one victory open, so the game runs to its limit.
@@ -185,18 +172,14 @@ impl AdvancedAi {
         self.retarget(VictoryTarget::Domination);
     }
 
-    /// The victory the points are turned on. In a duel the one a stalled conquest
-    /// takes there ([`Self::stalled_duel_lane`]). Else Science: named at turn 75 of
-    /// 250 it won 23 of 100 six-player games with every victory open, 32 with
-    /// Diplomacy closed and 36 with Religion closed too (160, 120 and 120 seats),
-    /// where the seat that never turned won 3 to 5. Diplomacy won 22 where it is
-    /// open, Culture 8, 3 and 0.
+    /// The victory the seat turns to. In a duel the one a stalled conquest takes
+    /// there ([`Self::stalled_duel_lane`]), else the first of these that is open.
     fn points_victory(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
         let open = |victory: &VictoryTarget| g.victory_conditions.is_enabled(victory.as_str());
         self.stalled_duel_lane(g, pid).filter(open).or_else(|| {
             [
-                VictoryTarget::Science,
                 VictoryTarget::Diplomacy,
+                VictoryTarget::Science,
                 VictoryTarget::Culture,
             ]
             .into_iter()
@@ -204,51 +187,23 @@ impl AdvancedAi {
         })
     }
 
-    /// EXPERIMENT: from the knob's turn the seat leaves the count for a victory.
+    /// See the module: from [`POINTS_TURN_SHARE`] of the clock the seat plays for
+    /// a victory. It stays with Score where only Religion or Domination is open
+    /// beside it. Runs once a turn, before the turn reads its target.
     pub(super) fn turn_to_a_victory(&mut self, g: &Game, pid: usize) {
-        let Some((share, lane)) = self.points_turn else {
-            return;
-        };
         let clock = g.max_turns.min(g.game_speed.turn_limit());
         if !self.plays_for_points
-            || Self::only_the_count_ends(g)
             || self.victory_target != Some(VictoryTarget::Score)
             || g.is_arena()
-            || f64::from(g.turn) < share * f64::from(clock)
+            || f64::from(g.turn) < POINTS_TURN_SHARE * f64::from(clock)
         {
             return;
         }
-        let open = |victory: &VictoryTarget| g.victory_conditions.is_enabled(victory.as_str());
-        let fallback = [
-            VictoryTarget::Science,
-            VictoryTarget::Culture,
-            VictoryTarget::Diplomacy,
-        ];
-        let named = match lane {
-            's' => Some(VictoryTarget::Science),
-            'c' => Some(VictoryTarget::Culture),
-            'd' => Some(VictoryTarget::Diplomacy),
-            'r' => self.points_victory(g, pid),
-            _ => Self::victory_clocks(g, pid)
-                .into_iter()
-                .filter(|road| {
-                    !matches!(
-                        road.target,
-                        VictoryTarget::Score | VictoryTarget::Domination
-                    )
-                })
-                .filter_map(|road| road.finish_turn.map(|turn| (turn, road.target)))
-                .min_by(|a, b| a.0.total_cmp(&b.0))
-                .map(|(_, target)| target),
-        };
-        let Some(victory) = named
-            .filter(open)
-            .or_else(|| fallback.into_iter().find(open))
-        else {
+        let Some(victory) = self.points_victory(g, pid) else {
             return;
         };
         think!(self.journal(), Strategy, Strategy, "Turning the points on {}", victory.as_str();
-               "named on turn {}", g.turn);
+               "turn {} of {}: another victory ends the game before the count", g.turn, clock);
         self.retarget(victory);
     }
 
