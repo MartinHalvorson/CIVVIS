@@ -312,6 +312,39 @@ local function put(lines, x, y, letter)
     return lines
 end
 
+-- The same map on two peers, with hash keys visited in opposite orders.
+-- At 14% danger the guarded Settler must stay put on both.
+do
+    local function peer(reverse)
+        local w = world(plain(12, 9), {
+            units = {{6, WARRIOR, 6, 4}, {6, WARRIOR, 7, 4}, {6, WARRIOR, 3, 4}}
+        })
+        function w.env.pairs(t)
+            local keys
+            if t["6,1"] then keys = {"6,1", "6,2", "6,3"}
+            elseif t.YIELD_FOOD == 1 then
+                keys = {"YIELD_FOOD", "YIELD_PRODUCTION", "YIELD_GOLD", "YIELD_SCIENCE", "YIELD_CULTURE"}
+            else return pairs(t) end
+            local i = 0
+            return function()
+                i = i + 1
+                local k = keys[reverse and #keys + 1 - i or i]
+                if k then return k, assert(t[k]) end
+            end
+        end
+        local spot, player = w.at(5, 4), w.players[1]
+        local risk = w.peril(player, spot, true)
+        local score = assert(picks:match("(local tileYields.-\nend\n)"))
+        local land = setfenv(assert(loadstring(score .. "return landValue")), w.env)()
+        spot.GetYield = function(_, i) return ({1, 1, 4})[i + 1] or 0 end
+        return risk, land(player, 1, spot).value
+    end
+    local a, first = peer(false)
+    local b, second = peer(true)
+    assert(a == 0.14 and b == 0.14, "guarded 12 + 1 + 1 must never pass the < 14% check")
+    assert(first == second and math.abs(first - 2.8) < 1e-10, "peer order cannot break a site tie")
+end
+
 -- It goes to the best place near home, keeps to it, founds the city there and is gone.
 local h = world(put(plain(16, 11), 7, 5, "P"), {cities = {{1, 3, 5}}, units = {{1, SETTLER, 3, 5}}})
 local order = h.settle(1)[1]
