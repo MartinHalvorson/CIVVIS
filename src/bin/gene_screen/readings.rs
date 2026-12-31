@@ -445,6 +445,8 @@ impl<'a> Readings<'a> {
             "exp_together",
             "exp_wonders",
             "exp_housing",
+            "exp_liang",
+            "exp_liang_soon",
             "exp_free_parks",
             "exp_parks_soon",
             "exp_parks_given",

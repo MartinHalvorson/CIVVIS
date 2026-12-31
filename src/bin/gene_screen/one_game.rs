@@ -170,7 +170,11 @@ fn deal_one_wonder_each(world: &mut Game, table: &Table<'_>, seating: &Seating) 
         let growth = ["exp_housing", "exp_no_rush", "exp_slot_food"];
         // From seed 1,028,000,000 on Liang's City Parks, free.
         let parks = ["exp_free_parks", "exp_parks_soon"];
-        let (rules, dealt) = if table.seed >= 1_028_000_000 {
+        // From seed 1,029,000,000 on Liang lays them herself, for three titles.
+        let round = ["exp_liang", "exp_liang_soon"];
+        let (rules, dealt) = if table.seed >= 1_029_000_000 {
+            (&round[..], 2)
+        } else if table.seed >= 1_028_000_000 {
             (&parks[..], 2)
         } else if table.seed >= 1_027_000_000 {
             (&growth[..], 3)

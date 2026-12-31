@@ -1099,6 +1099,10 @@ impl AdvancedAi {
             }
         }
         while g.governor_titles_available(pid) > 0 {
+            // EXPERIMENT: Liang's three titles by coin. See `advanced/league_parks.rs`.
+            if self.park_title(g, pid) {
+                continue;
+            }
             // EXPERIMENT: spread the titles by coin. See `game/exp_gifts.rs`.
             let roster = &g.players[pid].governor_roster;
             if g.players[pid].counters.contains_key("exp_spread")
@@ -1343,6 +1347,7 @@ impl AdvancedAi {
         }
 
         self.relocate_governors_for_payoff(g, pid, plan);
+        self.park_round(g, pid);
 
         // Firaxis appoints a Governor and assigns its city as two asynchronous
         // player operations. The control mod submits the assignment from the

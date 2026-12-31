@@ -9961,6 +9961,8 @@ mod league_autocracy;
 mod league_colosseum;
 /// And sends its Traders to Pingala's city. See `advanced/league_hub.rs`.
 mod league_hub;
+/// EXPERIMENT: and lets Liang leave a City Park in each city.
+mod league_parks;
 mod league_republic;
 /// Nobody stays on contaminated ground who can walk off it. See
 /// `advanced/leave_the_fallout.rs`.

@@ -1022,6 +1022,10 @@ impl AdvancedAi {
         if let Some(acted) = self.last_chops_step(g, pid, uid) {
             return acted;
         }
+        // EXPERIMENT, by coin. See `advanced/league_parks.rs`.
+        if let Some(acted) = self.park_builder_step(g, pid, uid) {
+            return acted;
+        }
         // Keep a native Science launch's consumable crew for its space
         // projects. A vacant pad does not turn a festival into a launch.
         let reserves_space_crew = self.native_science_reserves_project_builders(g, pid)

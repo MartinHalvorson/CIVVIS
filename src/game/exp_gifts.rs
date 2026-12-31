@@ -466,6 +466,12 @@ impl Game {
                 add("charges", f64::from(unit.charges));
             }
         }
+        let park = Some(crate::name!("city_park"));
+        let parks = (self.player_city_ids(pid).iter())
+            .flat_map(|cid| &self.cities[cid].owned_tiles)
+            .filter(|pos| self.map.tiles[*pos].improvement == park)
+            .count();
+        add("parks", parks as f64);
         let count = |name: &str| player.counters.get(name).copied().unwrap_or(0) as f64;
         add("stations", count("project:terrestrial_laser_station"));
         add("lagrange", count("project:lagrange_laser_station"));
