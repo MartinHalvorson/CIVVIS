@@ -207,6 +207,8 @@ fn route_wonders_grant_the_leagues_capacity_and_traders() {
             ("colossus", 1, 1),
         ] {
             let (mut g, own, _) = board(base);
+            // Without it nobody has a Trade Route, whatever they built.
+            g.players[0].civics.insert(crate::name!("foreign_trade"));
             let before = g.trade_capacity(0);
             finish(&mut g, own[0], wonder);
             assert_eq!(g.trade_capacity(0) - before, capacity, "{wonder}");
