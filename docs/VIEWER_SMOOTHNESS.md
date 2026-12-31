@@ -3949,6 +3949,42 @@ page's alone; the engine ran at full speed.
 reads the whole selector before each `:has(`, in the page and in the styles its
 scripts carry.
 
+## The rules are read without building the stock rules again (2026-12-31)
+
+A page asks for `/rules` when it opens on a world that was not baked, and again
+at each new world the front page goes on to. In the engine's part of a returning
+visit's opening that one answer was 32 of 134 ms, and two thirds of it was work
+with nothing to show:
+
+* The World Congress's words compare this game's resolutions with the stock
+  game's, and to have the stock ones each answer built the whole stock ruleset:
+  every data file parsed, every modifier followed. `Parameters::shipped` reads
+  the one file, once.
+* What a building does in words is looked for under 33 places times six yields.
+  Each name was written into memory of its own and held against the table of
+  160 sentences before anyone looked whether the building had such an effect.
+  Now the effect is looked for first, by a name written over the last one.
+
+Two engines built alike (release, no record of games), by turns, in Node on an
+M5 Pro. "First-pass" is `--liftoff-only`: code that runs once at the start of a
+visit is never compiled better than that, and is what a visit runs it on.
+
+| request | first-pass, before | after | optimised, before | after |
+|---|---:|---:|---:|---:|
+| `/rules` | 30.1 ms | 10.3 ms | 18.1 ms | 6.1 ms |
+| `/pedia` | 26.4 ms | 12.7 ms | 16.3 ms | 8.3 ms |
+
+Every answer is the same, byte for byte: 220 opening answers, `/rules` and
+`/pedia` in each ruleset, and 60 turns of a game with its saved file.
+
+`Parameters::shipped` goes by way of a `serde_json::Value`, as the ruleset
+does. Read straight from the text it made the engine 43 KB larger: a second
+reader of every type in the file.
+
+What is left of the opening is spread thin: making the world is 73 ms of
+first-pass code, of which the globe's lattice is 16, the ruleset 13, the
+natural wonders 11 and the painted terrain 9.
+
 ## A new border repaints its own tile (2026-12-23)
 
 In a spectated game a turn changes about twelve borders and two roads on the painted
