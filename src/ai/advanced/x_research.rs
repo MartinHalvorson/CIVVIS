@@ -47,7 +47,7 @@ impl AdvancedAi {
         self.base.x_key = Some(key);
         self.base.x_only = match turns {
             259 => Some((X_ORDERS, X_ORDERS)),
-            260 => Some((X_ORDERS, X_WIDEN)),
+            260 | 261 => Some((X_ORDERS, X_WIDEN)),
             _ => None,
         };
         if self.x_set("spies_steal") {

@@ -635,6 +635,8 @@ impl Game {
             let c = &self.cities[&cid];
             (c.wall_hp, self.city_max_wall_hp(c))
         };
+        // EXPERIMENT, arm 261: see `x_merge.rs`.
+        let unbreakable = self.max_turns == 261 && self.x_unbreakable(self.cities[&cid].owner);
         let c = self.cities.get_mut(&cid).unwrap();
         let last_struck = c.last_attacked;
         c.last_attacked = self.turn;
@@ -649,6 +651,9 @@ impl Game {
             c.hp -= through;
         } else {
             c.hp -= dmg;
+        }
+        if unbreakable {
+            c.hp = c.hp.max(100);
         }
         let (after_hp, after_wall) = (c.hp, c.wall_hp);
         self.tally_city_blow(

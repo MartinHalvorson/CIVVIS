@@ -11,6 +11,7 @@
 //! - 257: from turn 70 each founder of ours drew each of five gifts or not: every city known,
 //!   religious units two tiles faster, healed every turn, Faith +30%, spreads half as strong
 //!   again. No other factor is drawn.
+//! - 261: each seat of ours drew whether its cities can fall to an attack at all.
 //!
 //! The one who loses its cities keeps its capital. A seat that founded a religion takes no
 //! part. "Ours" are the seats without the rivals' bonuses (`handicap_exempt`).
@@ -19,7 +20,7 @@ use super::*;
 
 impl Game {
     pub(super) fn x_merge(&mut self) {
-        if self.turn == 60 && !matches!(self.max_turns, 257 | 259 | 260) {
+        if self.turn == 60 && !matches!(self.max_turns, 257 | 259..=261) {
             let ours: Vec<usize> = self.handicap_exempt.iter().copied().collect();
             for pid in ours {
                 if self.x_draws_every_eureka(pid) {
@@ -99,6 +100,11 @@ impl Game {
     /// The first level of factor 6 in `ai/advanced/x_research.rs`, worked out from the seed.
     fn x_draws_every_eureka(&self, pid: usize) -> bool {
         self.x_draw(pid, 6, 3) == 1
+    }
+
+    /// Arm 261: a city of this owner keeps half its health whatever strikes it.
+    pub(super) fn x_unbreakable(&self, pid: usize) -> bool {
+        self.max_turns == 261 && self.handicap_exempt.contains(&pid) && self.x_draw(pid, 12, 1) == 1
     }
 
     /// Arm 257: whether this founder of ours has gift `factor` (7 to 11).
