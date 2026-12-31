@@ -49,6 +49,7 @@ impl AdvancedAi {
         if self.victory_target != Some(VictoryTarget::Science)
             || self.chose_its_lane
             || self.keeps_its_assignment
+            || self.stays_with_science
             // ProdMaxxer names its victory at turn 120 and keeps it.
             || self.plays_industry_first
             || super::battle_planner::mirrored_board(g, pid)

@@ -8187,6 +8187,9 @@ pub struct AdvancedAi {
     points_war_is_on: bool,
     /// EXPERIMENT: the plan names no victory at its turn, and the seat chooses.
     pub points_free: bool,
+    /// EXPERIMENT: a seat on Science stays when it trails, where the rule in
+    /// `advanced/science_leaves_for_culture.rs` sends it to another victory.
+    pub stays_with_science: bool,
     /// `production-first`: this turn's Builder jobs and the turn they were
     /// read on, dropped when one is done.
     production_first_jobs: Option<(u32, Vec<production_first::Job>)>,
