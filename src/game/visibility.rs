@@ -4689,6 +4689,9 @@ impl Game {
                 self.turn
             );
         }
+        // An audited pass leaves the stamp that play would have left.
+        let audited_stamp = (audit_incremental.as_ref())
+            .map(|&(_, _, extra, flags)| (unit_epoch, seat_epoch, extra, map_len, flags, true));
         if let Some((mut inc_changed, inc_vis_upd, _, _)) = audit_incremental {
             inc_changed.sort_by_key_shared(|u| u.id);
             assert!(
@@ -4707,7 +4710,8 @@ impl Game {
         let flags = TV_VALID
             | if checked_stealth { TV_STEALTH } else { 0 }
             | if has_air_patrol { TV_HAS_AIR_PATROL } else { 0 };
-        let stamp = (unit_epoch, seat_epoch, extra_stamp, map_len, flags, false);
+        let stamp =
+            audited_stamp.unwrap_or((unit_epoch, seat_epoch, extra_stamp, map_len, flags, false));
         if !needs_retain && changed.is_empty() && !needs_visible_update {
             in_sight.clear();
             IN_SIGHT_SCRATCH.with(|cell| {
