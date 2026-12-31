@@ -205,9 +205,9 @@ def engine(tree: Path, commit: str, cache: Path, built: Path, command: list[str]
     return 0, built
 
 
-def post_key(raw_wasm: Path, hints_script: Path | None, env: dict) -> str | None:
+def post_key(raw_wasm: Path, hints_script: Path | None, env: dict, checks_script: Path | None = None) -> str | None:
     """Deterministic cache key for the post-processed engine bundle
-    (`civvis.wasm` after wasm-opt + branch hints, `functions.map`,
+    (`civvis.wasm` after tools/engine_checks.mjs + wasm-opt + branch hints, `functions.map`,
     `civvis.wasm.br`, `civvis.wasm.gz`)."""
     if not is_engine(raw_wasm):
         return None
@@ -221,16 +221,24 @@ def post_key(raw_wasm: Path, hints_script: Path | None, env: dict) -> str | None
         return None
     wasm_opt_ver = said(["wasm-opt", "--version"], env=env) or b"none"
     hints_on = env.get("CIVVIS_ENGINE_HINTS", "1")
-    node_ver = (said(["node", "-v"], env=env) or b"none") if hints_on != "0" else b"off"
+    checks_on = env.get("CIVVIS_ENGINE_CHECKS", "1")
+    node_ver = (said(["node", "-v"], env=env) or b"none") if hints_on != "0" or checks_on != "0" else b"off"
     hints_bytes = b""
     if hints_on != "0" and hints_script and hints_script.is_file():
         try:
             hints_bytes = hints_script.read_bytes()
         except OSError:
             return None
+    checks_bytes = b""
+    if checks_on != "0" and checks_script and checks_script.is_file():
+        try:
+            checks_bytes = checks_script.read_bytes()
+        except OSError:
+            return None
     brotli_ver = said(["brotli", "--version"], env=env) or b"none"
     gzip_ver = said(["gzip", "--version"], env=env) or b"none"
-    for part in (wasm_opt_ver, hints_on.encode(), node_ver, hints_bytes, brotli_ver, gzip_ver):
+    for part in (wasm_opt_ver, hints_on.encode(), node_ver, hints_bytes, checks_on.encode(), checks_bytes,
+                 brotli_ver, gzip_ver):
         digest.update(len(part).to_bytes(8, "big") + part)
     return digest.hexdigest()
 
@@ -249,7 +257,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.post_key is not None:
         hints_script = args.hints_script or Path(__file__).resolve().with_name("engine_hints.mjs")
-        key = post_key(args.post_key, hints_script, dict(os.environ))
+        checks_script = Path(__file__).resolve().with_name("engine_checks.mjs")
+        key = post_key(args.post_key, hints_script, dict(os.environ), checks_script)
         if key is None:
             return 1
         print(key)
