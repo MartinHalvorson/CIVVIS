@@ -67,6 +67,43 @@ impl AdvancedAi {
         self.enable_score_seat_fills_its_district_slots();
     }
 
+    /// EXPERIMENT: what the seat shops for points with before it names a victory:
+    /// `f` spare Faith, `b` Faith and Gold, `a` both and the queues.
+    pub(super) fn points_shops_with(&self, g: &Game, what: &str) -> bool {
+        self.points_shop.is_some_and(|(online, how)| {
+            self.plays_for_points
+                && self.victory_target == Some(VictoryTarget::Score)
+                && !g.is_arena()
+                && g.turn >= g.standard_duration(online * 3 / 2)
+                && match what {
+                    "faith" => true,
+                    "gold" => how != 'f',
+                    _ => how == 'a',
+                }
+        })
+    }
+
+    /// EXPERIMENT: a queue the mid-game shopping leaves alone: a civilian at its
+    /// head, or a soldier while the empire has fewer of them than cities.
+    pub(super) fn points_shop_leaves(g: &Game, pid: usize, cid: u32) -> bool {
+        let Some(Item::Unit { unit } | Item::Formation { unit, .. }) = g.cities[&cid].queue.first()
+        else {
+            return false;
+        };
+        let soldier = |kind: &Name| {
+            g.rules
+                .units
+                .get(kind)
+                .is_some_and(|spec| spec.class == "military")
+        };
+        !soldier(unit)
+            || g.units
+                .values()
+                .filter(|other| other.owner == pid && soldier(&other.kind))
+                .count()
+                < g.player_city_ids(pid).len()
+    }
+
     /// EXPERIMENT: the Standard turn the district claim opens at.
     pub(super) fn points_slot_start(&self, usual: u32) -> u32 {
         self.points_early

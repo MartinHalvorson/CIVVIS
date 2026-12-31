@@ -327,3 +327,46 @@ fn the_reserve_stays_in_the_bank() {
 }
 
 // ---- `score-seat-sprints-to-the-tally-2` ----
+
+/// RunUpTheScore shops for points in the middle of the game, with what its
+/// setting names, and only while it plays for Score.
+#[test]
+fn the_mid_game_shopping_buys_points_and_leaves_a_builder_alone() {
+    let (mut game, city) = late_city();
+    game.turn = 60;
+    let (cheapest, price) = cheapest_gold_building(&mut game);
+    let builder = Item::Unit {
+        unit: Name::new("builder"),
+    };
+    let shopper = |how: Option<char>, target: VictoryTarget| {
+        let mut ai = AdvancedAi::targeting(target);
+        ai.play_for_points();
+        ai.points_shop = how.map(|how| (60, how));
+        ai
+    };
+    let score = VictoryTarget::Score;
+    for (how, target, turn, buys, queues) in [
+        (None, score, 60, false, false),
+        (Some('f'), score, 60, false, false),
+        (Some('b'), score, 60, true, false),
+        (Some('a'), score, 60, true, true),
+        (Some('a'), score, 59, false, false),
+        (Some('a'), VictoryTarget::Science, 60, false, false),
+    ] {
+        let mut game = game.clone();
+        game.turn = turn;
+        let ai = shopper(how, target);
+        let plan = ai.assess(&game, 0);
+        head(&mut game, city, project());
+        ai.claim_score_sprint_queues(&mut game, 0, &plan);
+        let took = game.cities[&city].queue.first() != Some(&project());
+        assert_eq!(took, queues, "{how:?} {target:?} {turn}: a project's queue");
+        head(&mut game, city, builder.clone());
+        ai.claim_score_sprint_queues(&mut game, 0, &plan);
+        assert_eq!(game.cities[&city].queue, vec![builder.clone()]);
+        game.players[0].gold = TALLY_SPRINT_GOLD_RESERVE + price + 1.0;
+        ai.score_sprint_purchases(&mut game, 0, &plan);
+        let bought = game.cities[&city].buildings.contains(&cheapest);
+        assert_eq!(bought, buys, "{how:?} {target:?} {turn}: the bank");
+    }
+}

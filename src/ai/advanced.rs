@@ -8186,6 +8186,9 @@ pub struct AdvancedAi {
     /// EXPERIMENT: the Online turn RunUpTheScore's district claim opens at, and
     /// how much further its wonder races go.
     pub points_early: Option<(u32, u8)>,
+    /// EXPERIMENT: the Online turn RunUpTheScore starts to shop for points at, and
+    /// with what.
+    pub points_shop: Option<(u32, char)>,
     /// `production-first`: this turn's Builder jobs and the turn they were
     /// read on, dropped when one is done.
     production_first_jobs: Option<(u32, Vec<production_first::Job>)>,

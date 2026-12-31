@@ -435,6 +435,7 @@ impl PlayerStrategy {
                     switches: Vec::new(),
                     points_turn: None,
                     points_early: None,
+                    points_shop: None,
                 };
                 let ai = named
                     .planner()
@@ -495,6 +496,7 @@ pub fn build_named(name: &str) -> Result<(Box<dyn Ai + Send>, String), String> {
         && named.switches.is_empty()
         && named.points_turn.is_none()
         && named.points_early.is_none()
+        && named.points_shop.is_none()
     {
         return Ok((named.row.build(), named.row.id.to_string()));
     }
@@ -545,6 +547,7 @@ struct Named<'a> {
     switches: Vec<(&'static crate::ai::Gene, bool)>,
     points_turn: Option<(f64, char)>,
     points_early: Option<(u32, u8)>,
+    points_shop: Option<(u32, char)>,
 }
 
 impl Named<'_> {
@@ -563,6 +566,7 @@ impl Named<'_> {
         let mut switches: Vec<(&'static crate::ai::Gene, bool)> = Vec::new();
         let mut points_turn = None;
         let mut points_early = None;
+        let mut points_shop = None;
         let mut rest = &name[start..];
         while let Some(on) = rest.chars().next().map(|c| c == '+') {
             let body = &rest[1..];
@@ -576,6 +580,12 @@ impl Named<'_> {
             if let Some((at, lane)) = tag.strip_prefix("turn-").and_then(|t| t.split_once('-')) {
                 let at: f64 = at.parse().map_err(|_| format!("no turn {tag}"))?;
                 points_turn = lane.chars().next().map(|lane| (at / 250.0, lane));
+                continue;
+            }
+            // EXPERIMENT: `shop-<online turn>-<f|b|a>`.
+            if let Some((at, how)) = tag.strip_prefix("shop-").and_then(|t| t.split_once('-')) {
+                let at = at.parse().map_err(|_| format!("no turn {tag}"))?;
+                points_shop = how.chars().next().map(|how| (at, how));
                 continue;
             }
             // EXPERIMENT: `early-<online turn>-<0|1|2>`.
@@ -601,6 +611,7 @@ impl Named<'_> {
             switches,
             points_turn,
             points_early,
+            points_shop,
         })
     }
 
@@ -635,6 +646,7 @@ impl Named<'_> {
         }
         ai.points_turn = self.points_turn;
         ai.points_early = self.points_early;
+        ai.points_shop = self.points_shop;
         for tag in row.genes {
             let gene = crate::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
             (gene.enable)(&mut ai);
