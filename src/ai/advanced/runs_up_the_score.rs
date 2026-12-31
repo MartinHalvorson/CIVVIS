@@ -170,7 +170,9 @@ impl AdvancedAi {
     /// open, 32 with Diplomacy closed and 36 with Religion closed too; the victory
     /// that looked nearest 12, 16 and 27, and Culture 8, 3 and 0 (160, 120 and 120
     /// seats). Diplomacy, where it is open, was level with Science in games won and
-    /// kept less of the lead.
+    /// kept less of the lead. Choosing freely from turn 80, as JackOfAllTrades does,
+    /// won no more than Science at ten seats (240 tables) and 22 fewer of 100 than
+    /// staying on Science at six (640, `science_leaves_for_culture.rs`).
     fn points_victory(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
         let open = |victory: &VictoryTarget| g.victory_conditions.is_enabled(victory.as_str());
         self.stalled_duel_lane(g, pid).filter(open).or_else(|| {
@@ -199,14 +201,6 @@ impl AdvancedAi {
         let Some(victory) = self.points_victory(g, pid) else {
             return;
         };
-        // EXPERIMENT: with two rivals or more, no victory is named and the seat
-        // chooses as JackOfAllTrades does.
-        if self.points_free && self.stalled_duel_lane(g, pid).is_none() {
-            think!(self.journal(), Strategy, Strategy, "Choosing a victory freely";
-                   "turn {} of {}", g.turn, clock);
-            self.adapt();
-            return;
-        }
         think!(self.journal(), Strategy, Strategy, "Turning the points on {}", victory.as_str();
                "turn {} of {}: another victory ends the game before the count", g.turn, clock);
         self.retarget(victory);

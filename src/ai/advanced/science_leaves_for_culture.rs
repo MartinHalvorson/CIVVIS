@@ -49,7 +49,6 @@ impl AdvancedAi {
         if self.victory_target != Some(VictoryTarget::Science)
             || self.chose_its_lane
             || self.keeps_its_assignment
-            || self.stays_with_science
             // ProdMaxxer names its victory at turn 120 and keeps it.
             || self.plays_industry_first
             || super::battle_planner::mirrored_board(g, pid)
@@ -58,9 +57,7 @@ impl AdvancedAi {
         }
         let lane = match Self::rivals_without_teams(g, pid) {
             Some(1) => self.stalled_duel_lane(g, pid),
-            Some(2..) if self.a_race_given_up_goes_to_diplomacy(g, pid) => {
-                Some(VictoryTarget::Diplomacy)
-            }
+            Some(2..) if self.a_race_given_up_goes_to_diplomacy(g, pid) => None,
             Some(5) if !g.victory_conditions.diplomatic => None,
             _ if Self::the_space_race_decides(g, pid) => None,
             Some(2..) if Self::on_level_terms(g) && g.victory_conditions.culture => {
