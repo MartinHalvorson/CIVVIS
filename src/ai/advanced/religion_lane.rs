@@ -289,7 +289,8 @@ impl AdvancedAi {
         Self::prophet_race_matches_victories(g, target)
             && (self.prophet_race_enabled_for(g, target) || self.faith_veto_due(g, pid))
             && self.prophet_race_open_for(g, pid)
-            && self.religious_opening_viable(g, pid)
+            && (self.takes_a_prophet_from_the_person(g, pid)
+                || self.religious_opening_viable(g, pid))
     }
 
     pub(super) fn religious_production(&self, g: &mut Game, pid: usize) {
