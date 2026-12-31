@@ -290,6 +290,13 @@ one line long in a panic message, which is why the module can now report its
 own panics (`civvis_last_panic`) instead of dying as `RuntimeError: unreachable`
 and a list of function indices.
 
+Since 2026-12-31 the published engine's plainest crashes, an index past the end
+of a list or an empty `Option` unwrapped, have no message of their own
+(`tools/engine_checks.mjs`). The page then says where the engine stopped:
+`unreachable at wasm-function[15626]:0x69d118, wasm-function[16088]:…`. The
+number before the colon is a line of that build's `functions.map`
+(`gh run download RUN -n civvis-wasm-symbols`, the run that published it).
+
 ### What a visitor lands on
 
 An AI-only simulation on the stock opening world: six free-for-all majors on

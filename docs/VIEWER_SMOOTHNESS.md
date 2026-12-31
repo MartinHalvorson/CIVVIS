@@ -5156,6 +5156,50 @@ during the opening and after it shows what it did.
 To find such work: no script is named for the pass, so `devtools.timeline` alone says nothing.
 Trace `blink` and `toplevel` as well and read what the pass stands in.
 
+## The engine's own checks stop it without a message each (2026-12-31)
+
+Rust checks every index, every empty `Option` and every growing list. Each such place in the
+engine calls a function that writes the message of a crash, with where in the source it was. No
+game comes to one, and a visitor downloads and compiles nearly twenty thousand of the calls.
+
+`tools/engine_checks.mjs` empties eight of the standard library's functions by name before
+`wasm-opt` shrinks the module, and wasm-opt puts `unreachable` in place of each call. The engine
+stops where it did and plays the same games. The published engine of the day (`178343d36`), as it
+was and with this, both with their rare branches marked:
+
+| | before | after |
+|---|---:|---:|
+| the engine, brotli | 4,716 KB | 4,640 KB |
+| its first part, which a first visit waits for | 3,271 KB | 3,215 KB |
+| functions | 36,172 | 34,673 |
+
+The engine's instructions in node, compiling included, in both orders; the same file twice differs
+by up to 0.5%:
+
+| | seed 7 | seed 8 | seed 9 |
+|---|---:|---:|---:|
+| to turn 3 | -1.6% | -1.8% | -2.1% |
+| to turn 15 | -3.1% | -3.1% | -3.6% |
+| to turn 40 | -2.4% | -2.5% | -2.9% |
+| to turn 110 | -1.2% | -1.2% | -1.3% |
+| to turn 230 | -0.4% | -0.6% | |
+
+So the engine does not play faster. The saving is about 0.7 billion instructions however long the
+game is: there is less for the browser to compile, and it compiles at the start of a visit.
+
+What is lost is the wording of these crashes ("index out of bounds: the len is 3 but the index is
+5"). The page gives the engine's functions on the way there instead (`stoppedAt`, `beta/worker.js`),
+by number; the `functions.map` of the build, in the `civvis-wasm-symbols` artifact of the run that
+published it, has their names. A crash with words of its own (`panic!`, `expect`, an `Err`
+unwrapped) says them as before.
+
+Weighed and left: every crash without its message, and the places in the source out of the data
+too. That is 3.4% of the download and 4 to 5% of the work to turn 15, and no crash of the engine
+would say anything. `CIVVIS_ENGINE_CHECKS=0` publishes an engine with every message.
+
+A short game says nothing about a long one: to turn 110 this looked like an engine 1.2% faster.
+Take two lengths before saying what a saving is made of.
+
 ## The AIs' notes come when their panel is open (2026-12-24)
 
 Every turn's document carried what the AIs had noted since the last one (`ai_reasoning`), for the

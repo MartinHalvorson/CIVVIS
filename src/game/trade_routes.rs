@@ -989,9 +989,7 @@ impl Game {
         let own_post_gold = self.civ_effect(owner, names.own_trading_post_route_gold);
         let free_own_posts =
             own_post_gold != 0.0 && self.civ_effect(owner, names.free_trading_posts) > 0.0;
-        let counters = &self.players[owner].counters;
-        let has_foreign_posts = counters.has_trading_post_rules()
-            && counters.has_rule_in_range("trading_post_city:", "trading_post_city;");
+        let has_foreign_posts = !self.players[owner].counters.trading_posts().is_empty();
         let foreign_post_gold =
             if has_foreign_posts && self.grants_city_state_unique_bonus(owner, "Bandar Brunei") {
                 2.0
@@ -1030,11 +1028,8 @@ impl Game {
         if !ctx.free_own_posts && !ctx.has_foreign_posts {
             return 0.0;
         }
-        let counters = &self.players[owner].counters;
+        let posts = self.players[owner].counters.trading_posts();
         let mut gold = 0.0;
-        let mut key_buf = [0u8; 32];
-        const PREFIX: &[u8] = b"trading_post_city:";
-        key_buf[..PREFIX.len()].copy_from_slice(PREFIX);
         let offered;
         let way: &[Pos] = match self.way_on_the_road(origin_city.id, dest_city.id) {
             Some(way) => &way.tiles,
@@ -1060,26 +1055,8 @@ impl Game {
                 if ctx.free_own_posts {
                     gold += ctx.own_post_gold;
                 }
-            } else if ctx.has_foreign_posts {
-                let mut digits = [0u8; 10];
-                let mut n = cid;
-                let mut pos = digits.len();
-                loop {
-                    pos -= 1;
-                    digits[pos] = b'0' + (n % 10) as u8;
-                    n /= 10;
-                    if n == 0 {
-                        break;
-                    }
-                }
-                let digit_len = digits.len() - pos;
-                let total = PREFIX.len() + digit_len;
-                key_buf[PREFIX.len()..total].copy_from_slice(&digits[pos..]);
-                if std::str::from_utf8(&key_buf[..total])
-                    .is_ok_and(|key| counters.contains_key(key))
-                {
-                    gold += ctx.foreign_post_gold;
-                }
+            } else if posts.binary_search(&cid).is_ok() {
+                gold += ctx.foreign_post_gold;
             }
         }
         gold

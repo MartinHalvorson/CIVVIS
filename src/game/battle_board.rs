@@ -8,7 +8,53 @@
 
 use super::*;
 
+/// One unit's walk over a board that does not change: [`Game::battle_step_cost`] tile by
+/// tile, with what every step asks of the unit read once.
+pub(crate) struct BattleWalk<'g> {
+    game: &'g Game,
+    unit: &'g Unit,
+    class: TraversalClass,
+    terms: StepTerms,
+    tables: &'g movement::MovementTables,
+}
+
+/// A tile that a [`BattleWalk`] can go onto.
+pub(crate) struct WalkedOnto<'g>(movement::StepPosition<'g>);
+
+impl<'g> BattleWalk<'g> {
+    /// The tile at `index` of the map's table, if the unit could stand there.
+    pub(crate) fn onto(&self, index: usize) -> Option<WalkedOnto<'g>> {
+        let tile = &self.game.map.tiles.values().as_slice()[index];
+        (self.game)
+            .class_can_enter_index(self.tables, self.class, index, tile)
+            .then(|| WalkedOnto(self.game.step_on_tile(self.unit)(tile)))
+    }
+
+    /// The movement it pays to walk there from the tile at `from`, which is beside it: in
+    /// whole numbers, of which `parts` are one move.
+    pub(crate) fn price_in(&self, parts: u32, from: usize, to: &WalkedOnto<'_>) -> u32 {
+        let from = &self.game.map.tiles.values().as_slice()[from];
+        let from = self.game.step_on_tile(self.unit)(from);
+        let price = self.game.price_step(self.unit, &self.terms, from, to.0);
+        // Never below nothing, so this rounds as `f64::round` does.
+        (price * f64::from(parts) + BELOW_HALF) as u32
+    }
+}
+
 impl Game {
+    /// `None` for a unit that is gone or goes by air.
+    pub(crate) fn battle_walk(&self, uid: u32) -> Option<BattleWalk<'_>> {
+        let unit = self.units.get(&uid)?;
+        let tables = movement::movement_tables(&self.rules);
+        Some(BattleWalk {
+            game: self,
+            unit,
+            class: self.unit_traversal_for(unit, tables)?,
+            terms: self.step_terms(unit),
+            tables,
+        })
+    }
+
     /// `melee_exchange_strengths`' two bases, before flanks, support, ground,
     /// river, fortification and wounds.
     pub(crate) fn melee_pair_bases(&self, uid: u32, did: u32) -> Option<(f64, f64)> {
@@ -130,3 +176,6 @@ impl Game {
         self.unit_max_attacks(uid)
     }
 }
+
+#[cfg(test)]
+mod tests;

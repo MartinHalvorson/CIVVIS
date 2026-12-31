@@ -285,6 +285,54 @@ const KINDS: [&str; 6] = [
     "relic",
 ];
 
+// Whether a deal's works fit, as it was asked with a text for every slot.
+fn reference_fit(game: &Game, pid: usize, change: &BTreeMap<&str, i32>) -> bool {
+    let after =
+        |kind: &str| game.great_work_inventory(pid, kind) + change.get(kind).copied().unwrap_or(0);
+    let mut typed = BTreeMap::<String, i32>::new();
+    for (_, slot) in reference_slots(game, pid) {
+        *typed.entry(slot).or_insert(0) += 1;
+    }
+    let slots = |kind: &str| typed.get(kind).copied().unwrap_or(0);
+    let art = after("art") + after("religious_art");
+    if art < 0 {
+        return false;
+    }
+    let mut overflow = (art - slots("art") - slots("religious_art")).max(0);
+    for kind in ["writing", "artifact", "music", "relic"] {
+        if after(kind) < 0 {
+            return false;
+        }
+        let over = (after(kind) - slots(kind)).max(0);
+        if kind == "artifact" && over > 0 {
+            return false;
+        }
+        overflow += over;
+    }
+    overflow <= slots("any")
+}
+
+fn assert_same_fit(game: &Game, pid: usize, label: &str) {
+    let mut changes = vec![BTreeMap::new()];
+    for (at, kind) in KINDS.into_iter().enumerate() {
+        for count in [-9, -1, 1, 2, 9] {
+            changes.push(BTreeMap::from([(kind, count)]));
+            changes.push(BTreeMap::from([(kind, count), (KINDS[(at + 1) % 6], 1)]));
+        }
+    }
+    for change in changes {
+        let ask = || game.great_works_fit_after(pid, |kind| change.get(kind).copied().unwrap_or(0));
+        let fit = reference_fit(game, pid, &change);
+        assert_eq!(ask(), fit, "seat {pid}, {change:?}, {label}");
+        let _memo = game.query_memo();
+        assert_eq!(
+            [ask(), ask()],
+            [fit; 2],
+            "kept, seat {pid}, {change:?}, {label}"
+        );
+    }
+}
+
 fn assert_same_housing(game: &Game, label: &str) {
     for pid in 0..2 {
         assert_eq!(
@@ -292,6 +340,7 @@ fn assert_same_housing(game: &Game, label: &str) {
             reference_slots(game, pid),
             "slots, seat {pid}, {label}"
         );
+        assert_same_fit(game, pid, label);
         let mut extras: Vec<Option<(&str, usize)>> = vec![None];
         for kind in KINDS {
             for count in [1, 3, 9] {

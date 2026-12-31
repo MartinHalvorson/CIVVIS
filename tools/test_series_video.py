@@ -374,6 +374,19 @@ class News(unittest.TestCase):
         self.assertIsNone(c["distance"])
         self.assertIsNone(c["launches"])
 
+    def test_space_race_names_only_a_confirmed_sequence(self):
+        projects = ["PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_LAUNCH_MOON_LANDING", "PROJECT_LAUNCH_MARS_BASE"]
+        for turn, observed, count, label in [
+            (100, [], 0, None),
+            (101, [projects[1]], 1, None),
+            (102, [projects[0]] * 2 + ["PROJECT_CAMPUS_RESEARCH_GRANTS"], 1, "Satellite"),
+            (103, projects[1::-1], 2, "Moon"),
+            (104, projects, 3, "Mars"),
+        ]:
+            self.board.take(0, state(turn, [], science_projects=observed))
+            r = self.board.row(0)
+            self.assertEqual((r["launches"], r["spaceMilestone"]), (count, label))
+
     def test_a_city_that_changes_hands_is_told_once(self):
         self.board.take(0, state(30, [city("Kawa", 5, 0)]))
         self.board.take(0, state(31, [], [rival(1, [city("Kawa", 5, 0)])]))
@@ -436,6 +449,10 @@ class News(unittest.TestCase):
             self.board.take(0, state(turn, [], [rival(1, towns, science_projects=["PROJECT_LAUNCH_EARTH_SATELLITE"], public_stats={"city_count": 3})],
                                      religions=[{"founder": 0, "type": "RELIGION_BUDDHISM"}]))
         self.assertEqual(self.said(), ["Zulu founds Buddhism", "Germany launches its first satellite", "Germany turns to Buddhism, the religion of Zulu"])
+
+    def test_launch_story_uses_the_actual_project_even_when_earlier_reports_are_missing(self):
+        self.board.launch(1, ["PROJECT_LAUNCH_MARS_BASE"])
+        self.assertEqual(self.board.news[-1]["stage"], 3)
 
     def test_half_the_cities_are_no_conversion(self):
         self.board.take(0, state(90, [], [rival(1, [city("Berlin", 4, 1, religion="RELIGION_BUDDHISM")], public_stats={"city_count": 2})],
@@ -562,6 +579,71 @@ class Reasons(unittest.TestCase):
 
 
 class Recaps(unittest.TestCase):
+    def test_culture_finish_uses_observed_tourists_and_the_target_at_the_time(self):
+        story = video.Story({0: "RHAI"})
+        for t, tourists, needed in [(60, 5, 10), (90, 15, None), (107, 33, 129), (108, 34, 140),
+                                     (123, 105, 210), (129, 194, 238), (132, 243, 235), (133, 250, 235)]:
+            r = dict.fromkeys(video.Story.KEYS)
+            r.update(id=0, name="Greece", met=t > 60, gone=False, colors=[], tourists=tourists, needed=needed)
+            story.note({"turn": t, "rows": [r]})
+        self.assertFalse(story.recap(125, 100, [])["events"])
+        card = story.recap(132, 0, [], result={"who": 0, "how": "Culture", "turn": 132})
+        self.assertEqual([(e["turn"], e["text"]) for e in card["events"]], [
+            (107, "Greece draws 33/129 tourists"), (123, "Greece draws 105/210 tourists"),
+            (129, "Greece draws 194/238 tourists"), (132, "Greece wins a Culture victory")])
+
+    def test_jump_in_tourism_uses_one_observation_without_intermediate_counts(self):
+        story = video.Story({0: "RHAI"})
+        for t, tourists in [(100, 5), (110, 82), (115, 94), (120, 103)]:
+            r = dict.fromkeys(video.Story.KEYS)
+            r.update(id=0, name="Mapuche", met=True, gone=False, colors=[], tourists=tourists, needed=100)
+            story.note({"turn": t, "rows": [r]})
+        card = story.recap(120, 0, [], result={"who": 0, "how": "Culture", "turn": 120})
+        self.assertEqual([e["turn"] for e in card["events"]], [110, 120])
+
+    def test_religious_finish_follows_the_founder_and_the_faith_spreading(self):
+        # Series 5 Game 10. The founder comes second in a conversion report.
+        news = [{"turn": 34, "kind": "faith", "who": (4,), "text": "Zulu founds Buddhism"}]
+        news += [{"turn": t, "kind": "faith", "who": (p, 4), "text": "Buddhism spreads"}
+                 for t, p in [(63, 2), (81, 7), (100, 8), (104, 1), (108, 9), (115, 5), (135, 3), (139, 0)]]
+        news += [{"turn": 88, "kind": "wonder", "who": (4,), "text": "Zulu completes Kotoku-in"},
+                 {"turn": 100, "kind": "faith", "who": (4, 7), "text": "Zulu follows another faith"},
+                 {"turn": 144, "kind": "launch", "who": (0,), "text": "Mongolia reaches Mars"}]
+        news.sort(key=lambda n: n["turn"])
+        recap = video.told(news, 0, 151, result={"who": 4, "how": "Religious"})
+        kept = sorted(recap, key=lambda e: -e["weight"])[:4]
+        self.assertTrue(all(e["kind"] == "faith" and e["who"][-1] == 4 for e in kept))
+        self.assertEqual((min(e["turn"] for e in kept), max(e["turn"] for e in kept)), (34, 139))
+        self.assertTrue(all("weight" not in e for e in news))
+
+    def test_wrap_up_does_not_lose_the_winning_launches_to_other_events(self):
+        news = [{"turn": i, "kind": "take", "who": (0, 1), "text": "City captured"} for i in range(20, 40)]
+        news += [{"turn": t, "kind": "launch", "who": (0,), "text": "Launch", "stage": i}
+                 for i, t in enumerate((111, 114, 125, 131), 1)]
+        news.append({"turn": 133, "kind": "launch", "who": (1,), "text": "Another launch"})
+        kept = video.told(news, 0, 141, most=4, result={"who": 0, "how": "Science"})
+        self.assertEqual([n["turn"] for n in kept], [111, 114, 125, 131])
+
+    def test_domination_distinguishes_a_capture_from_a_loss(self):
+        news = [{"turn": 100, "kind": "take", "who": (0, 1), "text": "Rome takes Paris from France"},
+                {"turn": 103, "kind": "take", "who": (0,), "text": "Rome loses Lyon"},
+                {"turn": 110, "kind": "take", "who": (1, 0), "text": "France takes Rouen from Rome"},
+                {"turn": 111, "kind": "wonder", "who": (), "text": "Petra is completed"}]
+        selected = video.told(news, 0, 120, most=1, result={"who": 0, "how": "Domination"})
+        self.assertEqual(selected[0]["text"], "Rome takes Paris from France")
+
+    def test_regular_recap_covers_the_period_without_using_the_later_result(self):
+        news = [{"turn": t, "kind": "launch", "who": (1,), "text": "Satellite", "stage": 1} for t in range(126, 136)]
+        news += [{"turn": 138, "kind": "take", "who": (2, 3), "text": "City captured"},
+                 {"turn": 144, "kind": "launch", "who": (0,), "text": "Mars", "stage": 3},
+                 {"turn": 149, "kind": "war", "who": (3,), "text": "Player eliminated"},
+                 {"turn": 151, "kind": "launch", "who": (0,), "text": "Expedition", "stage": 4}]
+        shortlist = video.told(news, 125, 150)
+        kept = sorted(shortlist, key=lambda e: -e["weight"])[:4]
+        self.assertEqual([e["turn"] for e in video.told(news, 125, 150, most=4)], [126, 138, 144, 149])
+        self.assertEqual({e["turn"] for e in kept}, {126, 138, 144, 149})
+        self.assertTrue(all(125 < e["turn"] <= 150 for e in shortlist))
+
     def test_confirmed_finish_replaces_a_stale_race_without_changing_earlier_rankings(self):
         story = video.Story({0: "CIVVIS", 1: "RHAI"})
 
@@ -610,6 +692,9 @@ class Recaps(unittest.TestCase):
             return next((r["name"], r["text"]) for r in story.races(125) if r["race"] == lane)
 
         self.assertEqual(leader({"techs": 55, "launches": 2}, {"techs": 62, "launches": 2}), ("P1", "2 of 4 launches"))
+        self.assertEqual(leader({"launches": 2, "spaceMilestone": "Moon"}, {"techs": 70}), ("P0", "Moon  2/4"))
+        self.assertEqual(leader({"launched": True}, {"launches": 3}), ("P0", "Expedition launched"))
+        self.assertEqual(leader({"distance": 10, "speed": 2}, {}), ("P0", "10 ly  +2 ly/t"))
         fast = {"launches": 4, "distance": 12, "goal": 25, "speed": 7}
         self.assertEqual(leader({"launches": 4, "distance": 6, "goal": 25}, fast), ("P1", "12/25 ly  +7 ly/t"))
         self.assertEqual(leader({"techs": 70}, {"distance": 8, "goal": 25}), ("P1", "8/25 ly"))
@@ -804,6 +889,13 @@ const early = tracker({...s, rows: [{...row, launched: false, launches: 2, dista
 assert.equal((early.match(/class="on"/g) || []).length, 2);
 assert.ok(early.includes('2/4') && early.includes('9/20') && !early.includes('0/25 ly') && !early.includes('MILITARY'));
 assert.ok(!early.includes('35%</small>'));
+const race = values => tracker({...s, rows: [{...row, ...values}]}).split('CULTURE')[0];
+const moon = race({launched: false, launches: 2, spaceMilestone: 'Moon', distance: 0});
+assert.ok(moon.includes('Moon 2/4') && moon.includes('>76</small>') && !moon.includes('ly/t'));
+assert.ok(race({goal: null}).includes('12 ly') && !race({goal: null}).includes('~'));
+const missing = race({distance: null, speed: null});
+assert.ok(missing.includes('Expedition') && !missing.includes(' ly'));
+assert.ok(!race({distance: null, launches: null, launched: false}).includes('/4'));
 const end = tracker({...s, victory: 'Science', over: 'Won', rows: [{...row, won: true}]});
 assert.equal(end.match(/>WON</g).length, 1);
 assert.ok(!end.includes('12/25 ly') && !end.includes('~11t'));

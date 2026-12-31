@@ -519,10 +519,14 @@ impl Game {
         if spy.ready_turn > self.turn {
             return Vec::new();
         }
+        // A city-state is a place for a Spy since Rise and Fall, for Fabricate Scandal. The
+        // base game lists the cities of civilizations alone (EspionageChooser.lua:175).
+        let city_states = self.rules.parameters.loyalty;
         let mut actions = Vec::new();
         for city in self.cities.values().filter(|city| {
             self.players[city.owner].alive
                 && !self.players[city.owner].is_barbarian
+                && (city_states || !self.players[city.owner].is_city_state())
                 && Some(city.id) != spy.city
                 && (city.owner == pid || !self.are_allied(pid, city.owner))
                 && (city.owner == pid || self.players[pid].explored.contains(&city.pos))

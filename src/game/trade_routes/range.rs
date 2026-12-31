@@ -521,18 +521,10 @@ impl Game {
         let mut posts = Vec::new();
         if self.civ_effect(pid, crate::name!("free_trading_posts")) > 0.0 {
             posts = self.player_city_ids(pid);
-        } else if self.players[pid].counters.has_trading_post_rules() {
-            self.players[pid].counters.for_each_rule_in_range(
-                "trading_post_city:",
-                "trading_post_city;",
-                |key, _| {
-                    let id = key["trading_post_city:".len()..].parse().unwrap_or(0);
-                    let open = |city: &City| !self.is_at_war(pid, city.owner);
-                    if self.cities.get(&id).is_some_and(open) {
-                        posts.push(id);
-                    }
-                },
-            );
+        } else {
+            let open = |city: &City| !self.is_at_war(pid, city.owner);
+            let held = self.players[pid].counters.trading_posts().iter();
+            posts.extend(held.filter(|id| self.cities.get(id).is_some_and(open)));
         }
         TraderRange {
             water: sails.then_some(water),

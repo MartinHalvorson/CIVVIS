@@ -1,4 +1,6 @@
 //! Exceptional routing around temporarily unavailable tiles.
+mod dry_roads;
+
 use super::Game;
 use crate::world::Ruler;
 use crate::Pos;
@@ -118,56 +120,6 @@ impl Game {
                 }
         };
         road.windows(2).all(walks).then(|| road.len() - 1)
-    }
-
-    /// The search of [`Self::route_step_dry`].
-    fn search_dry(
-        &self,
-        uid: u32,
-        start: Pos,
-        target: Pos,
-        range: i32,
-        max_len: usize,
-    ) -> Option<(Pos, usize)> {
-        let access = self.unit_territory_access(self.units.get(&uid)?);
-        let _memo = self.query_memo();
-        // Only ever asked and added to, never walked, so a hashed set visits
-        // the same tiles in the same order. As a `BTreeSet` its descents were
-        // most of this search's own time (a siege train's dry march asks it
-        // for every gun every step).
-        let mut seen = crate::fast_map::FastSet::default();
-        seen.insert(start);
-        let mut queue = VecDeque::from([(start, start, 0usize)]);
-        while let Some((current, first, steps)) = queue.pop_front() {
-            if steps >= max_len {
-                continue;
-            }
-            for next in self.nbrs(current) {
-                if seen.contains(&next)
-                    || self
-                        .map
-                        .get(next)
-                        .is_none_or(|tile| self.rules.is_water(tile))
-                {
-                    continue;
-                }
-                let allowed = if current == start {
-                    self.can_enter_neighbor(uid, current, next)
-                } else {
-                    self.can_path_through_neighbor(uid, next, &access)
-                };
-                if !allowed {
-                    continue;
-                }
-                seen.insert(next);
-                let first = if current == start { next } else { first };
-                if self.wdist(next, target) <= range {
-                    return Some((first, steps + 1));
-                }
-                queue.push_back((next, first, steps + 1));
-            }
-        }
-        None
     }
 
     /// The steps over dry land from each tile to a tile within `range` of
