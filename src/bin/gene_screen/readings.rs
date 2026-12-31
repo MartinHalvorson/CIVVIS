@@ -229,6 +229,14 @@ impl<'a> Readings<'a> {
                 if TRACE_TURNS.contains(&game.turn) {
                     readings.trace.push(TraceSample::observe(game, seat));
                 }
+                // EXPERIMENT: tenths, with 10,000 added so that a loss fits.
+                if [40, 60, 80, 100, 120].contains(&game.turn) {
+                    for (name, sum) in game.exp_amenity_report(seat) {
+                        let told = (sum * 10.0).round() as i64 + 10_000;
+                        let key = format!("am{}:{name}", game.turn);
+                        readings.project_turns.insert(key, told.max(0) as u32);
+                    }
+                }
             }
             if game.turn.is_multiple_of(25) {
                 let sample = civvis::ai::player::PaceSample::observe(game, seat);

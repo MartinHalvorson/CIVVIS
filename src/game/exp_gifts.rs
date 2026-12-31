@@ -11,7 +11,12 @@
 //! - bit 6, Culture: three a turn from turn 5 to turn 35.
 //! - bit 7, Pantheon: the Faith for one on turn 8.
 //! - bit 8, Library: from turn 58 a Eureka each time a rival recruits a Great
-//!   Scientist, as the Great Library pays. The only one this version deals.
+//!   Scientist, as the Great Library pays.
+//! - bit 9, Hall: no gift. The seat's first Plaza building is the Audience Chamber.
+//! - bit 10, Spread: no gift. Its titles seat a Governor in every city it can before
+//!   they promote one a second time.
+//!
+//! This version deals only the last two.
 use super::*;
 
 const AMENITIES: &str = "exp_gift_amenities";
@@ -30,8 +35,8 @@ impl Game {
         let mut x = self.seed.wrapping_mul(16).wrapping_add(pid as u64);
         x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        // Only the Great Library's half is dealt in this version.
-        (x ^ (x >> 31)) & 256
+        // Only the hall and the spread Governors are dealt in this version.
+        (x ^ (x >> 31)) & (512 | 1024)
     }
 
     /// The seat's planning board copies its own counters, so it sees these too.
@@ -69,10 +74,56 @@ impl Game {
             .or_insert(0) += by as i64;
     }
 
+    /// Where the seat's Amenities come from, summed over its cities, and what it has
+    /// that could bring more. For the experiment's rows.
+    pub fn exp_amenity_report(&self, pid: usize) -> Vec<(String, f64)> {
+        let mut told: BTreeMap<String, f64> = BTreeMap::new();
+        for id in self.player_city_ids(pid) {
+            let city = &self.cities[&id];
+            for (by, paid) in self.city_amenity_sources(city) {
+                *told.entry(format!("by:{by:?}")).or_insert(0.0) += paid;
+            }
+            let surplus = self.city_amenity_surplus(city);
+            for (name, holds) in [
+                ("cities", true),
+                ("garrisoned", self.garrison_formation(city).is_some()),
+                ("governed", self.city_governor_titles(city) > 0),
+                ("at3", surplus >= 3),
+                ("at5", surplus >= 5),
+                ("tight", self.city_housing(city) - f64::from(city.pop) < 2.0),
+                (
+                    "complex",
+                    self.city_has_district_family(city, crate::name!("entertainment_complex")),
+                ),
+                ("arena", city.buildings.contains(&crate::name!("arena"))),
+                ("district", !city.districts.is_empty()),
+                (
+                    "chamber",
+                    city.buildings.contains(&crate::name!("audience_chamber")),
+                ),
+                (
+                    "ancestral",
+                    city.buildings.contains(&crate::name!("ancestral_hall")),
+                ),
+            ] {
+                *told.entry(name.to_string()).or_insert(0.0) += f64::from(u8::from(holds));
+            }
+        }
+        for card in self.players[pid].policies.iter() {
+            told.insert(format!("card:{card}"), 1.0);
+        }
+        told.into_iter().collect()
+    }
+
     pub(super) fn exp_give_gifts(&mut self, pid: usize) {
         let bits = self.exp_gift_bits(pid);
         if bits == 0 {
             return;
+        }
+        for (bit, name) in [(9, "exp_hall"), (10, "exp_spread")] {
+            if bits >> bit & 1 == 1 && !self.players[pid].counters.contains_key(name) {
+                self.players[pid].counters.insert(name.to_string(), 1);
+            }
         }
         let given = |bit: u64| bits >> bit & 1 == 1;
         if given(0) && self.turn >= 40 && !self.players[pid].counters.contains_key(AMENITIES) {

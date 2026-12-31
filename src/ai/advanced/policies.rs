@@ -1094,6 +1094,26 @@ impl AdvancedAi {
             }
         }
         while g.governor_titles_available(pid) > 0 {
+            // EXPERIMENT: spread the titles by coin. See `game/exp_gifts.rs`.
+            let roster = &g.players[pid].governor_roster;
+            if g.players[pid].counters.contains_key("exp_spread")
+                && roster.values().any(|state| !state.promotions.is_empty())
+                && roster.len() < g.player_city_ids(pid).len()
+            {
+                let next = priority.iter().find_map(|governor| {
+                    (!roster.contains_key(governor))
+                        .then(|| self.best_governor_city(g, pid, governor, plan))
+                        .flatten()
+                        .filter(|city| g.cities[city].owner == pid)
+                        .map(|city| (Name::new(governor), city))
+                });
+                if let Some((governor, city)) = next {
+                    let post = Action::AppointGovernor { governor, city };
+                    if g.apply(pid, &post).is_ok() {
+                        continue;
+                    }
+                }
+            }
             // Strategy can change every assessment window, but Governor
             // Titles arrive much more slowly. Finish the earliest incumbent's
             // two-promotion foundation before adapting the roster, otherwise

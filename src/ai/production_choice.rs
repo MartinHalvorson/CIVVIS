@@ -1921,8 +1921,14 @@ impl BasicAi {
         if !g.city_has_district_family(&g.cities[&cid], crate::name!("government_plaza")) {
             return None;
         }
+        // EXPERIMENT: the hall by coin. See `game/exp_gifts.rs`.
+        let hall = g.players[pid].counters.contains_key("exp_hall");
         tiers
             .into_iter()
+            .map(|building| match building {
+                "ancestral_hall" | "warlords_throne" if hall => "audience_chamber",
+                _ => building,
+            })
             .find_map(|building| Self::civ_building(g, pid, cid, building))
     }
 }
