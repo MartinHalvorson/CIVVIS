@@ -422,6 +422,16 @@ impl Journal {
         }
     }
 
+    /// Let go of every thought from `turn` on: the game has been taken back
+    /// to where that turn opens, and what was thought after is yet to come.
+    /// Ids go on from where they were, so a reader's cursor stays good.
+    pub fn forget_from(&self, turn: u32) {
+        let Some(log) = &self.0 else { return };
+        let Ok(mut log) = log.lock() else { return };
+        let kept = log.thoughts.partition_point(|thought| thought.turn < turn);
+        log.thoughts.truncate(kept);
+    }
+
     /// How many thoughts the log is currently holding.
     pub fn len(&self) -> usize {
         match &self.0 {

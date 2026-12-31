@@ -35,7 +35,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _common  # noqa: E402
 
 SITE = "https://civvis.ai/"
+# The old link works on both sides of a site promotion. Check its destination too.
 DOWNLOADS = "battle-civvis-ai-in-civ-6/"
+STEAM_MOD = "steam-mod-civvis-ai-fix/"
 RELEASE = "hotseat"
 FILES = ("civvis-hotseat-windows-x86_64.zip", "civvis-hotseat-windows-arm64.zip", "civvis-hotseat-macos-arm64.zip")
 #: A release file under this is no app.
@@ -72,8 +74,10 @@ def api(path, *, method="GET", data=None):
                                      capture_output=True, text=True, check=True).stdout)
 
 
-def page(path, *wanted):
-    status, body, _ = get(path)
+def page(path, *wanted, moved_to=None):
+    status, body, location = get(path)
+    if moved_to and status == 301 and location in ("/" + moved_to, SITE + moved_to):
+        status, body, _ = get(moved_to)
     if status != 200:
         raise ValueError(f"answers {status}")
     text = body.decode("utf-8", errors="replace")
@@ -106,7 +110,7 @@ def home_page(_repo):
 
 
 def download_page(_repo):
-    page(DOWNLOADS, *FILES)
+    page(DOWNLOADS, *FILES, moved_to=STEAM_MOD)
 
 
 def app_files(repo):

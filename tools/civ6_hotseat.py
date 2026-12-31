@@ -2075,6 +2075,32 @@ def fit_on_screen(get_window=None, get_desktop=None, place=None) -> tuple | None
     return frame
 
 
+#: The title bar of a windowed Civ VI on a Mac, in points: what
+#: `recording/match_recorder.swift` leaves off the film.
+TITLE_BAR = 28
+
+
+def fit_to_picture(frame: tuple, options: Path | None = None) -> tuple:
+    """`frame`, no taller than the picture Civ VI draws at the frame's width.
+
+    A window a little taller than the picture shows it stretched to the bottom
+    edge. The film is the 16:9 middle of the window, so it lost the game's top
+    line, with the yields and the turn, and as much at the bottom (Series 6
+    Game 1, 2026-12-30: a 3456 x 1944 picture in the saved 864 x 542 frame;
+    at 864 x 514 the film shows all of it).
+    """
+    try:
+        options = env.app_options_path() if options is None else options
+        wide, high = (int(env.read_option(options, key) or 0)
+                      for key in ("RenderWidth", "RenderHeight"))
+    except (OSError, ValueError):
+        return frame
+    if wide <= 0 or high <= 0:
+        return frame
+    x, y, width, height = frame
+    return (x, y, width, min(height, TITLE_BAR + round(width * high / wide)))
+
+
 def park_upper_left(log: Log, get_window=None, get_desktop=None, place=None,
                     settle_s: float = 60.0, poll_s: float = 1.0,
                     clock=time.monotonic, sleep=time.sleep) -> tuple | None:
@@ -2089,13 +2115,14 @@ def park_upper_left(log: Log, get_window=None, get_desktop=None, place=None,
     the screen. should be only upper left"). The game is still loading here
     and may resize its window when the map opens, so the frame is held for
     `settle_s`. Without a saved frame for this screen nothing moves. Returns
-    the frame, or None.
+    the frame (`fit_to_picture`), or None.
     """
     get_window = get_window or play.game_window
     get_desktop = get_desktop or play.desktop_size
     frame = play.window_layout.frame_for("upper-left", get_desktop() or None)
     if frame is None:
         return None
+    frame = fit_to_picture(frame)
     place = place or (lambda target: play.macos_window.place_game(
         play.GAME_PROCESS, frame=target, get_desktop_size=get_desktop,
         get_game_window=get_window))
@@ -2698,6 +2725,7 @@ SAVED_SEAT_NAME = re.compile(rb"CIVVIS (?:jack \d+|[A-Z][A-Za-z]+)")
 SAVED_AGENT_IDS = {f"CIVVIS {handle}": agent for agent, handle in AGENT_HANDLES.items()}
 SAVED_AGENT_IDS["CIVVIS HolyRoller"] = "holy"
 SAVED_AGENT_IDS["CIVVIS TouristTrap"] = "tourist"
+SAVED_AGENT_IDS["CIVVIS MoonshotMaven"] = "moonshot"
 
 
 def firaxis_levels_from_config(config: dict, players: int, civvis_seats: int | None) -> list[int] | None:

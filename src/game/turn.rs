@@ -572,6 +572,7 @@ impl Game {
                 production: production as f32,
                 faith: faith as f32,
                 gold: gold as f32,
+                score: Some(self.score(pid).clamp(0, i64::from(i32::MAX)) as i32),
             };
             self.chronicle.turn_stats_mut().push(row);
         }

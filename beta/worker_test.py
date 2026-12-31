@@ -1187,6 +1187,17 @@ def left_addresses(hit: Hit, check) -> None:
     # forward as it would an ordinary permanent one.
     check("and is asked about again each time",
           "max-age=0" in (moved["cacheControl"] or ""), f"got {moved['cacheControl']!r}")
+    # A shared Workshop or README link must work before and after promotion.
+    original, current = "battle-civvis-ai-in-civ-6", "steam-mod-civvis-ai-fix"
+    for lane in ("", "/test"):
+        path = f"{lane}/{original}/"
+        before = hit(path=path, listed={lane: [original]})
+        check(f"{path} still serves the original setup page on an older build",
+              before["status"] == 200 and not before["location"], f"got {before['status']}")
+        after = hit(path=path + "?from=steam", listed={lane: [current]})
+        check(f"{path} forwards to the Steam mod setup in the same lane",
+              after["status"] == 301 and after["location"] == f"{lane}/{current}/?from=steam",
+              f"got {after['status']} {after['location']!r}")
     # The front page here is pinned before the move, so there the old
     # address IS the page, and the new ones are pages it does not have.
     for address in ("/research/", "/tournaments/", "/performance/"):

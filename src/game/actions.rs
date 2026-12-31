@@ -6437,6 +6437,9 @@ impl Game {
         if let Some(quoted) = self.quoted_trade_utilities(from, to, offer, request) {
             return quoted;
         }
+        // A luxury is weighed by the mood of every city, which reads how the empire's
+        // luxuries are split between them.
+        let _memo = self.query_memo();
         (
             self.receive_items_value(from, to, request) - self.give_items_cost(from, to, offer),
             self.receive_items_value(to, from, offer) - self.give_items_cost(to, from, request),
@@ -6501,11 +6504,11 @@ impl Game {
     /// stock below its cap takes the whole of it, and what is over the cap goes
     /// when the turn's income is counted (`424d98` and `a14530` in the library).
     pub(super) fn strategic_receipts_fit(&self, receiver: usize, items: &DealItems) -> bool {
-        let capacity = self.strategic_stockpile_capacity(receiver);
         items.resources.keys().all(|resource| {
             self.rules.resources.get(resource).is_none_or(|spec| {
                 spec.class != "strategic"
-                    || self.strategic_stockpile(receiver, Name::new(resource)) < capacity
+                    || self.strategic_stockpile(receiver, Name::new(resource))
+                        < self.strategic_stockpile_capacity(receiver)
             })
         })
     }

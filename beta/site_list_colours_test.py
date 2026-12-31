@@ -95,21 +95,17 @@ GOLD = (
 )
 #: The white it wore for that day, which no page's list is to carry now.
 WHITE = ("#cfd6dd", "#e3e8ee", "#12171d")
-#: The way to play the agents in Civilization VI itself: its name and its
-#: battle red, crimson running to a brighter red, edged in steel (operator,
-#: 2026-12-03: "Change button wording to: Battle CIVVIS AI in Civ 6 (swords
-#: emoji). Change the color on the button to whatever you think best"). It
-#: opens the site's own setup page, so the rule reads that page's address
-#: (operator, 2026-12-03: "this will be our canonical setup instructions").
-BATTLE_NAME = "Battle CIVVIS AI in Civ 6 ⚔️"
+#: The Steam link keeps the same red across the site.
+BATTLE_NAME = "Steam Mod:\nCIVVIS AI fix"
 BATTLE = (
-    '  .site-link[href$="/battle-civvis-ai-in-civ-6/"] {\n'
+    '  .site-link[href$="/steam-mod-civvis-ai-fix/"] {\n'
     "    text-transform: none; letter-spacing: normal;\n"
+    "    white-space: pre; text-align: center; line-height: 1.15; padding-block: 3px;\n"
     "    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;\n"
     "    box-shadow: inset 0 0 0 1px #c9d1d8, 0 0 6px rgba(225, 50, 55, 0.5);\n"
     "  }\n"
-    '  .site-link[href$="/battle-civvis-ai-in-civ-6/"]:hover,\n'
-    '  .site-link[href$="/battle-civvis-ai-in-civ-6/"]:focus-visible '
+    '  .site-link[href$="/steam-mod-civvis-ai-fix/"]:hover,\n'
+    '  .site-link[href$="/steam-mod-civvis-ai-fix/"]:focus-visible '
     "{ background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff; }\n"
 )
 #: AI Debugger's little green bug, drawn after the name (an SVG in the CSS,
@@ -180,7 +176,7 @@ def ground(href: str) -> str:
         return "moneyball"
     if href.endswith("/doctor-strange"):
         return "strange"
-    if href.endswith("/battle-civvis-ai-in-civ-6/"):
+    if href.endswith("/steam-mod-civvis-ai-fix/"):
         return "battle"
     return "blue"
 
@@ -265,10 +261,6 @@ class Pages(unittest.TestCase):
                 self.assertIn("{ box-shadow: inset 0 0 0 2px #fff; }\n", ring[:ring.index("}") + 2])
 
     def test_the_battle_link_wears_battle_red_on_every_page(self):
-        # Operator 2026-12-03: "Change button wording to: Battle CIVVIS AI
-        # in Civ 6 (swords emoji). Change the color on the button to
-        # whatever you think best". The same red on every page, Home's too:
-        # Home's lavender network went with its old name.
         for source in lists():
             page = (BETA / source).read_text(encoding="utf-8")
             with self.subTest(page=source):
@@ -282,7 +274,7 @@ class Pages(unittest.TestCase):
             return {name for kind, _, _, name in LINK.findall(nav) if kind.endswith("sub-link")}
 
         for source, links in lists().items():
-            beta_label = BATTLE_NAME
+            beta_label = " ".join(BATTLE_NAME.splitlines())
             worn = {name: ground(href) for name, href in links}
             with self.subTest(page=source):
                 self.assertEqual({name for name, kind in worn.items() if kind == "gold"}, {"CIVVIS"})
@@ -341,9 +333,7 @@ class Simulator(unittest.TestCase):
             ("otherlink", "Other"),
             ("watchlink", "CIVVIS"),
             ("playlink", "AI Debugger"),
-            # Two lines (operator, 2026-12-04: "battle civvis AI on top
-            # please. (swords) in Civ 6 swords on bottom please").
-            ("civ6betalink", 'Battle CIVVIS AI\n<span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span>'),
+            ("civ6betalink", BATTLE_NAME),
             ("tomorrowlink", "CIVVIS: Edge of Tomorrow"),
             ("strangelink", "Doctor Strange's CIVVIS"),
             ("moneyballlink", "CIVVIS: Moneyball"),
@@ -372,32 +362,25 @@ class Simulator(unittest.TestCase):
         self.assertIn("  #civ6betalink:hover { color: #fff; border-color: #fff; "
                       "background: linear-gradient(135deg, #9a121b 35%, #e8454b) border-box; }\n", VIEWER)
 
-    def test_the_battle_link_is_two_lines_with_even_swords(self):
-        # Operator, 2026-12-04: "fix the spacing and make this 2 lines
-        # please. battle civvis AI on top please. (swords) in Civ 6 swords
-        # on bottom please". The link is a block (in the list's grid each
-        # sword would be an item of its own), its lines closer than the
-        # list's 1.56, and each sword in a box 1em wide so the gaps either
-        # side of "in Civ 6" match.
+    def test_the_steam_link_shows_the_workshop_name_on_the_second_line(self):
         self.assertIn(
             "  .head-links > #civ6betalink {\n"
             "    display: block; align-content: center;\n"
             "    grid-column: 1 / -1; white-space: pre; text-transform: none; text-align: center;\n"
             "    padding-block: 1px; font-size: 13px; font-weight: 750; line-height: 1.3;\n"
-            "  }\n"
-            "  #civ6betalink .sword { display: inline-block; width: 1em; }\n",
+            "  }\n",
             VIEWER,
         )
         link = re.search(r'<a class="home-link" id="civ6betalink" [^>]*>(.*?)</a>', VIEWER, re.S)
         self.assertEqual(re.sub(r"<[^>]+>", "", link.group(1)).split("\n"),
-                         ["Battle CIVVIS AI", "⚔️ in Civ 6 ⚔️"])
-        self.assertIn('aria-label="Battle CIVVIS AI in Civ 6"', link.group(0))
+                         ["Steam Mod:", "CIVVIS AI fix"])
+        self.assertIn('aria-label="Steam Mod: CIVVIS AI fix"', link.group(0))
 
     def test_the_battle_link_is_a_size_above_the_other_names(self):
         # Operator, 2026-12-04: "this text size can be slightly larger
         # than the other buttons. and the other buttons can be slightly
         # larger than they are now". The names were 9.5px (8.5px in the
-        # column) and Battle CIVVIS AI 12px (11px). The four names are 10px
+        # column) and the Steam link 12px (11px). The four names are 10px
         # since 2026-12-30, 10.5px where the column has room for it, and the
         # list Other drops down keeps its 10.5px.
         self.assertIn("color: var(--muted); font-size: calc(var(--type-caption) + 1px); font-weight: 650;", VIEWER)
@@ -408,7 +391,7 @@ class Simulator(unittest.TestCase):
 
     def test_the_one_line_links_are_one_size(self):
         # Operator, 2026-12-30: "clean up the look of the upper left corner
-        # of civvis. the sizing onthe buttons looks off". Battle CIVVIS AI,
+        # of civvis. the sizing onthe buttons looks off". the Steam link,
         # CIVVIS, AI Debugger, Home and Other were 37, 21, 27, 21 and 21px
         # tall, and in the two-by-two layout CIVVIS and AI Debugger split
         # their row 76px to 116 over Home and Other's 96 and 96. One rule

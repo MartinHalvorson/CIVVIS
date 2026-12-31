@@ -578,25 +578,32 @@ impl Game {
         if city.owner != pid {
             return;
         }
-        if !prefilter.host_plot_purchases_empty && self.host_plot_purchases.contains_key(&cid) {
-            let mut plots = self
-                .wdisk(city.pos, 3)
-                .into_iter()
-                .filter_map(|position| {
-                    self.plot_purchase_cost(pid, cid, position)
-                        .filter(|cost| gold + f64::EPSILON >= *cost)
-                        .map(|cost| (position, cost))
-                })
-                .collect::<Vec<_>>();
-            plots.sort_unstable_by_key_shared(|(position, _)| *position);
-            for (pos, cost) in plots {
-                purchases.push(Action::BuyPlot {
-                    city: cid,
-                    pos,
-                    cost,
-                });
+        if !prefilter.host_plot_purchases_empty {
+            if let Some(entries) = self.host_plot_purchases.get(&cid) {
+                let mut seen = Vec::with_capacity(entries.len());
+                for entry in entries {
+                    seen.push(entry.pos);
+                }
+                seen.sort_unstable();
+                seen.dedup();
+                let mut plots = seen
+                    .into_iter()
+                    .filter_map(|position| {
+                        self.plot_purchase_cost(pid, cid, position)
+                            .filter(|cost| gold + f64::EPSILON >= *cost)
+                            .map(|cost| (position, cost))
+                    })
+                    .collect::<Vec<_>>();
+                plots.sort_unstable_by_key_shared(|(position, _)| *position);
+                for (pos, cost) in plots {
+                    purchases.push(Action::BuyPlot {
+                        city: cid,
+                        pos,
+                        cost,
+                    });
+                }
+                return;
             }
-            return;
         }
         let cold = crate::name!("tundra");
         let cheapest = |price: f64| {

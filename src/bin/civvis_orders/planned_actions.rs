@@ -14,6 +14,43 @@ pub(super) struct Crossed {
     pub(super) skipped: untranslated::Tally,
 }
 
+/// Whether a melee `Action::Attack { unit, target }` at `index` killed/cleared
+/// its defender and advanced `unit` onto `target` on `planned_game`.
+fn attack_advanced_onto_target(
+    planned_game: &Game,
+    after_index: usize,
+    walks: &walk_steps::Reader,
+    unit: u32,
+    target: civvis::Pos,
+) -> bool {
+    for (seat, later) in planned_game.log.since(after_index) {
+        if *seat != 0 {
+            continue;
+        }
+        match later {
+            Action::Move { unit: u, .. } | Action::MoveTo { unit: u, .. } if *u == unit => {
+                let trails = planned_game.chronicle.unit_move_trails.iter();
+                return walks.next_hop_origin(trails, planned_game.turn, unit) == Some(target);
+            }
+            Action::Attack { unit: u, .. }
+            | Action::Paradrop { unit: u, .. }
+            | Action::Jump { unit: u, .. }
+                if *u == unit =>
+            {
+                return false;
+            }
+            Action::Swap { unit: u, other } if *u == unit || *other == unit => {
+                return false;
+            }
+            _ => {}
+        }
+    }
+    planned_game
+        .units
+        .get(&unit)
+        .is_some_and(|u| u.pos == target)
+}
+
 /// Add an order for every action of ours that `planned_game` logged from entry
 /// `begin` on. `ours` learns what each city was asked for, so that the next
 /// turn can tell our own plan from the ladder's. `positions` holds where the
@@ -68,6 +105,11 @@ pub(super) fn append(
             crossed.skipped.record(mirror_state, positions, action);
             continue;
         };
+        if let Action::Attack { unit, target } = action {
+            if attack_advanced_onto_target(planned_game, index + 1, &walks, *unit, *target) {
+                positions.insert(*unit, *target);
+            }
+        }
         if let Action::Spread { unit } = action {
             if let (Some(actor), Some(&intended)) = (order.subject, positions.get(unit)) {
                 crossed
@@ -301,5 +343,123 @@ mod tests {
         ]);
         let kinds: Vec<&str> = orders.iter().map(|order| order.kind).collect();
         assert_eq!(kinds, ["policy_deck"]);
+    }
+
+    #[test]
+    fn cavalry_capture_advance_preserves_retreat_move_and_post_capture_plot() {
+        use civvis::game::UnitMoveTrail;
+        use civvis::hex::offset_to_axial;
+
+        let (snapshot, mut state) = crate::tests::local_barbarian_defense_board();
+        state.units = vec![mirror::StateUnit {
+            id: 55,
+            kind: "UNIT_HORSEMAN".to_string(),
+            x: 6,
+            y: 4,
+            moves: 4.0,
+            max_moves: Some(4.0),
+            ..Default::default()
+        }];
+        let mirror = mirror::LiveMirror::new(&snapshot, &state, 2, 1, 500, 0);
+        let unit = mirror.uid_of[&55];
+        let origin = offset_to_axial(6, 4);
+        let target = offset_to_axial(7, 4);
+
+        // 1. Hit-and-run: Attack(7,4) kills defender & advances onto (7,4), then
+        // Move(6,4) retreats back to (6,4).
+        let mut planned = mirror.game.clone();
+        let begin = planned.log.len();
+        planned.log.push(0, Action::Attack { unit, target });
+        planned.log.push(0, Action::Move { unit, to: origin });
+        planned
+            .chronicle
+            .unit_move_trails_mut()
+            .push(UnitMoveTrail {
+                unit,
+                owner: 0,
+                turn: planned.turn,
+                path: vec![target, origin],
+            });
+        let (mut orders, mut note, mut ours) = (Vec::new(), Vec::new(), BTreeMap::new());
+        let crossed = append(
+            &AdvancedAi::new(),
+            &mirror,
+            &state,
+            &planned,
+            begin,
+            &mut ours,
+            &mut BTreeMap::new(),
+            &mut orders,
+            &mut note,
+        );
+        crossed.skipped.note(&mut note);
+        assert_eq!(
+            orders.len(),
+            2,
+            "retreat order back to origin must not be dropped: {note:?}"
+        );
+        assert_eq!(orders[0].verb.as_deref(), Some("ATTACK"));
+        assert_eq!(orders[0].pos, Some((7, 4)));
+        assert_eq!(orders[1].verb.as_deref(), Some("MOVE_TO"));
+        assert_eq!(orders[1].pos, Some((6, 4)));
+
+        // 2. Post-capture PlunderTradeRoute on (7,4) aims at (7,4), not stale (6,4).
+        let mut plunder_plan = mirror.game.clone();
+        plunder_plan.units.get_mut(&unit).unwrap().pos = target;
+        let p_begin = plunder_plan.log.len();
+        plunder_plan.log.push(0, Action::Attack { unit, target });
+        plunder_plan.log.push(0, Action::PlunderTradeRoute { unit });
+        let mut p_orders = Vec::new();
+        append(
+            &AdvancedAi::new(),
+            &mirror,
+            &state,
+            &plunder_plan,
+            p_begin,
+            &mut BTreeMap::new(),
+            &mut BTreeMap::new(),
+            &mut p_orders,
+            &mut Vec::new(),
+        );
+        assert_eq!(p_orders.len(), 2);
+        assert_eq!(p_orders[1].verb.as_deref(), Some("PLUNDER_TRADE_ROUTE"));
+        assert_eq!(p_orders[1].pos, Some((7, 4)));
+    }
+
+    #[test]
+    fn replan_frame_defers_in_place_ops_while_unfortified_host_walk_is_in_flight() {
+        let (snapshot, mut state) = crate::tests::local_barbarian_defense_board();
+        state.frame = 1;
+        state.units = vec![mirror::StateUnit {
+            id: 77,
+            kind: "UNIT_WARRIOR".to_string(),
+            x: 6,
+            y: 4,
+            moves: 2.0,
+            max_moves: Some(2.0),
+            activity: Some("operation".to_string()),
+            fortified: false,
+            fortify_turns: 0,
+            ..Default::default()
+        }];
+        let mirror = mirror::LiveMirror::new(&snapshot, &state, 2, 1, 500, 0);
+        let unit = mirror.uid_of[&77];
+        for action in [
+            Action::Pillage { unit },
+            Action::UpgradeUnit { unit },
+            Action::FoundCity { unit },
+        ] {
+            assert!(
+                translate(&action, &mirror, &state).is_none(),
+                "mid-operation replan frame must wait for walk to settle: {action:?}"
+            );
+        }
+        // Fortified units also report activity == "operation" and wake cleanly.
+        state.units[0].fortified = true;
+        assert!(translate(&Action::Pillage { unit }, &mirror, &state).is_some());
+        // Frame 0 is never a mid-replan walk.
+        state.units[0].fortified = false;
+        state.frame = 0;
+        assert!(translate(&Action::Pillage { unit }, &mirror, &state).is_some());
     }
 }

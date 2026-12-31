@@ -24,7 +24,7 @@ use crate::rng::Rng;
 use crate::shared_sort::SharedSort;
 use crate::world::{Tile, WorldMap};
 use crate::Pos;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// `GlobalParameters.ICE_TILES_PERCENT` (`Expansion2_GlobalParameters.xml`).
 const ICE_TILES_PERCENT: f64 = 15.0;
@@ -154,6 +154,70 @@ fn keep(wm: &mut WorldMap, thaw: Vec<Vec<Pos>>) {
     if thaw.iter().any(|layer| !layer.is_empty()) {
         wm.polar_thaw = std::sync::Arc::new(thaw);
     }
+}
+
+/// How many poles in a hundred have land under their ice.
+const LAND_ODDS: usize = 50;
+/// The share of a cap's ice that land lies under, in percent: at least the
+/// first, and less than the first and second together.
+const LAND_SHARE: (usize, usize) = (30, 41);
+/// The least land worth finding.
+const LEAST_LAND: usize = 5;
+
+/// The land under the polar ice, which no script draws.
+///
+/// CIVVIS rule (operator, 2026-12-30: "there should maybe or maybe not be land
+/// under the ice/snow at the poles"). Each pole has a landmass under its ice or
+/// has none, by a roll of its own. The land grows out from the pole with a
+/// ragged shore and keeps a tile of water from all other land, so no coast on
+/// the map gives it away. It is water, and drawn as ice, until its ice melts
+/// (`Game::thaw_poles`).
+///
+/// It is found last, by a stream of its own: the world is the one the seed
+/// made before there was any of it.
+pub(super) fn land_under_ice(wm: &WorldMap, rows: Rows, rng: &mut Rng) -> Vec<Pos> {
+    let mut caps = [Vec::new(), Vec::new()];
+    for (&pos, tile) in &wm.tiles {
+        if tile.feature.as_deref() != Some("ice") || beside_land(wm, pos) {
+            continue;
+        }
+        let north = wm.lon_lat(pos).1;
+        let (pole, distance) = match rows.plots_to_pole(pos) {
+            Some(plots) => (0, f64::from(plots)),
+            None => (usize::from(north >= 0.0), -north.abs()),
+        };
+        caps[pole].push((distance, pos));
+    }
+    let mut found = BTreeSet::new();
+    for mut cap in caps {
+        let (roll, share) = (rng.below(100), LAND_SHARE.0 + rng.below(LAND_SHARE.1));
+        let wanted = cap.len() * share / 100;
+        if roll >= LAND_ODDS || wanted < LEAST_LAND {
+            continue;
+        }
+        cap.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        // A flat map's last row is all as near the pole.
+        let nearest = cap.partition_point(|(distance, _)| *distance <= cap[0].0);
+        let ice: BTreeMap<Pos, f64> = cap.iter().map(|&(distance, pos)| (pos, distance)).collect();
+        let mut land = BTreeSet::new();
+        let mut shore = vec![cap[rng.below(nearest)].1];
+        while land.len() < wanted && !shore.is_empty() {
+            // The one nearest the pole of any three on the shore is next.
+            let next = (0..3)
+                .map(|_| rng.below(shore.len()))
+                .min_by(|a, b| ice[&shore[*a]].total_cmp(&ice[&shore[*b]]))
+                .unwrap_or(0);
+            let pos = shore.swap_remove(next);
+            if land.insert(pos) {
+                let beside = wm.neighbors(pos).into_iter();
+                shore.extend(beside.filter(|n| ice.contains_key(n) && !land.contains(n)));
+            }
+        }
+        if land.len() >= LEAST_LAND {
+            found.extend(land);
+        }
+    }
+    found.into_iter().collect()
 }
 
 pub(super) fn add_ice(wm: &mut WorldMap, rows: Rows, more: f64, rng: &mut Rng) {

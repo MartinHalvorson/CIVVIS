@@ -48,7 +48,17 @@ fn the_sea_opens_layer_by_layer_until_no_ice_is_left() {
             for &(pos, ground, layer) in &ice {
                 let tile = &game.map.tiles[&pos];
                 let open = layer.is_some_and(|i| i < usize::from(phase));
-                assert_eq!(tile.terrain, ground);
+                if open && game.map.polar_land.contains(&pos) {
+                    assert_eq!(tile.terrain, "tundra");
+                    assert_eq!(tile.feature, None);
+                    continue;
+                }
+                // The sea beside land that has come out of the ice is a
+                // coast, though it may be frozen itself.
+                let shore = game.map.neighbors(pos).iter().any(|n| {
+                    game.map.polar_land.contains(n) && !game.rules.is_water(&game.map.tiles[n])
+                });
+                assert_eq!(tile.terrain, if shore { "coast" } else { ground.as_str() });
                 assert_eq!(
                     tile.feature.is_none(),
                     open,
@@ -101,6 +111,40 @@ fn earth_thaws_antarctic_land_and_arctic_sea() {
         sea > 0 && land > 0 && cap > 0,
         "{sea} sea, {land} land, {cap} cap"
     );
+}
+
+#[test]
+fn land_comes_out_of_the_ice_with_a_shore_and_can_be_walked_and_settled() {
+    let (mut game, port, ring) = controlled_game(71_983);
+    let (hidden, beyond) = (ring[0], ring[3]);
+    for (pos, terrain) in [(hidden, "ocean"), (beyond, "ocean")] {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = Name::new(terrain);
+        tile.continent = None;
+    }
+    let far = game
+        .map
+        .neighbors(hidden)
+        .into_iter()
+        .find(|n| *n != port && !ring.contains(n))
+        .unwrap();
+    game.map.tiles.get_mut(&far).unwrap().terrain = crate::name!("ocean");
+    game.map.tiles.get_mut(&hidden).unwrap().feature = Some(crate::name!("ice"));
+    game.map.polar_thaw = vec![vec![], vec![hidden]].into();
+    game.map.polar_land = vec![hidden].into();
+    let scout = game.spawn_unit("scout", 0, port);
+    game.apply_climate_phase(1);
+    assert!(!game.can_enter(scout, port, hidden));
+    assert_eq!(game.map.tiles[&far].terrain, "ocean");
+    // It is in the save, or the ice would melt off open sea after a load.
+    let saved: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
+    assert_eq!(saved.map.polar_land, game.map.polar_land);
+    game.apply_climate_phase(2);
+    let tile = &game.map.tiles[&hidden];
+    assert_eq!((tile.terrain.as_str(), &tile.feature), ("tundra", &None));
+    assert!(game.can_enter(scout, port, hidden));
+    assert_eq!(game.map.tiles[&far].terrain, "coast");
+    assert_eq!(game.map.tiles[&beyond].terrain, "ocean");
 }
 
 #[test]

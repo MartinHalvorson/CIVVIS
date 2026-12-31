@@ -1554,7 +1554,7 @@ class LikeWithLike(VictoriesRead):
         self.assertIn("pre-v13", mods_section)
         self.assertIn("before v13+ embedded the full CIVVIS engine", mods_section)
         self.assertIn('href="../elo-rankings/"', mods_section)
-        self.assertIn('href="../../battle-civvis-ai-in-civ-6/"', mods_section)
+        self.assertIn('href="../../steam-mod-civvis-ai-fix/"', mods_section)
         self.assertEqual([(panel["name"], [row["value"] for row in panel["rows"]]) for panel in seen["panels"]], [
             ("Games CIVVIS wins points", ["\u221230", "+36"]), ("CIVVIS eliminated points", ["+36", "\u22128"]), ("CIVVIS invaded by turn 100 points", ["+29", "\u221217"]),
             ("Most cities a rival has, turn 50", ["+3.2", "0.0"]), ("Strongest rival army, turn 100", ["+158%", "\u2013"]), ("Most technologies a rival has, turn 100", ["+2.0", "\u22124.6"])])
@@ -2803,7 +2803,7 @@ class LevelsApart(InChrome):
         """One table: a level's strategies, each its real and its simulated
         games as `[played, won, by Diplomacy]`."""
         names = {8: "Lv 8 Deity", 7: "Lv 7 Immortal", 6: "Lv 6 Emperor", 5: "Lv 5 King", 4: "Lv 4 Prince"}
-        aims = {"MoonshotMaven": "Science", "LeapOfFaith": "Religious"}
+        aims = {"MoonshotFactory": "Science", "LeapOfFaith": "Religious"}
         return [{"level": level, "name": names[level], "seats": [{"name": name, "aim": aims[name], "real": real, "sim": sim}
                                                                  for name, (real, sim) in seats.items()]} for level, seats in rows.items()]
 
@@ -2833,11 +2833,11 @@ class LevelsApart(InChrome):
             time.sleep(0.05)
         self.fail(f"the page never drew its levels ({self.dev.console[-5:]})")
 
-    ON = {8: {"MoonshotMaven": ([120, 48, 40], [100, 4, 0]), "LeapOfFaith": ([40, 12, 6], [100, 0, 0])},
-          7: {"MoonshotMaven": ([40, 24, 5], [50, 10, 0])},
-          6: {"MoonshotMaven": ([40, 20, 10], [50, 45, 0]), "LeapOfFaith": ([20, 12, 2], [50, 10, 0])},
-          5: {"MoonshotMaven": ([40, 28, 8], [50, 50, 0])}, 4: {"LeapOfFaith": ([10, 10, 1], [50, 49, 0])}}
-    OFF = {8: {"MoonshotMaven": ([150, 6, 0], [100, 5, 0]), "LeapOfFaith": ([150, 30, 0], [100, 1, 0])}}
+    ON = {8: {"MoonshotFactory": ([120, 48, 40], [100, 4, 0]), "LeapOfFaith": ([40, 12, 6], [100, 0, 0])},
+          7: {"MoonshotFactory": ([40, 24, 5], [50, 10, 0])},
+          6: {"MoonshotFactory": ([40, 20, 10], [50, 45, 0]), "LeapOfFaith": ([20, 12, 2], [50, 10, 0])},
+          5: {"MoonshotFactory": ([40, 28, 8], [50, 50, 0])}, 4: {"LeapOfFaith": ([10, 10, 1], [50, 49, 0])}}
+    OFF = {8: {"MoonshotFactory": ([150, 6, 0], [100, 5, 0]), "LeapOfFaith": ([150, 30, 0], [100, 1, 0])}}
 
     def test_it_says_which_is_harder_and_for_whom(self):
         for width in (1440, 390, 320):
@@ -2848,16 +2848,16 @@ class LevelsApart(InChrome):
             self.assertEqual(seen["says"], "No, it is harder: CIVVIS wins 38% of real Deity games and 3% of simulated ones, or 12% and 3% with the "
                                            "Diplomatic victory off. In the simulator, Immortal is harder; King is easier; Prince shows no clear gap.", width)
             self.assertEqual(seen["panels"], [
-                ["MoonshotMaven (Science)", "Every victory allowed. By Diplomacy: 63 of 120 real wins, 0 of 109 simulated",
+                ["MoonshotFactory (Science)", "Every victory allowed. By Diplomacy: 63 of 120 real wins, 0 of 109 simulated",
                  [["Lv 8 Deity", "40%", "4%", 1], ["Lv 7 Immortal", "60%", "20%", 1], ["Lv 6 Emperor", "50%", "90%", 1], ["Lv 5 King", "70%", "100%", 1]]],
-                ["MoonshotMaven (Science)", "Diplomatic victory off", [["Lv 8 Deity", "4%", "5%", 0]]],
+                ["MoonshotFactory (Science)", "Diplomatic victory off", [["Lv 8 Deity", "4%", "5%", 0]]],
                 ["LeapOfFaith (Religious)", "Every victory allowed. By Diplomacy: 9 of 34 real wins, 0 of 59 simulated",
                  [["Lv 8 Deity", "30%", "0%", 1], ["Lv 6 Emperor", "60%", "20%", 1], ["Lv 4 Prince", "100%", "98%", 0]]],
                 ["LeapOfFaith (Religious)", "Diplomatic victory off", [["Lv 8 Deity", "20%", "1%", 1]]]], width)
             self.assertLessEqual(seen["wide"][0], seen["wide"][1], width)
             for (_, _, _, right), (_, _, left, _) in zip(seen["ticks"], seen["ticks"][1:]):
                 self.assertLess(right, left, width)
-        self.assertEqual(seen["table"][0], ["Lv 8 Deity", "MoonshotMaven", "40%48/120", "4%4/100", "4%6/150", "5%5/100"])
+        self.assertEqual(seen["table"][0], ["Lv 8 Deity", "MoonshotFactory", "40%48/120", "4%4/100", "4%6/150", "5%5/100"])
         self.assertEqual(seen["table"][4], ["Lv 6 Emperor", "LeapOfFaith", "60%12/20", "20%10/50", "–", "–"])
 
     def test_a_dot_stands_at_its_share_on_the_axis(self):
@@ -2886,10 +2886,10 @@ class LevelsApart(InChrome):
         self.assertEqual(later["panels"][-1][1], "Median turn. In the simulator, 9 turns later at Deity.")
 
     def test_a_gap_inside_the_margins_is_too_close_to_call(self):
-        near = {8: {"MoonshotMaven": ([20, 4, 0], [40, 6, 0])}}
+        near = {8: {"MoonshotFactory": ([20, 4, 0], [40, 6, 0])}}
         self.assertEqual(self.look({"on": self.table(near)})["says"],
                          "As far as the games can tell: CIVVIS wins 20% of real Deity games and 15% of simulated ones.")
-        easier = {8: {"MoonshotMaven": ([100, 10, 0], [100, 50, 0])}}
+        easier = {8: {"MoonshotFactory": ([100, 10, 0], [100, 50, 0])}}
         seen = self.look({"on": self.table(near), "off": self.table(easier)})
         self.assertEqual(seen["says"], "No clear gap with every victory allowed: CIVVIS wins 20% of real Deity games and 15% of simulated ones. "
                                        "Easier with the Diplomatic victory off: 10% and 50%.")

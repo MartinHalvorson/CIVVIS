@@ -30,19 +30,19 @@ permissions:
 
 concurrency:
   group: wasm-paired-cost-${{ github.ref }}-${{ inputs.baseline_run || 'self-test' }}-${{ inputs.candidate_run || 'self-test' }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   wasm-paired-cost:
     runs-on: macos-latest
     timeout-minutes: 180
     env:
-      # PR self-tests compare one frozen, qualified control against itself.
       # A dispatch must supply both run IDs and their source pins explicitly.
-      BASELINE_RUN: ${{ inputs.baseline_run || '43062502811' }}
-      CANDIDATE_RUN: ${{ inputs.candidate_run || '43062502811' }}
-      BASELINE_SOURCE: ${{ inputs.baseline_source || 'e4e0dff858cb8904ac8734d03544785a23f96d94' }}
-      CANDIDATE_SOURCE: ${{ inputs.candidate_source || 'e4e0dff858cb8904ac8734d03544785a23f96d94' }}
+      # A PR self-test compares one qualified control against itself: the newest
+      # build of main whose artifact GitHub still keeps. A run ID written down
+      # here works only until its artifact expires.
+      BASELINE_SOURCE: ${{ inputs.baseline_source }}
+      CANDIDATE_SOURCE: ${{ inputs.candidate_source }}
       EVENT_NAME: ${{ github.event_name }}
     steps:
       - uses: actions/checkout@v4
@@ -51,18 +51,38 @@ jobs:
           node-version: '24.21.0'
       - name: Test comparison guards without playing games
         run: python3 -m unittest discover -s tools -p test_site_wasm_pair.py -v
+      - name: Pick the newest kept build for a self-test
+        id: control
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions"
+          runs="$(gh api "$api/workflows/wasm-qualify.yml/runs?branch=main&status=success&per_page=30" --jq '.workflow_runs[].id')"
+          for run in $runs; do
+            kept="$(gh api "$api/runs/$run/artifacts?name=civvis-wasm-qualification" --jq '[.artifacts[] | select(.expired | not)] | length')"
+            if [[ "$kept" -gt 0 ]]; then
+              echo "The self-test compares the build of wasm-qualify run $run with itself."
+              echo "run=$run" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "::error::None of the last 30 successful wasm-qualify runs on main still has its artifact."
+          exit 1
       - name: Download qualified baseline
         uses: actions/download-artifact@v4
         with:
           name: civvis-wasm-qualification
-          run-id: ${{ env.BASELINE_RUN }}
+          run-id: ${{ inputs.baseline_run || steps.control.outputs.run }}
           github-token: ${{ github.token }}
           path: inputs/baseline
       - name: Download qualified candidate
         uses: actions/download-artifact@v4
         with:
           name: civvis-wasm-qualification
-          run-id: ${{ env.CANDIDATE_RUN }}
+          run-id: ${{ inputs.candidate_run || steps.control.outputs.run }}
           github-token: ${{ github.token }}
           path: inputs/candidate
       - name: Compare complete games in both orders
@@ -72,6 +92,8 @@ jobs:
           set --
           if [[ "$EVENT_NAME" == pull_request ]]; then
             set -- --self-test
+            BASELINE_SOURCE="$(jq -r .source_commit inputs/baseline/qualification-info.json)"
+            CANDIDATE_SOURCE="$(jq -r .source_commit inputs/candidate/qualification-info.json)"
           fi
           python3 tools/site_wasm_pair.py \
             --baseline inputs/baseline --baseline-source "$BASELINE_SOURCE" \

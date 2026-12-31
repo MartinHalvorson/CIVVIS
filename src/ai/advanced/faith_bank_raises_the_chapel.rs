@@ -170,10 +170,7 @@ impl AdvancedAi {
         }) {
             return None;
         }
-        if self.faith_buys_a_soldier(g, pid) {
-            return None;
-        }
-        cities.into_iter().find_map(|cid| {
+        let claim = cities.into_iter().find_map(|cid| {
             let item = BasicAi::plaza_building_item_for(g, pid, cid, false)?;
             let city = &g.cities[&cid];
             let production = g.city_yields(cid).production;
@@ -198,7 +195,9 @@ impl AdvancedAi {
                 }
             }
             Some((cid, item, turns))
-        })
+        })?;
+        // Asked last: it prices every city's Faith menu.
+        (!self.faith_buys_a_soldier(g, pid)).then_some(claim)
     }
 
     /// Whether the queue head `item` of `cid` is a Plaza building this gene

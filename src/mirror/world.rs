@@ -231,7 +231,11 @@ fn apply_historic_moments(player: &mut crate::game::Player, state: &StateSnapsho
     }
 }
 
-pub(super) fn apply_player_ages(game: &mut crate::game::Game, state: &StateSnapshot) {
+pub(super) fn apply_player_ages(
+    game: &mut crate::game::Game,
+    state: &StateSnapshot,
+    unmapped: &mut Vec<String>,
+) {
     let player = &mut game.players[0];
     apply_historic_moments(player, state);
     if let Some(activity) = &state.observed_dedication_activity {
@@ -270,8 +274,31 @@ pub(super) fn apply_player_ages(game: &mut crate::game::Game, state: &StateSnaps
         for name in active {
             if let Some(dedication) = civvis_dedication_name(name) {
                 player.dedications.insert(dedication.to_string());
+            } else {
+                let issue = format!("{name}:dedication");
+                if !unmapped.contains(&issue) {
+                    unmapped.push(issue);
+                }
             }
         }
+    }
+    if let Some(offered) = &state.offered_dedications {
+        let mut translated = BTreeSet::new();
+        for name in offered {
+            if let Some(dedication) = civvis_dedication_name(name) {
+                if let Some((key, _)) = game.rules.dedications.get_key_value(dedication) {
+                    translated.insert(*key);
+                }
+            } else {
+                let issue = format!("{name}:offered_dedication");
+                if !unmapped.contains(&issue) {
+                    unmapped.push(issue);
+                }
+            }
+        }
+        player.host_dedication_choices = Some(translated);
+    } else {
+        player.host_dedication_choices = None;
     }
     if let Some(choices) = state.dedication_choices.filter(|value| *value >= 0) {
         player.dedication_choices = choices as usize;

@@ -185,7 +185,7 @@ impl AdvancedAi {
     /// the same rival on the same turn). Never bars protective pacts with
     /// unplanned rivals or stronger threats.
     pub(super) fn campaign_bars_pact(&self, g: &Game, pid: usize, other: usize) -> bool {
-        self.campaign_target(g, pid) == Some(other)
+        self.campaign_target(g, pid) == Some(other) || self.is_kept_as_prey(g, pid, other)
     }
 
     /// Why `other` is not offered a friendship this turn, or `None` when it

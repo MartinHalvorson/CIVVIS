@@ -117,8 +117,8 @@ class Row(unittest.TestCase):
                 self.assertRegex(header, r'^<header class="shell site-header">\s*<!--[\s\S]*?-->\s*<nav class="site-nav"')
                 self.assertLess(header.index('<nav class="site-nav"'), header.index('<div class="site-brand">'))
                 self.assertLess(header.index('<div class="site-brand">'), header.index('<h1 class="site-title">'))
-                self.assertIn("  .site-nav { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 5px; }\n", page)
-                # Every name on one line, and nothing left of the column.
+                self.assertIn("  .site-nav { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: stretch; gap: 5px; }\n", page)
+                # Only the Steam label breaks within a button. All buttons share the same height.
                 self.assertIn("    white-space: nowrap;\n", page[page.index("  .site-link {"):])
                 self.assertNotIn(".site-nav { display: grid", page)
                 self.assertNotIn("width: 0; min-width: 100%", page)
@@ -176,12 +176,12 @@ class Row(unittest.TestCase):
                 before, folder = nav.split('<div class="site-folder">')
                 # The row in the order asked for on 2026-12-25 (operator:
                 # "first lets have battle civvis... then civvis, then ai
-                # debugger, then home, then other"), every name on one line
-                # of it. Civ 6, on Steam, left it the same day ("lets remove
+                # debugger, then home, then other"), with the Steam mod first.
+                # Civ 6, on Steam, left it the same day ("lets remove
                 # civ 6 link too. don't really need that").
                 row = [link for link in LINK.findall(before) if link[0] == "site-link"]
                 self.assertEqual([name for _, _, _, name in row],
-                                 ["Battle CIVVIS AI in Civ 6 ⚔️", "CIVVIS", "AI Debugger", "Home"])
+                                 ["Steam Mod:\nCIVVIS AI fix", "CIVVIS", "AI Debugger", "Home"])
                 self.assertNotIn("store.steampowered.com", nav)
                 self.assertNotIn("civ6-links", page)
                 beta = row[0]
@@ -189,17 +189,12 @@ class Row(unittest.TestCase):
                 # README on GitHub (operator, 2026-12-03: "the online page
                 # should have instruction on how to help setup visually ...
                 # this will be our canonical setup instructions").
-                self.assertEqual(beta[1], ("../../" if here.startswith("charts/") else "../") + "battle-civvis-ai-in-civ-6/")
+                self.assertEqual(beta[1], ("../../" if here.startswith("charts/") else "../") + "steam-mod-civvis-ai-fix/")
                 self.assertNotIn("target=", beta[2])
-                # The same name on every page, Home's too (operator,
-                # 2026-12-03: "Change button wording to: Battle CIVVIS AI
-                # in Civ 6 (swords emoji)").
-                self.assertEqual(beta[3], 'Battle CIVVIS AI in Civ 6 ⚔️')
-                self.assertRegex(before, r'aria-label="CIVVIS sites">\n      <a class="site-link" href="(\.\./)+battle-civvis-ai-in-civ-6/"[^>]*>[^<\n]+</a>\n')
-                # The label keeps its own case and stays on one line.
-                self.assertRegex(page, r'\.site-link\[href\$="/battle-civvis-ai-in-civ-6/"\] \{'
-                                       r'\s*text-transform: none; letter-spacing: normal;')
-                self.assertNotIn("white-space: pre", page[page.index(".site-link {"):page.index(".site-folder {")])
+                # Only the Steam label has a deliberate line break.
+                self.assertRegex(before, r'aria-label="CIVVIS sites">\n      <a class="site-link" href="(\.\./)+steam-mod-civvis-ai-fix/"[^>]*>Steam Mod:\nCIVVIS AI fix</a>\n')
+                self.assertRegex(page, r'\.site-link\[href\$="/steam-mod-civvis-ai-fix/"\] \{'
+                                       r'\s*text-transform: none; letter-spacing: normal;\s*white-space: pre; text-align: center;')
                 # The three games are the last of the list, under a caption
                 # that is a name for them and not a link.
                 self.assertEqual(folder.count('<span class="site-group">'), 1)

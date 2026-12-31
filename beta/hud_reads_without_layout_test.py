@@ -731,7 +731,7 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
             "const make = counted => ({held: '', get textContent() { return this.held; }, set textContent(v) { writes += counted; this.held = v; }, setAttribute() {}});\n"
             # The result card's own Pause stands only while a finished game is shown.
             "for (const id of ['specpause', 'collapsepause', 'finale-pause']) els[id] = make(id === 'finale-pause' ? 0 : 1);\n"
-            "const document = {getElementById: id => els[id]}, SPEC = true, gameFinished = () => false;\n"
+            "const document = {getElementById: id => els[id]}, SPEC = true, gameFinished = () => false, TURN_SEEK = {step: null};\n"
             "let specPaused = false, state = {turn: 1, current: 0};\n"
             + function("app.js", "updateSpecPauseButtons") + "\n"
             "updateSpecPauseButtons(); const first = writes; state = {turn: 9, current: 0};\n"

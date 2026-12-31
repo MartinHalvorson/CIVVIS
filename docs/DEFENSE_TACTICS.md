@@ -233,6 +233,40 @@ defence or growth is likely to show as wins. What is left is having fewer wars a
 shorter ones. A real peace cannot come before RHAI's ten turns, so the gift is the
 ceiling, not a target.
 
+**Asking every enemy is worth 5 points of wins** (2026-12-30). Until #12706 a live turn
+with several offers of peace had only the first one heard: in 30 games of 12-28 and
+12-29, 54 of 56 later offers were lost, while an enemy hearing its first offer of a war
+took it in 63 of 146. With that fault put into the simulated rivals (#13072), whole Deity
+games against RHAI, every victory open, a Diplomacy seat, the same 600 maps (seeds
+971000000+ and 972000000+):
+
+| Offers heard in a turn | Wins | Maps gained / lost | z | Seat eliminated |
+|---|---:|---:|---:|---:|
+| The first | 269 | | | 237 |
+| Every one | **301** | 42 / 10 | **+4.4** | 199 |
+
+What the live logs say about the offer itself (85 games, 880 offers, 121 peaces):
+- Gold with the offer does not help: 13.6% taken with it, 13.9% without.
+- A rival's own price (about 2 Gold a turn, or a luxury) ends the war: 47 of 49 paid.
+- An offer one turn after a refusal is taken as often as one after five, 10% each, and
+  the bridge already asks every turn.
+- A rival takes peace more often from an equal: 24 of 113 offers at 0.7 of its power or
+  more, against 73 of 655 below that.
+
+**Science and Diplomacy seats now ask as Culture and Religion seats do** (#13098,
+2026-12-30). Two of the gate's vetoes, "the empire holds its planned city count" and "a
+siege reads feasible on paper", no longer hold their offer back in a war a rival declared.
+Whole simulated Deity games, the same maps before and after:
+
+| Block | Maps | Gained / lost | z | Seats eliminated |
+|---|---:|---:|---:|---:|
+| Seed 975000000+ | 750 | 12 / 4 | +2.0 | 125 -> 119 |
+| Seed 983000000+ | 750 | 21 / 12 | +1.6 | 24 -> 21 |
+| Both | 1,500 | **33 / 16** | **+2.4** | 149 -> 140 |
+
+The gain is about 1 point of wins, since most games never meet the case. The second block
+alone does not settle it, and no live game has tested it yet.
+
 Tried here and dropped, none with a gain: Machinery first (it came sooner on 3 of
 12 maps), the half-price upgrade card, and twenty live rules off as one group (300
 paired maps, alive at turn 100 50.0% with them and 49.3% without).

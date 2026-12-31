@@ -735,8 +735,8 @@ class SimulatedLevels(unittest.TestCase):
         seat = lambda name, aim, real, sim: {"name": name, "aim": aim, "real": real, "sim": sim}
         self.assertEqual(found, {"days": 30, "taken": "2026-12-23", "tables": {
             "on": [{"level": 8, "name": "Lv 8 Deity", "seats": [
-                seat("MoonshotMaven", "Science", [3, 2, 1], [96, 5, 0]), seat("LeapOfFaith", "Religious", [1, 1, 1], [96, 1, 0])]}],
-            "off": [{"level": 8, "name": "Lv 8 Deity", "seats": [seat("MoonshotMaven", "Science", [2, 1, 0], [96, 4, 0])]}]}, "launches": []})
+                seat("MoonshotFactory", "Science", [3, 2, 1], [96, 5, 0]), seat("LeapOfFaith", "Religious", [1, 1, 1], [96, 1, 0])]}],
+            "off": [{"level": 8, "name": "Lv 8 Deity", "seats": [seat("MoonshotFactory", "Science", [2, 1, 0], [96, 4, 0])]}]}, "launches": []})
         self.assertIsNone(research_page.simulated_levels(self.RECORD, []))
 
     def test_a_rival_s_launch_is_the_middle_turn_of_both_tables(self):
@@ -1584,7 +1584,7 @@ class Windows(unittest.TestCase):
         colours = re.findall(r"--v-(\w+): #[0-9a-f]{6};", PAGE)
         self.assertEqual(colours, research_page.VICTORIES)
         # Benchmark disclosure explains zero-bonus CIVVIS vs. Firaxis Deity handicaps.
-        for phrase in ("zero AI bonuses", "+100% Production/Gold", 'href="../../battle-civvis-ai-in-civ-6/#bonus-levels"', 'href="../elo-rankings/"'):
+        for phrase in ("zero AI bonuses", "+100% Production/Gold", 'href="../../steam-mod-civvis-ai-fix/#bonus-levels"', 'href="../elo-rankings/"'):
             self.assertIn(phrase, PAGE)
 
 
@@ -2872,9 +2872,9 @@ class Page(unittest.TestCase):
         # civvis... then civvis, then ai debugger, then home, then other").
         self.assertIn(
             '<nav class="site-nav" aria-label="CIVVIS sites">\n'
-            '      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" '
+            '      <a class="site-link" href="../../steam-mod-civvis-ai-fix/" '
             'title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">'
-            'Battle CIVVIS AI in Civ 6 ⚔️</a>\n'
+            'Steam Mod:\nCIVVIS AI fix</a>\n'
             '      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n',
             PAGE,
         )

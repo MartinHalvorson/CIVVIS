@@ -98,12 +98,26 @@ impl Game {
     /// What the percentages add to the cities and to the player's own income.
     /// Reads every city's yields, but only for an empire that has one.
     pub(crate) fn empire_percent_yields(&self, pid: usize) -> Yields {
+        self.empire_percent_of(pid, || {
+            let cities = self.player_city_ids(pid).into_iter();
+            cities.map(|city| self.city_yields(city))
+        })
+    }
+
+    /// [`Game::empire_percent_yields`] for a caller that has read the cities:
+    /// `cities` are their yields in the order of `player_city_ids`, asked for
+    /// only when the empire has a percentage.
+    pub(crate) fn empire_percent_of<I: IntoIterator<Item = Yields>>(
+        &self,
+        pid: usize,
+        cities: impl FnOnce() -> I,
+    ) -> Yields {
         let Some((more_science, more_culture)) = self.empire_percent(pid) else {
             return Yields::default();
         };
         let mut paid = self.player_income_yields(pid, false);
-        for city in self.player_city_ids(pid) {
-            paid.add(self.city_yields(city));
+        for city in cities() {
+            paid.add(city);
         }
         Yields {
             science: paid.science * more_science / 100.0,

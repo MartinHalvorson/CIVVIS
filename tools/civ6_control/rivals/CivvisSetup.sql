@@ -77,6 +77,6 @@ INSERT INTO DomainValues (Domain, Value, Name, Description, SortIndex) VALUES
   ('CivvisLineups', 'foundry',  'HammerTime', 'Industry (formerly ProdMaxxer): builds Mines, Workshops and Factories first, then channels high Production into an open victory.', 22),
   ('CivvisLineups', 'holy',     'LeapOfFaith', 'Religion (formerly HolyRoller): races for a Great Prophet, builds Holy Sites and sends Apostle waves for a Religious victory.', 30),
   ('CivvisLineups', 'tourist',  'CultureShock', 'Culture (formerly TouristTrap): builds Theater Squares and Great Works to push Tourism for a Culture victory.', 40),
-  ('CivvisLineups', 'moonshot', 'MoonshotMaven', 'Science: prioritizes Campuses, industry and Spaceports to race through space projects for a Science victory.', 50),
+  ('CivvisLineups', 'moonshot', 'MoonshotFactory', 'Science (formerly MoonshotMaven): prioritizes Campuses, industry and Spaceports to race through space projects for a Science victory.', 50),
   ('CivvisLineups', 'swing',    'SwingVote', 'Diplomacy: courts city-states, banks Diplomatic Favor and contests World Congress and Statue of Liberty for a Diplomatic victory.', 60),
   ('CivvisLineups', 'siege',    'SiegeTheDay', 'Domination: assembles a combined field army (and late air power) to capture original capitals for a Domination victory.', 70);

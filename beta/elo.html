@@ -269,7 +269,7 @@
      The row wraps onto a second line on a narrow screen, and every name
      stands on one line (operator, 2026-11-21: "make sure it fits on one
      line"). */
-  .site-nav { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 5px; }
+  .site-nav { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: stretch; gap: 5px; }
   .site-brand { display: flex; align-items: center; gap: 18px; min-width: 0; }
   .site-lockup { min-width: 0; }
   .site-link {
@@ -292,28 +292,15 @@
   .site-link:hover,
   .site-link:focus-visible { background: var(--action-hover); color: #fff; }
   .site-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  /* The way to play the agents in Civilization VI itself is the first name
-     in the row (operator, 2026-12-25: "first lets have battle civvis..."),
-     on one line like the others (operator, 2026-12-01: "fix the
-     positioning"). It keeps
-     its own capitals. It is a call to battle on every page (operator,
-     2026-12-03: "Change button wording to: Battle CIVVIS AI in Civ 6
-     (swords emoji). Change the color on the button to whatever you think
-     best"), so it wears a battle red: crimson under the name running to
-     a brighter red, edged in the steel of the swords, with a red glow.
-     Home's lavender went with the old
-     name. It opens the setup page on this site, not the README on
-     GitHub (operator, 2026-12-03: "the online page should have
-     instruction on how to help setup visually... this will be our
-     canonical setup instructions"), so it is read by its address.
-     */
-  .site-link[href$="/battle-civvis-ai-in-civ-6/"] {
+  /* Keep the Steam label on two lines, as in the simulator. */
+  .site-link[href$="/steam-mod-civvis-ai-fix/"] {
     text-transform: none; letter-spacing: normal;
+    white-space: pre; text-align: center; line-height: 1.15; padding-block: 3px;
     background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;
     box-shadow: inset 0 0 0 1px #c9d1d8, 0 0 6px rgba(225, 50, 55, 0.5);
   }
-  .site-link[href$="/battle-civvis-ai-in-civ-6/"]:hover,
-  .site-link[href$="/battle-civvis-ai-in-civ-6/"]:focus-visible { background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff; }
+  .site-link[href$="/steam-mod-civvis-ai-fix/"]:hover,
+  .site-link[href$="/steam-mod-civvis-ai-fix/"]:focus-visible { background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff; }
   /* A button wears the ground of what it opens (operator, 2026-11-23: "make
      home, charts/ and auto-tourneys buttons all have a blue background
      (like the pages do). civvis, ai debugger have a black background (same
@@ -636,7 +623,8 @@
          <lane>/charts/elo-rankings/), so the test lane's page opens the test
          lane's other pages and viewer. -->
     <nav class="site-nav" aria-label="CIVVIS sites">
-      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="site-link" href="../../steam-mod-civvis-ai-fix/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Steam Mod:
+CIVVIS AI fix</a>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
       <a class="site-link" href="../../home/" title="Overview, live ELO Leaderboard, game totals, and showcase videos.">Home</a>
@@ -762,11 +750,11 @@
             <p class="fair-elo-scale" data-fair-scale>Firaxis play · Scale of Cheating: no stars</p>
           </div>
           <p class="elo-leaderboard-cta">
-            <a href="../../battle-civvis-ai-in-civ-6/#strategies" title="See how each of the 8 CIVVIS AI strategies plays and how to counter it">Meet the 8 strategies</a>
+            <a href="../../steam-mod-civvis-ai-fix/#strategies" title="See how each of the 8 CIVVIS AI strategies plays and how to counter it">Meet the 8 strategies</a>
             <span class="elo-cta-sep" aria-hidden="true">·</span>
-            <a href="../../battle-civvis-ai-in-civ-6/#bonus-levels" title="Compare independent CIVVIS AI bonus levels from zero-bonus Prince to Deity+2">Bonus tiers</a>
+            <a href="../../steam-mod-civvis-ai-fix/#bonus-levels" title="Compare independent CIVVIS AI bonus levels from zero-bonus Prince to Deity+2">Bonus tiers</a>
             <span class="elo-cta-sep" aria-hidden="true">·</span>
-            <a href="../../battle-civvis-ai-in-civ-6/" title="Install CIVVIS AI fix from the Steam Workshop for Civilization VI Single Player">Play in Civ VI →</a>
+            <a href="../../steam-mod-civvis-ai-fix/" title="Install CIVVIS AI fix from the Steam Workshop for Civilization VI Single Player">Play in Civ VI →</a>
           </p>
         </header>
       <!-- scoreboard: markup -->
@@ -815,11 +803,11 @@
   <footer class="shell site-foot">
     <nav class="foot-cta" aria-label="Next steps">
       <span class="foot-cta-label">Ready to try CIVVIS?</span>
-      <a class="foot-link is-battle" href="../../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6 ⚔️</a>
-      <a class="foot-link" href="../../">Watch live simulator</a>
-      <a class="foot-link" href="../win-analytics/">Win Analytics</a>
-      <a class="foot-link" href="../tournaments/">Tournaments</a>
-      <a class="foot-link" href="../../home/">Home</a>
+      <a class="foot-link is-battle" title="Install the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player" href="../../steam-mod-civvis-ai-fix/">Steam Mod: CIVVIS AI fix</a>
+      <a class="foot-link" title="Open the live browser simulator and watch AI civilizations play in real time" href="../../">Watch live simulator</a>
+      <a class="foot-link" title="Compare CIVVIS win rates, victory types, and finish turns against Firaxis AI and in self-play" href="../win-analytics/">Win Analytics</a>
+      <a class="foot-link" title="Browse CIVVIS tournament results against Firaxis AI and AI mods such as RomanHoliday&#8217;s AI Rework (RHAI)" href="../tournaments/">Tournaments</a>
+      <a class="foot-link" title="Overview, live ELO Leaderboard, game totals, and showcase videos" href="../../home/">Home</a>
     </nav>
     <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
   </footer>
@@ -879,7 +867,7 @@
     const PLAYBOOKS = {
       holy: "Races for a Great Prophet, develops Holy Sites, and sends coordinated Apostle waves (formerly HolyRoller).",
       tourist: "Builds a cultural core, Theater Squares, and Great Works to push Tourism (formerly TouristTrap).",
-      moonshot: "Prioritizes Campuses, industry, and Spaceports to race straight through space projects.",
+      moonshot: "Prioritizes Campuses, industry, and Spaceports to race straight through space projects (formerly MoonshotMaven).",
       swing: "Courts city-states, banks Diplomatic Favor, and contests World Congress and Statue of Liberty.",
       siege: "Assembles a combined field army and late air power to press directly for capitals.",
       jack: "Reads the map and pivots toward whichever victory path is most open.",

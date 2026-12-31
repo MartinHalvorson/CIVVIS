@@ -343,7 +343,7 @@ impl AdvancedAi {
     /// outside the window.
     pub(super) fn claim_score_sprint_queues(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let native = self.native_close_score_left(g, pid);
-        let Some(turns) = native else {
+        let Some(turns) = native.or_else(|| self.points_sprint_left(g)) else {
             return;
         };
         // The host tallies this turn's acquisitions before the next
@@ -567,7 +567,7 @@ impl AdvancedAi {
     /// fewest coins a point. Exact no-op off and outside the window.
     pub(super) fn score_sprint_purchases(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let native = self.native_close_score_left(g, pid);
-        let Some(left) = native else {
+        let Some(left) = native.or_else(|| self.points_sprint_left(g)) else {
             return;
         };
         let tag = if native.is_some() {

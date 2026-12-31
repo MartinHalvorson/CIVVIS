@@ -4099,7 +4099,7 @@ class ANewGamesGoldBarStartsAtItsFirstTurn(unittest.TestCase):
         # world is on screen and before anything is redrawn for it. The bar
         # is settled there, in the script that is loaded ahead of the
         # renderer: app.js is at its ceiling and gains no line by this.
-        self.assertIn("  const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;", self.source)
+        self.assertIn("  const newWorld = !state || st.seed !== state.seed || (st.turn < state.turn && !rewound);", self.source)
         arrival = self.source[self.source.index("  const newWorld = !state ||"):]
         self.assertLess(arrival.index("\n  state = st;\n"), arrival.index("  syncLiveClock(st, newWorld);"))
         self.assertNotIn("drawPlayerHud(", arrival[:arrival.index("  syncLiveClock(st, newWorld);")])
@@ -4221,7 +4221,7 @@ class MaxSpeedReadsInTurnsOrSeconds(unittest.TestCase):
     def test_each_cap_is_named_for_its_budget_and_none_as_a_fraction(self):
         for ms, label in self.offered():
             if ms == 0:
-                wanted = "Max"
+                wanted = "None"
             elif ms <= 1000:
                 self.assertEqual(1000 % ms, 0, f"{ms} ms is not a whole number of turns a second")
                 rate = 1000 // ms
@@ -4234,7 +4234,7 @@ class MaxSpeedReadsInTurnsOrSeconds(unittest.TestCase):
     def test_the_caps_run_from_max_through_ten_turns_a_second_to_the_slowest(self):
         budgets = [ms for ms, _ in self.offered()]
         self.assertEqual(budgets, sorted(budgets), "the caps are not in order, fastest first")
-        self.assertEqual(budgets[:2], [0, 100], "Max is not followed by 10 turns/s")
+        self.assertEqual(budgets[:2], [0, 100], "None is not followed by 10 turns/s")
         self.assertEqual([ms // 1000 for ms in budgets if ms > 1000], [2, 5, 10])
 
     @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
@@ -6429,7 +6429,10 @@ GAME_STATS_SCENARIOS = r"""
 const SPEC = true;
 const document = {querySelector: () => null};
 const isBattlefieldMapScript = script => script === "battlefield";
-const pcol = id => ["#111111", "#222222", "#333333", "#444444", "#555555", "#666666"][id % 6];
+// Two reds that are all but one colour, a black and a blue that are lost on
+// the card, the blue's other colour that is a later player's first, and one more.
+const JERSEYS = [["#ca1415", "#f0ead8"], ["#c81a18", "#3fa7d6"], ["#101418", "#e0c040"], ["#004fce", "#eae19d"], ["#eae19d", "#783d02"], ["#b57edc", "#222222"]];
+const pcol = id => JERSEYS[id % 6][0], pcol2 = id => JERSEYS[id % 6][1];
 const playerHudEloValue = player => player.ai_elo ?? null;
 const playerEloLabel = player => String(Math.round(player.ai_elo));
 const escapeAttr = text => String(text ?? "");
@@ -6438,18 +6441,7 @@ __BLOCK__
 const expect = (condition, note) => { if (!condition) throw new Error(note); };
 const eq = (actual, wanted, note) => expect(JSON.stringify(actual) === JSON.stringify(wanted),
   `${note}: got ${JSON.stringify(actual)}, wanted ${JSON.stringify(wanted)}`);
-
-// The arrangement the operator named, and the same rule for every other table.
-eq(gameStatsLayout(4), {cols: 2, rows: 2}, "four civilizations");
-eq(gameStatsLayout(6), {cols: 3, rows: 2}, "six civilizations");
-eq(gameStatsLayout(6, true), {cols: 2, rows: 3}, "six on a card taller than it is wide");
-for (let count = 1; count <= 24; count++) {
-  const {cols, rows} = gameStatsLayout(count), turned = gameStatsLayout(count, true);
-  expect(cols * rows >= count, `${count} civilizations do not fit ${cols} by ${rows}`);
-  expect(cols * (rows - 1) < count, `${count} civilizations leave a row of ${cols} by ${rows} empty`);
-  expect(cols >= rows, `${count} civilizations are stacked taller than wide`);
-  eq(turned, {cols: rows, rows: cols}, `${count} civilizations turned on their side`);
-}
+const KEYS = ["cities", "production", "science", "culture", "gold", "score"];
 
 // A world: `count` civilizations over `turns` turns, each a little richer
 // than the one before it, the second in deficit and the last one fallen.
@@ -6463,30 +6455,66 @@ const world = (count, turns, fallen = false) => {
     game_stats: {turns: axis, players: Array.from({length: count}, (_, id) => {
       const gone = fallen && id === count - 1;
       return {id, science: grow(0.5 + id, gone), production: grow(1 + id, gone), culture: grow(0.5 + id, gone),
-        gold: grow(id === 1 ? -0.1 : 0.4, gone), faith: grow(0.45, gone), cities: grow(0.05 + id * 0.01, gone)};
+        gold: grow(id === 1 ? -0.1 : 0.4, gone), faith: grow(0.45, gone), cities: grow(0.05 + id * 0.01, gone),
+        score: grow(1.5 + id * 0.2, gone)};
     })}};
 };
 
-// The markup: the arrangement, one chart each, the winner first, and on a
-// watched table the Civ AI Agent that played each civilization.
-for (const [count, cols, rows] of [[4, 2, 2], [6, 3, 2]]) {
+// The markup: one chart a measure, in the order the operator gave, 3 by 2, and
+// on a card taller than it is wide 2 by 3. Every civilization is on each.
+eq([gameStatsLayout(), gameStatsLayout(true)], [{cols: 3, rows: 2}, {cols: 2, rows: 3}], "the arrangement");
+for (const count of [2, 4, 6, 12]) {
   const markup = gameStatsMarkup(world(count, 120));
-  expect(markup.includes(`style="--gs-cols:${cols};--gs-rows:${rows}"`), `${count} civilizations are not ${cols} by ${rows}`);
-  eq(markup.split('<figure class="game-stats-civ"').length - 1, count, "a chart for each civilization");
-  eq(markup.split('<svg class="game-stats-chart"').length - 1, count, "a drawing in each chart");
+  expect(markup.includes('style="--gs-cols:3;--gs-rows:2"'), `${count} civilizations: not 3 by 2`);
+  eq([...markup.matchAll(/<figure class="game-stats-measure" data-chart="(\w+)"/g)].map(match => match[1]), KEYS, "a chart a measure");
+  for (const [i, svg] of markup.split('<svg class="game-stats-chart"').slice(1).entries()) {
+    const ids = [...svg.matchAll(/class="gs-line( gs-dashed)?" data-player="(\d+)" stroke="([^"]+)"/g)];
+    eq(ids.filter(match => !match[1]).map(match => +match[2]).sort((a, b) => a - b), gameStatsView.rows.map(row => row.id).sort((a, b) => a - b),
+      `${KEYS[i]}: every civilization`);
+    // Gold and Faith share a chart, so there each has two lines of one colour.
+    eq(ids.length, KEYS[i] === "gold" ? 2 * count : count, `${KEYS[i]}: lines`);
+    for (const [, , id, stroke] of ids)
+      eq(stroke, gameStatsView.rows.find(row => row.id === +id).color, `${KEYS[i]}: in the civilization's colour`);
+  }
   eq(gameStatsView.rows.map(row => row.id), [1, ...Array.from({length: count}, (_, i) => count - 1 - i).filter(id => id !== 1)],
     "the winner first, then by score");
-  expect(markup.includes('<span class="gs-by">Agent1 1101</span>'), "the agent and its rating are not named");
-  expect(markup.includes('<span class="gs-won">Winner</span>'), "the winner is not marked");
+  eq(markup.split('<span class="gs-key"').length - 1, count, "the key names each civilization once");
+  expect(markup.includes('<small class="gs-by">Agent1</small>') && markup.includes("Civ 1, played by Agent1, Elo 1101"), "the agent and its rating are not named");
+  eq(markup.split('<small class="gs-won">Winner</small>').length - 1, 1, "the winner is marked once");
 }
-expect(gameStatsMarkup(world(6, 120, true)).includes('<span class="gs-out">Out on turn 61</span>'), "a fallen civilization's last turn");
+expect(gameStatsMarkup(world(6, 120, true)).includes('<small class="gs-out">Out on turn 61</small>'), "a fallen civilization's last turn");
 eq(gameStatsMarkup({...world(4, 120), map: {script: "battlefield"}}), "", "a Tactics battle has no charts");
 eq(gameStatsMarkup({...world(4, 1)}), "", "one turn is not a history");
+// A game begun before the record kept the score has no such chart, not an empty one.
+{
+  const old = world(4, 120);
+  for (const row of old.game_stats.players) row.score = row.score.map(() => null);
+  expect(!gameStatsMarkup(old).includes('data-chart="score"') && gameStatsView.charts.length === 5, "an empty chart of the score");
+}
 // The card opens small; the charts are behind a Charts button, offered only
 // when there is a history to chart.
 expect(gameStatsButton(world(4, 120)).includes('id="finale-charts"'), "no Charts button on a finished game");
 eq(gameStatsButton({...world(4, 120), map: {script: "battlefield"}}), "", "a Tactics battle offers no charts");
 eq(gameStatsButton(world(4, 1)), "", "one turn offers no charts");
+
+// The charts open on a log scale; the switch is remembered either way.
+eq([gameStatsLogScale(), (kept = "0", gameStatsLogScale()), (kept = "1", gameStatsLogScale())], [true, false, true], "the scale they open on");
+kept = null;
+
+// A civilization's lines are its jersey's first colour wherever that shows and
+// is free. The black goes to its other colour. The blue is made lighter, so it
+// is still blue and leaves the cream to the civilization whose own it is.
+{
+  const inks = gameStatsInks([5, 3, 1, 0, 2, 4]);
+  eq([0, 2, 4, 5].map(id => inks.get(id)), ["#ca1415", "#e0c040", "#eae19d", "#b57edc"], "the colours");
+  const [red, green, blue] = rgbOf(inks.get(3));
+  expect(blue > 200 && blue > green + 60 && green > red, `the blue is ${inks.get(3)}`);
+  for (const count of [6, 12, 24]) {
+    const all = [...gameStatsInks(Array.from({length: count}, (_, id) => id)).values()];
+    expect(all.every(col => contrastRatio(col, GAME_STATS_GROUND) >= 3), "a line lost on the card");
+    if (count === 6) eq(new Set(all).size, 6, "a colour each");
+  }
+}
 
 // The drawing, at every size a chart is given from a phone to a large screen,
 // on both scales: everything drawn is inside the chart, every line is inside
@@ -6494,61 +6522,49 @@ eq(gameStatsButton(world(4, 1)), "", "one turn offers no charts");
 for (const [w, h] of [[150, 120], [194, 130], [233, 210], [337, 300], [519, 300], [706, 390], [1060, 400]])
   for (const log of [false, true])
     for (const [count, turns, fallen] of [[4, 120, false], [6, 250, true], [12, 500, false]]) {
-      const st = world(count, turns, fallen), where = `${w}x${h} ${log ? "log" : "linear"} ${count} civs`;
-      gameStatsMarkup(st);
-      const view = gameStatsView, scale = gameStatsScales(view, log, w, h), box = scale.box;
-      expect(box.left < box.right && box.top < box.bottom && box.bottom < box.stripTop && box.stripBottom < h,
-        `${where}: the parts are out of order`);
+      gameStatsMarkup(world(count, turns, fallen));
+      const view = gameStatsView, scales = gameStatsScales(view, log, w, h), box = scales[0].box;
+      expect(box.left < box.right && box.top < box.bottom && box.bottom < h, `${w}x${h}: the parts are out of order`);
       const charts = gameStatsCharts(view, log, w, h);
-      eq(charts.length, count, `${where}: a drawing each`);
-      for (const [index, chart] of charts.entries()) {
-        expect(chart.includes(`width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"`), `${where}: not drawn for its pixels`);
-        const lines = [...chart.matchAll(/class="gs-line"[^>]* d="([^"]*)"/g)].map(match => match[1]);
-        eq(lines.length, 5, `${where}: five yields`);
-        for (const path of lines) for (const [, x, y] of path.matchAll(/[ML]([\d.-]+) ([\d.-]+)/g))
+      eq(charts.length, 6, `${w}x${h}: a drawing each`);
+      for (const [index, svg] of charts.entries()) {
+        const chart = view.charts[index], scale = scales[index], where = `${w}x${h} ${log ? "log" : "linear"} ${count} civs ${chart.key}`;
+        eq(scale.box, box, `${where}: one turn is not at one place in every chart`);
+        expect(svg.includes(`width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"`), `${where}: not drawn for its pixels`);
+        for (const [, path] of svg.matchAll(/class="gs-line[^>]* d="([^"]*)"/g)) for (const [, x, y] of path.matchAll(/[ML]([\d.-]+) ([\d.-]+)/g))
           expect(+x >= box.left - 0.1 && +x <= box.right + 0.1 && +y >= box.top - 0.1 && +y <= box.bottom + 0.1,
             `${where}: a line leaves its plot at ${x},${y}`);
-        for (const [, x, y] of chart.matchAll(/<text[^>]* x="([\d.-]+)" y="([\d.-]+)"/g))
+        for (const [, x, y] of svg.matchAll(/<text[^>]* x="([\d.-]+)" y="([\d.-]+)"/g))
           expect(+x >= 0 && +x <= w && +y >= box.font * 0.6 && +y <= h, `${where}: a label is off the chart at ${x},${y}`);
-        const ends = gameStatsEnds(view.turns, view.rows[index], scale);
-        eq(ends.map(end => end.label).sort(), ["Cities", "Culture", "Faith", "Gold", "Production", "Science"], `${where}: a last figure each`);
-        const yields = ends.filter(end => end.label !== "Cities").map(end => end.y).sort((a, b) => a - b);
-        // Five figures need five lines of type; a plot shorter than that keeps them in order instead.
-        if (box.bottom - box.top >= 5 * (box.font + 1)) {
-          for (let i = 1; i < yields.length; i++)
-            expect(yields[i] - yields[i - 1] >= box.font + 1 - 0.01, `${where}: two last figures overprint`);
-          expect(yields[0] >= box.top - 0.01 && yields[4] <= box.bottom + 2.01, `${where}: a last figure left its plot`);
-        }
-        for (const end of ends) expect(end.x + 6 + end.text.length * box.font * 0.62 <= w + 0.5 || end.x < box.right - 1,
+        const ends = gameStatsEnds(view, chart, scale), written = ends.filter(end => end.y !== null);
+        eq(ends.length, count * chart.lines.length, `${where}: an end for each line`);
+        const stayed = (count - (fallen ? 1 : 0)) * chart.lines.length, fits = Math.floor((box.bottom + 2 - box.top) / (box.font + 1)) + 1;
+        eq(written.length, Math.min(stayed, fits), `${where}: as many last figures as there is room for`);
+        const at = written.map(end => end.y).sort((a, b) => a - b);
+        for (let i = 1; i < at.length; i++) expect(at[i] - at[i - 1] >= box.font + 1 - 0.01, `${where}: two last figures overprint`);
+        expect(at[0] >= box.top - 0.01 && at[at.length - 1] <= box.bottom + 2.01, `${where}: a last figure left its plot`);
+        for (const end of written) expect(box.right + GAME_STATS_LEAD - 2 + end.text.length * box.font * 0.62 <= w + 0.5,
           `${where}: the last figure ${end.text} runs off the chart`);
-      }
-      // One scale for every chart: the same amount is the same height in each.
-      const again = gameStatsScales(view, log, w, h);
-      eq([again.y(40), again.cy(2)], [scale.y(40), scale.cy(2)], `${where}: the scale moved`);
-      // Linear: the highest figure stands in the top half step, so no step is empty.
-      if (!log) {
-        const high = Math.max(...view.rows.flatMap(row => ["science", "production", "culture", "gold", "faith"]
-          .flatMap(key => row[key].filter(value => value !== null))));
         const steps = scale.ticks.filter(tick => tick > 0).sort((a, b) => a - b);
-        expect(scale.y(high) >= box.top && scale.y(high) - box.top <= (box.bottom - box.top) * 0.36,
-          `${where}: the lines do not take the plot's height`);
         expect(steps.length >= 2 || h < 200, `${where}: too few rules to read a height from`);
+        // Linear: the highest figure stands in the top half step, so no step is empty.
+        if (!log) {
+          const high = Math.max(...view.rows.flatMap(row => chart.lines.flatMap(line => row[line.key].filter(value => value !== null))));
+          expect(scale.y(high) >= box.top && scale.y(high) - box.top <= (box.bottom - box.top) * 0.36, `${where}: the lines do not take the plot's height`);
+        }
       }
     }
 // Five-character right-edge figures (such as "-1.5k" deficits or decimal
 // yields) widen the right margin so the last digit is never clipped.
 {
   const st = world(4, 120, false);
-  st.game_stats.players[0].gold[st.game_stats.players[0].gold.length - 1] = -1500;
-  st.game_stats.players[1].science[st.game_stats.players[1].science.length - 1] = 221.3;
+  st.game_stats.players[0].gold[119] = -1500;
+  st.game_stats.players[1].science[119] = 221.3;
   gameStatsMarkup(st);
-  for (const [w, h] of [[194, 130], [337, 300]]) {
-    const scale = gameStatsScales(gameStatsView, false, w, h), box = scale.box;
-    for (const row of gameStatsView.rows)
-      for (const end of gameStatsEnds(gameStatsView.turns, row, scale))
-        expect(end.x + 6 + end.text.length * box.font * 0.62 <= w + 0.5,
-          `5-char endpoint ${end.text} clipped at ${w}x${h}`);
-  }
+  for (const [w, h] of [[194, 130], [337, 300]]) for (const [index, scale] of gameStatsScales(gameStatsView, false, w, h).entries())
+    for (const end of gameStatsEnds(gameStatsView, gameStatsView.charts[index], scale))
+      expect(end.y === null || scale.box.right + GAME_STATS_LEAD - 2 + end.text.length * scale.box.font * 0.62 <= w + 0.5,
+        `5-char endpoint ${end.text} clipped at ${w}x${h}`);
 }
 console.log("game stats checks passed");
 """
@@ -6558,7 +6574,10 @@ console.log("game stats checks passed");
 class TheResultScreenIsAScreenOfCharts(unittest.TestCase):
     """Operator, 2026-11-21: "4p game should have 2 x 2 enx screen of charts.
     6p game is 3 wide x 2 tall. all on screen. no screen. maximize information
-    conveyed cleanly" (read as: end screen, and no scrolling).
+    conveyed cleanly" (read as: end screen, and no scrolling). Since 2026-12-30
+    a chart is a measure and not a civilization: "cities, prod, science,
+    culture, gpt and fpt on the same chart, and score. then all civs on each
+    graph", "in the color of the civ", on a log scale to begin with.
 
     A finished game's card takes the map area. Its verdict is one band across
     the top and the charts share the rest in a fixed arrangement, each drawn
@@ -6567,11 +6586,16 @@ class TheResultScreenIsAScreenOfCharts(unittest.TestCase):
     def test_the_arrangement_and_the_drawing(self):
         moments = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
-        block = moments[moments.index("const GAME_STATS_SERIES = ["):moments.index("// Hover: one turn cursor")]
+        block = moments[moments.index("const GAME_STATS_CHARTS = ["):moments.index("// Hover: one turn cursor")]
+        palette = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+        colours = "let kept = null; const localStorage = {getItem: () => kept, setItem() {}};\n" + "".join(
+            palette[palette.index(head):palette.index("\n}\n", palette.index(head))] + "\n}\n"
+            for head in ("function rgbOf(", "function contrastRatio(")) + next(
+            line + "\n" for line in palette.splitlines() if line.startswith("const srgbLinear = "))
         start = app.index("function compactStat(")
         compact = app[start:app.index("\n}\n", start)] + "\n}\n"
         done = subprocess.run(
-            [NODE, "-e", GAME_STATS_SCENARIOS.replace("__COMPACT__", seat_player_name() + compact).replace("__BLOCK__", block)],
+            [NODE, "-e", GAME_STATS_SCENARIOS.replace("__COMPACT__", colours + seat_player_name() + compact).replace("__BLOCK__", block)],
             capture_output=True, text=True, timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
         self.assertIn("game stats checks passed", done.stdout)
@@ -6692,7 +6716,7 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
         watch = page.split('<details class="sim-guide watch">', 1)[1].split("</details>", 1)[0]
         for phrase in ("build and test", "deterministic, no-cheat AI", "(not an LLM)",
                        "proven beating Lv 8 Deity with zero AI bonuses", "no rule or unit changes",
-                       "<b>Watch as</b>", "fog of war", "<b>AI strategy</b>"):
+                       "<b>Watch as</b>", "fog of war", "<b>Speed Ceiling</b>", "<b>AI strategy</b>"):
             self.assertIn(phrase, watch)
         play = page.split('<details class="sim-guide play">', 1)[1].split("</details>", 1)[0]
         for phrase in ("deterministic, no-cheat AI (not an LLM)", "full fog of war",
@@ -6920,11 +6944,13 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
             self.assertIn(phrase, app)
         self.assertIn('<div class="victory-heading"${track.tip ? ` title="${escapeAttr(track.tip)}"` : ""}>', app)
         self.assertIn("typeof seatStrategyBlurb === \"function\" ? seatStrategyBlurb(player) : \"\"", moments)
-        self.assertIn("el.title = row?.byTitle || el.textContent;", moments)
-        self.assertIn('title="${escapeAttr(`${series.label} per turn over the course of the game`)}"', moments)
-        self.assertIn('title="Total cities owned over the course of the game"', moments)
+        self.assertIn('return `<span class="gs-key" data-player="${row.id}" title="${escapeAttr(about)}">', moments)
+        self.assertIn("row.blurb,", moments)
+        self.assertIn('<figcaption title="${escapeAttr(`${chart.about ?? `${chart.label} ${chart.unit}, for each civilization`}, '
+                      'over the course of the game`)}">', moments)
+        self.assertIn('about: "How many cities each civilization held"', moments)
         self.assertIn(
-            '<label class="game-stats-log" title="Switch vertical yield axes to a logarithmic scale so early-game and late-game growth are both easy to read">',
+            '<label class="game-stats-log" title="On a log scale equal steps up the side are equal multiples, so the early game is as easy to read as the late game">',
             moments,
         )
 

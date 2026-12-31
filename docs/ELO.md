@@ -1,18 +1,18 @@
 # Elo for Civ AI Agents
 
-> **Looking for the live ratings?** Browse the [ELO Rankings](https://civvis.ai/charts/elo-rankings/) leaderboard, or try these AI strategies inside your own Civilization VI games with the free Steam Workshop mod on [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/).
+> **Looking for the live ratings?** Browse the [ELO Rankings](https://civvis.ai/charts/elo-rankings/) leaderboard, or play against these AI strategies inside Civilization VI with the free [CIVVIS AI fix Steam Workshop mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201) ([setup guide](https://civvis.ai/battle-civvis-ai-in-civ-6/)) — normal Civ VI rules (no modded units or balance changes), fast deterministic AI (not an LLM) running 100% offline in Single Player, proven beating Lv 8 Deity with zero AI bonuses.
 
 ## In plain English
 
 - **How to read the numbers:** Just like chess Elo, **Lv 4 (Prince) is anchored at 1000**, and by definition of the logistic Elo scale, a **400-point** gap corresponds to roughly **10-to-1** win odds in a head-to-head match.
-- **Compare within the same column:** **Firaxis play** ratings come from real Civilization VI games against Civ VI's built-in AI and AI mods; **CIVVIS self-play** ratings come from games inside the fast CIVVIS simulator. Keep each scale separate.
+- **Compare within the same column:** **Firaxis play** ratings come from real Civilization VI games against Civ VI's built-in AI and AI mods; **CIVVIS self-play** ratings come from games inside the fast CIVVIS simulator (checking **Cheating** in self-play also shows CIVVIS strategies rated with King–Deity AI bonuses alongside Firaxis stand-ins). Keep each scale separate.
 - **How player names work:** Every entry follows **Level · Player · Version** (for example, `Lv 4 (Prince) CIVVIS LeapOfFaith 20261224` for a no-bonus CIVVIS strategy, or `Lv 8 (Deity) Firaxis` for Civ VI's built-in Deity AI). See [What a player is called](#what-a-player-is-called).
 - **No hidden cheats:** Every CIVVIS agent plans strictly through fog of war on only what its civilization can see. Handicap bonuses are tracked separately on the [Scale of Cheating](CHEAT_SCALE.md).
 
 ---
 
-A **Civ AI Agent** is one of our controllers frozen at a named genome and given
-a gamer handle: `SiegeTheDay` comes for your capital, `MoonshotMaven` races to
+A **Civ AI Agent** is one of CIVVIS's controllers frozen at a named genome and given
+a gamer handle: `SiegeTheDay` comes for your capital, `MoonshotFactory` races to
 the launch pad. Each one carries a measured Elo, and the scale is pinned to
 Civilization VI's own difficulty levels, so somebody who beats that game at
 Prince can pick a rival that plays at about Prince.
@@ -57,7 +57,8 @@ Every page uses the same **Level-Player-Version** format. The name shows
 which bonuses a player gets, who made the AI and which version played.
 Renamed strategies keep their full rating records (`LeapOfFaith` was formerly
 `HolyRoller`, `CultureShock` was `TouristTrap`, `HammerTime` was
-`ProdMaxxer`, and `RunUpTheScore` was `ScoreToSettle`).
+`ProdMaxxer`, `RunUpTheScore` was `ScoreToSettle`, and `MoonshotFactory` was
+`MoonshotMaven`, the name dated readings below may still use).
 
 - **Level**: the one whose AI bonuses the player gets, `Lv 4 (Prince)` for
   none, so for every person and every CIVVIS agent given none. The two steps
@@ -555,7 +556,7 @@ rated `r` is our seat's with probability `s / (s + 5 * 10^(r / 400))`.
 
 Our seat is the live decider playing one victory lane, and it is rated as
 its twin, the roster agent that plays that lane in the simulator
-(`elo_page.TWINS`: a Science game is MoonshotMaven's, a Religious one
+(`elo_page.TWINS`: a Science game is MoonshotFactory's, a Religious one
 LeapOfFaith's, a game with no lane JackOfAllTrades'), at the rating published
 when the game began (`data/strategy_elo_history.json`). That is the one
 assumption joining the two scales: the twin plays inside Civilization VI as
@@ -716,7 +717,7 @@ lists the same CIVVIS AI strategies: the ones an official game can rate
 for. we should only have testable strategies in the elo rankings"). An
 official game seats the live decider on a victory lane or on none, and that
 seat is rated as the roster agent that plays it (`elo_page.TWINS`,
-`ADAPTIVE`): Science is MoonshotMaven, Culture CultureShock, Religion
+`ADAPTIVE`): Science is MoonshotFactory, Culture CultureShock, Religion
 LeapOfFaith, Diplomacy SwingVote, Domination SiegeTheDay, and no lane
 JackOfAllTrades. Those six are `elo_page.TESTABLE`. The roster's other six,
 RunUpTheScore, ForwardSettle, HammerTime, ByTheBook, OldGuard and TrainingWheels, are genomes
@@ -732,18 +733,42 @@ roster. A strategy joins the tables the day a seat in Civilization VI is
 rated as it, which is a row in `TWINS`.
 
 **RunUpTheScore** (`tally`, 2026-12-30) plays for the highest score at the turn
-limit, on the deployment genome as it is. 920 tables of six on new maps, Prince,
-Online, 250 turns, the roster dealt as `strategy_elo` deals it:
+limit, on the deployment genome as it is. Where Score is the only victory open it
+has a plan of its own (`src/ai/advanced/runs_up_the_score.rs`): it builds in peace
+but befriends every neighbour except one, goes to war for that one's cities from
+turn 105 of 250, and spends the last 20 turns on what scores. 160 tables of six
+on 80 new maps, each played twice with the seats moved, Prince, Online, 250
+turns, Score alone:
 
-| Victories open | Tables | Its wins | Its mean score | Highest score at the table |
+| Seat | Its wins | Its mean score |
+| --- | --- | --- |
+| RunUpTheScore | 62 of 160 (39%) | 1,442 |
+| LeapOfFaith | 34 (21%) | 1,291 |
+| SiegeTheDay | 20 (12%) | 1,152 |
+| The same seat without the plan (`jack@score`) | 17 (11%) | 1,235 |
+| MoonshotFactory | 16 (10%) | 1,171 |
+| HammerTime | 11 (7%) | 1,245 |
+
+An even share is 17%. With Score alone the others play for it too. Against the
+same seat without the plan its win rate was 28 percentage points higher (standard
+error 5) and its score 207 higher (standard error 78), with each map counted once.
+
+At smaller tables, Score alone again, against the same seat without the plan:
+
+| Seats | Tables | Its wins | Without the plan | Score gained (standard error) |
 | --- | --- | --- | --- | --- |
-| Every one | 600 | 12 of 300 (4%), all Science | 1,046; the others 734 to 907 | 51% of its games |
-| Score alone | 320 | 39 of 160 (24%) | 1,408; the others 1,377 to 1,429 | 24% |
+| 4 | 160 | 51 (32%) | 37 (23%) | 165 (86) |
+| 2 | 200 | 110 (55%) | 90 (45%) | 485 (65) |
 
-"The others" are the eight other deployment agents. So it does what it is
-named for, and that rarely wins a game with every victory open: none of the 600
-was settled on score. With Score alone the others play for it too, and it is
-one of nine alike. That is why it is played by name only
+The gain in wins is 9 points at four seats (standard error 6, so it may be
+chance) and 10 at two (standard error 5).
+
+With any other victory open the plan is off and it plays as it did before it had
+one: 12 wins in 300 seats over 600 tables with every victory open (4%, all
+Science), though it had the highest score at the table in 51% of them. No such
+table was settled on score. The plan was tried there and lost games: 2 wins in
+240 tables against 11 for the same seat without it, because every one of them
+ended before the limit. That is why it is played by name only
 (`strategies::BY_NAME_ONLY`): the Steam mod does not offer it and the watched
 table does not deal it.
 
@@ -1454,7 +1479,7 @@ appears under the civilization when LEVEL-PLAYER-VERSION runs out of room.
 
 Our own seat reads **Lv 4 (Prince) CIVVIS SwingVote** for
 `--victory diplomatic` (`strategies::live_seat_json`). The names go with the
-victory as they do in Hot Seat and on the ELO tables: MoonshotMaven for
+victory as they do in Hot Seat and on the ELO tables: MoonshotFactory for
 Science, CultureShock for Culture, LeapOfFaith for Religion, SwingVote for
 Diplomacy, SiegeTheDay for Domination, JackOfAllTrades for whichever is open.
 `tools/follow.py` reads
