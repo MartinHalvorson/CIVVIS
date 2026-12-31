@@ -563,6 +563,28 @@ class News(unittest.TestCase):
         self.board.take(0, state(50, [city("Ratumacos", 4, 0, pop=2)]))
         self.assertEqual(self.said(), ["Zulu founds Ratumacos"])
 
+    def test_gathering_storm_uses_the_whole_tree_even_when_the_future_stayed_hidden(self):
+        # Series 5 Game 11 ended with just 70 technologies and 57 civics revealed.
+        seat = dict(kind="seat", local_player=0, ruleset="RULESET_EXPANSION_2", modes=[],
+                    rival_mods=["7c2356d0-dec0-476d-9e7b-02d697dde6b2"])
+        trees = tuple(len(json.loads((video.ROOT / "data" / (key + ".json")).read_text())) for key in ("techs", "civics"))
+        for change, standard in [({}, True), ({"rival_mods": []}, True), ({"ruleset": "RULESET_STANDARD"}, False),
+                                 ({"modes": ["GAMEMODE_RANDOM"]}, False), ({"rival_mods": ["unknown"]}, False),
+                                 ({"modes": None}, False)]:
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as folder:
+                board = video.Board(table(Path(folder)))
+                board.introduce(seat)
+                board.introduce({**seat, **change})
+                board.introduce(seat)
+                board.introduce(state(1, [], research_tree=[{}] * 70, civic_tree=[{}] * 57))
+                panel = board.shot()
+                self.assertEqual((panel["techTotal"], panel["civicTotal"]), trees if standard else (70, 57))
+                self.assertEqual(panel["fullTrees"], standard)
+                board.introduce(state(2, [], research_tree=[{}] * 81))
+                panel = board.shot()
+                self.assertFalse(panel["fullTrees"])
+                self.assertEqual(panel["techTotal"], 81)
+
     def test_tracker_uses_the_host_scale_and_world_rankings(self):
         self.board.introduce(state(1, [], research_tree=[{}] * 77, civic_tree=[{}] * 57))
         self.board.introduce(state(2, [], research_tree=[{}] * 69))
@@ -1118,6 +1140,12 @@ const row = {...civ(0, 'Mali'), colors: ['#eeddaa'], techs: 76, launches: 4, lau
 const s = {rows: [row, {...row, id: 1, name: 'Unknown', met: false}, {...row, id: 2, name: 'Gone', gone: true}],
   cityTotal: 80, techTotal: 77, civicTotal: 57, turn: 139, max: 250};
 const late = tracker(s);
+const full = tracker({...s, civicTotal: 61, fullTrees: true});
+for (const title of ['TECHS /77 · SPACE RACE', 'CIVICS /61 · TOURISTS']) {
+  assert.ok(full.includes(title), title);
+  assert.ok(!late.includes(title));
+}
+assert.ok(!late.includes('CIVICS /57'));
 for (const value of ['12/25 ly', '+7 ly/t', 'width:48%', '152/274', '~11t', '35%', '2/3', '20%', '1/3', 'MILITARY'])
   assert.ok(late.includes(value), value);
 for (const value of ['Unknown', 'Gone', 'NaN', 'DIPLOMACY']) assert.ok(!late.includes(value));

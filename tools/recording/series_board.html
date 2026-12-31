@@ -358,7 +358,8 @@ function tracker(s) {
       }).join('') + '</div>';
   }
 
-  const science = lane('Science', 'SCIENCE', '#69c8ff', 'TECHS · SPACE RACE', r => {
+  const tree = (name, total) => s.fullTrees && total > 0 ? name + ' /' + num(total) : name;
+  const science = lane('Science', 'SCIENCE', '#69c8ff', tree('TECHS', s.techTotal) + ' · SPACE RACE', r => {
     const flying = r.launched || r.distance > 0;
     if (r.techs == null && r.launches == null && !flying) return;
     const flight = ratio(r.distance, r.goal);
@@ -375,7 +376,7 @@ function tracker(s) {
     return [[flying ? 4 : r.launches, flight, r.techs, r.science], stat(r.techs) + text,
             meter(ratio(r.techs, s.techTotal)) + race, flight >= 1];
   });
-  const culture = lane('Culture', 'CULTURE', '#d59bff', 'CIVICS · TOURISTS', r => {
+  const culture = lane('Culture', 'CULTURE', '#d59bff', tree('CIVICS', s.civicTotal) + ' · TOURISTS', r => {
     if (r.civics == null && r.tourists == null) return;
     const progress = ratio(r.tourists, r.needed);
     return [[progress, r.tourists, r.civics, r.culture], stat(r.civics) + num(r.tourists) + '/' + num(r.needed) + pace(r.cultureTurns),
