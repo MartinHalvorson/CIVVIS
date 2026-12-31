@@ -2354,6 +2354,9 @@ function clearResponsiveTextTargetsCache(root) {
     return fresh;
   };
 }
+// All that is not to be measured is known: the panels that wait are fitted.
+responsiveTypeReady = true;
+if (responsiveTypeRoots.size && !responsiveTypeFrame) responsiveTypeFrame = requestAnimationFrame(fitResponsiveType);
 
 // Cache widestPlayerHudText span-probe widths per font-status, type size, and
 // computed face/text signature so repeated handles, ratings, and Elo deltas do
