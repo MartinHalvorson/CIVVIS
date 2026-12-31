@@ -115,9 +115,11 @@ local function guardMenu()
 	}) do
 		local button = ContextPtr:LookUpControl("/InGame/TopOptionsMenu/" .. name);
 		if button ~= nil then
-			-- RestartButton and MPH HelperButton are never re-enabled by
-			-- InGameTopOptionsMenu on turn return; save prior disabled state to restore in endView().
-			if view.buttons[name] == nil then
+			-- Civ VI never enables these two again, so endView() does. The others it
+			-- sets itself whenever a turn begins or ends (InGameTopOptionsMenu.lua:734),
+			-- and what they were in the middle of a handoff must not come back: Save
+			-- would work while the next opponent plays, or stay grey in the person's turn.
+			if (name == "HelperButton" or name == "RestartButton") and view.buttons[name] == nil then
 				local was = false;
 				if button.IsDisabled then
 					local ok, dis = pcall(function() return button:IsDisabled(); end);

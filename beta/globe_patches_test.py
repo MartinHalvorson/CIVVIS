@@ -1270,7 +1270,7 @@ planetGpuOverlayFlush();
 assert.equal(depthMaskCalls, 0);
 // A step that goes on from the one before it says so, and does not ink their shared end twice.
 const near = (got, want) => assert.ok(got.length === want.length && got.every((v, i) => Math.abs(v - want[i]) < 1e-6), `${got}`);
-near(sent[1].filter((_, i) => i % 11 === 8), [2.2, -2.2, 1.1, -1.1]);
+near(sent[1].filter((_, i) => i % 11 === 8), [2.6, -2.6, 1.3, -1.3]);
 // It is as full at its two ends as the canvas's gradient makes it, "66" and "e6".
 const ends = sent[1].filter((_, i) => i % 11 > 8), full = sent[1][7];
 [0x66, (0x66 + 0xe6) / 2, (0x66 + 0xe6) / 2, 0xe6].forEach((want, i) =>
@@ -1478,7 +1478,7 @@ const [bent] = draw(trail(1, 20, "a", "b", "c", "d"));
 assert.deepEqual(bent.segs, [100,100,200,100, 200,100,200,200, 200,200,300,200]);
 assert.deepEqual(bent.along, [0, .4, .4, .6, .6, 1]);
 assert.deepEqual(bent.joined, [false, true, true]);
-assert.deepEqual([bent.trim, bent.color, bent.alpha], ["#00ff01", "#ff0001", .6]);
+assert.deepEqual([bent.trim, bent.color, bent.alpha], ["#00ff01", "#ff0001", .75]);
 // Two stretches either side of the horizon are two ramps, and so are two trails of one owner and age.
 const [split] = draw(trail(1, 20, "a", "b", "back", "c", "d"));
 assert.deepEqual([split.along, split.joined], [[0, 1, 0, 1], [false, false]]);
@@ -1491,8 +1491,17 @@ assert.deepEqual([cut.segs, cut.along, cut.joined], [[-200,100,100,100, 100,100,
 const [loop] = draw(trail(1, 20, "a", "b", "a"));
 assert.deepEqual(loop.along, [.75, .75, .75, .75]);
 // Older is fainter, too old is gone, and one point is not a trail.
-assert.ok(Math.abs(draw(trail(1, 17, "a", "b"))[0].alpha - .3) < 1e-9);
-assert.equal(draw(trail(1, 14, "a", "b"), trail(1, 20, "a", "back")).length, 0);
+assert.ok(Math.abs(draw(trail(1, 16, "a", "b"))[0].alpha - .375) < 1e-9);
+assert.equal(draw(trail(1, 13, "a", "b"), trail(1, 20, "a", "back")).length, 0);
+// The first 100 px leg ends 1 px into a dash. The other 3 px turn the corner.
+const UNIT_FUTURE_TURNS = 1;
+state = {turn: 20, current: 0, unit_future_paths: [trail(1, 20, "a", "b", "c")]};
+drawPlanetUnitMovementTails(cellByKey, null, 1);
+const [dashed] = queued;
+assert.deepEqual(dashed.segs.slice(0, 8), [100,100,104,100,109,100,113,100]);
+assert.deepEqual(dashed.segs.slice(44, 52), [199,100,200,100,200,100,200,103]);
+assert.deepEqual(dashed.joined.slice(11, 14), [false, true, false]);
+assert.ok(dashed.along[0] > dashed.along.at(-1));
 """)
 
     def test_zoomed_in_a_landmark_is_painted_once_and_stamped_on_every_frame_after(self):

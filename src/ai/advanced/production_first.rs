@@ -265,9 +265,9 @@ impl AdvancedAi {
     ///   Science, at King 208 of 600 against 124, at Emperor 109 of 300 against 61.
     ///   At Immortal it gained nothing.
     /// - four above Prince, up to Emperor: at King 91 of 300 against 31, at Emperor
-    ///   57 of 300 against 32. On level terms Domination and Science seats leave for Diplomacy too
-    ///   ([`Self::a_race_given_up_goes_to_diplomacy`]), and there it won no more
-    ///   than Culture.
+    ///   57 of 300 against 32. On level terms Domination seats leave for Diplomacy too
+    ///   ([`Self::a_race_given_up_goes_to_diplomacy`]), as Science seats did then,
+    ///   and there it won no more than Culture.
     /// - six on level terms: at Prince 50 of 300 against 18 for Science. Culture won
     ///   31 where Diplomacy won 50, on 299 of those maps. Five were not measured.
     ///

@@ -832,14 +832,8 @@ fn browser_offers_host_load_caps_and_display_guidance() {
     }
 }
 
-/// The one movement-history control: the engine's walked-route ledger,
-/// held on the map for a chosen number of turns and traced tile by tile.
-/// Turn tails replaced the wall-clock wake linger (#1308) outright — a
-/// turn is the unit fast watching actually measures in — so this also
-/// pins the linger's absence. Pin the whole chain: the control under
-/// Watch pace, the persisted preference, the turn-aged painter behind
-/// the empire-lens gate, and the ledger route that lets a spectator
-/// tween walk the exact tiles instead of teleporting a multi-hex step.
+/// The map keeps its actual moves and previews separate. The tween
+/// always follows the executed tiles, even with the preview turned on.
 #[test]
 fn browser_traces_each_units_walked_route_for_n_turns() {
     for gone in ["unittrails", "UNIT_TRAIL_LINGER", "drawLingeringUnitTrails"] {
@@ -850,13 +844,15 @@ fn browser_traces_each_units_walked_route_for_n_turns() {
     }
     for contract in [
         "id=\"unittail\" aria-label=\"Unit tail turns\"",
-        "<option value=\"0\">0 (no tail)</option>",
-        "<option value=\"1\" selected>1</option>",
-        "<option value=\"5\">5</option>",
+        "id=\"unitfuture\" aria-label=\"Future path turns\"",
+        "<option value=\"0\">Off</option>",
+        "<option value=\"1\" selected>1 turn</option>",
+        "<option value=\"5\">5 turns</option>",
         "const UNIT_TAIL_TURNS_STORAGE_KEY = \"civvis-unit-tail-turns\";",
         "const UNIT_TAIL_TURNS_MAX = 5;",
-        "function setUnitTailTurns(value) {",
-        "tail.onchange = () => setUnitTailTurns(tail.value);",
+        "bindUnitPaths(\"unittail\", UNIT_TAIL_TURNS_STORAGE_KEY",
+        "bindUnitPaths(\"unitfuture\", UNIT_FUTURE_TURNS_STORAGE_KEY",
+        "state.unit_future_paths",
         "if (mapLens !== \"empire\") drawUnitMovementTails(unitAlpha);",
         "function drawUnitMovementTails(unitAlpha) {",
         "function drawPlanetUnitMovementTails(cellByKey, onSheet, unitAlpha) {",
@@ -901,16 +897,16 @@ fn browser_does_not_shade_tiles_based_on_unit_presence() {
 fn browser_paints_every_movement_trail_in_its_owners_jersey() {
     for contract in [
         "function strokeUnitTrail(points, color, trim, alpha) {",
-        "function strokeUnitTailRoute(points, color, trim, alpha) {",
-        "function strokePlanetTailRoute(points, color, trim, alpha) {",
+        "function strokeUnitTailRoute(points, color, trim, alpha, future = false) {",
+        "function strokePlanetTailRoute(points, color, trim, alpha, future = false) {",
         "strokeUnitTrail(trailPoints, pcol(u.owner), pcol2(u.owner),",
         "strokeUnitTailRoute(points, pcol(trail.owner), pcol2(trail.owner),",
         "const color = pcol(trail.owner), trim = pcol2(trail.owner);",
-        "if (run.length > 1) strokePlanetTailRoute(run, color, trim, alpha);",
+        "if (run.length > 1) strokePlanetTailRoute(run, color, trim, alpha, trail.future);",
         // Both layers ride the same head-to-tail ramp, so a fading route
         // stays two jersey colours instead of collapsing to its outline.
         "function trailRamp(points, hex, from, to) {",
-        "const edge = trailRamp(points, trim, \"66\", \"e6\");",
+        "const edge = trailRamp(points, trim, from, to);",
     ] {
         assert!(
             EMBEDDED_INDEX.contains(contract),

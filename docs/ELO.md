@@ -741,7 +741,8 @@ the victories open:
 
 - **Another victory is open:** at turn 80 it turns to Science, or to Diplomacy or
   Culture where Science is closed. In a duel it takes the victory a stalled
-  conquest takes there: Diplomacy, or Culture with Religion closed.
+  conquest takes there: Diplomacy, or Culture with Religion closed. With every
+  victory open and three to six players it stays on Science when it trails.
 - **Only Score is open:** it befriends every neighbour except one, goes to war for
   that one's cities from turn 105, and spends the last 20 turns on what scores.
 
@@ -769,6 +770,22 @@ partly on other maps than the third. At six seats the push costs about 5 games o
 because a high score is what this strategy is for. Turning at turn 100 instead
 won 5 games of 100 fewer than at turn 75 (standard error 1.4), and Culture won 0 to
 8 of 100.
+
+Until 2026-12-31 a Science seat that trailed was sent on to Diplomacy with every
+victory open and three to six players, and this one trails in about four games of
+five at turn 80. The table above is from before that ended. Both ways at every table,
+on new maps (at six seats a third version sat there too, so the lead is over three
+others):
+
+| Seats | Tables | Lead at turn 75 | Lead at turn 100 | Wins, sent to Diplomacy | Wins, stays on Science |
+| --- | --- | --- | --- | --- | --- |
+| 6 | 640 | +39 | +41 | 10% | **36%** |
+| 5 | 200 | +53 | +62 | 8% | **39%** |
+| 4 | 200 | +50 | +60 | 19% | **41%** |
+| 3 | 200 | +62 | +80 | 28% | **49%** |
+
+The leads are the seat's that stays. `docs/VICTORY_GENES.md`, section 12, has
+MoonshotFactory's games, which gained as much.
 
 With Score alone, before the points push of 2026-12-31: 160 tables of six on
 80 new maps, each played twice with the seats moved, Prince, Online, 250

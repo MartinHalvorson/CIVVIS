@@ -183,3 +183,36 @@ fn the_war_governments_cards_reach_the_units_their_governments_did() {
     assert_eq!(ranged, [bare[1][0] + 5.0, bare[1][1], bare[1][2] + 5.0]);
     assert_eq!(g.gov_effects(0).war_weariness_reduction_pct, -20.0);
 }
+
+#[test]
+fn strengths_read_together_are_those_read_alone() {
+    for (government, card) in [
+        ("fascism", "gov_oligarchy"),
+        ("oligarchy", "gov_fascism"),
+        ("monarchy", "gov_fascism"),
+    ] {
+        let (mut g, _) = board(government);
+        hold(&mut g, card);
+        for (kind, at) in [
+            ("warrior", (9, 8)),
+            ("archer", (10, 8)),
+            ("settler", (8, 8)),
+        ] {
+            let uid = g.spawn_test_unit(kind, 0, at);
+            let unit = &g.units[&uid];
+            assert_eq!(
+                g.government_strengths(unit),
+                (
+                    g.government_strength(unit),
+                    g.government_attack_strength(unit)
+                ),
+                "{kind} under {government} with {card}"
+            );
+            assert_eq!(
+                g.unit_strengths(unit),
+                (g.unit_strength(unit, false), g.unit_strength(unit, true)),
+                "{kind} under {government} with {card}"
+            );
+        }
+    }
+}
