@@ -1,42 +1,213 @@
+diff --git a/crates/civvis-world/src/world.rs b/crates/civvis-world/src/world.rs
+index df8861b719..adbf01acd8 100644
+--- a/crates/civvis-world/src/world.rs
++++ b/crates/civvis-world/src/world.rs
+@@ -2006,6 +2006,10 @@ impl TileGrid {
+     }
+ 
+     /// The `state_id` at `target_epoch` within `[epoch - writes.len(), epoch]`.
++    pub fn chunk_versions(&self) -> &[u64] {
++        &self.tiles.chunk_ver
++    }
++
+     #[inline]
+     fn state_id_at_epoch(&self, target_epoch: u64) -> u64 {
+         let len = self.writes.len();
 diff --git a/src/game/city/citizens.rs b/src/game/city/citizens.rs
-index 84350357c7..ae887cebba 100644
+index a91a89264f..00b5055678 100644
 --- a/src/game/city/citizens.rs
 +++ b/src/game/city/citizens.rs
-@@ -1611,6 +1611,37 @@ impl Game {
-                 .flatten()
-                 .filter(|held| !held.is_empty());
-             let has_locks = tile_locks.is_some() || slot_locks.is_some();
+@@ -1548,6 +1548,30 @@ impl Game {
+             }
+             drop(kept_yields);
+             let tile_cand_count = cands.len();
 +            if self.turn >= 110 {
 +                use std::hash::{Hash, Hasher};
-+                let mut ranks = std::collections::hash_map::DefaultHasher::new();
-+                let mut whole = std::collections::hash_map::DefaultHasher::new();
-+                workers.hash(&mut ranks);
++                let mut pays = std::collections::hash_map::DefaultHasher::new();
++                let mut jobs = Vec::new();
 +                for job in cands.iter() {
-+                    job.value.to_bits().hash(&mut ranks);
-+                    job.fallback_tier.hash(&mut ranks);
-+                    match job.slot {
-+                        CitizenSlot::Tile(pos) => pos.hash(&mut ranks),
-+                        CitizenSlot::Specialist(name, index) => (name.id(), index).hash(&mut ranks),
++                    if let CitizenSlot::Tile(pos) = job.slot {
++                        jobs.push(pos);
++                        pos.hash(&mut pays);
 +                    }
 +                    let y = job.yields;
 +                    for part in [y.food, y.production, y.gold, y.science, y.culture, y.faith] {
-+                        part.to_bits().hash(&mut whole);
++                        part.to_bits().hash(&mut pays);
 +                    }
-+                    job.flags.hash(&mut whole);
++                    job.flags.hash(&mut pays);
 +                }
-+                (food_target.to_bits(), farm_food.to_bits(), materialize_plan).hash(&mut whole);
-+                precomputed_food.map(|(a, b)| (a.to_bits(), b.to_bits())).hash(&mut whole);
-+                (center.food.to_bits(), city.pop).hash(&mut whole);
++                let keys = self.keep_diag(city, tile_bonuses, cs_mask, &jobs);
 +                eprintln!(
-+                    "PLAN t{} c{cid} n={} w={workers} l={} r={:x} a={:x} p={}",
++                    "KEEP t{} c{cid} p{} n={} {keys} y={:x}",
 +                    self.turn,
-+                    cands.len(),
-+                    has_locks as u8,
-+                    ranks.finish(),
-+                    whole.finish(),
-+                    self.current
++                    self.current,
++                    jobs.len(),
++                    pays.finish()
 +                );
 +            }
-             let mut placed = 0;
-             let mut cands_sorted = false;
-             let mut selected_mask: Option<u64> = None;
+             if !city.districts.is_empty() && !city.buildings.is_empty() {
+                 let ctables = citizen_rule_tables(&self.rules);
+                 if city
+diff --git a/src/game/city/pantheon_ground.rs b/src/game/city/pantheon_ground.rs
+index b505925879..9d94f02a90 100644
+--- a/src/game/city/pantheon_ground.rs
++++ b/src/game/city/pantheon_ground.rs
+@@ -28,7 +28,7 @@ const TRADITIONAL: [&str; 7] = [
+ /// `REQUIREMENT_PLOT_IS_APPEAL_BETWEEN`, `MinimumAppeal`.
+ const CHARMING: i32 = 2;
+ 
+-#[derive(Clone, Copy, Default, PartialEq)]
++#[derive(Clone, Copy, Debug, Default, PartialEq)]
+ pub(super) struct PantheonGround {
+     staple_resource_food: f64,
+     wetland_production: f64,
+diff --git a/src/game/city/tile_yields.rs b/src/game/city/tile_yields.rs
+index d28bdbce5b..5d0f2fbedb 100644
+--- a/src/game/city/tile_yields.rs
++++ b/src/game/city/tile_yields.rs
+@@ -8,7 +8,7 @@ use super::pantheon_ground::PantheonGround;
+ use super::*;
+ 
+ /// What a building adds to the tiles of its city.
+-#[derive(Clone, Copy, Default)]
++#[derive(Clone, Copy, Debug, Default)]
+ pub(super) struct BuildingTileYields {
+     cereal_resource_food: f64,
+     fresh_water_tile_food: f64,
+@@ -86,7 +86,7 @@ impl BuildingTileYields {
+ }
+ 
+ /// What a Wonder adds to the tiles of the city it stands in.
+-#[derive(Clone, Copy, Default)]
++#[derive(Clone, Copy, Debug, Default)]
+ pub(super) struct WonderTileYields {
+     floodplain: Yields,
+     coast: Yields,
+@@ -158,7 +158,7 @@ impl WonderTileYields {
+ /// improvements are the same modifier (`EFFECT_ADJUST_PLOT_YIELD` on the city's plots), so they
+ /// are paid only while a citizen works the plot. CIVVIS once added them to the city per improved
+ /// plot in the territory, worked or not.
+-#[derive(Clone, Copy, Default)]
++#[derive(Clone, Copy, Debug, Default)]
+ pub(super) struct PantheonTileYields {
+     reeds_production: f64,
+     volcanic_geothermal_faith: f64,
+@@ -267,7 +267,7 @@ fn read_row<T: Default>(
+ }
+ 
+ /// What the Governors established in a city add to its tiles.
+-#[derive(Clone)]
++#[derive(Clone, Debug)]
+ struct GovernorTileYields {
+     /// Magnus's, in Rise and Fall, for every strategic resource there is to see.
+     strategic_resource_production: f64,
+@@ -338,6 +338,109 @@ impl Wanted {
+ }
+ 
+ impl Game {
++    pub(super) fn keep_diag(
++        &self,
++        city: &City,
++        bonuses: &mut Option<CityTileBonuses>,
++        cs_mask: Option<u16>,
++        jobs: &[Pos],
++    ) -> String {
++        use std::hash::{Hash, Hasher};
++        type Mix = std::collections::hash_map::DefaultHasher;
++        let had = bonuses.is_some() as u8;
++        let bonuses = bonuses.get_or_insert_with(|| self.city_tile_bonuses(city, cs_mask));
++        let tables = worked_yield_tables(&self.rules);
++        let names = CityYieldNames::get();
++        let mut flags = 0u32;
++        let empire = &bonuses.empire;
++        if empire.leader_land.is_some() || empire.great_mountains {
++            flags |= 128;
++        }
++        if !self.observed_tile_yield_adjustments.is_empty() {
++            flags |= 512;
++        }
++        if bonuses
++            .pantheon
++            .as_ref()
++            .is_some_and(|row| row.breathtaking_appeal_faith != 0.0 || row.ground.is_some())
++            || city.keepsakes.breathtaking_gold != 0
++        {
++            flags |= 1;
++        }
++        for &pos in jobs {
++            let tile = &self.map.tiles[&pos];
++            if let Some(improvement) = tile.improvement {
++                if tables.imp_appeal(improvement).is_some() {
++                    flags |= 1;
++                }
++                let kind = tables.imp_kind(improvement) as u32;
++                if kind > ImpYieldKind::Farm as u32 || kind == ImpYieldKind::Seastead as u32 {
++                    flags |= 8;
++                }
++            }
++            if tile.fallout_until > 0 {
++                flags |= 16;
++            }
++            if tile.drought {
++                flags |= 32;
++            }
++            if tile.still_walked {
++                flags |= 64;
++            }
++            if tile.feature == Some(crate::name!("eye_of_the_sahara")) {
++                flags |= 256;
++            }
++            for near in self.nbrs(pos) {
++                let near = &self.map.tiles[&near];
++                if near.improvement == Some(names.nazca_line) {
++                    flags |= 4;
++                }
++                if self.is_a_preserve(near, names) {
++                    flags |= 2;
++                }
++            }
++        }
++        let text = format!(
++            "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
++            bonuses.pantheon,
++            bonuses.auckland_production,
++            bonuses.governor,
++            bonuses.buildings,
++            bonuses.wonders,
++            empire.marsh,
++            empire.lake,
++            empire.woods_rainforest_faith,
++            empire.mother_russia,
++            empire.last_best_west,
++            empire.great_mountains,
++            empire.leader_land
++        );
++        let mut pays = Mix::new();
++        text.hash(&mut pays);
++        let mut chunks: Vec<usize> = (self.wdisk(city.pos, 4).into_iter())
++            .filter_map(|pos| self.map.tiles.index_of(pos))
++            .map(|index| index >> 6)
++            .collect();
++        chunks.sort();
++        chunks.dedup();
++        let versions = self.map.tiles.chunk_versions();
++        let mut near = Mix::new();
++        for &chunk in &chunks {
++            versions[chunk].hash(&mut near);
++        }
++        let mut owned = Mix::new();
++        (city.pos, &city.owned_tiles, self.city_work_range(city.id)).hash(&mut owned);
++        format!(
++            "m={had} s={:x} v={:x} b={:x} k={:x} o={:x} f={flags} q={}",
++            self.map.tiles.state_id(),
++            near.finish(),
++            pays.finish(),
++            self.knowledge_key(city.owner),
++            owned.finish(),
++            chunks.len()
++        )
++    }
++
+     /// What `tile` at `pos` pays `pid`, the city it belongs to included if that is theirs.
+     pub(in crate::game) fn player_tile_yields(
+         &self,
