@@ -279,6 +279,77 @@ impl Game {
         told.into_iter().collect()
     }
 
+    /// What the seat puts into its ship this turn, for the experiment's rows: its pads,
+    /// what the best of them makes, what is left of the launch, and what its other
+    /// cities are at.
+    pub fn exp_space_report(&self, pid: usize) -> Vec<(String, f64)> {
+        let player = &self.players[pid];
+        if !player.techs.contains(&crate::name!("rocketry")) {
+            return Vec::new();
+        }
+        let mut told: BTreeMap<String, f64> = BTreeMap::new();
+        let pad = crate::name!("spaceport");
+        let mut add = |name: &str, more: f64| *told.entry(name.to_string()).or_insert(0.0) += more;
+        let (mut best_pad, mut best_city) = (0.0_f64, 0.0_f64);
+        for id in self.player_city_ids(pid) {
+            let city = &self.cities[&id];
+            let made = self.city_yields(id).production;
+            add("made", made);
+            best_city = best_city.max(made);
+            let has_pad = self.city_has_district_family(city, pad);
+            if has_pad {
+                add("pads", 1.0);
+                add("pad_made", made);
+                best_pad = best_pad.max(made);
+                let woods = (city.owned_tiles.iter())
+                    .filter_map(|pos| self.map.get(*pos))
+                    .filter(|tile| {
+                        let woods = [Some(crate::name!("forest")), Some(crate::name!("jungle"))];
+                        tile.owner_city == Some(id) && woods.contains(&tile.feature)
+                    })
+                    .count();
+                add("pad_woods", woods as f64);
+                let from = self.routes.iter().filter(|route| route.origin == id);
+                add("pad_routes", from.count() as f64);
+            }
+            let kind = match city.queue.first() {
+                None => "idle",
+                Some(Item::Project { project })
+                    if Self::is_space_race_project(project.as_str()) =>
+                {
+                    add("at_ship", made);
+                    let left = self.item_remaining_cost_for_city(pid, id, &city.queue[0]);
+                    add(&format!("left:{project}"), left);
+                    add("ship_cities", 1.0);
+                    "ship"
+                }
+                Some(Item::Project { .. }) => "project",
+                Some(Item::District { district, .. }) if *district == pad => "pad",
+                Some(Item::District { .. }) => "district",
+                Some(Item::Building { .. }) => "building",
+                Some(Item::Wonder { .. }) => "wonder",
+                Some(Item::Unit { unit }) if *unit == "builder" => "builder",
+                Some(Item::Unit { .. }) => "unit",
+                Some(_) => "other",
+            };
+            add(&format!("at:{kind}"), made);
+        }
+        add("best_pad", best_pad);
+        add("best_city", best_city);
+        for unit in self.player_unit_ids(pid) {
+            let unit = &self.units[&unit];
+            if unit.kind == "builder" {
+                add("builders", 1.0);
+                add("charges", f64::from(unit.charges));
+            }
+        }
+        let count = |name: &str| player.counters.get(name).copied().unwrap_or(0) as f64;
+        add("stations", count("project:terrestrial_laser_station"));
+        add("lagrange", count("project:lagrange_laser_station"));
+        add("light_years", player.exoplanet_distance);
+        told.into_iter().collect()
+    }
+
     pub(super) fn exp_give_gifts(&mut self, pid: usize) {
         let bits = self.exp_gift_bits(pid);
         if bits == 0 {

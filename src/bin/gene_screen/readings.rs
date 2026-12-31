@@ -229,6 +229,25 @@ impl<'a> Readings<'a> {
                 if TRACE_TURNS.contains(&game.turn) {
                     readings.trace.push(TraceSample::observe(game, seat));
                 }
+                // EXPERIMENT: the space race turn by turn, tenths with 10,000 added.
+                {
+                    for (name, sum) in game.exp_space_report(seat) {
+                        let told = (sum * 10.0).round() as i64 + 10_000;
+                        let key = format!("sp{}:{name}", game.turn);
+                        readings.project_turns.insert(key, told.max(0) as u32);
+                    }
+                    for tech in [
+                        civvis::name!("satellites"),
+                        civvis::name!("nanotechnology"),
+                        civvis::name!("smart_materials"),
+                        civvis::name!("offworld_mission"),
+                    ] {
+                        if game.players[seat].techs.contains(&tech) {
+                            let key = format!("sptech:{}", tech.as_str());
+                            readings.project_turns.entry(key).or_insert(game.turn);
+                        }
+                    }
+                }
                 // EXPERIMENT: the turn each step to the Colosseum is done.
                 if counter(game, seat, "exp_colosseum") > 0 && game.turn < 120 {
                     for (step, made) in steps_to_the_colosseum(game, seat) {
