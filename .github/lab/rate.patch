@@ -1,0 +1,106 @@
+diff --git a/src/game/player_view.rs b/src/game/player_view.rs
+index 50fe4fe97e..b181fd2ddb 100644
+--- a/src/game/player_view.rs
++++ b/src/game/player_view.rs
+@@ -1226,7 +1226,75 @@ fn tile_memory_reader<'a, T>(memory: &'a BTreeMap<Pos, T>) -> impl FnMut(&Pos) -
+     }
+ }
+ 
++thread_local! {
++    static RATE_DIAG: std::cell::RefCell<BTreeMap<usize, (&'static str, Game)>> = const { std::cell::RefCell::new(BTreeMap::new()) };
++}
++
++fn rate_diag_diff(path: &str, a: &serde_json::Value, b: &serde_json::Value, out: &mut Vec<String>) {
++    use serde_json::Value;
++    if a == b || out.len() > 60 {
++        return;
++    }
++    match (a, b) {
++        (Value::Object(x), Value::Object(y)) => {
++            let keys: BTreeSet<&String> = x.keys().chain(y.keys()).collect();
++            for key in keys {
++                let none = Value::Null;
++                rate_diag_diff(&format!("{path}/{key}"), x.get(key).unwrap_or(&none), y.get(key).unwrap_or(&none), out);
++            }
++        }
++        (Value::Array(x), Value::Array(y)) if x.len() == y.len() => {
++            for (at, (one, other)) in x.iter().zip(y).enumerate() {
++                rate_diag_diff(&format!("{path}/{at}"), one, other, out);
++            }
++        }
++        _ => {
++            let short = |v: &Value| v.to_string().chars().take(260).collect::<String>();
++            out.push(format!("{path}: {} -> {}", short(a), short(b)));
++        }
++    }
++}
++
+ impl Game {
++    #[inline(never)]
++    fn rate_diag_note(&self, pid: usize, by: &'static str) {
++        if public_rate_audit_enabled() {
++            let board = self.clone();
++            RATE_DIAG.with(|kept| kept.borrow_mut().insert(pid, (by, board)));
++        }
++    }
++
++    #[inline(never)]
++    fn rate_diag_tell(&self, pid: usize) {
++        let entries: Vec<PerCityYieldRecord> = self.query_memo.public_city_rates.borrow().entries[pid]
++            .as_ref()
++            .map(|entry| entry.per_city.to_vec())
++            .unwrap_or_default();
++        for (cid, _, lux, kept) in entries {
++            let fresh = self.city_yields_uncached(cid);
++            if format!("{kept:?}") != format!("{fresh:?}") {
++                eprintln!("DIAG city {cid} at {:?} lux {lux:?}\nDIAG  kept {kept:?}\nDIAG  fresh {fresh:?}", self.cities[&cid].pos);
++            }
++        }
++        RATE_DIAG.with(|kept| {
++            let kept = kept.borrow();
++            let Some((by, then)) = kept.get(&pid) else {
++                eprintln!("DIAG no board");
++                return;
++            };
++            eprintln!("DIAG stored by {by} on turn {} now {} current {} then {}", then.turn, self.turn, self.current, then.current);
++            let (a, b) = (serde_json::to_value(then).unwrap(), serde_json::to_value(self).unwrap());
++            let (a, b) = (a.as_object().unwrap(), b.as_object().unwrap());
++            for (key, before) in a {
++                let mut out = Vec::new();
++                rate_diag_diff(key, before, &b[key], &mut out);
++                for line in out {
++                    eprintln!("DIAG {line}");
++                }
++            }
++        });
++    }
++
+     /// `rules` plus the synthetic unknown terrain the decision view needs.
+     /// Every seat builds a view every turn, and adding that one terrain to a
+     /// private copy deep-cloned the whole ruleset each time. Changed rules are
+@@ -2813,6 +2881,7 @@ impl Game {
+         own_cities: &[u32],
+         own_yields: &[crate::rules::Yields],
+     ) {
++        self.rate_diag_note(pid, "own");
+         let amenities = self.capture_memo_amenities(pid, own_cities);
+         let lux_ref = lux_opt.or_else(|| amenities.as_ref().map(|(_, l)| l));
+         let per_city: Vec<PerCityYieldRecord> = own_cities
+@@ -2879,6 +2948,9 @@ impl Game {
+             if let Some(cached) = cached {
+                 if public_rate_audit_enabled() {
+                     let fresh = self.public_science_and_culture(other);
++                    if (cached.0.to_bits(), cached.1.to_bits()) != (fresh.0.to_bits(), fresh.1.to_bits()) {
++                        self.rate_diag_tell(other);
++                    }
+                     assert_eq!(
+                         (cached.0.to_bits(), cached.1.to_bits()),
+                         (fresh.0.to_bits(), fresh.1.to_bits()),
+@@ -2905,6 +2977,7 @@ impl Game {
+             culture += y.culture;
+         }
+         (science, culture) = self.with_empire_percent(other, science, culture);
++        self.rate_diag_note(other, "asked");
+         let amenities = self.capture_memo_amenities(other, &cids);
+         let lux_from_memo = self.memo.lux_alloc.get(&other);
+         let lux_ref = amenities
