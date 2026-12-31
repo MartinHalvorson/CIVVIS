@@ -28,8 +28,10 @@ class PlannerZeros(unittest.TestCase):
         """ + self.memory.read_text(encoding="utf-8") + """
         -- Include every remainder, one word, and a size near the limit
         -- on results in stock Lua. The spare bytes must stay out of m.
-        for _, n in ipairs({1,2,3,4,5,6,7,8,9,10,511,512,513,4096,4097}) do
-            limit = math.ceil((n-1)/8)
+        local sizes = {511,512,513,1023,1024,1025,4095,4096,4097}
+        for i=1,65 do sizes[#sizes+1] = i end
+        for _, n in ipairs(sizes) do
+            limit = math.ceil((n-1)/64)
             local m = M.exact(n)
             assert(m and m.room == n and m.size == 0 and m.limit == 0)
             for j=0,n-1 do assert(m[j] == 0) end
@@ -37,6 +39,7 @@ class PlannerZeros(unittest.TestCase):
         end
         -- Growing the hash part can fail after the array succeeded.
         -- Report a failed allocation, leaving the caller its old table.
+        limit = 8
         denied = true
         assert(M.exact(512,true))  -- A new seat gets its globals after collection.
         assert(M.exact(512) == nil)
@@ -71,6 +74,39 @@ class PlannerZeros(unittest.TestCase):
         assert(ticks == (run and 1 or 0))
         """
         for mode in ("scheduled", "direct"):
+            with self.subTest(mode=mode):
+                subprocess.run([LUA, "-", mode], input=code, check=True, text=True)
+
+    def test_cleanup_stops_when_the_host_changes_its_answer(self):
+        code = """
+        local M, initial, maximum = {}, 1, 512
+        local counts, steps = 0, 0
+        local mode = arg[1]
+        collectgarbage = function(action, work)
+            if action == "count" then
+                counts = counts + 1
+                if counts == 3 then
+                    if mode == "denied" then error("no more counts") end
+                    if mode == "empty" then return end
+                end
+                if counts == 2 and mode == "invalid" then return {} end
+                return 24000
+            end
+            if work == 1 then return false end
+            steps = steps + 1
+            if mode == "stub" then return end
+            return true
+        end
+        string.byte = function(_, _, last)
+            if last > 8192 then error("allocation refused") end
+        end
+        """ + self.memory.read_text(encoding="utf-8") + """
+        function M.step() end
+        local m = M.new()
+        assert(not m.room and m[16383] == 0)
+        assert(steps == (mode == "invalid" and 0 or 1))
+        """
+        for mode in ("denied", "empty", "invalid", "stub"):
             with self.subTest(mode=mode):
                 subprocess.run([LUA, "-", mode], input=code, check=True, text=True)
 
