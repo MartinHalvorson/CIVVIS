@@ -1204,6 +1204,17 @@ impl AdvancedAi {
         }
     }
 
+    /// What the points of a site's districts count for among the sites. EXPERIMENT: four
+    /// times as much by the coin `exp_sites`, as the league's players choose their cities.
+    fn settlement_district_worth(g: &Game, pid: usize, potential: Yields) -> f64 {
+        let (share, most) = if g.players[pid].counters.contains_key("exp_sites") {
+            (2.0, 96.0)
+        } else {
+            (0.5, 24.0)
+        };
+        (Self::settlement_yield_value(potential) * share).min(most)
+    }
+
     pub(super) fn settlement_adjacency_value_from_positions(
         &self,
         g: &Game,
@@ -1216,7 +1227,7 @@ impl AdvancedAi {
             return 0.0;
         }
         let potential = g.settlement_adjacency_summary_from_positions(pid, pos, positions, plots);
-        (Self::settlement_yield_value(potential) * 0.5).min(24.0)
+        Self::settlement_district_worth(g, pid, potential)
     }
 
     fn settlement_adjacency_value_from_indexed(
@@ -1238,7 +1249,7 @@ impl AdvancedAi {
             positions_indexed,
             plots,
         );
-        (Self::settlement_yield_value(potential) * 0.5).min(24.0)
+        Self::settlement_district_worth(g, pid, potential)
     }
 
     /// What a settlement scan pays for one point of each yield.

@@ -314,9 +314,16 @@ impl Game {
         let mut earned = Earned::default();
         let payee = city.map_or(Payee::Nobody, Payee::City);
         self.earn_adjacency(district, plot, payee, around, &mut earned);
-        // EXPERIMENT: two points more for every district, where the coin says so.
+        // EXPERIMENT: two points more for every Campus, Industrial Zone, or Commercial Hub
+        // and Harbor, each by a coin of its own. All districts at once won 17.8 of 100.
         if let (Some(city), Some(family)) = (city, district.family) {
-            if self.players[city.owner].counters.contains_key("exp_points") {
+            let coin = match family {
+                AdjacencyFamily::Campus => "exp_points_campus",
+                AdjacencyFamily::IndustrialZone => "exp_points_zone",
+                AdjacencyFamily::CommercialHub | AdjacencyFamily::Harbor => "exp_points_gold",
+                _ => "exp_points",
+            };
+            if self.players[city.owner].counters.contains_key(coin) {
                 earned.pay("gift", 1, family.earns(2.0), family.earns(2.0));
             }
         }

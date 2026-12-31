@@ -728,6 +728,26 @@ mod tests {
         assert_eq!(g.players[0].counters["exp_parks_given"], 1);
     }
 
+    /// Two points more reach the family on the coin and no other.
+    #[test]
+    fn free_points_go_to_the_family_on_the_coin() {
+        let makes = |coin: &str| {
+            let mut g = Game::new_full(1, 24, 16, 43_252_011, 150, 0, false);
+            let city = g.found_city_for(0, (9, 7), None);
+            install_test_district(&mut g, city, "campus");
+            install_test_district(&mut g, city, "commercial_hub");
+            (g.players[0].counters).insert(coin.to_string(), 1);
+            let yields = g.city_yields(city);
+            (yields.science, yields.gold)
+        };
+        let plain = makes("none");
+        let campus = makes("exp_points_campus");
+        let gold = makes("exp_points_gold");
+        assert!(campus.0 >= plain.0 + 2.0 && campus.1 == plain.1);
+        assert!(gold.1 >= plain.1 + 2.0 && gold.0 == plain.0);
+        assert_eq!(makes("exp_points_zone"), plain);
+    }
+
     /// By coin, a harvest's Food goes to the city at three citizens with its slot taken.
     #[test]
     fn food_reaches_the_city_at_the_door_of_its_next_district_slot() {
