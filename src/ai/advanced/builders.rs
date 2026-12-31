@@ -429,17 +429,17 @@ impl AdvancedAi {
     /// production over the standing improvement, so replacing a Mine with a
     /// Farm never earns a production rescue bonus. Ruleset and tree bonuses
     /// only make this conservative base gain larger in play.
+    ///
+    /// The shortfall takes the city's whole income to know, so a job that adds
+    /// no production does not ask for it.
     pub(super) fn production_foundation_improvement_bonus(
         &self,
         g: &Game,
         pos: Pos,
         improvement: &str,
         strategy: GrandStrategy,
-        city_shortfall: f64,
+        city_shortfall: impl FnOnce() -> f64,
     ) -> f64 {
-        if city_shortfall <= 0.0 {
-            return 0.0;
-        }
         let standing_production = g.map.tiles[&pos]
             .improvement
             .as_ref()
@@ -447,6 +447,13 @@ impl AdvancedAi {
             .unwrap_or(0.0);
         let added_production =
             (g.rules.improvements[improvement].yields.production - standing_production).max(0.0);
+        if added_production <= 0.0 {
+            return 0.0;
+        }
+        let city_shortfall = city_shortfall();
+        if city_shortfall <= 0.0 {
+            return 0.0;
+        }
         self.yield_value(
             Yields {
                 production: added_production,
@@ -472,13 +479,9 @@ impl AdvancedAi {
         city_shortfall: f64,
     ) -> f64 {
         self.marginal_improvement_value(g, pid, pos, improvement, strategy)
-            + self.production_foundation_improvement_bonus(
-                g,
-                pos,
-                improvement,
-                strategy,
-                city_shortfall,
-            )
+            + self.production_foundation_improvement_bonus(g, pos, improvement, strategy, || {
+                city_shortfall
+            })
     }
 
     /// The few military unique improvements are not Builder choices, so their
@@ -1276,15 +1279,13 @@ impl AdvancedAi {
                                     &mut tree_cache,
                                     Some(&mut city_ctx),
                                     |improvement, _, marginal, ctx| {
-                                        let shortfall =
-                                            ctx.map(|c| c.shortfall(self, g)).unwrap_or(0.0);
                                         let value = marginal
                                             + self.production_foundation_improvement_bonus(
                                                 g,
                                                 *pos,
                                                 &improvement,
                                                 strategy,
-                                                shortfall,
+                                                || ctx.map_or(0.0, |c| c.shortfall(self, g)),
                                             );
                                         let score = Self::builder_job_score(
                                             g,
@@ -1538,14 +1539,13 @@ impl AdvancedAi {
                         &mut tree_cache,
                         Some(&mut city_ctx),
                         |improvement, _, marginal, ctx| {
-                            let shortfall = ctx.map(|c| c.shortfall(self, g)).unwrap_or(0.0);
                             let value = marginal
                                 + self.production_foundation_improvement_bonus(
                                     g,
                                     *pos,
                                     &improvement,
                                     strategy,
-                                    shortfall,
+                                    || ctx.map_or(0.0, |c| c.shortfall(self, g)),
                                 );
                             let score = Self::builder_job_score(
                                 g,
