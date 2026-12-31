@@ -21,11 +21,9 @@
 //! [`PERSON_TABLE_WINDOW_TURNS`] turns, so five seats never ask the person
 //! in the same turn or more than once a window between them.
 
-#[cfg(test)]
-use super::answer::margin;
-use super::answer::{margin_at, REFUSED_TERMS_TURNS};
+use super::answer::{margin, REFUSED_TERMS_TURNS};
 use super::board::{BoardItem, DealBoard, Terms};
-use super::value::{Position, Prices, DEAL_TURNS};
+use super::value::{Position, DEAL_TURNS};
 use super::Item;
 use crate::ai::VictoryTarget;
 use crate::mirror::StateRival;
@@ -231,12 +229,7 @@ impl History {
 /// asking only what `partner` can give and paying or asking Gold only within
 /// what `partner` and we hold.
 pub fn candidates(position: &Position, partner: &StateRival, history: &History) -> Vec<Terms> {
-    candidates_at(&position.prices(), partner, history)
-}
-
-fn candidates_at(prices: &Prices<'_>, partner: &StateRival, history: &History) -> Vec<Terms> {
-    let position = prices.position();
-    let annuity = prices.annuity().max(1.0);
+    let annuity = position.annuity(DEAL_TURNS).max(1.0);
     let our_gold = position.gold.floor() as i64;
     let our_income = position.gold_per_turn.floor().max(0.0) as i64;
     let their_gold = if partner.gold.is_finite() {
@@ -265,7 +258,7 @@ fn candidates_at(prices: &Prices<'_>, partner: &StateRival, history: &History) -
     // Their luxuries we lack: swapped for a spare of ours, else bought.
     for name in partner.tradeable_luxuries.iter().flatten() {
         let wanted = luxury(name);
-        let worth = prices.value_of_getting(&Item::Luxury(name.clone()), Some(partner));
+        let worth = position.value_of_getting(&Item::Luxury(name.clone()), Some(partner));
         if worth <= 0.0 {
             continue;
         }
@@ -285,7 +278,7 @@ fn candidates_at(prices: &Prices<'_>, partner: &StateRival, history: &History) -
     }
     // Our spare luxuries, sold for what a new type is worth to a seat like
     // ours.
-    let new_type = prices.luxury_types_value(1, 0);
+    let new_type = position.luxury_types_value(1, 0);
     for spare in &spares {
         if let Some(ask) = payment(
             new_type * SPARE_ASK_SHARE,
@@ -312,7 +305,7 @@ fn candidates_at(prices: &Prices<'_>, partner: &StateRival, history: &History) -
         }
         let lot = strategic(name, STRATEGIC_LOT);
         let cost =
-            prices.cost_of_giving(&Item::Strategic(name.clone(), STRATEGIC_LOT), Some(partner));
+            position.cost_of_giving(&Item::Strategic(name.clone(), STRATEGIC_LOT), Some(partner));
         if cost.is_finite() && cost < STRATEGIC_ASK_GOLD * STRATEGIC_LOT as f64 {
             let ask = STRATEGIC_ASK_GOLD * STRATEGIC_LOT as f64;
             if let Some(pay) = payment(ask, annuity, their_gold, their_income) {
@@ -342,7 +335,7 @@ fn candidates_at(prices: &Prices<'_>, partner: &StateRival, history: &History) -
         && partner.enforces_borders != Some(false)
         && !denunciation_blocks_passage(partner)
     {
-        let worth = prices.value_of_getting(&Item::OpenBorders, Some(partner));
+        let worth = position.value_of_getting(&Item::OpenBorders, Some(partner));
         if worth > 0.0 {
             // Mutual passage requires both sides to enforce closed borders
             // (Early Empire): offering our own Open Borders before we have
@@ -365,7 +358,7 @@ fn candidates_at(prices: &Prices<'_>, partner: &StateRival, history: &History) -
             }
         }
     }
-    let fuel = fuel_lots(prices, partner, history);
+    let fuel = fuel_lots(position, partner, history);
     for (name, offered) in partner.tradeable_strategics.iter().flatten() {
         if fuel.iter().any(|(lot, _)| lot.name.as_ref() == Some(name)) {
             continue;
@@ -374,7 +367,8 @@ fn candidates_at(prices: &Prices<'_>, partner: &StateRival, history: &History) -
         if amount <= 0 {
             continue;
         }
-        let worth = prices.value_of_getting(&Item::Strategic(name.clone(), amount), Some(partner));
+        let worth =
+            position.value_of_getting(&Item::Strategic(name.clone(), amount), Some(partner));
         if let Some(pay) = payment(worth * history.share(name), annuity, our_gold, our_income) {
             out.push(Terms {
                 give: pay,
@@ -396,11 +390,10 @@ fn candidates_at(prices: &Prices<'_>, partner: &StateRival, history: &History) -
 /// Fuel our power plants will run out of before we may ask `partner` again,
 /// each lot with the Gold we open at for it.
 fn fuel_lots(
-    prices: &Prices<'_>,
+    position: &Position,
     partner: &StateRival,
     history: &History,
 ) -> Vec<(BoardItem, i64)> {
-    let position = prices.position();
     let held = |map: &BTreeMap<String, f64>, name: &str| map.get(name).copied().unwrap_or(0.0);
     let mut lots = Vec::new();
     for (name, burn) in &position.fuel_burn {
@@ -417,7 +410,8 @@ fn fuel_lots(
         if amount <= 0 {
             continue;
         }
-        let worth = prices.value_of_getting(&Item::Strategic(name.clone(), amount), Some(partner));
+        let worth =
+            position.value_of_getting(&Item::Strategic(name.clone(), amount), Some(partner));
         let price = (worth * history.share(name)).ceil();
         if price.is_finite() && price >= 1.0 {
             lots.push((strategic(name, amount), price as i64));
@@ -584,7 +578,6 @@ pub fn propose_with_engine_offers(
     engine_offers: &[(usize, EngineOffer)],
     eligible: impl Fn(&StateRival, &Terms) -> bool,
 ) -> Option<Proposal> {
-    let prices = position.prices();
     let turn = i64::from(position.turn);
     let mut best: Option<(Proposal, (bool, f64))> = None;
     for partner in rivals {
@@ -616,7 +609,7 @@ pub fn propose_with_engine_offers(
         {
             continue;
         }
-        let mut offers = candidates_at(&prices, partner, &history);
+        let mut offers = candidates(position, partner, &history);
         if !person {
             offers.extend(
                 engine_offers
@@ -636,8 +629,8 @@ pub fn propose_with_engine_offers(
             let Some(deal) = terms.deal(own_works) else {
                 continue;
             };
-            let gain = prices.net(&deal, Some(partner));
-            let floor = margin_at(&prices, &deal, Some(partner)).max(if person {
+            let gain = position.net(&deal, Some(partner));
+            let floor = margin(position, &deal, Some(partner)).max(if person {
                 PERSON_MIN_GAIN
             } else {
                 0.0

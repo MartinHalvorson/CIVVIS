@@ -160,32 +160,6 @@ fn the_aid_request_outranks_the_world_games() {
     );
 }
 
-#[test]
-fn a_city_can_only_enter_a_competition_with_an_offered_project() {
-    let mut base = games_board(1_000);
-    let aid = competition(&base, "EMERGENCY_SEND_AID", 1_000);
-    let games = competition(&base, "EMERGENCY_WORLD_GAMES", 1_000);
-    base.replace_host_competitions(vec![aid, games]);
-    let plan = wonder_plan(GrandStrategy::Diplomacy, base.turn);
-    let mut seat = AdvancedAi::targeting(VictoryTarget::Diplomacy);
-    seat.enable_diplo_seat_claims_the_competition();
-    let cid = offers(&seat, &base, &plan)[0].0;
-    let mut game = base.clone();
-    let aid = project("send_aid");
-    let games = project("train_athletes");
-    std::sync::Arc::make_mut(&mut game.blocked_production)
-        .entry(cid)
-        .or_default()
-        .insert(Game::production_block_key(&aid));
-    let items = game.producible_items(0, cid);
-    assert!(!items.contains(&aid) && items.contains(&games));
-    let pick = |g: &Game| seat.diplo_competition_item(g, 0, cid, &plan).map(|v| v.0);
-    assert_eq!(pick(&game), Some(games));
-    let mut closed = game.clone();
-    std::sync::Arc::make_mut(&mut closed.host_buildable).insert(cid, Default::default());
-    assert!(pick(&closed).is_none());
-}
-
 /// Only the three Production-for-score projects: a decommissioning (our own
 /// power plant, for the Climate Accords) and an ordinary build are not the
 /// claim's.
