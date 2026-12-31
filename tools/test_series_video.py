@@ -462,6 +462,16 @@ class Recaps(unittest.TestCase):
         self.assertTrue(all(a < b <= c for (a, b), (c, _) in zip(clips, clips[1:])))
         self.assertEqual({int(a // 500) for a, _ in clips}, {0, 1, 2})
 
+    def test_highlights_prefer_filmed_action_to_an_interrupted_turn(self):
+        begins = [(100, 0, 11), (170, 1, 11), (220, 0, 12)]
+        moves = [(111, 0, "ATTACK"), (112, 0, "ATTACK"), (153, 0, "FOUND_CITY"), (184, 1, "ATTACK")]
+        gaps = [(100, 130), (175, 192), (1150, 1190)]
+        clips = video.highlights(begins, moves, [], [(0, 1200)], gaps)
+        self.assertEqual(clips[0], (0, 22))
+        self.assertTrue(any(a < 153 < b for a, b in clips))
+        self.assertFalse(any(a < y and b > x for a, b in clips for x, y in gaps[:2]))
+        self.assertEqual(clips[-1], (1125, 1200))
+
     def test_both_titles_fit_youtube(self):
         with tempfile.TemporaryDirectory() as folder:
             game = table(Path(folder))

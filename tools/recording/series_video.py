@@ -1172,12 +1172,16 @@ WORTH = {"ATTACK": 3.0, "AIR_ATTACK": 3.0, "RANGE_ATTACK": 2.0, "FOUND_CITY": 3.
 CLIP, HIGHLIGHTS, FINALE = 22.0, 720.0, 75.0
 
 
-def highlights(begins: list[tuple[float, int, int]], actions: list[tuple[float, int, str]], news: list[dict], spans: list[tuple[float, float]]) -> list[tuple[float, float]]:
+def highlights(begins: list[tuple[float, int, int]], actions: list[tuple[float, int, str]], news: list[dict],
+               spans: list[tuple[float, float]], gaps=()) -> list[tuple[float, float]]:
     """The stretches of film worth a short video: about 12 minutes from the whole game, and its finish.
 
     Each CIVVIS player's turn gets the best 22 seconds it has. The turns that tell the most are taken, a few
     from every 25 turns so that the story has no holes, and not the same player's time after time.
     """
+    # Keep the opening and ending intact. In between, a shot that was
+    # actually filmed beats the list of orders from a camera interruption.
+    interrupted = [(a, b) for a, b in gaps if b - a >= 5]
     last = spans[-1][1]
     offers = []
     for i, (start, seat, turn) in enumerate(begins):
@@ -1186,12 +1190,16 @@ def highlights(begins: list[tuple[float, int, int]], actions: list[tuple[float, 
             continue
         told_here = [(max(start, n["at"] - 3), 4.0 * weight(n)) for n in news if start <= n["at"] <= end and seat in n["who"] and weight(n) > 4]
         moves = [(at, WORTH[verb]) for at, who, verb in actions if who == seat and start <= at < end and verb in WORTH]
-        if not told_here and not moves:
+        starts = [max(start, at - 5) for at, _ in told_here + moves]
+        filmed = [a for a in starts if not any(a < hi and min(end, a + CLIP) > lo for lo, hi in interrupted)]
+        if not filmed:
             continue
-        begin = max((max(start, at - 5) for at, _ in told_here + moves),
-                    key=lambda a: sum(w for at, w in told_here if a <= at <= a + CLIP) + min(16.0, sum(w for at, w in moves if a <= at <= a + CLIP)))
-        value = sum(w for at, w in told_here if begin <= at <= begin + CLIP) + min(16.0, sum(w for at, w in moves if begin <= at <= begin + CLIP))
-        offers.append((value, begin, min(end, begin + CLIP), seat, (turn - 1) // RECAPS))
+
+        def value(a):
+            return sum(w for at, w in told_here if a <= at <= a + CLIP) + min(16.0, sum(w for at, w in moves if a <= at <= a + CLIP))
+
+        begin = max(filmed, key=value)
+        offers.append((value(begin), begin, min(end, begin + CLIP), seat, (turn - 1) // RECAPS))
     parts = {part for *_, part in offers}
     most = max(3, round(HIGHLIGHTS / CLIP / max(1, len(parts))))
     taken: list[tuple[float, float, float, int, int]] = []
@@ -1317,7 +1325,8 @@ def describe(title: str, args, table: Table, board: Board, chapters: list[tuple[
              "The science tracker shows light-years and speed per turn after launch.", "", "Chapters",
              *(f"{clock(at)} {name}" for at, name in chapters), "", "CIVVIS  ·  https://civvis.ai", ""]
     if interruptions:
-        lines += ["The camera held a frame during some moves on turns " + ", ".join(map(str, interruptions)) + ". "
+        label = "turn" if len(interruptions) == 1 else "turns"
+        lines += [f"The camera held a frame during some moves on {label} " + ", ".join(map(str, interruptions)) + ". "
                   "The panels show the recorded orders during these gaps.", ""]
     if table.won and not getattr(args, "minutes", None):
         w = table.won
@@ -1495,7 +1504,7 @@ def main() -> int:
     saved = []
     intro = [(0.0, "Series record and setup"), (CARD_SECONDS["before"] + CARD_SECONDS["settings"], "Starting lineup")]
     for short, heading, video in jobs:
-        shown = highlights(begins, actions, board.news, spans) if short else spans
+        shown = highlights(begins, actions, board.news, spans, gaps) if short else spans
         play = pieces(halved(shown, [at for at, _ in recaps]), reels, panels, gaps)
         made = opening + with_cards(play, recaps) + whole + closing
         chapters = chaptered(marks(made), intro)
