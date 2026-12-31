@@ -558,7 +558,7 @@ impl Game {
         self.push_legal_plot_purchases_with(shop.buyer.pid, shop.cid, prefilter, purchases);
         shop.add_buildings(Currency::Gold, purchases);
         shop.add_districts(purchases);
-        shop.add_units(&Currency::ALL, keep_prices, purchases);
+        shop.add_units(keep_prices, purchases);
     }
 
     /// The plots one city may buy, by position: the head of that city's
@@ -709,18 +709,18 @@ impl Game {
         buildings
     }
 
-    /// The units on [`Self::legal_purchase_actions`] that Faith buys, but for preachers, in the
-    /// order it lists them.
-    pub(crate) fn legal_faith_unit_purchases(&self, pid: usize) -> Vec<Action> {
-        let mut units = Vec::new();
+    /// The soldiers on [`Self::legal_purchase_actions`] that Faith buys, in the order it
+    /// lists them.
+    pub(crate) fn legal_faith_soldier_purchases(&self, pid: usize) -> Vec<Action> {
+        let mut soldiers = Vec::new();
         let memo = self.query_memo();
         let buyer = Buyer::of(self, pid);
         for cid in self.purchase_action_city_ids(pid) {
             if let Some(shop) = Shop::of(&buyer, cid) {
-                shop.add_units(&[Currency::Faith], !memo.is_outermost(), &mut units);
+                shop.add_faith_soldiers(!memo.is_outermost(), &mut soldiers);
             }
         }
-        units
+        soldiers
     }
 
     /// The nuclear strikes on [`Self::legal_actions`], in its order. Few empires hold a

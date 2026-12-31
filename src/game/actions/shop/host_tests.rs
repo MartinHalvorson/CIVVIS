@@ -45,7 +45,7 @@ fn compare(game: &Game, cid: u32, formations: bool) -> Vec<Action> {
         for currency in Currency::ALL {
             shop.add_buildings(currency, &mut got);
         }
-        shop.add_units(&Currency::ALL, keep, &mut got);
+        shop.add_units(keep, &mut got);
         assert_eq!(got, wanted);
     }
     wanted

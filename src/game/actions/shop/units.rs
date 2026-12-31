@@ -303,21 +303,41 @@ impl Shop<'_, '_> {
         })
     }
 
-    /// Whether Faith may buy the unit in some city, or a host's own menu has to say so. Few
-    /// units pass this.
-    fn may_take_faith(&self, unit: Name, spec: &crate::rules::UnitSpec) -> bool {
-        FaithOnly::of(unit, spec).is_some()
-            || self.takes_faith_for_unit(unit, spec)
-            || unit == crate::name!("nihang")
-            || !self.buyer.game.host_purchasable.is_empty()
+    /// Whether Faith may buy this soldier in some city, or a host's own menu has to say
+    /// so. Few pass this.
+    fn may_enlist_with_faith(&self, unit: Name, spec: &crate::rules::UnitSpec) -> bool {
+        spec.class == "military"
+            && (FaithOnly::of(unit, spec).is_some()
+                || self.takes_faith_for_unit(unit, spec)
+                || unit == crate::name!("nihang")
+                || !self.buyer.game.host_purchasable.is_empty())
     }
 
-    /// Every unit the city sells for one of `currencies` that its owner can pay for, in the
-    /// ruleset's order, one size and one currency after another.
-    pub(in crate::game::actions) fn add_units(
+    /// The soldiers of [`Self::add_units`] that Faith buys.
+    pub(in crate::game::actions) fn add_faith_soldiers(
+        &self,
+        keep: bool,
+        purchases: &mut Vec<Action>,
+    ) {
+        self.add_units_among(
+            &[Currency::Faith],
+            keep,
+            |unit, spec| self.may_enlist_with_faith(unit, spec),
+            purchases,
+        );
+    }
+
+    /// Every unit the city sells that its owner can pay for, in the ruleset's order, one
+    /// size and one currency after another.
+    pub(in crate::game::actions) fn add_units(&self, keep: bool, purchases: &mut Vec<Action>) {
+        self.add_units_among(&Currency::ALL, keep, |_, _| true, purchases);
+    }
+
+    fn add_units_among(
         &self,
         currencies: &[Currency],
         keep: bool,
+        wanted: impl Fn(Name, &crate::rules::UnitSpec) -> bool,
         purchases: &mut Vec<Action>,
     ) {
         // The host quotes single units only. Where the city can sell a
@@ -326,7 +346,10 @@ impl Shop<'_, '_> {
         if let Some(names) = self.host_offers("unit:") {
             if !self.menu.allows_formations() {
                 let units = &self.buyer.game.rules.units;
-                for (&unit, _) in names.filter_map(|name| units.get_key_value(name)) {
+                for (&unit, spec) in names.filter_map(|name| units.get_key_value(name)) {
+                    if !wanted(unit, spec) {
+                        continue;
+                    }
                     for &currency in currencies {
                         purchases.extend(self.unit_purchase(unit, 0, currency, keep));
                     }
@@ -334,9 +357,8 @@ impl Shop<'_, '_> {
                 return;
             }
         }
-        let faith_alone = currencies == [Currency::Faith];
         for (&unit, spec) in &self.buyer.game.rules.units {
-            if faith_alone && !self.may_take_faith(unit, spec) {
+            if !wanted(unit, spec) {
                 continue;
             }
             let Some(largest) = self.largest_for_sale(unit) else {

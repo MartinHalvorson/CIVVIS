@@ -17818,7 +17818,7 @@ impl AdvancedAi {
         }
         let mut options = Vec::new();
         let memo = g.query_memo();
-        for action in g.legal_faith_unit_purchases(pid) {
+        for action in g.legal_faith_soldier_purchases(pid) {
             let Action::Buy {
                 city,
                 unit,
@@ -17828,9 +17828,6 @@ impl AdvancedAi {
             else {
                 continue;
             };
-            if g.rules.units[unit].class != "military" {
-                continue;
-            }
             // A ship is Faith-purchasable only under Gitarja, and only
             // `exalted-goddess-buys-the-coastal-guard` buys one: this scorer
             // never could, and keeps it that way.
@@ -24817,6 +24814,22 @@ impl AdvancedAi {
         }
     }
 
+    /// Each strike is tried once on a copy of the board, and one alone not at all.
+    fn best_city_strike(&self, g: &Game, pid: usize, mut strikes: Vec<Action>) -> Option<Action> {
+        if strikes.len() < 2 {
+            return strikes.pop();
+        }
+        let valued = strikes
+            .into_iter()
+            .map(|strike| (self.defensive_strike_value(g, pid, &strike), strike));
+        valued
+            .max_by(|(left, one), (right, other)| {
+                left.total_cmp(right)
+                    .then_with(|| format!("{other:?}").cmp(&format!("{one:?}")))
+            })
+            .map(|(_, strike)| strike)
+    }
+
     /// Fire every available city-center strike, choosing each target from an
     /// exact cloned result. Explicit-victory agents do not run the Basic city
     /// governor after the opening, so this command phase is the authoritative
@@ -24828,12 +24841,9 @@ impl AdvancedAi {
                 .into_iter()
                 .filter(|action| matches!(action, Action::CityStrike { .. }))
                 .collect();
-            let best = candidates.into_iter().max_by(|left, right| {
-                self.defensive_strike_value(g, pid, left)
-                    .total_cmp(&self.defensive_strike_value(g, pid, right))
-                    .then_with(|| format!("{right:?}").cmp(&format!("{left:?}")))
-            });
-            let Some(action) = best else { break };
+            let Some(action) = self.best_city_strike(g, pid, candidates) else {
+                break;
+            };
             let log_breach_strike = self.journal().wants(crate::reasoning::Level::Decision)
                 && match &action {
                     Action::CityStrike { city, target } => {

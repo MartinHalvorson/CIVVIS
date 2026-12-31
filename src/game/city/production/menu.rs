@@ -215,8 +215,9 @@ impl<'a> Menu<'a> {
     /// Whether the city may build `item` now, in the place it names.
     pub(in crate::game) fn offers(&self, item: &Item) -> bool {
         let (game, rules, tables) = (self.game, self.rules, self.tables);
-        // Asked after the tree, which closes most of what is asked about: a look at
-        // the host's menu makes a text of the item and searches for it.
+        // Asked after the city's own rules, which close most of what is asked about: a
+        // look at the host's menu makes a text of the item and searches for it, and
+        // whether an enemy stands in the way is looked up on the map.
         let is_open_here = || {
             self.allows(item)
                 && !(game.city_has_fallout(self.city) && game.contamination_stops(self.city, item))
@@ -225,7 +226,7 @@ impl<'a> Menu<'a> {
         match *item {
             Item::Unit { unit } => tables
                 .unit(rules, unit)
-                .is_some_and(|unit| self.is_open(&unit) && is_open_here() && self.may_train(&unit)),
+                .is_some_and(|unit| self.is_open(&unit) && self.may_train(&unit) && is_open_here()),
             Item::Formation { unit, formation } => tables.unit(rules, unit).is_some_and(|unit| {
                 let ready = || {
                     let tier = usize::from(formation).checked_sub(1)?;
@@ -239,8 +240,8 @@ impl<'a> Menu<'a> {
             Item::Building { building } => {
                 tables.building(rules, building).is_some_and(|building| {
                     self.unlocked(&building.spec.tech, &building.spec.civic)
-                        && is_open_here()
                         && self.may_build(&building, false)
+                        && is_open_here()
                 })
             }
             Item::Wonder { wonder, pos } => {

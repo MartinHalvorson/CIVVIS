@@ -317,9 +317,7 @@ impl BasicAi {
             let housing_need = (city.pop as f64 + 2.0 - g.city_housing(city)).max(0.0);
             let amenity_need = (-g.city_amenity_surplus(city)).max(0) as f64;
             for &(building, spec, available, is_granary) in &candidates {
-                if city.buildings.contains(&building) {
-                    continue;
-                }
+                // Nothing the city has already, or has on order, has a price.
                 let Some(price) = shop.gold_price_unless_ordered(building) else {
                     continue;
                 };
