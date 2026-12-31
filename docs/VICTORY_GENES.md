@@ -1616,6 +1616,33 @@ With every victory open there is nothing to gain, so Culture stays there. A seat
 takes Religion now also stays in a race a rival contests, and goes over to Science,
 no longer Culture, when it founds none, as above Prince.
 
+### Two looks for more Religious wins at Deity, neither with a gain (2026-12-30)
+
+A seat dealt Religion, Diplomacy closed, six players. In lost games its wounded
+Missionaries and Apostles spend hundreds of turns walking home to heal, so the reach
+of `wounded-spreader-spends-far-from-home`, which has them spend a charge on a city
+near them first, was played at five values. 450 maps a row, 300 against the Firaxis
+AI without a bonus and 150 against RHAI with Emperor's:
+
+| Reach | Won and lost against 4 tiles | z |
+|---|---:|---:|
+| no such rule | 14 and 31 | -2.5 |
+| 2 tiles | 19 and 21 | -0.3 |
+| **4 tiles, as it is** | | |
+| half the way home (#13129) | 9 and 19 | -1.9 |
+| any city nearer than home (#13128) | 14 and 20 | -1.0 |
+
+So the rule earns its place and 4 tiles is right. (The two longer reaches were played
+from seed 984000000 on hosted runners, the others from 985000000.)
+
+Then thirteen faith rules that no live Religion seat plays, each drawn at random on 600
+maps against the Firaxis AI (seeds from 986000000). The best, at +6.3 points and z 1.9,
+was `counterweight-from-the-first-convert`. It and the next three together
+(`religion-seat-takes-the-debater`, `religion-founder-heads-for-the-ocean`,
+`temple-claim-outranks-builders`) won 58 of 300 fresh maps (from 987000000), and the
+seat without them 60. None is switched on. The other nine read between +1.9 and -7.1
+points; the lowest was `converter-gets-no-pact`, z -2.2.
+
 ### With Religion and Diplomacy closed a live seat above Prince opens on Science (2026-12-30)
 
 This replaces the Culture opening of 2026-12-24, below. A free seat without a

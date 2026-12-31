@@ -159,14 +159,14 @@ impl Field {
         for i in table.keys().copied().filter(|&i| i != pid) {
             // The ribbon includes cities outside our sight. Match the public
             // rates on this view, and never count a missing report as zero.
-            let Some(report) = v.observed_yield_adjustments.get(&i) else {
+            let Some(report) = v.yield_correction(i) else {
                 continue;
             };
             let mut rate = v.player_yield_extras(i);
             for city in v.player_city_ids(i) {
                 rate.add(v.city_yields(city));
             }
-            rate.add(*report);
+            rate.add(report);
             field.known += 1;
             field.top_culture = field.top_culture.max(rate.culture);
             if rate.culture >= rate.science && rate.culture >= 0.5 * f64::from(v.turn) {

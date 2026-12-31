@@ -13294,8 +13294,8 @@ impl AdvancedAi {
             .iter()
             .filter(|other| other.id != pid && other.alive && other.is_major())
         {
-            let cities = g.player_city_ids(other.id);
-            if cities.is_empty() {
+            let cities = g.cities.with_ids_for_owner(other.id, <[u32]>::len);
+            if cities == 0 {
                 // A living major whose cities we have not seen is a holdout
                 // until the host says it follows the faith. Skipped, it left
                 // the least-converted holdout to be our own cities: live King
@@ -13313,17 +13313,11 @@ impl AdvancedAi {
                 );
                 continue;
             }
-            // The engine's own test is `following * 2 > cities.len()`, so the
+            // The engine's own test is `following * 2 > cities`, so the
             // majority a rival must lose is one more than half, floored.
-            let majority = cities.len() / 2 + 1;
-            let following = cities
-                .iter()
-                .filter(|city| {
-                    g.cities
-                        .get(city)
-                        .is_some_and(|city| g.city_religion(city) == Some(faith))
-                })
-                .count()
+            let majority = cities / 2 + 1;
+            let following = g
+                .cities_of_that_follow(other.id, faith)
                 // The host's own majority answer, where the mirror recorded
                 // one, counts the cities of theirs we have never seen; on a
                 // native board it is the same test as the count above.
