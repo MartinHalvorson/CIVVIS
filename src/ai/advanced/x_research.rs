@@ -19,6 +19,8 @@ const X_FACTORS: &[&[&str]] = &[
     // Envoys: priced by the buildings to come, a Scientific city-state three times as dear,
     // or every Scientific city-state to six before any other.
     &["env_future", "env_sci3", "env_sci_first"],
+    // A ceiling, not a rule: the seat has met every city-state by turn 40.
+    &["meet_all"],
 ];
 
 impl AdvancedAi {

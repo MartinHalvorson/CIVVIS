@@ -2216,6 +2216,9 @@ impl AdvancedAi {
         strategy: GrandStrategy,
         denied_rival: Option<usize>,
     ) {
+        if g.turn >= 40 && self.x_set("meet_all") {
+            g.x_meet_all(pid);
+        }
         let liquidity_reserve = self.banked_envoy_liquidity_reserve(g, pid);
         let mut placed = 0usize;
         let budget = self.envoy_order_budget.unwrap_or(usize::MAX);

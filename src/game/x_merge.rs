@@ -59,6 +59,16 @@ impl Game {
         }
     }
 
+    /// This player meets every city-state it has not met.
+    pub(crate) fn x_meet_all(&mut self, pid: usize) {
+        for minor in 0..self.players.len() {
+            let there = &self.players[minor];
+            if there.is_minor && !there.is_barbarian && there.alive && !self.has_met(pid, minor) {
+                self.record_contact(pid, minor);
+            }
+        }
+    }
+
     fn x_people(&self, pid: usize) -> i64 {
         let cities = self.cities.values().filter(|city| city.owner == pid);
         cities.map(|city| i64::from(city.pop)).sum()
