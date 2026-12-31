@@ -90,7 +90,7 @@ impl AdvancedAi {
     /// tables answer no founder of their own anyway (`table_guards_its_faith.rs`), and
     /// with six the rest of it won nothing: a strong person had 19 of 100 games and 21.
     fn is_a_free_seat_beside_a_person(&self, g: &Game, rival: usize) -> bool {
-        let is_free = |seat: usize| self.line_up.get(seat) == Some(&SeatPlan::Free);
+        let is_free = |seat: usize| !matches!(self.line_up.get(seat), Some(SeatPlan::PlaysFor(_)));
         self.plays_planning_rules()
             && !g.human_seats.is_empty()
             && g.players.iter().filter(|p| p.is_major()).count() <= CRUSADE_MAJORS
