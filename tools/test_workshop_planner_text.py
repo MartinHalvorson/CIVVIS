@@ -116,6 +116,82 @@ for round=1,60 do
 end
 """
 
+SEARCH = r"""
+local m=M.new()
+local load32=M.load32
+function M.load32(m,a)
+    assert(a>=0 and a+4<=m.limit)
+    return load32(m,a)
+end
+local function check(text,key,a,b)
+    M.write(m,a,text)
+    M.write(m,b,key)
+    local at=text:find(key,1,true)
+    -- The original scan visits the first aligned word in the last seven
+    -- bytes. Only complete 512-word blocks before a hit count. A miss
+    -- also charges the final partial block, including a partial word at six.
+    local skip=math.max(0,#key-7)
+    local first=math.ceil((a+skip)/4)
+    local stop=math.floor((a+#text+(#key==6 and 3 or 0))/4)
+    local left=math.max(0,stop-first)
+    if at then
+        local word=math.ceil((a+at-1+skip)/4)
+        left=math.floor((word-first)/512)*512
+    end
+    local saved=M.step
+    function M.step(memory,n)
+        assert(memory==m and left>0 and n==math.min(512,left)/4)
+        left=left-n*4
+    end
+    m[16],m[17]=7,-1
+    X.memmem(m,64,0,0,a,#text,b,#key)
+    M.step=saved
+    assert(left==0 and m[16]==(at and 1 or 0) and m[17]==(at and at-1 or -1))
+end
+for _,key in ipairs({'"turn"','aaaaaa','ababab','a\0\255a\0\255','abcdefg','1234567890',
+                     '1234567890a','UNIT_ANTI_TANKS','0123456789abcdefgh','0123456789abcdefghi',
+                     'aaaaaaaaaaaaabcdefghijk','abcabcabcabcabcabcabcabc','aaaaabaaaaaaaaaaaaaa'}) do
+    -- A complete key just beyond the slice must not turn a miss into a hit.
+    local before=key:sub(1,-2)
+    M.write(m,4096+#before,key)
+    check(before,key,4096,m.limit-#key)
+    for offset=0,15 do
+        for _,width in ipairs({0,511,512,2040,4090}) do
+            local prefix=("?"):rep(width+offset)
+            local text=prefix..key..key
+            check(text,key,4096,m.limit-#key)
+            check(prefix..before,key,4096+offset%4,1024+offset%4)
+            check(prefix..key,key,m.limit-#prefix-#key,1024+offset%4)
+        end
+    end
+end
+-- At this alignment both ends agree and the middle byte differs.
+check("abcdXfghi","abcdefghi",4099,1024)
+local key="UNIT_CAVALRY_UPGRADE"
+check(("UNIT_CAVALRY_ATTACK"):rep(300)..key,key,4097,1026)
+key="WORDabcdefghijklmno"
+check(("WORD"):rep(300).."?"..key,key,4096,1025)
+
+-- Count reads of the haystack alone. A repeated prefix must not cause
+-- the full key to be compared at every word.
+local reads
+local view=setmetatable({}, {__index=function(_,index)
+    if type(index)=="number" and index>=1024 then reads=reads+1 end
+    return m[index]
+end})
+local function miss(text,key,limit)
+    M.write(m,4096,text)
+    M.write(m,1024,key)
+    reads=0
+    view[16]=7
+    X.memmem(view,64,0,0,4096,#text,1024,#key)
+    assert(view[16]==0 and reads>0 and reads<=limit,reads)
+end
+miss(("?"):rep(8192),key,512)
+miss(("WORD"):rep(2048),"WORDabcdefg",2048+4)
+miss(("a"):rep(8192),"aaaaaaaaaaaaabcdefghijk",2048)
+"""
+
 SKIP = r"""
 local m=M.new()
 local draw=math.random
@@ -302,6 +378,10 @@ class Text(unittest.TestCase):
     @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_every_hit_is_the_first_one_and_every_link_the_last(self):
         self.run_lua(CHECK)
+
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
+    def test_word_search_keeps_the_first_match_and_its_checkpoints(self):
+        self.run_lua(SEARCH)
 
     @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_a_skipped_value_ends_where_the_grammar_says(self):
