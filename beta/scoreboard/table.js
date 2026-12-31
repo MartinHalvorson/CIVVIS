@@ -243,13 +243,18 @@
     // 2026-12-22 it said "against the Firaxis AI alone", of 2,128 games with
     // some 800 against the mods.
     const modded = board.rows.some((r) => r.kind === "mod" && columns.some((key) => ratedIn("firaxis", r, key)));
-    const sub = () => (state.play === "self" ? "The stand-in for the Firaxis AI" : "The Firaxis AI") + " at Lv 4 (Prince) is set at 1000. " + (state.play === "self"
-      ? "Across " + count(simulated()) + (simulated() === 1 ? " simulated game" : " simulated games") + ", CIVVIS uses each difficulty’s bonuses to model the Firaxis AI. "
-        + "Only the strategies Civilization VI can test are listed."
-        + board.columns.filter((c) => c.self && c.self.fit && c.self.fit !== c.key)
-          .map((c) => " " + nameOf(c.key) + " uses ratings from the closest setup tested, " + (FITS[c.self.fit] || c.self.fit) + ".").join("")
-      : "Ratings use " + count(total) + (total === 1 ? " game" : " games") + " in Civilization VI against the built-in AI" + (modded ? " and AI mods" : "")
-        + " across difficulty levels in the last " + days + (days === 1 ? " day" : " days") + ".");
+    const sub = () => {
+      const boostedAgents = state.play === "self" && board.rows.some((r) => r.kind === "agent" && r.cheat > 0 && listing(r));
+      return (state.play === "self" ? "The stand-in for the Firaxis AI" : "The Firaxis AI") + " at Lv 4 (Prince) is set at 1000. " + (state.play === "self"
+        ? "Across " + count(simulated()) + (simulated() === 1 ? " simulated game" : " simulated games") + ", CIVVIS uses each difficulty’s bonuses "
+          + (boostedAgents ? "both to model the Firaxis AI and to rate boosted CIVVIS strategies (matching Advanced Setup → CIVVIS bonuses in the Steam mod). "
+            : "to model the Firaxis AI. ")
+          + "Only the strategies Civilization VI can test are listed."
+          + board.columns.filter((c) => c.self && c.self.fit && c.self.fit !== c.key)
+            .map((c) => " " + nameOf(c.key) + " uses ratings from the closest setup tested, " + (FITS[c.self.fit] || c.self.fit) + ".").join("")
+        : "Ratings use " + count(total) + (total === 1 ? " game" : " games") + " in Civilization VI against the built-in AI" + (modded ? " and AI mods" : "")
+          + " across difficulty levels in the last " + days + (days === 1 ? " day" : " days") + ".");
+    };
     // Which strategy leads the column it is ranked by, and which others the
     // games cannot tell from it. Every ± on the table is measured from
     // Prince; how far two strategies stand apart is known better than that,
