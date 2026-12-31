@@ -41,12 +41,14 @@ python3 tools/recording/film_table.py --check
 python3 tools/recording/film_table.py TAG -- python3 tools/civ6_hotseat.py ... --watch 0.5 --tag TAG
 ```
 
-macOS slows a window that nobody can see, and Series 5 Game 9 was filmed at three to
-five pictures a second for hours behind another window. So once a turn has been
-played and the game's window is covered or on another desktop, it moves to a screen that
-exists only in memory (`film_display.m`) and is filmed there, whatever the person at
-the Mac does. A window in sight stays where it is, and `--stay` never moves it. What
-the screen did is in `films/TAG/screen.log`.
+macOS sends no pictures of a window on a desktop that nobody looks at, such as while
+another app is full screen. The recorder then takes one itself about four times a second,
+and hours of Series 5 Games 9 and 10 were filmed like that. So once a turn has been
+played and the game's desktop has been out of sight for three seconds, the window moves to
+a screen that exists only in memory (`film_display.m`) and is filmed there at full speed.
+When the person is back on that desktop it returns to its place. A window that is only
+covered films at full speed and stays. `--stay` never moves it. Each move is a line in
+`films/TAG/screen.log`.
 
 The game's own logs are copied to the run's `game-logs` when the table ends.
 

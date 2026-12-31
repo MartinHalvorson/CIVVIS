@@ -11,11 +11,11 @@ is started again and never stops the game. The exit code is the table's.
 
 `--sound` records the game's own sound too, for a game a person plays.
 
-macOS slows a window that nobody can see, and Series 5 Game 9 was filmed at three pictures a
-second for hours while other windows covered it. So once the game is being played and its
-window is covered or on another desktop, it moves to a screen that exists only in memory
-(`film_display.m`) and is filmed there. While it can be seen it stays where it is.
-`--stay` leaves it there in any case.
+macOS sends no pictures of a window on a desktop that nobody looks at, and Series 5 Games 9
+and 10 were filmed at four pictures a second for hours while another app was full screen. So
+once the game is being played and its desktop is out of sight, the window moves to a screen
+that exists only in memory (`film_display.m`) and is filmed there. It returns to its place
+when the person is back on its desktop. `--stay` leaves it there in any case.
 
 The game's own logs, which its next start overwrites, are copied into the run's `game-logs`.
 
