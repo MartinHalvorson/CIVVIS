@@ -143,7 +143,9 @@ carried out (`ahead` in `CivvisSoloEmbedded.lua`).
    dropped (`premature`). A civic is not foreseen: it cost rivals 1.5% of their score.
 2. When the rival's turn opens, the agent compares what the plan rests on
    (`CivvisSolo.foresaw`): war and peace, its units and cities and their health,
-   and every enemy within four tiles of them.
+   and every enemy within four tiles of them. From turn 75 on, of the enemies only
+   your units count: a rival still answers what you do near it. A blow at a plot its
+   enemy has left is dropped, since Civ VI would walk the unit there.
 3. If that stands, the orders go out at once. Something finished, learned, met or
    offered in between then asks for a normal later look at the true board.
 4. If not, the planner takes the plan back (`undo`) and answers as if it had never
@@ -154,7 +156,10 @@ rival that planned ahead looks again only for what cannot wait: an offer, a beli
 Governor title, a city that stands idle, no technology or civic under way. All else
 has its orders a turn later. After an attack in any late turn it looks again only for
 an idle city, as one it took, or where no technology or civic is under way (`waits`,
-`leftOpen` and `standsOpen` in `CivvisSoloSeat.lua`).
+`leftOpen` and `standsOpen` in `CivvisSoloSeat.lua`). Where only a technology, a civic
+or a Governor title is new, that look settles research, civics, government, cards,
+Governors and Envoys and plans nothing else (`onlyLearned`, `decision/learned.rs`),
+which takes about half the time.
 
 From that turn on a unit that stays where it is gets no order to skip its turn or
 stand guard either. The end of a rival's turn uses up all moves at once, and in a real
