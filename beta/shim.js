@@ -158,7 +158,7 @@
   function applyPublishedViewDefaults(storage) {
     for (const [key, value] of [
       ["civvis-world-spin-2", "1"],
-      ["civvis-unit-tail-turns", "2"],
+      ["civvis-unit-tail-turns", "1"],
     ]) {
       if (storage.getItem(key) === null) storage.setItem(key, value);
     }
@@ -1110,7 +1110,7 @@
   // Called with the state the page is about to be handed, and the thought its
   // request for that state named: none (`null`) from a page whose reasoning
   // panel is folded, which will not name one next time either.
-  function readAhead(answer, askedThink, tileSight) {
+  function readAhead(answer, askedThink, tileSight, paths = null) {
     if (!answer || typeof answer !== "object") return;
     const cursor = answer.ai_reasoning ? answer.ai_reasoning.cursor : null;
     // Whether the page took in the reasoning it was handed last time. A page
@@ -1131,8 +1131,9 @@
     const think = askedThink === null ? null : keepsUp ? String(cursor) : askedThink;
     const sight = tileSight ? "&sight=tiles" : "";
     const id = typeof nextId === "number" ? nextId : 0;
-    const reading = { have, think, tileSight, id,
-      answer: ask("GET", `/state?have=${have}${think === null ? "" : `&think=${think}`}${sight}`, "") };
+    const preview = paths === null ? "" : `&paths=${paths}`;
+    const reading = { have, think, tileSight, paths, id,
+      answer: ask("GET", `/state?have=${have}${think === null ? "" : `&think=${think}`}${sight}${preview}`, "") };
     // Its failure belongs to the request that is handed it. One nobody takes
     // must not surface as an unhandled rejection.
     reading.answer.catch(() => {});
@@ -1150,6 +1151,7 @@
     // The first prediction follows an ordinary opening read. Its explicit
     // sight lists work for any reader. A compact answer needs an opt-in.
     if (ahead.have === have && ahead.think === queryValue(target, "think") &&
+        ahead.paths === queryValue(target, "paths") &&
         (!ahead.tileSight || queryValue(target, "sight") === "tiles")) {
       const reading = ahead;
       ahead = null;
@@ -1446,6 +1448,7 @@
     if (!baked || method !== "GET") return null;
     const url = new URL(target, "https://engine.invalid");
     const query = url.searchParams;
+    query.delete("paths"); // A baked opening has no engine to play ahead yet.
     let name = null;
     if (url.pathname === "/rules" && !url.search) name = "rules";
     else if (url.pathname === "/state" &&
@@ -1469,7 +1472,7 @@
     const name = bakedAnswerFor(method, target);
     if (name === null) return ask(method, target, body);
     const {read, view} = baked;
-    const check = name === "state" && OPENING_CHECK_WHOLE ? ask(method, target, body) : null;
+    const check = name === "state" && OPENING_CHECK_WHOLE ? ask(method, target.replace(/&paths=\d+/, ""), body) : null;
     const ready = check ? check.then(() => null, () => null) : engineCame;
     return Promise.race([read, ready]).then((opening) => {
       if (!opening) return check || ask(method, target, body);
@@ -2285,7 +2288,7 @@
     const started = performance.now();
     const worldRead = method === "GET" && path === "/state";
     const pausedKey = wantsNextTurn && paused
-      ? `${queryValue(target, "have") || ""}|${queryValue(target, "think") || ""}|${queryValue(target, "sight") || ""}|${queryValue(target, "planet") || ""}`
+      ? `${queryValue(target, "have") || ""}|${queryValue(target, "think") || ""}|${queryValue(target, "sight") || ""}|${queryValue(target, "planet") || ""}|${queryValue(target, "paths") || ""}`
       : null;
     const reusedPaused = pausedKey !== null && pausedAnswer !== null && pausedAnswer.key === pausedKey;
     let answer = reusedPaused
@@ -2303,7 +2306,7 @@
     if (worldRead && !sought && (wantsNextTurn || /[?&]painted=/.test(target))) {
       // The opening read names a thought whatever the page shows (its baked
       // answer is found by it), so it does not say that one is read.
-      readAhead(answer, wantsNextTurn ? queryValue(target, "think") : null, queryValue(target, "sight") === "tiles");
+      readAhead(answer, wantsNextTurn ? queryValue(target, "think") : null, queryValue(target, "sight") === "tiles", queryValue(target, "paths"));
     }
     // Playing on sets the engine's pause from its own request, so this clock
     // has to be told, or the resumed world is priced and held as a paused one.

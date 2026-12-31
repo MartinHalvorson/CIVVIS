@@ -2133,17 +2133,18 @@ const MAP_AREA_TOP_OVERLAP = 4;
     }
     return gradient;
   };
-  strokePlanetTailRoute = function (points, color, trim, alpha) {
+  strokePlanetTailRoute = function (points, color, trim, alpha, future = false) {
     if (points.length < 2 || alpha <= 0) return;
-    const start = points[0], end = points[points.length - 1];
+    const start = future ? points.at(-1) : points[0], end = future ? points[0] : points.at(-1);
     const dx = end.x - start.x, dy = end.y - start.y, length2 = dx * dx + dy * dy;
-    if (!(length2 > 1e-6) || ramps.size > 256) return stroke(points, color, trim, alpha);
+    if (!(length2 > 1e-6) || ramps.size > 256) return stroke(points, color, trim, alpha, future);
     const length = Math.sqrt(length2);
     cx.save();
     cx.globalAlpha = alpha;
     cx.lineCap = "round";
     cx.lineJoin = "round";
     cx.transform(dx, dy, -dy, dx, start.x, start.y);
+    if (future) cx.setLineDash([4 / length, 5 / length]);
     cx.beginPath();
     for (let at = 0; at < points.length; at++) {
       const x = points[at].x - start.x, y = points[at].y - start.y;
@@ -2151,9 +2152,9 @@ const MAP_AREA_TOP_OVERLAP = 4;
       if (at) cx.lineTo(u, v); else cx.moveTo(u, v);
     }
     // One path, stroked twice: the trim under the colour, as before.
-    cx.strokeStyle = ramp(trim); cx.lineWidth = 2.2 / length;
+    cx.strokeStyle = ramp(trim); cx.lineWidth = 2.6 / length;
     cx.stroke();
-    cx.strokeStyle = ramp(color); cx.lineWidth = 1.1 / length;
+    cx.strokeStyle = ramp(color); cx.lineWidth = 1.3 / length;
     cx.stroke();
     cx.restore();
   };
@@ -3153,7 +3154,7 @@ function planetGpuOverlayQueueTail(segs, trimColor, fillColor, alpha, joined, al
   const data = planetGpuOverlayGrow(batch, 11, n * 2);
   const trim = planetGpuOverlayColor(trimColor), fill = planetGpuOverlayColor(fillColor);
   for (let pass = 0; pass < 2; pass++) {
-    const c = pass === 0 ? trim : fill, width = pass === 0 ? 2.2 : 1.1;
+    const c = pass === 0 ? trim : fill, width = pass === 0 ? 2.6 : 1.3;
     const a = c[3] * alpha * TRAIL_FADE_FULL, climb = 1 - TRAIL_FADE_FROM;
     for (let i = 0; i < segs.length; i += 4) {
       const at = batch.count * 11, step = i >> 2;
@@ -4664,6 +4665,32 @@ function planetMarkStamper(cells, visible, spectator) {
 // resolving each position to its PLANET cell once per turn avoids walking all
 // 512 routes, concatenating coordinate keys, and building full 6-corner cell
 // geometry on every frame of a turning globe.
+// A move is stamped with the turn it was made on. At the start of turn
+// 12 the last move was on 11. Halfway through 12, only the seats that
+// already played have a new tail. Keep both windows relative to each seat.
+function unitMovementRoutes() {
+  const past = state.unit_move_trails, next = state.unit_future_paths;
+  const back = UNIT_TAIL_TURNS, ahead = next?.length ? UNIT_FUTURE_TURNS : 0;
+  const {turn, current} = state;
+  const kept = unitMovementRoutes.cache;
+  if (kept && kept.past === past && kept.next === next && kept.turn === turn &&
+      kept.current === current && kept.back === back && kept.ahead === ahead) return kept.routes;
+  const routes = [];
+  function add(trails, span, future) {
+    if (!span || !Array.isArray(trails)) return;
+    for (const {owner, path, turn: walked} of trails) {
+      const first = turn + (owner < current ? 1 : 0);
+      const age = future ? walked - first : Math.max(0, first - 1 - walked);
+      if (age < 0 || age >= span || (!future && walked > turn) || !Array.isArray(path) || path.length < 2) continue;
+      routes.push({owner, path, future, alpha: .75 * (1 - age / span)});
+    }
+  }
+  add(past, back, false);
+  add(next, ahead, true);
+  unitMovementRoutes.cache = {past, next, turn, current, back, ahead, routes};
+  return routes;
+}
+
 function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infinity) {
   if (camera.solid && !camera.chart) {
     const g = solidCellGeometry(cell, camera, scale, centerX, centerY, behind);
@@ -4677,34 +4704,26 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
   const fallback = drawPlanetUnitMovementTails;
   let kept = null;
   drawPlanetUnitMovementTails = function (cellByKey, onSheet, unitAlpha) {
-    if (UNIT_TAIL_TURNS <= 0) return;
-    const trails = state.unit_move_trails;
-    if (!Array.isArray(trails) || !trails.length) return;
+    const trails = unitMovementRoutes();
+    if (!trails.length) return;
     if (!cellByKey?.centerOf || !PLANET?.cells) return fallback(cellByKey, onSheet, unitAlpha);
-    if (!kept || kept.trails !== trails || kept.turn !== state.turn ||
-        kept.span !== UNIT_TAIL_TURNS || kept.planet !== PLANET || kept.tmap !== TMAP) {
+    if (!kept || kept.trails !== trails || kept.planet !== PLANET || kept.tmap !== TMAP) {
       const active = [];
       const groupMap = new Map();
-      for (const trail of trails) {
-        const age = state.turn - trail.turn;
-        if (age < 0 || age >= UNIT_TAIL_TURNS) continue;
-        const path = trail.path;
-        if (!Array.isArray(path) || path.length < 2) continue;
+      for (const {owner, path, alpha, future} of trails) {
         const cells = new Array(path.length);
         for (let i = 0; i < path.length; i++) {
           const tileKey = key(path[i]);
           cells[i] = TMAP.has(tileKey) ? (PLANET.cells.get(tileKey) || null) : null;
         }
-        const alpha = 0.6 * (1 - age / UNIT_TAIL_TURNS);
-        const color = pcol(trail.owner), trim = pcol2(trail.owner);
-        active.push({cells, alpha, color, trim});
-        const gk = `${trail.owner}|${age}`;
+        const color = pcol(owner), trim = pcol2(owner);
+        active.push({cells, alpha, color, trim, future});
+        const gk = `${owner}|${alpha}|${future}`;
         let group = groupMap.get(gk);
-        if (!group) { group = {color, trim, alpha, trails: []}; groupMap.set(gk, group); }
+        if (!group) { group = {color, trim, alpha, future, trails: []}; groupMap.set(gk, group); }
         group.trails.push(cells);
       }
-      kept = {trails, turn: state.turn, span: UNIT_TAIL_TURNS, planet: PLANET, tmap: TMAP,
-              active, groups: [...groupMap.values()]};
+      kept = {trails, planet: PLANET, tmap: TMAP, active, groups: [...groupMap.values()]};
     }
     const minZ = onSheet ?? .025;
     const cull = !onSheet && typeof planetGroundProjection === "function" && planetGroundProjection() >= .999999 &&
@@ -4716,20 +4735,36 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
         // A stretch in sight, which fades from its first point to its last as
         // the full page's own does (`strokePlanetTailRoute`). One that ends
         // where it began has no such line, and is drawn as one tone.
-        const flush = () => {
+        const flush = future => {
           const first = run[0], last = run[run.length - 1];
           const dx = last?.x - first?.x, dy = last?.y - first?.y, length2 = dx * dx + dy * dy;
           const at = p => length2 > 1e-6 ? ((p.x - first.x) * dx + (p.y - first.y) * dy) / length2 : .75;
-          let drawing = false;
+          let drawing = false, phase = 0;
           for (let i = 1; i < run.length; i++) {
             const a = run[i - 1], b = run[i];
             if (cull && ((a.x < -16 && b.x < -16) || (a.x > MAPW + 16 && b.x > MAPW + 16) ||
                          (a.y < -16 && b.y < -16) || (a.y > MAPH + 16 && b.y > MAPH + 16))) {
               drawing = false; continue;
             }
-            segs.push(a.x, a.y, b.x, b.y);
-            joined.push(drawing); drawing = true;
-            along.push(at(a), at(b));
+            if (!future) {
+              segs.push(a.x, a.y, b.x, b.y);
+              joined.push(drawing); drawing = true;
+              along.push(at(a), at(b));
+              continue;
+            }
+            // The overlay takes solid segments. Keep the dash phase across
+            // bends in a visible run, with the same spacing as Canvas.
+            const x = b.x - a.x, y = b.y - a.y, length = Math.hypot(x, y);
+            const start = 1 - at(a), slope = at(a) - at(b);
+            for (let d = -phase; d < length; d += 9) {
+              const lo = Math.max(0, d) / length, hi = Math.min(length, d + 4) / length;
+              if (!(hi > lo)) continue;
+              segs.push(a.x + x * lo, a.y + y * lo, a.x + x * hi, a.y + y * hi);
+              joined.push(d < 0 && drawing);
+              along.push(start + slope * lo, start + slope * hi);
+            }
+            phase = (phase + length) % 9;
+            drawing = true;
           }
           run.length = 0;
         };
@@ -4740,10 +4775,10 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
           for (const cells of group.trails) {
             for (const cell of cells) {
               const center = cell && cellByKey.centerOf(cell);
-              if (!center || center.z < minZ) flush();
+              if (!center || center.z < minZ) flush(group.future);
               else run.push(center);
             }
-            flush();
+            flush(group.future);
           }
           if (segs.length) planetGpuOverlayQueueTail(segs, group.trim, group.color, alpha, joined, along);
         }
@@ -4778,9 +4813,10 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
             prev = center;
           }
           if (hasSeg) {
+            if (group.future) cx.setLineDash([4, 5]);
             cx.globalAlpha = alpha;
-            cx.strokeStyle = group.trim; cx.lineWidth = 2.2; cx.stroke();
-            cx.strokeStyle = group.color; cx.lineWidth = 1.1; cx.stroke();
+            cx.strokeStyle = group.trim; cx.lineWidth = 2.6; cx.stroke();
+            cx.strokeStyle = group.color; cx.lineWidth = 1.3; cx.stroke();
           }
         }
       }
@@ -4792,7 +4828,7 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
       let run = [], minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
       const flush = () => {
         if (run.length > 1 && (!cull || (maxX >= -16 && minX <= MAPW + 16 && maxY >= -16 && minY <= MAPH + 16)))
-          strokePlanetTailRoute(run, trail.color, trail.trim, alpha);
+          strokePlanetTailRoute(run, trail.color, trail.trim, alpha, trail.future);
         run = []; minX = Infinity; maxX = -Infinity; minY = Infinity; maxY = -Infinity;
       };
       for (const cell of trail.cells) {
@@ -5832,40 +5868,35 @@ function drawFlatMiniTiles(tiles, layout, visible) {
 {
   let keptFlat = null;
   drawUnitMovementTails = function (unitAlpha) {
-    if (UNIT_TAIL_TURNS <= 0) return;
-    const trails = state.unit_move_trails;
-    if (!Array.isArray(trails) || !trails.length) return;
-    if (!keptFlat || keptFlat.trails !== trails || keptFlat.turn !== state.turn ||
-        keptFlat.span !== UNIT_TAIL_TURNS) {
+    const trails = unitMovementRoutes();
+    if (!trails.length) return;
+    if (!keptFlat || keptFlat.trails !== trails) {
       const active = [];
       const groupMap = new Map();
-      for (const trail of trails) {
-        const age = state.turn - trail.turn;
-        if (age < 0 || age >= UNIT_TAIL_TURNS) continue;
-        const path = trail.path;
-        if (!Array.isArray(path) || path.length < 2) continue;
-        const alpha = 0.6 * (1 - age / UNIT_TAIL_TURNS);
-        const color = pcol(trail.owner), trim = pcol2(trail.owner);
-        const gk = `${trail.owner}|${age}`;
+      for (const {owner, path, alpha, future} of trails) {
+        const color = pcol(owner), trim = pcol2(owner);
+        const gk = `${owner}|${alpha}|${future}`;
         let group = groupMap.get(gk);
-        if (!group) { group = {color, trim, alpha, paths: []}; groupMap.set(gk, group); }
+        if (!group) { group = {color, trim, alpha, future, paths: []}; groupMap.set(gk, group); }
         // The sheet ends at a portal. Keep the walk on each side, without
         // drawing a line through the other boards in between.
         const paths = state.map?.zones ? portalTrailSegments(path) : [path];
         for (const segment of paths) {
-          active.push({path:segment, alpha, color, trim});
+          active.push({path:segment, alpha, color, trim, future});
           group.paths.push(segment);
         }
       }
-      keptFlat = {trails, turn: state.turn, span: UNIT_TAIL_TURNS, active, groups: [...groupMap.values()]};
+      keptFlat = {trails, active, groups: [...groupMap.values()]};
     }
     if (typeof leanEffects === "function" && leanEffects() && typeof cx !== "undefined" && cx) {
       let opened = false;
+      const scale = Math.max(1, .55 / cam.scale);
       for (const group of keptFlat.groups) {
         const alpha = unitAlpha * group.alpha * 0.78;
         if (!(alpha > 0)) continue;
         if (!opened) { cx.save(); cx.lineCap = "round"; cx.lineJoin = "round"; opened = true; }
         cx.globalAlpha = alpha;
+        if (group.future) cx.setLineDash([4 * scale, 5 * scale]);
         for (const path of group.paths) { // a path a trail, as on the globe
           let nearX = cam.x, nearY = cam.y;
           cx.beginPath();
@@ -5875,8 +5906,8 @@ function drawFlatMiniTiles(tiles, layout, visible) {
             const [px, py] = mapPointToView(point);
             if (i) cx.lineTo(px, py + 7); else cx.moveTo(px, py + 7);
           }
-          cx.strokeStyle = group.trim; cx.lineWidth = 2.4; cx.stroke();
-          cx.strokeStyle = group.color; cx.lineWidth = 1.2; cx.stroke();
+          cx.strokeStyle = group.trim; cx.lineWidth = 2.8 * scale; cx.stroke();
+          cx.strokeStyle = group.color; cx.lineWidth = 1.4 * scale; cx.stroke();
         }
       }
       if (opened) cx.restore();
@@ -5889,7 +5920,7 @@ function drawFlatMiniTiles(tiles, layout, visible) {
         nearX = point.x; nearY = point.y;
         return mapPointToView(point);
       });
-      strokeUnitTailRoute(points, trail.color, trail.trim, unitAlpha * trail.alpha);
+      strokeUnitTailRoute(points, trail.color, trail.trim, unitAlpha * trail.alpha, trail.future);
     }
   };
 }
