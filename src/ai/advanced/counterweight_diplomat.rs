@@ -63,20 +63,12 @@ impl AdvancedAi {
         }
     }
 
-    /// Whether the seat defends as one with no faith of its own: it never
-    /// founded, or (under `counterweight-defends-the-diplomat` on Diplomacy,
-    /// or `religious-veto-defence-2` on any non-Religion lane at stake >= 0.5)
-    /// its faith holds none of its cities.
+    /// A founder can still restore its faith with a charged spreader.
+    /// Only an extinct founder needs the adopted defense in v2.
     pub(super) fn counterweight_faithless(&self, g: &Game, pid: usize) -> bool {
-        let Some(own) = g.players[pid].religion.as_deref() else {
-            return true;
-        };
-        let allowed = self.religious_veto_v2_counterweight_lane(g, pid);
-        allowed
-            && !g
-                .player_city_ids(pid)
-                .iter()
-                .any(|cid| g.city_religion(&g.cities[cid]) == Some(own))
+        g.players[pid].religion.is_none()
+            || (self.religious_veto_v2_counterweight_lane(g, pid)
+                && self.founder_religion_extinct(g, pid))
     }
 }
 

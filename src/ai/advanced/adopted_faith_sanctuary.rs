@@ -74,6 +74,23 @@ impl AdvancedAi {
     /// `safe_adopted_counterfaith`, and under `counterfaith-leaves-two-holdouts`
     /// also [`Self::counterfaith_leaves_two_holdouts_at`].
     pub(super) fn counterfaith_is_safe(&self, g: &Game, pid: usize, faith: &str) -> bool {
+        // A civilization missing from the named majorities may already
+        // follow the alternative. Count the public holdouts when available.
+        if self.religious_veto_defence_2 {
+            if let Some((converted, others)) = g
+                .players
+                .iter()
+                .find(|p| p.alive && p.is_major() && p.religion.as_deref() == Some(faith))
+                .and_then(|p| self.public_conversions_elsewhere(g, pid, p.id, faith))
+            {
+                let required = if self.counterfaith_leaves_two_holdouts {
+                    2
+                } else {
+                    1
+                };
+                return others - converted >= required;
+            }
+        }
         Self::safe_adopted_counterfaith(g, pid, faith)
             && (!self.counterfaith_leaves_two_holdouts
                 || Self::counterfaith_leaves_two_holdouts_at(g, pid, faith))
