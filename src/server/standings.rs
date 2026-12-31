@@ -153,13 +153,17 @@ impl Standings {
             return None;
         }
         let winners = game.winning_players();
+        let stretch = game_elo::stretch(game);
         let seats: Option<Vec<civ6::Seat>> = majors
             .iter()
             .map(|seat| {
                 let row = self.rows.get(&seat.id);
                 let level = strategies::seat_level(game, seat.id);
                 Some(civ6::Seat {
-                    figures: self.figures.get(&seat.id).copied(),
+                    figures: self.figures.get(&seat.id).map(|told| civ6::Figures {
+                        arrives: told.arrives.map(|turns| turns / stretch),
+                        ..*told
+                    }),
                     alive: row
                         .and_then(|row| row["alive"].as_bool())
                         .unwrap_or(seat.alive),
@@ -168,7 +172,7 @@ impl Standings {
                 })
             })
             .collect();
-        let table = civ6::table(f64::from(game.turn) / game_elo::stretch(game), &seats?)?;
+        let table = civ6::table(f64::from(game.turn) / stretch, &seats?)?;
         Some(majors.iter().map(|seat| seat.id).zip(table).collect())
     }
 
@@ -284,6 +288,9 @@ fn figures(
     let space = |launched: &Option<Vec<String>>, points: f64, needed: f64| {
         launched.as_ref().map_or(0, Vec::len) as f64 / 4.0 + told(points) / told(needed).max(1.0)
     };
+    let arrives = |points: f64, needed: f64, speed: f64| {
+        (needed > 0.0 && speed > 0.0).then(|| (told(needed - told(points)) / speed).ceil())
+    };
     let tourists =
         |visitors: f64, needed: Option<i64>| told(visitors) / needed.unwrap_or(0).max(1) as f64;
     let us = &state.public_stats;
@@ -306,6 +313,11 @@ fn figures(
                 &state.science_projects,
                 state.science_victory_points,
                 state.science_victory_points_needed,
+            ),
+            arrives: arrives(
+                state.science_victory_points,
+                state.science_victory_points_needed,
+                state.science_victory_points_per_turn,
             ),
         },
     )]);
@@ -331,6 +343,11 @@ fn figures(
                     &rival.science_projects,
                     rival.science_victory_points,
                     rival.science_victory_points_needed,
+                ),
+                arrives: arrives(
+                    rival.science_victory_points,
+                    rival.science_victory_points_needed,
+                    rival.science_victory_points_per_turn,
                 ),
             },
         );

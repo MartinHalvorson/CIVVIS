@@ -115,7 +115,9 @@ fn game_elo_reads_the_hosts_figures_by_model_seat() {
                 "foreign_tourists":5,"culture_tourists_required":50,
                 "science_projects":["PROJECT_LAUNCH_EARTH_SATELLITE"],
                 "rivals":[{"player":1,"score":610,"military":570,"techs":39,"gold_per_turn":97,
-                    "science":136,"culture":153,"dvp":3,"public_stats":theirs}]}),
+                    "science":136,"culture":153,"dvp":3,"public_stats":theirs,
+                    "science_victory_points":19,"science_victory_points_needed":25,
+                    "science_victory_points_per_turn":4}]}),
         ],
         "figures",
     );
@@ -127,6 +129,8 @@ fn game_elo_reads_the_hosts_figures_by_model_seat() {
         (Some(88.0), 0.1, 0.25)
     );
     assert_eq!(table.figures[&2].techs, 39.0);
+    // Six light years at four a turn, and no expedition of ours.
+    assert_eq!((us.arrives, table.figures[&2].arrives), (None, Some(2.0)));
 
     let mut game = Game::new_with(crate::game::GameOptions::new(3, 32, 22, 7, 250, 0));
     game.turn = state.turn;
@@ -136,6 +140,7 @@ fn game_elo_reads_the_hosts_figures_by_model_seat() {
     let ours = forecast[&0].reading.unwrap();
     assert!(!ours.rated && ours.if_lost < ours.elo && ours.elo < ours.if_won);
     assert_eq!(forecast[&2].reading.unwrap().own, 1944.0);
+    assert!(forecast[&2].now > 0.8, "its expedition is all but there");
     assert!(forecast[&1].reading.is_none(), "nobody has met it");
     // The odds at the start wait for no contact and no turn.
     let start = table.start(&game).unwrap();
