@@ -982,14 +982,15 @@ fn large_no_diplo_bonus_table_opens_on_science_instead_of_religion() {
 
 #[test]
 fn a_seat_with_a_bonus_of_its_own_races_to_space_with_diplomacy_closed() {
-    let table = |victories: &str, bonus: Option<usize>| {
-        let mut g = opening(6);
+    let seated = |majors: usize, victories: &str, bonus: Option<usize>| {
+        let mut g = opening(majors);
         lobby(&mut g, victories);
         g.difficulty = "deity".to_string();
         g.host_observed = Arc::new([(0, 0)].into());
         g.seat_cheat_levels = bonus.map(|level| (0, level)).into_iter().collect();
         g
     };
+    let table = |victories: &str, bonus| seated(6, victories, bonus);
     let no_diplomacy = "science,culture,religious,domination,score";
     for (bonus, race) in [
         (None, VictoryTarget::Religion),
@@ -1000,6 +1001,12 @@ fn a_seat_with_a_bonus_of_its_own_races_to_space_with_diplomacy_closed() {
     ] {
         assert_eq!(choice(&table(no_diplomacy, bonus)), Some(race), "{bonus:?}");
     }
+    // Three rivals are converted before the ship lands. Where nobody can be,
+    // Science is the race there too.
+    let four = |victories: &str| choice(&seated(4, victories, Some(2)));
+    assert_eq!(four(no_diplomacy), Some(VictoryTarget::Religion));
+    let no_faith = "science,culture,domination,score";
+    assert_eq!(four(no_faith), Some(VictoryTarget::Science));
     // With Diplomacy open every race is won about as often, and without Science
     // there is no launch.
     let every = "science,culture,religious,diplomatic,domination,score";

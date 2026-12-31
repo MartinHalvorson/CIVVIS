@@ -1610,11 +1610,63 @@ bonus, six players, the old opening and the new one on the same maps, two blocks
 600 maps won 294 of 300 against the Firaxis AI, where Religion won 274 (z 3.7), and
 216 against RHAI, where Religion won 237 (z 2.3). Together it is even, 58 maps to 57.
 Religion wins 35 to 50 turns sooner and is the choice at every other level, so it is
-the choice here.
+the choice here. (The Firaxis AI banded together against a founder in those games. Since
+#13233 it does not, and Religion won 148 of 150 to 141 for Science.)
 
 With every victory open there is nothing to gain, so Culture stays there. A seat that
 takes Religion now also stays in a race a rival contests, and goes over to Science,
 no longer Culture, when it founds none, as above Prince.
+
+### Four players with a bonus open on Religion too (2026-12-30)
+
+`tools/opening_audit.py` plays a lobby again: the seat as it chooses for itself, and
+dealt each other victory, on the same maps. It is for this section, whose choices have
+gone out of date within days. Its first reading, after the simulated rivals stopped
+banding together against a founder (#13233), Diplomacy closed, 150 maps a row (seeds
+from 890000000, 891000000, 892000000, 895000000 and 896000000):
+
+| Players | Difficulty | Rivals | The seat's own bonus | It opens on | Won | The other | Won | Gained / lost | z |
+|---|---|---|---|---|---:|---|---:|---:|---:|
+| 4 | Deity | RHAI | Emperor's | Science | 90 | Religion | **125** | 39 / 4 | 5.3 |
+| 4 | Deity | RHAI | Emperor's | Science | 88 | Religion | **118** | 36 / 6 | 4.6 |
+| 4 | Deity | RHAI | Emperor's | Science | 87 | Religion | **122** | 45 / 10 | 4.7 |
+| 4 | Deity | RHAI | Deity's | Science | 142 | Religion | 145 | 7 / 4 | 0.9 |
+| 4 | Deity | Firaxis | Emperor's | Science | 134 | Religion | **150** | 16 / 0 | 4.0 |
+| 4 | Immortal | RHAI | Emperor's | Science | 123 | Religion | **139** | 19 / 3 | 3.4 |
+| 4 | Emperor | RHAI | Emperor's | Science | 146 | Religion | 149 | 4 / 1 | 1.3 |
+| 6 | Deity | RHAI | Emperor's | Science | 82 | Religion | 88 | 25 / 19 | 0.9 |
+| 6 | Deity | RHAI | Deity's | Science | 140 | Religion | 133 | 6 / 13 | -1.6 |
+| 6 | Deity | Firaxis | Emperor's | Science | 144 | Religion | 149 | 5 / 0 | 2.2 |
+| 6 | Deity | Firaxis | Deity's | Science | 149 | Religion | 149 | 0 / 0 | 0.0 |
+| 6 | Immortal | RHAI | Emperor's | Science | 121 | Religion | 118 | 18 / 21 | -0.5 |
+| 6 | Deity | RHAI | King's | Religion | **51** | Science | 27 | 11 / 35 | -3.5 |
+| 6 | Deity | Firaxis | King's | Religion | **139** | Science | 119 | 4 / 24 | -3.8 |
+| 8 | Deity | RHAI | Emperor's | Science | **81** | Religion | 49 | 9 / 41 | -4.5 |
+| 10 | Deity | RHAI | Emperor's | Science | **77** | Religion | 28 | 7 / 56 | -6.2 |
+| 4 | Deity | Firaxis | none | Religion | **109** | Science | 8 | 0 / 101 | -10.0 |
+| 8 | Deity | Firaxis | none | Science | 24 | Religion | 34 | 25 / 15 | 1.6 |
+| 8 | Deity | Firaxis | none | Science | 24 | Religion | 22 | 16 / 18 | -0.3 |
+| 6 | Prince | Firaxis | none | Religion | **149** | Science | 141 | 1 / 9 | -2.5 |
+| 10 | Prince | RHAI | none | Science | **68** of 100 | Religion | 32 | 4 / 40 | -5.4 |
+
+So among four a seat with a bonus of Emperor's or more now opens on Religion, as one
+without does. Everywhere else the choice stands. Culture was the worst of the three in
+each of the five lobbies it was dealt in. With every victory open, ten players at Prince,
+all five openings won 96 to 99 of 100. (The ten-player Prince games were played before
+#13233, which changes nothing for RHAI's players there.)
+
+The changed seat, choosing for itself, before and after on the same maps, two blocks of
+150 each (from 896000000 and 897000000), four players, Diplomacy closed, Emperor's bonus:
+
+| Difficulty | Rivals | Before | After | Gained / lost | z |
+|---|---|---:|---:|---:|---:|
+| Deity | RHAI | 181 of 300 | **258** | 89 / 12 | 7.7 |
+| Deity | Firaxis | 264 | **298** | 35 / 1 | 5.7 |
+| Immortal | RHAI | 240 | **275** | 46 / 11 | 4.6 |
+
+With six players, no bonus, Diplomacy open or Religion closed all 120 games played
+were the same before and after. A conquest that takes nothing still leaves for Science there
+(`stalled_conquest_takes_science.rs`); that was not played again.
 
 ### Two looks for more Religious wins at Deity, neither with a gain (2026-12-30)
 
@@ -1642,6 +1694,13 @@ was `counterweight-from-the-first-convert`. It and the next three together
 `temple-claim-outranks-builders`) won 58 of 300 fresh maps (from 987000000), and the
 seat without them 60. None is switched on. The other nine read between +1.9 and -7.1
 points; the lowest was `converter-gets-no-pact`, z -2.2.
+
+In those games the Firaxis AI banded together against a founder, which cost the seat
+half its wins (`docs/DEITY_GENE_SCREEN.md`). Without that, on 900 new maps (from
+893000000), the same thirteen read between +9.3 and -3.3 points. The best two,
+`religious-veto-defence` (z 2.2) and `religion-seat-takes-the-debater` (z 1.4), won 102
+of 300 fresh maps together (from 894000000 and 894100000) and the seat without them 111.
+So still none is switched on. The reaches were not played again.
 
 ### With Religion and Diplomacy closed a live seat above Prince opens on Science (2026-12-30)
 
