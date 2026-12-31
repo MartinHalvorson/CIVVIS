@@ -1193,8 +1193,12 @@ class Story:
         for p, r in self.turns[turn].items():
             if r["gone"] or not r["met"]:
                 continue
-            rows[p] = {**r, "stage": 4 if r["launched"] or (r["distance"] or 0) > 0 else r["launches"],
-                       "flight": ratio(r["distance"], r["goal"]), "visits": ratio(r["tourists"], r["needed"]),
+            flying = r["launched"] or (r["distance"] or 0) > 0
+            flight = ratio(r["distance"], r["goal"])
+            # As in the tracker, arrivals outrank moving ships and then stopped or unconfirmed flights.
+            movement = 2 if (flight or 0) >= 1 else int(flying and (r["speed"] or 0) > 0)
+            rows[p] = {**r, "stage": 4 if flying else r["launches"], "movement": movement,
+                       "flight": flight, "visits": ratio(r["tourists"], r["needed"]),
                        "religion": ratio(r["converted"], r["religionTarget"])}
 
         def best(key, *ties):
@@ -1203,7 +1207,7 @@ class Story:
             return max((p for p in rows if rows[p][key]), key=rank, default=None)
 
         out = []
-        p = best("stage", "flight", "techs", "science")
+        p = best("stage", "movement", "flight", "techs", "science")
         if p is not None:
             r = rows[p]
             if r["stage"] == 4:
