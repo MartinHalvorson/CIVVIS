@@ -42,9 +42,12 @@ LANE_GENES = "deploy/lane-force-on"
 LEDGER = "docs/gene_ledger.json"
 #: What each batch of self-play measured of every gene.
 REPORTS = "docs/gene_screens"
-#: What each rule of a live Diplomatic seat was worth at Deity against RHAI.
-DEITY = "docs/gene_screens/studies/2026-12-26-deity-live-list.json"
-#: The least z that says something of one rule there: 599 were read together,
+#: What each rule of a live seat was worth at Deity: the seat, and its study.
+DEITY = {
+    "Diplomacy, against RHAI": "docs/gene_screens/studies/2026-12-26-deity-live-list.json",
+    "Religion, against Firaxis": "docs/gene_screens/studies/2026-12-31-deity-religion-list.json",
+}
+#: The least z that says something of one rule there: 600 were read together,
 #: and chance alone puts one past 3 in 80% of such studies, past 4 in 4%.
 DEITY_Z_BAR = 4.0
 
@@ -328,16 +331,16 @@ def self_play(tag: str, repo: Path = REPO) -> str:
     return f"{verdict}: {effect:+.2f} points of a seat's win rate with it on (z {z:+.1f}), newest {games}"
 
 
-def at_deity(tag: str, repo: Path = REPO) -> str:
-    """What `tag` was worth to a live Diplomatic seat at Deity against RHAI
+def at_deity(tag: str, study_path: str, repo: Path = REPO) -> str:
+    """What `tag` was worth to the live seat of one `DEITY` study
     (docs/DEITY_GENE_SCREEN.md, "What each live rule is worth at Deity")."""
-    path = repo / DEITY
+    path = repo / study_path
     if not path.exists():
-        return f"not known here (this checkout has no {DEITY})"
+        return f"not known here (this checkout has no {study_path})"
     study = json.loads(path.read_text(encoding="utf-8"))
     row = study["rules"].get(tag)
     if row is None:
-        return "not measured: not on the live Diplomatic list that day, or only a real game acts on it"
+        return "not measured: not on that seat's live list that day, or only a real game acts on it"
     points, error, z = row
     verdict = "helps" if z >= DEITY_Z_BAR else "hurts" if z <= -DEITY_Z_BAR else "no effect shown"
     return (f"{verdict}: {points:+.1f} ± {error:.1f} points of win rate with it on (z {z:+.1f}, "
@@ -369,7 +372,8 @@ def print_gene(tag: str, repo: Path = REPO) -> int:
           + (", ".join(f"{lane} ({LANE_GENES}/{lane}.txt)" for lane in lanes) if lanes else "no"))
     print(f"ledger default: {'on' if default_on else 'off' if default_on is not None else 'not ranked'}")
     print(f"self-play: {self_play(tag, repo)}")
-    print(f"Deity against RHAI: {at_deity(tag, repo)}")
+    for seat, study in DEITY.items():
+        print(f"Deity, {seat}: {at_deity(tag, study, repo)}")
     module = repo / "src/ai/advanced" / f"{flag}.rs"
     if module.exists():
         text = module.read_text(encoding="utf-8", errors="replace")

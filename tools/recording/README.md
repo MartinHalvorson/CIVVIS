@@ -50,11 +50,13 @@ When the person is back on that desktop it returns to its place. A window that i
 covered films at full speed and stays. `--stay` never moves it. Each move is a line in
 `films/TAG/screen.log`.
 
-A second cause is the game itself. Behind another app Civ VI waits 32 ms between pictures
-instead of 16, and macOS stretches such waits (App Nap). Game 11 was filmed at 5 to 8 pictures
-a second like that and at 29 once it was in front. Both are off while a table is filmed: the
-`NSAppSleepDisabled` preference of Civ VI and `InactiveTickIntervalInMS` in its
-`AppOptions.txt`. The owner's values are put back when the table ends.
+A second cause is the game itself. Civ VI draws only 5 to 8 pictures a second while another
+app is active, on any screen, and 29 when it is active itself. Turning off App Nap for it and
+its longer `InactiveTickIntervalInMS` did not help (Game 12). So when nobody has touched the
+Mac for two minutes the game becomes the active app, and when somebody does, the app before it
+is active again. While you use another app the film is choppy. If the picture freezes on the
+film's screen, the window goes back to its desktop for the rest of the game, and only this
+change of the active app goes on.
 
 The game's own logs are copied to the run's `game-logs` when the table ends.
 
@@ -128,8 +130,10 @@ captures, launches and conversions from every 25 turns, the recap cards and the 
 
 The victory tracker separates technology from launches and distance, and civics
 from visiting tourists. Science shows light-years and current speed after launch.
-Culture estimates come from the host. The city percentages use major counts and
-known city-state cities once all surviving majors have reported. A dash means
+Culture estimates come from the host. Religion and Domination use the current
+city counts and the previous round's world total, including city-states and
+Free Cities. The ≈ sign marks an estimate. Without a complete, unambiguous
+round in `Player_Stats.csv`, only the counts appear. A dash means
 the seats lack that number. When diplomatic victory is off, the last panel shows
 military strength.
 

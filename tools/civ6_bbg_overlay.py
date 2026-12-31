@@ -48,6 +48,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_ability_values as ability_values  # noqa: E402
+import civ6_bbg_buildings as structures  # noqa: E402
 import civ6_bbg_cities as cities  # noqa: E402
 import civ6_bbg_conditions as conditions  # noqa: E402
 import civ6_bbg_commanders as commanders  # noqa: E402
@@ -60,6 +61,7 @@ import civ6_bbg_production as production  # noqa: E402
 import civ6_bbg_retirements as retirements  # noqa: E402
 import civ6_bbg_specialists as specialists  # noqa: E402
 import civ6_bbg_supplies as supplies  # noqa: E402
+import civ6_bbg_wonders as wonders  # noqa: E402
 import civ6_congress as congress  # noqa: E402
 import civ6_cpl_units as military  # noqa: E402
 import civ6_fidelity as fidelity  # noqa: E402
@@ -2387,7 +2389,18 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     drop_level_above_ecstatic(modded)
     drop_modifiers_taken_away(modded, ours)
     preachers.apply(modded.tables, ours.file("buildings"), ours.file("wonders"))
-    written: dict[str, int] = {"Religious buildings": 10}
+    wonder_rows = wonders.apply(modded.tables, ours.file("wonders"))
+    named = {
+        row["BuildingType"].removeprefix("BUILDING_")
+        for row in modded.rows("Buildings") if fidelity.truthy(row.get("IsWonder"))
+    }
+    problems += wonders.census(stock.tables, modded.tables, named, wonder_rows)
+    structure_rows = structures.apply(
+        modded.tables, ours.file("buildings"), ours.file("districts"), ours.file("techs")
+    )
+    problems += structures.census(stock.tables, modded.tables, named, structure_rows)
+    written: dict[str, int] = {"Religious buildings": 10, "Wonder grants": len(wonder_rows),
+                               "Building and district grants": len(structure_rows)}
     districts = ours.file("districts")
     written["Stave Church"] = 2
     if district_economy_matches(modded.tables, districts):

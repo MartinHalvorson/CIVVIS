@@ -808,6 +808,123 @@ fn visible_rival_band_earns_censorship_without_private_civic_names() {
 }
 
 #[test]
+fn a_rapid_rise_against_our_domestic_tourists_can_outpace_the_clock() {
+    // Series 5 Game 1. Greece went from 64/155 to 148/229 while
+    // World Rankings still gave no ETA. Three turns later it read 3.
+    // Build the seat view first. Its native public readings arrive from
+    // World Rankings, including the negative estimate a simulation omits.
+    let mut g = board().player_decision_view(0);
+    g.world_era = 5;
+    g.players[0].government = Some("democracy".into());
+    g.players[0].civics.insert(crate::name!("space_race"));
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.denial_nearest_finish = true;
+    ai.culture_reads_the_engine_clock = true;
+    let start = g.turn;
+    let span = g
+        .standard_duration(super::super::denial_nearest_finish::CULTURE_CURVE_MIN_SPAN)
+        .max(2);
+    let report = |world: &mut Game, home, visitors, goal, turns| {
+        let stats = Arc::make_mut(&mut world.observed_public_empire_stats);
+        stats.get_mut(&0).unwrap().domestic_tourists = Some(home);
+        let other = stats.get_mut(&1).unwrap();
+        other.foreign_tourists = Some(visitors);
+        other.culture_tourists_required = Some(goal);
+        other.culture_turns_to_victory = Some(turns);
+    };
+    report(&mut g, 154, 64, 155, -1.0);
+    ai.record_culture_curves(&g, 0);
+    let blocks =
+        |ai: &AdvancedAi, g: &Game| ai.culture_defense_cards(g, 0).contains(&"music_censorship");
+    g.turn = start + span;
+    report(&mut g, 228, 148, 229, -1.0);
+    let mut fresh = ai.clone();
+    fresh.culture_curves.clear();
+    fresh.record_culture_curves(&g, 0);
+    assert!(!blocks(&fresh, &g));
+    ai.record_culture_curves(&g, 0);
+    assert_eq!(ai.rival_culture_pressures(&g)[&1], 50);
+    assert!(blocks(&ai, &g));
+    assert_eq!(ai.engine_culture_clock(&g, 1), Some(None));
+
+    // An early ban must not knock a large city out of its happiness band.
+    let mut capital = g.clone();
+    let city = capital.player_city_ids(0)[0];
+    capital.cities.get_mut(&city).unwrap().pop = 10;
+    let base = capital.city_amenity_surplus(&capital.cities[&city]);
+    for (surplus, safe) in [(5, false), (6, true), (3, false), (4, true)] {
+        Arc::make_mut(&mut capital.observed_city_amenity_adjustments).insert(city, surplus - base);
+        assert_eq!(blocks(&ai, &capital), safe, "surplus {surplus}");
+    }
+    capital.players[0]
+        .policies
+        .insert(crate::name!("music_censorship"));
+    let with_ban = capital.city_amenity_surplus(&capital.cities[&city]);
+    *Arc::make_mut(&mut capital.observed_city_amenity_adjustments)
+        .get_mut(&city)
+        .unwrap() += 4 - with_ban;
+    assert!(!blocks(&ai, &capital)); // Removing the card restores the higher band at +5.
+
+    // Before a real clock starts, keep the yields of our existing envoys.
+    let mut allies = g.clone();
+    allies.players[2].is_minor = true;
+    allies.players[0].policies.extend([
+        crate::name!("collective_activism"),
+        crate::name!("international_space_agency"),
+    ]);
+    assert_eq!(
+        ai.culture_defense_cards(&allies, 0),
+        ["future_counter_culture", "music_censorship"]
+    );
+    allies.players[0].envoys.push((2, 6));
+    assert_eq!(allies.suzerain_of(2), Some(0));
+    // Two diplomatic slots are already earning yields. Do not ask
+    // for a third until the government has room to carry all three.
+    assert_eq!(allies.gov_slots(0).diplomatic, 2);
+    assert!(!blocks(&ai, &allies));
+    allies.players[0].government = Some("digital_democracy".into());
+    assert_eq!(allies.gov_slots(0).diplomatic, 3);
+    assert_eq!(
+        ai.culture_defense_cards(&allies, 0),
+        [
+            "future_counter_culture",
+            "collective_activism",
+            "international_space_agency",
+            "music_censorship",
+        ]
+    );
+    // A government change can temporarily have one of these cards out
+    // of the plan even when it was in the player's previous deck.
+    allies.players[0]
+        .policies
+        .remove(&crate::name!("international_space_agency"));
+    allies.players[0]
+        .civics
+        .insert(crate::name!("globalization"));
+    assert!(allies.policy_available(0, crate::name!("international_space_agency")));
+    assert!(!blocks(&ai, &allies));
+    report(&mut allies, 228, 148, 229, 3.0);
+    let mut urgent = ai.clone();
+    urgent.record_culture_curves(&allies, 0);
+    assert_eq!(
+        urgent.culture_defense_cards(&allies, 0),
+        ["future_counter_culture", "music_censorship"]
+    );
+
+    for (home, visitors, target, eta) in [
+        (115, 148, 229, -1.0), // Another player sets the target.
+        (223, 134, 224, -1.0), // Just below 60 percent.
+        (228, 148, 229, 54.0), // A real, distant estimate.
+        (279, 175, 280, -1.0), // The numerical gap got wider.
+        (120, 82, 121, -1.0),  // The target fell.
+    ] {
+        report(&mut g, home, visitors, target, eta);
+        ai.record_culture_curves(&g, 0);
+        assert!(!blocks(&ai, &g), "{home} {visitors}/{target} {eta}");
+    }
+}
+
+#[test]
 fn atomic_censorship_slots_proactively_without_private_rival_civics() {
     let mut world = board();
     world.world_era = 6;

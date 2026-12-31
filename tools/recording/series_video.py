@@ -184,6 +184,21 @@ def camera(runs, films, spans):
     return gaps, frozen, changes, brief
 
 
+def opening_panels(start: float, ready: float, board: dict, captions: dict[float, dict]):
+    """Keep the first complete board on screen, with each caption at its own time."""
+    if ready <= start:
+        return
+    # The mixer uses the first panel all the way back to the cut. An order
+    # that starts later needs a clear frame before it, even on turn one.
+    visible = {start: {"orders": None, "notices": None, "mind": None}}
+    for when, fields in sorted(captions.items()):
+        if when >= ready:
+            break
+        visible[max(start, when)] = fields
+    for when, fields in visible.items():
+        yield when, {**board, **fields}
+
+
 def pieces(spans, films, panels, gaps=()):
     """Spans of wall time as pieces of the films, each with the panels that show in it."""
     out = []
@@ -583,13 +598,8 @@ class Board:
                 for state in self.state.values() for owner in (state.get("rivals") or []) + (state.get("minors") or [])
                 if owner["player"] not in self.table.seats for u in owner.get("units") or []}
         era = max([state.get("world_era") or 0 for state in self.state.values()] or [0])
-        # Never turn a fraction of the map into a world percentage. Until every live
-        # major has a city count the tracker shows raw numbers without percentages.
-        alive = [r["city"] for r in table if not r["gone"]]
-        minor_cities = sum(t["o"] in self.minors for t in self.towns.values())
-        total = sum(alive) + minor_cities if alive and None not in alive else None
         return {"turn": self.turn, "max": self.table.turns, "era": f"{ERAS[min(era, len(ERAS) - 1)]} Era", "width": self.width, "plots": plots,
-                "cityTotal": total, "diplomatic": not self.table.no_diplomacy,
+                "cityTotal": None, "diplomatic": not self.table.no_diplomacy,
                 "techTotal": self.tech_total, "civicTotal": self.civic_total,
                 "wars": [[self.civ(a), self.civ(b)] for a, b in sorted(self.wars or ())], "news": self.news[-5:][::-1], "over": None,
                 "rows": table, "units": units + list(seen.values()), "cities": [dict(t, minor=t["o"] >= self.table.count) for t in self.towns.values()],
@@ -1251,8 +1261,41 @@ def game_roster(board: Board, logs: Path) -> None:
     board.who.update(draw)
 
 
-def field_reports(board: Board, runs: list[Path]) -> dict[int, dict[int, tuple[int, int]]]:
-    """Production and land plus naval units, for the finished film's standings only.
+def player_rounds(path: Path, start: int) -> dict[int, list[dict]]:
+    rounds = {}
+    with path.open(encoding="utf-8-sig", errors="replace", newline="") as source:
+        for row in csv.DictReader(source, skipinitialspace=True):
+            try:
+                turn = int(row["Game Turn"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if turn >= start:
+                rounds.setdefault(turn, []).append(row)
+    return rounds
+
+
+def world_cities(records: list[dict], majors: list[str], second_log: list[dict] | None) -> int | None:
+    """All cities in a single round, including city-states outside the camera's view.
+
+    The game writes the major seats first and Free Cities last. A film can
+    end partway through a turn. Never divide by just the players seen so far.
+    """
+    names = [row.get("Player") for row in records]
+    if second_log is not None and names != [row.get("Player") for row in second_log]:
+        return None
+    minors = names[len(majors):]
+    if (not names or names[:len(majors)] != majors or names[-1] != "CIVILIZATION_FREE_CITIES"
+            or not all(names) or len(set(minors)) != len(minors) or set(minors).intersection(majors)):
+        return None
+    try:
+        counts = [int(row["Num Cities"]) for row in records]
+    except (KeyError, TypeError, ValueError):
+        return None
+    return sum(counts) if min(counts) >= 0 else None
+
+
+def field_reports(board: Board, runs: list[Path], events=()) -> dict[int, dict]:
+    """Standings and the world city count for the finished film only.
 
     Player_Stats names a civilization, not a seat. Never attribute a row to one
     of two identical civilizations. A later save replaces the earlier attempt
@@ -1260,10 +1303,15 @@ def field_reports(board: Board, runs: list[Path]) -> dict[int, dict[int, tuple[i
     """
     if not board.table.won:
         return {}
-    seats = {civ: p for p, (_, civ) in board.who.items() if civ and 0 <= p < board.table.count}
-    if len(seats) != board.table.count:
+    majors = [board.who.get(p, ("", ""))[1] for p in range(board.table.count)]
+    if not all(majors):
         return {}
-    reports: dict[int, dict[int, tuple[int, int]]] = {}
+    seats = {civ: p for p, civ in enumerate(majors)}
+    if len(seats) != len(majors):
+        seats = {}  # A repeated civ still contributes to the world total.
+    losses = {e["player"]: e["turn"] for _, _, e in events
+              if e["kind"] == "defeat" and isinstance(e.get("turn"), int) and "player" in e}
+    reports = {}
     for i, run in enumerate(runs):
         start = 1
         if i:
@@ -1275,26 +1323,28 @@ def field_reports(board: Board, runs: list[Path]) -> dict[int, dict[int, tuple[i
         stats = run / "game-logs" / "Player_Stats.csv"
         if not stats.is_file():
             continue
-        seen = set()
-        with stats.open(encoding="utf-8-sig", errors="replace", newline="") as source:
-            records = csv.DictReader(source, skipinitialspace=True)
-            for row in records:
+        extra = stats.with_name("Player_Stats_2.csv")
+        second_log = player_rounds(extra, start) if extra.is_file() else None
+        for turn, group in player_rounds(stats, start).items():
+            copies = Counter(row.get("Player") for row in group)
+            seats_here = {}
+            for row in group:
                 seat = seats.get(row.get("Player"))
-                if seat is None:
+                if seat is None or copies[row["Player"]] != 1:
                     continue
                 try:
-                    turn = int(row["Game Turn"])
-                    if turn < start:
-                        continue
-                    if (turn, seat) in seen:
-                        reports.get(turn, {}).pop(seat, None)
-                        continue
-                    seen.add((turn, seat))
                     prod, land, sea = (int(row[k]) for k in ("Production", "Land Units", "Naval Units"))
                 except (KeyError, TypeError, ValueError):
                     continue
                 if min(prod, land, sea) >= 0:
-                    reports.setdefault(turn, {})[seat] = (prod, land + sea)
+                    seats_here[seat] = (prod, land + sea)
+            if seats_here:
+                reports[turn] = {"field": seats_here}
+            # A player defeated partway through a turn may already have a row.
+            alive = [civ for p, civ in enumerate(majors) if p not in losses or losses[p] > turn or copies[civ]]
+            total = world_cities(group, alive, None if second_log is None else second_log.get(turn, []))
+            if total:
+                reports.setdefault(turn, {})["cityTotal"] = total
     return reports
 
 
@@ -1423,7 +1473,7 @@ def draw_cards(folder: Path, cards: list[dict]) -> tuple[list, list]:
     return card_pieces(folder, cards)
 
 
-def draw_recaps(folder: Path, recaps: list[tuple[float, dict]]) -> list[tuple[float, dict]]:
+def draw_recaps(folder: Path, recaps: list[tuple[float, dict]], reports: dict[int, dict] | None = None) -> list[tuple[float, dict]]:
     """Each recap card as a piece, with the moment it goes before."""
     if not recaps:
         return []
@@ -1433,7 +1483,8 @@ def draw_recaps(folder: Path, recaps: list[tuple[float, dict]]) -> list[tuple[fl
             # A victory on a recap turn needs both pictures, at different times.
             prefix = "recap-final" if card.get("over") else "recap"
             picture = folder / f"{prefix}-{card['turn']}.jpg"
-            page.draw(card, picture)
+            total = (reports or {}).get(card["turn"] - 1, {}).get("cityTotal")
+            page.draw({**card, "cityTotal": total}, picture)
             out.append((at, {"still": str(picture), "from": 0, "to": CARD_SECONDS["recap"], "panels": []}))
     finally:
         page.close()
@@ -1520,7 +1571,8 @@ def describe(title: str, args, table: Table, board: Board, chapters: list[tuple[
              "The editor adds them after play ends.",
              "Under the map are the goal, plan and reasons that the CIVVIS player on camera wrote down while it played.",
              "Every 25 turns a card shows the trends, the ranking and what has happened since the last one.",
-             "City shares include the known city-states. Dashes mean a reading is unavailable. "
+             "City shares (≈) compare current counts with the previous turn’s world total, including city-states and Free Cities. "
+             "Dashes mean a reading is unavailable. "
              "Science shows completed space projects, then light-years traveled and speed per turn.", "", "Chapters",
              *(f"{clock(at)} {name}" for at, name in chapters), "", "CIVVIS  ·  https://civvis.ai", ""]
     if interruptions:
@@ -1586,7 +1638,7 @@ def main() -> int:
     for _, _, event in events:
         board.introduce(event)
     game_roster(board, runs[0] / "game-logs")
-    reports = field_reports(board, runs)
+    reports = field_reports(board, runs, events)
     if args.minutes:
         stop = spans[0][0] + args.minutes * 60
         spans = [(a, min(b, stop)) for a, b in spans if a < stop]
@@ -1641,11 +1693,12 @@ def main() -> int:
         def put(at: float, shot: dict) -> None:
             path = work / f"{len(panels):05d}.jpg"
             # The current turn can include rows written after this picture.
-            page.draw({**common, "score": args.score, **shot, "field": reports.get(shot["turn"] - 1)}, path)
+            page.draw({**common, "score": args.score, **shot, **reports.get(shot["turn"] - 1, {})}, path)
             if shot.get("orders") or shot.get("notices"):
                 hold_turns[str(path)] = {order["turn"] for k in ("orders", "notices") for order in shot.get(k) or []}
             panels.append({"wall": at, "picture": str(path), "orders": shot.get("orders") is not None})
         waiting = set(table.seats)                                   # the first picture has every CIVVIS seat's board
+        early_captions = {}
         orders = notices = mind = None
         for at in moments:
             # Even a short preview needs the same first complete board as the film.
@@ -1666,10 +1719,15 @@ def main() -> int:
                 if event["kind"] == "state":
                     waiting.discard(seat)
             if waiting:
+                if at in changes or at in brief or at in turns or at in rounds:
+                    early_captions[at] = {"orders": orders, "notices": notices, "mind": mind}
                 continue
             new = board.turn not in first_at
             first_at.setdefault(board.turn, at)
             shot = board.shot()
+            if not panels:
+                for when, panel in opening_panels(spans[0][0], at, shot, early_captions):
+                    put(when, panel)
             story.note(shot)
             if new and board.turn % RECAPS == 0:
                 recaps.append((at, {**about, **story.recap(board.turn, board.turn - RECAPS, board.news)}))
@@ -1690,7 +1748,7 @@ def main() -> int:
     say(f"{len(panels)} panels in {time.time() - began:.0f} s")
 
     reels = sorted(film for found in films.values() for film in found)
-    recaps = draw_recaps(work, recaps)
+    recaps = draw_recaps(work, recaps, reports)
     whole = [card for at, card in recaps if at == float("inf")]           # how the game went, before the closing record
     recaps = [(at, card) for at, card in recaps if at != float("inf")]
     first_at[min(first_at)] = spans[0][0]

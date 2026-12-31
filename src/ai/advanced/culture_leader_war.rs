@@ -39,6 +39,11 @@
 //! does it loses nothing by it. Free seats spare each other: most of them play for
 //! Culture, and a table that fought its own leader lost more games to a stranger.
 //!
+//! **The seat that plays for Religion stays out of it when the leader is a person**
+//! (2026-12-31, [`AdvancedAi::converts_a_person`]). At war they may condemn every
+//! Missionary it sends. The others fight as before. A strong person among four won 187
+//! of 300 games against three that all fought and 149 against two that did.
+//!
 //! Part of `adaptive-early-victory`. A live Civilization VI seat keeps the
 //! genes it was given, with one exception: **the Workshop's rivals answer a person
 //! who runs away with the game** ([`AdvancedAi::a_person_runs_away`]). Whoever knows
@@ -143,6 +148,7 @@ impl AdvancedAi {
             && g.players[rival].alive
             && g.players[rival].is_major()
             && g.has_met(pid, rival)
+            && !self.converts_a_person(g, pid, rival)
             && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
             && (!self.plays_as_a_live_seat(g, pid) || self.a_person_runs_away(g, pid, rival))
             && ((!self.large_no_barbarians_planning_game(g)
@@ -152,6 +158,19 @@ impl AdvancedAi {
                     && (self.answers_an_ordinary_leader(g, pid, rival)
                         || self.science_seat_among_three(g, pid)
                         || Self::knows_most(g, rival)))
+    }
+
+    /// Whether we play for Religion with a faith of our own and `rival` is a person: we
+    /// open no war over their race and may be their friend, so that our Missionaries
+    /// reach their cities.
+    pub(super) fn converts_a_person(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        self.plays_planning_rules()
+            && self.victory_target == Some(VictoryTarget::Religion)
+            && g.victory_conditions.religious
+            && g.players[pid].religion.is_some()
+            && g.is_human_seat(rival)
+            && !g.is_human_seat(pid)
+            && !self.plays_as_a_live_seat(g, pid)
     }
 
     /// Whether we play for Science among three, where the leader of the Culture

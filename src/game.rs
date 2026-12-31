@@ -1,6 +1,7 @@
 //! Core turn engine (mirrors civvis/game.py — same mechanics and action protocol).
 use crate::shared_sort::SharedSort;
 use serde::ser::SerializeMap;
+mod army_sums;
 mod duel_deals;
 #[cfg(test)]
 mod favor_migration_tests;
@@ -427,9 +428,13 @@ mod lake_shore_tests;
 #[cfg(test)]
 mod league_abilities_tests;
 #[cfg(test)]
+mod league_buildings_tests;
+#[cfg(test)]
 mod league_cards_tests;
 #[cfg(test)]
 mod league_constants_tests;
+#[cfg(test)]
+mod league_wonders_tests;
 #[cfg(test)]
 mod older_rules_tests;
 #[cfg(test)]
@@ -4981,8 +4986,12 @@ struct MemoryUnder {
     sight: TileBits,
     /// The turn the pass marked every covered tile seen on.
     turn: u32,
-    /// Fast-skip memo for `Game::record_turn_visibility` sharing `sight` so
-    /// no extra heap `TileBits` is allocated or cloned on `SharedVec` detach.
+    /// Fast-skip memo for `Game::record_turn_visibility`: the ground on which
+    /// it has recorded every foreign unit, on `turn_vis_turn` and under the
+    /// stamps below. Not `sight`, which may stay wider than the last pass for
+    /// the cities' sake. No unit was looked for on that extra ground.
+    turn_vis_sight: TileBits,
+    turn_vis_turn: u32,
     turn_vis_unit_epoch: u64,
     turn_vis_seat_epoch: u64,
     turn_vis_extra_stamp: u64,
@@ -5237,6 +5246,7 @@ pub struct Units(
     u64,
     u64,
     [u32; OWNER_SIGHT_EPOCH_SLOTS],
+    army_sums::ArmySums,
 );
 
 impl Default for Units {
@@ -5256,6 +5266,7 @@ impl Default for Units {
             0,
             next_units_sight_gen(),
             [0; OWNER_SIGHT_EPOCH_SLOTS],
+            army_sums::ArmySums::default(),
         )
     }
 }
@@ -5279,6 +5290,7 @@ impl Clone for Units {
             self.11,
             self.12,
             self.13,
+            self.14.clone(),
         )
     }
 }
@@ -5301,6 +5313,7 @@ impl Units {
             0,
             next_units_sight_gen(),
             [0; OWNER_SIGHT_EPOCH_SLOTS],
+            army_sums::ArmySums::default(),
         )
     }
 
@@ -5333,6 +5346,12 @@ impl Units {
         self.11 = self.11.wrapping_add(1);
         self.10 = self.11;
         self.12 = next_units_sight_gen();
+        self.14.forget_all();
+    }
+
+    #[inline]
+    fn army_sums(&self) -> &army_sums::ArmySums {
+        &self.14
     }
 
     /// Epoch guaranteed unchanged as long as every unit mutation since it was
@@ -5399,6 +5418,7 @@ impl Units {
         self.2 = self.2.wrapping_add(1);
         let unit = Arc::make_mut(Arc::make_mut(&mut self.0).get_mut(id)?);
         let old_owner = unit.owner;
+        let old_strength = (unit.kind, unit.hp, unit.formation);
         let old_patrol = (unit.air_patrol, unit.air_patrol_pos);
         let old_sight = (unit.kind, unit.pos, unit.promotions.len());
         let old_promo_sum: u64 = if unit.promotions.is_empty() {
@@ -5425,6 +5445,10 @@ impl Units {
         if owner_changed || unit.kind != old_sight.0 {
             self.7.set(None);
             self.8.set(None);
+        }
+        if owner_changed || (unit.kind, unit.hp, unit.formation) != old_strength {
+            self.14.forget(old_owner);
+            self.14.forget(unit.owner);
         }
         let patrol_changed = (unit.air_patrol, unit.air_patrol_pos) != old_patrol;
         if patrol_changed {
@@ -5646,9 +5670,11 @@ impl Units {
             .insert(id, Arc::new(unit))
             .map(arc_into_unit);
         self.bump_owner_sight(new_owner);
+        self.14.forget(new_owner);
         if let Some(prev_unit) = prev.as_ref() {
             if prev_unit.owner != new_owner {
                 self.bump_owner_sight(prev_unit.owner);
+                self.14.forget(prev_unit.owner);
             }
         }
         if new_patrol || prev.as_ref().is_some_and(|u| u.air_patrol) {
@@ -5672,6 +5698,7 @@ impl Units {
         let prev = Arc::make_mut(&mut self.0).remove(id).map(arc_into_unit);
         if let Some(prev_unit) = prev.as_ref() {
             self.bump_owner_sight(prev_unit.owner);
+            self.14.forget(prev_unit.owner);
         }
         if prev.as_ref().is_some_and(|u| u.air_patrol) {
             self.4 = self.4.wrapping_add(1);
@@ -5843,6 +5870,7 @@ impl FromIterator<(u32, Unit)> for Units {
             0,
             next_units_sight_gen(),
             [0; OWNER_SIGHT_EPOCH_SLOTS],
+            army_sums::ArmySums::default(),
         )
     }
 }
@@ -15568,15 +15596,7 @@ impl Game {
     /// `DiplomacyRibbon.lua` rounds `GetMilitaryStrengthWithoutTreasury`.
     /// Round the sum once, including any units outside the observer's sight.
     fn military_power_reading(&self, pid: usize, ribbon: bool) -> f64 {
-        let power_table = UnitPowerTable::get(&self.rules);
-        let represented = self.units.with_owner_ids(pid, |uids| {
-            let mut sum = 0.0;
-            for &uid in uids {
-                let u = &self.units[&uid];
-                sum += self.unit_military_power(power_table, u);
-            }
-            sum
-        });
+        let represented = self.army_strength(pid);
         let represented = if ribbon {
             (represented + 0.5).floor()
         } else {

@@ -1648,7 +1648,9 @@ impl AdvancedAi {
         // defender can then walk early enough to meet a visible prewar mass.
         let frontier_post = if !g.host_observed.is_empty()
             && g.turn >= 16
-            && (g.turn <= 44 || crate::mirror::modeled_major_player_count(g) == 2)
+            && (g.turn <= 44
+                || self.plays_planning_rules()
+                || crate::mirror::modeled_major_player_count(g) == 2)
         {
             self.owned_pass(g, OrderStep::CentreGarrison, |ai, g| {
                 ai.stage_native_frontier_prewar(g, pid, &held_readiness)

@@ -658,7 +658,7 @@ def brotli_copies(hit: Hit, check) -> None:
     check("and its renderer",
           renderer["body"] == "asset:/assets/app.js.br" and renderer["contentEncoding"] == "br",
           f"got {renderer['body']!r} {renderer['contentEncoding']!r}")
-    # Its two parts (beta/engine_halves.mjs), by names of their own.
+    # Its parts (beta/engine_halves.mjs), by names of their own.
     for part in ("/assets/engine-halves/0123456789abcdef.wasm", "/test/assets/engine-halves/0123456789abcdef.wasm"):
         packed = hit(path=part + V, accepts="gzip, br", compressed=True)
         check(f"{part} is served from its brotli copy",

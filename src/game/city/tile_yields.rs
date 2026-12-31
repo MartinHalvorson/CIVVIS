@@ -12,6 +12,11 @@ use super::*;
 pub(super) struct BuildingTileYields {
     cereal_resource_food: f64,
     fresh_water_tile_food: f64,
+    /// On fresh water under any improvement but a Farm: the league's Palgum.
+    fresh_water_improved_food: f64,
+    farm_production: f64,
+    terrace_farm_production: f64,
+    fishery_production: f64,
     coast_tile: Yields,
     unimproved_coast_production: f64,
     coastal_resource_production: f64,
@@ -34,6 +39,10 @@ impl BuildingTileYields {
         Some(match effect {
             "cereal_resource_food" => &mut self.cereal_resource_food,
             "fresh_water_tile_food" => &mut self.fresh_water_tile_food,
+            "fresh_water_improved_food" => &mut self.fresh_water_improved_food,
+            "farm_production" => &mut self.farm_production,
+            "terrace_farm_production" => &mut self.terrace_farm_production,
+            "fishery_production" => &mut self.fishery_production,
             "coast_tile_food" => &mut self.coast_tile.food,
             "coast_tile_gold" => &mut self.coast_tile.gold,
             "unimproved_coast_production" => &mut self.unimproved_coast_production,
@@ -61,6 +70,10 @@ impl BuildingTileYields {
     fn add(&mut self, other: &Self) {
         self.cereal_resource_food += other.cereal_resource_food;
         self.fresh_water_tile_food += other.fresh_water_tile_food;
+        self.fresh_water_improved_food += other.fresh_water_improved_food;
+        self.farm_production += other.farm_production;
+        self.terrace_farm_production += other.terrace_farm_production;
+        self.fishery_production += other.fishery_production;
         self.coast_tile.add(other.coast_tile);
         self.unimproved_coast_production += other.unimproved_coast_production;
         self.coastal_resource_production += other.coastal_resource_production;
@@ -77,6 +90,7 @@ impl BuildingTileYields {
     fn ashore(&self) -> Self {
         Self {
             coast_tile: Yields::default(),
+            fishery_production: 0.0,
             unimproved_coast_production: 0.0,
             coastal_resource_production: 0.0,
             coast_resource_science: 0.0,
@@ -105,6 +119,7 @@ impl WonderTileYields {
         Some(match effect {
             "city_floodplain_science" => &mut self.floodplain.science,
             "city_floodplain_production" => &mut self.floodplain.production,
+            "city_floodplain_food" => &mut self.floodplain.food,
             "city_coast_science" => &mut self.coast.science,
             "city_coast_culture" => &mut self.coast.culture,
             "city_coast_faith" => &mut self.coast.faith,
@@ -266,6 +281,15 @@ fn read_row<T: Default>(
     any.then_some(row)
 }
 
+/// What the league's Chichen Itza, Mont St. Michel and Huey Teocalli add to the tiles
+/// of their owner's whole empire.
+#[derive(Clone, Copy, Default)]
+struct LeagueWonderLand {
+    rainforest: Yields,
+    floodplain: Yields,
+    lake_culture: f64,
+}
+
 /// What the Governors established in a city add to its tiles.
 #[derive(Clone)]
 struct GovernorTileYields {
@@ -289,6 +313,7 @@ pub(in crate::game) struct CityTileBonuses {
     neighbors: Arc<AdjYieldNeighborMask>,
     /// With what a card pays for improved strategic resources.
     pantheon: Option<PantheonTileYields>,
+    league_wonders: LeagueWonderLand,
     /// Auckland's, on coast and lakes.
     pub(super) auckland_production: f64,
     governor: Option<GovernorTileYields>,
@@ -479,7 +504,9 @@ impl Game {
             }
             _ => None,
         };
-        let watered = |buildings: &BuildingTileYields| buildings.fresh_water_tile_food != 0.0;
+        let watered = |buildings: &BuildingTileYields| {
+            buildings.fresh_water_tile_food != 0.0 || buildings.fresh_water_improved_food != 0.0
+        };
         Wanted {
             partner,
             sea_resources: !tile.pillaged && tile.improvement == Some(names.fishery),
@@ -781,6 +808,15 @@ impl Game {
         if matches!(tile.feature.as_deref(), Some("forest" | "jungle")) {
             yields.faith += bonuses.empire_woods_rainforest_faith;
         }
+        if tile.feature == Some(crate::name!("jungle")) {
+            yields.add(bonuses.league_wonders.rainforest);
+        }
+        if is_lake {
+            yields.culture += bonuses.league_wonders.lake_culture;
+        }
+        if feature & WYT_F_FLOODPLAIN != 0 {
+            yields.add(bonuses.league_wonders.floodplain);
+        }
         if let Some(wonders) = &bonuses.wonders {
             let is_floodplain = feature & WYT_F_FLOODPLAIN != 0;
             if is_floodplain {
@@ -868,8 +904,20 @@ impl Game {
         if tables.is_cereal(tile.resource) {
             yields.food += buildings.cereal_resource_food;
         }
+        let improvement = tile.improvement.filter(|_| !tile.pillaged);
+        let farm = improvement == Some(CityYieldNames::get().farm);
         if tile.has_river() || beside.fresh_water {
             yields.food += buildings.fresh_water_tile_food;
+            if improvement.is_some() && !farm {
+                yields.food += buildings.fresh_water_improved_food;
+            }
+        }
+        if farm {
+            yields.production += buildings.farm_production;
+        } else if improvement == Some(crate::name!("terrace_farm")) {
+            yields.production += buildings.terrace_farm_production;
+        } else if improvement == Some(CityYieldNames::get().fishery) {
+            yields.production += buildings.fishery_production;
         }
         if terrain & WYT_T_COAST_OR_LAKE != 0 {
             yields.add(buildings.coast_tile);
@@ -948,6 +996,7 @@ impl Game {
             neighbors: self.adj_yield_neighbor_mask(tables),
             pantheon: self.pantheon_tile_yields(pid, tables, names),
             auckland_production,
+            league_wonders: self.league_wonder_land(pid),
             governor,
             buildings,
             wonders,
@@ -966,6 +1015,26 @@ impl Game {
             last_best_west: self.has_last_best_west(pid),
             great_mountains: self.has_great_mountains(pid),
             leader_land: self.leader_land(pid),
+        }
+    }
+
+    fn league_wonder_land(&self, pid: usize) -> LeagueWonderLand {
+        if !self.base_ruleset.uses_bbg() || !self.cities.player_has_any_wonder(pid) {
+            return LeagueWonderLand::default();
+        }
+        let empire = |effect: Name| self.empire_wonder_effect(pid, effect);
+        LeagueWonderLand {
+            rainforest: Yields {
+                production: empire(crate::name!("empire_rainforest_production")),
+                culture: empire(crate::name!("empire_rainforest_culture")),
+                ..Yields::default()
+            },
+            floodplain: Yields {
+                food: empire(crate::name!("empire_floodplain_food")),
+                culture: empire(crate::name!("empire_floodplain_culture")),
+                ..Yields::default()
+            },
+            lake_culture: empire(crate::name!("empire_lake_culture")),
         }
     }
 
