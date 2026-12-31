@@ -33015,7 +33015,7 @@ CivvisQueue = {
 CivvisQueue.reset = function(turn)
 	local q = CivvisQueue;
 	-- A turn can end with orders still queued. Count each unsent row once.
-	if q.count > 0 then q.giveUp(q.turn, "turn_over"); end
+	if q.count > 0 then q.retire(q.turn, "turn_over"); end
 	q.pending = {}; q.order = {}; q.count = 0; q.watching = 0; q.turn = turn; q.ticks = 0;
 	q.lastWalkTick = nil;
 	q.warRequests = {};
@@ -35839,14 +35839,17 @@ CivvisPace.lingers = function()
 	return p.busy(now) or (p.nextAt ~= nil and now < p.nextAt);
 end;
 
-CivvisQueue.giveUp = function(turn, why)
+CivvisQueue.retire = function(turn, why)
 	local q = CivvisQueue;
-	why = why or "stalled";
 	for subject, entry in pairs(q.pending) do
 		q.refuseRest(subject, entry, "queue_" .. why);
 	end
 	q.pending = {}; q.order = {}; q.count = 0; q.watching = 0; q.reciprocal = nil;
 	q.report(turn, why);
+end;
+
+CivvisQueue.giveUp = function(turn)
+	CivvisQueue.retire(turn, "stalled");
 end;
 
 -- --------------------------------------------------------- host-grounded board
@@ -41388,7 +41391,7 @@ CivvisQueue.observeCongressHandback = function(turn, player)
 	-- fresh production repair to their normal handlers.
 	if cfg.Hotseat == true and cfg.HotseatFreeForAll == true
 			and q.turn == turn and q.pendingCount() > 0 then
-		q.giveUp(turn, "turn_over");
+		q.retire(turn, "turn_over");
 		CivvisFrames.settled = true;
 	end
 	local w = q.endTurnWait;

@@ -54,6 +54,7 @@ local code = table.concat({
     extract("(CivvisQueue%.dropWatch = function%(.-\nend;)"),
     extract("(CivvisQueue%.refuseRest = function%(.-\nend;)"),
     extract("(CivvisQueue%.report = function%(.-\nend;)"),
+    extract("(CivvisQueue%.retire = function%(.-\nend;)"),
     extract("(CivvisQueue%.giveUp = function%(.-\nend;)"),
     extract("(CivvisQueue%.pendingCount = function%(.-end;)"),
     extract("(CivvisFrames%.repairProduction = function%(.-\nend;)"),
