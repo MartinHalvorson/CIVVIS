@@ -308,6 +308,34 @@ fn the_edge_follows_the_map_seam() {
 }
 
 #[test]
+fn a_globe_shares_the_edge_until_its_ground_changes() {
+    let (ocean, units, _) = at_sea(1, true);
+    let class = ocean.unit_traversal(units[0]).unwrap();
+    let mut g = known_board();
+    let mut boards = Vec::new();
+    for frequency in [5, 6] {
+        g.map = crate::world::WorldMap::globe(frequency);
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+        }
+        let fog = *g.map.tiles.keys().nth(40).unwrap();
+        let tile = g.map.tiles.get_mut(&fog).unwrap();
+        tile.terrain = crate::name!("unknown");
+        tile.assumed_navigable = true;
+        assert!(check_edge(&g, class, false).is_empty());
+        let shore = *g.nbrs(fog).iter().next().unwrap();
+        g.map.tiles.get_mut(&shore).unwrap().terrain = crate::name!("coast");
+        assert_eq!(check_edge(&g, class, false), [fog]);
+        assert_eq!(check_edge(&g, class, true), [fog]);
+        boards.push((g.clone(), fog));
+    }
+    for (board, fog) in &boards {
+        assert_eq!(check_edge(board, class, false), [*fog]);
+        assert_eq!(check_edge(board, class, true), [*fog]);
+    }
+}
+
+#[test]
 fn a_shared_edge_does_not_share_safe_or_occupied_goals() {
     let (g, corps, _) = at_sea(2, true);
     let ai = crusader();

@@ -67,45 +67,41 @@ fn water_edge(g: &Game, class: TraversalClass) -> impl Iterator<Item = Pos> + '_
 /// only after a unit finds it safe. Danger, spacing, distance and routes
 /// can all change while the ground stays the same.
 fn visit_water_edge(g: &Game, class: TraversalClass, mut visit: impl FnMut(Pos, &mut Option<i32>)) {
-    #[cfg(any(test, feature = "embedded-orders"))]
-    {
-        use crate::world::Topology;
+    use crate::world::Topology;
 
-        struct Shore {
-            board: (u64, i32, i32, Topology),
-            class: TraversalClass,
-            rules: u64,
-            edge: Vec<(Pos, Option<i32>)>,
-        }
-        thread_local! {
-            static LAST: RefCell<Option<Shore>> = const { RefCell::new(None) };
-        }
-        let map = &g.map;
-        if matches!(map.topology, Topology::Cylinder | Topology::Rectangle)
-            && map.sphere().is_none()
-            && map.portal_zones().is_none()
-            && map.tiles.state_id() != 0
-        {
-            return LAST.with_borrow_mut(|last| {
-                // Equal epochs can belong to sibling maps with different edits.
-                let board = (map.tiles.state_id(), map.width, map.height, map.topology);
-                let rules = g.rules.id();
-                let shore = match last {
-                    Some(old) if old.board == board && old.class == class && old.rules == rules => {
-                        old
-                    }
-                    slot => slot.insert(Shore {
-                        board,
-                        class,
-                        rules,
-                        edge: water_edge(g, class).map(|goal| (goal, None)).collect(),
-                    }),
-                };
-                for (goal, score) in &mut shore.edge {
-                    visit(*goal, score);
-                }
-            });
-        }
+    struct Shore {
+        board: (u64, i32, i32, Topology),
+        class: TraversalClass,
+        rules: u64,
+        edge: Vec<(Pos, Option<i32>)>,
+    }
+    thread_local! {
+        static LAST: RefCell<Option<Shore>> = const { RefCell::new(None) };
+    }
+    let map = &g.map;
+    // A globe's name says which solid it is cut from and how finely.
+    let named = matches!(
+        map.topology,
+        Topology::Cylinder | Topology::Rectangle | Topology::Globe(_) | Topology::Solid(..)
+    );
+    if named && map.portal_zones().is_none() && map.tiles.state_id() != 0 {
+        return LAST.with_borrow_mut(|last| {
+            // Equal epochs can belong to sibling maps with different edits.
+            let board = (map.tiles.state_id(), map.width, map.height, map.topology);
+            let rules = g.rules.id();
+            let shore = match last {
+                Some(old) if old.board == board && old.class == class && old.rules == rules => old,
+                slot => slot.insert(Shore {
+                    board,
+                    class,
+                    rules,
+                    edge: water_edge(g, class).map(|goal| (goal, None)).collect(),
+                }),
+            };
+            for (goal, score) in &mut shore.edge {
+                visit(*goal, score);
+            }
+        });
     }
     for goal in water_edge(g, class) {
         visit(goal, &mut None);
