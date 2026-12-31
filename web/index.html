@@ -4242,6 +4242,27 @@
     flex: 0 1 auto; width: auto; min-width: 0; min-height: 24px; height: 24px; margin: 0;
     padding-block: 0; font-size: var(--type-small); font-weight: 800;
   }
+  .unit-paths { container-type: inline-size; gap: 4px; }
+  .unit-paths label { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .unit-paths label > span { border-bottom: 2px solid var(--gold); }
+  .unit-paths label:last-child > span { border-bottom-style: dashed; }
+  .unit-paths select {
+    width: auto; height: 24px; margin: 0; padding: 0 3px;
+    font: inherit; font-weight: 800;
+  }
+  @container (max-width: 270px) {
+    .unit-paths .long-label { display: none; }
+    .unit-paths label { gap: 3px; font-size: 11px; }
+    .unit-paths select { padding-inline: 1px; }
+  }
+  @container (max-width: 195px) {
+    .unit-paths label { position: relative; }
+    .unit-paths select { appearance: none; width: 53px; padding: 0 10px 0 3px; }
+    .unit-paths label::after {
+      content: ""; position: absolute; right: 4px; pointer-events: none;
+      border: 3px solid transparent; border-bottom: 0; border-top: 4px solid currentColor;
+    }
+  }
   /* Back on the left, on to the right, the nearest in the middle, and each as
      wide as its words ask on the narrowest deck. */
   .seek-row { display: grid; grid-template-columns: 1.4fr 1.2fr 1fr 1fr 1.2fr 1.4fr; gap: 4px; margin-top: 6px; }
@@ -8727,7 +8748,7 @@ CIVVIS AI fix</a>
           } catch (e) {}
         </script>
         <!-- Under New game and Pause (operator 2026-12-30): how fast the
-             simulation may play, then the buttons that take it back and on
+             simulation may play, unit paths, then the buttons to go back and on
              (`TURN_SEEK`, app_setup.js). -->
         <label class="pace-row" title="The fastest the simulation may play. None is as fast as this computer can; every other choice is a cap, in turns a second down to one and in seconds a turn below it"><span>Speed Ceiling:</span>
           <select id="specspeed" aria-label="Speed ceiling">
@@ -8741,6 +8762,30 @@ CIVVIS AI fix</a>
             <option value="10000">10 s/turn</option>
           </select>
         </label>
+        <div class="pace-row unit-paths" role="group" aria-label="Unit movement in turns">
+          <label title="Solid lines show where each unit moved over the last turns">
+            <span><span class="long-label">Unit </span>Tail</span>
+            <select id="unittail" aria-label="Unit tail turns">
+              <option value="0">Off</option>
+              <option value="1" selected>1 turn</option>
+              <option value="2">2 turns</option>
+              <option value="3">3 turns</option>
+              <option value="4">4 turns</option>
+              <option value="5">5 turns</option>
+            </select>
+          </label>
+          <label title="Dashed lines show where each unit is expected to move. Watch as a civilization to see only its plans.">
+            <span>Future<span class="long-label"> Path</span></span>
+            <select id="unitfuture" aria-label="Future path turns">
+              <option value="0">Off</option>
+              <option value="1" selected>1 turn</option>
+              <option value="2">2 turns</option>
+              <option value="3">3 turns</option>
+              <option value="4">4 turns</option>
+              <option value="5">5 turns</option>
+            </select>
+          </label>
+        </div>
         <div class="seek-row" id="seek-row" role="group" aria-label="Move the simulation to another turn">
           <button type="button" data-seek-era="-1" title="Go back to the start of this era or, from there, of the era before">−era</button>
           <button type="button" data-seek="-10" title="Go back 10 turns">−10</button>
@@ -9329,17 +9374,6 @@ CIVVIS AI fix</a>
           <div class="view-row"><span>Watch as</span>
             <select id="viewplayer" aria-label="Observation perspective" title="Switch between full Spectator map visibility and any individual civilization’s fog-of-war view">
               <option value="spectator">Spectator - Full Map Visibility</option>
-            </select>
-          </div>
-          <div class="speed-row"><span>Unit Tail (Turns)</span>
-            <select id="unittail" aria-label="Unit tail turns"
-                    title="How many turns each unit’s walked tile route stays traced on the map — 0 draws no tail">
-              <option value="0">0 (no tail)</option>
-              <option value="1" selected>1</option>
-              <option value="2">2</option>
-              <option value="3">3</option>
-              <option value="4">4</option>
-              <option value="5">5</option>
             </select>
           </div>
           <div class="speed-row"><span>Between-game countdown</span>
