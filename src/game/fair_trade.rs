@@ -124,15 +124,20 @@ impl Game {
     }
 
     fn count_strategic_shortage(&self, pid: usize, resource: Name) -> f64 {
-        let unit = self
-            .rules
-            .units
-            .iter()
-            .filter(|(_, unit)| unit.requires_resource == Some(resource))
-            .filter(|(_, unit)| self.unlocked(pid, &unit.tech, &unit.civic))
-            .filter(|(kind, _)| !self.unit_is_obsolete(pid, **kind))
-            .map(|(_, unit)| self.unit_resource_base_cost(unit) + AHEAD * unit.resource_maintenance)
-            .fold(0.0, f64::max);
+        let mut unit = 0.0;
+        for (kind, spec) in self.rules.units.iter() {
+            if spec.requires_resource != Some(resource) {
+                continue;
+            }
+            // Whether the player can build it is asked of a dearer one alone.
+            let costs = self.unit_resource_base_cost(spec) + AHEAD * spec.resource_maintenance;
+            if costs > unit
+                && self.unlocked(pid, &spec.tech, &spec.civic)
+                && !self.unit_is_obsolete(pid, *kind)
+            {
+                unit = costs;
+            }
+        }
         let units = if self.at_war_with_a_major(pid) {
             3.0
         } else {
@@ -147,8 +152,8 @@ impl Game {
             .filter(|unit| unit.requires_resource == Some(resource))
             .map(|unit| unit.resource_maintenance)
             .sum();
-        let burnt = fuel + self.plant_fuel_wanted(pid, resource)
-            - self.strategic_resource_rate(pid, resource.as_str());
+        let burnt =
+            fuel + self.plant_fuel_wanted(pid, resource) - self.strategic_income(pid, resource);
         unit * units + burnt * AHEAD - self.strategic_stockpile(pid, resource)
     }
 

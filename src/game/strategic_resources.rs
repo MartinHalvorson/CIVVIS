@@ -232,12 +232,59 @@ impl Game {
         if self.observed_strategic_income_adjustments.is_empty() {
             return modeled;
         }
+        self.as_observed(pid, StrategicNames::get().resource_name(res), modeled)
+    }
+
+    /// The `modeled` rate with what the host's own number was found to differ by.
+    fn as_observed(&self, pid: usize, resource: Name, modeled: f64) -> f64 {
         let adjustment = self
             .observed_strategic_income_adjustments
             .get(&pid)
-            .and_then(|rates| rates.get(&StrategicNames::get().resource_name(res)))
+            .and_then(|rates| rates.get(&resource))
             .copied();
         adjustment.map_or(modeled, |delta| (modeled + delta).max(0.0))
+    }
+
+    /// [`Self::strategic_resource_rate`] of each of `resources`.
+    fn strategic_resource_rates(&self, pid: usize, resources: &[Name]) -> Vec<(Name, f64)> {
+        let mut rates = self.modeled_strategic_resource_rates_batch(pid, resources);
+        for (resource, rate) in &mut rates {
+            *rate = self.as_observed(pid, *resource, *rate);
+        }
+        rates
+    }
+
+    /// [`Self::strategic_resource_rate`] for one who goes on to ask about the player's other
+    /// resources: all of them are worked out at the first question of a query.
+    pub(super) fn strategic_income(&self, pid: usize, resource: Name) -> f64 {
+        let kept = &self.memo.strategic_income;
+        // A trace of what the policy cards are asked has to see every question.
+        if !kept.is_open() || self.query_memo.policy_reads_on.get() {
+            return self.strategic_resource_rate(pid, resource.as_str());
+        }
+        let of = |rates: &[(Name, f64)]| {
+            let rate = rates.iter().find(|(name, _)| *name == resource);
+            rate.map(|(_, rate)| *rate)
+        };
+        let known = kept.peek(&pid).map(|rates| of(&rates));
+        let rate = known.unwrap_or_else(|| {
+            let rates = self.strategic_resource_rates(pid, &self.strategic_resources());
+            let rate = of(&rates);
+            kept.keep(pid, rates);
+            rate
+        });
+        rate.unwrap_or_else(|| self.strategic_resource_rate(pid, resource.as_str()))
+    }
+
+    /// The strategic resources of these rules.
+    fn strategic_resources(&self) -> SmallList<Name, 16> {
+        let mut resources = SmallList::new(StrategicNames::get().horses);
+        for (&resource, spec) in self.rules.resources.iter() {
+            if spec.class == "strategic" {
+                resources.push(resource);
+            }
+        }
+        resources
     }
 
     pub(super) fn modeled_strategic_resource_rate(&self, pid: usize, res: &str) -> f64 {
@@ -711,12 +758,7 @@ impl Game {
             self.players[pid].strategic_resource_shortages.clear();
             return;
         }
-        let mut resources = SmallList::<Name, 16>::new(StrategicNames::get().horses);
-        for (&resource, spec) in self.rules.resources.iter() {
-            if spec.class == "strategic" {
-                resources.push(resource);
-            }
-        }
+        let resources = self.strategic_resources();
         let capacity = self.strategic_stockpile_capacity(pid);
         let mut demands = SmallList::<f64, 16>::filled(0.0, resources.len());
         self.units.with_owner_ids(pid, |uids| {
@@ -740,13 +782,14 @@ impl Game {
         });
         let sources = self.rules.parameters.strategic_resources_are_sources;
         let mut accumulated = SmallList::<f64, 16>::filled(0.0, resources.len());
-        for (i, &resource) in resources.iter().enumerate() {
+        let rates = self.strategic_resource_rates(pid, &resources);
+        for (i, (resource, rate)) in rates.into_iter().enumerate() {
             let held = if sources {
                 0.0
             } else {
                 self.strategic_stockpile(pid, resource)
             };
-            accumulated[i] = held + self.strategic_resource_rate(pid, resource.as_str());
+            accumulated[i] = held + rate;
         }
         self.players[pid].strategic_resource_shortages.clear();
         for (i, &resource) in resources.iter().enumerate() {
