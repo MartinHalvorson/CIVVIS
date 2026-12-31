@@ -3382,6 +3382,12 @@ const UNIT_FLAG_SHEET_SIDE = 2048;
 const UNIT_FLAG_FULL_FINE = 1.8;
 const UNIT_FLAG_FULL_STEP = 1.118;
 const UNIT_FLAG_FULL_BOX = 128;
+// Up to this radius, in the screen's pixels, every type's icon is the same few specks of
+// ink, and up to the smaller one every plate is the same dot: such flags share a picture,
+// a warrior's. Another type or plate there changes the flag by less than an eighth of its
+// size does ("The smallest flags share a picture", docs/VIEWER_SMOOTHNESS.md).
+const UNIT_FLAG_SPECK = 1.6;
+const UNIT_FLAG_DOT = 1.26;
 const UNIT_FLAG_MAKING_MS = 3;
 const UNIT_FLAG_MAKING_SHARE = .2;
 const unitFlagMaking = {spent: 0, asOf: 0, canvas: null, context: null};
@@ -3485,7 +3491,7 @@ function wipeUnitFlagSheet() {
   const keys = new WeakMap();
   // The picture of a flag of radius `made`, in its place on the sheet; null
   // when it is too large for one.
-  const make = (unit, key, made, outline, fine, soft) => {
+  const make = (unit, key, made, outline, fine, soft, style, type) => {
     const sheet = unitFlagSheet, scale = DPR * fine, finer = fine > 1;
     // The plate's art reaches furthest: its box is the radius over the reach.
     const line = finer ? outline * Math.sqrt(UNIT_FLAG_FULL_STEP) : outline;
@@ -3514,7 +3520,7 @@ function wipeUnitFlagSheet() {
     g.beginPath(); g.rect(0, 0, box, box); g.clip();
     g.setTransform(scale, 0, 0, scale, half, half);
     cx = g;
-    try { paint(unit, 0, 0, made, line); } finally { cx = page; g.restore(); }
+    try { paint(unit, 0, 0, made, line, style, type); } finally { cx = page; g.restore(); }
     if (!own) sheet.context.drawImage(unitFlagMaking.canvas, 0, 0, box, box, place.x, place.y, box, box);
     const picture = {x: place.x, y: place.y, side: box, half: half / scale, made, own};
     sheet.places.set(key, picture);
@@ -3526,27 +3532,29 @@ function wipeUnitFlagSheet() {
     if (!fine || !(r > 0) || cx.globalAlpha !== 1) return paint(unit, x, y, r, outline);
     const sheet = unitFlagSheet, finer = fine > 1;
     if (sheet.full && !pictureSheetHeld(sheet)) renewUnitFlagSheet();
-    const style = civ6UnitFlagStyle(unit);
+    const plate = civ6UnitFlagStyle(unit);
     const fill = pcol(unit.owner), tokenInk = unitTokenInk(unit.owner);
     const ink = sel?.id === unit.id ? "#fff2a8" : tokenInk;
     const made = unitFlagPictureRadius(r, DPR, finer ? UNIT_FLAG_FULL_STEP : UNIT_FLAG_PICTURE_STEP);
+    // What the picture shows, which is less than the unit has on the smallest flags.
+    const style = made * DPR <= UNIT_FLAG_DOT ? "base" : plate, type = made * DPR <= UNIT_FLAG_SPECK ? "warrior" : unit.type;
     const shaped = !!civ6FlagPlateShape(style);
     const plated = typeof CIV6_FLAG_PLATE_SHAPES !== "undefined" ? shaped : !!civ6UnitFlagPlate(style, fill);
     const iconed = typeof CIV6_UNIT_ICON_ATLAS_READY !== "undefined" && typeof CIV6_UNIT_ICON_INDEX !== "undefined"
-      ? (CIV6_UNIT_ICON_ATLAS_READY && CIV6_UNIT_ICON_INDEX.has(unit.type))
-      : !!civ6UnitIconSprite(unit.type, tokenInk);
+      ? (CIV6_UNIT_ICON_ATLAS_READY && CIV6_UNIT_ICON_INDEX.has(type))
+      : !!civ6UnitIconSprite(type, tokenInk);
     let held = keys.get(unit);
-    if (!held || held.style !== style || held.fill !== fill || held.ink !== ink ||
+    if (!held || held.plate !== plate || held.fill !== fill || held.ink !== ink ||
         held.tokenInk !== tokenInk || held.outline !== outline || held.type !== unit.type ||
         held.made !== made || held.dpr !== DPR || held.reach !== CIV6_FLAG_PLATE_REACH ||
         held.shaped !== shaped || held.plated !== plated || held.iconed !== iconed || held.fine !== fine) {
-      const kind = [style, fill, ink, tokenInk, outline, unit.type, DPR, CIV6_FLAG_PLATE_REACH,
-                    shaped, plated, iconed, fine].join("|");
+      const look = [fill, ink, tokenInk, outline, DPR, CIV6_FLAG_PLATE_REACH, shaped, plated, iconed, fine].join("|");
+      const kind = plate + "|" + unit.type + "|" + look;
       // The same flag at the size it had: what to stamp until this one is made.
       const last = held?.kind === kind && held.wiped === sheet.wiped ? held.picture || held.last : null;
-      held = {style, fill, ink, tokenInk, outline, type: unit.type, made, dpr: DPR,
+      held = {plate, fill, ink, tokenInk, outline, type: unit.type, made, dpr: DPR,
               reach: CIV6_FLAG_PLATE_REACH, shaped, plated, iconed, fine,
-              kind, key: made + "|" + kind, picture: null, last, wiped: last ? sheet.wiped : -1};
+              kind, key: made + "|" + style + "|" + type + "|" + look, picture: null, last, wiped: last ? sheet.wiped : -1};
       keys.set(unit, held);
     }
     let picture = held.wiped === sheet.wiped ? held.picture : null;
@@ -3556,7 +3564,7 @@ function wipeUnitFlagSheet() {
       if (!picture) {
         const started = performance.now(), soft = typeof PLANET_GPU !== "undefined" && PLANET_GPU?.soft;
         if (soft || unitFlagTimeLeft(started)) {
-          picture = make(unit, held.key, made, outline, fine, soft);
+          picture = make(unit, held.key, made, outline, fine, soft, style, type);
           unitFlagMaking.spent += performance.now() - started;
         } else if (held.last && held.wiped === sheet.wiped) {
           // Up to a quarter off its size: more would show, even for the few frames it is for.
@@ -3575,10 +3583,10 @@ function wipeUnitFlagSheet() {
     const half = picture.half * r / picture.made;
     if (typeof planetGpuOverlayQueueUnitFlag === "function" &&
         planetGpuOverlayQueueUnitFlag(sheet, picture, x - half, y - half, half * 2, half * 2))
-      return style;
+      return plate;
     cx.drawImage(picture.own || sheet.canvas, picture.x, picture.y, picture.side, picture.side,
                  x - half, y - half, half * 2, half * 2);
-    return style;
+    return plate;
   };
 }
 

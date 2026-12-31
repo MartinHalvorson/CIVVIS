@@ -495,6 +495,49 @@ they were: the finer pictures take some six times the room.
 
 Not measured: a whole game on the site.
 
+## The smallest flags share a picture (2026-12-31)
+
+With a seventh of an M5 Pro's speed the front page's thread is full, and the units are
+nearly half of what a picture of the globe costs there. Two things in it repeated:
+
+* **The page made 110 to 250 pictures of flags a second for some 250 units.** A globe
+  that turns takes every unit from the middle to the limb, through each rung of the
+  ladder, and each kind of unit had a picture on each rung. A quarter were for flags up
+  to 1.6 pixels in radius, where the icon is a pixel or two. Those now show a warrior's
+  icon (`UNIT_FLAG_SPECK`), and up to 1.26 the plain plate too (`UNIT_FLAG_DOT`).
+* **Each unit's tile was looked up in every picture**, in two maps, by a string made for
+  it. It is found once for a turn's list of units (`planetUnitGrounds`).
+
+How far apart two such flags are, root mean square over the flag's pixels, out of 255,
+for 137 types and 8 plates in six colours, the worse of a dark ground and a light one:
+
+| radius, screen pixels | another type: median, 95% | another plate: median, most | the same flag 12% larger |
+|---|---:|---:|---:|
+| 1.00 | 0, 0 | 17, 25 | 26 |
+| 1.25 | 0.2, 7 | 24, 34 | 29 |
+| 1.56 | 13, 28 | 26, 51 | 31 |
+| 1.95 | 34, 57 | 33, 57 | 35 |
+
+A flag is stamped from a picture up to 12% larger than itself (25% on a lean page), so
+the last column is a difference the page had already. At turn 120 of game 7, with the
+camera held, 63 of 501,924 pixels of the map moved by more than 8 of 255 on a lean page
+and 36 on a full one; two runs of the old page differed in none.
+
+Old scripts and new on `/test`, game 7, both at once:
+
+| | before | after |
+|---|---:|---:|
+| flag pictures made, turns 60 to 140, lean page (5 runs) | 1,083 to 1,231 | 824 to 834 |
+| the same, full page (5 runs) | 1,676 to 1,724 | 1,334 to 1,356 |
+| one draw of the map at turn 140, 700 in a row, lean page | 0.19 ms | 0.17 ms |
+| a seventh of the speed, lean page: script a picture (6 pairs) | 16.5 ms | 15.6 ms |
+| the same: pictures a second (more in 6 of 6) | 38.7 | 40.0 |
+
+Turns a second were the same. Two leads that came to nothing: the width that
+`turnPlateMaxWidth` reads each turn costs a layout that the next reader pays when it does
+not; and a slow page may not draw its panels for some turns only, since every turn gets
+its complete picture (`finishTurnPicture`).
+
 ## Writes that said nothing new woke the browser (2026-12-24)
 
 A trace names the tasks a browser runs for itself, and one of them was the
