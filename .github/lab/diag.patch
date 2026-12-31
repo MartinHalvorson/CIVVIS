@@ -1,8 +1,18 @@
 diff --git a/src/game/player_view.rs b/src/game/player_view.rs
-index 51a4bd426e..7fd2f56d7e 100644
+index bd5aa31a85..e27646f379 100644
 --- a/src/game/player_view.rs
 +++ b/src/game/player_view.rs
-@@ -2406,6 +2406,97 @@ impl Game {
+@@ -674,8 +674,7 @@ fn public_rate_audit_enabled() -> bool {
+         _ => {
+             #[cold]
+             fn init() -> bool {
+-                let on = std::env::var_os("CIVVIS_PUBLIC_RATE_AUDIT")
+-                    .is_some_and(|v| !v.is_empty() && v != "0");
++                let on = true;
+                 STATE.store(if on { 2 } else { 1 }, Ordering::Relaxed);
+                 on
+             }
+@@ -2414,6 +2413,143 @@ impl Game {
          h.u64(player_stamp);
          let mut shared_h = h;
          shared_h.u64(shared_cities_stamp);
@@ -52,6 +62,44 @@ index 51a4bd426e..7fd2f56d7e 100644
 +                self.player_era(other) as u64,
 +                self.player_city_ids(other).len() as u64,
 +                self.world_era as u64,
++                self.active_congress_effects
++                    .iter()
++                    .filter(|eff| eff.expires > self.turn)
++                    .map(|eff| eff.expires as u64 * 1000 + eff.target.len() as u64)
++                    .sum(),
++                (self.active_emergencies.iter())
++                    .map(|em| (u64::from(em.id) + 1) * 100 + u64::from(em.ends > self.turn))
++                    .sum(),
++                (self.players.iter())
++                    .filter(|p| p.alive)
++                    .map(|p| 1u64 << (p.id % 64))
++                    .fold(0, |a, b| a ^ b),
++                (self.players.iter())
++                    .map(|p| {
++                        p.religion
++                            .as_ref()
++                            .map_or(0, |r| (p.id as u64 + 1) * 1000 + r.len() as u64)
++                    })
++                    .sum(),
++                (self.players.iter())
++                    .map(|p| {
++                        p.holy_city
++                            .map_or(0, |c| (p.id as u64 + 1) * 1000 + u64::from(c))
++                    })
++                    .sum(),
++                self.players
++                    .iter()
++                    .map(|p| p.religion_beliefs.len() as u64)
++                    .sum(),
++                (self.at_war.iter())
++                    .filter(|&&(a, b)| a == other || b == other)
++                    .filter(|&&(a, b)| self.players[a].is_major() && self.players[b].is_major())
++                    .map(|&(a, b)| (a as u64 + 1) * 1000 + b as u64)
++                    .sum(),
++                (self.at_war.iter())
++                    .filter(|&&(a, b)| a == other || b == other)
++                    .map(|&(a, b)| (a as u64 + 1) * 1000 + b as u64)
++                    .sum(),
 +            ];
 +            let names = [
 +                "world",
@@ -80,6 +128,14 @@ index 51a4bd426e..7fd2f56d7e 100644
 +                "era",
 +                "ncities",
 +                "world_era",
++                "congress",
++                "emergencies",
++                "alive",
++                "religions",
++                "holy",
++                "beliefs",
++                "war_majors",
++                "war_direct",
 +            ];
 +            LAST.with(|last| {
 +                let mut last = last.borrow_mut();
@@ -100,7 +156,7 @@ index 51a4bd426e..7fd2f56d7e 100644
          // A deal reaches a city only by the Luxuries it is dealt, and those are compared
          // for each city.
          h.u64(ctx.deals_stamp[other].finish());
-@@ -2539,6 +2630,29 @@ impl Game {
+@@ -2547,6 +2683,29 @@ impl Game {
              let kept = kept.into_iter().flat_map(|entry| &entry.per_city);
              out_city_sigs.extend(kept.map(|&(cid, sig, _, _)| (cid, sig)));
          }
