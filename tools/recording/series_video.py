@@ -1857,6 +1857,24 @@ def editions(table: Table, args, out: Path) -> list[tuple[bool, str, Path]]:
     return jobs
 
 
+def prepare_video(work: Path, spans: list[tuple[float, float]], *, one_copy: bool, highlights=False, cards=(), recaps=0) -> None:
+    """Check the staging volume before replacing the previous panels."""
+    seconds = sum(b - a for a, b in spans)
+    mbps = MBPS
+    if highlights:
+        # Charge every planned card, including the final recap. The short
+        # edition runs at twice the full game's bitrate.
+        seconds += sum(CARD_SECONDS[c["kind"]] for c in cards) + recaps * CARD_SECONDS["recap"]
+        mbps *= 2
+    need = 3e9 + (1.2 if one_copy else 2) * seconds * mbps * 1e6 / 8
+    # A continuation can be the first run with a film.
+    volume = work.parent if work.parent.is_dir() else work.parent.parent
+    if shutil.disk_usage(volume).free < need:
+        raise SystemExit(f"this video needs {need / 1e9:.1f} GB free")
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+
+
 def main() -> int:
     ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ask.add_argument("tags", nargs="+", metavar="TAG")
@@ -1904,20 +1922,14 @@ def main() -> int:
     work = args.films / tags[0] / "video"
     out = work if args.minutes else args.out or Path.home() / "Desktop" / f"Series {args.series}"
     jobs = editions(table, args, out)
-    seconds = sum(b - a for a, b in spans)
-    # The staging volume holds the panels, plus either the encoder and
-    # network copies together or one movie with a bitrate allowance.
-    need = 3e9 + (1.2 if args.one_copy else 2) * seconds * MBPS * 1e6 / 8
-    if shutil.disk_usage(args.films).free < need:
-        raise SystemExit(f"this video needs {need / 1e9:.0f} GB free")
-    shutil.rmtree(work, ignore_errors=True)
-    work.mkdir(parents=True)
+    selected = Highlights() if args.only == "highlights" else None
+    if not selected:
+        prepare_video(work, spans, one_copy=args.one_copy)
     ledger = ROOT / "docs/SERIES.md"
     prior = series_history(ledger.read_text() if ledger.exists() else "", args.series, args.game, args.score)
     if prior is None:
         say("The earlier results are incomplete. Showing the supplied series record without a breakdown.")
     cards = card_data(board, args.series, args.game, args.score, prior, preview=bool(args.minutes))
-    opening, closing = draw_cards(work, cards)
     after = cards[-1].get("score", args.score)
     common = {"title": f"Game {args.game}", "series": args.series}
 
@@ -1941,7 +1953,6 @@ def main() -> int:
     steps, panels, first_at, began = dict(boards(events)), [], {}, time.time()
     hold_turns = {}
     moments = sorted(steps.keys() | changes.keys() | brief.keys() | turns.keys() | rounds)
-    selected = Highlights() if args.only == "highlights" else None
     page = None if selected else Page()
     try:
         def put(at: float, shot: dict) -> None:
@@ -1994,7 +2005,7 @@ def main() -> int:
                 say(f"{len(panels)} of about {len(moments)} panels, turn {board.turn}, {(time.time() - began) / len(panels):.2f} s each")
         if not panels:
             raise SystemExit(f"missing opening board for seats {sorted(waiting)}")
-        if closing and table.won and table.won["at"] < spans[-1][1]:
+        if table.won and not args.minutes and table.won["at"] < spans[-1][1]:
             board.settle_wars(table.won["turn"])
             w, last = table.won, board.shot()
             for row in last["rows"]:
@@ -2008,6 +2019,12 @@ def main() -> int:
     say(f"{len(panels)} panels in {time.time() - began:.0f} s")
 
     reels = sorted(film for found in films.values() for film in found)
+    clips = highlights(begins, actions, board.news, spans, gaps + frozen) if any(short for short, _, _ in jobs) else []
+    if selected:
+        # This pass has kept the shots in memory. No pictures have been
+        # written yet, and only now do we know which clips will play.
+        prepare_video(work, clips, one_copy=args.one_copy, highlights=True, cards=cards, recaps=len(recaps))
+    opening, closing = draw_cards(work, cards)
     recaps = draw_recaps(work, recaps, reports)
     whole = [card for at, card in recaps if at == float("inf")]           # how the game went, before the closing record
     recaps = [(at, card) for at, card in recaps if at != float("inf")]
@@ -2027,7 +2044,7 @@ def main() -> int:
     saved = []
     intro = [(0.0, "Series record and setup"), (CARD_SECONDS["before"] + CARD_SECONDS["settings"], "Starting lineup")]
     for short, heading, video in jobs:
-        shown = highlights(begins, actions, board.news, spans, gaps + frozen) if short else spans
+        shown = clips if short else spans
         play = pieces(halved(shown, [at for at, _ in recaps]), reels, panels, gaps)
         if selected:
             selected.paint(play)
