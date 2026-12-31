@@ -219,12 +219,14 @@ impl Game {
         let key = Asked::of(self, city);
         let holds = LISTS.with(|lists| {
             let mut lists = lists.borrow_mut();
-            let kept = lists.get_mut(&city.id);
-            let kept = kept.filter(|kept| kept.holds(self, city, &key, paid));
-            if let Some(kept) = &kept {
+            let Some(kept) = lists.get_mut(&city.id) else {
+                return false;
+            };
+            let holds = kept.holds(self, city, &key, paid);
+            if holds {
                 work.extend_from_slice(&kept.tiles);
             }
-            kept.is_some()
+            holds
         });
         if !holds {
             self.work_tiles_afresh(city, bonuses, cs_mask, asked, true, work);
