@@ -440,6 +440,40 @@ impl Game {
             })
         })
     }
+
+    /// All that routes count on the land of `city`: its Luxury and its Strategic
+    /// resources ([`Self::route_resources`]), its Camps and Pastures, its Feitorias.
+    pub(in crate::game) fn land_that_routes_count(&self, city: &City) -> [usize; 4] {
+        let (camp, pasture) = (crate::name!("camp"), crate::name!("pasture"));
+        let feitoria = crate::name!("feitoria");
+        let mut counts = [0; 4];
+        for &position in &city.owned_tiles {
+            let Some(tile) = self.map.get(position) else {
+                continue;
+            };
+            let resource = tile.resource.and_then(|resource| {
+                let class = &self.rules.resources[resource].class;
+                let at = ["luxury", "strategic"].iter().position(|of| of == class)?;
+                Some((at, resource))
+            });
+            let improvement = tile.improvement.and_then(|improvement| {
+                let grazes = improvement == camp || improvement == pasture;
+                (grazes || improvement == feitoria).then_some(if grazes { 2 } else { 3 })
+            });
+            if (resource.is_none() && improvement.is_none())
+                || self.wdist_capped(city.pos, position, 3) > 3
+            {
+                continue;
+            }
+            if let Some((at, resource)) = resource {
+                counts[at] += usize::from(self.resource_visible_to(city.owner, resource));
+            }
+            if let Some(at) = improvement {
+                counts[at] += 1;
+            }
+        }
+        counts
+    }
 }
 
 #[cfg(test)]
