@@ -1460,6 +1460,34 @@ once"): no friendship, soldiers at home against the Missionaries, war at the fir
 city that turns. That brought it to 2, and it cost nothing against a person on
 conquest, Culture or Diplomacy: they won 10 games of 72 with it and 18 without.
 
+### And up to four players they no longer fight it (2026-12-31)
+
+A small table answers every founder, a rule of 2026-12-24 that is older than the split
+above. Beside a person it was kept for three and four players, so the last of our own
+seats went to war with our own founder. In 26 of 174 games a strong person won among
+four, only our own seats still held out against our faith; in 45 more one of ours and
+the person did. With six players that war never came.
+
+Now up to four leave it alone as larger tables do (`is_our_tables_faith`), if the
+founder is a free seat. The person's faith and a named player's are answered as before.
+Nothing changes with five players or more, among computers, in teams or on a live board.
+
+A person's chair at Prince, every victory open, 1,450 maps nobody had used. Games the
+person won, and what else changed:
+
+| The person | Players | Maps | Before | Now | Our Religion wins | Games end |
+|---|---:|---:|---:|---:|---:|---:|
+| Strong, on Science | 4 | 150 | 103 | **64** | 36 to 78 | 147 to 134 |
+| Strong, on Culture | 4 | 150 | 95 | **69** | 27 to 47 | 141 to 138 |
+| Strong, on Diplomacy | 4 | 150 | 97 | **74** | 29 to 59 | 164 to 152 |
+| Strong, on Religion | 4 | 100 | 18 | **13** | 4 to 9 | 160 to 160 |
+| Strong, on conquest | 4 | 100 | 48 | **42** | 10 to 20 | 163 to 159 |
+| Strong, free | 4 | 200 | 135 | **101** | 47 to 81 | 157 to 145 |
+| Even, free, on Diplomacy or Culture | 4 | 300 | 9 | **0** | 152 to 235 | 149 to 129 |
+| Strong, on Science, Culture or Diplomacy | 3 | 300 | 247 | **199** | 44 to 87 | 147 to 141 |
+
+With six players the same rule won nothing (19 and 21 of 100), so it stops at four.
+
 ### A live seat above Prince opens on Religion when Diplomacy is closed (2026-12-24)
 
 Our space race ends around turn 205 whatever the difficulty. In real six-player
@@ -2355,8 +2383,8 @@ Live seats had that number from the mod; a simulated seat's view now carries it 
 
 At 200 four-player tables without a Religion seat 171 games ended as before.
 
-Beside a person, five or more still leave the crusade of their own table's Religion
-seat alone. A live Civilization VI board, and so the Steam mod, keeps the genes it
+Beside a person our seats leave the crusade of their own table's Religion seat alone,
+since 2026-12-31 with three and four players too. A live Civilization VI board, and so the Steam mod, keeps the genes it
 was given.
 
 ### How close a Culture seat is, is public too (2026-12-30)
