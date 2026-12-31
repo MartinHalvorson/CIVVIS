@@ -107,7 +107,7 @@ impl AdvancedAi {
         own_floor: usize,
     ) -> bool {
         let player = &g.players[pid];
-        if player.religion.is_some() {
+        if player.religion.is_some() || g.human_seats.contains(&pid) {
             return false;
         }
         if player.prophet_pending {
@@ -206,7 +206,11 @@ impl AdvancedAi {
 
     pub(super) fn prophet_race_open_for(&self, g: &Game, pid: usize) -> bool {
         let player = &g.players[pid];
-        if player.religion.is_some() || self.leaves_the_prophets(g, pid) {
+        // TRIAL, not for merging: nor does its AI race for one.
+        if player.religion.is_some()
+            || self.leaves_the_prophets(g, pid)
+            || g.human_seats.contains(&pid)
+        {
             return false;
         }
         if player.prophet_pending {
