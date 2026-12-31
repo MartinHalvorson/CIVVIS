@@ -20,7 +20,7 @@ use super::*;
 
 impl Game {
     pub(super) fn x_merge(&mut self) {
-        if self.turn == 60 && !matches!(self.max_turns, 257 | 259..=261) {
+        if self.turn == 60 && !matches!(self.max_turns, 257 | 259..=262) {
             let ours: Vec<usize> = self.handicap_exempt.iter().copied().collect();
             for pid in ours {
                 if self.x_draws_every_eureka(pid) {

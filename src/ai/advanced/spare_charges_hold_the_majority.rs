@@ -178,6 +178,11 @@ impl AdvancedAi {
         // EXPERIMENT, `widen_last`: see `x_research.rs`.
         let widens = self.base.x_level(x_research::X_WIDEN).is_none()
             || rivals().all(|rival| self.religion_campaign_releases_civ(g, rival.id, faith));
+        let dearest = if self.base.x_level(x_research::X_WIDEN_MORE).is_some() {
+            12
+        } else {
+            WIDENING_CHARGES
+        };
         for rival in rivals() {
             let released = self.religion_campaign_releases_civ(g, rival.id, faith);
             if released && !widens {
@@ -192,7 +197,7 @@ impl AdvancedAi {
             if released {
                 won.extend(
                     open.into_iter()
-                        .filter(|(_, needed, _)| *needed <= WIDENING_CHARGES)
+                        .filter(|(_, needed, _)| *needed <= dearest)
                         .map(|(_, needed, cid)| (cid, needed)),
                 );
             } else {

@@ -36,18 +36,24 @@ pub(crate) const X_FACTORS: &[&[&str]] = &[
     // A spare spreader widens a majority already won only once every rival is won. In Game
     // 11 of Series 5 30% of the charges went to rivals already led, and the seat ended one
     // city short of Japan and seven short of India.
+    // Harmful: Religion wins 29.7 -> 22.7 of 100 (z -3.1, 1,440 games).
     &["widen_last"],
+    // The opposite: spare spreaders widen a won majority in cities that ask up to 12
+    // charges, not 5. The seat holds 80 unused charges at turn 100 and 120 at turn 125.
+    &["widen_more"],
 ];
-/// The factor that `--turns 259` draws, alone; `--turns 260` draws the next one as well.
+/// The factors that `--turns 259` to 262 draw, and no others.
 pub(crate) const X_ORDERS: usize = 7;
 pub(crate) const X_WIDEN: usize = 8;
+pub(crate) const X_WIDEN_MORE: usize = 9;
 
 impl AdvancedAi {
     pub fn x_set_key(&mut self, key: u64, turns: u32) {
         self.base.x_key = Some(key);
         self.base.x_only = match turns {
-            259 => Some((X_ORDERS, X_ORDERS)),
-            260 | 261 => Some((X_ORDERS, X_WIDEN)),
+            259 => Some(&[X_ORDERS]),
+            260 | 261 => Some(&[X_ORDERS, X_WIDEN]),
+            262 => Some(&[X_ORDERS, X_WIDEN_MORE]),
             _ => None,
         };
         if self.x_set("spies_steal") {
@@ -260,7 +266,7 @@ impl BasicAi {
     }
 
     pub(crate) fn x_level(&self, factor: usize) -> Option<&'static str> {
-        if self.x_only.is_some_and(|(first, last)| !(first..=last).contains(&factor)) {
+        if self.x_only.is_some_and(|drawn| !drawn.contains(&factor)) {
             return None;
         }
         let mut h = self.x_key? ^ 0x51_7C_C1_B7;
