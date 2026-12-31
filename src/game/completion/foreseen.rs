@@ -125,11 +125,12 @@ impl Game {
             }
             rows.insert(civic, false);
         }
+        let rules = Arc::clone(&self.rules);
         if let Some(cards) = self.host_policy_choices.get_mut(&pid) {
-            for unlock in &self.rules.civics[&civic].unlocks {
+            for unlock in &rules.civics[&civic].unlocks {
                 if unlock.kind == "policy" {
                     let card = Name::new(&unlock.id);
-                    for old in &self.rules.policies[&card].replaces {
+                    for old in &rules.policies[&card].replaces {
                         cards.remove(old);
                     }
                     cards.insert(card);
