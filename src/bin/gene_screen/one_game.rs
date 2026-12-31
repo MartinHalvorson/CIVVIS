@@ -159,7 +159,12 @@ fn deal_one_wonder_each(world: &mut Game, table: &Table<'_>, seating: &Seating) 
         ];
         // From seed 1,023,000,000 on the new prices again, and a Science seat that digs.
         let priced = ["exp_mills", "exp_labs", "exp_digs"];
-        let (rules, dealt) = if table.seed >= 1_023_000_000 {
+        // From seed 1,024,000,000 on the two rules that passed 1,000 maps, on the corrected
+        // league rules, beside the two prices.
+        let passed = ["exp_hub", "exp_setups", "exp_mills", "exp_labs"];
+        let (rules, dealt) = if table.seed >= 1_024_000_000 {
+            (&passed[..], 4)
+        } else if table.seed >= 1_023_000_000 {
             (&priced[..], 3)
         } else if table.seed >= 1_022_000_000 {
             (&late[..], 4)
