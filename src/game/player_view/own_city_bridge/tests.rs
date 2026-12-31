@@ -218,32 +218,128 @@ fn the_view_takes_over_what_the_board_kept_of_the_city() {
     assert_eq!(held.plans.get(&home), Some(&plan));
 }
 
+/// Reyna, settled in `city`, is paid for each foreign route that enters or crosses it.
+fn settle_reyna(game: &mut Game, city: u32) {
+    game.turn = 20;
+    let established = GovernorState {
+        city: Some(city),
+        assigned_turn: 1,
+        disabled_until: 0,
+        promotions: BTreeSet::from(["land_acquisition".to_string()]),
+    };
+    let roster = &mut game.players[0].governor_roster;
+    roster.insert(crate::name!("reyna"), established);
+}
+
 #[test]
-fn a_route_that_crosses_the_city_unseen_parts_the_two() {
+fn a_route_that_crosses_the_city_unseen_parts_the_two_for_reyna() {
     let (mut game, home, abroad) = two_empires();
     let beyond = game.found_city_for(1, (26, 20), None);
     let across = game.cities[&home].pos;
-    game.routes = vec![TradeRoute {
-        origin: abroad,
-        dest: beyond,
-        owner: 1,
-        ends: game.turn + 20,
-    }];
-    for (tile, crosses) in [((20, 16), false), (across, true)] {
-        game.route_ways = vec![RouteWay {
-            origin: abroad,
-            dest: beyond,
-            share: 0,
-            tiles: vec![tile, game.cities[&beyond].pos],
-        }];
-        let view = game.player_decision_view(0);
-        assert_eq!(
-            game.foreign_routes_through(&game.cities[&home]) > 0.0,
-            crosses
-        );
-        assert_eq!(view.foreign_routes_through(&view.cities[&home]), 0.0);
-        assert_eq!(takes(&game, &view, home), !crosses);
+    game.routes = vec![route(&game, abroad, beyond, 1)];
+    for reyna in [false, true] {
+        if reyna {
+            settle_reyna(&mut game, home);
+        }
+        for (tile, crosses) in [((20, 16), false), (across, true)] {
+            game.route_ways = vec![RouteWay {
+                origin: abroad,
+                dest: beyond,
+                share: 0,
+                tiles: vec![tile, game.cities[&beyond].pos],
+            }];
+            let view = game.player_decision_view(0);
+            assert_eq!(
+                game.foreign_routes_through(&game.cities[&home]) > 0.0,
+                crosses
+            );
+            assert_eq!(view.foreign_routes_through(&view.cities[&home]), 0.0);
+            let parted = game.city_yields_model(home) != view.city_yields_model(home);
+            assert_eq!(parted, reyna && crosses);
+            assert_eq!(takes(&game, &view, home), !parted);
+        }
     }
+}
+
+fn route(game: &Game, origin: u32, dest: u32, owner: usize) -> TradeRoute {
+    TradeRoute {
+        origin,
+        dest,
+        owner,
+        ends: game.turn + 20,
+    }
+}
+
+/// The view knows no route of another player's. One that ends in the city parts the two
+/// only where the city is paid for it.
+#[test]
+fn a_foreign_route_to_the_city_parts_the_two_only_where_it_pays() {
+    type Pays = fn(&mut Game, u32);
+    let ways: [(&str, Pays, bool); 5] = [
+        ("nothing", |_, _| {}, false),
+        ("Reyna", settle_reyna, true),
+        (
+            "Cleopatra",
+            |game, _| game.players[0].civ = "Egypt".to_string(),
+            true,
+        ),
+        (
+            "a Great Merchant",
+            |game, city| {
+                let city = game.cities.get_mut(&city).unwrap();
+                city.great_person_foreign_route_gold = 2.0;
+            },
+            true,
+        ),
+        (
+            "the University of Sankore",
+            |game, city| {
+                let plot = plot_of(game, city);
+                let wonders = &mut game.cities.get_mut(&city).unwrap().wonders;
+                wonders.insert(crate::name!("university_of_sankore"), plot);
+            },
+            true,
+        ),
+    ];
+    for (what, pay, parts) in ways {
+        let (mut game, home, abroad) = two_empires();
+        pay(&mut game, home);
+        assert!(takes(&game, &game.player_decision_view(0), home), "{what}");
+        game.routes = vec![route(&game, abroad, home, 1)];
+        let view = game.player_decision_view(0);
+        assert!(view.routes.is_empty());
+        let parted = game.city_yields_model(home) != view.city_yields_model(home);
+        assert_eq!(parted, parts, "{what}");
+        assert_eq!(takes(&game, &view, home), !parts, "{what}");
+    }
+}
+
+/// A route is paid by the districts of the city it goes to. The view has of those what the
+/// player has seen.
+#[test]
+fn a_route_abroad_parts_the_two_only_where_its_end_pays_more_than_is_known() {
+    let (mut game, home, abroad) = two_empires();
+    game.spawn_unit("scout", 0, (25, 12));
+    game.routes = vec![route(&game, home, abroad, 0)];
+    let mut view = game.player_decision_view(0);
+    assert_eq!(view.routes.len(), 1);
+    assert!(takes(&game, &view, home));
+
+    // One the player does not know of.
+    let plot = plot_of(&game, abroad);
+    let campus = crate::name!("campus");
+    let city = game.cities.get_mut(&abroad).unwrap();
+    city.districts.insert(campus, plot);
+    assert_ne!(game.city_yields_model(home), view.city_yields_model(home));
+    assert!(!takes(&game, &view, home));
+
+    let city = view.cities.get_mut(&abroad).unwrap();
+    city.districts.insert(campus, plot);
+    assert!(takes(&game, &view, home));
+
+    // Nor is a route to a city the view does not hold.
+    view.cities.remove(&abroad);
+    assert!(!takes(&game, &view, home));
 }
 
 /// A Mound of seat 0's on a plot of seat 1's: its Amenity is the Capital's.

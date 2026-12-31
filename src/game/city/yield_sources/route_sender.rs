@@ -111,7 +111,7 @@ const _: () = {
 /// Every amount here is a whole number of 256ths, which `f64` adds without rounding, so it does
 /// not matter in which order they are added. The percentages come last, in
 /// `with_leader_route_yields`.
-struct RouteSender<'a> {
+pub(super) struct RouteSender<'a> {
     game: &'a Game,
     city: &'a City,
     owner: usize,
@@ -165,7 +165,7 @@ impl Game {
 }
 
 impl<'a> RouteSender<'a> {
-    fn new(game: &'a Game, city: &'a City, cs_mask: Option<u16>) -> Self {
+    pub(super) fn new(game: &'a Game, city: &'a City, cs_mask: Option<u16>) -> Self {
         let owner = city.owner;
         let wanted = CS_BONUS_CHINGUETTI
             | CS_BONUS_HUNZA
@@ -190,7 +190,7 @@ impl<'a> RouteSender<'a> {
     }
 
     /// What a route to `dest` pays the city.
-    fn paid_for(&self, dest: &City) -> Yields {
+    pub(super) fn paid_for(&self, dest: &City) -> Yields {
         let (game, owner) = (self.game, self.owner);
         // Trade Overview's CalculateOriginYields… already includes
         // every bonus, even from hidden districts (Ostia's +1 Science

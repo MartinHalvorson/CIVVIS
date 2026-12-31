@@ -122,17 +122,6 @@ impl<'a> OwnCityBridge<'a> {
     fn pays_the_same(&self, view: &Game, cid: u32) -> bool {
         let (board, pid) = (self.board, self.pid);
         let city = &board.cities[&cid];
-        let foreign_route = board.routes.iter().any(|route| {
-            (route.dest == cid && route.owner != pid)
-                || (route.origin == cid
-                    && (self.walks_posts || view.cities.owner_of(route.dest) != Some(pid)))
-        });
-        // Reyna is paid for the routes that only cross her city, and the view
-        // leaves out those the player does not see.
-        if foreign_route || board.foreign_routes_through(city) != view.foreign_routes_through(city)
-        {
-            return false;
-        }
         let tiles = board.map.tiles.values().as_slice();
         let seen = view.map.tiles.values().as_slice();
         let Some(beside) = board.map.cached_neighbor_indices() else {
@@ -173,6 +162,21 @@ impl<'a> OwnCityBridge<'a> {
         city.owned_tiles.iter().all(&mut same_land)
             && (city.districts.0.iter()).all(|(_, at)| at.iter().all(&mut same_land))
             && city.wonders.values().all(&mut same_land)
+            && self.routes_pay_the_same(view, cid)
+    }
+
+    /// Whether the routes from, to and through `cid` give it the same on both. The view
+    /// has the player's own routes alone, and of the cities they go to only what the player
+    /// knows. A route between two of its own cities is the same on both, but for the posts.
+    fn routes_pay_the_same(&self, view: &Game, cid: u32) -> bool {
+        let (board, pid) = (self.board, self.pid);
+        let beyond = |route: &TradeRoute| {
+            (route.dest == cid && route.owner != pid)
+                || (route.origin == cid
+                    && (self.walks_posts || view.cities.owner_of(route.dest) != Some(pid)))
+        };
+        board.passing_routes_pay_as_on(view, cid)
+            && (!board.routes.iter().any(beyond) || board.routes_pay_as_on(view, cid))
     }
 
     /// Whether `seen` is `tile` as its city's owner sees it. A resource the
