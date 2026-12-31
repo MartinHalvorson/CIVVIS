@@ -127,7 +127,7 @@ The postgame field records are for analysis only.
 
 * **Check for a first religion.** From turn 25 through 40, a peaceful
   player can consider a Prophet before researching Astrology. Require
-  an open founding race with no religion founded, three cities, two
+  an open founding race with no religion founded, three cities, three
   contacts and Production at least equal to the turn number. A known
   rival must have at least as many technologies and earn over 15% more
   Science. Check that the leader can earn a Prophet. Look for a Holy

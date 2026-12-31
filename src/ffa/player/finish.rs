@@ -69,11 +69,11 @@ impl Choice {
             && limit.is_none_or(|t| t > 65)
         {
             let target = match current {
-                Some(Science) if table.len() >= 3 => {
+                Some(Science) if table.len() >= 4 => {
                     let us = v.empire_reading(pid);
                     if v.turn <= 40 && open_faith(v, pid, table, &r, &us) {
                         Some(Religion)
-                    } else if v.turn >= 40 && table.len() >= 4 {
+                    } else if v.turn >= 40 {
                         invest(v, pid, table, &r, &us)
                     } else {
                         None

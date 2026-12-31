@@ -205,6 +205,42 @@ fn an_open_prophet_race_needs_good_ground_and_a_reason_to_leave_science() {
 }
 
 #[test]
+fn two_contacts_cannot_justify_specializing_even_on_good_ground() {
+    let mut v = ridges().player_decision_view(0);
+    Arc::make_mut(&mut v.observed_public_empire_stats)
+        .entry(1)
+        .or_default()
+        .techs = Some(15);
+    Arc::make_mut(&mut v.observed_yield_adjustments)
+        .entry(1)
+        .or_default()
+        .science = 60.;
+    for pos in [(2, 10), (2, 16), (7, 13)] {
+        Arc::make_mut(&mut v.observed_tile_yield_adjustments)
+            .entry(pos)
+            .or_default()
+            .production = 20.;
+    }
+    let mut ai = AdvancedAi::targeting(Science);
+    let mut choice = Choice::default();
+    for turn in [30, 35] {
+        v.turn = turn;
+        let table = Trends::default().read(&v, 0);
+        assert_eq!(table.len(), 3);
+        assert!(open_faith(
+            &v,
+            0,
+            &table,
+            &v.victory_races(0, 0),
+            &v.empire_reading(0)
+        ));
+        choice.review(&v, 0, &table, &mut ai);
+        assert_eq!(ai.victory_target(), Some(Science));
+        assert!(choice.pending.is_none());
+    }
+}
+
+#[test]
 fn marginal_sites_need_faith_income_and_a_tile_to_spare() {
     let mut g = ridges();
     for plot in [(3, 10), (3, 16)] {
