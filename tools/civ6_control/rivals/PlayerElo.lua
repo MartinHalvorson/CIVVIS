@@ -108,7 +108,7 @@ function playsLike(seat, turn)
 end
 
 -- What each living player's rating and figures are worth against the others'.
--- `bare` leaves out the ratings and who is a person: the board alone.
+-- `bare` leaves out the ratings and who plays to win: the board alone.
 local function worth(seats, weights, turn, bare)
     local phase, count, rows, mean = turn / (turn + model.halfWay), 0, {}, {}
     for n, seat in ipairs(seats) do
@@ -128,7 +128,7 @@ local function worth(seats, weights, turn, bare)
             for i, value in ipairs(row) do
                 sum = sum + (value - mean[i] / count) * ((1 - phase) * weights[1][i] + phase * weights[2][i])
             end
-            if seat.person and not bare then
+            if seat.plays and not bare then
                 for i, value in ipairs({1, math.log(#seats - 1)}) do
                     sum = sum + value * ((1 - phase) * weights[1][#row+i] + phase * weights[2][#row+i])
                 end
@@ -341,7 +341,7 @@ end
 -- team game, for other people or for a difficulty nobody confirmed.
 local function seated(player, winner, told)
     local mine, diplo = side(player), read(player, "GetDiplomacy")
-    local seats = {{alive=player:IsAlive(), person=true, told=told, won=winner == mine}}
+    local seats = {{alive=player:IsAlive(), plays=true, told=told, won=winner == mine}}
     local teams, met, low, high = {[mine]=true}, 0, 8, 4
     for _, other in ipairs(originalMajors()) do
         local id, team = other:GetID(), side(other)
@@ -352,7 +352,8 @@ local function seated(player, winner, told)
             if not bonusNames[level] then return end
             level = math.max(4, math.min(8, level))
             low, high = math.min(low, level), math.max(high, level)
-            local seat = {alive=other:IsAlive(), elo=ladder[level], won=winner == team}
+            -- CIVVIS plays to win as a person does. Civ VI's own AI does not.
+            local seat = {alive=other:IsAlive(), elo=ladder[level], won=winner == team, plays=civvisSeat(id) or appSeat(id)}
             seat.met = seat.alive and read(diplo, "HasMet", false, id) == true
             if told and seat.met then
                 seat.told = figures(other)

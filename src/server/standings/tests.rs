@@ -136,19 +136,35 @@ fn game_elo_reads_the_hosts_figures_by_model_seat() {
     game.turn = state.turn;
     game.difficulty = "deity".to_string();
     game.human_seats.insert(0);
-    let forecast = table.forecast(&game).unwrap();
+    let forecast = table.forecast(&game, None).unwrap();
     let ours = forecast[&0].reading.unwrap();
     assert!(!ours.rated && ours.if_lost < ours.elo && ours.elo < ours.if_won);
     assert_eq!(forecast[&2].reading.unwrap().own, 1944.0);
     assert!(forecast[&2].now > 0.8, "its expedition is all but there");
     assert!(forecast[&1].reading.is_none(), "nobody has met it");
     // The odds at the start wait for no contact and no turn.
-    let start = table.start(&game).unwrap();
+    let start = table.start(&game, None).unwrap();
     assert!(start[&0] < start[&1] && start[&1] == start[&2], "{start:?}");
+    // Our agent plays every rival under our own Workshop item and the seats a worker of
+    // ours was launched for, and nobody else's.
+    let fixed = table.start(&game, Some(AI_FIX)).unwrap();
+    assert!(fixed[&0] < start[&0] && fixed[&1] == fixed[&2], "{fixed:?}");
+    assert_eq!(table.start(&game, Some("RHAI v5.222 Beta")).unwrap(), start);
+    assert!(table.forecast(&game, Some(AI_FIX)).unwrap()[&0].now < forecast[&0].now);
+    let mut hotseat = table.clone();
+    hotseat.rows.insert(2, json!({"hotseat_lane": "science"}));
+    let seated = hotseat.start(&game, None).unwrap();
+    assert!(
+        seated[&2] > seated[&1] && seated[&0] < start[&0],
+        "{seated:?}"
+    );
     // Another turn's board, or another era's, is not this one.
     game.turn += 1;
-    assert!(table.forecast(&game).is_none());
-    assert_eq!(table.start(&game).unwrap(), start);
+    assert!(table.forecast(&game, None).is_none());
+    assert_eq!(table.start(&game, None).unwrap(), start);
     game.start_era = 1;
-    assert!(table.start(&game).is_none(), "nothing was measured there");
+    assert!(
+        table.start(&game, None).is_none(),
+        "nothing was measured there"
+    );
 }

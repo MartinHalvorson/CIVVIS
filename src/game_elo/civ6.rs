@@ -130,7 +130,18 @@ pub struct Seat {
     /// The level of the game's AI, bonuses and all. `None` for the one seat that plays
     /// against it.
     pub level: Option<usize>,
+    /// Whether our agent plays this rival, in place of the game's AI.
+    pub ours: bool,
     pub won: bool,
+}
+
+impl Seat {
+    /// A person, and our agent wherever it sits, wins far more often than the game's AI
+    /// with the same board. In 1,060 games with five rivals of ours the one player that
+    /// was not won twice.
+    fn plays_to_win(&self) -> bool {
+        self.level.is_none() || self.ours
+    }
 }
 
 /// The rating of the game's AI at `level` and the name of the level it is the rating
@@ -144,20 +155,25 @@ pub fn level_elo(level: usize) -> (f64, &'static str) {
 /// Each seat's chance of winning before a turn is played, given the level of each of the
 /// game's AI: how often our agent won the recorded games of that size at that level. The
 /// seat without a level is the one it plays. `None` unless there is one such seat.
-pub fn start(levels: &[Option<usize>]) -> Option<Vec<f64>> {
-    let ours = levels.iter().filter(|level| level.is_none()).count();
+///
+/// A rival comes with whether our agent plays it too. Then it is as good as that seat,
+/// and better by what its level's bonuses are worth.
+pub fn start(seats: &[(Option<usize>, bool)]) -> Option<Vec<f64>> {
+    let people = seats.iter().filter(|(level, _)| level.is_none()).count();
     let [(few, low), (many, high)] = model().start.as_slice() else {
         return None;
     };
-    if ours != 1 || levels.len() < 2 {
+    if people != 1 || seats.len() < 2 {
         return None;
     }
-    let part = libm::log(levels.len() as f64 / few) / libm::log(many / few);
+    let part = libm::log(seats.len() as f64 / few) / libm::log(many / few);
     let part = part.clamp(0.0, 1.0);
-    let worth = levels.iter().map(|level| {
+    let above = |at: usize| (1.0 - part) * low[at] + part * high[at];
+    let worth = seats.iter().map(|(level, ours)| {
         level.map_or(1.0, |level| {
             let at = level.clamp(PRINCE, PRINCE + low.len() - 1) - PRINCE;
-            libm::exp(-((1.0 - part) * low[at] + part * high[at]) / PER_LOGIT)
+            let plays = if *ours { above(0) } else { 0.0 };
+            libm::exp((plays - above(at)) / PER_LOGIT)
         })
     });
     let worth: Vec<f64> = worth.collect();
@@ -212,7 +228,6 @@ pub fn table(turn: f64, seats: &[Seat]) -> Option<Vec<Forecast>> {
         seats,
         boards,
         due: arriving(seats),
-        person,
         phase: turn / (turn + model.half_way),
         ramp: if faced {
             ((turn - 1.0) / model.ramp).clamp(0.0, 1.0)
@@ -283,7 +298,6 @@ struct Field<'a> {
     seats: &'a [Seat],
     boards: Vec<Option<[f64; FIGURES]>>,
     due: Vec<f64>,
-    person: usize,
     phase: f64,
     ramp: f64,
 }
@@ -316,7 +330,7 @@ impl Field<'_> {
         let price = |(at, row): (usize, &Option<[f64; INPUTS]>)| {
             let Some(row) = row else { return -BEYOND };
             let board = (0..INPUTS).map(|input| weight(input) * (row[input] - middle[input]));
-            let plays = if at == self.person && elo.is_some() {
+            let plays = if self.seats[at].plays_to_win() && elo.is_some() {
                 weight(INPUTS) + weight(INPUTS + 1) * crowd
             } else {
                 0.0

@@ -3006,7 +3006,7 @@ impl Session {
         });
         // Civilization VI is another game, with a forecast fitted to recorded games of it.
         let forecast = match &self.mirror {
-            Some(table) => table.standings.forecast(g),
+            Some(table) => table.standings.forecast(g, table.rivals_mod.as_deref()),
             None => crate::game_elo::table(
                 g,
                 |pid| self.measured(pid),
@@ -3018,7 +3018,8 @@ impl Session {
                 },
             ),
         };
-        let host_start = (self.mirror.as_ref()).and_then(|table| table.standings.start(g));
+        let host_start = (self.mirror.as_ref())
+            .and_then(|table| table.standings.start(g, table.rivals_mod.as_deref()));
         let alone = (self.mirror.as_ref()).is_some_and(|table| !table.standings.shows_a_rival());
         let all_rated = odds.keys().all(|pid| self.measured(*pid).is_some());
         let Some(players) = o["players"].as_array_mut() else {
