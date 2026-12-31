@@ -1,0 +1,43 @@
+name: exp-without-fix
+# TEMPORARY, on this branch only: does a new test fail when the fix it came with is taken out?
+# .github/lab/without-fix.txt has REF FILE TEST: FILE goes back to what it was on main.
+on:
+  push:
+    branches: ['agent/*/claude-late-speed/exact-late-call-counts-*']
+    paths: ['.github/lab/without-fix.txt']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/lab
+      - id: what
+        run: |
+          read -r ref file test < .github/lab/without-fix.txt
+          { echo "ref=$ref"; echo "file=$file"; echo "test=$test"; } >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.what.outputs.ref }}
+          fetch-depth: 200
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+      - uses: dtolnay/rust-toolchain@stable
+      - run: |
+          git fetch --quiet --depth 200 origin main
+          git checkout --quiet "$(git merge-base origin/main HEAD)" -- "${{ steps.what.outputs.file }}"
+          git status --short
+      - name: The test must fail here
+        run: |
+          if cargo test --profile ci --lib -- "${{ steps.what.outputs.test }}" 2>&1 | tee out.txt; then :; fi
+          grep -E '^test |test result|panicked|reads otherwise' out.txt
+          grep -q '1 failed' out.txt
