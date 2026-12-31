@@ -1,45 +1,75 @@
 diff --git a/src/game/trade_routes/range.rs b/src/game/trade_routes/range.rs
-index 8229b3e..df7c75b 100644
+index 8229b3e..e5e2059 100644
 --- a/src/game/trade_routes/range.rs
 +++ b/src/game/trade_routes/range.rs
-@@ -563,6 +563,7 @@ impl Game {
-         let mut here = Vec::new();
-         let mut in_turn: Vec<u64> = Vec::new();
-         let mut spent = 0;
-+        let mut last_found = 0usize;
-         while piles.iter().any(|pile| !pile.is_empty()) {
-             here.clear();
-             std::mem::swap(&mut here, &mut piles[spent % (DEAREST + 1)]);
-@@ -583,6 +584,7 @@ impl Game {
-                     cities
-                         .entry(tiles.values().as_slice()[stands].pos)
-                         .or_insert_with(|| {
-+                            last_found = trail.len();
-                             let steps = way_back(&trail, stood);
-                             let pos = |&at: &u32| tiles.values().as_slice()[at as usize].pos;
-                             Way {
-@@ -650,6 +652,24 @@ impl Game {
+@@ -88,6 +88,8 @@ pub(in crate::game) struct Way {
+ /// The cities a Trader reaches, each with the way there.
+ pub(in crate::game) type TradeWays = Arc<BTreeMap<Pos, Way>>;
+ 
++thread_local!(static DIAG_POPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
++
+ /// By tile index, the tiles that tunnels lead to from there.
+ type Trips = BTreeMap<usize, Vec<usize>>;
+ 
+@@ -182,6 +184,11 @@ impl Game {
+             *least = Self::least_of_use(ground, to_a_city);
+         }
+         let cities = self.cities_a_trader_reaches(ground, trips, least, origin, &range);
++        let walked = DIAG_POPS.with(|p| p.get());
++        let legal = self.diag_legal(ground, trips);
++        let again = self.cities_a_trader_reaches(ground, trips, &legal, origin, &range);
++        let then = DIAG_POPS.with(|p| p.get());
++        eprintln!("TL turn {} walked {walked} legal {then} same {} cities {}", self.turn, again == cities, cities.len());
+         let cities = Arc::new(cities);
+         kept.insert((pid, origin), (range, Arc::clone(&cities)));
+         cities
+@@ -505,6 +512,41 @@ impl Game {
+         steps
+     }
+ 
++    fn diag_legal(&self, ground: &[u8], trips: &Trips) -> Vec<[u8; 2]> {
++        let mut steps = vec![[u8::MAX; 2]; ground.len()];
++        let mut queue: Vec<(usize, usize)> = Vec::new();
++        for at in 0..ground.len() {
++            if ground[at] & CITY != 0 {
++                steps[at] = [0; 2];
++                queue.push((at, BY_LAND));
++                queue.push((at, BY_WATER));
++            }
++        }
++        let mut asked = 0;
++        while let Some(&(at, by)) = queue.get(asked) {
++            asked += 1;
++            let away = steps[at][by].saturating_add(1);
++            let beside = self.map.neighbor_indices(at);
++            let beside = beside.as_slice().iter().map(|&near| near as usize);
++            let through: &[usize] = if by == BY_LAND { trips_from(trips, at) } else { &[] };
++            for near in beside.chain(through.iter().copied()) {
++                let found = ground[near];
++                let its_own = (found & WATER != 0) == (by == BY_WATER) && found & OPEN != 0;
++                if !(its_own || found & (MEETS | PORTAL) != 0) {
++                    continue;
++                }
++                let modes: &[usize] = if found & MEETS != 0 { &[BY_LAND, BY_WATER] } else if by == BY_LAND { &[BY_LAND] } else { &[BY_WATER] };
++                for &mode in modes {
++                    if steps[near][mode] > away {
++                        steps[near][mode] = away;
++                        queue.push((near, mode));
++                    }
++                }
++            }
++        }
++        steps
++    }
++
+     /// By tile, the tiles a Trader must have left to be of use there, by land
+     /// and by water: enough to get to a city still, and more than any has where
+     /// that way of travel does not go.
+@@ -650,6 +692,7 @@ impl Game {
              }
              spent += 1;
          }
-+        let furthest = i32::from(range.water.unwrap_or(0).max(LAND_RANGE));
-+        let origin_pos = tiles.values().as_slice()[origin].pos;
-+        let mut reached = vec![origin_pos];
-+        let mut left: Vec<Pos> = range.posts.iter().map(|id| self.cities[id].pos).collect();
-+        let mut asked = 0;
-+        while asked < reached.len() {
-+            let from = reached[asked];
-+            asked += 1;
-+            left.retain(|&post| {
-+                let near = self.wdist(from, post) <= furthest;
-+                if near { reached.push(post); }
-+                !near
-+            });
-+        }
-+        let within = |city: &City| city.pos != origin_pos && reached.iter().any(|&from| self.wdist(from, city.pos) <= furthest);
-+        let could = self.cities.values().filter(|city| within(city)).count();
-+        let pops: usize = trail.len();
-+        eprintln!("TS found {} could {could} all {} walked {pops} last {last_found} trips {} turn {} sails {} posts {}", cities.len(), self.cities.len() - 1, trips.len(), self.turn, range.water.is_some(), range.posts.len());
++        DIAG_POPS.with(|p| p.set(trail.len()));
          cities
      }
  }
