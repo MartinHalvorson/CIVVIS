@@ -1054,6 +1054,7 @@ impl ViewRatesContext {
                     let (science, culture) = game.grand_embassy_lead(r.owner, host);
                     bh.usize(science);
                     bh.usize(culture);
+                    bh.u64(game.emergency_route_production(r.owner, host).to_bits());
                 }
                 let base_h = bh.finish();
                 let owner_gov_h = if (t1.is_some() || t2.is_some()) && r.owner < n {
@@ -1085,7 +1086,12 @@ impl ViewRatesContext {
                             for (&w, &wpos) in &dc.wonders {
                                 dh.u64(u64::from(w.id()));
                                 dh.pos(wpos);
+                                dh.bool(dc.wonder_works(&w));
                             }
+                        }
+                        // Its owner learns to see a resource, or builds on its land.
+                        for count in game.land_that_routes_count(dc) {
+                            dh.usize(count);
                         }
                         dh.finish()
                     })

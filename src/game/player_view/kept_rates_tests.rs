@@ -422,3 +422,31 @@ fn a_route_pays_the_same_whatever_its_city_abroad_believes() {
     let (_, now) = told(&g, 0);
     assert_eq!(now.stamp, kept.stamp);
 }
+
+#[test]
+fn a_route_pays_for_what_the_owner_of_its_city_abroad_learns_to_see() {
+    let (mut g, home, away, _) = board();
+    let center = g.cities[&away].pos;
+    let mut land = g.cities[&away].owned_tiles.clone();
+    land.retain(|&plot| plot != center && g.wdist(center, plot) <= 3);
+    for (&plot, resource) in land.iter().zip(["oil", "oil", "silk"]) {
+        g.map.tiles.get_mut(&plot).unwrap().resource = Some(Name::new(resource));
+    }
+    g.players[0].policies.insert(crate::name!("market_economy"));
+    g.routes.push(TradeRoute {
+        origin: home,
+        dest: away,
+        owner: 0,
+        ends: g.turn + 30,
+    });
+    let own = |g: &Game| g.player_decision_view(0).city_yields(home);
+    told(&g, 0);
+    let before = own(&g);
+    assert_eq!(before, fresh(&g, home));
+
+    g.players[1].techs.insert(crate::name!("refining"));
+    let now = fresh(&g, home);
+    assert!(now.gold > before.gold, "{} {}", now.gold, before.gold);
+    told(&g, 0);
+    assert_eq!(own(&g), now);
+}
