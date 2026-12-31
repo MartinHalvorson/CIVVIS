@@ -1486,6 +1486,9 @@ person won, and what else changed:
 | Even, free, on Diplomacy or Culture | 4 | 300 | 9 | **0** | 152 to 235 | 149 to 129 |
 | Strong, on Science, Culture or Diplomacy | 3 | 300 | 247 | **199** | 44 to 87 | 147 to 141 |
 
+Where our seats have King's bonuses, on 100 maps each: an even person won 1 game before
+and 0 now, one with King's bonuses on Science 6 and 1, one with Emperor's 35 and 15.
+
 With six players the same rule won nothing (19 and 21 of 100), so it stops at four.
 
 ### And the seat on Religion keeps the peace with the person (2026-12-31)
