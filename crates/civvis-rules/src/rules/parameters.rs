@@ -126,7 +126,12 @@ impl Parameters {
                 .iter()
                 .find(|(name, _)| *name == "parameters")
                 .expect("the shipped ruleset has its constants");
-            serde_json::from_str(text).expect("the shipped constants are well formed")
+            // By way of a value, as the ruleset reads them: straight from the
+            // text is a second reader of every type here in the engine a page
+            // downloads.
+            serde_json::from_str(text)
+                .and_then(serde_json::from_value::<Parameters>)
+                .expect("the shipped constants are well formed")
         })
     }
 
