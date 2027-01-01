@@ -278,39 +278,14 @@ enum SpyRemoval {
 
 impl SpyLossLedger {
     pub(super) fn refresh(&mut self, events: &Path) {
-        #[cfg(target_arch = "wasm32")]
-        if super::host_log::indexed_events(
+        super::host_log::refresh_events(
             self,
             events,
-            &["unit_lost"],
+            ["unit_lost"],
+            super::host_log::MissingLength::Reset,
             |ledger| &mut ledger.offset,
             Self::read,
-        ) {
-            return;
-        }
-        use std::io::{BufRead, Seek, SeekFrom};
-        let Ok((mut file, length)) = super::host_log::open_events(events) else {
-            return;
-        };
-        if length.unwrap_or(0) < self.offset {
-            *self = Self::default();
-        }
-        if file.seek(SeekFrom::Start(self.offset)).is_err() {
-            return;
-        }
-        let mut reader = std::io::BufReader::new(file);
-        let mut line = Vec::new();
-        loop {
-            line.clear();
-            let Ok(read) = reader.read_until(b'\n', &mut line) else {
-                return;
-            };
-            if read == 0 || line.last() != Some(&b'\n') {
-                return;
-            }
-            self.offset += read as u64;
-            self.read(&line);
-        }
+        );
     }
 
     fn read(&mut self, line: &[u8]) {
@@ -386,39 +361,14 @@ pub(super) struct BarterShortLedger {
 
 impl BarterShortLedger {
     pub(super) fn refresh(&mut self, events: &Path) {
-        #[cfg(target_arch = "wasm32")]
-        if super::host_log::indexed_events(
+        super::host_log::refresh_events(
             self,
             events,
-            &["barter_short", "LUXURY_ANY;"],
+            ["barter_short", "LUXURY_ANY;"],
+            super::host_log::MissingLength::Reset,
             |ledger| &mut ledger.offset,
             Self::read,
-        ) {
-            return;
-        }
-        use std::io::{BufRead, Seek, SeekFrom};
-        let Ok((mut file, length)) = super::host_log::open_events(events) else {
-            return;
-        };
-        if length.unwrap_or(0) < self.offset {
-            *self = Self::default();
-        }
-        if file.seek(SeekFrom::Start(self.offset)).is_err() {
-            return;
-        }
-        let mut reader = std::io::BufReader::new(file);
-        let mut line = Vec::new();
-        loop {
-            line.clear();
-            let Ok(read) = reader.read_until(b'\n', &mut line) else {
-                return;
-            };
-            if read == 0 || line.last() != Some(&b'\n') {
-                return;
-            }
-            self.offset += read as u64;
-            self.read(&line);
-        }
+        );
     }
 
     /// Keep a `deal_offer` line our buy arm answered `barter_short`, or the
@@ -511,45 +461,28 @@ impl DeclarationLedger {
     // The anchor dates the next leader screen. A board may also contain
     // SURPRISE in a menu of possible wars. Read each matching line once,
     // in journal order, and let the same parser distinguish the two.
-    #[cfg(any(target_arch = "wasm32", test))]
+    const MARKERS: [&'static str; 2] = [Self::TURN_ANCHOR, Self::SURPRISE];
+
+    #[cfg(test)]
     fn indexed(&mut self, events: &Path) -> bool {
         super::host_log::indexed_events(
             self,
             events,
-            &[Self::TURN_ANCHOR, Self::SURPRISE],
+            &Self::MARKERS,
             |ledger| &mut ledger.offset,
             Self::read,
         )
     }
 
     pub(super) fn refresh(&mut self, events: &Path) {
-        #[cfg(target_arch = "wasm32")]
-        if self.indexed(events) {
-            return;
-        }
-        use std::io::{BufRead, Seek, SeekFrom};
-        let Ok((mut file, length)) = super::host_log::open_events(events) else {
-            return;
-        };
-        if length.unwrap_or(0) < self.offset {
-            *self = Self::default();
-        }
-        if file.seek(SeekFrom::Start(self.offset)).is_err() {
-            return;
-        }
-        let mut reader = std::io::BufReader::new(file);
-        let mut line = Vec::new();
-        loop {
-            line.clear();
-            let Ok(read) = reader.read_until(b'\n', &mut line) else {
-                return;
-            };
-            if read == 0 || line.last() != Some(&b'\n') {
-                return;
-            }
-            self.offset += read as u64;
-            self.read(&line);
-        }
+        super::host_log::refresh_events(
+            self,
+            events,
+            Self::MARKERS,
+            super::host_log::MissingLength::Reset,
+            |ledger| &mut ledger.offset,
+            Self::read,
+        );
     }
 
     fn read(&mut self, line: &[u8]) {
