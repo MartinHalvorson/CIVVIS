@@ -8,131 +8,135 @@
   "ratings": {
     "civ6:deity": {
       "bound": "lower",
-      "elo": 2187.4,
+      "elo": 2180.1,
       "games": 240,
       "margin95": 44.0,
-      "sd": 22.2,
-      "wins": 154
+      "sd": 22.3,
+      "wins": 151
     },
     "civ6:emperor": {
       "bound": "lower",
-      "elo": 1972.4,
+      "elo": 1937.9,
       "games": 240,
-      "margin95": 46.0,
-      "sd": 23.7,
-      "wins": 82
+      "margin95": 53.0,
+      "sd": 27.1,
+      "wins": 71
     },
     "civ6:immortal": {
       "bound": "lower",
-      "elo": 2122.9,
+      "elo": 2114.8,
       "games": 240,
-      "margin95": 43.0,
-      "sd": 21.8,
-      "wins": 132
+      "margin95": 48.0,
+      "sd": 24.3,
+      "wins": 129
     },
     "civ6:prince": {
       "bound": "upper",
       "elo": 1000.0,
-      "games": 707,
+      "games": 700,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 0
     },
     "forward": {
       "bound": "lower",
-      "elo": 1879.4,
-      "games": 719,
-      "margin95": 30.0,
-      "sd": 15.2,
-      "wins": 142
+      "elo": 1863.4,
+      "games": 698,
+      "margin95": 33.0,
+      "sd": 16.8,
+      "wins": 130
     },
     "foundry": {
       "bound": "lower",
-      "elo": 1829.0,
-      "games": 723,
-      "margin95": 32.0,
-      "sd": 16.1,
-      "wins": 110
+      "elo": 1811.4,
+      "games": 699,
+      "margin95": 36.0,
+      "sd": 18.3,
+      "wins": 98
     },
     "holy": {
       "bound": "lower",
-      "elo": 1853.4,
-      "games": 711,
-      "margin95": 32.0,
-      "sd": 16.5,
-      "wins": 123
+      "elo": 1844.6,
+      "games": 703,
+      "margin95": 33.0,
+      "sd": 16.6,
+      "wins": 117
     },
     "jack": {
       "bound": "lower",
-      "elo": 1869.8,
-      "games": 710,
-      "margin95": 30.0,
-      "sd": 15.4,
-      "wins": 134
+      "elo": 1869.5,
+      "games": 697,
+      "margin95": 32.0,
+      "sd": 16.4,
+      "wins": 132
     },
     "moonshot": {
       "bound": "lower",
-      "elo": 1876.9,
-      "games": 711,
-      "margin95": 32.0,
-      "sd": 16.1,
-      "wins": 139
+      "elo": 1868.4,
+      "games": 708,
+      "margin95": 33.0,
+      "sd": 16.8,
+      "wins": 135
     },
     "oldguard": {
       "bound": "upper",
-      "elo": 994.7,
-      "games": 741,
-      "margin95": 11.0,
-      "sd": 5.8,
+      "elo": 997.7,
+      "games": 720,
+      "margin95": 13.0,
+      "sd": 6.6,
       "wins": 0
     },
     "siege": {
       "bound": "lower",
-      "elo": 1884.9,
-      "games": 717,
-      "margin95": 31.0,
-      "sd": 15.9,
-      "wins": 143
+      "elo": 1890.1,
+      "games": 703,
+      "margin95": 30.0,
+      "sd": 15.3,
+      "wins": 147
     },
     "stock": {
       "bound": "upper",
       "elo": 1000.0,
-      "games": 707,
+      "games": 700,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 0
     },
     "swing": {
       "bound": "lower",
-      "elo": 1890.4,
-      "games": 715,
-      "margin95": 30.0,
-      "sd": 15.5,
-      "wins": 149
+      "elo": 1872.7,
+      "games": 702,
+      "margin95": 33.0,
+      "sd": 16.6,
+      "wins": 135
+    },
+    "tally": {
+      "bound": "lower",
+      "elo": 2062.7,
+      "games": 163,
+      "margin95": 54.0,
+      "sd": 27.5,
+      "wins": 69
     },
     "tourist": {
       "bound": "lower",
-      "elo": 1862.9,
-      "games": 736,
-      "margin95": 31.0,
-      "sd": 16.1,
-      "wins": 132
+      "elo": 1858.3,
+      "games": 715,
+      "margin95": 34.0,
+      "sd": 17.1,
+      "wins": 126
     },
     "wheels": {
       "bound": "upper",
-      "elo": 996.1,
-      "games": 730,
-      "margin95": 11.0,
-      "sd": 5.8,
+      "elo": 998.7,
+      "games": 712,
+      "margin95": 12.0,
+      "sd": 6.4,
       "wins": 0
     }
   },
   "reference": "stock",
   "runs": [
-    {
-      "run": "2026-12-26-b7b4472",
-      "tables": 360
-    },
     {
       "run": "2026-12-27-2663b94",
       "tables": 360
@@ -143,6 +147,10 @@
     },
     {
       "run": "2026-12-29-55ab8a8",
+      "tables": 360
+    },
+    {
+      "run": "2026-12-31-834faab",
       "tables": 360
     }
   ],
