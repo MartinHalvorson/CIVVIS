@@ -1557,6 +1557,59 @@ on the spreader's tile, and a pact that keeps the person at peace.
 Alone against one of our seats a strong person won 374 of 400 duels, and 339 when that
 seat kept to Religion.
 
+### What did not hold a strong person at large tables, in duels and in the Culture race (2026-12-31)
+
+A strong person is one of our own players in a person's chair with King's bonuses: 40% more
+Production and Gold, 16% more Science, Culture and Faith. Prince, Online, every victory open.
+All of this is closed.
+
+**With six and eight players** (`929775dfe8`, Continents). Games the person won, by the plan
+they were given; a second number is a second set of maps:
+
+| The person | 6 players, of 100 | 8 players, of 60 |
+|---|---:|---:|
+| Free | 42, 37 | 22, 22 |
+| On Diplomacy | 27 | 20, 19 |
+| On conquest | 25 | 12 |
+| On Culture | 21 | 10 |
+| On Science | 15 | 15 |
+| On Religion | 1 | 0 |
+
+- It is the bonuses. On the 160 maps of the first free games a person without them won 1 and
+  one with them 64. Without them they have less science than our best seat (80 a turn
+  against 110 at turn 100, six players), with them more (200 against 111).
+- The table's plans are right as they are. With one of our seats kept on Religion and the
+  rest on Science the person won 117 of those 160, with all of ours on Science 122. Seats
+  kept on a plan do not help the table's faith.
+- No other seat of ours finishes first. Where only the person was left to convert and they
+  won, one of ours was within 15 turns of their finish in 4 of 53 games.
+
+**Our own seat picks well.** One `jack` beside `moonshot`, `swing`, `siege` and `tourist`, four
+and six players, 320 maps: it won 90 games as it plays, 93 kept on Science, 79 on Religion,
+**51** on Diplomacy, **30** on Culture.
+
+**In a duel a capital that cannot fall would not help.** The person wins 165 of 374 duels by
+conquest. With Domination off for both they won 359 of the same 400.
+
+**In the Culture race** (`5f3ab77f55`, three and four players, 200 maps) the person on Culture
+won 104 games. "Price" is a thing handed over for free:
+
+| Tried | The person won |
+|---|---:|
+| As it is | 104 |
+| Price: their Great Works earn no Tourism from turn 60 | **74** |
+| Price: the same from turn 90 | **70** |
+| Price: every other seat has half as many tourists again | **79** |
+| Every other seat takes one Great Work every four turns from turn 100, without fail | 105 |
+| Two | 98 |
+
+Great Works pay nearly 60% of that person's Tourism, but they house about 20 at turn 100 and
+50 at turn 130. Our first Spy stands in their cities at about turn 110. Among three the
+thieves run out of slots after some ten works; among four they took 24, and it saved 8 games
+of 100. Great People taken first would remove no more. A pillaged building keeps its works.
+
+Bold is beyond chance (p < 0.001).
+
 ### A live seat above Prince opens on Religion when Diplomacy is closed (2026-12-24)
 
 Our space race ends around turn 205 whatever the difficulty. In real six-player
