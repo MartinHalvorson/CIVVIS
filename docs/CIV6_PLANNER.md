@@ -208,9 +208,10 @@ the computer (`gap`). The interface's scripts and the core share one lock, and t
 for every order. Beside 0, 6, 12, 20 and 30 ms of scripts in each draw an order took a fast
 Mac 12, 17, 23, 31 and 46 ms, while the length of a draw alone made no difference. So it is
 4 ms beside orders, 10 if the next rival has no plan yet, and 18 while the core only opens the
-next turn. On a slow computer an order takes the core 50 ms and a plan 7 s, so longer
-stretches save more than they cost: as long as a draw is without them, and twice that while
-nothing waits and the map stands still, up to 36 and 60 ms.
+next turn. A computer that draws fewer than 50 times a second needs 50 ms for an order and 7 s
+for a plan. There it is 18 ms beside orders, and while none waits and the map stands still nine
+tenths of a draw without work, up to 36 ms. Only draws without work say how long that is: where a
+draw waits for the graphics side, work in it does not show.
 
 The work must not show in your own turn. The scheduler first measures how long a
 draw takes without it, then works 1.5 to 10 ms in a draw and less as soon as draws

@@ -790,7 +790,7 @@ g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0
 
 -- The same by the computer's pace, and with a later rival's plan under way only.
 do
-	local function shares(dt, moved, moving)
+	local function shares(dt, moved, moving, card)
 		local h = world({ ours = 3 })
 		h.unit(1, 11, 1, 5, 5); h.unit(3, 31, 1, 30, 30)
 		local two, three = h.unit(2, 41, 1, 60, 60), h.unit(3, 32, 1, 90, 90)
@@ -798,6 +798,7 @@ do
 		h.draws_(300)
 		h.play(1)
 		h.moving = moving
+		for _ = 1, 12 do h.draw(dt) end
 		local late = moved == 3 and three or two
 		h.work, late.x = 10 ^ 7, late.x + 1
 		while #h.asked == 6 do h.draw(dt) end
@@ -806,8 +807,9 @@ do
 			local sum, last = 0, h.took or 0
 			for n = 1, 12 do
 				local from = h.now
-				h.draw(dt + last)
-				last = h.now - from - dt - last
+				local draw = card and dt or dt + last
+				h.draw(draw)
+				last = h.now - from - draw
 				if n > 2 then sum = sum + last end
 			end
 			h.took = last
@@ -827,12 +829,15 @@ do
 	fast = shares(1 / 60, 2)
 	check("the next one", near(fast.rest, 0.018) and near(fast.orders, 0.010) and near(fast.opening, 0.018), true)
 	local slow = shares(0.030, 3)
-	check("a slow one takes as long as a draw", near(slow.rest, 0.030) and near(slow.orders, 0.030), true)
-	check("and twice that as the next turn opens", near(slow.opening, 0.060), true)
+	check("a slow one works for most of a draw", near(slow.rest, 0.027) and near(slow.opening, 0.027), true)
+	check("and no less beside orders than else", near(slow.orders, 0.018), true)
 	slow = shares(0.030, 3, true)
-	check("but not with the map in motion", near(slow.opening, 0.030), true)
+	check("but less with the map in motion", near(slow.opening, 0.018), true)
 	slow = shares(0.200, 2)
-	check("never more than this", near(slow.orders, 0.036) and near(slow.opening, 0.060), true)
+	check("never more than this", near(slow.orders, 0.018) and near(slow.opening, 0.036), true)
+	-- It waits for the graphics side: a draw is no longer with our work in it.
+	slow = shares(0.039, 3, nil, true)
+	check("nor less where the draw waits for the graphics side", near(slow.rest, 0.035) and near(slow.opening, 0.035), true)
 end
 
 -- The turn opens after the plan was found broken and before its new board was read.

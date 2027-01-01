@@ -622,11 +622,16 @@ do
 			return true;
 		end
 		-- How long a draw takes here without our work in it: the second shortest of the last
-		-- eight, each less what we took of it (`spent`).
+		-- eight such draws. One with work (`spent`) says nothing: where a draw waits for the
+		-- graphics side it is no longer with 20 ms of ours in it, and less our part a slow
+		-- computer's 39 ms passed for 12 (2027-01-01).
 		local beats, beat, spent = {}, 0, nil;
 		local function pace(dt)
-			table.insert(beats, 1, math.max(0, dt - (spent or 0)));
-			beats[9], spent = nil, nil;
+			local took = spent;
+			spent = nil;
+			if took and took > 0.002 then return; end
+			table.insert(beats, 1, dt);
+			beats[9] = nil;
 			local low, second = math.huge, math.huge;
 			for _, one in ipairs(beats) do
 				if one < low then low, second = one, low; elseif one < second then second = one; end
@@ -652,21 +657,18 @@ do
 		-- 0.71 s. So orders get short stretches beside them, longer ones if the next rival has
 		-- no plan yet and everybody would wait for it, and the next turn's opening long ones.
 		--
-		-- On a slow computer an order takes the core 50 ms and a plan 7 s, so a stretch costs
-		-- little and saves much: with 4 ms a draw 25 of 32 plans were unfinished as their turn
-		-- opened (the same game with a processor 4.5 times slower). There it is as long as a
-		-- draw without it, and twice that, as in a rival's own turn (`window`), while nothing
-		-- waits and the map stands still.
+		-- On a computer that draws fewer than 50 times a second an order takes the core 50 ms
+		-- and a plan 7 s: with 4 ms a draw 25 of 32 plans were unfinished as their turn opened
+		-- (the same game with a processor 4.5 times slower). So orders get no shorter stretch
+		-- there than the rest, and while none waits and the map stands still, the planner takes
+		-- what a draw has to spare anyway.
 		local function gap(open, moving)
-			local opening = not open or open.quiet == "closed";
-			if beat > 0.020 and query and (foresight or scout) then
-				if opening and not moving then return math.min(stillSlice, 2 * beat); end
-				return math.min(slowSlice, beat);
-			end
-			if open and opening then return 0.018; end
 			local ok, busy = pcall(UI.IsGameCoreBusy);
-			if not (ok and busy) then return 0.018; end
-			return open and hasty(open) and 0.010 or 0.004;
+			local slow = beat > 0.020 and query ~= nil;
+			if ok and busy and not (open and open.quiet == "closed") then
+				return slow and 0.018 or open and hasty(open) and 0.010 or 0.004;
+			end
+			return slow and not moving and math.max(0.018, math.min(slowSlice, 0.9 * beat)) or 0.018;
 		end
 		-- What the person's turn was good for, in the log of an automated game: its draws, how
 		-- long one took without work, the share at the end, and the seconds worked in all.
@@ -715,7 +717,8 @@ do
 				if time then
 					local from = seconds();
 					ahead(turn, time);
-					early.worked = early.worked + (from and (seconds() or from) - from or 0);
+					spent = from and (seconds() or from) - from;
+					early.worked = early.worked + (spent or 0);
 				end
 			end
 			-- What this leaves behind is cleared in small bites as well.
