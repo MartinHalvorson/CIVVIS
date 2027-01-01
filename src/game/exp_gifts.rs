@@ -750,18 +750,25 @@ impl Game {
         {
             return;
         }
-        let held = self.player_city_ids(pid);
-        let capital = held.iter().find(|city| self.cities[*city].is_capital);
-        let Some(pos) = capital.or(held.first()).map(|city| self.cities[city].pos) else {
-            return;
-        };
-        if self.turn == 66 {
-            for (kind, count) in [("cuirassier", 5), ("bombard", 4)] {
-                for _ in 0..count {
-                    if self.place_new_unit(kind, pid, pos).is_some() {
-                        self.exp_count(pid, "exp_army_given", 1);
-                    }
-                }
+        // Riders and guns by turns, in every city the seat holds; who finds no room there
+        // comes on a later turn.
+        let mut plots: Vec<Pos> = (self.player_city_ids(pid).iter())
+            .map(|city| self.cities[city].pos)
+            .collect();
+        while self.turn <= 74 && !plots.is_empty() {
+            let given = (self.players[pid].counters.get("exp_army_given").copied()).unwrap_or(0);
+            if given >= 9 {
+                break;
+            }
+            let kind = if given % 2 == 0 {
+                "cuirassier"
+            } else {
+                "bombard"
+            };
+            if self.place_new_unit(kind, pid, plots[0]).is_some() {
+                self.exp_count(pid, "exp_army_given", 1);
+            } else {
+                plots.remove(0);
             }
         }
         self.players[pid].gold += 42.0;
@@ -914,12 +921,20 @@ mod tests {
         assert_eq!(soldiers(&g), 0);
         (g.players[0].counters).insert("exp_army".to_string(), 1);
         g.exp_give_gifts(0);
-        assert_eq!(soldiers(&g), 9);
+        let first = soldiers(&g);
+        assert!((4..=9).contains(&first), "{first} found room");
+        // The first company marches off, and the rest find room.
+        for unit in g.player_unit_ids(0) {
+            g.remove_unit(unit);
+        }
         g.turn = 67;
         let gold = g.players[0].gold;
         g.exp_give_gifts(0);
-        assert_eq!(soldiers(&g), 9);
+        assert_eq!(first + soldiers(&g), 9);
         assert_eq!(g.players[0].gold - gold, 42.0);
+        g.turn = 68;
+        g.exp_give_gifts(0);
+        assert_eq!(first + soldiers(&g), 9);
     }
 
     /// The seat on the coin takes three cities of its rival on its turn, and no capital.
