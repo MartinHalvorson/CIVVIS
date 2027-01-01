@@ -281,8 +281,20 @@ pub(super) fn audit_player_turn(
             None if !world_ran && !upkeep_could_reach(was) => found.violation(
                 "a unit was lost at peace",
                 format!(
-                    "t{turn} {civ}: {} {id} of {victim} at {:?}",
-                    was.kind, was.pos
+                    "t{turn} {civ}: {} {id} of {victim} at {:?}, orders {:?}, levied_from {:?}",
+                    was.kind,
+                    was.pos,
+                    g.log
+                        .since(before.orders)
+                        .filter(|(_, order)| {
+                            let said = format!("{order:?}");
+                            said.contains("Levy")
+                                || said.contains(&format!("unit: {id},"))
+                                || said.contains(&format!("unit: {id} "))
+                                || said.contains("Attack")
+                        })
+                        .collect::<Vec<_>>(),
+                    was.levied_from
                 ),
             ),
             _ => {}
