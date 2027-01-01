@@ -1309,7 +1309,7 @@ fn arena_stats_keep_a_record_of_their_own() {
         // A running simulation must not send the ledger back to its top, nor
         // take the tracker's scroll box out from under the wheel.
         "patchHudMarkup(victoryHud, overview);",
-        "const HUD_PATCH_KEEPS = new Set([\"hidden\", \"style\", \"data-fit-clipped\"]);",
+        "const HUD_PATCH_KEEPS = new Set([\"hidden\", \"style\", \"data-fit-clipped\", \"data-away\"]);",
         "#victoryhud .hud-rail { overflow-x: hidden; overflow-y: auto; overflow-anchor: none; }",
     ] {
         assert!(

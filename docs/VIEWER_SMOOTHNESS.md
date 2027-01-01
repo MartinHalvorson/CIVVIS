@@ -6597,9 +6597,10 @@ of the page:
 | after | 607 | 946 | 1,253 | 2,426 |
 
 In Chrome the same questions are cheaper. With only the page's thread slowed 4 times,
-turn 50 of a visit back came after 3.7 s in place of 4.4. With the whole browser slowed 4
-times the engine sets the pace, and the turns came as before, within what two runs differ
-by. Pictures a second were the same in all of them.
+turn 50 of a visit back came after 3.7 s in place of 4.4. With the whole browser slowed
+the engine sets the pace, and no difference could be told: 8 times slower, 14 pairs of
+first visits to one world side by side, turn 50 came 0.3 s sooner, give or take 0.4, of
+19.5. Pictures a second were the same at full speed and 4 times slower.
 
 Whether anything is missed was asked in Chrome after each of 750 drawings, at seven sizes
 of the window: everything was measured afresh, and neither the map nor the turn plate had

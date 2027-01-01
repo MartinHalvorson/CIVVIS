@@ -3079,8 +3079,8 @@ function widestPlayerHudText(cells, typeSize) {
 }
 
 // `document.fonts.status`. Safari styles and lays out the whole page before it
-// answers that: 2 ms at every turn, and 40 to 50 in an opening (2026-12-31). So
-// it is asked until the fonts are in, and again only when more are on their way.
+// answers that, 2 ms at every turn (2026-12-31). So it is asked until the fonts
+// are in, and again only when more are on their way.
 let pageFontsIn = false;
 function pageFontsStatus() {
   if (pageFontsIn) return "loaded";
@@ -27383,17 +27383,18 @@ function syncVictoryLeaderCapacity(victoryHud = document.getElementById("victory
   for (let t = 0; t < tracks.length; t++) {
     const entries = trackEntries ? trackEntries[t] : tracks[t].querySelectorAll(".victory-entry");
     for (let index = 0; index < entries.length; index++) {
-      const entry = entries[index], focus = entry.dataset.victoryFocus === "true";
-      const away = index >= rows && (DEDICATED_DISPLAY || !focus);
-      // Not `hidden`: a hundred of the page's rules ask what is hidden, and
-      // Safari goes through them each time that changes.
-      if (("away" in entry.dataset) !== away) {
-        if (away) entry.dataset.away = ""; else delete entry.dataset.away;
+      const entry = entries[index];
+      const hidden = index >= rows &&
+        (DEDICATED_DISPLAY || entry.dataset.victoryFocus !== "true");
+      // Not the attribute `hidden`: a hundred of the page's rules ask for it,
+      // and Safari goes through them each time it changes.
+      if (("away" in entry.dataset) !== hidden) {
+        if (hidden) entry.dataset.away = ""; else delete entry.dataset.away;
       }
-      if (away || type === null) continue;
+      if (hidden || type === null) continue;
       const civ = entry.querySelector(".victory-civ");
       // The figure beside a name takes its room from it, by its digits.
-      if (civ) names.set(`${t}|${focus}|${civ.textContent}|${
+      if (civ) names.set(`${t}|${entry.dataset.victoryFocus}|${civ.textContent}|${
         entry.querySelector(".victory-value")?.textContent.replace(/\d/g, "0")}`, civ);
     }
   }
@@ -28518,8 +28519,9 @@ function drawPlayerHud() {
   if (!standingsExisted || rosterChanged) refreshPlayerHudShedColumns();
   const plateNeed = measureTurnPlateNeed(hud);
   const chrome = measurePlayerHudChrome(hud);
-  const needMoved = plateNeed !== turnPlateNeed || chrome !== playerHudChrome;
-  if (needMoved) {
+  let needMoved = false;
+  if (plateNeed !== turnPlateNeed || chrome !== playerHudChrome) {
+    needMoved = true;
     turnPlateNeed = plateNeed;
     playerHudChrome = chrome;
     if (!HUD_LAYOUT.players) pickPlayerHudHeight();
