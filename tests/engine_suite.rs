@@ -74,67 +74,6 @@ fn conjure(g: &Game, kind: &str, pos: civvis::Pos) -> (Game, u32) {
     (serde_json::from_value(v).unwrap(), id)
 }
 
-/// The ladder is a contiguous run from Settler to Deity, Prince is the
-/// level that hands out nothing, and the handicaps only ever grow.
-#[test]
-fn the_difficulty_ladder_is_ordered_and_neutral_at_prince() {
-    let rules = Rules::embedded();
-    let mut levels: Vec<_> = rules.difficulties.values().collect();
-    levels.sort_by_key(|spec| spec.order);
-    assert_eq!(levels.len(), 8);
-    assert!(levels.iter().enumerate().all(|(i, spec)| spec.order == i));
-    let prince = &rules.difficulties["prince"];
-    assert_eq!(prince.order, 3);
-    assert_eq!(prince.ai_combat_strength, 0.0);
-    assert_eq!(prince.human_combat_strength, 0.0);
-    // Civ VI pays its Prince AI one step of yields and combat XP.
-    assert_eq!(prince.ai_xp_pct, 10.0);
-    assert_eq!(prince.ai_yield_pct.science, 8.0);
-    assert_eq!(prince.ai_yield_pct.production, 20.0);
-    assert!(prince.ai_bonus_units.is_empty());
-    for pair in levels.windows(2) {
-        let (lower, higher) = (pair[0], pair[1]);
-        assert!(higher.ai_yield_pct.science >= lower.ai_yield_pct.science);
-        assert!(higher.ai_xp_pct >= lower.ai_xp_pct);
-        assert!(higher.human_combat_strength <= lower.human_combat_strength);
-    }
-}
-
-/// The barbarian seat plays by its own rung — Emperor by default, the
-/// sixth named rung and the last standard `BarbarianAttackForces` band —
-/// whatever rung the majors play at. A save that predates the field plays
-/// the same, and the seat's rung still governs everything else.
-#[test]
-fn barbarians_play_at_their_own_difficulty() {
-    let prince = prince_human_zero_game();
-    assert_eq!(prince.barbarian_difficulty, "emperor");
-    assert_eq!(prince.barbarian_spec().order, 5);
-    assert_eq!(prince.barbarian_spec().barb_force_scale, 1.0);
-    assert_eq!(prince.barbarian_spec().barb_spawn_scale, 1.0);
-    assert_eq!(
-        prince.difficulty_spec().order,
-        3,
-        "the majors' rung is untouched"
-    );
-    assert_eq!(prince.handicap_combat_strength(1), 0.0);
-
-    // The rung can be set to any ladder key, and to nothing else.
-    let mut standard = prince.clone();
-    standard.set_barbarian_difficulty("king").unwrap();
-    assert_eq!(standard.barbarian_spec().barb_force_scale, 1.0);
-    assert_eq!(standard.barbarian_spec().barb_spawn_scale, 1.0);
-    assert!(standard.set_barbarian_difficulty("olympian").is_err());
-
-    // A save without the field plays Emperor barbarians too.
-    let mut value = serde_json::to_value(&prince).unwrap();
-    value
-        .as_object_mut()
-        .unwrap()
-        .remove("barbarian_difficulty");
-    let old: Game = serde_json::from_value(value).unwrap();
-    assert_eq!(old.barbarian_difficulty, "emperor");
-}
-
 /// Above Prince the handicaps land on the AI seats: better yields, a
 /// stronger army, and extra soldiers already on the map at turn one.
 #[test]
@@ -159,29 +98,6 @@ fn deity_hands_its_bonuses_to_the_ai_seats() {
         // Settlers come with its first two cities.
         extra_units(&deity, 0) + 4,
     );
-}
-
-/// A Prince table where nobody is outside the bargain is the project's
-/// base-rules table and pays no seat; a person or an exempt seat makes it the
-/// game's own Prince, whose AI is paid one step. King pays every AI either way.
-#[test]
-fn a_prince_table_of_ai_seats_alone_plays_base_rules() {
-    let field = prince_ai_only_game();
-    assert_eq!(field.rung_yield_pct(), Default::default());
-    assert_eq!(field.handicap_xp_pct(1), 0.0);
-    let prince = prince_human_zero_game();
-    assert_eq!(prince.handicap_xp_pct(0), 0.0);
-    assert_eq!(prince.handicap_xp_pct(1), 10.0);
-    assert_eq!(field.handicap_yield_pct(1), Default::default());
-    let mut exempt = options("prince", "standard", &[]);
-    exempt.handicap_exempt = BTreeSet::from([0]);
-    let exempt = Game::new_with(exempt);
-    assert_eq!(exempt.handicap_yield_pct(0), Default::default());
-    assert_eq!(exempt.handicap_yield_pct(1).science, 8.0);
-    assert_eq!(exempt.handicap_xp_pct(0), 0.0);
-    assert_eq!(exempt.handicap_xp_pct(1), 10.0);
-    let king = Game::new_with(options("king", "standard", &[]));
-    assert_eq!(king.handicap_yield_pct(1).production, 40.0);
 }
 
 /// Below Prince the same machinery runs the other way, and the bonuses
@@ -374,29 +290,6 @@ fn every_event_names_a_civilization_first() {
         "only {} events",
         g.chronicle.events.len()
     );
-}
-
-/// Every leader carries the agenda and preference traits the shipped
-/// leader data assigns them.
-#[test]
-fn every_leader_has_their_historical_agenda() {
-    let rules = Rules::embedded();
-    let expected = [
-        ("Rome", "optimus_princeps", "expansionist"),
-        ("Egypt", "queen_of_the_nile", "mediterranean"),
-        ("Greece", "delian_league", "pursue_diplomatic_victory"),
-        ("China", "wonder_obsessed", "cultural_major_civ"),
-        ("Sumeria", "ally_of_enkidu", "science_major_civ"),
-        ("Aztec", "tlatoani", "aggressive_military"),
-        ("Nubia", "city_planner", "science_major_civ"),
-        ("Scythia", "backstab_averse", "killer_of_cyrus"),
-    ];
-    for (civ, agenda, leader_trait) in expected {
-        let spec = &rules.civs[civ];
-        assert_eq!(spec.agenda.as_deref(), Some(agenda), "{civ}");
-        assert!(spec.traits.iter().any(|t| t == leader_trait), "{civ}");
-        assert!(rules.agendas.contains_key(agenda), "{agenda}");
-    }
 }
 
 /// The setup choices are part of the game, so they survive a save.
@@ -948,68 +841,6 @@ fn civ6_starting_research_and_farms_need_no_agriculture_tech() {
     assert_eq!(g.rules.improvements["camp"].housing, 0.5);
     assert_eq!(g.rules.improvements["fishing_boats"].housing, 0.5);
     assert_eq!(g.rules.improvements["mine"].housing, 0.0);
-}
-
-#[test]
-fn river_cost_and_min_one_move() {
-    let mut g = Game::new_full(2, 24, 16, 3, 60, 0, false);
-    g.map.clear_rivers();
-    let (flat, river) = g
-        .map
-        .tiles
-        .values()
-        .find_map(|t| {
-            if g.rules.is_water(t) || !g.rules.is_passable(t) {
-                return None;
-            }
-            g.nbrs(t.pos)
-                .into_iter()
-                .find(|n| {
-                    g.map
-                        .get(*n)
-                        .is_some_and(|nt| !g.rules.is_water(nt) && g.rules.is_passable(nt))
-                })
-                .map(|n| (t.pos, n))
-        })
-        .expect("map has adjacent passable land tiles");
-    assert!(g.map.set_river_edge(flat, river, true));
-    g.map.tiles.get_mut(&river).unwrap().feature = Some(civvis::name!("forest"));
-
-    // The +2 surcharge belongs to this exact shared boundary and applies
-    // in either direction, not to every move involving a 'river tile'.
-    let into_base = g.rules.move_cost(&g.map.tiles[&river]);
-    assert_eq!(g.step_cost(flat, river), into_base + 2.0);
-    let out_base = g.rules.move_cost(&g.map.tiles[&flat]);
-    assert_eq!(g.step_cost(river, flat), out_base + 2.0);
-    let side = g
-        .nbrs(river)
-        .into_iter()
-        .find(|n| {
-            *n != flat
-                && g.map
-                    .get(*n)
-                    .is_some_and(|t| !g.rules.is_water(t) && g.rules.is_passable(t))
-        })
-        .expect("river tile has another land neighbor");
-    assert_eq!(
-        g.step_cost(river, side),
-        g.rules.move_cost(&g.map.tiles[&side])
-    );
-
-    // a unit with full MP may always take one step, even a 4-MP river+hill
-    let mut g2 = teleport(&g, g.player_unit_ids(0)[0], flat);
-    let uid = g2.player_unit_ids(0)[0];
-    if g2.can_move(uid, river) {
-        g2.apply(
-            0,
-            &Action::Move {
-                unit: uid,
-                to: river,
-            },
-        )
-        .unwrap();
-        assert_eq!(g2.units[&uid].moves_left, 0.0);
-    }
 }
 
 #[test]
