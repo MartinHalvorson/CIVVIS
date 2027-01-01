@@ -3199,10 +3199,17 @@ impl WorldMap {
     fn distance_non_planar(&self, a: Pos, b: Pos) -> i32 {
         match self.sphere() {
             Some(sphere) => sphere.distance(a, b),
-            None => self
-                .portals
-                .as_ref()
-                .map_or_else(|| hex::distance(a, b), |p| p.distance(self, a, b)),
+            None => self.distance_through_portals(a, b),
+        }
+    }
+
+    /// Apart from a globe's distance, which then saves no registers for it.
+    #[cold]
+    #[inline(never)]
+    fn distance_through_portals(&self, a: Pos, b: Pos) -> i32 {
+        match &self.portals {
+            Some(portals) => portals.distance(self, a, b),
+            None => hex::distance(a, b),
         }
     }
 

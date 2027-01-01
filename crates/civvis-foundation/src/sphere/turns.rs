@@ -76,7 +76,7 @@ impl Turns {
     }
 
     /// Steps from one tile to another; `None` until `from` has its row.
-    #[inline]
+    #[inline(always)]
     pub(super) fn steps(&self, from: u32, to: u32) -> Option<u16> {
         let (row, start) = self.seats[from as usize];
         let steps = self.rows[row as usize].1.get()?;
