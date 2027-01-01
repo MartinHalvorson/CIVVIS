@@ -17078,10 +17078,12 @@ impl Game {
             } else {
                 golden
             };
+            let given = self.exp_golden_age(pid, era, i64::from(normal), i64::from(golden));
+            let player = &mut self.players[pid];
             let previous = player.age.clone();
             player.age = if player.era_score >= golden && previous == "dark" {
                 "heroic".to_string()
-            } else if player.era_score >= golden {
+            } else if player.era_score >= golden || given {
                 "golden".to_string()
             } else if player.era_score < normal {
                 "dark".to_string()
