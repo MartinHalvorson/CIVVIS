@@ -671,63 +671,91 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
             _ => {}
         }
     }
+    // `both`: a civic and a technology that are done at once are each chosen for, and a
+    // civic not where the plan has chosen cards or a government.
+    let both = told("both");
+    if both && chosen.0 {
+        rolled = None;
+    }
     let late = late && !(fresh.is_some() && rolled.is_some() && chosen.0);
-    let governs = fresh.is_some() && chosen.1;
+    let governs = (fresh.is_some() || both) && chosen.1;
     if let Some(fresh) = fresh {
         view = fresh;
     }
-    let sooner = (late && (rolled.is_some() || studied.is_some())).then(|| {
-        let mut mind = ai.clone();
-        let civic = rolled.is_some();
-        let to = &mut view.players[pid];
-        if let Some((opened, envoys)) = rolled {
-            to.civics = opened.civics.clone();
-            to.civic = None;
-            to.civic_progress = opened.civic_progress;
-            to.civic_overflow = opened.civic_overflow;
-            to.envoys_free = (to.envoys_free as i64 + envoys).max(0) as _;
-        } else if let Some(studied) = studied {
-            to.techs.insert(crate::name::Name::new(&studied));
-            to.research = None;
-            to.research_progress = 0.0;
-        }
-        view.board_written();
-        view.current = pid;
-        view.turn = turn + 1;
-        mind.policy_window.open(&mut view, pid);
-        mind.expect_standing_production(true);
-        (mind.look_ahead.light, mind.look_ahead.tiny) = (true, true);
-        let mapped = view.units.keys().map(|id| (*id, i64::from(*id))).collect();
-        begin_player_turn(&mut mind, &mut view, pid, &mapped);
-        let begin = plan_ordinary(&mut mind, &mut view, pid);
-        count_ground(
-            if civic {
-                "sooner: planned a civic"
-            } else {
-                "sooner: planned a technology"
-            },
-            game.turn,
-        );
-        let mut title = false;
-        view.log
-            .since(begin)
-            .filter(|(seat, _)| *seat == pid)
-            // Its Envoys are left to the turn, and of the Governors all but one title.
-            .filter(|(_, action)| match action {
-                Action::Research { .. } => !civic,
-                Action::Civic { .. }
-                | Action::Government { .. }
-                | Action::SlotPolicy { .. }
-                | Action::UnslotPolicy { .. } => civic,
-                Action::AppointGovernor { .. } | Action::PromoteGovernor { .. } => {
-                    civic && !governs && !std::mem::replace(&mut title, true)
-                }
-                _ => false,
-            })
-            .cloned()
-            .collect()
-    });
-    drop(view);
+    let parts = [
+        rolled.is_some(),
+        studied.is_some() && (both || rolled.is_none()),
+    ];
+    let mut parts: Vec<bool> = [true, false]
+        .into_iter()
+        .zip(parts)
+        .filter(|part| part.1)
+        .map(|part| part.0)
+        .collect();
+    if parts.len() == 2 {
+        count_ground("sooner: a civic and a technology", game.turn);
+    }
+    parts.retain(|_| late);
+    let as_planned = view;
+    let sooner: Vec<(usize, Action)> = parts
+        .iter()
+        .flat_map(|civic| {
+            let civic = *civic;
+            let mut view = as_planned.clone();
+            let mut mind = ai.clone();
+            let rolled = rolled.clone().filter(|_| civic);
+            let studied = studied.clone();
+            let to = &mut view.players[pid];
+            if let Some((opened, envoys)) = rolled {
+                to.civics = opened.civics.clone();
+                to.civic = None;
+                to.civic_progress = opened.civic_progress;
+                to.civic_overflow = opened.civic_overflow;
+                to.envoys_free = (to.envoys_free as i64 + envoys).max(0) as _;
+            } else if let Some(studied) = studied {
+                to.techs.insert(crate::name::Name::new(&studied));
+                to.research = None;
+                to.research_progress = 0.0;
+            }
+            view.board_written();
+            view.current = pid;
+            view.turn = turn + 1;
+            mind.policy_window.open(&mut view, pid);
+            mind.expect_standing_production(true);
+            (mind.look_ahead.light, mind.look_ahead.tiny) = (true, true);
+            let mapped = view.units.keys().map(|id| (*id, i64::from(*id))).collect();
+            begin_player_turn(&mut mind, &mut view, pid, &mapped);
+            let begin = plan_ordinary(&mut mind, &mut view, pid);
+            count_ground(
+                if civic {
+                    "sooner: planned a civic"
+                } else {
+                    "sooner: planned a technology"
+                },
+                game.turn,
+            );
+            let mut title = false;
+            view.log
+                .since(begin)
+                .filter(|(seat, _)| *seat == pid)
+                // Its Envoys are left to the turn, and of the Governors all but one title.
+                .filter(|(_, action)| match action {
+                    Action::Research { .. } => !civic,
+                    Action::Civic { .. }
+                    | Action::Government { .. }
+                    | Action::SlotPolicy { .. }
+                    | Action::UnslotPolicy { .. } => civic,
+                    Action::AppointGovernor { .. } | Action::PromoteGovernor { .. } => {
+                        civic && !governs && !std::mem::replace(&mut title, true)
+                    }
+                    _ => false,
+                })
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let sooner = (!parts.is_empty()).then_some(sooner);
+    drop(as_planned);
     let mut kept_notes = None;
     if let Some(memory) = memory {
         *ai = memory;
