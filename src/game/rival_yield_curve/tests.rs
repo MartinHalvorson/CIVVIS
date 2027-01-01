@@ -481,7 +481,7 @@ fn a_runaways_neighbours_make_what_the_field_does() {
 /// another level, among six or without the mod it keeps the curves it had.
 #[test]
 fn rhai_at_a_table_of_ten_follows_the_filmed_one() {
-    assert_eq!(live_yields_of(5, 100.0, true, 10), Some([8.60, 1.67, 1.28]));
+    assert_eq!(live_yields_of(5, 100.0, true, 10), Some([8.60, 1.64, 1.22]));
     assert_eq!(
         live_yields_of(5, 29.0, true, 10),
         None,
@@ -501,7 +501,7 @@ fn rhai_at_a_table_of_ten_follows_the_filmed_one() {
     );
     assert_eq!(on_marks(&RHAI_TOURISM_AMONG_TEN, 39.0), None);
     let between = on_marks(&RHAI_TOURISM_AMONG_TEN, 105.0).unwrap();
-    assert!((between - 0.89).abs() < 1e-9, "{between}");
+    assert!((between - 0.87).abs() < 1e-9, "{between}");
     assert_eq!(on_marks(&RHAI_TOURISM_AMONG_TEN, 300.0), Some(4.80));
 }
 
@@ -527,6 +527,11 @@ fn ten_with(citizens: [i32; 5]) -> Game {
     g
 }
 
+fn science_shares(g: &Game) -> [f64; SEATS] {
+    let shares = g.ai_yield_curve.unwrap().shares;
+    shares.map_or([1.0; SEATS], |[science, ..]| science)
+}
+
 fn science_of(g: &Game, pid: usize) -> f64 {
     g.player_city_ids(pid)
         .into_iter()
@@ -547,7 +552,7 @@ fn no_rival_at_a_table_of_ten_runs_away_with_science() {
     for _ in 0..30 {
         g.follow_live_yields();
     }
-    assert_eq!(g.ai_yield_curve.unwrap().science_shares, None, "too early");
+    assert_eq!(science_shares(&g), [1.0; SEATS], "too early");
     let (alone, _) = lead(&g);
     g.turn = 100;
     for _ in 0..30 {
@@ -567,8 +572,9 @@ fn no_rival_at_a_table_of_ten_runs_away_with_science() {
         (a_citizen / want - 1.0).abs() < 0.03,
         "{a_citizen} for {want}"
     );
-    let shares = g.ai_yield_curve.unwrap().science_shares.unwrap();
-    assert_eq!(shares[..5], [1.0; 5], "our seats keep their own");
+    for shares in g.ai_yield_curve.unwrap().shares.unwrap() {
+        assert_eq!(shares[..5], [1.0; 5], "our seats keep their own");
+    }
     let saved = serde_json::to_string(&g.ai_yield_curve).unwrap();
     let back: Option<RivalYieldCurve> = serde_json::from_str(&saved).unwrap();
     assert_eq!(back, g.ai_yield_curve);
@@ -577,19 +583,19 @@ fn no_rival_at_a_table_of_ten_runs_away_with_science() {
 #[test]
 fn the_shares_of_science_keep_the_total_and_the_order() {
     let made = [0.0, 0.0, 50.0, 100.0, 400.0];
-    let shares = evened(&made, None, 0.5);
+    let shares = evened(&made, [1.0; SEATS], 0.5);
     let after = [2, 3, 4].map(|seat| made[seat] * shares[seat]);
     assert!((after.iter().sum::<f64>() - 550.0).abs() < 1e-9);
     assert!((after[2] / after[0] - 8.0_f64.sqrt()).abs() < 1e-9);
     assert_eq!(shares[0], 1.0, "a seat that makes none keeps its own");
     // Asked again of what they now make, the shares stand.
     let now: Vec<f64> = (0..5).map(|seat| made[seat] * shares[seat]).collect();
-    let again = evened(&now, Some(shares), 0.5);
+    let again = evened(&now, shares, 0.5);
     for (a, b) in shares.iter().zip(again) {
         assert!((a - b).abs() < 1e-9);
     }
     assert_eq!(
-        evened(&made, None, 1.0)[2..5],
+        evened(&made, [1.0; SEATS], 1.0)[2..5],
         [1.0; 3],
         "left alone at one"
     );
