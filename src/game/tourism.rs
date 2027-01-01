@@ -693,7 +693,7 @@ fn at_population(citizens: i32, ten: f64, twenty: f64) -> f64 {
 /// Trade Route with everybody. 6: what the three creators' policy cards pay, unslotted.
 /// 7: twice the points for Artists, Musicians and Writers. 8: no Theater Square waits
 /// for a Campus. 9: the seat asks for the creators' cards itself (a rule, not a gift).
-/// 10: three art slots in every Amphitheater.
+/// 10: three art slots in every Amphitheater. 11: Cultural Heritage before the Cold War road.
 pub static TRIAL_PRICE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 impl Game {

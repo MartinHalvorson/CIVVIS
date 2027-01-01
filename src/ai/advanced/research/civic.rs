@@ -165,6 +165,25 @@ impl AdvancedAi {
         if let Some(civic) = self.unique_first_goal(g, pid) {
             return Some(civic);
         }
+        // Trial only (`TRIAL_PRICE` 11): the seat named `ours` takes Cultural Heritage
+        // once three works of art or artifacts hang, ahead of the Cold War road.
+        if g.trial_pays(pid, 11)
+            && !g.players[pid]
+                .civics
+                .contains(&crate::name!("cultural_heritage"))
+        {
+            let works: usize = g
+                .housed_great_works(pid)
+                .values()
+                .map(|housed| {
+                    housed.get("art").copied().unwrap_or(0)
+                        + housed.get("artifact").copied().unwrap_or(0)
+                })
+                .sum();
+            if works >= 3 {
+                return Some("cultural_heritage");
+            }
+        }
         let culture_lane =
             self.decision_objective(plan.strategy) == GrandStrategy::Culture && !self.lane_lost;
         let culture_plan = plan.strategy == GrandStrategy::Culture;
