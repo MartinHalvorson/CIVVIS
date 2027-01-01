@@ -17,6 +17,7 @@ pub(super) struct ConquestSeat {
     seed: u64,
     gifts: Vec<(u32, String, usize)>,
     upkeep: f64,
+    metal: f64,
     out: Option<std::fs::File>,
     held: BTreeMap<u32, usize>,
 }
@@ -28,7 +29,11 @@ pub(super) fn wanted() -> bool {
 /// GitHub's runners pass flags on, not environment variables.
 pub(super) fn from_flags(args: &[String]) {
     let value = |flag: &str| args.iter().position(|arg| arg == flag).and_then(|at| args.get(at + 1));
-    for (flag, name) in [("--x-first", "CIVVIS_X_FIRST"), ("--x-army", "CIVVIS_X_ARMY")] {
+    for (flag, name) in [
+        ("--x-first", "CIVVIS_X_FIRST"),
+        ("--x-army", "CIVVIS_X_ARMY"),
+        ("--x-metal", "CIVVIS_X_METAL"),
+    ] {
         if let Some(text) = value(flag) {
             std::env::set_var(name, text);
         }
@@ -48,6 +53,7 @@ struct Campaign {
     fighting: Vec<usize>,
     bombers: [Option<u32>; 2],
     wing: usize,
+    metal: Vec<[f64; 3]>,
     techs: Vec<usize>,
     power: Vec<f64>,
 }
@@ -59,7 +65,7 @@ pub(super) fn campaign(seed: u64, seat: usize) -> Option<serde_json::Value> {
     let c = CAMPAIGNS.lock().unwrap().remove(&(seed, seat))?;
     Some(serde_json::json!({
         "took": c.took, "lost": c.lost, "wars": c.wars, "bomber": c.bombers[0],
-        "bomber3": c.bombers[1], "wing": c.wing, "techs": c.techs, "power": c.power,
+        "bomber3": c.bombers[1], "wing": c.wing, "metal": c.metal, "techs": c.techs, "power": c.power,
     }))
 }
 
@@ -92,12 +98,20 @@ impl ConquestSeat {
             seed,
             gifts: if measured { gifts() } else { Vec::new() },
             upkeep: std::env::var("CIVVIS_X_UPKEEP").map_or(0.0, |gold| gold.parse().unwrap()),
+            metal: std::env::var("CIVVIS_X_METAL").map_or(0.0, |units| units.parse().unwrap()),
             out,
             held: BTreeMap::new(),
         }
     }
 
     fn give(&mut self, g: &mut Game, pid: usize) {
+        // Aluminum it did not mine, from the turn it can see the metal.
+        let aluminum = civvis::name::Name::new("aluminum");
+        if self.metal > 0.0 && g.resource_visible_to(pid, "aluminum") {
+            let held = g.strategic_stockpile(pid, aluminum);
+            let cap = g.strategic_stockpile_capacity(pid);
+            (g.players[pid].strategic_resources).insert(aluminum, (held + self.metal).min(cap));
+        }
         if self.gifts.iter().any(|(turn, _, _)| g.turn >= *turn) {
             g.players[pid].gold += self.upkeep;
         }
@@ -239,6 +253,17 @@ impl ConquestSeat {
         }
         if g.turn % 20 == 0 {
             c.techs.push(g.players[pid].techs.len());
+            // Aluminum: banked, a turn, and the most another major banks.
+            let aluminum = civvis::name::Name::new("aluminum");
+            let richest = (0..g.players.len())
+                .filter(|&id| id != pid && g.players[id].is_major() && g.players[id].alive)
+                .map(|id| g.strategic_stockpile(id, aluminum))
+                .fold(0.0, f64::max);
+            c.metal.push([
+                g.strategic_stockpile(pid, aluminum).round(),
+                g.strategic_resource_rate(pid, "aluminum").round(),
+                richest.round(),
+            ]);
             let best = (0..g.players.len())
                 .filter(|&id| id != pid && g.players[id].is_major() && g.players[id].alive)
                 .map(|id| g.military_power(id))

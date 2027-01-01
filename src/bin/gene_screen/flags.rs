@@ -31,6 +31,7 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--quiet", "", "Print no progress."),
             flag("--x-campaign", "", "Experiment: write the Domination seat's campaign onto its row."),
             flag("--x-first", "KEY=VALUE,...", "Experiment: the numbers of SiegeTheDay's war on one neighbour."),
+            flag("--x-metal", "N", "Experiment: Aluminum the Domination seat is given a turn once it can see the metal."),
             flag("--x-army", "TURN:KIND*N,...", "Experiment: soldiers the Domination seat is given."),
             flag("--trace", "", "Write every major's economy at set turns onto its row, as `trace`."),
             flag("--stop-at", "TURN", "With --trace, leave every game at this turn (a trace turn), for tools/score_games.py to score."),
