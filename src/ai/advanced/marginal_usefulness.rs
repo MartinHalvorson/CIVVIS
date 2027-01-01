@@ -103,6 +103,9 @@ impl AdvancedAi {
         // `builder-prices-travel-in-turns`: the same price `builder_jobs_ranked`
         // just ranked with, so the comparison below reads one scale.
         let travel = self.builder_travel(g, uid);
+        // `wanted-deposit-outruns-the-near-job`: the same exemption
+        // `builder_jobs_ranked` ranked with. Empty with the gene off.
+        let wanted = self.builder_wanted_deposits(g, pid);
         let city_shortfall = g.map.tiles[&current].owner_city.map_or(0.0, |city| {
             self.city_production_foundation_shortfall(g, pid, city)
         });
@@ -120,16 +123,6 @@ impl AdvancedAi {
                 )
             })
             .max_by(f64::total_cmp)?;
-        if ranked.first().is_none_or(|&pos| pos == current) {
-            return None;
-        }
-        // Only a comparison with work here can use the deposit exemption.
-        // Take it before the first move attempt, which may change the board.
-        let wanted = if travel.priced_in_turns() {
-            self.builder_wanted_deposits(g, pid)
-        } else {
-            Default::default()
-        };
         for pos in ranked.into_iter().take(BUILDER_ROUTE_ATTEMPTS) {
             if pos == current {
                 break;
@@ -157,15 +150,7 @@ impl AdvancedAi {
             let best = jobs
                 .iter()
                 .map(|(improvement, value)| {
-                    Self::builder_job_score(
-                        g,
-                        pos,
-                        improvement,
-                        travel,
-                        |resource| wanted.contains(resource),
-                        *value,
-                        distance,
-                    )
+                    Self::builder_job_score(g, pos, improvement, travel, &wanted, *value, distance)
                 })
                 .max_by(f64::total_cmp)?;
             if best <= here + 1e-9 {

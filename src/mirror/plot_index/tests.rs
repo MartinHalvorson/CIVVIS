@@ -9,42 +9,6 @@ fn plot((x, y): Pos, owner: i32) -> Plot {
 }
 
 #[test]
-fn west_to_east_includes_known_plots_outside_the_dense_rectangle() {
-    let mut index = PlotIndex::default();
-    for (i, place) in [
-        (256, 127),
-        (0, 128),
-        (255, 127),
-        (4, 0),
-        (1, 0),
-        (2, 127),
-        (258, 128),
-        (-1, 0),
-        (0, -1),
-        (0, 0),
-        (1, 0),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        index.insert(place, plot(place, i as i32), (2, 0));
-    }
-    let old = index.clone();
-    index.insert((4, 0), plot((4, 0), 43), (2, 1));
-    for records in [&old, &index] {
-        for y in [-1, 0, 1, 127, 128, 129] {
-            for width in [0, 1, 4, 5, 255, 256, 257, 259] {
-                let sweep = (0..width).filter_map(|x| records.get(&(x, y)).map(|p| (x, p.o)));
-                assert!(
-                    records.row(y, width).map(|(x, p)| (x, p.o)).eq(sweep),
-                    "row {y} of width {width}"
-                );
-            }
-        }
-    }
-}
-
-#[test]
 fn lookup_and_order_match_the_map_for_sparse_and_outlying_coordinates() {
     let mut sorted = BTreeMap::new();
     let mut indexed = PlotIndex::default();

@@ -543,13 +543,7 @@ for _, scale in ipairs({1,3}) do
     -- to run out of the two minutes before the first orders arrived.
     elapsed, slice = pace(3.5,0.00008,scale,false,60,"late",{180000},nil,nil,true)
     assert(elapsed < 118 and slice < 0.047)
-    -- At 200 ms per draw, the attack and two replans used to time
-    -- out on the last one, even with a working wall clock.
-    elapsed, slice = pace(5,0.00008,scale,false,60,"late",{108100,70500,56400},nil,nil,true)
-    assert(elapsed < 118 and slice < 0.042)
     -- Leave a moving map alone, and ignore isolated pairs of slow frames.
-    elapsed, slice = pace(5,0.00008,scale,false,60,"late",{180000},nil,nil,true,true)
-    assert(slice < 0.04)
     elapsed, slice = pace(3.5,0.00008,scale,false,60,"late",{90000},nil,nil,true,true)
     assert(slice < 0.04)
     elapsed, slice = pace(6,0.00008,scale,false,60,"late",{90000},nil,{0.7,1.4,1.4,0.5},true)

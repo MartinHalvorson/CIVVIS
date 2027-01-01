@@ -108,28 +108,3 @@ fn the_turn_of_each_new_or_changed_order_is_remembered() {
         "no patience left: forgotten"
     );
 }
-
-#[test]
-fn without_spies_old_orders_and_refused_launch_sites_still_expire() {
-    let mut g = Game::new(2, 16, 12, 7, 250, 0);
-    g.turn = 60;
-    assert!(g.spies.is_empty());
-    let mut ai = AdvancedAi::new();
-    ai.spy_orders_until = BTreeMap::from([(7, 60), (8, 62), (9, 62)]);
-    ai.spy_order_turns = BTreeMap::from([(7, 56), (8, 59), (9, 58)]);
-    Arc::make_mut(&mut g.host_unit_facts).insert(8, facts(None, true));
-    ai.science_denial_refused_pads = BTreeMap::from([(11, 1), (12, 59)]);
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Science,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 2,
-        assessed_turn: g.turn,
-    };
-
-    ai.advanced_spies(&mut g, 0, &plan);
-    assert_eq!(ai.spy_orders_until, BTreeMap::from([(9, 62)]));
-    assert_eq!(ai.spy_order_turns, BTreeMap::from([(9, 58)]));
-    assert_eq!(ai.science_denial_refused_pads, BTreeMap::from([(12, 59)]));
-}

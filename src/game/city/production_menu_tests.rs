@@ -127,10 +127,6 @@ fn a_committed_formation_survives_an_empty_stockpile() {
     let menu = assert_unit_menu(&g, cid);
     assert!(!menu.contains(&Item::Unit { unit }));
     assert!(menu.contains(&corps));
-    // Only the paid formation is in the host's menu, not the unit alone.
-    let offered = BTreeMap::from([(Game::production_block_key(&corps), HostMenuEntry::default())]);
-    Arc::make_mut(&mut g.host_buildable).insert(cid, offered);
-    assert!(assert_unit_menu(&g, cid).contains(&corps));
     // What is paid does not keep a unit that has gone out of date.
     g.players[0].techs.insert(crate::name!("replaceable_parts"));
     assert!(!assert_unit_menu(&g, cid).contains(&corps));
@@ -375,7 +371,8 @@ fn an_order_is_filed_under_its_kind_and_name() {
 /// On a live board the host's menu and its refusals close what the tree leaves open, to
 /// the list and to the question about one item alike, and open nothing the tree closes.
 /// A district leaves the list with its last site (`Game::district_sites`), not here.
-fn city_with_every_kind_of_order() -> (Game, u32) {
+#[test]
+fn what_the_host_closes_is_closed_to_the_list_and_to_the_question() {
     let (mut g, cid) = capital();
     let center = g.cities[&cid].pos;
     for pos in g.wdisk(center, 1) {
@@ -406,63 +403,6 @@ fn city_with_every_kind_of_order() -> (Game, u32) {
     }
     city.pillaged_buildings.insert(crate::name!("library"));
     g.board_written();
-    (g, cid)
-}
-
-#[test]
-fn a_short_host_menu_keeps_the_catalogue_order_and_unlisted_queue() {
-    let (g, cid) = city_with_every_kind_of_order();
-    let open = g.fresh_producible_items(0, cid);
-    let mut queued = Vec::new();
-    for kind in ["unit:", "building:", "wonder:", "project:"] {
-        let item = open
-            .iter()
-            .find(|item| Game::production_block_key(item).starts_with(kind));
-        queued.push(item.unwrap().clone());
-    }
-    // Leave out the queued items, include an unknown name before the
-    // first building and mix refusals with valid and absent offers.
-    for n in 0..=queued.len() {
-        for shift in 0..8 {
-            let mut city = g.clone();
-            city.cities.get_mut(&cid).unwrap().queue = queued[..n].to_vec();
-            let mut menu = BTreeMap::new();
-            let mut blocked = BTreeSet::new();
-            if shift != 0 {
-                menu.insert("building:!unknown".to_owned(), HostMenuEntry::default());
-                for (i, item) in open.iter().enumerate() {
-                    let key = Game::production_block_key(item);
-                    if queued.iter().any(|q| Game::production_block_key(q) == key) {
-                        continue;
-                    }
-                    if (i + shift) % 3 != 0 {
-                        menu.insert(key.clone(), HostMenuEntry::default());
-                    }
-                    if (i + shift) % 5 == 0 {
-                        blocked.insert(key);
-                    }
-                }
-            }
-            Arc::make_mut(&mut city.host_buildable).insert(cid, menu);
-            Arc::make_mut(&mut city.blocked_production).insert(cid, blocked);
-            let expected = {
-                // A policy trace always visits the complete catalogue.
-                let _trace = city.trace_policy_reads(0);
-                city.fresh_producible_items(0, cid)
-            };
-            let actual = city.fresh_producible_items(0, cid);
-            assert_eq!(actual, expected, "queued {n}, shift {shift}");
-            for item in &queued[..n] {
-                assert!(actual.contains(item), "missing queued {item:?}");
-            }
-        }
-    }
-}
-
-#[test]
-fn what_the_host_closes_is_closed_to_the_list_and_to_the_question() {
-    let (g, cid) = city_with_every_kind_of_order();
-    let sanitation = crate::name!("sanitation");
 
     let open = g.clone().producible_items(0, cid);
     let keys: BTreeSet<String> = open.iter().map(Game::production_block_key).collect();

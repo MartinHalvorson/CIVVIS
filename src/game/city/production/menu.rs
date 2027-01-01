@@ -235,12 +235,12 @@ impl<'a> Menu<'a> {
                 self.is_open(&unit)
                     && ready() == Some(true)
                     && is_open_here()
-                    && self.may_train_formation(&unit, self.may_train_alone(&unit, false), item)
+                    && self.may_train_formation(&unit, self.may_train_alone(&unit), item)
             }),
             Item::Building { building } => {
                 tables.building(rules, building).is_some_and(|building| {
                     self.unlocked(&building.spec.tech, &building.spec.civic)
-                        && self.may_build(&building, false)
+                        && self.may_build(&building)
                         && is_open_here()
                 })
             }
@@ -337,46 +337,6 @@ impl<'a> Menu<'a> {
             && (self.host.is_silent() || self.host.allows(self.city, item))
     }
 
-    fn queued(&self, kind: impl Fn(&Item) -> bool) -> bool {
-        self.city.queue.iter().any(kind)
-    }
-
-    /// A known host menu can only admit a listed key or one in the queue.
-    /// Both it and the rules iterate by name, so visiting the keys with one
-    /// prefix keeps the rules' order. A true flag means we already have the
-    /// precise key and checked it against refusals. This applies only to
-    /// items without plot restrictions. Arena rules and policy tracing need
-    /// the full scan, including reads for items absent from the host's list.
-    fn candidates<'b, T: 'b>(
-        &'b self,
-        prefix: &'static str,
-        all: impl Iterator<Item = T> + 'b,
-        exempt: impl FnOnce() -> bool,
-        lookup: impl FnMut(&str) -> Option<T> + 'b,
-    ) -> impl Iterator<Item = (T, bool)> + 'b {
-        use std::ops::Bound::{Included, Unbounded};
-
-        let menu = self
-            .host
-            .offered
-            .filter(|_| !self.is_arena && !self.game.query_memo.policy_reads_on.get() && !exempt());
-        let blocked = self.host.blocked;
-        let listed = menu
-            .into_iter()
-            .flat_map(move |menu| menu.range::<str, _>((Included(prefix), Unbounded)))
-            .map_while(move |(key, _)| Some((key, key.strip_prefix(prefix)?)))
-            .filter(move |(key, _)| !blocked.is_some_and(|set| set.contains(*key)))
-            .map(|(_, name)| name)
-            .filter_map(lookup)
-            .map(|item| (item, true));
-        menu.is_none()
-            .then_some(all)
-            .into_iter()
-            .flatten()
-            .map(|item| (item, false))
-            .chain(listed)
-    }
-
     /// Every building in the city, and what each one replaces.
     fn built(&self) -> &NameList<48> {
         self.built.get_or_init(|| {
@@ -467,31 +427,20 @@ impl<'a> Menu<'a> {
         if !self.city_owned && !self.has_commitments {
             return;
         }
-        // Without a resource commitment a formation requires the unit
-        // alone to be allowed too. A paid formation can stand on its own.
-        let units = self.candidates(
-            "unit:",
-            self.tables.units(self.rules),
-            || self.has_commitments || self.queued(|item| matches!(item, Item::Unit { .. })),
-            |key| {
-                self.tables
-                    .unit(self.rules, *self.rules.units.get_key_value(key)?.0)
-            },
-        );
-        for (unit, listed) in units {
+        for unit in self.tables.units(self.rules) {
             // A paused order may be for a unit that is not this player's to begin.
             if unit.row.is_trained && (self.has_commitments || self.is_ours(unit.row.civ)) {
-                self.add_unit(&unit, listed, items);
+                self.add_unit(&unit, items);
             }
         }
     }
 
     /// The unit alone, then as a pair, then as a three.
-    fn add_unit(&self, unit: &Unit, listed: bool, items: &mut Vec<Item>) {
+    fn add_unit(&self, unit: &Unit, items: &mut Vec<Item>) {
         if !self.is_open(unit) {
             return;
         }
-        let alone = self.may_train_alone(unit, listed);
+        let alone = self.may_train_alone(unit);
         if alone {
             items.push(Item::Unit { unit: unit.name });
         }
@@ -575,8 +524,8 @@ impl<'a> Menu<'a> {
     }
 
     /// Whether the city lists an open unit on its own.
-    fn may_train_alone(&self, unit: &Unit, listed: bool) -> bool {
-        self.may_train(unit) && (listed || self.allows(&Item::Unit { unit: unit.name }))
+    fn may_train_alone(&self, unit: &Unit) -> bool {
+        self.may_train(unit) && self.allows(&Item::Unit { unit: unit.name })
     }
 
     /// Whether the city may train an open unit.
@@ -730,42 +679,34 @@ impl<'a> Menu<'a> {
         &'b self,
         wanted: impl Fn(Name, &BuildingSpec) -> bool + 'b,
     ) -> impl Iterator<Item = Name> + 'b {
-        self.candidates(
-            "building:",
-            self.tables.buildings(self.rules),
-            || self.queued(|item| matches!(item, Item::Building { .. })),
-            |key| {
-                self.tables
-                    .building(self.rules, *self.rules.buildings.get_key_value(key)?.0)
-            },
-        )
-        .filter(move |(building, _)| wanted(building.name, building.spec))
-        .filter(|(building, listed)| {
-            let building_item = Item::Building {
-                building: building.name,
-            };
-            self.may_build(building, *listed) && (*listed || self.allows(&building_item))
-        })
-        .map(|(building, _)| building.name)
+        self.tables
+            .buildings(self.rules)
+            .filter(move |building| wanted(building.name, building.spec))
+            .filter(|building| {
+                let building_item = Item::Building {
+                    building: building.name,
+                };
+                self.may_build(building) && self.allows(&building_item)
+            })
+            .map(|building| building.name)
     }
 
     fn add_buildings(&self, items: &mut Vec<Item>) {
         items.extend(self.buildings().map(|building| Item::Building { building }));
     }
 
-    fn may_build(&self, building: &Building, listed: bool) -> bool {
+    fn may_build(&self, building: &Building) -> bool {
         let (name, spec, row) = (building.name, building.spec, building.row);
         let is_buildable = match row.society {
             Some(society) => self.society == Some(society),
             None => spec.buildable,
         };
         let host_offered = || {
-            listed
-                || self.host.offered.is_some_and(|offered| {
-                    offered.contains_key(
-                        &Game::production_key(&Item::Building { building: name }).to_block_string(),
-                    )
-                })
+            self.host.offered.is_some_and(|offered| {
+                offered.contains_key(
+                    &Game::production_key(&Item::Building { building: name }).to_block_string(),
+                )
+            })
         };
         is_buildable
             && self.is_ours(row.civ)
@@ -870,13 +811,7 @@ impl<'a> Menu<'a> {
         // religion and the buildings the wonder needs.
         let host_lists_sites = !game.host_wonder_sites.is_empty();
         let mut standing: Option<NameList<32>> = None;
-        let wonders = self.candidates(
-            "wonder:",
-            self.rules.wonders.iter(),
-            || self.queued(|item| matches!(item, Item::Wonder { .. })),
-            |key| self.rules.wonders.get_key_value(key),
-        );
-        for ((&name, spec), listed) in wonders {
+        for (&name, spec) in &self.rules.wonders {
             if !host_lists_sites && spec.founded_religion && self.player.religion.is_none() {
                 continue;
             }
@@ -896,7 +831,7 @@ impl<'a> Menu<'a> {
                 wonder: name,
                 pos: self.city.pos,
             };
-            if !listed && !self.allows(&anywhere) {
+            if !self.allows(&anywhere) {
                 continue;
             }
             if !host_lists_sites && !self.site_scan().has_offgrid {
@@ -925,20 +860,11 @@ impl<'a> Menu<'a> {
         if !self.city_owned {
             return;
         }
-        let projects = self.candidates(
-            "project:",
-            self.tables.projects(self.rules),
-            || self.queued(|item| matches!(item, Item::Project { .. })),
-            |key| {
-                self.tables
-                    .project(self.rules, *self.rules.projects.get_key_value(key)?.0)
-            },
-        );
-        for (project, listed) in projects {
+        for project in self.tables.projects(self.rules) {
             let item = Item::Project {
                 project: project.name,
             };
-            if self.may_run(&project) && (listed || self.allows(&item)) {
+            if self.may_run(&project) && self.allows(&item) {
                 items.push(item);
             }
         }

@@ -59,22 +59,15 @@ pub(super) struct StepPrices {
     from: Vec<u32>,
 }
 
-/// Tiles wait by the least that a road through them can spend past the
-/// start. The newest of a kind goes first: it is furthest on.
-#[derive(Default)]
-struct RoadQueue {
-    waiting: Vec<Vec<(u32, u32)>>,
-    /// The first and last kinds that may hold a tile.
-    held: (usize, usize),
-}
-
-/// Only the queue can grow during a search. The planner can keep the
-/// address and length of the fixed slice of tiles as it works.
+/// One search's tiles, and those still to look on from. These wait by the least that a road
+/// through them can spend past the start. The newest of a kind goes first: it is furthest on.
 #[derive(Default)]
 pub(super) struct Roads {
     search: u32,
     reached: Vec<Reached>,
-    queue: RoadQueue,
+    waiting: Vec<Vec<(u32, u32)>>,
+    /// The first and last kinds that may hold a tile.
+    held: (usize, usize),
     /// A first step leads off the ground this unit's roads keep to.
     pub(super) first_step_off_ground: bool,
     /// The newest last.
@@ -169,16 +162,10 @@ impl Roads {
             self.reached.fill(Reached::default());
             self.search = 1;
         }
-        self.queue.clear();
-        self.first_step_off_ground = false;
-    }
-}
-
-impl RoadQueue {
-    fn clear(&mut self) {
         let end = self.waiting.len().min(self.held.1 + 1);
         let start = self.held.0.min(end);
         self.waiting[start..end].iter_mut().for_each(Vec::clear);
+        self.first_step_off_ground = false;
     }
 
     #[inline]
@@ -201,9 +188,7 @@ impl RoadQueue {
         }
         None
     }
-}
 
-impl Roads {
     /// The tiles the last search came to, in order.
     pub(super) fn tiles(&self) -> impl Iterator<Item = usize> + '_ {
         let of_it = self.reached.iter().enumerate();
@@ -313,8 +298,7 @@ impl Game {
         let tunnels = tunnels_arc.as_deref();
         // A trip through the mountains is one step however long it is, so where there are
         // tunnels the way to one and on from another may be shorter than the way across.
-        let via_tunnel =
-            tunnels.map(|tunnels| tunnels.fewest_steps_to(self.map.tiles.index_of(to), range));
+        let goal = self.map.tiles.index_of(to);
         let at_home = self.road_level_for(unit.owner) + self.satrapies_road_level(unit.owner);
         let per_tile = if at_home >= 4 {
             PER_TILE_WITH_MODERN_ROADS
@@ -324,9 +308,12 @@ impl Game {
         let from_the_goal = self.map.ruler(to);
         let ahead = |index: usize| {
             let across = (from_the_goal.to(tiles[index].pos) - range).max(0);
-            let steps = via_tunnel
-                .as_ref()
-                .map_or(across, |steps| across.min(steps(index)));
+            let steps = match tunnels {
+                None => across,
+                Some(tunnels) => {
+                    across.min(goal.map_or(1, |goal| tunnels.fewest_steps(index, goal, range)))
+                }
+            };
             steps as u32 * per_tile
         };
         // The Movement a unit has where a night ends, ashore and aboard, once it was asked.
@@ -394,21 +381,19 @@ impl Game {
         roads.begin(tiles.len());
         let search = roads.search;
         let least = day - quarters(unit.moves_left).min(day - 1);
-        let reached = roads.reached.as_mut_slice();
-        let prices_from = prices.from.as_mut_slice();
-        reached[start] = Reached {
+        roads.reached[start] = Reached {
             search,
             spent: least,
             before: NONE,
             steps: 0,
         };
         let kind = ahead(start) as usize;
-        roads.queue.held = (kind, kind);
-        roads.queue.wait(kind, least, start as u32);
+        roads.held = (kind, kind);
+        roads.wait(kind, least, start as u32);
         let mut end = None;
-        while let Some((kind, spent, at)) = roads.queue.next() {
+        while let Some((kind, spent, at)) = roads.next() {
             let at = at as usize;
-            if reached[at].spent != spent {
+            if roads.reached[at].spent != spent {
                 continue;
             }
             let from = &tiles[at];
@@ -416,7 +401,7 @@ impl Game {
                 end = Some(at);
                 break;
             }
-            let steps = reached[at].steps + 1;
+            let steps = roads.reached[at].steps + 1;
             let used = if spent < day { spent } else { spent % day };
             let left = if used == 0 { 0 } else { day - used };
             let night = spent + left;
@@ -447,9 +432,11 @@ impl Game {
                 }
             };
             let beside = neighbors.as_slice();
-            let exits = tunnels.and_then(|tunnels| self.tunnel_exits(tunnels, unit, at));
-            let exits = exits.as_deref().unwrap_or_default();
-            let mut known_prices = prices_from[at];
+            let exits = match tunnels {
+                None => Vec::new(),
+                Some(tunnels) => self.ways_through(tunnels, unit, at),
+            };
+            let mut known_prices = prices.from[at];
             for way in 0..beside.len() + exits.len() {
                 let through = way >= beside.len();
                 let index = if through {
@@ -459,7 +446,7 @@ impl Game {
                 };
                 let known_price = known_prices % PRICES;
                 known_prices /= PRICES;
-                let there = &reached[index];
+                let there = &roads.reached[index];
                 let known = there.search == search;
                 let no_better = |after| known && (after, steps) >= (there.spent, there.steps);
                 // The way back to a tile already reached sooner needs
@@ -502,7 +489,7 @@ impl Game {
                 } else {
                     let (cost, shore) = price();
                     if !through && !shore && cost < PRICES {
-                        prices_from[at] |= cost << (PRICE_BITS * way as u32);
+                        prices.from[at] |= cost << (PRICE_BITS * way as u32);
                     }
                     (cost, shore)
                 };
@@ -550,14 +537,14 @@ impl Game {
                 if !open {
                     continue;
                 }
-                reached[index] = Reached {
+                roads.reached[index] = Reached {
                     search,
                     spent: after,
                     before: at as u32,
                     steps,
                 };
                 let kind = after + ahead(index) - least;
-                roads.queue.wait(kind as usize, after, index as u32);
+                roads.wait(kind as usize, after, index as u32);
             }
         }
         roads.prices.push(prices);

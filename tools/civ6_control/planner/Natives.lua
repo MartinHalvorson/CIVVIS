@@ -1,24 +1,3 @@
--- planner_wdistance takes five signed i32s as unsigned words. Of the
--- two shifts by twice the width, only the shift toward zero can help.
--- All sums are exact and the doubled column has the parity of the row.
-function X.planner_wdistance(m,aq,ar,bq,br,width)
-    if aq >= 2147483648 then aq = aq - 4294967296 end
-    if ar >= 2147483648 then ar = ar - 4294967296 end
-    if bq >= 2147483648 then bq = bq - 4294967296 end
-    if br >= 2147483648 then br = br - 4294967296 end
-    if width >= 2147483648 then width = 4294967296 - width end
-    local rows = ar - br
-    local across = (aq - bq) * 2 + rows
-    if rows < 0 then rows = -rows end
-    if across < 0 then across = -across end
-    if across > width then
-        across = across - 2 * width
-        if across < 0 then across = -across end
-    end
-    if across <= rows then return rows end
-    return (rows + across) * 0.5 % 4294967296
-end
-
 -- Text searches of the planner's libraries, written for Lua. The originals
 -- compare a machine word at a time with carries and masks, which is the one
 -- thing Lua is worst at. Each keeps the original's arguments and results.
@@ -80,15 +59,15 @@ do
     end
 
     -- memchr::memmem's search (out: *mut Option<usize>, searcher, its state,
-    -- haystack, length, needle, its length). Names often share a prefix.
-    -- Check both ends before comparing every word in between.
-    local function same(m,a,b,n,head,tail)
+    -- haystack, length, needle, its length). Seven bytes hold a whole word of
+    -- the memory wherever they lie, one of four. Look every word up instead of
+    -- searching for the rarest byte: one word is one step.
+    local function same(m,a,b,n)
         local load32 = M.load32
-        if load32(m,a)~=head or load32(m,a+n-4)~=tail then return false end
-        for i=4,n-5,4 do
+        for i=0,n-4,4 do
             if load32(m,a+i)~=load32(m,b+i) then return false end
         end
-        return true
+        return load32(m,a+n-4)==load32(m,b+n-4)
     end
     function X.memmem(m,out,searcher,state,a,n,b,k)
         local o, last = out/4, a+n-k
@@ -117,100 +96,37 @@ do
             m[o] = 0
             return
         end
-        -- Keep the original grid of 512-word blocks. The first word
-        -- begins at or after the start of the last seven bytes.
-        local i = a+(k>6 and k-7 or 0)
+        -- Names begin alike, so take the last seven bytes. Of six, the word
+        -- with only three of them can end in any byte.
+        local skip = k>7 and k-7 or 0
+        local words, want = {}, {}
+        for s=0,k>6 and 3 or 2 do
+            words[s] = M.load32(m,b+skip+s)
+            want[words[s]] = true
+        end
+        local low = -1
+        if k==6 then low = M.load32(m,b+2) low = (low-low%256)/256 end
+        local i = a+skip
         i = (i+(-i)%4)/4
-        local stop = a+n+(k==6 and 3 or 0)
+        local stop = a+n+(k>6 and 0 or 3)
         stop = (stop-stop%4)/4
-        if i>=stop then m[o]=0 return end
-        local load32 = M.load32
-        local head, tail = load32(m,b), load32(m,b+k-4)
-        if k==6 then
-            -- Six bytes may split into two threes. In all four alignments
-            -- the low three bytes can rule a word out in one lookup.
-            local mid, low = load32(m,b+1), (tail-tail%256)/256
-            local want = {[head%16777216]=true, [mid%16777216]=true,
-                [tail%16777216]=true, [low]=true}
-            while i<stop do
-                local pause = i+512
-                if pause>stop then pause=stop end
-                for j=i,pause-1 do
-                    local u = m[j]
-                    if want[u%16777216] then
-                        -- Try all four alignments in order of start.
-                        local p, offset = 4*j
-                        if u%16777216==low and p-3>=a and p-3<=last and load32(m,p-3)==head then
-                            offset = 3
-                        elseif u==tail and p-2>=a and p-2<=last and load32(m,p-2)==head then
-                            offset = 2
-                        elseif u==mid and p-1>=a and p-1<=last
-                                and load32(m,p-1)==head and load32(m,p+1)==tail then
-                            offset = 1
-                        elseif u==head and p<=last and load32(m,p+2)==tail then
-                            offset = 0
-                        end
-                        if offset then m[o]=1 m[o+1]=p-offset-a return end
-                    end
-                end
-                M.step(m,(pause-i)/4)
-                i = pause
-            end
-            m[o] = 0
-            return
-        end
-        -- Seven bytes always hold one aligned word, eleven hold two
-        -- and nineteen hold four. Look up just the first word of each
-        -- group. Each extra word adds four possible starts to check.
-        local stride = 1
-        if n-k>=512 then
-            if k>=19 then stride=4
-            elseif k>=11 then stride=2 end
-        end
-        local start = k-3-4*stride
-        local want, prior = {}, nil
-        for s=start,k-4 do
-            local word = s==k-4 and tail or load32(m,b+s)
-            local prev = want[word]
-            if prev then
-                prior = prior or {}
-                prior[s] = prev
-            end
-            want[word] = s
-        end
-        -- With a repeated word in the key, stick to its last seven bytes.
-        -- Do the same if the extra offsets give two false hits within
-        -- eight words. A single shared prefix can occur in a long log.
-        if prior then stride,start = 1,k-7 end
-        local near = -1
         while i<stop do
             local pause = i+512
             if pause>stop then pause=stop end
-            local from = i
-            repeat
-                local first = from
-                from = nil
-                for j=first,pause-1,stride do
-                    local s = want[m[j]]
-                    if s and s>=start then
-                        repeat
-                            -- The largest offset gives the earliest start.
-                            local p = j*4-s
-                            if p>=a and p<=last and same(m,p,b,k,head,tail) then
-                                m[o]=1 m[o+1]=p-a
-                                return
-                            end
-                            if s<k-7 then
-                                -- Finish this group, then change stride at the next.
-                                if j<=near then from,stride,start = j+stride,1,k-7 end
-                                near = j+8
-                            end
-                            s = prior and prior[s]
-                        until not s or s<start
-                        if from then break end
+            for j=i,pause-1 do
+                local u = m[j]
+                if want[u] or u%16777216==low then
+                    -- The earliest start first. A later word starts later.
+                    for s=3,0,-1 do
+                        local p = j*4-skip-s
+                        if p>=a and p<=last and (words[s]==u or s==3 and u%16777216==low)
+                                and same(m,p,b,k) then
+                            m[o]=1 m[o+1]=p-a
+                            return
+                        end
                     end
                 end
-            until not from
+            end
             M.step(m,(pause-i)/4)
             i = pause
         end

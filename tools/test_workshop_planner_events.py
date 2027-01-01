@@ -25,8 +25,6 @@ CHECKED = {
     "mirror.rs refusals_of_kind_through", "mirror.rs recent_host_item_refusals",
     "mirror.rs refused_policies_through", "mirror.rs refused_pantheons_through",
     "native_builder_denials.rs before", "held_steps.rs before", "host_log.rs indexed_events",
-    # Looks up the action, then accepts only a gp receipt on the requested turn.
-    "military_retirements.rs read",
     # What a cut board still says: era and climate.
     "era_history.rs through", "climate_history.rs note_rivals",
     # Read once, while the board is whole, and remembered.
@@ -96,7 +94,6 @@ class PlannerEventsTest(unittest.TestCase):
         settled = re.findall(r'"(\w+)"', re.search(r"const SETTLED: .*?= \[(.*?)\];", history, re.S).group(1))
         self.assertGreater(len(settled), 5)
         whole = kinds - {"state", *settled}
-        self.assertIn("gp", whole, "military_retirements reads the full disband receipt")
         found = set()
         # A reader of one of the other kinds finds all of them, in full.
         for file, source in readers():

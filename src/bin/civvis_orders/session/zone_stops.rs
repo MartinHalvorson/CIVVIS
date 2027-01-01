@@ -367,10 +367,13 @@ impl Stops {
             return;
         }
         let mut proofs = candidates(previous, now, &held);
-        // A receipt can prove a walk but cannot put an enemy beside it.
-        // Find the units the two boards could stop before reading the log.
-        let mut possible = Vec::new();
-        for (&id, (proof, here)) in &proofs {
+        if proofs.is_empty() || check_receipts(raw, now, snapshot, &mut proofs).is_none() {
+            return;
+        }
+        for (id, (proof, here)) in proofs {
+            if matches!(proof, Proof::Expected(_)) {
+                continue;
+            }
             let Some(&uid) = board.uid_of.get(&id) else {
                 continue;
             };
@@ -388,18 +391,7 @@ impl Stops {
             let Some(source) = controller(board, snapshot, before, now, uid) else {
                 continue;
             };
-            if matches!(proof, Proof::Held(old) if *old != source) {
-                continue;
-            }
-            possible.push((id, uid, source));
-        }
-        // Check the whole group. A callback from a different run for a
-        // unit outside the zone still invalidates the other receipts.
-        if possible.is_empty() || check_receipts(raw, now, snapshot, &mut proofs).is_none() {
-            return;
-        }
-        for (id, uid, source) in possible {
-            if !matches!(proofs.get(&id), Some((Proof::Arrived | Proof::Held(_), _))) {
+            if matches!(proof, Proof::Held(old) if old != source) {
                 continue;
             }
             board.game.units.get_mut(&uid).unwrap().zoc_stopped = true;

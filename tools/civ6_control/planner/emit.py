@@ -18,15 +18,6 @@ from .reuse import Graph, share
 REGISTER = re.compile(r"\b[qstuvw]\d+\b")
 DIRECT_RETURN = re.compile(r"(?m)^s0=([qstuvw]?\d+)\nreturn s0$")
 
-# The table lookup compares eight bytes at once. Both XOR results must
-# be overwritten by the mask itself. Restrict high inputs to high words
-# so neither can depend on the assignment of the low word.
-MATCH_BYTES = re.compile(
-    r"(?m)^(v\d+)=N\.bxor\(([vs]\d+),([vs]\d+)\)\n"
-    r"(w\d+)=N\.bxor\(([wt]\d+),([wt]\d+)\)\n"
-    r"\1,\4=N\.zero_byte_mask\(\1,\4\)$"
-)
-
 # IdMap multiplies an unsigned ID by 0x9e3779b97f4a7c15 and masks the
 # XOR of the two words. Accept only two adjacent, complete assignments
 # to registers. Either word of the product may be needed again.
@@ -509,8 +500,6 @@ class Output:
             head += "".join(f"r[{where[n]}]=0\n" for n in self.zeros)
             yield from self.chunked(head, parts, where, chunk_locals)
             return
-        if "N.zero_byte_mask(" in code:
-            code = MATCH_BYTES.sub(r"\1=N.match_word(\2,\3,0)\n\4=N.match_word(\5,\6,\1)", code)
         if "N.masked_xor(" in code:
             code = ROSTER_SLOT.sub(roster_slot, code)
         # Each exit can return its register or integer directly. A call may
@@ -519,18 +508,16 @@ class Output:
             code = DIRECT_RETURN.sub(r"return \1", code)
             if "s0" not in code:
                 names.remove("s0")
-        used = Counter(REGISTER.findall(code))
         if len(self.given) + len(names) > 150:
             # The registers used most stay registers.
+            used = Counter(REGISTER.findall(code))
             keep = set(self.given) | set(sorted(names, key=lambda n: -used[n])[:max(0, 140 - len(self.given))])
             where = {n: i + 1 for i, n in enumerate(n for n in names if n not in keep)}
             head += "local r={}\n" + "".join(f"r[{where[n]}]=0\n" for n in self.zeros if n in where)
             code = frame(code, where)
             names = [n for n in names if n in keep]
         zero = [n for n in self.zeros if n in names]
-        # Lua 5.1 looks up locals from last to first as it parses each use.
-        # Put frequent names last, leaving arguments and initializers alone.
-        rest = sorted((n for n in names if n not in zero), key=used.__getitem__) + temps
+        rest = [n for n in names if n not in zero] + temps
         if zero:
             head += f"local {','.join(zero)}=" + ",".join("0" for _ in zero) + "\n"
         if rest:

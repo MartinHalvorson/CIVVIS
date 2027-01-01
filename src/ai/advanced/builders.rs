@@ -1261,7 +1261,7 @@ impl AdvancedAi {
         // `wanted-deposit-outruns-the-near-job`: the deposits whose work
         // keeps the untreated price. Empty with the gene off. See
         // `advanced/wanted_deposit_outruns_the_near_job.rs`.
-        let wanted = std::cell::LazyCell::new(|| self.builder_wanted_deposits(g, pid));
+        let wanted = self.builder_wanted_deposits(g, pid);
         let journal_recording = self.journal().is_recording();
         let mut untreated_pick: Option<(f64, Pos)> = None;
         // The pick the per-turn price alone would make, to say when the
@@ -1319,7 +1319,7 @@ impl AdvancedAi {
                                             *pos,
                                             &improvement,
                                             travel,
-                                            |resource| wanted.contains(resource),
+                                            &wanted,
                                             value,
                                             distance,
                                         );
@@ -1541,7 +1541,7 @@ impl AdvancedAi {
         // `builder-prices-travel-in-turns`; untreated while the gene is off.
         let travel = self.builder_travel(g, uid);
         // `wanted-deposit-outruns-the-near-job`; empty while the gene is off.
-        let wanted = std::cell::LazyCell::new(|| self.builder_wanted_deposits(g, pid));
+        let wanted = self.builder_wanted_deposits(g, pid);
         let _memo = g.query_memo();
         let active_victory = self.active_victory_target(g).is_some();
         let mut tree_cache = BuilderTreeYieldsCache::default();
@@ -1580,7 +1580,7 @@ impl AdvancedAi {
                                 *pos,
                                 &improvement,
                                 travel,
-                                |resource| wanted.contains(resource),
+                                &wanted,
                                 value,
                                 distance,
                             );

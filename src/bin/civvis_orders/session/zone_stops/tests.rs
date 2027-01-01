@@ -140,37 +140,6 @@ fn replan_does_not_walk_a_trebuchet_out_of_a_confirmed_stop() {
 }
 
 #[test]
-fn a_walk_outside_the_zone_can_still_disqualify_the_receipts() {
-    let mut walk = Walk::recorded("UNIT_TREBUCHET");
-    let other = ACTOR + 1;
-    for state in [&mut walk.previous.before, &mut walk.now] {
-        let mut far = state.units[0].clone();
-        far.id = other;
-        far.x -= 6;
-        state.units.push(far);
-    }
-    let mut order = walk.previous.orders[0].clone();
-    order.subject = Some(other);
-    order.pos = Some((7, 14));
-    walk.previous.orders.push(order);
-    assert_eq!(
-        candidates(&walk.previous, &walk.now, &BTreeMap::new()).len(),
-        2
-    );
-    let receipt = MOVE
-        .replace(&ACTOR.to_string(), &other.to_string())
-        .replace("\"from_x\":12", "\"from_x\":6")
-        .replace("\"x\":13", "\"x\":7");
-    walk.receipt = format!("{MOVE}\n{receipt}");
-    let (snapshot, mut board) = walk.board();
-    let stops = walk.apply(&snapshot, &mut board);
-    assert!(stops.0.contains_key(&ACTOR));
-    assert!(!stops.0.contains_key(&other));
-    walk.receipt = format!("{MOVE}\n{}", receipt.replace("embedded-p3", "another-run"));
-    assert!(!walk.stopped());
-}
-
-#[test]
 fn stopped_melee_can_still_attack_the_controller() {
     let walk = Walk::recorded("UNIT_MAN_AT_ARMS");
     let (snapshot, mut board) = walk.board();

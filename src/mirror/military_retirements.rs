@@ -34,13 +34,13 @@ struct Board<'a> {
 pub(super) fn read(raw: &str, start: usize, end: usize, turn: u32) -> Retirements {
     let mut units = BTreeMap::new();
     let mut board = None;
-    // The embedded index needs seven bytes to cover an aligned word.
-    // Look up the action and test the short event kind only on those lines.
-    let events = line_ranges_containing_rc(raw, "\"retired_by_civvis\"");
+    // Both logs retain the complete gp event. Ask the embedded index for
+    // that event kind, then distinguish DELETE from ordinary activations.
+    let events = line_ranges_containing_rc(raw, "\"gp\"");
     let prior = events.partition_point(|&(at, _)| at < start);
     for &(from, to) in &events[..prior] {
         let line = &raw[from..to];
-        if !line.contains("\"gp\"") {
+        if !line.contains("\"retired_by_civvis\"") {
             continue;
         }
         let Ok(order) = serde_json::from_str::<Order>(line) else {

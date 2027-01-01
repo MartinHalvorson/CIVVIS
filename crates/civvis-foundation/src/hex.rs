@@ -166,13 +166,10 @@ pub fn canon(p: Pos, width: i32) -> Pos {
 /// double but has to split an i64 into words. Here every intermediate is an
 /// integer below 2^35 in magnitude, even for opposite i32 extremes. The last
 /// sum is even, so all of the arithmetic is exact.
-///
-/// Keep one function with five scalar arguments. The Workshop recognizes
-/// its name and signature and uses the same calculation in Natives.lua.
-#[inline(never)]
-fn planner_wdistance(aq: i32, ar: i32, bq: i32, br: i32, width: i32) -> i32 {
-    let dq = f64::from(aq) - f64::from(bq);
-    let dr = f64::from(ar) - f64::from(br);
+#[inline]
+fn planner_wdistance(a: Pos, b: Pos, width: i32) -> i32 {
+    let dq = f64::from(a.0) - f64::from(b.0);
+    let dr = f64::from(a.1) - f64::from(b.1);
     let across = (2.0 * dq + dr).abs();
     let width = f64::from(width).abs();
     // Of the two shifts by twice the width, only the one toward zero
@@ -196,7 +193,7 @@ fn planner_wdistance(aq: i32, ar: i32, bq: i32, br: i32, width: i32) -> i32 {
 #[inline]
 pub fn wdistance(a: Pos, b: Pos, width: i32) -> i32 {
     if cfg!(all(target_arch = "wasm32", feature = "embedded-orders")) {
-        return planner_wdistance(a.0, a.1, b.0, b.1, width);
+        return planner_wdistance(a, b, width);
     }
     // For any integers x and dr, max(|x|, |x + dr|) = (|2x + dr| + |dr|) / 2,
     // so distance((a.0 + s, a.1), b) = (|dr| + max(|dr|, |2(dq + s) + dr|)) / 2.
@@ -265,7 +262,7 @@ mod ring_tests {
                                 .map(|s| distance((a.0 + s, a.1), b))
                                 .min()
                                 .unwrap();
-                            assert_eq!(planner_wdistance(aq, ar, bq, br, width), expected);
+                            assert_eq!(planner_wdistance(a, b, width), expected);
                             assert_eq!(
                                 wdistance(a, b, width),
                                 expected,
@@ -288,10 +285,7 @@ mod ring_tests {
                         for br in edges {
                             let a = (aq, ar);
                             let b = (bq, br);
-                            assert_eq!(
-                                planner_wdistance(aq, ar, bq, br, width),
-                                wdistance(a, b, width)
-                            );
+                            assert_eq!(planner_wdistance(a, b, width), wdistance(a, b, width));
                         }
                     }
                 }
