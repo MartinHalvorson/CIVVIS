@@ -368,11 +368,7 @@ fn parse_agent(spec: &str) -> Result<(Box<dyn Ai + Send>, String), String> {
     let cut = spec.find(sign).unwrap_or(spec.len());
     let head = spec[..cut].trim();
     let live_lane = match head {
-        "live" => Some((
-            "live",
-            None,
-            "",
-        )),
+        "live" => Some(("live", None, "")),
         "live-science" => Some((
             "live-science",
             Some(VictoryTarget::Science),
