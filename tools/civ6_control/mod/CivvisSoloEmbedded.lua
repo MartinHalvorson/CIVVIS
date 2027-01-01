@@ -370,8 +370,9 @@ do
 		local function allowance(dt, moving)
 			-- A turn opens with a burst of its own.
 			if hush > 0 then hush, doubt = hush - dt, nil; anew(); return; end
-			-- Draws of a moving map have a length of their own, and but little work in them.
-			if moving then return calm and math.min(share, 0.004); end
+			-- Draws of a moving map have a length of their own, and but little work in them. It
+			-- can move from a turn's first draw to its last, so the pace of an earlier turn will do.
+			if moving then return (calm or learned) and math.min(share, 0.004); end
 			seen[#seen + 1] = dt;
 			local slow = calm ~= nil and calm > SLOW;
 			if calm == nil or stretches >= 6 then

@@ -1257,6 +1257,8 @@ do
 	p = slow({ 40, chip(0.039) }, { 30, chip(0.039), false, true }, { 30, chip(0.039) })
 	check("a long pan: little work in its draws", p[2].mean < 0.039 + 0.0055, true)
 	check("and but one draw much longer after it, where a plan begins", p[3].much <= 1, true)
+	p = slow({ 40, chip(0.039) }, { 20, chip(0.039), true, true })
+	check("a map that moves all turn long leaves a little", p[2].share > 0.07 and p[2].share < 0.12, true)
 	p = slow({ 40, chip(0.039) }, { 90, chip(0.039), false, false, true }, { 30, chip(0.039), "new" })
 	check("a long turn without work", p[2].share < 0.02, true)
 	check("and but three after that, the parts of a board", p[3].much, 3)
