@@ -1039,3 +1039,54 @@ This goes with losing; it does not show that saving the city would win those gam
 - **Why the warning is not enough.** The rival has 3 to 22 charges in reach, and the seat's Faith buys about one
   Missionary in five turns. The city falls for want of charges. More Faith early, from a Holy Site first in every
   city, was tried above and did not pass either.
+
+## What stops a Religion seat at Deity, and its leader (2027-01-01)
+
+A dated study; do not update it by hand. Whole games on `deity-no-diplo`, our seat dealt Religion with its own
+rule list, compared map by map. Every bar was written down before the games. **No single help for the
+preachers tried here is worth a rule, even free of charge. Playing as Russia is worth about 12 wins of 100.**
+
+**What one obstacle costs.** Our seat got one thing at a time for nothing, in the size the table says, on the
+same 300 maps, where the shipped play won 110 (experiment #13657, never merged: `6aee9e742a`, `7cea3e1822`,
+and `ec8e13ae06` for the later ships). A rule would be written from +15 of 100.
+
+| Given for nothing | Wins of 100 | z |
+| --- | ---: | ---: |
+| 20 more Religious Strength in religious fights, a Debater's | +13.3 | 5.3 |
+| Inquisitors take none of our pressure | +12.7 | 5.5 |
+| Half as much pressure again from each spread | +12.7 | 5.3 |
+| 20 Faith a turn from turn 50 | +11.3 | 4.1 |
+| 2 more Movement for preachers | +8.0 | 2.9 |
+| A rival's ship that has arrived wins 20 turns later (40: +12.3) | +7.3 | 4.7 |
+| Golden Age of the Evangelists: Classical | +7.0 | 2.5 |
+| The same, Medieval and Renaissance (each alone: +2.7, +1.3) | +3.7 | 1.4 |
+| Soldiers never condemn our preachers | +3.3 | 1.3 |
+| No preacher converts our own cities | +2.0 | 1.6 |
+
+The first 150 maps read 2 to 6 points too high for the large ones.
+
+**Two rules were tried and dropped.**
+
+- **Apostle promotions.** An empire is offered the promotions it has not used first, and the seat never
+  takes Martyr or Heathen Conversion, so those two fill two of the three places for good. Four orders that
+  put the converting promotions first, two of them using up the idle pair, won 105 to 112 of 300 against 110.
+- **The rival that cleanses goes last.** In 20 lost games the seat turned 67 foreign cities a game and lost 24
+  again, 41% of them to Inquisitors, 87% of those at one rival. Putting that rival at the end of the list
+  moved neither the spreads nor the cleansings on 12 maps.
+
+**Losing seats are behind in everything.** In 127 of 183 losses to a Science win the seat gained no rival
+between turns 125 and 150. At turn 125 those seats had 6.8 cities and 133 Faith a turn, winners 8.7 and 239.
+
+**The leader.** Nine civilizations were screened on 100 new maps against the civilization drawn, which won 37:
+Russia 60, Spain 54, Rome 50, Byzantium 49, India 49, Japan 48, Ethiopia 44, Canada 42, Australia 34. Only Russia passed the
+bar (+15, z 2.5). It then played 300 more new maps:
+
+| On the same maps | Russia | The other | Wins of 100 | z |
+| --- | ---: | ---: | ---: | ---: |
+| The civilization drawn | 158 of 300 | 123 | +11.7 | 3.0 |
+| Six civilizations picked by lot, 48 maps each | 151 of 288 | 100 | +17.7 | 4.3 |
+
+`--seat-civ` deals other rivals than the normal draw, hence the second row; that alone is worth nothing (the
+six won 100 where the drawn ones won 115). Russia has more Faith and districts by turn 40, and a third more
+Production by turn 100: its Holy Site is cheap and its cities start with more land. All its wins were
+Religious. This is simulated play; which leader a real game uses is a setting, and this changes none.
