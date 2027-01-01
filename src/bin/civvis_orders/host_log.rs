@@ -56,10 +56,32 @@ pub(super) fn refresh_events<L: Default, const N: usize>(
     if indexed_events(ledger, events, &markers, cursor, read) {
         return;
     }
-    use std::io::{BufRead, BufReader, Seek, SeekFrom};
-    let Ok((mut file, length)) = open_events(events) else {
-        return;
-    };
+    #[cfg(unix)]
+    match mirror::input_capture::pipe_snapshot(events) {
+        Ok(Some(text)) => {
+            let journal = (
+                std::io::Cursor::new(text.as_bytes()),
+                Some(text.len() as u64),
+            );
+            return scan_events(ledger, journal, markers, missing, cursor, read);
+        }
+        Err(_) => return,
+        Ok(None) => {}
+    }
+    if let Ok(journal) = open_events(events) {
+        scan_events(ledger, journal, markers, missing, cursor, read);
+    }
+}
+
+fn scan_events<L: Default, const N: usize>(
+    ledger: &mut L,
+    (mut file, length): (impl std::io::Read + std::io::Seek, Option<u64>),
+    markers: [&str; N],
+    missing: MissingLength,
+    cursor: fn(&mut L) -> &mut u64,
+    read: fn(&mut L, &[u8]),
+) {
+    use std::io::{BufRead, BufReader, SeekFrom};
     if missing.truncated(length, *cursor(ledger)) {
         *ledger = L::default();
     }
@@ -137,6 +159,10 @@ pub(super) fn indexed_events<L>(
 #[cfg(test)]
 #[path = "host_log/indexed_tests.rs"]
 mod indexed_tests;
+
+#[cfg(all(test, unix))]
+#[path = "host_log/pipe_tests.rs"]
+mod pipe_tests;
 
 /// The events that [`Readback`] reads as proof, or as the reason why there is none.
 pub(super) const EVIDENCE_KINDS: &[&str] = &[
