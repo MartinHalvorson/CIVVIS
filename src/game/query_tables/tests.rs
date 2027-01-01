@@ -107,5 +107,5 @@ fn guards_that_end_out_of_order_leave_nothing_open() {
     assert_eq!(held(&tables.suzerain), Some(0), "the second still uses it");
     drop(second);
     assert_eq!(held(&tables.suzerain), None);
-    assert!(!tables.any_open());
+    assert_eq!(tables.scopes.get(), 0);
 }
