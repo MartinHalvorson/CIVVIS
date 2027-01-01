@@ -7500,6 +7500,18 @@
   }
   .fd-entry.fd-primary b { font-size: 19px; }
   .fd-entry.fd-primary small { color: #4a3a17; }
+  .fd-entry.fd-steam {
+    color: #fff; border-color: #66c0f4;
+    background: linear-gradient(90deg, #1a44c2 35%, #1b74d0) border-box;
+    box-shadow: 0 6px 24px rgba(71, 191, 255, 0.28);
+  }
+  .fd-entry.fd-steam small { color: #e2f2ff; }
+  .fd-entry.fd-steam:hover {
+    border-color: #fff;
+    background: linear-gradient(90deg, #2352d6 35%, #2480de) border-box;
+    box-shadow: 0 8px 28px rgba(71, 191, 255, 0.42);
+  }
+  .fd-entry.fd-steam:focus-visible { border-color: #fff; outline-color: #66c0f4; }
   .fd-create {
     flex: 1; min-width: 0; box-sizing: border-box; padding: 26px clamp(18px, 3vw, 44px);
     display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 16px;
@@ -8216,7 +8228,7 @@
       <button type="button" class="fd-entry" id="fd-continue" title="Resume your active game or most recent saved game" hidden><b>Continue</b><small id="fd-continue-sub"></small></button>
       <button type="button" class="fd-entry fd-primary" id="fd-play" title="Play one civilization or use AI Debugger mode to rewind turns and branch timelines"><b>AI Debugger</b><small>Pick a civilization, test AI strategies, and branch timelines</small></button>
       <button type="button" class="fd-entry" id="fd-watch" title="Return to the live AI-vs-AI simulation running right now in your browser"><b>Watch the AIs</b><small id="fd-watch-sub">This game is live: AIs playing right now</small></button>
-      <a class="fd-entry" href="/steam-mod-civvis-ai-fix" target="_top" title="Subscribe to the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player (no app required)"><b>Steam Mod:<br>CIVVIS AI fix</b><small>Free offline mod for Civ VI — beats Lv 8 Deity with zero bonuses</small></a>
+      <a class="fd-entry fd-steam" href="/steam-mod-civvis-ai-fix" target="_top" title="Subscribe to the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player — normal Civ VI rules, 100% offline, no app required"><b>Steam Mod: CIVVIS&nbsp;AI&nbsp;fix</b><small>Free offline Civ VI mod (normal rules) — beats Lv 8 Deity with zero bonuses</small></a>
       <a class="fd-entry" href="/home" target="_top" title="Open Home for live ELO Rankings, Firaxis &amp; RomanHoliday&#8217;s AI Rework (RHAI) benchmarks, and showcase videos"><b>About CIVVIS</b><small>Elo leaderboard, benchmarks, and how the AI works</small></a>
     </nav>
   </section>

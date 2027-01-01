@@ -565,6 +565,11 @@ type RouteCityMasks = (
     Option<Arc<Vec<u64>>>,
 );
 
+/// The blocked tiles of [`RouteCityMasks`], the Encampments that close more of them, and both
+/// together, last made first.
+type ClosedSites = (Arc<Vec<u64>>, Vec<usize>, Arc<Vec<u64>>);
+const KEPT_CLOSED_SITES: usize = 8;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct RouteCityMaskKey {
     cities_loc_stamp: u64,
@@ -789,6 +794,7 @@ thread_local! {
     static REACHED_SCRATCH: RefCell<Vec<(usize, Pos)>> = const { RefCell::new(Vec::new()) };
     static RING1_SCRATCH: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
     static ROADS: RefCell<Roads> = RefCell::new(Roads::default());
+    static CLOSED_SITES: RefCell<Vec<ClosedSites>> = const { RefCell::new(Vec::new()) };
     static ROUTE_CITY_MASK_CACHE: RefCell<Box<[RouteCityMaskSet]>> = RefCell::new(
         (0..32)
             .map(|_| RouteCityMaskSet::empty())
@@ -831,7 +837,8 @@ pub(crate) fn forget_boards() {
     UNREACHABLE_COMPONENT_CACHE.with_borrow_mut(|parts| *parts = Vec::new());
     JOINED_ZONES.with_borrow_mut(|kept| *kept = Vec::new());
     BOARD_OWNER_CITY_TILES_CACHE.with_borrow_mut(|boards| *boards = Vec::new());
-    ROADS.with_borrow_mut(|roads| roads.prices = Vec::new());
+    ROADS.with_borrow_mut(|roads| roads.known = Vec::new());
+    CLOSED_SITES.with_borrow_mut(|kept| *kept = Vec::new());
 }
 
 /// Flood output that preserves dense tile indices directly for `keep_stops_indexed`,
@@ -1157,10 +1164,8 @@ impl Game {
         };
         let tunnels = self.tunnels();
         let mut ground = None;
-        let on_these_tiles = || {
-            let (zones, access) = (traversal_zones.as_slice(), territory_access.as_slice());
-            RoadGround::new(self, unit, zones, access)
-        };
+        let on_these_tiles =
+            || RoadGround::new(self, unit, &traversal_zones, territory_access.as_slice());
         // The search reads who may cross a closed border on its first step only, and a first
         // step that is refused is asked about below, so a board that lists closed borders
         // keeps what was found like any other.
@@ -1579,11 +1584,29 @@ impl Game {
     }
 
     fn block_encampment_routes(&self, unit: &Unit, access: &[bool], masks: &mut RouteCityMasks) {
-        for pos in self.closed_encampments(unit) {
-            let Some(index) = self.map.tiles.index_of(pos) else {
-                continue;
-            };
-            let words = masks.3.get_or_insert_with(|| {
+        let sites = self.closed_encampments(unit);
+        let sites: Vec<usize> = sites
+            .filter_map(|pos| self.map.tiles.index_of(pos))
+            .collect();
+        if sites.is_empty() {
+            return;
+        }
+        // The same sites closed on the same ground are one mask for all units, so that what a
+        // road search knows of that ground holds for the next unit too.
+        let whole = masks.3.take();
+        let kept = whole.as_ref().and_then(|whole| {
+            CLOSED_SITES.with_borrow(|kept| {
+                let of_it = |kept: &&ClosedSites| Arc::ptr_eq(&kept.0, whole) && kept.1 == sites;
+                kept.iter().find(of_it).map(|kept| Arc::clone(&kept.2))
+            })
+        });
+        if kept.is_some() {
+            masks.3 = kept;
+            return;
+        }
+        let mut bits = match &whole {
+            Some(whole) => whole.to_vec(),
+            None => {
                 // Oversized maps usually test each tile on demand.
                 // Preserve all their city and border restrictions.
                 let len = self.map.tiles.len();
@@ -1594,10 +1617,20 @@ impl Game {
                         bits[i >> 6] |= 1u64 << (i & 63);
                     }
                 }
-                Arc::new(bits)
-            });
-            Arc::make_mut(words)[index >> 6] |= 1u64 << (index & 63);
+                bits
+            }
+        };
+        for &index in &sites {
+            bits[index >> 6] |= 1u64 << (index & 63);
         }
+        let bits = Arc::new(bits);
+        if let Some(whole) = whole {
+            CLOSED_SITES.with_borrow_mut(|kept| {
+                kept.truncate(KEPT_CLOSED_SITES - 1);
+                kept.insert(0, (whole, sites, Arc::clone(&bits)));
+            });
+        }
+        masks.3 = Some(bits);
     }
 
     /// [`Self::can_path_through_known_traversable`] for the tile at grid

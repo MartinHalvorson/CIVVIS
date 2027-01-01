@@ -61,6 +61,16 @@ impl Ruler<'_> {
         }
     }
 
+    /// [`Self::to`] for a loop so tight that the call itself tells: on a map that wraps the
+    /// loop keeps what does not change between two tiles.
+    #[inline(always)]
+    pub fn to_in_loop(&self, pos: Pos) -> i32 {
+        match self.shape {
+            Shape::Wraps(width) => hex::wdistance(self.from, pos, width),
+            _ => self.to(pos),
+        }
+    }
+
     /// The distance to `pos` if that is at most `limit`. On a flat map most
     /// tiles farther away than that already lie too many rows away.
     #[inline]
