@@ -1047,6 +1047,10 @@ def engine_frame(turn: int) -> dict:
     }
 
 
+#: The seeds of a bank so large that one of them is not drawn twice by chance.
+DRAWN = range(5000, 7000)
+
+
 def stage_a_watched_world_ahead_of_its_engine(stage: pathlib.Path) -> None:
     """Copies of the harness as a lane leaves a first visit: a bank of one
     baked world that is a watched one at the site's pace, and an engine that
@@ -1081,6 +1085,7 @@ def stage_a_watched_world_ahead_of_its_engine(stage: pathlib.Path) -> None:
     settings = {"settings": {"ms": 0, "between_game_countdown_ms": 5000}, "engine_pace": 0}
     world(f"{STILL_SEED}.json.gz")
     lane("still", {**settings, "seeds": {str(STILL_SEED): "0123456789abcdef"}})
+    lane("drawn", {**settings, "seeds": {str(seed): f"{seed:016x}" for seed in DRAWN}})
     # The bank's seed is the address of its files. The world in them, and the
     # harness engine's, is the same in both stagings.
     old = STILL_SEED + 1
@@ -1104,11 +1109,14 @@ def check_a_world_stands_still_until_its_engine_plays_it(dev, port: int, build: 
     loop's request for the next frame waits for it; and the first frame the
     page is handed after its world is the engine's own."""
 
-    def open_page(name: str, visit: str, more: str = "", world: bool = True) -> None:
+    def open_page(name: str, visit: str, more: str = "", world: bool = True, fetched: str = "") -> None:
         """A first visit to the staging `name`, its engine not yet in, and
         (`world`) the page handed its world from the bank. `more` is more of
-        the address: what the harness is to do with a file (`hold`, `lose`)."""
+        the address: what the harness is to do with a file (`hold`, `lose`).
+        `fetched` is the world another page of the site has fetched for it."""
         forget_the_visits_before(dev, port)
+        if fetched:
+            dev.evaluate(f"localStorage.setItem('civvis-world-ahead', {json.dumps(fetched)}), true")
         dev.call("Page.navigate", {
             "url": f"http://127.0.0.1:{port}/{name}.html?site=1&cold=1&opening=check&visit={visit}{more}"})
         deadline = time.time() + 15
@@ -1166,6 +1174,17 @@ def check_a_world_stands_still_until_its_engine_plays_it(dev, port: int, build: 
     assert dev.evaluate("window.rulesRead") == {}, "the rules waited for a file the engine had overtaken"
     assert calls().count("/rules") == 1, calls()
     dev.evaluate("window.releaseFiles(), true")
+
+    # --- a visitor from another page of the site opens on the world that page
+    # has fetched, by the address it was fetched under, and the visit after on
+    # another. So does one whose world is of another build's bank.
+    drew = lambda: [what.split()[1] for what in files() if ".json.gz" in what]
+    address = f"http://127.0.0.1:{port}/assets/openings/{{}}.json.gz?v={{:016x}}".format
+    for visit, fetched, opens in (("fetched", address(5003, 5003), True), ("not-fetched", "", False),
+                                  ("of-another-build", address(5003, 5004), False)):
+        open_page("drawn", visit, world=False, fetched=fetched)
+        assert len(drew()) == 1 and (drew() == ["5003.json.gz"]) == opens, (visit, drew())
+        assert dev.evaluate("localStorage.getItem('civvis-world-ahead')") is None, visit
 
     # --- a file that is only a little behind the engine is waited for: the
     # engine would be longer at writing the whole world out.

@@ -1392,6 +1392,7 @@
   // script runs before the page says it is the site's (web/index.html), so the
   // next visit reads the note not knowing that, and it was written knowing it.
   const NEXT_WORLD_KEY = "civvis-next-world";
+  const WORLD_AHEAD_KEY = "civvis-world-ahead";
   const NEXT_WORLD_AFTER_MS = 8000;
   const NEXT_WORLD_READ_MS = 1000; // how long its file may still take once the engine has answered
   const nextWorldUrl = (seed, what = "json") => new URL(`next-world/${seed}.${what}${new URL(WASM_URL).search}`, here).href;
@@ -1496,8 +1497,15 @@
         settings.between_game_countdown_ms !== OPENING_BANK.settings.between_game_countdown_ms) return null;
     const seeds = Object.keys(world.seeds);
     if (!seeds.length) return null;
-    const seed = seeds[Math.floor(Math.random() * seeds.length)];
-    const url = new URL(`assets/openings/${world.at || ""}${seed}.json.gz?v=${world.seeds[seed]}`, here).href;
+    const fileOf = (seed) => new URL(`assets/openings/${world.at || ""}${seed}.json.gz?v=${world.seeds[seed]}`, here).href;
+    // Another page of the site has drawn one of them for this visit and fetched it
+    // (`ENGINE_PREFETCH` in beta/cache_bust.py). Once: the visit after draws its own.
+    let fetched = null;
+    if (world === OPENING_BANK) {
+      try { fetched = localStorage.getItem(WORLD_AHEAD_KEY); localStorage.removeItem(WORLD_AHEAD_KEY); } catch (_) {}
+    }
+    const seed = seeds.find((one) => fileOf(one) === fetched) ?? seeds[Math.floor(Math.random() * seeds.length)];
+    const url = fileOf(seed);
     const read = bakedFile(url).then((opening) => {
       if (!opening || !opening.state || !opening.rules) return null;
       const map = opening.state.map;

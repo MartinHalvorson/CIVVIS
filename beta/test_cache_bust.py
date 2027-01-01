@@ -337,9 +337,16 @@ globalThis.requestIdleCallback = (then) => then();
 globalThis.document = {readyState: "complete", createElement: () => ({}), head: {appendChild: (hint) => {
   asked.push(hint.href.replace("https://civvis.ai/test/", "")); waiting.push(hint); }}};
 SCRIPT
-const began = asked.length;
-while (waiting.length) waiting.shift().onload();
-console.log(JSON.stringify({began, asked, notes: Object.fromEntries(notes)}));
+(async () => {
+  const turn = () => new Promise((then) => setTimeout(then));
+  await turn();
+  const began = asked.length, as = waiting.map((hint) => hint.as), early = Object.fromEntries(notes);
+  for (; waiting.length; await turn()) {
+    const hint = waiting.shift();
+    hint[LOST.test(hint.href) ? "onerror" : "onload"]();
+  }
+  console.log(JSON.stringify({began, as, early, asked, notes: Object.fromEntries(notes)}));
+})();
 """
 
 
@@ -360,7 +367,11 @@ class APageNamesTheEnginesPartsWhereTheyAre(unittest.TestCase):
                 parts.append(f"assets/engine-halves/{version[:16]}.bin?v={version}")
                 (lane / parts[-1].split("?")[0]).write_bytes(module)
             (lane / "civvis.wasm").write_bytes(b"whole")
-            (lane / "shim.js").write_text('x=1,ENGINE_HALVES={first:"%s",second:"%s",third:"%s",fourth:"%s",fifth:"%s"};' % tuple(parts), encoding="utf-8")
+            (lane / "shim.js").write_text('x=1,ENGINE_HALVES={first:"%s",second:"%s",third:"%s",fourth:"%s",fifth:"%s"},OPENING_BANK={seeds:{7:"%s"}};'
+                                          % (*parts, hashlib.sha256(b"world").hexdigest()[:16]), encoding="utf-8")
+            (lane / "assets" / "openings").mkdir()
+            (lane / "assets" / "openings" / "7.json.gz").write_bytes(b"world")
+            (lane / "index.html").write_text('<script src="shim.js?v=%s"></script>' % hashlib.sha256((lane / "shim.js").read_bytes()).hexdigest(), encoding="utf-8")
             pages = [lane / "home" / "index.html", lane / "charts" / "general" / "index.html"]
             for page in pages:
                 page.parent.mkdir(parents=True)
@@ -369,7 +380,7 @@ class APageNamesTheEnginesPartsWhereTheyAre(unittest.TestCase):
             self.assertEqual(held_versions.strangers(lane, held_versions.held(lane)), [])
             for page in pages:
                 text = page.read_text(encoding="utf-8")
-                self.assertEqual(text.count("engine-halves/"), 5)
+                self.assertEqual([text.count(name) for name in ("engine-halves/", "/openings/7.json.gz?v=", "../shim.js?v=")], [5, 1, 1])
                 # What verify.py takes for a picture beside the page.
                 self.assertEqual(re.findall(r"""["'](assets/[^"']+)["']""", text), [])
 
@@ -387,7 +398,16 @@ class APlainPageFetchesTheEngineAhead(unittest.TestCase):
              3: 'x=1,ENGINE_HALVES={first:"%s",second:"%s",third:"%s",bytes:[1,2,3],turns:[30,100]},y=2' % tuple(PARTS[:3]),
              4: 'x=1,ENGINE_HALVES={first:"%s",second:"%s",third:"%s",fourth:"%s",bytes:[1,2,3,4],turns:[30,50,100]},y=2' % tuple(PARTS[:4])}
 
-    def visit(self, shim: str = "", notes: dict | None = None, line: str = "null") -> dict:
+    #: The simulator's page with a script of its own and one it fetches later, and a
+    #: bank as `bake_openings.mjs` writes it and as the minifier leaves it.
+    VIEWER = ('<html><head><link rel="preload" href="assets/app.js?v=ab" as="script"><script src="shim.js?v=cd"></script></head>'
+              '<body><script src="assets/app.js?v=ab"></script><script data-lazy-script="/assets/app_late.js?v=ef"></script></body></html>')
+    FILES = ["shim.js?v=cd", "assets/app.js?v=ab"]
+    BANKS = ('const OPENING_BANK = {"settings": {"ms": 0}, "engine_pace": 0, "seeds": {"7": "aa"}, "modes": {"play": {"at": "x-", "seeds": {"8": "bb"}}}};',
+             'y=1,OPENING_BANK={settings:{ms:0},engine_pace:0,seeds:{7:"aa"},modes:{play:{at:"x-",seeds:{"8":"bb"}}}};')
+    WORLD = "assets/openings/7.json.gz?v=aa"
+
+    def visit(self, shim: str = "", notes: dict | None = None, line: str = "null", viewer: str = "", lost: str = "(?!)") -> dict:
         import cache_bust
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -395,10 +415,12 @@ class APlainPageFetchesTheEngineAhead(unittest.TestCase):
             (lane / "home").mkdir()
             (lane / "home" / "index.html").write_text("<html><body><p>x</p></body></html>", encoding="utf-8")
             (lane / "shim.js").write_text(shim or "const ENGINE_HALVES = null;", encoding="utf-8")
+            if viewer:
+                (lane / "index.html").write_text(viewer, encoding="utf-8")
             self.assertEqual(cache_bust.prefetch_engine(lane, "a" * 64), 1)
             page = (lane / "home" / "index.html").read_text(encoding="utf-8")
         script = re.search(r"<script data-engine-prefetch>(.*?)</script>", page, re.S).group(1)
-        source = A_PAGE.replace("NOTES", json.dumps(notes or {})).replace("LINE", line).replace("SCRIPT", script)
+        source = A_PAGE.replace("NOTES", json.dumps(notes or {})).replace("LINE", line).replace("SCRIPT", script).replace("LOST", f"/{lost}/")
         done = subprocess.run(["node", "-"], input=source, capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
@@ -421,6 +443,33 @@ class APlainPageFetchesTheEngineAhead(unittest.TestCase):
                 self.assertEqual(list(got["notes"]), ["civvis-engine-parts"])
                 # And that no simulator has been opened with them (`ENGINE_AHEAD` in shim.js).
                 self.assertEqual(json.loads(got["notes"]["civvis-engine-parts"]), {**self.NOTED, "ahead": True})
+
+    def test_what_the_simulator_draws_first_comes_before_its_engine(self):
+        for bank in self.BANKS:
+            with self.subTest(bank):
+                shim = self.SHIMS["minified"] + ";" + bank
+                got = self.visit(shim, viewer=self.VIEWER)
+                self.assertEqual((got["began"], got["as"]), (3, ["script", "script", "fetch"]))
+                self.assertEqual(got["asked"], [*self.FILES, self.WORLD, *self.PARTS])
+                # Only a world that has come is noted, for the simulator to open on.
+                self.assertEqual(got["early"], {})
+                self.assertEqual(got["notes"]["civvis-world-ahead"], "https://civvis.ai/test/" + self.WORLD)
+                # The engine comes though one of them does not.
+                got = self.visit(shim, viewer=self.VIEWER, lost="openings|app")
+                self.assertEqual((got["asked"][3:], list(got["notes"])), (self.PARTS, ["civvis-engine-parts"]))
+                # A browser that has the engine opens on a world of its own. The scripts are
+                # another build's more often than the engine is.
+                for notes, whole in (({"civvis-engine-parts": json.dumps(self.NOTED)}, []),
+                                     ({"civvis-engine-seen": self.WHOLE}, ["civvis.wasm?v=" + "a" * 64])):
+                    self.assertEqual(self.visit(shim, notes, viewer=self.VIEWER)["asked"], self.FILES + whole)
+                self.assertEqual(self.visit(shim, line="{saveData: true}", viewer=self.VIEWER)["asked"], [])
+        # The bank of a lane that has worlds for its other pages only.
+        got = self.visit(self.SHIMS["minified"] + ';const OPENING_BANK={seeds:{},modes:{play:{seeds:{"8":"bb"}}}};')
+        self.assertEqual(got["asked"], self.PARTS)
+
+    def test_a_part_that_does_not_come_is_the_last_asked_for_and_nothing_is_noted(self):
+        got = self.visit(self.SHIMS["minified"], lost="halves.2")
+        self.assertEqual((got["asked"], got["notes"]), (self.PARTS[:2], {}))
 
     def test_the_engine_whole_from_a_lane_that_has_no_parts(self):
         got = self.visit()
