@@ -53,13 +53,15 @@ def pages() -> list[pathlib.Path]:
 
 
 class TheTaglineIsForFixingTheCivAI(unittest.TestCase):
-    def test_the_simulator_reads_the_operators_words(self):
+    def test_the_simulator_underlines_civvis_in_the_sidebar_and_on_phones(self):
         page = SIMULATOR.read_text(encoding="utf-8")
+        first_line = "<span>A <i><u>Civ</u>ilization <u>VI</u></i> <u>S</u>imulator</span>"
         self.assertIn(
-            '<div class="tagline"><span>A <i>Civilization VI</i> Simulator</span>'
+            f'<div class="tagline">{first_line}'
             "<span>for fixing the Civ AI</span><span class=\"tagline-note\"><small>(fan project, open source, free)</small></span></div>",
             page,
         )
+        self.assertIn(f'<p id="phone-name"><b>CIVVIS<small>.ai</small></b>{first_line}', page)
 
     def test_every_page_header_carries_the_same_purpose(self):
         headed = 0
