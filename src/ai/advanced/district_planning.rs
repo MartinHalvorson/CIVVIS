@@ -47,9 +47,13 @@ use crate::think;
 use crate::world::DistrictFoundation;
 use crate::Pos;
 
+mod pin_board;
+use pin_board::{ClusterCity, PinBoard, Trial};
+
 /// What a District would clear off a tile: its improvement, its feature, and whether the
 /// improvement is pillaged.
 pub(super) type Improved = (Option<Name>, Option<Name>, bool);
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 
 /// A purchased site must carry at least this much raw adjacency — Gold buys
@@ -113,11 +117,13 @@ struct SavedPlanTile {
     feature: Option<Name>,
 }
 
-/// Precomputed original-board city context reused across multi-city passes.
+/// Original-board city context reused across multi-city passes. A city with
+/// nowhere left to build is never asked where its citizens work.
 struct CityOriginContext {
+    city: u32,
     families: Vec<(PlannedFamily, Name)>,
-    worked_tiles: Vec<Pos>,
-    best_idle: Option<f64>,
+    worked_tiles: OnceCell<Vec<Pos>>,
+    best_idle: OnceCell<Option<f64>>,
 }
 
 /// Final (turn-normalized) score floors applied after the ordinary production
@@ -712,17 +718,17 @@ impl AdvancedAi {
         yields
     }
 
-    /// Reserve a foundation on the planner's private clone.  This follows the
-    /// production placement path closely enough for every later adjacency
-    /// calculation: a district displaces its improvement and, except for
-    /// Vietnam's specialty districts, clears its removable feature.
+    /// Reserve a foundation on the planner's private clone, for good.
     fn reserve_plan_foundation(g: &mut Game, pid: usize, cid: u32, pos: Pos, district: Name) {
         let _ = Self::reserve_plan_foundation_saved(g, pid, cid, pos, district);
     }
 
     /// Reserve a foundation on `g` and return a reversible [`SavedPlanTile`]
     /// so a multi-city coordinate-ascent pass can un-reserve one city's pins
-    /// in place without cloning `Game` again.
+    /// in place without cloning `Game` again.  This follows the production
+    /// placement path closely enough for every later adjacency calculation: a
+    /// district displaces its improvement and, except for Vietnam's specialty
+    /// districts, clears its removable feature.
     fn reserve_plan_foundation_saved(
         g: &mut Game,
         pid: usize,
@@ -823,249 +829,117 @@ impl AdvancedAi {
     }
 
     fn build_city_origin_context(
-        &self,
         g: &Game,
         pid: usize,
         plan: &StrategicPlan,
         cid: u32,
     ) -> CityOriginContext {
-        let city = &g.cities[&cid];
-        let families: Vec<(PlannedFamily, Name)> = Self::city_missing_families(g, pid, plan, cid)
-            .into_iter()
-            .map(|requested| {
-                let variant = g.civ_district_variant(pid, requested.family.as_str());
-                (requested, variant)
-            })
-            .collect();
-        if families.is_empty() {
-            return CityOriginContext {
-                families,
-                worked_tiles: Vec::new(),
-                best_idle: None,
-            };
-        }
-        let citizens = g.city_citizen_plan(cid);
-        let best_idle = city
-            .owned_tiles
-            .iter()
-            .copied()
-            .filter(|pos| {
-                *pos != city.pos
-                    && !citizens.worked_tiles.contains(pos)
-                    && g.map.get(*pos).is_some_and(|tile| {
-                        tile.district.is_none()
-                            && !tile.is_a_building_site()
-                            && tile.wonder.is_none()
-                            && g.rules.is_passable(tile)
-                    })
-            })
-            .map(|pos| self.yield_value(g.modeled_tile_yields(pos), plan.strategy))
-            .max_by(f64::total_cmp);
+        let families = Self::city_missing_families(g, pid, plan, cid).into_iter();
         CityOriginContext {
-            families,
-            worked_tiles: citizens.worked_tiles,
-            best_idle,
+            city: cid,
+            families: families
+                .map(|requested| {
+                    let variant = g.civ_district_variant(pid, requested.family.as_str());
+                    (requested, variant)
+                })
+                .collect(),
+            worked_tiles: OnceCell::new(),
+            best_idle: OnceCell::new(),
         }
     }
 
-    /// Every Industrial Zone position that can still benefit from a support
-    /// district or Hansa Commercial Hub partner: `cid`'s standing/started Zone
-    /// and fresh legal candidates (`is_sibling == false`), plus standing or
-    /// reserved Industrial Zones of nearby friendly cities (`is_sibling == true`),
-    /// which receive full cross-border Aqueduct/Dam/Canal adjacency in Civ VI.
-    fn industrial_zone_positions(
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        variant: Name,
-        purchasable_ring3: &[(Pos, f64)],
-    ) -> Vec<(Pos, bool)> {
-        let city = &g.cities[&cid];
-        let industrial_zone = crate::name!("industrial_zone");
-        let mut own_positions: Vec<Pos> = city
-            .districts
-            .iter()
-            .filter_map(|(district, pos)| {
-                (g.district_family(*district) == industrial_zone).then_some(*pos)
-            })
-            .chain(city.owned_tiles.iter().copied().filter(|pos| {
-                g.map.tiles[pos]
-                    .district_foundation
-                    .as_ref()
-                    .is_some_and(|foundation| {
-                        g.district_family(foundation.district) == industrial_zone
-                    })
-            }))
-            .collect();
-        if g.city_accepts_new_district_site(city, variant) {
-            own_positions.extend(
-                g.district_sites(cid, variant)
-                    .into_iter()
-                    .filter(|pos| g.map.tiles[pos].district_foundation.is_none()),
-            );
-            // A purchased Industrial Zone is a real future destination for
-            // an owned support or Hansa partner. Include only plots the engine
-            // would sell and whose physical placement rule accepts, so a
-            // support never chases fog or somebody else's land.
-            own_positions.extend(
-                purchasable_ring3
-                    .iter()
-                    .map(|&(pos, _)| pos)
-                    .filter(|pos| g.plot_fits_placement(pid, variant, *pos, city.pos)),
-            );
-        }
-        own_positions.sort();
-        own_positions.dedup();
-
-        let mut sibling_positions: Vec<Pos> = Vec::new();
-        for (&other_cid, other_city) in &g.cities {
-            if other_cid == cid
-                || other_city.owner != pid
-                || g.wdist(city.pos, other_city.pos) > PLAN_CLUSTER_MAX_DIST
-            {
-                continue;
-            }
-            for (district, pos) in &other_city.districts {
-                if g.district_family(*district) == industrial_zone && !own_positions.contains(pos) {
-                    sibling_positions.push(*pos);
-                }
-            }
-            for &pos in &other_city.owned_tiles {
-                if g.map.tiles[&pos]
-                    .district_foundation
-                    .as_ref()
-                    .is_some_and(|foundation| {
-                        g.district_family(foundation.district) == industrial_zone
-                    })
-                    && !own_positions.contains(&pos)
-                {
-                    sibling_positions.push(pos);
-                }
-            }
-        }
-        sibling_positions.sort();
-        sibling_positions.dedup();
-
-        let mut combined: Vec<(Pos, bool)> = own_positions
-            .into_iter()
-            .map(|pos| (pos, false))
-            .chain(sibling_positions.into_iter().map(|pos| (pos, true)))
-            .collect();
-        combined.sort();
-        combined
+    /// The tiles the city works under its own citizen plan.
+    fn worked_tiles<'c>(g: &Game, ctx: &'c CityOriginContext) -> &'c [Pos] {
+        ctx.worked_tiles
+            .get_or_init(|| g.city_citizen_plan(ctx.city).worked_tiles)
     }
 
-    /// What this support site adds to `cid`'s best Industrial Zone candidate
+    /// What the best tile a citizen could move to yields in the lane's eyes.
+    fn best_idle(&self, g: &Game, plan: &StrategicPlan, ctx: &CityOriginContext) -> Option<f64> {
+        *ctx.best_idle.get_or_init(|| {
+            let city = &g.cities[&ctx.city];
+            let worked = Self::worked_tiles(g, ctx);
+            city.owned_tiles
+                .iter()
+                .copied()
+                .filter(|pos| {
+                    *pos != city.pos
+                        && !worked.contains(pos)
+                        && g.map.get(*pos).is_some_and(|tile| {
+                            tile.district.is_none()
+                                && !tile.is_a_building_site()
+                                && tile.wonder.is_none()
+                                && g.rules.is_passable(tile)
+                        })
+                })
+                .map(|pos| self.yield_value(g.modeled_tile_yields(pos), plan.strategy))
+                .max_by(f64::total_cmp)
+        })
+    }
+
+    /// What this support site adds to the city's best Industrial Zone candidate
     /// PLUS every adjacent committed Industrial Zone of a sibling friendly
-    /// city.  Within `cid`, at most one candidate Zone can be built (`max`),
-    /// whereas an Aqueduct or Dam wedged between `cid`'s Zone and a sibling
+    /// city.  Within the city, at most one candidate Zone can be built (`max`),
+    /// whereas an Aqueduct or Dam wedged between its Zone and a sibling
     /// city's Zone boosts BOTH districts simultaneously (`own_best + sibling_sum`).
-    #[allow(clippy::too_many_arguments)]
-    fn industrial_support_value_in_place(
-        &self,
-        board: &mut Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
+    fn industrial_support_value(
+        board: &mut PinBoard,
         iz_variant: Name,
-        iz_before: &[(Pos, bool, f64)],
-        support: Name,
-        pos: Pos,
+        zones: &[(Pos, bool)],
+        support: Trial,
     ) -> f64 {
         // District adjacency only inspects direct hex neighbors (distance 1),
         // so placing a support foundation at `pos` cannot change any zone
         // farther away.
-        let mut adjacent_zones = [((0, 0), false, 0.0_f64); 6];
-        let mut adj_len = 0usize;
-        for &(zone, is_sibling, before) in iz_before {
-            if zone != pos && board.wdist(pos, zone) == 1 && adj_len < 6 {
-                adjacent_zones[adj_len] = (zone, is_sibling, before);
-                adj_len += 1;
+        let mut own_best = 0.0_f64;
+        let mut sibling_sum = 0.0_f64;
+        for &(zone, is_sibling) in zones {
+            if zone == support.pos || board.board().wdist(support.pos, zone) != 1 {
+                continue;
             }
-        }
-        if adj_len == 0 {
-            return 0.0;
-        }
-        let saved = Self::reserve_plan_foundation_saved(board, pid, cid, pos, support);
-        let mut own_best_delta = 0.0_f64;
-        let mut sibling_sum_delta = 0.0_f64;
-        for &(zone, is_sibling, before) in &adjacent_zones[..adj_len] {
-            let after = self.yield_value(
-                Self::projected_district_yields(board, iz_variant, zone),
-                plan.strategy,
-            );
-            let delta = (after - before).max(0.0);
+            let gain = board.gain(iz_variant, zone, support);
             if is_sibling {
-                sibling_sum_delta += delta;
+                sibling_sum += gain;
             } else {
-                own_best_delta = own_best_delta.max(delta);
+                own_best = own_best.max(gain);
             }
         }
-        Self::restore_plan_foundations(board, cid, vec![saved]);
-        (own_best_delta + sibling_sum_delta) * PLAN_INDUSTRIAL_SUPPORT_MULTIPLIER
+        (own_best + sibling_sum) * PLAN_INDUSTRIAL_SUPPORT_MULTIPLIER
     }
 
-    /// Marginal lane-weighted adjacency lift that placing a Core district at
-    /// `pos` grants to already-standing or already-reserved friendly neighbor
+    /// Marginal lane-weighted adjacency lift that placing a Core district
+    /// grants to already-standing or already-reserved friendly neighbor
     /// districts: all friendly neighbors for `government_plaza` (which carries
     /// zero own adjacency and exists to buff neighboring districts), and
     /// cross-city friendly neighbors for other Core districts (completing
     /// inter-city minor pairs and diamonds).
-    #[allow(clippy::too_many_arguments)]
-    fn core_neighbor_lift_in_place(
-        &self,
-        board: &mut Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
-        family: Name,
-        variant: Name,
-        pos: Pos,
-    ) -> f64 {
+    fn core_neighbor_lift(board: &mut PinBoard, pid: usize, family: Name, core: Trial) -> f64 {
         let is_gov_plaza = family == crate::name!("government_plaza");
-        let mut neighbors = [((0, 0), variant, 0.0_f64); 6];
+        let g = board.board();
+        let mut neighbors = [(core.pos, core.district); 6];
         let mut n_len = 0usize;
-        for nbr in board.nbrs(pos) {
-            let Some(tile) = board.map.get(nbr) else {
+        for nbr in g.nbrs(core.pos) {
+            let Some(tile) = g.map.get(nbr).filter(|tile| !tile.pillaged) else {
                 continue;
             };
-            if tile.pillaged {
-                continue;
-            }
             let Some(owner_cid) = tile.owner_city else {
                 continue;
             };
-            if (!is_gov_plaza && owner_cid == cid)
-                || board.cities.get(&owner_cid).is_none_or(|c| c.owner != pid)
+            if (!is_gov_plaza && owner_cid == core.city)
+                || g.cities.get(&owner_cid).is_none_or(|c| c.owner != pid)
             {
                 continue;
             }
-            let Some(beside) = tile
-                .district
-                .or_else(|| tile.district_foundation.map(|f| f.district))
-            else {
-                continue;
-            };
-            let before = self.yield_value(
-                Self::projected_district_yields(board, beside, nbr),
-                plan.strategy,
-            );
-            neighbors[n_len] = (nbr, beside, before);
-            n_len += 1;
+            let begun = || tile.district_foundation.map(|f| f.district);
+            if let Some(beside) = tile.district.or_else(begun) {
+                neighbors[n_len] = (nbr, beside);
+                n_len += 1;
+            }
         }
-        if n_len == 0 {
-            return 0.0;
-        }
-        let saved = Self::reserve_plan_foundation_saved(board, pid, cid, pos, variant);
         let mut lift = 0.0_f64;
-        for &(nbr, beside, before) in &neighbors[..n_len] {
-            let after = self.yield_value(
-                Self::projected_district_yields(board, beside, nbr),
-                plan.strategy,
-            );
-            lift += (after - before).max(0.0);
+        for &(nbr, beside) in &neighbors[..n_len] {
+            lift += board.gain(beside, nbr, core);
         }
-        Self::restore_plan_foundations(board, cid, vec![saved]);
         lift
     }
 
@@ -1119,15 +993,7 @@ impl AdvancedAi {
                         Self::projected_district_yields(g, row.district, pos),
                         plan.strategy,
                     );
-                    let lost = if ctx.worked_tiles.contains(&pos)
-                        || (self.site_bulldozes_a_tile(g, pos)
-                            && !Self::compounding_district(g, row.district))
-                    {
-                        let tile = self.yield_value(g.modeled_tile_yields(pos), plan.strategy);
-                        ctx.best_idle.map_or(tile, |idle| (tile - idle).max(0.0))
-                    } else {
-                        0.0
-                    };
+                    let lost = self.lost_under_a_district(g, plan, ctx, row.district, pos);
                     (pos, lane - lost)
                 })
                 .max_by(|left, right| {
@@ -1142,221 +1008,117 @@ impl AdvancedAi {
         }
     }
 
-    /// Plan one city `cid` on either a lazy private clone (`shared_board == None`)
-    /// or a multi-city shared planning board (`shared_board == Some(...)`),
-    /// returning `(rows, saved_foundations_on_shared_board)`.
-    #[allow(clippy::too_many_arguments)]
+    /// What the city would miss on `pos` under a district: the worked tile, or
+    /// the improvement or resource under it, over the best tile left idle.
+    fn lost_under_a_district(
+        &self,
+        g: &Game,
+        plan: &StrategicPlan,
+        ctx: &CityOriginContext,
+        district: Name,
+        pos: Pos,
+    ) -> f64 {
+        let missed = (self.site_bulldozes_a_tile(g, pos)
+            && !Self::compounding_district(g, district))
+            || Self::worked_tiles(g, ctx).contains(&pos);
+        if !missed {
+            return 0.0;
+        }
+        let tile = self.yield_value(g.modeled_tile_yields(pos), plan.strategy);
+        (self.best_idle(g, plan, ctx)).map_or(tile, |idle| (tile - idle).max(0.0))
+    }
+
+    /// Plan one city on `board`, and leave its districts pinned there.
     fn plan_city_districts_core(
         &self,
         g: &Game,
-        mut shared_board: Option<&mut Game>,
+        board: &mut PinBoard,
         pid: usize,
         plan: &StrategicPlan,
-        cid: u32,
-        ctx: &CityOriginContext,
-        sibling_centers: &[Pos],
-    ) -> (Vec<PlannedDistrict>, Vec<SavedPlanTile>) {
-        let mut families = ctx.families.clone();
+        city: &mut ClusterCity,
+    ) -> Vec<PlannedDistrict> {
+        let mut families = city.ctx.families.clone();
         if families.is_empty() {
-            return (Vec::new(), Vec::new());
+            return Vec::new();
         }
-        let science_campus_first = (plan.strategy == GrandStrategy::Science
-            || self.active_victory_target(g) == Some(VictoryTarget::Science))
-            && families
-                .iter()
-                .any(|(planned, _)| planned.family == crate::name!("campus"));
         let campus = crate::name!("campus");
         let industrial_zone = crate::name!("industrial_zone");
         let government_plaza = crate::name!("government_plaza");
+        let science_campus_first = (plan.strategy == GrandStrategy::Science
+            || self.active_victory_target(g) == Some(VictoryTarget::Science))
+            && families.iter().any(|(planned, _)| planned.family == campus);
         let iz_variant = g.civ_district_variant(pid, "industrial_zone");
-        let mut private_game: Option<Game> = None;
-        let mut saved_tiles: Vec<SavedPlanTile> = Vec::with_capacity(families.len());
+        let cid = city.id;
+        let alone = city.siblings.is_empty();
         let mut plan_rows: Vec<PlannedDistrict> = Vec::with_capacity(families.len());
 
         while !families.is_empty() {
             let campus_due = science_campus_first
                 && families.iter().any(|(planned, _)| planned.family == campus);
-            let mut purchasable_ring3: Option<Vec<(Pos, f64)>> = None;
-            let mut iz_before: Option<Vec<(Pos, bool, f64)>> = None;
+            let mut zones: Option<Vec<(Pos, bool)>> = None;
             let mut best: Option<(usize, Name, Pos, f64, Option<f64>)> = None;
             for (index, &(requested, variant)) in families.iter().enumerate() {
                 if campus_due && requested.family != campus {
                     continue;
                 }
-                let board: &Game = match shared_board.as_deref() {
-                    Some(b) => b,
-                    None => private_game.as_ref().unwrap_or(g),
-                };
-                let planning_city = &board.cities[&cid];
-                if !board.city_accepts_new_district_site(planning_city, variant) {
-                    continue;
-                }
-                let mut plots: Vec<(Pos, Option<f64>)> = board
-                    .district_sites(cid, variant)
-                    .into_iter()
-                    .filter(|pos| board.map.tiles[pos].district_foundation.is_none())
-                    .map(|pos| (pos, None))
-                    .collect();
-                if requested.role != PlannedDistrictRole::IndustrialSupport {
-                    let ring3 = purchasable_ring3.get_or_insert_with(|| {
-                        board
-                            .wdisk(planning_city.pos, 3)
-                            .into_iter()
-                            .filter_map(|pos| {
-                                board
-                                    .plot_purchase_cost(pid, cid, pos)
-                                    .map(|cost| (pos, cost))
-                            })
-                            .collect()
-                    });
-                    for &(pos, cost) in ring3.iter() {
-                        if board.plot_fits_placement(pid, variant, pos, planning_city.pos) {
-                            plots.push((pos, Some(cost)));
-                        }
-                    }
-                }
-                if plots.is_empty() {
-                    continue;
-                }
-                let supports_industrial = matches!(
-                    requested.role,
-                    PlannedDistrictRole::IndustrialSupport | PlannedDistrictRole::IndustrialPartner
-                );
-                if supports_industrial && iz_before.is_none() {
-                    let ring3 = purchasable_ring3.get_or_insert_with(|| {
-                        board
-                            .wdisk(planning_city.pos, 3)
-                            .into_iter()
-                            .filter_map(|pos| {
-                                board
-                                    .plot_purchase_cost(pid, cid, pos)
-                                    .map(|cost| (pos, cost))
-                            })
-                            .collect()
-                    });
-                    let positions =
-                        Self::industrial_zone_positions(board, pid, cid, iz_variant, ring3);
-                    iz_before = Some(
-                        positions
-                            .into_iter()
-                            .map(|(zone, is_sibling)| {
-                                (
-                                    zone,
-                                    is_sibling,
-                                    self.yield_value(
-                                        Self::projected_district_yields(board, iz_variant, zone),
-                                        plan.strategy,
-                                    ),
-                                )
-                            })
-                            .collect(),
-                    );
-                }
-                for (pos, price) in plots {
+                let supports_industrial = requested.role != PlannedDistrictRole::Core;
+                let buying = requested.role != PlannedDistrictRole::IndustrialSupport;
+                board.for_each_plot(city, variant, buying, |board, city, plot| {
+                    let pos = plot.pos;
                     let support_value = if supports_industrial {
-                        let iz_slice = iz_before.as_deref().unwrap_or(&[]);
-                        if iz_slice.is_empty() {
-                            0.0
-                        } else {
-                            let board_mut: &mut Game = match shared_board.as_deref_mut() {
-                                Some(b) => b,
-                                None => private_game.get_or_insert_with(|| g.speculative_clone()),
-                            };
-                            self.industrial_support_value_in_place(
-                                board_mut,
-                                pid,
-                                cid,
-                                plan,
-                                iz_variant,
-                                iz_slice,
-                                requested.family,
-                                pos,
-                            )
-                        }
+                        let zones = zones.get_or_insert_with(|| board.zones(city, iz_variant));
+                        let support = Trial {
+                            city: cid,
+                            district: requested.family,
+                            pos,
+                        };
+                        Self::industrial_support_value(board, iz_variant, zones, support)
                     } else {
                         0.0
                     };
                     if supports_industrial && support_value <= f64::EPSILON {
-                        continue;
+                        return;
                     }
-                    let neighbor_lift = if !supports_industrial
-                        && (requested.family == government_plaza || !sibling_centers.is_empty())
+                    // Nothing beside the plot: nothing to lift, no Seowon to cost.
+                    let has_company = board.has_company(plot);
+                    let neighbor_lift = if has_company
+                        && !supports_industrial
+                        && (requested.family == government_plaza || !alone)
                     {
-                        let has_qualifying_neighbor = {
-                            let board_ref: &Game = match shared_board.as_deref() {
-                                Some(b) => b,
-                                None => private_game.as_ref().unwrap_or(g),
-                            };
-                            let is_gov = requested.family == government_plaza;
-                            board_ref.nbrs(pos).into_iter().any(|nbr| {
-                                board_ref.map.get(nbr).is_some_and(|t| {
-                                    !t.pillaged
-                                        && (t.district.is_some() || t.district_foundation.is_some())
-                                        && t.owner_city.is_some_and(|ocid| {
-                                            (is_gov || ocid != cid)
-                                                && board_ref
-                                                    .cities
-                                                    .get(&ocid)
-                                                    .is_some_and(|c| c.owner == pid)
-                                        })
-                                })
-                            })
+                        let core = Trial {
+                            city: cid,
+                            district: variant,
+                            pos,
                         };
-                        if has_qualifying_neighbor {
-                            let board_mut: &mut Game = match shared_board.as_deref_mut() {
-                                Some(b) => b,
-                                None => private_game.get_or_insert_with(|| g.speculative_clone()),
-                            };
-                            self.core_neighbor_lift_in_place(
-                                board_mut,
-                                pid,
-                                cid,
-                                plan,
-                                requested.family,
-                                variant,
-                                pos,
-                            )
-                        } else {
-                            0.0
-                        }
+                        Self::core_neighbor_lift(board, pid, requested.family, core)
                     } else {
                         0.0
                     };
-                    let board: &Game = match shared_board.as_deref() {
-                        Some(b) => b,
-                        None => private_game.as_ref().unwrap_or(g),
-                    };
-                    let lane = self.yield_value(
-                        Self::projected_district_yields(board, variant, pos),
-                        plan.strategy,
-                    );
-                    let lost = if ctx.worked_tiles.contains(&pos)
-                        || (self.site_bulldozes_a_tile(g, pos)
-                            && !Self::compounding_district(g, variant))
-                    {
-                        let tile = self.yield_value(g.modeled_tile_yields(pos), plan.strategy);
-                        ctx.best_idle.map_or(tile, |idle| (tile - idle).max(0.0))
+                    let seowon_loss = if has_company {
+                        self.seowon_site_loss_value(board.board(), pid, variant, pos, plan.strategy)
                     } else {
                         0.0
                     };
+                    let lane = board.worth(variant, pos);
+                    let (lost, convergence) = *plot.fixed.get_or_insert_with(|| {
+                        let family = requested.family;
+                        (
+                            self.lost_under_a_district(g, plan, &city.ctx, variant, pos),
+                            Self::intercity_convergence_bonus(g, family, pos, &city.siblings),
+                        )
+                    });
                     let industrial_foundation = if requested.family == industrial_zone {
                         PLAN_INDUSTRIAL_FOUNDATION_VALUE
                     } else {
                         0.0
                     };
-                    let convergence = Self::intercity_convergence_bonus(
-                        board,
-                        requested.family,
-                        pos,
-                        sibling_centers,
-                    );
                     let score = requested.weight * (lane - lost)
                         + support_value
                         + neighbor_lift
                         + industrial_foundation
                         + convergence
-                        - self.seowon_site_loss_value(board, pid, variant, pos, plan.strategy)
-                        - price.unwrap_or(0.0) * PLAN_PURCHASE_WEIGHT;
+                        - seowon_loss
+                        - plot.price.unwrap_or(0.0) * PLAN_PURCHASE_WEIGHT;
                     let replace =
                         best.as_ref()
                             .is_none_or(|(old_index, _, old_pos, old_score, _)| {
@@ -1365,20 +1127,16 @@ impl AdvancedAi {
                                         && (index, pos) < (*old_index, *old_pos))
                             });
                     if replace {
-                        best = Some((index, variant, pos, score, price));
+                        best = Some((index, variant, pos, score, plot.price));
                     }
-                }
+                });
             }
             let Some((index, district, pos, _value, purchase)) = best else {
-                let unavailable = if campus_due {
-                    families
-                        .iter()
-                        .position(|(planned, _)| planned.family == campus)
-                        .expect("the due Campus is still requested")
-                } else {
-                    0
-                };
-                families.remove(unavailable);
+                if !campus_due {
+                    // Nowhere for any of them, and the board stays as it is.
+                    break;
+                }
+                families.retain(|(planned, _)| planned.family != campus);
                 continue;
             };
             let (requested, _) = families.remove(index);
@@ -1387,36 +1145,24 @@ impl AdvancedAi {
                 district,
                 family: requested.family,
                 pos,
-                support: matches!(
-                    requested.role,
-                    PlannedDistrictRole::IndustrialSupport | PlannedDistrictRole::IndustrialPartner
-                ),
+                support: requested.role != PlannedDistrictRole::Core,
                 order,
                 purchase,
                 owned_fallback: None,
             });
-            match shared_board.as_deref_mut() {
-                Some(b) => {
-                    saved_tiles.push(Self::reserve_plan_foundation_saved(
-                        b, pid, cid, pos, district,
-                    ));
-                }
-                None if !families.is_empty() => {
-                    let board_mut = private_game.get_or_insert_with(|| g.speculative_clone());
-                    Self::reserve_plan_foundation(board_mut, pid, cid, pos, district);
-                }
-                None => {}
+            // The last pin of a city that plans alone is read by nobody.
+            if !(alone && families.is_empty()) {
+                board.pin(cid, district, pos);
             }
         }
-        (plan_rows, saved_tiles)
+        plan_rows
     }
 
     /// Joint 2-pass Gauss-Seidel district-cluster solver over a connected
     /// component of nearby friendly cities (`wdist <= 7`).
     ///
-    /// - Single-city components run the direct 1-pass planner with zero extra
-    ///   clones.
-    /// - Multi-city components share one `planned_game`, preventing two sibling
+    /// - Single-city components run the direct 1-pass planner.
+    /// - Multi-city components share one [`PinBoard`], preventing two sibling
     ///   cities from double-claiming the same unowned ring-3 border tile while
     ///   allowing Pass 1 + Pass 2 best-response refinement to assemble shared
     ///   inter-city Aqueduct + Dam + Industrial Zone + Government Plaza diamonds.
@@ -1427,90 +1173,100 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         seed_cid: u32,
     ) -> BTreeMap<u32, Vec<PlannedDistrict>> {
-        let cluster = Self::cluster_city_ids(g, pid, seed_cid);
-        let mut out = BTreeMap::new();
-        if cluster.len() <= 1 {
-            let ctx = self.build_city_origin_context(g, pid, plan, seed_cid);
-            let (mut rows, _) =
-                self.plan_city_districts_core(g, None, pid, plan, seed_cid, &ctx, &[]);
-            let mut reserved: Vec<Pos> = rows.iter().map(|row| row.pos).collect();
-            self.assign_owned_fallbacks(g, plan, seed_cid, &ctx, &mut reserved, &mut rows);
-            out.insert(seed_cid, rows);
-            return out;
-        }
+        self.solve_cluster(g, pid, plan, seed_cid, false, false)
+    }
 
-        let contexts: Vec<(u32, CityOriginContext, Vec<Pos>)> = cluster
+    /// [`Self::cluster_district_plans`] with every answer read off the pinned
+    /// board itself, and every city planned twice whoever asks.
+    #[cfg(test)]
+    pub(super) fn cluster_district_plans_plainly(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        seed_cid: u32,
+    ) -> BTreeMap<u32, Vec<PlannedDistrict>> {
+        self.solve_cluster(g, pid, plan, seed_cid, false, true)
+    }
+
+    /// The plans of `seed_cid`'s cluster, or with `seed_only` its own plan alone.
+    fn solve_cluster(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        seed_cid: u32,
+        seed_only: bool,
+        plainly: bool,
+    ) -> BTreeMap<u32, Vec<PlannedDistrict>> {
+        let mut board = PinBoard::new(self, g, pid, plan.strategy, plainly);
+        let cluster = Self::cluster_city_ids(g, pid, seed_cid);
+        let planned_city = |c: u32| {
+            let ctx = Self::build_city_origin_context(g, pid, plan, c);
+            let c_pos = g.cities[&c].pos;
+            let siblings: Vec<Pos> = cluster
+                .iter()
+                .copied()
+                .filter(|&other| other != c)
+                .map(|other| g.cities[&other].pos)
+                .filter(|&other_pos| g.wdist(c_pos, other_pos) <= PLAN_CLUSTER_MAX_DIST)
+                .collect();
+            ClusterCity::new(g, c, ctx, siblings)
+        };
+        let mut seed = planned_city(seed_cid);
+        if seed_only {
+            // With no ground left for any of its districts, the city has no plan
+            // whatever its neighbours do.
+            let families = seed.ctx.families.clone();
+            if !families.iter().any(|&(requested, variant)| {
+                let buying = requested.role != PlannedDistrictRole::IndustrialSupport;
+                board.may_build(&mut seed, variant, buying)
+            }) {
+                return BTreeMap::new();
+            }
+        }
+        let mut seed = Some(seed);
+        let mut cities: Vec<ClusterCity> = cluster
             .iter()
             .map(|&c| {
-                let ctx = self.build_city_origin_context(g, pid, plan, c);
-                let c_pos = g.cities[&c].pos;
-                let siblings: Vec<Pos> = cluster
-                    .iter()
-                    .copied()
-                    .filter(|&other| other != c)
-                    .map(|other| g.cities[&other].pos)
-                    .filter(|&other_pos| g.wdist(c_pos, other_pos) <= PLAN_CLUSTER_MAX_DIST)
-                    .collect();
-                (c, ctx, siblings)
+                let known = seed.take_if(|seed| seed.id == c);
+                known.unwrap_or_else(|| planned_city(c))
             })
             .collect();
 
-        if contexts.iter().all(|(_, ctx, _)| ctx.families.is_empty()) {
-            for &c in &cluster {
-                out.insert(c, Vec::new());
-            }
-            return out;
-        }
-
-        let mut shared_board = g.speculative_clone();
-        let mut per_city: Vec<(Vec<PlannedDistrict>, Vec<SavedPlanTile>)> =
-            Vec::with_capacity(cluster.len());
-
-        // Pass 1: sequential joint reservation on `shared_board`.
-        for (c, ctx, siblings) in &contexts {
-            per_city.push(self.plan_city_districts_core(
-                g,
-                Some(&mut shared_board),
-                pid,
-                plan,
-                *c,
-                ctx,
-                siblings,
-            ));
-        }
+        // Pass 1: sequential joint reservation on `board`.
+        let mut plans: Vec<Vec<PlannedDistrict>> = cities
+            .iter_mut()
+            .map(|city| self.plan_city_districts_core(g, &mut board, pid, plan, city))
+            .collect();
 
         // Pass 2: Gauss-Seidel best-response refinement. Each city un-reserves
         // its Pass-1 pins in place and re-optimizes seeing all sibling cities'
-        // committed pins on `shared_board`.
-        for (idx, (c, ctx, siblings)) in contexts.iter().enumerate() {
-            let old_saved = std::mem::take(&mut per_city[idx].1);
-            if !old_saved.is_empty() {
-                Self::restore_plan_foundations(&mut shared_board, *c, old_saved);
+        // committed pins on `board`.
+        if cities.len() > 1 {
+            for (city, rows) in cities.iter_mut().zip(&mut plans) {
+                board.unpin(city.id);
+                *rows = self.plan_city_districts_core(g, &mut board, pid, plan, city);
+                // Only a purchase needs an owned plot to fall back on, and only
+                // that choice still reads what the cities after it plan.
+                let settled = || rows.iter().all(|row| row.purchase.is_none());
+                if seed_only && city.id == seed_cid && settled() {
+                    return BTreeMap::from([(seed_cid, std::mem::take(rows))]);
+                }
             }
-            per_city[idx] = self.plan_city_districts_core(
-                g,
-                Some(&mut shared_board),
-                pid,
-                plan,
-                *c,
-                ctx,
-                siblings,
-            );
         }
 
-        let mut reserved: Vec<Pos> = per_city
-            .iter()
-            .flat_map(|(rows, _)| rows.iter().map(|row| row.pos))
-            .collect();
-        for ((c, ctx, _), (mut rows, _)) in contexts.into_iter().zip(per_city) {
-            self.assign_owned_fallbacks(g, plan, c, &ctx, &mut reserved, &mut rows);
-            out.insert(c, rows);
+        let mut reserved: Vec<Pos> = plans.iter().flatten().map(|row| row.pos).collect();
+        let mut out = BTreeMap::new();
+        for (city, mut rows) in cities.iter().zip(plans) {
+            self.assign_owned_fallbacks(g, plan, city.id, &city.ctx, &mut reserved, &mut rows);
+            out.insert(city.id, rows);
         }
         out
     }
 
     /// The plan is a coordinated construction board.  Isolated cities plan on
-    /// a lazy private clone; cities within 7 hexes of a friendly sibling plan
+    /// a board of their own; cities within 7 hexes of a friendly sibling plan
     /// jointly across their shared border via [`Self::cluster_district_plans`].
     pub(super) fn city_district_plan(
         &self,
@@ -1519,7 +1275,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         cid: u32,
     ) -> Vec<PlannedDistrict> {
-        self.cluster_district_plans(g, pid, plan, cid)
+        self.solve_cluster(g, pid, plan, cid, true, false)
             .remove(&cid)
             .unwrap_or_default()
     }
