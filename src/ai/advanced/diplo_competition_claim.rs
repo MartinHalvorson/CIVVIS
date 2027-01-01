@@ -305,7 +305,8 @@ impl AdvancedAi {
         {
             return None;
         }
-        let production = g.city_yields(cid).production.max(0.5);
+        // Asked only for a project the city may build: most cities may build none.
+        let production = || g.city_yields(cid).production.max(0.5);
         let racer = self.competition_claim_races(g) == Some(true);
         // Only these three projects can score. Ask the same production
         // rules for each one without pricing sites for unrelated builds.
@@ -320,7 +321,7 @@ impl AdvancedAi {
                 let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
                     let remaining = g.item_cost_for_city(pid, cid, &item)
                         - g.item_invested_production(cid, &item);
-                    remaining.max(0.0) / production
+                    remaining.max(0.0) / production()
                 });
                 // `racer-seat-claims-the-competition`: a racer seat takes only
                 // a competition it trails and can still win.
