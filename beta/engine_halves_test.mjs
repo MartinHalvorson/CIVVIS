@@ -161,11 +161,12 @@ const level = Uint8Array.from(wanted.ran, (yes) => yes ? 0 : tool.LIMITS.length)
     0x41, 0, 0x04, 0x40, ...blank(20), 0x0b];                                                                   // and something of its own
   const giving = [0x20, 0, 0x20, 0, 0x28, 2, ...LISTS, 0x36, 2, 0, 0x20, 0, 0x20, 0, 0x36, 2, ...LISTS];
   const allocates = (between = [], list = LISTS, slab = AFTER) => tool.engineOf(engineWith({ ...FUNCTIONS, free: [3, giving], unused: [0, take(list, slab, between)] }));
-  // As long as the lists are in src/pools.rs, which this goes by.
-  const pools = fs.readFileSync(path.join(HERE, "../src/pools.rs"), "utf8");
+  // As long as the lists are in civvis-runtime's pools.rs, which this goes by.
+  const pools = fs.readFileSync(path.join(HERE, "../crates/civvis-runtime/src/pools.rs"), "utf8");
   assert.match(pools, /const STEP: usize = 16;/);
-  assert.match(pools, /const LARGEST: usize = if IN_LUA \{ 256 \} else \{ 2048 \};/);
-  assert.match(pools, /struct Lists \{[^}]*free: \[\*mut u8; POOLS\],[^}]*next: \*mut u8,\s*left: usize,\s*\}/);
+  assert.match(pools, /const BROWSER_POOLS: usize = 2048 \/ STEP;/);
+  assert.match(fs.readFileSync(path.join(HERE, "../src/lib.rs"), "utf8"), /const POOLS: usize = if IN_LUA \{ LUA_POOLS \} else \{ BROWSER_POOLS \};/);
+  assert.match(pools, /struct Lists<const POOLS: usize> \{[^}]*free: \[\*mut u8; POOLS\],[^}]*next: \*mut u8,\s*left: usize,\s*\}/);
   const one = allocates(), run = (functions, more = 0) => {
     // The block was on its list: nothing behind that was run, nor what follows.
     const at = Uint8Array.from({ length: functions.begins.length }, () => tool.LIMITS.length), from = functions.first[7];
