@@ -431,6 +431,7 @@ impl GameOptions {
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
             memory_follows: false,
+            trial_seat: None,
             rng,
             seed: self.seed,
             difficulty: self.difficulty.clone(),

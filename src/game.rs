@@ -829,7 +829,7 @@ mod tile_swap;
 /// Tourism and Great Works: tourism, tourists and slots. See
 /// `game/tourism.rs`.
 mod tourism;
-pub use tourism::{TRIAL_PRICE, TRIAL_SEATS};
+pub use tourism::TRIAL_PRICE;
 /// Trade routes: establishing, pricing, running and cancelling them. See
 /// `game/trade_routes.rs`.
 mod trade_routes;
@@ -12530,6 +12530,8 @@ pub struct Game {
     /// sight our own pieces also skip their founding and birth views. The
     /// host supplies that seat's turn sight once all its observations are in.
     memory_follows: bool,
+    /// Trial only: the seat named `ours` in a roster, which a planning view keeps.
+    pub trial_seat: Option<usize>,
     pub rng: Rng,
     pub seed: u64,
     /// Key into `rules.difficulties`. Prince is the unhandicapped reference.

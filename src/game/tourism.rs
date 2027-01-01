@@ -693,13 +693,10 @@ fn at_population(citizens: i32, ten: f64, twenty: f64) -> f64 {
 /// Trade Route with everybody.
 pub static TRIAL_PRICE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-/// Trial only: the seat named `ours` in each game of a roster, by the game's seed.
-pub static TRIAL_SEATS: OnceLock<BTreeMap<u64, usize>> = OnceLock::new();
-
 impl Game {
     /// Trial only: the seat named `ours`, when this game has one.
     pub fn trial_seat(&self) -> Option<usize> {
-        TRIAL_SEATS.get()?.get(&self.seed).copied()
+        self.trial_seat
     }
 
     /// Trial only: whether `pid` is handed `price`.

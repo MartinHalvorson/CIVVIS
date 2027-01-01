@@ -609,19 +609,6 @@ fn main() {
                 && teams == 0),
         "the screen brings its own map, victories and setup"
     );
-    // Trial only: the seat named `ours` at each table, which the price is paid to and
-    // whose road is logged. A roster's majors are the first seats of the game.
-    if let Some(plan) = &roster {
-        let ours: BTreeMap<u64, usize> = plan
-            .tables
-            .iter()
-            .filter_map(|(seed, labels)| {
-                let place = labels.iter().position(|label| label == "ours")?;
-                Some((*seed, place))
-            })
-            .collect();
-        civvis::game::TRIAL_SEATS.set(ours).expect("set once");
-    }
     let speed = GameSpeed::from_id(&speed_id).expect("unknown speed");
     let output = Mutex::new(io::stdout());
     civvis::parallel::map(games, jobs, |index| {
@@ -807,6 +794,11 @@ fn main() {
         let mut faith_trace: Vec<Value> = Vec::new();
         let mut culture_road: Vec<Value> = Vec::new();
         let mut road_turn = 0;
+        // Trial only: the seat named `ours`, which the price is paid to and whose road is
+        // logged. A roster's majors are the first seats of the game.
+        if let Some(plan) = &roster {
+            game.trial_seat = plan.tables[&seed].iter().position(|label| label == "ours");
+        }
         while game.winner.is_none() && game.turn <= game.max_turns {
             if road_turn != game.turn && game.turn.is_multiple_of(10) {
                 road_turn = game.turn;
