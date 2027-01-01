@@ -7838,6 +7838,32 @@ The code is `Tile::still_walked` and `Tile::change_hands`.
 🟡 On a live board every sunk tile is taken for one that has not changed hands,
 because the host does not say.
 
+### What it costs to step between sunk land and open coast (2027-01-01)
+
+The host charged one Movement on all 132 observed steps where a unit
+embarked or disembarked between two Coast tiles. The walked tile was
+submerged. The other was ordinary Coast. CIVVIS priced the same steps
+on the boards rebuilt from the frames just before each move.
+
+| Direction | Steps | Host charged 1 | Direct step priced at 1 | Route search priced at 1 |
+|---|---:|---:|---:|---:|
+| Leaving sunk land | 106 | 106 | 79 | 0 |
+| Landing on sunk land | 26 | 26 | 20 | 14 |
+
+The other prices were 3. Both calculations returned 3 on all 32 steps
+where neither tile had an owner. For example, on turn 191 of
+`civvis-t12-20261214T233129Z`, frames 0 and 1, Musketman 6815767 went
+from (67, 17) to (68, 17) with 2 Movement and had 1 left.
+
+The steps came from 44 of 237 sampled games at ledger `cf27fd607a6b`.
+Each had one matching `host_move` between consecutive frames of a turn,
+visible tiles with unchanged ownership and terrain, no promotion or
+delayed departure, unchanged attacks and Movement left after the step.
+The two prices at `da4f71ebb0` still differed on 69 of the 108 steps
+where the rebuilt starting Movement also matched the host. This leaves
+the shore surcharge on these tiles open. Ordinary landings need their
+own check.
+
 ### A coast that comes late (2026-12-26)
 
 When the sea takes a tile beside a City Center that had no water next to it, the city has
