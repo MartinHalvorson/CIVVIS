@@ -1152,6 +1152,9 @@ struct RequestedStateDecode {
     turn: Option<u32>,
     range: (usize, usize),
     state: StateSnapshot,
+    // The raw viewer accepts rows the planner can reject. Only share the
+    // location when this row wins even against every unparsed upper bound.
+    wins_raw: bool,
 }
 
 impl EventsRead {
@@ -1891,23 +1894,18 @@ pub(crate) fn latest_state_range(
     }) {
         return Some(stamp);
     }
-    let (range, state) = select_state(raw, turn)?;
-    let stamp = (state.turn, state.frame);
+    let decoded = select_state(raw, turn)?;
+    let stamp = (decoded.range, (decoded.state.turn, decoded.state.frame));
     EVENTS_READ.with(|cell| {
         if let Some(read) = cell
             .borrow_mut()
             .as_mut()
             .filter(|read| read.is_current_text(raw))
         {
-            read.requested_state = Some(RequestedStateDecode {
-                raw_len: raw.len(),
-                turn,
-                range,
-                state,
-            });
+            read.requested_state = Some(decoded);
         }
     });
-    Some((range, stamp))
+    Some(stamp)
 }
 
 /// A requested turn selects its last valid full board, not the highest frame
@@ -1969,11 +1967,18 @@ fn by_turn_bound_newest_first(order: &mut [(u32, (usize, usize))]) {
 
 type LocatedState = ((usize, usize), StateSnapshot);
 
-fn select_state(raw: &str, turn: Option<u32>) -> Option<LocatedState> {
-    match turn {
-        Some(turn) => requested_state(raw, turn),
-        None => latest_state_range_bounded(raw),
-    }
+fn select_state(raw: &str, turn: Option<u32>) -> Option<RequestedStateDecode> {
+    let ((range, state), wins_raw) = match turn {
+        Some(turn) => (requested_state(raw, turn)?, false),
+        None => latest_state_range_bounded(raw)?,
+    };
+    Some(RequestedStateDecode {
+        raw_len: raw.len(),
+        turn,
+        range,
+        state,
+        wins_raw,
+    })
 }
 
 /// A key that spells any letter of "turn" as a Unicode escape can hide a
@@ -2009,14 +2014,18 @@ fn board_turn_bound(line: &str) -> (Option<u32>, bool) {
 /// are tried in [`by_turn_bound_newest_first`] order and the walk stops once
 /// no remaining record can beat the best -- a bound below its turn, or the
 /// same bound on an earlier line. Keep the board itself for the state reader.
-fn latest_state_range_bounded(raw: &str) -> Option<LocatedState> {
+fn latest_state_range_bounded(raw: &str) -> Option<(LocatedState, bool)> {
     let mut order = Vec::new();
+    let mut bounded = true;
     for &(start, end) in line_ranges_containing_rc(raw, "\"state\"").iter() {
-        if let (Some(bound), _) = board_turn_bound(&raw[start..end]) {
+        let (bound, overflow) = board_turn_bound(&raw[start..end]);
+        bounded &= !overflow && bound.is_some();
+        if let Some(bound) = bound {
             order.push((bound, (start, end)));
         }
     }
     by_turn_bound_newest_first(&mut order);
+    let highest = *order.first()?;
     let mut best: Option<LocatedState> = None;
     for (bound, range) in order {
         if let Some((at, state)) = &best {
@@ -2028,7 +2037,7 @@ fn latest_state_range_bounded(raw: &str) -> Option<LocatedState> {
             continue;
         };
         if state.turn > bound {
-            return scan_state(raw, None);
+            return Some((scan_state(raw, None)?, false));
         }
         if best
             .as_ref()
@@ -2037,7 +2046,9 @@ fn latest_state_range_bounded(raw: &str) -> Option<LocatedState> {
             best = Some((range, state));
         }
     }
-    best
+    let (range, state) = best?;
+    let wins_raw = bounded && state.turn > 0 && highest == (state.turn, range);
+    Some(((range, state), wins_raw))
 }
 
 #[cfg(test)]
@@ -4300,13 +4311,16 @@ fn event_board(line: &str) -> Option<StateSnapshot> {
 pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<StateSnapshot> {
     let mut log = EventLog::new(path);
     let raw = log.read().ok()?;
-    let ((best_start, _), mut state) = EVENTS_READ
+    let RequestedStateDecode {
+        range: (best_start, _),
+        mut state,
+        ..
+    } = EVENTS_READ
         .with_borrow_mut(|slot| {
             let read = slot
                 .as_mut()
                 .filter(|read| read.has_requested_state(&raw, turn))?;
-            let decoded = read.requested_state.take()?;
-            Some((decoded.range, decoded.state))
+            read.requested_state.take()
         })
         .or_else(|| select_state(&raw, turn))?;
 
@@ -7461,7 +7475,7 @@ pub fn state_value_from_events(
 /// holds a record the walk's own rule reads unusually (a turn past `u32`, or a
 /// state with no integer turn, which it reads as 0 and lets anything replace),
 /// or the newest turn is 0; those logs keep the walk.
-fn latest_state_value_bounded(raw: &str) -> Option<Option<serde_json::Value>> {
+fn search_state_value(raw: &str) -> Option<Option<serde_json::Value>> {
     let kind_is = |value: &serde_json::Value, kind: &str| {
         value.get("kind").and_then(|k| k.as_str()) == Some(kind)
     };
@@ -7506,18 +7520,44 @@ fn latest_state_value_bounded(raw: &str) -> Option<Option<serde_json::Value>> {
             best = Some((turn, range, value));
         }
     }
-    let Some((turn, _, mut state)) = best else {
+    let Some((turn, _, state)) = best else {
         return Some(None);
     };
     if turn == 0 {
         return None;
     }
+    Some(Some(state))
+}
+
+/// A board matching the highest bound is also the raw viewer's newest
+/// record. Reopen just that range to retain all fields for dumps and edits.
+fn proven_state_value(raw: &str) -> Option<serde_json::Value> {
+    let (turn, (start, end)) = EVENTS_READ.with_borrow(|slot| {
+        let read = slot
+            .as_ref()
+            .filter(|read| read.has_requested_state(raw, None))?;
+        let decoded = read.requested_state.as_ref()?;
+        decoded
+            .wins_raw
+            .then_some((decoded.state.turn, decoded.range))
+    })?;
+    let value: serde_json::Value = serde_json::from_str(&raw[start..end]).ok()?;
+    (value["kind"] == "state" && value["turn"].as_u64() == Some(turn.into())).then_some(value)
+}
+
+fn latest_state_value_bounded(raw: &str) -> Option<Option<serde_json::Value>> {
+    let Some(mut state) = proven_state_value(raw)
+        .map(Some)
+        .or_else(|| search_state_value(raw))?
+    else {
+        return Some(None);
+    };
     // The newest seat, wherever it sits; the walk keeps the last one too.
     let seat = line_ranges_containing(raw, "\"seat\"")
         .into_iter()
         .rev()
         .filter_map(|(start, end)| serde_json::from_str::<serde_json::Value>(&raw[start..end]).ok())
-        .find(|value| kind_is(value, "seat"));
+        .find(|value| value["kind"] == "seat");
     if let (Some(object), Some(seat)) = (state.as_object_mut(), seat) {
         object.insert("seat".into(), seat);
     }

@@ -147,3 +147,55 @@ fn an_append_or_file_replacement_after_tile_read_cannot_reuse_the_old_board() {
         assert_eq!((same_size.frame, same_size.gold), (1, 90));
     }
 }
+
+#[test]
+fn the_raw_viewer_can_share_a_proven_winner_without_consuming_the_board() {
+    let log = Log::new(concat!(
+        "{\"kind\":\"state\",\"turn\":6,\"extra\":true}\n",
+        "{\"kind\":\"state\",\"turn\":6,\"extra\":42}\n",
+        "{\"kind\":\"state\",\"turn\":5}\n",
+        "{\"kind\":\"seat\",\"local_player\":2}\n",
+    ));
+    snapshot_from_events_at(&log.0, None).unwrap();
+    let raw = read_events(&log.0).unwrap();
+    assert_eq!(proven_state_value(&raw).unwrap()["extra"], 42);
+    let value = state_value_from_events(&log.0, None).unwrap();
+    assert_eq!(value["extra"], 42);
+    assert_eq!(value["seat"]["local_player"], 2);
+    assert!(log.cached(None));
+    assert_eq!(state_from_events(&log.0, None).unwrap().turn, 6);
+    assert!(proven_state_value(&raw).is_none());
+
+    snapshot_from_events_at(&log.0, None).unwrap();
+    log.append("{\"kind\":\"state\",\"turn\":7,\"extra\":43}\n");
+    let next = read_events(&log.0).unwrap();
+    assert!(proven_state_value(&next).is_none());
+    assert_eq!(state_value_from_events(&log.0, None).unwrap()["extra"], 43);
+}
+
+#[test]
+fn raw_selection_can_disagree_with_the_latest_playable_board() {
+    for row in [
+        r#"{"kind":"state","turn":7,"units":3}"#,
+        r#"{"kind":"state","turn":4,"inner":{"turn":99}}"#,
+        r#"{"kind":"state","turn":4294967297}"#,
+        r#"{"kind":"state","turn":7,"cities":false}"#,
+        r#"{"kind":"state","tur\u006e":7}"#,
+    ] {
+        let text = format!("{{\"kind\":\"state\",\"turn\":6}}\n{row}\n");
+        let log = Log::new(&text);
+        snapshot_from_events_at(&log.0, None).unwrap();
+        assert!(log.cached(None));
+        let raw = read_events(&log.0).unwrap();
+        assert!(proven_state_value(&raw).is_none(), "{row}");
+        assert_eq!(
+            state_value_from_events(&log.0, None),
+            state_value_scan(&text, None),
+            "{row}"
+        );
+        assert_eq!(
+            state_from_events(&log.0, None).unwrap().turn,
+            latest_state_range_scan(&text, None).unwrap().1 .0
+        );
+    }
+}
