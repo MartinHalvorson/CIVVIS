@@ -554,7 +554,12 @@ to 2s before the sim starts"):
   fourth takes a baked world from turn 50 to turn 100 and the fifth has the
   rest. Each after the first is
   sent as the difference from those before it. The world plays from the
-  moment the first is in, and `worker.js` puts the others in as they come. A
+  moment the first is in, and `worker.js` puts the others in as they come. In
+  Chromium, which compiles a function when it is first called, and on a computer
+  that runs more than two threads, the parts are brought and compiled by a thread
+  of their own, and another calls the functions a turn wants once, on an empty
+  memory, so that the game does not stand still while they are compiled ("code
+  made aside", `worker.js`). A
   watched world does not run ahead of them: the turns it can still take are
   spread over the time the next stage or part needs. Should something left out be
   wanted sooner (another map, a press on something no opening uses), the

@@ -6125,6 +6125,45 @@ the engine again at every page it opened, and played its first turns on code not
   12.4.
 - Tool: `visits/backs.sh` of the rig, two folders in turn.
 
+### A first visit's engine is compiled on a thread of its own (2026-12-31)
+
+Chrome compiles a WASM function when it is first called, on the thread that calls it. A world's first turn calls 4,608
+functions for the first time, and some 90 of its 130 ms are that. Where the game goes over from one part of the engine to
+the next it all comes again, for that is another module. So one turn of every first visit, about the tenth, took five times
+as long as the one before it: 0.13 s on a fast computer, 0.4 to 0.6 s on one four times slower.
+
+- The code belongs to the module, whichever thread made it. The parts are now downloaded and compiled by a thread of their
+  own, and one more calls every function the turns want, once, on an empty memory that cannot grow. Nearly every call ends
+  at its first read or write, and the code stays (`poke` and `pokable`, `beta/worker.js`, "code made aside").
+- Which functions: those the first part's first stage had not, or had less of, 6,686 of them. They are 90% of the code the
+  first turn wants, by size, and 96% of what the changeover does. Calling them takes 0.15 s for one part and 0.23 s for the
+  whole engine.
+- A part that is in is put to work when its code is made, and at once if the world can go no further without it.
+- On a fast line the third part is asked for together with the second, where the second would be passed over.
+- Only in Chromium, for the others compile beforehand, and only on a computer that runs more than two threads.
+- First visits in swapped pairs, before and after, 100 Mbit/s, medians in ms from the navigation. In brackets the middle of
+  the differences and in how many pairs it was sooner:
+
+  | | full speed, 10 pairs | four times slower, 9 pairs |
+  |---|---:|---:|
+  | turn 2 | 605 → 602 (−3, 5) | 1,437 → 1,348 (−112, 6) |
+  | turn 10 | 848 → 842 (−8, 5) | 3,039 → 2,270 (−610, 9) |
+  | turn 20 | 1,402 → 1,296 (−121, 9) | 4,769 → 4,291 (−326, 8) |
+  | turn 30 | 1,826 → 1,684 (−146, 8) | 6,579 → 6,387 (−321, 7) |
+  | turn 50 | 2,900 → 2,684 (−193, 7) | 11,390 → 11,647 (+318, 3) |
+  | processor time | +0.6 s of 13.8 | +0.7 s of 12.2 |
+
+- On the slow computer three sets of such pairs said three things of turn 50 (−44, −15 and +318 ms): nothing can be told
+  there. At 10 Mbit/s it is the line that the turns wait for, and nothing is gained: on one world turn 20 came 0.07 s later
+  (seven pairs).
+- What was tried and left: two threads that call the functions instead of one (no sooner), and playing the same game ahead
+  on another thread to have its code (on a fast line there is no time for it before the tenth turn).
+- Each number a function is called with is the first address after that memory. With −1 one function took it for a count and
+  went round for 5 s.
+- Tools of the rig: `visits/pairs.py`, and `slow/duty`, which stops and starts a whole browser many times a second
+  (`SLOW="2.5 4000"` is about four times slower, page and engine alike). macOS's background class is no slow computer: an
+  empty page gets 10 pictures a second there.
+
 ## The edge kept the larger copy (2026-12-25)
 
 Every script of the site, and every world a first visit is drawn from, lies in the deployment a second
