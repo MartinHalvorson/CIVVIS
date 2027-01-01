@@ -284,7 +284,9 @@ class OnAPhone(first_frame.Drawn):
           if (!one.offsetWidth || style.visibility === 'hidden') return null;
           const lines = [...one.children].filter(line => line.offsetWidth), words = document.createRange();
           const at = lines.map(line => { words.selectNodeContents(line); return words.getBoundingClientRect(); });
-          return {box: [Math.min(...at.map(line => line.left)), at[0].top, Math.max(...at.map(line => line.right)), at.at(-1).bottom].map(Math.round),
+          // The link's tap target extends below the last line of type.
+          const bottom = lines.at(-1).getBoundingClientRect().bottom;
+          return {box: [Math.min(...at.map(line => line.left)), at[0].top, Math.max(...at.map(line => line.right)), bottom].map(Math.round),
             says: lines.map(line => line.textContent)};
         })()"""
         dev = self.visits.dev
@@ -296,6 +298,17 @@ class OnAPhone(first_frame.Drawn):
         self.assertTrue(0 <= left < right <= self.wide, said)
         self.assertGreaterEqual(top, self.before["strip"][3], "under the strip")
         self.assertLess(bottom, 170, "on the sky, not down the map")
+        if len(said["says"]) == 4:
+            # The map takes taps through the title, except on the GitHub link.
+            target = dev.evaluate("""(() => {
+              const link = document.querySelector('#phone-name a'), words = document.createRange();
+              words.selectNodeContents(link);
+              const at = words.getBoundingClientRect(), box = link.getBoundingClientRect();
+              const hit = document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2);
+              return {href: hit.href, size: Math.min(box.width, box.height)};
+            })()""")
+            self.assertEqual(target["href"], "https://civvis.ai/github")
+            self.assertGreaterEqual(target["size"], FINGER)
         # The menu says it in its own place, and the name is back behind it.
         self.tap("#paneltoggle")
         self.assertIsNone(dev.evaluate(name))
