@@ -17331,7 +17331,7 @@ impl Game {
         let speed = self.modeled_exoplanet_speed(pid, self.turn.saturating_sub(1));
         self.players[pid].exoplanet_distance =
             (self.players[pid].exoplanet_distance + speed).min(destination);
-        if self.players[pid].exoplanet_distance >= destination {
+        if self.players[pid].exoplanet_distance >= destination && !self.exp_arrival_waits(pid) {
             self.set_winner(pid, "science");
         }
     }

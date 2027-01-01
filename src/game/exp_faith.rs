@@ -6,9 +6,9 @@ use std::sync::OnceLock;
 /// The obstacles taken away in this process, one bit each, in the order of [`NAMES`].
 static TAKEN: OnceLock<u32> = OnceLock::new();
 
-const NAMES: [&str; 16] = [
+const NAMES: [&str; 18] = [
     "condemn", "heresy", "theo", "spread", "moves", "faith", "home", "gold1", "gold2", "gold3",
-    "abroad", "proselytizer", "deck", "deckp", "last2", "last6",
+    "abroad", "proselytizer", "deck", "deckp", "last2", "last6", "late20", "late40",
 ];
 pub(crate) const CONDEMN: u32 = 1;
 pub(crate) const HERESY: u32 = 1 << 1;
@@ -32,6 +32,9 @@ pub(crate) const DECK_PROSELYTIZER: u32 = 1 << 13;
 /// converted; the next bit, six times.
 const LAST_AFTER_TWO: u32 = 1 << 14;
 const LAST_AFTER_SIX: u32 = 1 << 15;
+/// A rival's ship that has arrived wins twenty turns later; the next bit, forty.
+const LATE_TWENTY: u32 = 1 << 16;
+const LATE_FORTY: u32 = 1 << 17;
 
 /// Take away every obstacle named in `list`, commas between them.
 pub fn take_away(list: &str) -> Result<(), String> {
@@ -60,6 +63,32 @@ impl super::Game {
         static SHOWN: OnceLock<bool> = OnceLock::new();
         self.is_handicap_exempt(pid)
             && *SHOWN.get_or_init(|| std::env::var_os("CIVVIS_EXP_AGES").is_some())
+    }
+
+    /// Whether a ship of `pid` that has arrived still waits for its win.
+    pub(super) fn exp_arrival_waits(&mut self, pid: usize) -> bool {
+        let wait = (0..self.players.len())
+            .filter(|seat| *seat != pid && !self.is_handicap_exempt(pid))
+            .map(|seat| {
+                if self.exp_free(seat, LATE_FORTY) {
+                    40
+                } else if self.exp_free(seat, LATE_TWENTY) {
+                    20
+                } else {
+                    0
+                }
+            })
+            .max()
+            .unwrap_or(0);
+        if wait == 0 {
+            return false;
+        }
+        let now = i64::from(self.turn);
+        let arrived = *self.players[pid]
+            .counters
+            .entry("exp_arrived".into())
+            .or_insert(now);
+        now < arrived + wait
     }
 
     /// How many cleansings by one rival send it to the end of the list, if any do.
