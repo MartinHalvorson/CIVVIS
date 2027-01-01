@@ -243,3 +243,37 @@ fn linked_caps_use_the_peers_own_embarkation_and_mobility() {
         game.remove_unit(builder);
     }
 }
+
+#[test]
+fn the_host_prices_the_current_turn_but_each_destination_prices_the_whole_column() {
+    let mut game = plain();
+    let (shore, sea) = ((7, 7), (8, 7));
+    game.map.tiles.get_mut(&sea).unwrap().terrain = crate::name!("coast");
+    let [escort, settler, ram] =
+        ["knight", "settler", "battering_ram"].map(|kind| game.spawn_test_unit(kind, 0, shore));
+    game.units.get_mut(&settler).unwrap().bonus_moves = 2.0;
+    game.bind_formation(&[escort, settler, ram]);
+    assert!(matches!(game.unit_moves_cap(escort), MovesCap::Slowest));
+
+    // The ram limits the column on land. At sea its extra movement cannot
+    // make the escort any faster, even on a return visit within the search.
+    game.units.get_mut(&ram).unwrap().bonus_moves = 1.0;
+    game.units.get_mut(&escort).unwrap().host_embarked = Some((shore, false));
+    std::sync::Arc::make_mut(&mut game.host_unit_facts).insert(
+        escort,
+        HostUnitFacts {
+            max_moves: Some(7.0),
+            ..Default::default()
+        },
+    );
+    assert_eq!(game.unit_max_moves(escort), 7.0);
+    assert_eq!(game.unit_max_moves_for(&game.units[&escort]), 7.0);
+    assert_eq!(game.unit_max_moves_at(escort, shore), 3.0);
+    assert_eq!(game.unit_max_moves_at(escort, sea), 2.0);
+    check_allowances(&game, escort, &[shore, sea]);
+
+    // The host reading was for the previous embarkation state.
+    game.units.get_mut(&escort).unwrap().host_embarked = Some((sea, true));
+    assert_eq!(game.unit_max_moves(escort), 3.0);
+    assert_eq!(game.unit_max_moves_for(&game.units[&escort]), 3.0);
+}
