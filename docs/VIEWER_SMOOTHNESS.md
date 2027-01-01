@@ -6775,3 +6775,47 @@ requests counted against its day's 100,000.
 
   A first visit waited for that one after the other: the page, its scripts, the world and the engine's first part, its
   second. Once for each lane and each copy of the Worker; a page that is only asked about is not one.
+
+## With few cores the engine's helper starts later (2027-01-01)
+
+The thread that makes the code of the engine's parts ahead ("code made aside", `beta/worker.js`) was measured on
+computers with cores to spare. A bench of a slow computer that slows every thread alike has them too. This time all
+the processor time of the page's process on a first visit was counted:
+
+| a browser told of 2 cores and 4 GB, at full speed, ms of processor time | to turn 2 | to turn 10 | to turn 20 |
+|---|---|---|---|
+| Chrome's compilers, and its checks of the engine | 480 | 1,120 | 1,620 |
+| the engine itself, and the other workers | 135 | 320 | 510 |
+| the page: script, layout, tiles | 350 | 510 | 640 |
+
+Most of the first line is the optimising compiler. In Node an opening played to turn 50 takes the engine 1,500 ms with it
+and 1,580 without, and it takes 1,190 ms itself. It pays later in a game. Nothing a page can say holds it back: the
+hint for it is still behind a flag in Chrome 159. So on a computer of few cores anything else that makes code early is
+in the way.
+
+**The change.** With fewer than eight cores (`FEW`) the helper makes no code of the first part's stages, only that of the
+parts after them, and the thread it makes it on starts when there is some. What the last stage wants is still what the
+whole engine's code is made for. With eight or more nothing changes, and with two there is no helper, as before.
+
+First visits in pairs, a browser told of its cores and held to them, the new less the old, in ms, mean and its standard
+error. Slow is 4 to 5 times slower than an M5 Pro:
+
+| | pairs | turn 1 | turn 2 | turn 10 | turn 20 |
+|---|---|---|---|---|---|
+| 4 slow cores, a fast line | 12 | -220 ± 71 | -136 ± 73 | -90 ± 99 | -49 ± 114 |
+| 4 slow cores, 10 Mbit/s | 9 | -100 ± 127 | -349 ± 52 | -502 ± 117 | -574 ± 66 |
+| 4 fast cores, a fast line | 10 | -10 ± 8 | -1 ± 14 | -30 ± 23 | -38 ± 27 |
+| 4 fast cores, 10 Mbit/s | 8 | +3 ± 8 | +12 ± 8 | +3 ± 5 | +16 ± 4 |
+| 6 fast cores, a fast line | 8 | -2 ± 6 | -2 ± 15 | -81 ± 57 | -102 ± 64 |
+| 18 cores, a fast line | 12 | +2 ± 3 | +3 ± 7 | +10 ± 8 | +18 ± 16 |
+
+(The first row and the last are of the code as it is, the others of a trial of the same change.)
+
+- Closed: no helper at all with few cores. With 4 slow ones turn 2 comes 0.42 s sooner and turn 10 0.38 s later.
+- Closed: the whole engine instead of its parts for a slow computer on a fast line. With 2 cores turn 2 comes 0.87 s
+  later and turn 20 1.6 s sooner; with 4 turn 1 comes 0.3 s sooner, turns 2 to 10 the same, turn 20 0.5 s sooner.
+- Closed: a stage passed over where the next is due within 0.8 s and not 0.08, and a part within 3 s and not 0.3:
+  nothing at turn 2, and 0.1 s later at turn 10.
+- Closed: reading a bank's world from a save in place of making it. The save is 24 KB in brotli, but reading it takes
+  as long: 78 ms against 90, and 192 ms of processor time against 212.
+- A part that the game has left is compiled no further.

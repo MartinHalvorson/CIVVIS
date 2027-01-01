@@ -551,7 +551,16 @@ async function bring({ parts: [first, ...later], bytes, turns, opens, cut = 1, h
 // Only Chromium compiles so late. And it is a third thread at work while the page
 // draws its first pictures, so a computer that runs no more than two does it all
 // on the engine's, as does a browser that cannot start one from here.
+//
+// One that runs a few more (`FEW`) has none to spare until the world plays. The page
+// draws its first pictures, Chrome's own compilers are at work for both, and making the
+// code of the first part's stages beside the engine took from the engine what it was to
+// save it. There only the later parts' code is made so, and the thread that makes it is
+// started when there is something for it to do. (2027-01-01: with four slow cores the
+// first turn comes 0.2 s sooner on a fast line, and at 10 Mbit/s the second 0.35 and
+// the twentieth 0.57. With eight fast ones the second would come 0.03 s later.)
 const ASIDE = () => Boolean(self.navigator.userAgentData && self.navigator.hardwareConcurrency > 2 && typeof Worker === "function");
+const FEW = () => self.navigator.hardwareConcurrency < 8;
 const POKES = "pokes", ENOUGH = 5000;
 const clock = () => performance.timeOrigin + performance.now();
 let dueAt = null;
@@ -602,8 +611,8 @@ function aside(sent, about, put) {
 
 // That thread. It stays until the last code is made.
 async function byHand(sent) {
-  const { cut = 1 } = sent, codes = new Map();
-  let wants = null, poker = null, poking = null, made = null, spare = new Worker(self.location.href);
+  const { cut = 1, turns } = sent, codes = new Map(), few = FEW(), stages = few ? [sent.bytes[0]].flat().length : 0;
+  let wants = null, poker = null, poking = null, made = null, last = null, spare = few ? null : new Worker(self.location.href);
   const put = ({ due, ...one }) => {
     if (due) {
       dueAt = () => clock() + due();
@@ -623,11 +632,15 @@ async function byHand(sent) {
     poking = new Promise((resolve) => { made = poker.onmessage = poker.onerror = resolve; }).then(() => self.postMessage({ poked: one.at }));
     poker.postMessage({ poke: { module: one.module, first: code.first } });
   };
-  // (The first makes the world while the next is on its way, and is given no help.)
+  // (The first makes the world while the next is on its way, and is given no help.
+  // Nor is a stage where there are few cores; what the last of them that has code
+  // wants is what the whole engine will be asked for, all the same.)
   const compile = (part, at, first) => {
     let code = null;
     try {
-      if (at && at <= cut) code = pokable(part, first, at === cut ? wants : null);
+      if (at && at < stages) {
+        if (turns[at] > turns[at - 1]) last = part;
+      } else if (at && at <= cut) code = pokable(part, first, at === cut ? wants || (last && pokable(last, first).wants) : null);
     } catch (_) {
       // An engine that is not as this knows it is compiled as it is.
     }

@@ -18,6 +18,9 @@ accumulate across worktrees, study scratch directories, and agent scratch space:
     (has Cargo.toml, no .git, nothing in docs/ written >10 min after Cargo.toml).
   * Spectator *.save.json files older than the save retention window.
 
+A file named KEEP protects its folder and everything below it. A Python environment
+is not a cache, though `uv` signs one with the same tag.
+
 "In use" means the live play pin (~/.civvis-play-pin), any path referenced by
 lsof (cwd/txt), any running process command line, or any LaunchAgent plist. If
 lsof or ps cannot answer, pruning aborts without deleting anything.
@@ -44,6 +47,7 @@ HEX_PIN = re.compile(r"[0-9a-f]{7,40}")
 NATIVE_PIN = re.compile(r"native-[A-Za-z0-9._-]+")
 TMP_ROOT = "/private/tmp"
 TMP_PREFIX = "civvis-"
+KEEP = "KEEP"
 
 # Disk-pressure age tiers (decimal GB, matching macOS Finder / statvfs display).
 RECORDING_ROOM_GB = 471.0
@@ -202,8 +206,18 @@ def recently_modified(tree: Path, cutoff: float) -> bool:
     return False
 
 
+def must_stay(path: Path) -> bool:
+    """A folder somebody marked with KEEP, or a Python environment.
+
+    The tag's signature is every tool's, not Cargo's alone. On 2026-12-31 a dry run
+    offered to delete two environments that `uv` had made."""
+    return os.path.lexists(path / KEEP) or os.path.lexists(path / "pyvenv.cfg")
+
+
 def has_signed_cargo_tag(path: Path) -> bool:
     tag = path / "CACHEDIR.TAG"
+    if must_stay(path):
+        return False
     try:
         if tag.is_file() and not tag.is_symlink():
             with tag.open("r", encoding="utf-8", errors="replace") as handle:
@@ -215,6 +229,8 @@ def has_signed_cargo_tag(path: Path) -> bool:
 
 def looks_like_cargo_target_dir(path: Path) -> bool:
     """True for a Cargo target directory (signed tag, or profile .fingerprint / deps/*.rlib)."""
+    if must_stay(path):
+        return False
     if has_signed_cargo_tag(path):
         return True
     for profile in CARGO_PROFILES:
@@ -287,6 +303,9 @@ def deep_caches(root: Path, *, skip_dir_names: Sequence[str] = ()) -> List[Path]
     skip = {".git", "node_modules", *skip_dir_names}
     root_str = str(root)
     for dp, dns, fns in os.walk(root_str):
+        if KEEP in fns or "pyvenv.cfg" in fns:
+            dns[:] = []
+            continue
         if dp != root_str:
             cur = Path(dp)
             name = cur.name
@@ -310,6 +329,9 @@ def find_export_trees(root: Path, *, max_depth: int = 4, skip_dir_names: Sequenc
     base_depth = root_str.rstrip(os.sep).count(os.sep)
     for dp, dns, fns in os.walk(root_str):
         depth = dp.rstrip(os.sep).count(os.sep) - base_depth
+        if KEEP in fns:
+            dns[:] = []
+            continue
         if dp != root_str and "Cargo.toml" in fns and not os.path.exists(os.path.join(dp, ".git")):
             cur = Path(dp)
             if any((cur / rel).is_dir() for rel in EXPORT_DOC_DIRS):
@@ -462,7 +484,7 @@ def prune(
     for tree in trees:
         if not tree.is_dir() or tree.is_symlink():
             continue
-        if os.path.realpath(str(tree)) in never:
+        if os.path.realpath(str(tree)) in never or must_stay(tree):
             continue
         name = tree.name
         is_pin = tree.parent == pins and bool(HEX_PIN.fullmatch(name) or NATIVE_PIN.fullmatch(name)) and (tree / ".git").exists()
@@ -481,7 +503,8 @@ def prune(
             targets_removed += 1
             continue
 
-        has_target = (tree / "target").is_dir() and not (tree / "target").is_symlink() and (tree / "Cargo.toml").is_file()
+        has_target = ((tree / "target").is_dir() and not (tree / "target").is_symlink()
+                      and (tree / "Cargo.toml").is_file() and not must_stay(tree / "target"))
         extras = extra_caches(tree)
         export = tree.parent.parent == analysis and (tree / "Cargo.toml").is_file()
         if not is_pin and not has_target and not extras and not export:

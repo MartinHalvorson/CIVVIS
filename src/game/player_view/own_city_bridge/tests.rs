@@ -310,6 +310,7 @@ fn a_route_that_crosses_the_city_unseen_parts_the_two_for_reyna() {
         }
         for (tile, crosses) in [((20, 16), false), (across, true)] {
             game.route_ways = vec![RouteWay {
+                trader: None,
                 origin: abroad,
                 dest: beyond,
                 share: 0,

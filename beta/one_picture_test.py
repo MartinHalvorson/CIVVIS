@@ -42,7 +42,7 @@ const nothing = () => {}, no = () => false;
 const drawQuickDeals = nothing, drawCaptureChoice = nothing, refreshTileTip = nothing, modeline = nothing, playSound = nothing;
 const syncMapSearchCivilizations = nothing, syncMapSearchStatus = nothing, syncMapLensControls = nothing, refreshSaves = nothing;
 const captureTurnNotices = nothing, announceMoments = nothing, freshEvents = nothing, tellLosses = () => [], restoreCityQueues = nothing, resumeAllTravel = nothing, resumeCityQueues = nothing, endSitePick = nothing;
-const followStudyPlan = nothing, clearCameraInertia = nothing, mobiusCameraCut = nothing, skyReturnHome = nothing;
+const followStudyPlan = nothing, clearCameraInertia = nothing, stopCameraFollow = nothing, mobiusCameraCut = nothing, skyReturnHome = nothing;
 const tetraNetCenterOn = no, planetMap = no, mobiusMainIsStrip = no, planetReady = no, debuggerView = () => settlerView;
 const drawUbar = () => { syncSettlerLens(); did.push("unit bar"); };
 const cameraTargetFor = pos => pos, clampCameraY = y => y, flatScaleClamp = scale => scale, gameFinished = st => st.winner !== undefined;

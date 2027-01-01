@@ -308,6 +308,8 @@
   .site-brand { display: flex; align-items: center; gap: 18px; min-width: 0; }
   .site-lockup { min-width: 0; }
   .site-tagline span { display: block; }
+  .site-tagline a { color: var(--accent); text-decoration: underline; text-underline-offset: .16em; }
+  .site-tagline a:hover, .site-tagline a:focus-visible { color: #fff; }
   .site-link {
     display: inline-flex;
     align-items: center;
@@ -1020,7 +1022,7 @@ CIVVIS AI fix</a>
     <div class="site-brand">
       <div class="site-lockup">
         <h1 class="site-title">CIVVIS<span>.ai</span></h1>
-        <p class="site-tagline"><span>An open source Civilization VI Simulator</span> <span>for fixing the Civ AI</span> <span>(fan project, open source, free)</span></p>
+        <p class="site-tagline"><span>An open source Civilization VI Simulator</span> <span>for fixing the Civ AI</span> <span>(fan project, <a href="https://civvis.ai/github" target="_blank" rel="noreferrer">open source</a>, free)</span></p>
       </div>
     </div>
     <nav class="utility-nav" aria-label="CIVVIS links">
@@ -1245,10 +1247,10 @@ CIVVIS AI fix</a>
           <span class="games-tile-meta-lbl" data-games-video-lbl>videos</span>
         </span>
       </a>
-      <a class="games-tile is-dev-playtesting" id="games-dev-playtesting" href="../charts/general/#dev-playtesting" title="Total Dev Playtesting games in Civilization VI (20 turns or more played by the developer, Centaur Games included). Opens them over time." hidden>
+      <a class="games-tile is-dev-playtesting" id="games-dev-playtesting" href="../charts/general/#dev-playtesting" title="See Dev Playtesting games over time, including Centaur Games." hidden>
         <span class="games-tile-copy">
           <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Dev Playtesting</span>
-          <span class="games-tile-desc">Civilization VI games the developer played for 20 turns or more, Centaur Games included.</span>
+          <span class="games-tile-desc">Published playtests and other games the developer played for 20+ turns, including Centaur Games.</span>
         </span>
         <span class="games-tile-stats">
           <span class="games-tile-value" data-games-total></span>

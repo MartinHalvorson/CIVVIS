@@ -506,6 +506,31 @@
      the band left over reads as a rendering fault rather than as a frame. */
   body.map-area-inset #map { box-shadow: 0 0 0 1px #ffffff0f, 0 22px 60px #0006; }
   #map:active { cursor: grabbing; }
+  #unit-focus {
+    position: absolute; z-index: 5; margin: 0;
+    left: calc(var(--map-area-left) + var(--panel-edge));
+    top: calc(var(--map-area-top) + var(--panel-edge));
+    max-width: calc(var(--map-area-width) - 2 * var(--panel-edge));
+    align-items: center; gap: 7px; min-height: 36px; padding: 0 13px 0 0;
+    background: #101619ed; border: 1px solid #d6bd8059; border-radius: 10px;
+    color: #f5f2e9; font-size: 13px; letter-spacing: .01em; box-shadow: 0 3px 12px #0005;
+  }
+  #unit-focus:not([hidden]) { display: flex; }
+  #unit-focus:hover { border-color: var(--gold); background: #20282a; transform: none; }
+  #unit-focus .close-focus {
+    flex: none; width: 33px; border-right: 1px solid #ffffff30;
+    font: 400 20px/1 system-ui, sans-serif; color: var(--gold);
+  }
+  #unit-focus .focus-label { color: #ccc8ba; font-weight: 500; }
+  #unit-focus-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #unit-focus-name::before {
+    content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 7px;
+    background: var(--jersey); border: 1px solid #ffffff80; border-radius: 50%;
+  }
+  html.phone-stage body:not(.playing-solo) #unit-focus {
+    top: max(calc(var(--map-area-top) + 6px), calc(var(--phone-top) + var(--phone-strip) + 6px));
+    min-height: 44px;
+  }
 
   /* Command deck */
   #side {
@@ -640,6 +665,8 @@
      a child: 70% of whatever size the fitter gives the lines above it. */
   .tagline span.tagline-note { margin-top: 3px; }
   .tagline .tagline-note small { font-size: 70%; }
+  .tagline-note a { color: #a8d8f5; text-decoration: underline; text-underline-offset: .16em; }
+  .tagline-note a:hover, .tagline-note a:focus-visible { color: #fff; }
   /* The site's pages from the top down: the way to battle the agents in
      Civ 6, CIVVIS, AI Debugger, Home, and last Other, the folder of the
      charts and of the thought exercises played on the simulator (operator,
@@ -2191,9 +2218,7 @@
   }
   #skyladder:focus-visible,
   #spin-speed-bar:focus-visible { outline: 2px solid #d7b66a; outline-offset: 3px; }
-  /* The compass reads the map's bearing, so it is an instrument rather than a
-     label: the needle turns with the world and the dial stays put. A
-     civilization that cannot yet find north has the dial and no needle. */
+  /* The needle turns with the camera. The dial stays put. */
   #compass { position: relative; cursor: pointer; }
   #compass::before {
     content: ""; position: absolute; inset: 5px; border-radius: 50%;
@@ -2204,14 +2229,6 @@
     margin: -10.5px 0 0 -3.5px; transform-origin: 50% 50%;
     clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
     background: linear-gradient(#e6eefb 0 50%, #47606f 50% 100%);
-  }
-  #compass:disabled { cursor: default; }
-  #compass:disabled #compass-needle { display: none; }
-  /* An unread dial still turns freely; the pip says the instrument is there
-     and says nothing about where north is. */
-  #compass:disabled::after {
-    content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px;
-    margin: -2px 0 0 -2px; border-radius: 50%; background: #ffffff38;
   }
   /* Its neighbour is the same kind of thing: an instrument rather than a
      label. The button is a small globe, and while the world is turning its
@@ -8003,6 +8020,8 @@
   #phone-name b { display: block; margin-bottom: 6px; font: 650 30px/.95 "Iowan Old Style", "Palatino Linotype", Georgia, serif; letter-spacing: .08em; }
   #phone-name b small { font-size: .58em; letter-spacing: .025em; }
   #phone-name .tagline-note { margin-top: 3px; font-size: 11px; }
+  /* Only the link takes taps. Extend the target into the space below the text. */
+  html:not(.phone-touched) #phone-name a { pointer-events: auto; padding-block: 6px 28px; }
   /* A short screen has a thin sky: the name alone and smaller, and on its
      side beside the globe. */
   @media (max-height: 700px) {
@@ -8318,6 +8337,11 @@
   <div id="lens-picker" aria-label="Map lenses" hidden></div>
   <div id="site-pick" role="status" hidden><span id="site-pick-text"></span><button type="button" id="site-pick-cancel" title="Cancel tile placement and return to the city view">Back to the city</button></div>
   <div id="map-hint" role="status" hidden></div>
+  <button type="button" id="unit-focus" hidden title="Stop following this unit (Esc)"
+          aria-label="Stop following unit" aria-describedby="unit-focus-name">
+    <span class="close-focus" aria-hidden="true">×</span><span class="focus-label">Focus:</span>
+    <span id="unit-focus-name" aria-live="polite"></span>
+  </button>
   <div id="combat-forecast" aria-live="polite" hidden></div>
   <div id="phonebar">
     <button id="phone-standing" type="button" data-phone-sheet="players" aria-controls="playerhud" aria-expanded="false" title="Player standings">
@@ -8325,7 +8349,7 @@
     </button>
     <button id="phone-pause" type="button" aria-label="Pause simulation" title="Pause or resume the live AI simulation">⏸&#xFE0E;</button>
   </div>
-  <p id="phone-name"><b>CIVVIS<small>.ai</small></b><span>A <i><u>Civ</u>ilization <u>VI</u></i> <u>S</u>imulator</span><span>for fixing the Civ AI</span><span class="tagline-note">(fan project, open source, free)</span></p>
+  <p id="phone-name"><b>CIVVIS<small>.ai</small></b><span>A <i><u>Civ</u>ilization <u>VI</u></i> <u>S</u>imulator</span><span>for fixing the Civ AI</span><span class="tagline-note">(fan project, <a href="https://civvis.ai/github" target="_blank" rel="noreferrer">open source</a>, free)</span></p>
   <div id="map-controls-dock">
     <!-- Primary row: collapse the deck, set the map area, face north, zoom in,
          zoom out, let the world turn, and dismiss. The spin sits past the zoom
@@ -8596,7 +8620,7 @@
       </div>
       <div class="brand-copy">
         <h1>CIVVIS<span class="brand-suffix">.ai</span></h1>
-        <div class="tagline"><span>A <i><u>Civ</u>ilization <u>VI</u></i> <u>S</u>imulator</span><span>for fixing the Civ AI</span><span class="tagline-note"><small>(fan project, open source, free)</small></span></div>
+        <div class="tagline"><span>A <i><u>Civ</u>ilization <u>VI</u></i> <u>S</u>imulator</span><span>for fixing the Civ AI</span><span class="tagline-note"><small>(fan project, <a href="https://civvis.ai/github" target="_blank" rel="noreferrer">open source</a>, free)</small></span></div>
       </div>
       <!-- The site's pages, in the order every page of the site lists them
            (operator, 2026-12-25: "first lets have battle civvis... then

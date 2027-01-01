@@ -426,7 +426,7 @@ function tetraNetHit(x, y) {
   return null;
 }
 
-function drawTetraNet() {
+function drawTetraNet(flags = null) {
   const layout = tetraNetLayout(), frame = tetraNetFrame();
   const mapPoint = point => tetraNetScreen(point, frame);
   const {turnVisible} = tileSight(), spectator = !Number.isInteger(state.view_player);
@@ -529,6 +529,7 @@ function drawTetraNet() {
     const outline = sel?.id === unit.id ? 2 : 1;
     const offset = strategicUnitStackPlacement(stacks, unit, Math.max(3, step * .4), outline);
     drawPlanetUnitFlag(unit, point.x + offset.x, point.y + offset.y, offset.r, outline);
+    flags?.set(unit, {x:point.x + offset.x, y:point.y + offset.y, r:offset.r});
   }
   retirePlanetEffects(performance.now());
   cx.setTransform(1, 0, 0, 1, 0, 0);
