@@ -236,7 +236,7 @@ do
 			if not started or not w or stuck > 2 then stop(reason); return; end
 			if pending and pending.owner == w then pending = nil; end
 			if foresight and foresight.owner == w then foresight = nil; end
-			w.engine, w.answer, w.events, w.bytes, w.ahead = nil, nil, {}, 0, nil;
+			w.engine, w.answer, w.events, w.bytes, w.ahead, w.room = nil, nil, {}, 0, nil, nil;
 			-- The first turn back is playable. A failure ten turns later
 			-- already has ten turns of recovery behind it.
 			w.failures = (w.back and now - w.back >= 10 and 0 or w.failures) + 1;
@@ -308,7 +308,8 @@ do
 		local function run(request)
 			local w = request.owner;
 			if not w.engine then
-				w.engine = code.new(request.open.seat, checkpoint);
+				w.room = nil;
+				w.engine = code.new(request.seat or request.open.seat, checkpoint);
 				-- The rest of this slice belongs to the first decision.
 				decisionBudget = budget;
 			end
@@ -419,9 +420,10 @@ do
 							return true;
 						end
 						-- Only a seat whose engine already knows the game, and
-						-- whose turn this round is still to come.
-						if (not current or id > current) and w.look and w.engine and not w.whole and w.skipped ~= turn
-								and (w.turn or turn) < turn and not (w.ahead and w.ahead.round == turn)
+						-- whose turn this round is still to come. After a load it is told
+						-- with its first plan, if its memory was made then (`foresee`).
+						if (not current or id > current) and w.look and (w.engine or w.room) and not w.whole
+								and w.skipped ~= turn and (w.turn or turn) < turn and not (w.ahead and w.ahead.round == turn)
 								and not (between and w.waited == turn)
 								and not resting(id) and Players[id]:IsAlive() then
 							scout, w.chosen = w, turn;
@@ -980,6 +982,23 @@ do
 		-- included body can acknowledge the invitation.
 		local wanted;
 		function bridge.wants(id) return live() and wanted and wanted[id]; end
+		-- In a loaded game no engine knows the board yet, and the first round took twice as
+		-- long as the next: each rival's engine was made and told of it with the person
+		-- waiting. So their memory is made as the loading screen goes, in steps of 30 to
+		-- 200 ms that would show in play, and all plan ahead from the person's first turn
+		-- on. What a first plan takes grows with the game: 141 pages on turn 20, 288 to
+		-- 345 on turn 145 of a game with nine rivals.
+		local function foresee()
+			local turn = Game.GetCurrentGameTurn();
+			local played = turn - late();
+			if played < 20 or not code.prepare then return; end
+			local made = code.prepare(#order, math.min(400, 180 + math.floor(1.5 * played)));
+			for i = 1, math.min(made, #order) do
+				local w = workers[order[i]];
+				w.room, w.turn = true, turn - 1;
+			end
+			if X.CivvisSoloTidy then X.CivvisSoloTidy(false, true); end
+		end
 		-- Each engine is told who else of ours plays, and which seat it is:
 		-- `tourist,jack:me,holy`. Those without a victory of their own leave
 		-- Religion to one that plays for it (src/strategies.rs, `sit_at`).
@@ -1015,6 +1034,7 @@ do
 				if workers[id].look then order[#order + 1] = id; end
 			end
 			table.sort(order);
+			pcall(foresee);
 			-- Publish only the two switches used by these workers. An older save
 			-- can have different settings from a new game's defaults.
 			X.CivvisRivalsTactics = { competition = liveRules, quick = quickTurns };

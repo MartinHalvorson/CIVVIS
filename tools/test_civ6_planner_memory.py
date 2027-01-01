@@ -245,6 +245,19 @@ class Memory(unittest.TestCase):
         assert(M.load32(e,100*65536-4)==0 and M.load32(d,100*65536-4)==99)
         -- Even a seat that still fits teaches the next one how much to ask for.
         assert(M.fit(d,tick)==d and M.new().room==(116+24)*page)
+        -- Tables made beforehand go to the next seats, whatever their room, and only
+        -- then is another one made.
+        local n=#made
+        assert(M.prepare(2,200)==2 and #made==n+2 and made[#made]==200*page)
+        local p,q=M.new(tick),M.new()
+        assert(#made==n+2 and p~=q and p.room==200*page and q.room==200*page and p.size==2)
+        assert(M.read(p,130998,10)=="\\0\\0abcdef\\0\\0" and p.yield==nil and M.fit(p,tick)==p)
+        assert(M.new().room==(116+24)*page and #made==n+3)
+        assert(M.prepare(1,1)==1 and made[#made]==(2+72)*page)
+        M.new()
+        -- Where the host refuses there are none, and a seat starts as it can.
+        M.exact=function() return nil,true end
+        assert(M.prepare(3,200)==0 and M.new(tick).room==nil)
         """
         subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
 

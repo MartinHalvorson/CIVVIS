@@ -28,7 +28,7 @@ end
 -- Seat 0 is the person, 1 and 2 are the engine's, 3 is an enemy of 1.
 local function world(set)
 	set = set or {}
-	local g = { turn = 10, active = 0, now = 0, busy = false, asked = {}, log = {}, told = {}, starts = {}, work = 0, wars = { ["1>3"] = true },
+	local g = { turn = set.turn or 10, active = 0, now = 0, busy = false, asked = {}, log = {}, told = {}, starts = {}, work = 0, wars = { ["1>3"] = true },
 		units = { [0] = {}, {}, {}, {} }, cities = { [0] = {}, {}, {}, {} }, research = { 5, 5, 5 }, tidied = 0, draws = 0 }
 	local function unit(owner, id, kind, x, y)
 		local u = { id = id, kind = kind, x = x, y = y, hurt = 0, moves = 2 }
@@ -55,7 +55,10 @@ local function world(set)
 		local open = g.X.CivvisSoloOpen
 		if open and open.seat == seat then open.close = open.close or why; g.closed = why end
 	end, CivvisRivalsAgent = function(seat) return "jack", true end,
-		CivvisSoloTidy = function(playing) g.tidied = g.tidied + 1; g.playing = playing end }
+		CivvisSoloTidy = function(playing, made)
+			if made then g.swept = #g.asked; return end
+			g.tidied = g.tidied + 1; g.playing = playing
+		end }
 	g.X = X
 	local Players = {}
 	for id = 0, 3 do
@@ -104,7 +107,10 @@ local function world(set)
 	local mark = context({ CivvisControlConfig = { SoloDeploymentLanes = { jack = "civvis" } },
 		CivvisSoloLive = function() return false end, CivvisSoloLineup = function() return "mixed" end })
 	function mark.include()
-		mark.CivvisPlanner = { version = 1, module = "m", new = function(seat)
+		mark.CivvisPlanner = { version = 1, module = "m", prepare = function(count, pages)
+			g.prepared = count .. "x" .. pages
+			return math.min(count, set.tables or count)
+		end, new = function(seat)
 			g.starts[seat] = (g.starts[seat] or 0) + 1
 			return { decide = function(_, input, tick)
 				local head = input:match("^[^\n]+")
@@ -131,7 +137,11 @@ local function world(set)
 		local seat = { env = a, id = id, reads = 0 }
 		-- What stands in for the agent: ground in three draws, then the board.
 		a.CivvisFrames = {}
-		a.CivvisK = { noteError = function(why) g.error = why end, wallSeconds = function() g.now = g.now + 0.0001; return 1000 + g.now end,
+		local function arrive()
+			assert(a.Game.GetLocalPlayer() == id)
+			if not seat.arrived then seat.arrived = a.CivvisSolo.looking and "early" or "in its turn"; a.CivvisSolo.channel.emit("seat", { local_player = id }, "who " .. id) end
+		end
+		a.CivvisK = { arrive = arrive, noteError = function(why) g.error = why end, wallSeconds = function() g.now = g.now + 0.0001; return 1000 + g.now end,
 			speedMultiplier = function() return g.speed or 5 end }
 		a.CivvisTiles = { settledOrders = function() return not g.unsettled end }
 		function a.CivvisTiles.publish(player, pid, turn, read)
@@ -181,6 +191,7 @@ local function world(set)
 		a.CivvisSolo.played = true
 		local turn = g.turn - (set.start or 0)
 		seat.opening = coroutine.create(function()
+			a.CivvisK.arrive()
 			seat.foreseen = a.CivvisSolo.foresaw(Players[id], id, turn)
 			if not seat.foreseen then a.CivvisTiles.publish(Players[id], id, turn) end
 		end)
@@ -906,6 +917,69 @@ do
 	check("a late start", heads(h), "1@10, 2@10, 1@11 ahead, 2@11 ahead")
 	h.round()
 	check("and it stands there too", #h.asked, 4)
+end
+
+-- A loaded game: the engines' memory is made at once, and all plan ahead from the
+-- person's first turn on. The first plan tells its engine who it is and the whole map.
+do
+	local function loaded(set)
+		set = set or {}
+		set.turn = set.turn or 60
+		local h = world(set)
+		h.unit(1, 11, 1, 5, 5); h.unit(2, 12, 1, 9, 9)
+		return h
+	end
+	local h = loaded()
+	check("memory for both", h.prepared, "2x270")
+	check("none of it is swept later", h.swept, 0)
+	h.draws_(200)
+	check("both plan ahead after a load", heads(h), "1@60 ahead, 2@60 ahead")
+	check("they say who they are first", h.seats[1].arrived, "early")
+	check("with the first plan", h.asked[1].input:find("who 1\nground 60 early 1", 1, true) ~= nil, true)
+	check("on one engine each", h.starts[1] + h.starts[2], 2)
+	local rows = h.play(1)
+	check("the first round has its answers", rows and rows[1].verb, "NR_1")
+	h.close(1); h.play(2); h.close(2)
+	check("and nothing else was asked", #h.asked, 2)
+	h.turn, h.active = 61, 0
+	h.draws_(200)
+	check("the next round goes on", heads(h, 3), "1@61 ahead, 2@61 ahead")
+
+	-- Broken before its turn: the engine takes it back and keeps the map.
+	h = loaded()
+	h.draws_(200)
+	h.units[1][1].x = 6
+	h.play(1)
+	check("a broken first plan", heads(h, 3), "1@60 undo")
+	check("has told the map", h.asked[3].input:find("early", 1, true), nil)
+	check("to the same engine", h.starts[1], 1)
+
+	-- The person ends the turn at once: one is half read, the other is planned meanwhile.
+	h = loaded()
+	h.draws_(2)
+	h.play(1); h.draws_(20); h.close(1); h.play(2); h.close(2)
+	check("a turn ended at once", heads(h), "1@60, 2@60 ahead")
+	check("has the whole ground", select(2, h.asked[1].input:gsub("ground 60", "")), 3)
+	check("and says who it is once", select(2, h.asked[1].input:gsub("who 1", "")), 1)
+
+	-- Its first plan fails: a new engine in its own turn.
+	h = loaded()
+	h.fail = true; h.draws_(200); h.fail = nil
+	h.play(1)
+	check("a failed first plan", heads(h, #h.asked), "1@60")
+	check("starts again", h.starts[1], 2)
+
+	h = loaded({ tables = 1 })
+	h.draws_(200)
+	check("without memory no early plan", heads(h), "1@60 ahead")
+	h.play(1); h.close(1); h.play(2); h.close(2)
+	check("but one in its turn", heads(h), "1@60 ahead, 2@60")
+	h = loaded({ turn = 19 })
+	check("not in a young game", h.prepared, nil)
+	h = loaded({ start = 207, turn = 217 })
+	check("nor one that began late", h.prepared, nil)
+	h = loaded({ turn = 300 })
+	check("no more than it takes", h.prepared, "2x400")
 end
 
 -- An agent that cannot look ahead plays as before.

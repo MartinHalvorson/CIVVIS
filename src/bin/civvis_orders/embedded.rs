@@ -181,6 +181,9 @@ struct Worker {
     last: Option<(u32, u32)>,
     /// `last` before the plan made ahead of its turn.
     before: Option<(u32, u32)>,
+    /// A board was answered. After a load even the first one can be an early board: taken
+    /// back, it leaves the map that was told with it, and no `last`.
+    told: bool,
 }
 
 impl Worker {
@@ -214,8 +217,8 @@ impl Worker {
         }
         let compact = matches!(request.format, Output::Tsv);
         let (ahead, learned) = (request.ahead, request.learned);
-        if ahead && (slot.is_none() || !compact) {
-            return Err("nothing to plan ahead from".to_owned());
+        if ahead && !compact {
+            return Err("only a compact answer is planned ahead".to_owned());
         }
         if let Some(worker) = slot.as_mut() {
             if worker.first.seat != request.seat
@@ -238,11 +241,12 @@ impl Worker {
                 session: Session::new(opts, ai, None),
                 last: None,
                 before: None,
+                told: false,
             }));
         }
         let worker = slot.as_mut().unwrap();
         let path = std::path::Path::new("/seat/events.jsonl");
-        mirror::append_embedded_board(path, lines, worker.last.is_none(), stamp.0);
+        mirror::append_embedded_board(path, lines, !worker.told, stamp.0);
         if ahead {
             // Only the board, its last row, can be taken back. The rest are facts.
             worker.session.set_aside()?;
@@ -267,6 +271,7 @@ impl Worker {
             return answer;
         }
         worker.last = Some(stamp);
+        worker.told = true;
         answer
     }
 

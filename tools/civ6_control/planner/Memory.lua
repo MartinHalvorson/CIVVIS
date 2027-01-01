@@ -136,13 +136,29 @@ do
             for i=first,stop-1 do m[i]=0 end
         end
     end
+    -- Tables for `n` seats to come, with room for `pages`: see `foresee` in
+    -- CivvisSoloEmbedded.lua. Returns how many there are.
+    local spare = {}
+    function M.prepare(n,pages)
+        pages = math.min(math.max(pages,initial+72),maximum)
+        for _=1,n do
+            local m,failed = M.exact(pages*page,true)
+            if m or failed then M.sweep(function() end) end
+            if not m then break end
+            spare[#spare+1] = m
+        end
+        return #spare
+    end
     function M.new(tick)
-        first = math.max(first,initial+72)
-        local m,failed = M.exact(first*page,true)
-        -- Even a failed attempt can leave a large stack and string.
-        -- Collect those before growing the ordinary table, including
-        -- when the caller runs without a scheduler.
-        if m or failed then M.sweep(tick or function() end) end
+        local m,failed = table.remove(spare),nil
+        if not m then
+            first = math.max(first,initial+72)
+            m,failed = M.exact(first*page,true)
+            -- Even a failed attempt can leave a large stack and string.
+            -- Collect those before growing the ordinary table, including
+            -- when the caller runs without a scheduler.
+            if m or failed then M.sweep(tick or function() end) end
+        end
         m = m or {}
         m.size, m.limit, m.fuel, m.yield = initial, initial*65536, 1024, tick
         -- Zero gaps and any neighbors a partial write reads. Segments

@@ -1130,6 +1130,8 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 					if not now or not read.slice or now - read.slice >= read.limit then coroutine.yield(); end
 				end;
 				read.thread = coroutine.create(function()
+					CivvisK.arrive();
+					read.pause();
 					local early = { turn = turn, ground = ground(player, pid) };
 					if round > now and close(early.ground, early.ground.foes, REACH) then return; end
 					early.asked, early.finishing = asked(player, pid), finishing(player);

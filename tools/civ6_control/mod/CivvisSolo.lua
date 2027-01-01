@@ -148,7 +148,9 @@ local function loadingSweep() sweep(LOAD_KB); end
 -- A clearing goes over each engine's memory in one go, and over that of the working one
 -- twice: 5 ms on a fast Mac, which a person at play would see. So in their turn this
 -- waits for much more than nine rivals leave; the rivals' turns clear the rest.
-X.CivvisSoloTidy = function(playing)
+-- `made`: the engines' memory was made just now and swept after. All of it stays.
+X.CivvisSoloTidy = function(playing, made)
+	if made then kept = collectgarbage("count"); return; end
 	local grown = growth();
 	if grown > 2097152 then
 		if grown < 4194304 - CLEAR_KB then kept = collectgarbage("count"); end

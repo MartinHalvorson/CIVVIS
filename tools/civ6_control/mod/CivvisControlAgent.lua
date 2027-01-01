@@ -44847,7 +44847,7 @@ function CivvisK.checkSavedController()
 	end
 end
 
-local function ensureStarted()
+local function ensureStarted(now)
 	if started then return; end
 	-- Wait for a seat and a started game before doing anything. The game core
 	-- publishes events through most of loading, so the first tick arrives long
@@ -44864,7 +44864,7 @@ local function ensureStarted()
 	if pid == nil or pid < 0 then return; end
 	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
 	if turn == nil or turn < 1 then return; end
-	if ticks < (cfg.StartAfterTicks or 3) then return; end
+	if not now and ticks < (cfg.StartAfterTicks or 3) then return; end
 	started = true;
 	if cfg.CheckSavedController and not cfg.Hotseat then
 		CivvisK.savedBonusError = try(CivvisK.checkSavedController, "Could not read seat 0's saved bonuses.");
@@ -44928,6 +44928,9 @@ local function ensureStarted()
 		CivvisK.guard(rehost);
 	end
 end
+-- A rival's board can be read before its first turn since loading (`CivvisSolo.look`).
+-- The planner is told who it is first. What the seat has to be called is known then too.
+function CivvisK.arrive() ensureStarted(true); end
 
 -- What actually finishes a turn is being called again after each batch of game
 -- core events. A per-frame ContextPtr:SetUpdate does not run in a script-only
