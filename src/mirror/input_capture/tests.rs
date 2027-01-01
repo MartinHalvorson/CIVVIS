@@ -37,6 +37,36 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn one_board_and_its_refusals_share_one_read() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("events.jsonl");
+    let capture = fixture.capture();
+    let board = r#"{"kind":"state","turn":43,"frame":2}"#;
+    let refusal = r#"{"kind":"range_attack_refused","turn":43,"unit":7,"x":5,"y":6}"#;
+    fixture.write(&format!("{board}\n{refusal}\n"));
+    let request = capture.begin().unwrap();
+    let state = crate::mirror::state_from_events(&source, Some(43)).unwrap();
+    assert_eq!(state.refused_strikes, [(7, 5, 6)].into());
+    assert_eq!(
+        request.finish()["reads"],
+        serde_json::json!([{"snapshot_id":0,"count":1}])
+    );
+
+    // A later request must still read the new tail, even on the same turn.
+    fixture.write(&format!(
+        "{board}\n{}\n",
+        refusal.replace("\"unit\":7", "\"unit\":8")
+    ));
+    let request = capture.begin().unwrap();
+    let state = crate::mirror::state_from_events(&source, Some(43)).unwrap();
+    assert_eq!(state.refused_strikes, [(8, 5, 6)].into());
+    assert_eq!(
+        request.finish()["reads"],
+        serde_json::json!([{"snapshot_id":1,"count":1}])
+    );
+}
+
+#[test]
 fn unchanged_reads_are_reused_and_default_reads_write_nothing() {
     let fixture = Fixture::new();
     fixture.write("one\n");

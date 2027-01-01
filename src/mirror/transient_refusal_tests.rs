@@ -10,6 +10,10 @@ fn events(name: &str, lines: &[&str]) -> std::path::PathBuf {
     path
 }
 
+fn refusal_log(name: &str, lines: &[&str]) -> std::rc::Rc<String> {
+    read_events(&events(name, lines)).unwrap()
+}
+
 /// ⚠⚠⚠ `blocked_improvement_sites` is extended and NEVER cleared, so
 /// anything that reaches it is a permanent verdict on that ground.
 ///
@@ -18,11 +22,11 @@ fn events(name: &str, lines: &[&str]) -> std::path::PathBuf {
 /// every one of those tiles was being blacklisted for the rest of the game.
 #[test]
 fn a_builder_out_of_moves_does_not_kill_the_tile_forever() {
-    let p = events(
+    let raw = refusal_log(
         "outofmoves",
         &[r#"{"kind":"improve_refused","turn":5,"x":10,"y":12,"moves":0}"#],
     );
-    let refused = refused_sites_of_kind_through(&p, "improve_refused", None);
+    let refused = refused_sites_of_kind_through(&raw, "improve_refused", None);
     assert!(
         refused.is_empty(),
         "a builder that merely ran out of movement must not cost the empire \
@@ -34,11 +38,11 @@ fn a_builder_out_of_moves_does_not_kill_the_tile_forever() {
 /// engine rejecting the GROUND, which is exactly what it exists to record.
 #[test]
 fn a_refusal_with_movement_left_still_blocks_the_tile() {
-    let p = events(
+    let raw = refusal_log(
         "hasmoves",
         &[r#"{"kind":"improve_refused","turn":5,"x":10,"y":12,"moves":2}"#],
     );
-    let refused = refused_sites_of_kind_through(&p, "improve_refused", None);
+    let refused = refused_sites_of_kind_through(&raw, "improve_refused", None);
     assert_eq!(refused.len(), 1, "a genuine refusal must still block");
 }
 
@@ -52,14 +56,14 @@ fn a_refusal_with_movement_left_still_blocks_the_tile() {
 /// binding constraint, with 36% of games ending on one city.
 #[test]
 fn a_settler_out_of_moves_does_not_kill_the_city_site_forever() {
-    let p = events(
+    let raw = refusal_log(
         "settler",
         &[
             r#"{"kind":"found_refused","turn":9,"x":4,"y":7,"moves":0}"#,
             r#"{"kind":"found_refused","turn":9,"x":5,"y":8,"moves":2}"#,
         ],
     );
-    let refused = refused_sites_of_kind_through(&p, "found_refused", None);
+    let refused = refused_sites_of_kind_through(&raw, "found_refused", None);
     assert_eq!(
         refused.len(),
         1,
@@ -74,7 +78,7 @@ fn a_settler_out_of_moves_does_not_kill_the_city_site_forever() {
 /// ground a Settler may take. A refusal of another turn or plot still counts.
 #[test]
 fn a_repeated_found_does_not_condemn_the_plot_of_the_new_city() {
-    let p = events(
+    let raw = refusal_log(
         "foundtwice",
         &[
             r#"{"kind": "found", "turn": 51, "unit": 7, "x": 53, "y": 21}"#,
@@ -83,11 +87,11 @@ fn a_repeated_found_does_not_condemn_the_plot_of_the_new_city() {
         ],
     );
     let site = crate::hex::offset_to_axial(53, 21);
-    let refused = refused_sites_of_kind_through(&p, "found_refused", None);
+    let refused = refused_sites_of_kind_through(&raw, "found_refused", None);
     assert!(!refused.contains(&site));
     assert!(refused.contains(&crate::hex::offset_to_axial(50, 20)));
 
-    let later = events(
+    let later = refusal_log(
         "foundthenrefused",
         &[
             r#"{"kind": "found", "turn": 51, "unit": 7, "x": 53, "y": 21}"#,
@@ -189,14 +193,14 @@ fn a_stale_improvement_never_overrides_a_newer_sweep() {
 /// Across every live run of 2026-08-11, 47 events: **41 had `offered > 0`**.
 #[test]
 fn a_wrong_plot_does_not_block_a_placeable_district() {
-    let p = events(
+    let raw = refusal_log(
         "noplot",
         &[
             r#"{"kind":"build_no_plot","turn":40,"city":7,"district":"DISTRICT_CAMPUS","offered":4}"#,
             r#"{"kind":"build_no_plot","turn":41,"city":7,"district":"DISTRICT_GOVERNMENT","offered":0}"#,
         ],
     );
-    let refused = refused_no_plot_through(&p, None, "district", "DISTRICT_");
+    let refused = refused_no_plot_through(&raw, None, "district", "DISTRICT_");
     let blocked = refused
         .get(&7)
         .expect("the impossible district still blocks");
@@ -255,13 +259,13 @@ fn a_zero_site_wonder_becomes_a_permanent_world_fact() {
 /// A fresh placement disagreement blocks, which ends the loop.
 #[test]
 fn a_fresh_placement_disagreement_blocks() {
-    let p = events(
+    let raw = refusal_log(
         "noplot_fresh",
         &[
             r#"{"kind":"build_no_plot","turn":40,"city":7,"district":"DISTRICT_CAMPUS","offered":4}"#,
         ],
     );
-    let refused = refused_no_plot_through(&p, Some(42), "district", "DISTRICT_");
+    let refused = refused_no_plot_through(&raw, Some(42), "district", "DISTRICT_");
     assert!(
         refused[&7].contains("DISTRICT_CAMPUS"),
         "or it is asked every turn"
@@ -315,7 +319,7 @@ fn fresh_host_district_sites_follow_the_newest_offer() {
         "a newer zero-site answer withdraws the previous positive offer"
     );
     assert!(
-        host_district_sites_through(&p, 50).is_empty(),
+        host_district_sites_through(&read_events(&p).unwrap(), 50).is_empty(),
         "a placement response older than the production cooldown is no longer current"
     );
 }
@@ -367,7 +371,7 @@ fn fresh_host_wonder_sites_follow_the_newest_offer() {
         "a newer zero-site answer withdraws the previous positive offer"
     );
     assert!(
-        host_wonder_sites_through(&p, 50).is_empty(),
+        host_wonder_sites_through(&read_events(&p).unwrap(), 50).is_empty(),
         "a placement response older than the production cooldown is no longer current"
     );
 }
@@ -376,14 +380,14 @@ fn fresh_host_wonder_sites_follow_the_newest_offer() {
 /// city that may yet make room for it — the reason #1555 existed at all.
 #[test]
 fn a_stale_placement_disagreement_stops_blocking() {
-    let p = events(
+    let raw = refusal_log(
         "noplot_stale",
         &[
             r#"{"kind":"build_no_plot","turn":40,"city":7,"district":"DISTRICT_CAMPUS","offered":4}"#,
         ],
     );
     let refused = refused_no_plot_through(
-        &p,
+        &raw,
         Some(40 + PRODUCTION_REFUSAL_TTL + 1),
         "district",
         "DISTRICT_",
@@ -401,14 +405,14 @@ fn a_stale_placement_disagreement_stops_blocking() {
 /// stale. It must still block long after the TTL.
 #[test]
 fn no_plot_anywhere_still_blocks_forever() {
-    let p = events(
+    let raw = refusal_log(
         "noplot_never",
         &[
             r#"{"kind":"build_no_plot","turn":40,"city":7,"district":"DISTRICT_GOVERNMENT","offered":0}"#,
         ],
     );
     let refused = refused_no_plot_through(
-        &p,
+        &raw,
         Some(40 + PRODUCTION_REFUSAL_TTL * 10),
         "district",
         "DISTRICT_",
@@ -420,11 +424,11 @@ fn no_plot_anywhere_still_blocks_forever() {
 /// must keep the old behaviour so a replayed run is unchanged.
 #[test]
 fn a_no_plot_event_without_offered_keeps_the_old_behaviour() {
-    let p = events(
+    let raw = refusal_log(
         "noplot_old",
         &[r#"{"kind":"build_no_plot","turn":40,"city":7,"district":"DISTRICT_CAMPUS"}"#],
     );
-    let refused = refused_no_plot_through(&p, None, "district", "DISTRICT_");
+    let refused = refused_no_plot_through(&raw, None, "district", "DISTRICT_");
     assert!(refused[&7].contains("DISTRICT_CAMPUS"));
 }
 
@@ -432,11 +436,11 @@ fn a_no_plot_event_without_offered_keeps_the_old_behaviour() {
 /// not evidence of anything. Replaying an older run must be unchanged.
 #[test]
 fn a_refusal_that_never_recorded_moves_keeps_the_old_behaviour() {
-    let p = events(
+    let raw = refusal_log(
         "nomovesfield",
         &[r#"{"kind":"improve_refused","turn":5,"x":10,"y":12}"#],
     );
-    let refused = refused_sites_of_kind_through(&p, "improve_refused", None);
+    let refused = refused_sites_of_kind_through(&raw, "improve_refused", None);
     assert_eq!(refused.len(), 1, "no reading is not a transient reading");
 }
 
@@ -447,7 +451,7 @@ fn a_refusal_that_never_recorded_moves_keeps_the_old_behaviour() {
 /// improvement blocks only that improvement there.
 #[test]
 fn a_named_refusal_blocks_that_improvement_not_the_tile() {
-    let p = events(
+    let raw = refusal_log(
         "named",
         &[
             r#"{"kind":"improve_refused","turn":112,"x":31,"y":29,"moves":2,"want":"IMPROVEMENT_ALCAZAR"}"#,
@@ -455,7 +459,7 @@ fn a_named_refusal_blocks_that_improvement_not_the_tile() {
             r#"{"kind":"improve_refused","turn":114,"x":6,"y":8,"moves":2,"want":"IMPROVEMENT_BEACH_RESORT"}"#,
         ],
     );
-    let (tiles, named) = refused_improvements_through(&p, None);
+    let (tiles, named) = refused_improvements_through(&raw, None);
     assert_eq!(
         tiles,
         std::collections::BTreeSet::from([crate::hex::offset_to_axial(5, 8)]),
