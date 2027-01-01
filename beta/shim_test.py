@@ -88,6 +88,8 @@ window.releaseRuntime = () => {
 // what it says of its own download when it first answers: all of it arrived
 // by its address, or (`?patched`) it was made from the engine held.
 window.engineFromTold = [];
+// The text a thread is sent that the page started before this script ran.
+window.textsTold = [];
 window.engineHeldTold = [];
 window.engineHalvesTold = [];
 // The engine's files the page reads for that thread, and each as it is handed over.
@@ -120,6 +122,7 @@ window.Worker = class {
   constructor() { this.onmessage = null; this.onerror = null; window.workers.push(this); }
   terminate() { this.gone = true; }
   postMessage(message) {
+    if (message.text !== undefined) { textsTold.push([message.text, message.script.split(":")[0]]); return; }
     if (message.engineFrom) { engineFromTold.push(message.engineFrom); return; }
     if (message.engineHeld) { engineHeldTold.push(message.engineHeld); return; }
     if (message.engineFiles) { engineFilesTold.push(message.engineFiles); return; }
@@ -1709,6 +1712,31 @@ def check_in_safari_the_page_reads_the_engine_it_holds(dev, port: int, engine: p
     print("in Safari the page reads the engine the browser holds, hands it over, and fetches the next visit's itself.")
 
 
+def stage_a_thread_started_first(stage: pathlib.Path) -> None:
+    """The harness as a published page whose first lines have started the
+    engine's thread (`beta/thread_first.js`), and its shim with the thread's
+    text in it, as `cache_bust.py` leaves them."""
+    shim, slot = (stage / "shim.js").read_text(encoding="utf-8"), "const WORKER_SOURCE = null;"
+    assert shim.count(slot) == 1, "shim.js lost the slot cache_bust.py writes worker.js into"
+    (stage / "shim-first.js").write_text(shim.replace(slot, 'const WORKER_SOURCE = "the text";'), encoding="utf-8")
+    for name, begins in (("threadfirst", "<script>window.civvisThread = new Worker();</script>"), ("threadlater", "")):
+        (stage / f"{name}.html").write_text(
+            HARNESS.replace('<script src="shim.js">', begins + '<script src="shim-first.js">'), encoding="utf-8")
+
+
+def check_the_shim_takes_the_thread_the_page_started(dev, port: int) -> None:
+    """The shim sends its text to the thread the page's first lines started,
+    before anything else, and starts none of its own. Where there is none (a
+    browser that could not start one there) it does."""
+    for name, texts in (("threadfirst", [["the text", "blob"]]), ("threadlater", [])):
+        dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/{name}.html?site=1"})
+        deadline = time.time() + 15
+        while time.time() < deadline and not dev.evaluate(f"location.href.includes('{name}') && !!window.__civvisBeta?.ready"):
+            time.sleep(0.05)
+        seen = dev.evaluate("[window.textsTold, window.workers.length, window.workers[0] === (window.civvisThread || window.workers[0]), window.workerCalls[0]]")
+        assert seen == [texts, 1, True, "/runtime"], (name, seen)
+
+
 def check_no_answer_waits_for_the_build_manifest(dev, port: int, build: pathlib.Path) -> None:
     """build.json is the one file of the page a browser may never keep, so it
     is a round trip to the network on every visit. An answer made before it
@@ -1963,6 +1991,7 @@ def main() -> int:
     stage_a_watched_world_ahead_of_its_engine(stage)
     stage_engine_differences(stage)
     stage_an_engine_in_parts(stage)
+    stage_a_thread_started_first(stage)
 
     port = free_port()
     # One thread a request: a held build.json must not hold everything else.
@@ -2246,6 +2275,8 @@ def main() -> int:
         check_a_browser_holding_no_engine_takes_it_in_parts(dev, port)
         check_in_safari_the_page_reads_the_engine_it_holds(dev, port, stage / "civvis.wasm")
         check_no_answer_waits_for_the_build_manifest(dev, port, build)
+        check_the_shim_takes_the_thread_the_page_started(dev, port)
+        print("the shim takes the thread the page's first lines started, and starts one where there is none.")
         check_a_split_pane_asks_its_hosts_engine(dev)
         check_a_world_goes_on_past_an_engine_that_stopped(dev, port)
         print(

@@ -1208,6 +1208,23 @@ def check_scripts(lane: Lane) -> None:
         another = "the published shim does not carry the worker.js beside it"
         if lane.shim_table("WORKER_SOURCE", another) != lane.read("worker.js"):
             raise Refused(another)
+    check_thread_first(lane)
+
+
+def check_thread_first(lane: Lane) -> None:
+    """A shim that takes the thread the page's first lines start
+    (beta/thread_first.js) has such a page, which asks for the engine's first
+    part at the address the shim will, or every first visit downloads two."""
+    script = re.search(r"<script data-thread-first>(.*?)</script>", lane.page, re.DOTALL)
+    if "civvisThread" not in lane.shim:
+        if script:
+            raise Refused("the published viewer starts a thread for its engine that its shim does not take")
+        return
+    if not script or script.start() > lane.page.index("shim.js?v="):
+        raise Refused("the published viewer does not start its engine's thread before its shim")
+    told = lane.shim_table("ENGINE_HALVES", "the published shim does not state its engine's parts once") or {}
+    if re.findall(r"assets/engine-halves/[^\"'`]+", script.group(1)) != [part for part in (told.get("first"),) if part]:
+        raise Refused("the published viewer asks for another first part of its engine than its shim")
 
 
 def check_engine_deltas(lane: Lane) -> None:

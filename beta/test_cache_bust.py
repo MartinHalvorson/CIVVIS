@@ -251,6 +251,28 @@ class CacheBustTests(unittest.TestCase):
             self.assertIn(f'worker.js?v={content_version(lane / "worker.js")}', shim)
             self.assertIn(',WORKER_SOURCE="onmessage=()=>{};",ENGINE_SCRIPT', shim)
 
+    def test_the_page_starts_the_engines_thread_ahead_of_a_shim_that_takes_it(self) -> None:
+        bytes_, version = b"the first part", hashlib.sha256(b"the first part").hexdigest()
+        part = f"assets/engine-halves/{version[:16]}.bin?v={version}"
+        taken = "const THREAD_FIRST=window.civvisThread;"
+        for table, slot, takes, first in (
+                (f'const ENGINE_HALVES = {{"first":"{part}","second":"x"}};', "const WORKER_SOURCE=null;", taken, f'"{part}"'),
+                (f'const A=1,ENGINE_HALVES={{first:"{part}",second:"x"}};', "const WORKER_SOURCE=null;", taken, f'"{part}"'),
+                ("const ENGINE_HALVES = null;", "const WORKER_SOURCE=null;", taken, "null"),
+                (f'const ENGINE_HALVES = {{"first":"{part}"}};', "const WORKER_SOURCE=null;", "", None),
+                (f'const ENGINE_HALVES = {{"first":"{part}"}};', "", taken, None)):
+            with self.subTest(table=table, slot=slot, takes=takes), tempfile.TemporaryDirectory() as directory:
+                lane = self.make_lane(pathlib.Path(directory))
+                (lane / "assets" / "engine-halves").mkdir()
+                (lane / part.split("?")[0]).write_bytes(bytes_)
+                (lane / "shim.js").write_text(SHIM.replace("})();", f"{table}{slot}{takes}}})();"), encoding="utf-8")
+                version_lane(lane)
+                page = (lane / "index.html").read_text(encoding="utf-8")
+                self.assertEqual(re.findall(r"const FIRST_PART = (.*);", page), [first] if first else [])
+                self.assertEqual(page.count("<script data-thread-first>"), 1 if first else 0)
+                if first:
+                    self.assertLess(page.index("data-thread-first"), page.index('src="shim.js?v='))
+
     def test_missing_referenced_asset_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             lane = self.make_lane(pathlib.Path(directory))

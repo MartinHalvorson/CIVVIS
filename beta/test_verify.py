@@ -757,6 +757,27 @@ class LaneTests(unittest.TestCase):
             with self.subTest(said=said):
                 self.assertEqual(self.refused(verify.check_past_engines, folder(engines, file)), (said,))
 
+    def test_the_page_starts_the_thread_its_shim_takes_with_the_part_its_shim_names(self):
+        part, other = (f"assets/engine-halves/{digit * 16}.bin?v={digit * 64}" for digit in "ab")
+        script = '<script data-thread-first>{{const s={};}}</script>'.format
+        tag, takes = '<script src="shim.js?v=00"></script>', "window.civvisThread;"
+        named = f'const ENGINE_HALVES = {{"first": "{part}"}};'
+        for page, shim, problem in (
+                (script(f'"{part}"') + tag, takes + named, None),
+                (script("null") + tag, takes + "const ENGINE_HALVES = null;", None),
+                (tag, named, None),
+                (tag, takes + named, "the published viewer does not start its engine's thread before its shim"),
+                (tag + script(f'"{part}"'), takes + named, "the published viewer does not start its engine's thread before its shim"),
+                (script("null") + tag, named, "the published viewer starts a thread for its engine that its shim does not take"),
+                (script(f'"{other}"') + tag, takes + named, "the published viewer asks for another first part of its engine than its shim"),
+                (script("null") + tag, takes + named, "the published viewer asks for another first part of its engine than its shim")):
+            with self.subTest(page=page, shim=shim):
+                lane = self.lane(page=page, shim=shim)
+                if problem:
+                    self.assertEqual(self.refused(verify.check_thread_first, lane), (problem,))
+                else:
+                    verify.check_thread_first(lane)
+
     def test_an_engine_in_parts_is_the_files_the_shim_names(self):
         module = b"\0asm\1\0\0\0"
         parts = {name: (module if name == "first" else b"CVD1") + name.encode() for name in verify.ENGINE_PARTS}
