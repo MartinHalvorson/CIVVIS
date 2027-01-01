@@ -521,7 +521,7 @@ fn republican_legacy_spares_raid_card_during_imminent_major_pillage() {
     g.spawn_unit("knight", 0, mine_pos);
     g.board_written();
 
-    let mut ai = science_seat(true);
+    let ai = science_seat(true);
     let now = ai.policy_outlook(&g, 0, GrandStrategy::Science);
     let mut deck = ai.wanted_cards(&g, &now);
     deck.cards.insert(0, "raid");

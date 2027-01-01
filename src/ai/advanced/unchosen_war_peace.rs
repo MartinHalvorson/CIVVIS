@@ -392,11 +392,12 @@ impl AdvancedAi {
                             has_melee_taker = true;
                         }
                     }
-                } else if u.owner == rival && g.unit_visible_to(u.id, pid) {
-                    if g.wdist_capped(u.pos, city.pos, 2) <= 2 {
-                        their_local_strength +=
-                            g.unit_strength(u, false) * f64::from(u.hp.clamp(0, 100)) / 100.0;
-                    }
+                } else if u.owner == rival
+                    && g.unit_visible_to(u.id, pid)
+                    && g.wdist_capped(u.pos, city.pos, 2) <= 2
+                {
+                    their_local_strength +=
+                        g.unit_strength(u, false) * f64::from(u.hp.clamp(0, 100)) / 100.0;
                 }
             }
             has_melee_taker && our_local_strength > their_local_strength
