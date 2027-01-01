@@ -59,6 +59,11 @@ fn a_row_ends_with_whatever_decides_it() {
     assert_as_unkept(&game, "a Free City");
     assert!(game.is_at_war(0, free));
 
+    game.at_war.insert((2, 0));
+    assert_as_unkept(&game, "a pair out of order");
+    assert!(!game.is_at_war(0, 2));
+    game.at_war.remove(&(2, 0));
+
     game.players[0].team = Some(1);
     game.players[1].team = Some(1);
     assert_as_unkept(&game, "a team");
