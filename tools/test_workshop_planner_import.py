@@ -92,7 +92,7 @@ class QualifiedPages(unittest.TestCase):
         # It is that size before one more page, and the assault is known to be larger.
         self.assertIsNone(said(planner.ROOM, planner.ROOM, battle=3 * planner.ROOM))
         for sizes in ((planner.ROOM + 65536, 0), (0, planner.ROOM + 65536)):
-            self.assertRegex(said(*sizes), rf"^::warning title=.*: {re.escape(opening)} 16\.1 MB$")
+            self.assertRegex(said(*sizes), rf"^::warning title=.*fallback Lua array.*: {re.escape(opening)} 16\.1 MiB$")
 
     def inspect(self, args, **kwargs):
         if args == ["git", "rev-parse", "HEAD"]:

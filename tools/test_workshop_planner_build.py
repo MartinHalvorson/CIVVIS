@@ -106,6 +106,28 @@ class Build(unittest.TestCase):
 
 
 class Replay(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "needs Node")
+    def test_one_seat_cannot_leave_its_memory_peak_to_the_next(self):
+        from io import BytesIO
+        from test_workshop_planner import Builder, I32, PAGES, i32
+
+        # One page per request. Frames in one match see the preceding
+        # growth, but the next seat must start at the original size.
+        module = Builder()
+        decide = module.add((I32,), I32, [], i32(1) + b"\x40\x00\x1a" + i32(0))
+        with tempfile.TemporaryDirectory() as tmp:
+            wasm = Path(tmp) / "grow.wasm"
+            wasm.write_bytes(module.finish(decide))
+            with release._LuaCases(wasm) as cases:
+                cases.stream = BytesIO()
+                cases.seat = 1
+                cases.genomes = []
+                for frames in (2, 1):
+                    cases.start_match(1)
+                    for step in range(1, frames + 1):
+                        cases.ask(dict(plan="jack", format="genome", turn=0, frame=0))
+                        self.assertEqual(cases.memory, (PAGES[0] + step) * release.worker.PAGE)
+
     @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
     def test_bytecode_is_local_to_the_verified_pages_and_runs_in_a_fresh_process(self):
         pages = {"CivvisPlanner.lua": 'include("CivvisPlanner0000")\n',
