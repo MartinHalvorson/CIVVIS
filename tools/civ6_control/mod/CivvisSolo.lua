@@ -41,8 +41,12 @@ end
 local active = nil;
 local function following(pid, ending)
 	if ending and active ~= nil and active ~= pid then return nil; end
+	-- The barbarians are 63 and move last. Counted on from there, the search began at 1 and
+	-- missed the person in seat 0: rival 1 was marked as the person's turn opened, and the
+	-- autosave made then kept it as a second human.
+	local from = pid < 63 and pid or -1;
 	for step = 1, 62 do
-		local id = (pid + step) % 63;
+		local id = (from + step) % 63;
 		local player = Players[id];
 		if player ~= nil and player:IsMajor() and player:IsAlive() then
 			return ours(id) and id or nil;

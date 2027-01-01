@@ -2807,6 +2807,19 @@ for _, stays in ipairs({ 1990, 2047, 2048, 3000, 4090, 4096, 6100 }) do
 	assert(round(stays - 500) == 1, "less than was kept is nothing to clear beside " .. stays)
 end
 
+-- The barbarians are player 63 and move last. The person is next, so no seat is marked: the
+-- autosave of their turn is made as it opens, and would keep a marked rival as a second human.
+do
+	local h = game(); h.toFirst(); h.close(1)
+	h.shared.Players[63] = { GetID = function() return 63 end, IsMajor = function() return false end,
+		IsAlive = function() return true end, IsHuman = function() return false end, IsTurnActive = function() return h.active == 63 end }
+	h.open(63); h.close(63)
+	assert(h.slot[1] == 1, "nobody is marked after the barbarians: the person is next")
+	h.open(0)
+	assert(h.slot[1] == 1, "seat 1 is saved as a computer player")
+	h.close(0)
+	assert(h.slot[1] == 3, "and is marked as the person's turn ends")
+end
 -- Civ VI refuses to end the person's turn, and gives it back to them: the seat after it
 -- is theirs to trade with again. Their next try marks it as before.
 do
