@@ -536,6 +536,7 @@ fn main() {
         "--brief",
         "--tell",
         "--price",
+        "--ours-civ",
     ];
     let (pairs, remainder) = args[1..].as_chunks::<2>();
     assert!(remainder.is_empty(), "every option needs a value");
@@ -577,6 +578,8 @@ fn main() {
     // Trial only: see `civvis::game::TRIAL_PRICE`.
     let price: u8 = number(&args, "--price", "0");
     civvis::game::TRIAL_PRICE.store(price, std::sync::atomic::Ordering::Relaxed);
+    // Trial only: the civilization the seat named `ours` plays; the others are dealt.
+    let ours_civ = option(&args, "--ours-civ", "");
     assert!(games > 0 && jobs > 0 && every > 0 && players >= 2);
     assert!(
         matches!(field.as_str(), "site" | "screen" | "roster"),
@@ -638,6 +641,15 @@ fn main() {
                 options.handicap_exempt = (0..players).collect();
                 options.barbarian_difficulty.clone_from(&difficulty);
                 options.fixed_barbarian_level = true;
+                if !ours_civ.is_empty() {
+                    if let Some(place) = plan.tables[&seed]
+                        .iter()
+                        .position(|label| label == "ours")
+                    {
+                        options.civs = vec![String::new(); place];
+                        options.civs.push(ours_civ.clone());
+                    }
+                }
                 for (seat, label) in plan.tables[&seed].iter().enumerate() {
                     let agent = &plan.agents[label];
                     if agent.level() > 0 {
