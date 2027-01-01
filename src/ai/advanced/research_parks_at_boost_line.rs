@@ -73,7 +73,7 @@ impl AdvancedAi {
         }
         let (eta, trigger) = self.node_boost_park_reason(g, pid, plan, node, techs)?;
         let alt = self.pick_parking_alternative(g, pid, plan, node, techs)?;
-        self.boost_park_deadlines
+        self.research_park_deadlines
             .borrow_mut()
             .entry((techs, node))
             .or_insert(g.turn + eta.ceil().max(1.0) as u32);
@@ -167,7 +167,7 @@ impl AdvancedAi {
             return None;
         }
         let waited_out = self
-            .boost_park_deadlines
+            .research_park_deadlines
             .borrow()
             .get(&(techs, node))
             .is_some_and(|deadline| g.turn >= *deadline);
