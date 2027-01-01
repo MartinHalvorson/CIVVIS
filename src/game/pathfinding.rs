@@ -2750,13 +2750,9 @@ impl Game {
                             }
                             let cur_min_rem = (rem - cur_min_exit).max(0.0);
                             let source = position(cur_tile);
-                            let source_is_water = tables.is_water(cur_tile);
-                            let cur_river_check =
-                                cur_tile.river_edges != [false; 6] && !source_is_water;
-                            let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
+                            let mut departure = self.step_from(tables, source);
                             let cur_dest_only =
                                 dest_only_without_cliff && cur_tile.cliff_edges == [false; 6];
-                            let mut cur_embark_fac: Option<bool> = None;
                             let neighbors_fallback;
                             let neighbors = match adj {
                                 Some(table) => table[cur_index].as_slice(),
@@ -2820,15 +2816,9 @@ impl Game {
                                 let cost = if way >= neighbors.len() {
                                     self.trip_price(terms, cur_tile, dest_tile)
                                 } else {
-                                    self.price_step_for_flood(
+                                    departure.price_indexed(
                                         terms,
-                                        tables,
-                                        source,
                                         cur_index,
-                                        cur_road,
-                                        cur_river_check,
-                                        cur_is_ggb,
-                                        &mut cur_embark_fac,
                                         destination,
                                         index,
                                         city_slots,
@@ -3030,13 +3020,9 @@ impl Game {
                         }
                         let cur_min_rem = (rem - cur_min_exit).max(0.0);
                         let source = position(cur_tile);
-                        let source_is_water = tables.is_water(cur_tile);
-                        let cur_river_check =
-                            cur_tile.river_edges != [false; 6] && !source_is_water;
-                        let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
+                        let mut departure = self.step_from(tables, source);
                         let cur_dest_only =
                             dest_only_without_cliff && cur_tile.cliff_edges == [false; 6];
-                        let mut cur_embark_fac: Option<bool> = None;
                         let neighbors = match adj {
                             Some(table) => table[cur_index],
                             None => self.map.neighbor_indices(cur_index),
@@ -3092,15 +3078,9 @@ impl Game {
                             let cost = if way >= neighbors.len() {
                                 self.trip_price(terms, cur_tile, dest_tile)
                             } else {
-                                self.price_step_for_flood(
+                                departure.price_indexed(
                                     terms,
-                                    tables,
-                                    source,
                                     cur_index,
-                                    cur_road,
-                                    cur_river_check,
-                                    cur_is_ggb,
-                                    &mut cur_embark_fac,
                                     destination,
                                     index,
                                     city_slots,
@@ -3298,12 +3278,9 @@ impl Game {
                 let cur_tile = &map_tiles[cur_index];
                 debug_assert!(rem > 0.0 && scratch.movement_zoc[cur_index] != Some(true));
                 let source = position(cur_tile);
-                let source_is_water = tables.is_water(cur_tile);
                 let cur_road = cur_tile.road;
-                let cur_river_check = cur_tile.river_edges != [false; 6] && !source_is_water;
-                let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
+                let mut departure = self.step_from(tables, source);
                 let cur_dest_only = dest_only_without_cliff && cur_tile.cliff_edges == [false; 6];
-                let mut cur_embark_fac: Option<bool> = None;
                 let fresh = cur_index == start_index && rem >= max_moves;
                 let neighbors = self.map.neighbor_indices(cur_index);
                 for &neighbor_index in neighbors.as_slice() {
@@ -3340,19 +3317,8 @@ impl Game {
                         continue;
                     }
                     let destination = position(dest_tile);
-                    let cost = self.price_step_for_flood(
-                        terms,
-                        tables,
-                        source,
-                        cur_index,
-                        cur_road,
-                        cur_river_check,
-                        cur_is_ggb,
-                        &mut cur_embark_fac,
-                        destination,
-                        index,
-                        city_slots,
-                    );
+                    let cost =
+                        departure.price_indexed(terms, cur_index, destination, index, city_slots);
                     debug_assert!(
                         cost >= min_cost,
                         "step {:?} -> {:?} cost {cost} fell below lower bound {min_cost}",
@@ -6032,11 +5998,8 @@ impl Game {
             s.movement_expanded[cur_index] = rem;
             let cur_tile = &map_tiles[cur_index];
             let source = position(cur_tile);
-            let source_is_water = tables.is_water(cur_tile);
             let cur_road = cur_tile.road;
-            let cur_river_check = cur_tile.river_edges != [false; 6] && !source_is_water;
-            let cur_is_ggb = cur_tile.wonder == Some(tables.golden_gate_bridge);
-            let mut cur_embark_fac: Option<bool> = None;
+            let mut departure = self.step_from(tables, source);
             let fresh = cur_index == start_index && rem >= max_moves;
             let neighbors = self.map.neighbor_indices(cur_index);
             let ways = tunnels.map_or_else(Vec::new, |tunnels| {
@@ -6071,19 +6034,7 @@ impl Game {
                 let cost = if is_trip {
                     self.trip_price(terms, cur_tile, dest_tile)
                 } else {
-                    self.price_step_for_flood(
-                        terms,
-                        tables,
-                        source,
-                        cur_index,
-                        cur_road,
-                        cur_river_check,
-                        cur_is_ggb,
-                        &mut cur_embark_fac,
-                        destination,
-                        index,
-                        city_slots,
-                    )
+                    departure.price_indexed(terms, cur_index, destination, index, city_slots)
                 };
                 if (rem < cost && !fresh) || (O::NEEDS_MOVEMENT_LEFT && rem <= cost) {
                     continue;

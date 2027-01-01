@@ -414,15 +414,9 @@ impl<'a, P: Fn(&'a Tile) -> movement::StepPosition<'a>> Walker<'a, P> {
         let price = if way.through {
             g.trip_price(&self.terms, from, to)
         } else {
-            g.price_step_for_flood(
+            g.step_from(tables, departure).price_indexed(
                 &self.terms,
-                tables,
-                departure,
                 way.at,
-                from.road,
-                from.river_edges != [false; 6] && !tables.is_water(from),
-                from.wonder == Some(tables.golden_gate_bridge),
-                &mut None,
                 arrival,
                 way.index,
                 self.cities,
