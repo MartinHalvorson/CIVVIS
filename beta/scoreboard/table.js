@@ -23,9 +23,8 @@
   // and a strategy closed out, played by a player of its own named for the
   // person, the Online turn they handed over at and the strategy
   // (`dev-54-leapoffaith`). They were placed as a person is, so listing
-  // them moves no other figure. The heading says who is listed (operator
-  // 2026-12-10: "change elo rankings to ELO Leaderboard: Civ 6 no-cheat AI
-  // (and swaps to ...Civ 6 AI)"), and the Scale of Cheating is a column of
+  // them moves no other figure. The subtitle says who is listed.
+  // The Scale of Cheating is a column of
   // its own before the kinds of game, always ("add scale of cheating to the
   // tpo elo chart too. col before the maps"). The switch over the table
   // says which games rate it ("we should expand the first table with an
@@ -475,7 +474,6 @@
         : cheating ? "No player with bonuses is rated at " + (levels || "these levels") + (state.play === "self" ? " in CIVVIS self-play." : " in Firaxis play.")
         : "Check a cheating level to list players.";
       block.querySelector(".fair-elo-scroll").hidden = listed.length === 0;
-      title.textContent = "ELO Leaderboard: " + (cheating ? "Civ 6 AI" : "Civ 6 no-cheat AI");
       section.querySelector("[data-fair-scale]").textContent = [state.play === "self" ? "CIVVIS self-play" : "Firaxis play",
         state.fair && !cheating ? "Scale of Cheating: no stars" : !cheating ? ""
           : state.fair ? "non-cheating and cheating" + (levels ? " at " + levels : "")

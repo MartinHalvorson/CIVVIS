@@ -124,8 +124,15 @@ class Home(Page):
             'id="report-open"',
             '<section class="watch" id="watch" aria-label="Videos">',
             '.watch-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 16px; }',
-            '<ul class="utility-lists" aria-label="Top playlists">',
         ))
+
+    def test_the_only_youtube_link_in_each_header_is_the_channel(self):
+        headers = 0
+        for path in BETA.glob("*.html"):
+            for nav in re.findall(r'<nav class="utility-nav"[^>]*>(.*?)</nav>', path.read_text(encoding="utf-8"), re.S):
+                headers += 1
+                self.assertEqual(re.findall(r'href="([^"]*youtube[^"]*)"', nav), ["https://www.youtube.com/@civvis"], path.name)
+        self.assertGreaterEqual(headers, 11)
 
     def test_every_page_s_report_button_opens_the_form_that_needs_no_account(self):
         # Until 2026-12-25 every other page's button opened GitHub's form,

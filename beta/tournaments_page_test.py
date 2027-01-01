@@ -845,12 +845,12 @@ class TournamentsPage(unittest.TestCase):
             self.assertNotIn(f'id="tour-{name}"', main)
         # Since 2026-12-13 the table is a copy of Home's, its scoreboard
         # (operator: "change the elo table in tournaments to be a copy of the
-        # elo table on home/"): the title that table's script writes, who is
+        # elo table on home/"): the experimental title, who is
         # listed, the way to ELO Rankings, and the block itself, from the one
         # source all three pages take it from (`beta/elo_table_test.py`).
         section = record[record.index('id="tour-elo"'):]
         section = section[:section.index("</section>")]
-        self.assertIn('<h2 class="rank-title" id="tour-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>', section)
+        self.assertIn('<h2 class="rank-title" id="tour-elo-title" data-fair-title>ELO Leaderboard (Experimental work-in-progress)</h2>', section)
         self.assertIn('title="Elo history for the simulator and Civilization VI">Elo over time</a>', section)
         self.assertIn('<div class="fair-elo" hidden>', section)
         for gone in ("elo-table: begin", 'class="elo-table"', " .elo-table"):
@@ -1723,7 +1723,7 @@ class Drawn(unittest.TestCase):
         # Continents with the Diplomatic victory off, each saying "(none)"
         # on the Scale of Cheating, and a margin over 200 marked.
         self.assertEqual((drawn["title"], drawn["scale"], drawn["sorted"]),
-                         ("ELO Leaderboard: Civ 6 no-cheat AI", "Firaxis play · Scale of Cheating: no stars", ["continents6_no_diplo"]))
+                         ("ELO Leaderboard (Experimental work-in-progress)", "Firaxis play · Scale of Cheating: no stars", ["continents6_no_diplo"]))
         self.assertEqual(drawn["names"][:3], ["Lv 4 (Prince) CIVVIS LeapOfFaith Religion", "Lv 4 (Prince) CIVVIS MoonshotFactory Science", "Lv 4 (Prince) Firaxis"])
         self.assertEqual(set(drawn["cheat"]), {"(none)"})
         self.assertEqual(drawn["unsure"], ["±240", "±240"])
