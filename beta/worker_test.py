@@ -291,7 +291,7 @@ const packedEnv = (packed) => ({
 // answered ahead of whatever the stand-in would have said of its address,
 // and counted: a deployment's list is read once, not once a request.
 const heldByDefault = Object.fromEntries([
-  "civvis.wasm", "shim.js", "worker.js", "assets/app.js", "assets/app_setup.js", "assets/engine-halves/0123456789abcdef.wasm",
+  "civvis.wasm", "shim.js", "worker.js", "assets/app.js", "assets/app_setup.js", "assets/engine-halves/0123456789abcdef.bin",
   "assets/feature-atlas.webp", "home/assets/civvis-sim.webp", "assets/openings/123.json.gz",
   "assets/openings/0123456789ab-77.json.gz",
   "assets/engine-deltas/abc.bin.gz", "assets/civ6-unit-flags.webp",
@@ -320,8 +320,11 @@ const sayingWhatItHolds = (chosen, held, count) => {
 // request each time, and `then` is a second address asked of it after (or a
 // list of addresses, asked in turn):
 // what comes back is the last answer, with `lists`, how many times the
-// deployment was asked for a list of what it holds.
-window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, accepts, compressed, packed, listed, simulator, ask, linked, deployed, bare, retained, held, again = 0, then }) => {
+// deployment was asked for a list of what it holds, and `waits`, how many
+// times in all a request went on to ask for a file only when it had another.
+// `read` is every file the deployment was asked for, those too that are read
+// once the answer is on its way (`alone`: there are none).
+window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, accepts, compressed, packed, listed, simulator, ask, linked, deployed, bare, retained, held, again = 0, then, alone }) => {
   const init = { method, redirect: "manual" };
   if (body) init.body = new URLSearchParams(body);
   if (json !== undefined) init.body = JSON.stringify(json);
@@ -339,22 +342,36 @@ window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, 
     return request;
   };
   const count = { lists: 0 };
-  const deployment = sayingWhatItHolds(
+  let asked = 0, waits = 0;
+  const read = [], later = [], context = alone ? undefined : { waitUntil: (work) => { later.push(work); } };
+  const told = sayingWhatItHolds(
     { ...env, ...(compressed ? compressedEnv : {}), ...(packed ? packedEnv(packed) : {}), ...(listed ? listingEnv(listed, simulator) : {}),
       ...(linked ? linkedEnv : {}), ...(deployed ? deployedEnv(deployed, bare, retained || []) : {}), ...(overrides || {}) },
     held, count,
   );
-  let response = await worker.fetch(asking(path), deployment);
+  // Each of the deployment's files takes as long as the others, a few ms.
+  const deployment = { ...told, ASSETS: { fetch: async (request) => {
+    read.push(new URL(request.url).pathname);
+    if (!asked) waits += 1;
+    asked += 1;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    asked -= 1;
+    return told.ASSETS.fetch(request);
+  } } };
+  let response = await worker.fetch(asking(path), deployment, context);
   for (let more = 0; more < again; more += 1) {
     await response.body?.cancel();
-    response = await worker.fetch(asking(path), deployment);
+    response = await worker.fetch(asking(path), deployment, context);
   }
   for (const next of [].concat(then || [])) {
     await response.body?.cancel();
-    response = await worker.fetch(asking(next), deployment);
+    response = await worker.fetch(asking(next), deployment, context);
   }
+  await Promise.all(later);
   return {
     lists: count.lists,
+    waits,
+    read,
     status: response.status,
     location: response.headers.get("Location"),
     setCookie: response.headers.get("Set-Cookie") || "",
@@ -666,11 +683,15 @@ def brotli_copies(hit: Hit, check) -> None:
           renderer["body"] == "asset:/assets/app.js.br" and renderer["contentEncoding"] == "br",
           f"got {renderer['body']!r} {renderer['contentEncoding']!r}")
     # Its parts (beta/engine_halves.mjs), by names of their own.
-    for part in ("/assets/engine-halves/0123456789abcdef.wasm", "/test/assets/engine-halves/0123456789abcdef.wasm"):
+    old = hit(path="/assets/engine-halves/0123456789abcdef.wasm" + V, accepts="gzip, br", compressed=True)
+    check("a part of a lane from before 2027-01-01 is too",
+          old["body"] == "asset:/assets/engine-halves/0123456789abcdef.wasm.br" and old["contentEncoding"] == "br"
+          and old["contentType"] == "application/wasm", f"got {old['body']!r} {old['contentEncoding']!r} {old['contentType']!r}")
+    for part in ("/assets/engine-halves/0123456789abcdef.bin", "/test/assets/engine-halves/0123456789abcdef.bin"):
         packed = hit(path=part + V, accepts="gzip, br", compressed=True)
         check(f"{part} is served from its brotli copy",
               packed["body"] == f"asset:{part}.br" and packed["contentEncoding"] == "br"
-              and packed["contentType"] == "application/wasm" and "immutable" in (packed["cacheControl"] or ""),
+              and packed["contentType"] == "application/octet-stream" and "immutable" in (packed["cacheControl"] or ""),
               f"got {packed['body']!r} {packed['contentEncoding']!r} {packed['contentType']!r} {packed['cacheControl']!r}")
         itself = hit(path=part + V, accepts="gzip", compressed=True)
         check(f"a browser without brotli gets {part} itself",
@@ -688,7 +709,7 @@ def what_the_edge_may_keep(hit: Hit, check) -> None:
     kept = "public, max-age=31536000, immutable"
     own = "private, max-age=31536000, immutable"
     for path in ("/assets/app.js", "/test/shim.js", "/test/assets/openings/123.json.gz", "/civvis.wasm",
-                 "/assets/engine-halves/0123456789abcdef.wasm", "/test/assets/engine-deltas/abc.bin.gz"):
+                 "/assets/engine-halves/0123456789abcdef.bin", "/test/assets/engine-deltas/abc.bin.gz"):
         for accepts in ("gzip", "identity", "", None):
             got = hit(path=path + V, accepts=accepts, compressed=True)
             check(f"{path} to a request for {accepts or 'no encoding'}{' at the edge' if accepts == '' else ''} is its asker's to keep",
@@ -707,6 +728,42 @@ def what_the_edge_may_keep(hit: Hit, check) -> None:
         got = hit(path="/test/assets/civ6-unit-flags.webp" + V, accepts=accepts, compressed=True)
         check(f"a picture, which has no copy, is the edge's to keep ({accepts})", got["cacheControl"] == kept,
               f"got {got['cacheControl']!r}")
+
+
+@topic
+def what_is_read_at_once(hit: Hit, check) -> None:
+    """a Worker that has just started asks for all an answer needs at once"""
+    for path in ("/shim.js", "/test/assets/app.js", "/assets/engine-halves/0123456789abcdef.bin", "/assets/openings/123.json.gz"):
+        got = hit(path=path + V, accepts="gzip, br", compressed=True)
+        check(f"{path} and the list of what its lane holds", got["waits"] == 1 and got["lists"] == 1 and kept_for_ever(got),
+              f"waited {got['waits']} times, {got['lists']} lists, {got['cacheControl']!r}")
+    for path in ("/", "/test/"):
+        got = hit(path=path, accepts="gzip, br", packed={"": True, "/test": True}, alone=True)
+        check(f"the page {path} and its lane's build", got["waits"] == 1 and got["contentEncoding"] == "br",
+              f"waited {got['waits']} times, {got['contentEncoding']!r}")
+
+
+@topic
+def what_a_first_visit_asks_for_next(hit: Hit, check) -> None:
+    """the first front page a Worker sends has it read what that visit asks for next"""
+    next_asked = ["shim.js", "assets/app.js", "assets/engine-halves/0123456789abcdef.bin", "assets/openings/123.json", "assets/app_setup.js"]
+    both = {"": True, "/test": True}
+    page = lambda **more: hit(**{"accepts": "gzip, br", "packed": both, **more})
+    for lane in ("", "/test"):
+        wanted = [f"{lane}/{name}.br" for name in next_asked]
+        got = page(path=f"{lane}/")
+        ahead = [name for name in got["read"] if name.endswith(".br") and not name.endswith("index.html.br")]
+        check(f"{lane}/ and then, in the order they matter, its files", ahead == wanted and got["contentEncoding"] == "br", f"read {ahead}")
+        got = page(path=f"{lane}/", again=3)
+        check(f"and once only of {lane or 'the stable lane'}", [got["read"].count(name) for name in wanted] == [1] * len(wanted), f"read {got['read']}")
+    got = page(path="/", then=["/test/"])
+    check("each lane's its own", all(got["read"].count(f"{lane}/shim.js.br") == 1 for lane in both), f"read {got['read']}")
+    for name, got in (("another page", page(path="/charts/general/")), ("a file", page(path="/shim.js" + V)),
+                      ("a browser that reads no brotli", page(path="/", accepts="gzip")), ("a question about the page", page(path="/", method="HEAD")),
+                      ("a deployment with no list", page(path="/", held=None))):
+        check(f"nothing for {name}", "/assets/app.js.br" not in got["read"], f"read {got['read']}")
+    got = page(path="/", held={"": "down"})
+    check("a list that cannot be read stops no page", got["status"] == 200 and got["contentEncoding"] == "br", f"got {got['status']}")
 
 
 @topic
@@ -1707,16 +1764,14 @@ def missing_files(hit: Hit, check) -> None:
     """an answer that is not the file is not kept"""
     # An answer that is not the file is not one to keep, whatever is held
     # and whatever is asked for: the file may be there the next time.
-    # The list is not read to say so.
+    # (The list is asked for with the file, so it is read for nothing here.)
     for said, version in (("the held version", HELD), ("another version", OTHER)):
         got = hit(path=f"{SCRIPT}?v={version}", deployed=[])
         check(f"{said} of a file that is not there: the 404, for no cache",
-              got["status"] == 404 and for_no_cache(got) and got["lists"] == 0,
-              f"got {got['status']} {got['cacheControl']!r}, {got['lists']} reads")
+              got["status"] == 404 and for_no_cache(got), f"got {got['status']} {got['cacheControl']!r}")
         got = hit(path=f"{SCRIPT}?v={version}", accepts=None, deployed=[], bare="down")
         check(f"{said} from an asset layer that fails: its answer, asked about again",
-              got["status"] == 503 and asked_again(got) and got["lists"] == 0,
-              f"got {got['status']} {got['cacheControl']!r}, {got['lists']} reads")
+              got["status"] == 503 and asked_again(got), f"got {got['status']} {got['cacheControl']!r}")
     # No such file is said for no cache, of a file a build can have: for
     # some seconds after a deploy the deployment before answers, and it
     # has not got what is new. Cloudflare makes `max-age=0` four hours

@@ -1243,7 +1243,7 @@ if (ASIDE) {
     assert.deepEqual(table, made.table);
     assert.deepEqual([Object.keys(table), table.turns, table.cut], [["first", "second", "third", "fourth", "bytes", "turns", "cut"], tool.LIMITS.slice(0, 5), 4]);
     const sent = [table.first, table.second, table.third, table.fourth].map((address) => {
-      const [, name, version] = /^(assets\/engine-halves\/[0-9a-f]{16}\.wasm)\?v=([0-9a-f]{64})$/.exec(address), bytes = new Uint8Array(read(name));
+      const [, name, version] = /^(assets\/engine-halves\/[0-9a-f]{16}\.bin)\?v=([0-9a-f]{64})$/.exec(address), bytes = new Uint8Array(read(name));
       assert.equal(sha256(bytes), version);
       assert.ok(name.includes(version.slice(0, 16)));
       return bytes;
