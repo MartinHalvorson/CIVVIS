@@ -138,6 +138,8 @@ mod host_only_tests;
 #[cfg(test)]
 #[path = "gene_screen/host_tactics_tests.rs"]
 mod host_tactics_tests;
+#[path = "gene_screen/lobby.rs"]
+mod lobby;
 #[path = "gene_screen/one_game.rs"]
 mod one_game;
 #[cfg(test)]
@@ -3196,6 +3198,11 @@ struct Header {
     /// ([`rival_statue`]), or empty for never, which every earlier file played.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     rival_statue: String,
+    /// ⭐ `--lobby` (2027-01-01): the lobby rows that were not the single-player
+    /// game's own ([`lobby`]), or empty for none, which every earlier file
+    /// played.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    lobby: String,
     /// ⭐ `--rival-contests-diplomacy` (2026-12-23): the rival chairs contest the
     /// leader of the Diplomatic race as the live CIVVIS opponents do
     /// (`Game::contests_the_leader`). False, and absent, in every earlier file.
@@ -3674,6 +3681,8 @@ struct Profile {
     /// ⭐ `--rival-statue`: how often, and from which turns, the chairs may
     /// build the Statue of Liberty ([`rival_statue`]). `None` is never.
     rival_statue: Option<rival_statue::RivalStatue>,
+    /// ⭐ `--lobby`: see the header field. The default moves nothing.
+    lobby: lobby::Lobby,
     /// ⭐ `--rival-contests-diplomacy`: see the header field.
     rival_contests_diplomacy: bool,
     /// ⭐ `--rival-apostle-attacks`: see the header field.
@@ -6853,6 +6862,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.rival_mod != found.rival_mod
                                 || first.rival_lanes != found.rival_lanes
                                 || first.rival_statue != found.rival_statue
+                                || first.lobby != found.lobby
                                 || first.rival_contests_diplomacy != found.rival_contests_diplomacy
                                 || first.rival_apostle_attacks != found.rival_apostle_attacks
                                 || first.rival_no_era_boosts != found.rival_no_era_boosts
@@ -6966,6 +6976,7 @@ fn shape_of(header: &Header) -> &'static str {
         && header.rival_mod.is_empty()
         && header.rival_lanes.is_empty()
         && header.rival_statue.is_empty()
+        && header.lobby.is_empty()
         && !header.rival_contests_diplomacy
         && header.rival_apostle_attacks.is_none()
         && !header.rival_no_era_boosts
@@ -8001,6 +8012,9 @@ fn calibration_read(header: &Header) -> String {
             header.rival_statue
         ));
     }
+    if !header.lobby.is_empty() {
+        line.push_str(&format!(", the lobby at {}", header.lobby));
+    }
     if header.rival_contests_diplomacy {
         line.push_str(", the chairs contest the leader of the Diplomatic race");
     }
@@ -9022,6 +9036,7 @@ mod tests {
             rival_mod: String::new(),
             rival_lanes: String::new(),
             rival_statue: String::new(),
+            lobby: String::new(),
             rival_contests_diplomacy: false,
             rival_apostle_attacks: None,
             rival_no_era_boosts: false,
