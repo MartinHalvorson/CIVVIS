@@ -1717,6 +1717,25 @@ first turns, a hundred MB less at the peak, and 78 KB less to download.
 prints the five largest of each build and warns when one is over 160 KB
 (`CIVVIS_WASM_FUNCTION_MAX_KB`).
 
+On 2026-12-31 it warned again. With a fresh record of games ("The engine is
+compiled from a record of games", below) the compiler laid a second copy of
+`production_value`, and of what that calls down to the cities' yields, into
+`advanced_support_production`: 2 KB became 174 KB with one record and 134 KB
+with the next, which is under the limit and as bad. `production_value` is now
+never made part of a caller (`#[inline(never)]`). In Node, four runs each, the
+engine of `c52db6313` with its own record, and with this and a record two hours
+older:
+
+| | folded | apart |
+|---|---:|---:|
+| largest function | 133.6 KB | 68.8 KB |
+| largest optimising compile to turn 90 | 106 MB, 0.19 s | 17 MB, 0.04 s |
+| peak memory of the process, to turn 90 | 377-387 MB | 264-271 MB |
+| the same, to turn 200 | 476-481 MB | 356-363 MB |
+| 200 turns | 11.7-12.7 s | 12.1-12.6 s |
+| processor time of those | 15.0-15.9 s | 15.2-15.4 s |
+| module | 17,726,351 B | 17,450,852 B |
+
 ## The engine is compiled from a record of games (2026-12-22)
 
 On a slow computer the engine is what a turn waits for: at a quarter of an M5
@@ -6153,8 +6172,13 @@ as long as the one before it: 0.13 s on a fast computer, 0.4 to 0.6 s on one fou
   | turn 50 | 2,900 → 2,684 (−193, 7) | 11,390 → 11,647 (+318, 3) |
   | processor time | +0.6 s of 13.8 | +0.7 s of 12.2 |
 
-- On the slow computer three sets of such pairs said three things of turn 50 (−44, −15 and +318 ms): nothing can be told
-  there. At 10 Mbit/s it is the line that the turns wait for, and nothing is gained: on one world turn 20 came 0.07 s later
+- Those were on the engine of `dd5aa8b62`, which played every turn twice ("The turn shown ahead is the turn played"). On
+  that of `8197b16cd` the turns are 1.7 times as fast, and four times slower the gain is larger and lasts: turn 10 comes
+  0.73 s sooner (10 of 10 pairs), turn 20 and 30 0.53 s (10 and 9), turn 50 0.47 s (9). At full speed, on one world, turns
+  20 to 60 come 0.08 to 0.14 s sooner (8 to 11 of 14).
+- The page's process on that engine, six visits each: 879 → 832 MB at the peak of the first four seconds, 954 → 986 MB
+  after ten. The threads are gone by the third second.
+- At 10 Mbit/s it is the line that the turns wait for, and nothing is gained: on one world turn 20 came 0.07 s later
   (seven pairs).
 - What was tried and left: two threads that call the functions instead of one (no sooner), and playing the same game ahead
   on another thread to have its code (on a fast line there is no time for it before the tenth turn).
