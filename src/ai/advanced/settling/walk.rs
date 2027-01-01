@@ -41,14 +41,13 @@ pub(super) fn costs(
     SCRATCH.with_borrow_mut(|scratch| {
         scratch.dist.resize(steps.len(), u16::MAX);
         scratch.dist.fill(u16::MAX);
-        // Each search can close tiles without changing the cached step table.
+        // A search can mark out-of-range tiles impassable in its own copy.
         scratch.open.clear();
         scratch.open.extend_from_slice(steps);
         for bucket in &mut scratch.buckets {
             bucket.clear();
         }
         scratch.dist[start] = 0;
-        scratch.open[start] = CLOSED;
         scratch.buckets[0].push(start as u32);
         let mut pending = 1u16;
         let mut distance = 0u16;
@@ -72,27 +71,24 @@ pub(super) fn costs(
                 };
                 for (direction, &next) in neighbors.iter().enumerate() {
                     let index = next as usize;
+                    let known = scratch.dist[index];
+                    if known <= distance {
+                        continue;
+                    }
                     let base = scratch.open[index];
                     if base == CLOSED {
                         continue;
                     }
-                    let known = scratch.dist[index];
                     if known == u16::MAX && !in_range(index) {
                         scratch.open[index] = CLOSED;
                         continue;
                     }
                     let river = u16::from((crossings >> direction) & 1);
                     let total = distance + u16::from(base) + 2 * river;
-                    if total >= LIMIT && known > distance {
+                    // Match the general-search cutoff even when a cheaper
+                    // approach to this tile is already in the queue.
+                    if total >= LIMIT {
                         return None;
-                    }
-                    // Departures are processed in increasing distance. Once
-                    // an approach pays just the tile price, no later approach
-                    // can improve it. A river crossing can still be beaten.
-                    // Stay open within one maximum step of the limit so the
-                    // same attempted steps trigger the floating-point fallback.
-                    if river == 0 && total < LIMIT - BUCKETS as u16 {
-                        scratch.open[index] = CLOSED;
                     }
                     if total < known {
                         scratch.dist[index] = total;

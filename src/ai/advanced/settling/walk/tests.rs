@@ -33,7 +33,7 @@ fn a_cheaper_approach_can_avoid_a_river() {
 }
 
 #[test]
-fn closing_an_approach_cannot_hide_an_overflow() {
+fn an_expensive_second_approach_still_triggers_the_overflow_fallback() {
     // Cross 4,367 rivers at 15 points each. The direct last step fits
     // with one point to spare. A more expensive way from the side still
     // has to send this search to the general solver.
