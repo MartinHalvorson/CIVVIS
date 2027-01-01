@@ -365,12 +365,7 @@ impl Cut {
 }
 
 /// Keep what is known of the rows before `start` and after the last edit.
-fn follow<T>(
-    known: &mut crate::fast_map::FastMap<(usize, usize), T>,
-    start: usize,
-    cut: &Cut,
-    mut shift: impl FnMut(&mut T),
-) {
+fn follow<T>(known: &mut crate::fast_map::FastMap<(usize, usize), T>, start: usize, cut: &Cut) {
     let end = cut.end();
     let late: Vec<_> = known.keys().filter(|row| row.0 >= end).copied().collect();
     let late: Vec<_> = late
@@ -378,8 +373,7 @@ fn follow<T>(
         .filter_map(|row| Some((row, known.remove(&row)?)))
         .collect();
     known.retain(|row, _| row.0 < start);
-    for (row, mut value) in late {
-        shift(&mut value);
+    for (row, value) in late {
         known.insert((cut.moved(row.0), cut.moved(row.1)), value);
     }
 }
@@ -734,12 +728,8 @@ impl EventsRead {
         }
         self.requested_state = None;
         // A row is the same row in its new place, so nobody searches it again.
-        follow(&mut self.turn_hints, start, &cut, |turns| {
-            for turn in turns {
-                *turn = (cut.moved(turn.0), cut.moved(turn.1));
-            }
-        });
-        follow(&mut self.combat_hints, start, &cut, |_| ());
+        follow(&mut self.turn_hints, start, &cut);
+        follow(&mut self.combat_hints, start, &cut);
         // Retiring a sweep can change the row number of every later tile.
         self.tile_boards = Default::default();
         #[cfg(not(target_arch = "wasm32"))]
