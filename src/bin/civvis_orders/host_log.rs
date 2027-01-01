@@ -229,11 +229,7 @@ pub(super) fn ledger_evidence_and_states(
         let kind = event.get("kind").and_then(|k| k.as_str()).unwrap_or("");
         arrivals.note(&event, kind, seat.as_ref());
         if kind == "state" {
-            #[cfg(target_arch = "wasm32")]
-            let decoded = mirror::embedded_ledger_state(&raw, start, end, event);
-            #[cfg(not(target_arch = "wasm32"))]
-            let decoded = serde_json::from_value::<civvis::mirror::StateSnapshot>(event);
-            if let Ok(mut state) = decoded {
+            if let Ok(mut state) = mirror::ledger_state(&raw, start, end, event) {
                 if let Some(seat) = &seat {
                     state.seat = seat.clone();
                 }

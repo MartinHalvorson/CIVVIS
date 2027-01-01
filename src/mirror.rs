@@ -68,7 +68,8 @@ mod embedded_history;
 mod embedded_search;
 #[cfg(target_arch = "wasm32")]
 pub use embedded_history::{
-    compact_embedded_history, embedded_cached_state, embedded_ledger_state,
+    compact_embedded_history, embedded_cached_state, embedded_cached_state as cached_ledger_state,
+    embedded_ledger_state, embedded_ledger_state as ledger_state,
 };
 mod era_history;
 pub use era_history::EraClock;
@@ -91,10 +92,8 @@ mod previewed_cards;
 mod products;
 #[cfg(not(target_arch = "wasm32"))]
 mod receipt_states;
-#[cfg(target_arch = "wasm32")]
-pub use embedded_history::embedded_cached_state as cached_ledger_state;
 #[cfg(not(target_arch = "wasm32"))]
-pub use receipt_states::cached_ledger_state;
+pub use receipt_states::{cached_ledger_state, ledger_state};
 mod royal_society;
 pub use great_people_used::UsedGreatPeople;
 pub use native_builder_denials::BuilderWorkVerb;

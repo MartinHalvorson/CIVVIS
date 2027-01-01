@@ -78,11 +78,47 @@ fn recent_rows_survive_appends_but_never_follow_old_offsets() {
     let get = |i: usize| cached_ledger_state(&raw, rows[i].0, rows[i].1);
     assert!(get(0).is_none());
     assert_eq!(get(1).unwrap().1.frame, 1);
-    assert!(get(1).is_none());
+    assert_eq!(get(1).unwrap().1.frame, 1);
     assert_eq!(get(4).unwrap().1.frame, 4);
     append_embedded_events(path, &raw.replace(r#""turn":6"#, r#""turn":8"#), true);
     assert!(get(4).is_none());
     let replaced = read_events(path).unwrap();
     assert_eq!(raw.len(), replaced.len());
     assert!(cached_ledger_state(&replaced, rows[4].0, rows[4].1).is_none());
+}
+
+#[test]
+fn a_complete_replay_keeps_skipped_frames_until_the_next_settlement() {
+    let path = Path::new("/seat/skipped-receipts.jsonl");
+    let lines = [
+        r#"{"kind":"state","turn":4}"#,
+        r#"{"kind":"state","turn":5,"run":"x"}"#,
+        r#"{"kind":"state","turn":5,"frame":1,"minors":3}"#,
+        r#"{"kind":"state","turn":5,"frame":2}"#,
+        r#"{"kind":"state","turn":6}"#,
+    ];
+    append_embedded_events(path, &lines.join("\n"), true);
+    let raw = read_events(path).unwrap();
+    let rows = line_ranges_containing(&raw, "\"state\"");
+    let get = |i: usize| cached_ledger_state(&raw, rows[i].0, rows[i].1);
+    let decode = |i: usize| {
+        let event = serde_json::from_str(lines[i]).unwrap();
+        ledger_state(&raw, rows[i].0, rows[i].1, event)
+    };
+    assert!(get(0).is_none());
+    assert_eq!(state_from_events(path, Some(5)).unwrap().frame, 2);
+    assert_eq!(decode(0).unwrap().turn, 4);
+    assert!(get(0).is_none());
+    assert_eq!(decode(1).unwrap().frame, 0);
+    assert!(decode(2).is_err());
+    assert!(get(2).is_none());
+    assert_eq!(get(3).unwrap().1.frame, 2);
+    assert_eq!(state_from_events(path, Some(6)).unwrap().turn, 6);
+    assert_eq!(
+        get(1).unwrap().0,
+        json!({"kind":"state","turn":5,"run":"x"})
+    );
+    assert!(get(1).is_none());
+    assert_eq!(get(3).unwrap().1.frame, 2);
+    assert!(get(3).is_none());
 }
