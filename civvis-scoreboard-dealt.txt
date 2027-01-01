@@ -850,3 +850,5 @@ civvis-t11-20270101T111005Z -> civvis duel DIFFICULTY_PRINCE rhai-fair
 civvis-t12-20270101T112247Z -> civvis duel DIFFICULTY_PRINCE rhai-5-fair
 civvis-t12-20270101T112825Z -> culture c6ndr DIFFICULTY_PRINCE
 civvis-t11-20270101T114020Z -> culture c6 DIFFICULTY_PRINCE rhai-5-fair
+civvis-t12-20270101T115036Z -> culture c6ndr DIFFICULTY_PRINCE
+civvis-t11-20270101T120011Z -> culture c6ndr DIFFICULTY_PRINCE rhai-fair
