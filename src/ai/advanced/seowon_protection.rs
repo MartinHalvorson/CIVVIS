@@ -86,7 +86,7 @@ impl AdvancedAi {
             );
             let placed = placed.get_or_insert_with(|| Tile {
                 district: Some(district),
-                ..tile.clone()
+                ..*tile
             });
             let after = g.district_adjacency_beside(
                 crate::name!("seowon"),
