@@ -225,9 +225,18 @@ impl Game {
     /// Religious Colonization: the religion a new city of `pid`'s starts with, the
     /// one more than half its cities follow, whoever founded it.
     pub(in crate::game) fn faith_of_new_cities(&self, pid: usize) -> Option<&str> {
-        self.majority_religion_of(pid).filter(|religion| {
-            self.religion_belief_effect(religion, crate::name!("new_city_religion")) > 0.0
-        })
+        let effect = crate::name!("new_city_religion");
+        // What most cities follow is counted anew after each city that is founded, and a
+        // board laid from a host's export founds every city there is.
+        let mut founders = self
+            .players
+            .iter()
+            .filter(|player| player.religion.is_some());
+        if !founders.any(|player| self.founder_belief_effect_named(player.id, effect) > 0.0) {
+            return None;
+        }
+        self.majority_religion_of(pid)
+            .filter(|religion| self.religion_belief_effect(religion, effect) > 0.0)
     }
 
     /// The new city `cid` of `pid`'s takes its center, and of the six tiles around it those

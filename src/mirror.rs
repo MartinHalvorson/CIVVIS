@@ -5121,16 +5121,14 @@ const GREAT_PERSON_PREFIX: &str = "great";
 /// units beside them (`mirror/great_commanders.rs`), and the orders of a live seat
 /// move them.
 fn is_great_person(civ6: &str) -> bool {
-    if GREAT_PERSON_UNIQUES.contains(&civ6) {
-        return true;
-    }
-    civ6.strip_prefix("UNIT_")
-        .map(|base| base.to_ascii_lowercase())
-        .and_then(|base| {
-            base.split_once('_')
-                .map(|(qualifier, _)| qualifier == GREAT_PERSON_PREFIX)
-        })
-        .unwrap_or(false)
+    let qualifier = civ6.strip_prefix("UNIT_").and_then(|base| {
+        let (head, tail) = base
+            .as_bytes()
+            .split_at_checked(GREAT_PERSON_PREFIX.len())?;
+        (tail.first() == Some(&b'_')).then_some(head)
+    });
+    qualifier.is_some_and(|head| head.eq_ignore_ascii_case(GREAT_PERSON_PREFIX.as_bytes()))
+        || GREAT_PERSON_UNIQUES.contains(&civ6)
 }
 
 /// Great People whose Civilization VI name does not start with `UNIT_GREAT_`.

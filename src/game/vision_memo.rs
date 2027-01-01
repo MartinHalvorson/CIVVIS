@@ -69,6 +69,102 @@ impl TileSight {
     }
 }
 
+/// The term of each tile in [`Game::map_vision_geometry_stamp`]: its sight fields,
+/// hashed. The position is one of them, so two tiles trading contents still move the sum.
+#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
+struct TileKeys;
+
+#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
+impl TileKeys {
+    #[inline]
+    fn with<R>(read: impl FnOnce(&mut Self) -> R) -> R {
+        read(&mut Self)
+    }
+
+    #[inline]
+    fn of(&mut self, _index: usize, tile: &Tile) -> u64 {
+        TileSight::from(tile).key()
+    }
+
+    fn of_all(&mut self, tiles: &[Tile]) -> (Arc<Vec<u64>>, u64) {
+        let mut keys = Vec::with_capacity(tiles.len());
+        let mut sum = 0u64;
+        for tile in tiles {
+            let key = TileSight::from(tile).key();
+            sum = sum.wrapping_add(key);
+            keys.push(key);
+        }
+        (Arc::new(keys), sum)
+    }
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+use KeptTileKeys as TileKeys;
+
+/// The same for the planner that runs as Lua, where a hash costs ten times what it costs to
+/// see that the tile is as it was. A board laid anew opens a thousand tiles, and nearly all
+/// of them are left as they were on the last one. The hash follows from the fields and
+/// from nothing else, so one that is kept with its fields is right for every board.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "embedded-orders")))]
+#[derive(Default)]
+struct KeptTileKeys {
+    /// Every tile of the map that was folded whole last, its key, and their sum.
+    inputs: Vec<TileSight>,
+    keys: Arc<Vec<u64>>,
+    sum: u64,
+    /// Tiles met since that were different, by the last digits of their number.
+    lately: Vec<Option<(TileSight, u64)>>,
+}
+
+#[cfg(any(test, all(target_arch = "wasm32", feature = "embedded-orders")))]
+impl KeptTileKeys {
+    const LATELY: usize = 512;
+
+    #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+    fn with<R>(read: impl FnOnce(&mut Self) -> R) -> R {
+        thread_local! {
+            static KEPT: std::cell::RefCell<KeptTileKeys> = std::cell::RefCell::default();
+        }
+        KEPT.with_borrow_mut(read)
+    }
+
+    fn of(&mut self, index: usize, tile: &Tile) -> u64 {
+        let input = TileSight::from(tile);
+        if self.inputs.get(index) == Some(&input) {
+            return self.keys[index];
+        }
+        if self.lately.is_empty() {
+            self.lately.resize(Self::LATELY, None);
+        }
+        let held = &mut self.lately[index % Self::LATELY];
+        match held {
+            Some((known, key)) if *known == input => *key,
+            _ => held.insert((input, input.key())).1,
+        }
+    }
+
+    /// Only the terms that changed are taken out of the sum and put in again.
+    fn of_all(&mut self, tiles: &[Tile]) -> (Arc<Vec<u64>>, u64) {
+        if tiles.len() != self.inputs.len() {
+            self.inputs = tiles.iter().map(TileSight::from).collect();
+            self.keys = Arc::new(self.inputs.iter().map(|input| input.key()).collect());
+            self.sum = self.keys.iter().copied().fold(0, u64::wrapping_add);
+        } else {
+            for (index, tile) in tiles.iter().enumerate() {
+                let input = TileSight::from(tile);
+                if self.inputs[index] != input {
+                    let key = self.of(index, tile);
+                    let keys = Arc::make_mut(&mut self.keys);
+                    self.sum = self.sum.wrapping_sub(keys[index]).wrapping_add(key);
+                    keys[index] = key;
+                    self.inputs[index] = input;
+                }
+            }
+        }
+        (self.keys.clone(), self.sum)
+    }
+}
+
 /// How far beyond its own reach a changed tile still drops a kept ray. A
 /// globe's sight arc follows the nearest tiles of a great circle, which can
 /// step one tile wide of the straight path; two more keeps clear of that.
@@ -195,24 +291,7 @@ impl Game {
             }
             if geometry.tiles.len() == grid.len() {
                 if let Some(written) = grid.single_writes_since_chain(geometry.chain) {
-                    let tiles = grid.values().as_slice();
-                    for &(_, _, pos_opt) in written {
-                        let Some(position) = pos_opt else {
-                            continue;
-                        };
-                        let Some(index) = grid.index_of(position) else {
-                            continue;
-                        };
-                        let fresh = Self::tile_geometry_key(&tiles[index]);
-                        let prev = geometry.tiles[index];
-                        if fresh == prev {
-                            continue;
-                        }
-                        let new_sum = geometry.sum.wrapping_sub(prev).wrapping_add(fresh);
-                        geometry.sum = new_sum;
-                        Arc::make_mut(&mut geometry.tiles)[index] = fresh;
-                        geometry.note_change(new_sum, position);
-                    }
+                    Self::refold_written(geometry, grid, written);
                     geometry.epoch = epoch;
                     geometry.chain = chain;
                     return Self::map_geometry_stamp(geometry);
@@ -283,24 +362,7 @@ impl Game {
                             &mut entry.geometry
                         }
                     };
-                    let tiles = grid.values().as_slice();
-                    for &(_, _, pos_opt) in written {
-                        let Some(position) = pos_opt else {
-                            continue;
-                        };
-                        let Some(index) = grid.index_of(position) else {
-                            continue;
-                        };
-                        let fresh = Self::tile_geometry_key(&tiles[index]);
-                        let prev = geometry.tiles[index];
-                        if fresh == prev {
-                            continue;
-                        }
-                        let new_sum = geometry.sum.wrapping_sub(prev).wrapping_add(fresh);
-                        geometry.sum = new_sum;
-                        Arc::make_mut(&mut geometry.tiles)[index] = fresh;
-                        geometry.note_change(new_sum, position);
-                    }
+                    Self::refold_written(geometry, grid, written);
                     geometry.epoch = epoch;
                     geometry.chain = chain;
                     let stamp = Self::map_geometry_stamp(geometry);
@@ -329,19 +391,7 @@ impl Game {
             return stamp;
         }
         let tiles = grid.values().as_slice();
-        #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
-        let (keys, sum) = {
-            let mut keys = Vec::with_capacity(tiles.len());
-            let mut sum = 0u64;
-            for tile in tiles {
-                let key = Self::tile_geometry_key(tile);
-                sum = sum.wrapping_add(key);
-                keys.push(key);
-            }
-            (Arc::new(keys), sum)
-        };
-        #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
-        let (keys, sum) = Self::embedded_geometry(tiles);
+        let (keys, sum) = TileKeys::with(|keys| keys.of_all(tiles));
         let geometry = MapGeometry {
             epoch,
             chain,
@@ -385,57 +435,37 @@ impl Game {
         (game, since)
     }
 
-    /// A rebuilt board has a new grid identity even when no sight geometry
-    /// changed. Keep the last tile inputs across rebuilds and update only the
-    /// changed terms of the very same wrapping sum. This also handles a new
-    /// map with the same area, since position is part of each tile's input.
-    #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
-    fn embedded_geometry(tiles: &[Tile]) -> (Arc<Vec<u64>>, u64) {
-        #[derive(Default)]
-        struct Geometry {
-            inputs: Vec<TileSight>,
-            keys: Arc<Vec<u64>>,
-            sum: u64,
-        }
-        thread_local! {
-            static LAST: std::cell::RefCell<Geometry> = std::cell::RefCell::default();
-        }
-        LAST.with_borrow_mut(|last| {
-            if tiles.len() != last.inputs.len() {
-                last.inputs.clear();
-                last.sum = 0;
-                let keys = Arc::make_mut(&mut last.keys);
-                keys.clear();
-                keys.reserve(tiles.len());
-                for tile in tiles {
-                    let input = TileSight::from(tile);
-                    let key = input.key();
-                    last.sum = last.sum.wrapping_add(key);
-                    last.inputs.push(input);
-                    keys.push(key);
+    /// Fold again what was written since `geometry` was folded.
+    fn refold_written(
+        geometry: &mut MapGeometry,
+        grid: &crate::world::TileGrid,
+        written: crate::world::WriteLogSlice<'_>,
+    ) {
+        let tiles = grid.values().as_slice();
+        TileKeys::with(|keys| {
+            let mut before = None;
+            for &(_, _, position) in written {
+                // A tile is often opened several times in a row, and read once as it is now.
+                if position == before {
+                    continue;
                 }
-            } else {
-                for (index, (tile, previous)) in tiles.iter().zip(&mut last.inputs).enumerate() {
-                    let input = TileSight::from(tile);
-                    if *previous != input {
-                        let key = input.key();
-                        let keys = Arc::make_mut(&mut last.keys);
-                        last.sum = last.sum.wrapping_sub(keys[index]).wrapping_add(key);
-                        keys[index] = key;
-                        *previous = input;
-                    }
+                before = position;
+                let Some((position, index)) =
+                    position.and_then(|position| Some((position, grid.index_of(position)?)))
+                else {
+                    continue;
+                };
+                let fresh = keys.of(index, &tiles[index]);
+                let prev = geometry.tiles[index];
+                if fresh == prev {
+                    continue;
                 }
+                let new_sum = geometry.sum.wrapping_sub(prev).wrapping_add(fresh);
+                geometry.sum = new_sum;
+                Arc::make_mut(&mut geometry.tiles)[index] = fresh;
+                geometry.note_change(new_sum, position);
             }
-            (last.keys.clone(), last.sum)
-        })
-    }
-
-    /// One tile's sight fields, the terms [`Self::map_vision_geometry_stamp`]
-    /// sums. The position is part of the key, so two tiles trading contents
-    /// still move the sum.
-    #[inline]
-    fn tile_geometry_key(tile: &Tile) -> u64 {
-        TileSight::from(tile).key()
+        });
     }
 
     fn map_geometry_stamp(geometry: &MapGeometry) -> u64 {
@@ -1519,5 +1549,45 @@ mod owner_sight_epoch_tests {
         game.units = Units::from_shared_map(crate::idmap::IdMap::default());
         assert_ne!(game.units.owner_sight_epoch(2), ep2_before_replace);
         assert_ne!(game.vision_input_stamp(2), s2_before);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What is kept of the last board answers for the next one as hashing it again does,
+    /// whichever tiles differ and however often a tile goes back to what it was.
+    #[test]
+    fn kept_tile_keys_are_what_hashing_every_tile_gives() {
+        let mut kept = KeptTileKeys::default();
+        let mut state = 7u32;
+        let mut draw = |below: usize| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 8) as usize % below
+        };
+        let boards = [(26, 16, 1), (26, 16, 2), (30, 20, 3)];
+        for (width, height, seed) in boards {
+            let game = Game::new_full(2, width, height, seed, 100, 0, false);
+            let mut tiles = game.map.tiles.values().as_slice().to_vec();
+            for round in 0..40 {
+                for _ in 0..draw(60) {
+                    let index = draw(tiles.len());
+                    let tile = &mut tiles[index];
+                    match draw(6) {
+                        0 => tile.feature = Some(crate::name!("forest")),
+                        1 => tile.feature = None,
+                        2 => tile.district = Some(crate::name!("campus")),
+                        3 => tile.district = None,
+                        4 => tile.owner_city = Some(draw(3) as u32),
+                        _ => tile.pillaged = !tile.pillaged,
+                    }
+                    assert_eq!(kept.of(index, tile), TileSight::from(&*tile).key());
+                }
+                if round % 3 == 0 {
+                    assert_eq!(kept.of_all(&tiles), TileKeys.of_all(&tiles));
+                }
+            }
+        }
     }
 }
