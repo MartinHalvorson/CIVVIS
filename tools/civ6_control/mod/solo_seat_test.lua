@@ -2359,7 +2359,7 @@ local function cleanup(stays, mode, first)
 	h.noStep = mode == "unavailable"
 	if mode == "done" then h.swept = stays + 9 end
 	frame(limit)
-	assert(h.steps == 1 and h.stepSize == 64 * 1024, "step once at the idle threshold")
+	assert(h.steps == 1 and h.stepSize == (first and 64 or 16) * 1024, "one bite a draw, larger the more there is")
 	frame(limit + 7)
 	assert(h.steps == (mode == "partial" and 2 or 1))
 	h.X.CivvisSoloClose(1, "agent")
@@ -2367,7 +2367,19 @@ local function cleanup(stays, mode, first)
 	frame(first and 192 or 64)
 	assert(h.steps == before)
 	h.X.CivvisSoloRelease()
-	assert(h.cleared == (mode == "done" and 1 or 2))
+	assert(h.cleared == (mode == "unavailable" and 2 or 1), "bites leave nothing to clear in one go")
+	-- Where the bites never come to an end, a whole clearing is still the last resort.
+	local function release(mb)
+		h.X.CivvisSoloOpen = {seat=1, person=0, turn=8}
+		h.memory = stays + mb; h.X.CivvisSoloRelease()
+		return h.cleared
+	end
+	if mode == "partial" then
+		assert(release(511) == 1); assert(release(512) == 2 and h.memory == stays)
+		assert(release(70) == 2)
+	elseif mode == "unavailable" then
+		assert(release(63) == 2); assert(release(64) == 3)
+	end
 end
 for _, stays in ipairs({130, 2040, 4090}) do
 	for _, mode in ipairs({"done", "partial", "unavailable"}) do

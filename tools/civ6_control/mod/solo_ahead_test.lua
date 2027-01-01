@@ -994,10 +994,10 @@ end
 do
 	local file = assert(io.open((arg[0]:match("(.*)/[^/]*$") or ".") .. "/CivvisSolo.lua")); local text = file:read("*a"); file:close()
 	local from = assert(text:find("local initialCount = ", 1, true))
-	local held, steps = 0, 0
-	local env = setmetatable({ X = {}, collectgarbage = function(what)
+	local held, steps, size = 0, 0, nil
+	local env = setmetatable({ X = {}, collectgarbage = function(what, kb)
 		if what == "count" then return held end
-		steps = steps + 1
+		steps, size = steps + 1, kb
 	end }, { __index = _G })
 	setfenv(assert(loadstring(text:sub(from, assert(text:find("\nlocal function clear(seat)", from, true))))), env)()
 	local function bites(mb, playing) held, steps = mb * 1024, 0; env.X.CivvisSoloTidy(playing); return steps end
@@ -1006,6 +1006,11 @@ do
 	check("the person's does not", bites(17, true), 0)
 	check("nor what nine rivals leave", bites(190, true), 0)
 	check("a flood is cleared at once", bites(193, true), 1)
+	check("in bites nobody sees", size, 1024)
+	-- 100 draws of 64 MB are a whole clearing. A round on a slow computer has 700 draws.
+	bites(17, false); check("a small bite", size, 8 * 1024)
+	bites(64, false); check("larger with more to clear", size, 16 * 1024)
+	bites(400, false); check("but never long", size, 32 * 1024)
 end
 
 print(string.format("solo_ahead_test: %d checks, %d failures", checks, failures))

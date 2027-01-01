@@ -199,6 +199,12 @@ would show as a jerk later. A rival's first plan tells its planner who it is and
 map. Taken back, it leaves both there. In the first 20 turns of a game, and if Civ VI
 refuses the memory, a rival's first plan is made in its own turn.
 
+Nine planners hold about 1.3 GB in Civ VI's script memory, which every clearing of that
+memory reads. In one go that stops a draw for 0.13 s on a fast Mac and several times as
+long on an old PC, and it used to happen once or twice a round. The draws of the rivals'
+turns now share the work, in larger bites the more there is to clear (`bite` in
+`CivvisSolo.lua`). A whole clearing at once is the last resort, at 512 MB.
+
 A rival with fewer than four cities plans in its own turn only, until turn 60 at Online
 speed and turn 120 at Standard. Its turns are short, and planned ahead it founded its
 second city half a turn later, which it never made up.

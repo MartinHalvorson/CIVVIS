@@ -124,11 +124,20 @@ local started = {};
 local function growth()
 	return (collectgarbage("count") - kept) % 4194304;
 end
--- Use idle frames while the built-in planner thinks. A step requests
--- work proportional to 64 MiB of allocations. Only a completed cycle
--- sets a new baseline.
--- Leave the shared collector's settings alone. If the steps are absent
--- or fall behind, clear() still checks the full limit after every seat.
+-- Nine built-in planners hold 1.3 GB, and all of it is read by a clearing: 0.13 s on a
+-- fast Mac, in one draw, once or twice a round (12-31, turns 146 to 149 of Playtest 12).
+-- So the draws of the rivals' turns share that work, in bites that grow with what has piled
+-- up: a whole clearing is 6 GB of them, about 1 ms for 50 MB. Only a completed one sets a
+-- new baseline. Leave the shared collector's settings alone.
+-- clear() still looks after every seat. As long as the bites work it waits for 512 MB,
+-- which they never let pile up (`PILE_KB`); where a game has none of them, for no more
+-- than before.
+local PILE_KB, bites = 8 * CLEAR_KB, false;
+local function bite(size, grown)
+	local whole = collectgarbage("step", size * math.min(4, 1 + math.floor(grown / CLEAR_KB)));
+	bites = true;
+	if whole then kept = collectgarbage("count"); end
+end
 local function sweep(minimum)
 	local grown = growth();
 	if grown > 2097152 then
@@ -137,14 +146,14 @@ local function sweep(minimum)
 		return;
 	end
 	if grown < (minimum or CLEAR_KB / 4) then return; end
-	if collectgarbage("step", CLEAR_KB) then kept = collectgarbage("count"); end
+	bite(CLEAR_KB / 4, grown);
 end
 -- Loading a Huge save can otherwise put a full collection between
 -- every other pair of rivals. Start at the same limit as clear() so
 -- building an engine below that limit still incurs no extra steps.
 local function loadingSweep() sweep(LOAD_KB); end
 -- A rival that plans ahead leaves scraps as well: up to 6 MB, without the read of its
--- board. Clear them a bite a draw, about as much as it makes.
+-- board. Clear them a bite a draw.
 -- A clearing goes over each engine's memory in one go, and over that of the working one
 -- twice: 5 ms on a fast Mac, which a person at play would see. So in their turn this
 -- waits for much more than nine rivals leave; the rivals' turns clear the rest.
@@ -157,7 +166,7 @@ X.CivvisSoloTidy = function(playing, made)
 		return;
 	end
 	if grown < (playing and LOAD_KB or CLEAR_KB / 4) then return; end
-	if collectgarbage("step", 1024) then kept = collectgarbage("count"); end
+	bite(playing and 256 or CLEAR_KB / 8, grown);
 end
 local function clear(seat)
 	local grown = growth();
@@ -171,7 +180,9 @@ local function clear(seat)
 		if grown < 4194304 - CLEAR_KB then kept = collectgarbage("count"); end
 		return;
 	end
-	if grown < (first and LOAD_KB or CLEAR_KB) then return; end
+	local limit = first and LOAD_KB or CLEAR_KB;
+	if X.CivvisSoloPlanner and bites then limit = PILE_KB; end
+	if grown < limit then return; end
 	collectgarbage("collect");
 	kept = collectgarbage("count");
 end
