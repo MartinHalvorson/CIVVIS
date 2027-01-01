@@ -325,7 +325,7 @@ do
 		-- long a draw takes here (`calm`) and how many of them come late anyway
 		-- (`rough`); then follow six of 48 with it. Once those take a seventh longer
 		-- on average, or more of them come late, the work stops for twelve draws
-		-- (`doubt`). If they are as slow without it, the computer has another pace now:
+		-- (`doubt`). If they are about as slow without it, the computer has another pace now:
 		-- a processor 4.5 times as slow went from 12 to 22 ms a draw and back every few
 		-- seconds, and the share, cut each time, ended at nothing (2027-01-01). If not,
 		-- the share shrinks, and each time it takes twice as long until it grows again:
@@ -339,7 +339,7 @@ do
 		-- draw and grows by half until draws first take longer with it (`sure`), or the
 		-- computer has another pace. `learned` is the pace the share was last learned at.
 		local calm, rough, share, held, hold, hush, sure, learned = nil, 0, 0.003, 0, 4, 0.5, false, nil;
-		local seen, stretches, doubt = {}, 0, false;
+		local seen, stretches, doubt = {}, 0, nil;
 		local SLOW = 1 / 45;
 		local function measure()
 			local sum, late, count = 0, 0, 0;
@@ -364,7 +364,7 @@ do
 		end
 		local function allowance(dt, moving)
 			-- A turn opens with a burst of its own.
-			if hush > 0 then hush, seen, doubt = hush - dt, {}, false; return; end
+			if hush > 0 then hush, seen, doubt = hush - dt, {}, nil; return; end
 			seen[#seen + 1] = dt;
 			local slow = calm ~= nil and calm > SLOW;
 			if calm == nil or stretches >= 6 then
@@ -378,13 +378,15 @@ do
 				end
 			elseif doubt then
 				if #seen >= 13 then
+					-- With work now against without: late draws say nothing of the mean.
 					local mean, _, count = measure();
-					if count >= 8 and mean > calm * 1.2 then
+					if count >= 8 and mean > calm * 1.1 and (doubt == 0 or doubt <= mean * (slow and 1.25 or 1.15)) then
 						adopt(mean);
 					else
 						share, held, hold, sure = math.max(0.0015, share * 0.85), hold, math.min(slow and 8 or 64, hold * 2), true;
+						if count >= 8 and mean > calm * 1.1 then calm = mean; end
 					end
-					stretches, seen, doubt = stretches + 1, {}, false;
+					stretches, seen, doubt = stretches + 1, {}, nil;
 				end
 			elseif #seen > 4 then
 				local mean, late, count = measure();
@@ -395,10 +397,12 @@ do
 					-- with 8 ms of it). A share that fitted in before can be what the draws
 					-- wait for now.
 					adopt(mean);
-					share, seen = share * 0.7, {};
-				elseif late > (rough + 0.05) * 48 or (count >= 12 and mean > most * (#seen >= 49 and 1 or 1.05)) then
+					share, seen = math.max(0.0015, share * 0.7), {};
+				elseif count >= 12 and mean > most * (#seen >= 49 and 1 or 1.05) then
+					doubt, seen = mean, {};
+				elseif late > (rough + 0.05) * 48 then
 					-- Four late ones of 48 are as many as a whole stretch may have.
-					doubt, seen = true, {};
+					doubt, seen = 0, {};
 				elseif #seen >= 49 then
 					stretches, seen = stretches + 1, {};
 					if held > 0 then

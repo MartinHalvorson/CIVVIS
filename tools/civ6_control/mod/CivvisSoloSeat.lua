@@ -762,7 +762,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- hurt. What was finished, learned, met or offered in between breaks nothing. The
 	-- early board still shows it under way, so the plan leaves it alone, and `news` has
 	-- the seat look again once the orders are out. In a late turn not all of it is worth
-	-- another look (`patient`), and of the enemies only the person's break a plan then: on
+	-- another look (`patient`), and of the enemies only the person's break a plan then, by a move: on
 	-- 1,440 simulated maps seats whose plans no enemy near them broke won 1.9 +/- 1.0 points
 	-- more often and scored 0.2 +/- 0.5% more. In late rounds with nine rivals one or two such
 	-- plans were made again while the person waited, and as many while others moved.
@@ -851,11 +851,14 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end
 			for id in pairs(now.cities) do if not was.cities[id] then return "cities"; end end
 			local moved = {};
-			local person = patient(turn) and "^" .. tostring(CivvisSolo.person()) .. ":" or "";
+			-- The person has played when a rival's turn opens: a unit of theirs that was hurt
+			-- since then was hurt by another rival, and that is no move of theirs.
+			local late = patient(turn);
+			local person = late and "^" .. tostring(CivvisSolo.person()) .. ":" or "";
 			local function compare(one, other)
 				for id, foe in pairs(one) do
 					local is = other[id];
-					if (not is or is.x ~= foe.x or is.y ~= foe.y or is.hurt ~= foe.hurt) and string.find(id, person) then
+					if (not is or is.x ~= foe.x or is.y ~= foe.y or (not late and is.hurt ~= foe.hurt)) and string.find(id, person) then
 						moved[#moved + 1] = foe;
 					end
 				end

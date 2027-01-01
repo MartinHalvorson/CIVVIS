@@ -362,7 +362,8 @@ do
 	local guest = g.unit(0, 51, 1, own.x + 5, own.y)
 	stands("late, the person's unit far away", function() guest.x = own.x + 6 end)
 	broken("late, the person's unit that came near", function() guest.x = own.x + 4 end)
-	broken("late, the person's unit near that was hurt", function() guest.hurt = 20 end)
+	-- By another rival, for the person's turn is over.
+	stands("late, the person's unit near that was hurt", function() guest.hurt = 20 end)
 	stands("late, the person's unit near that stands", function() end)
 	g.units[0], g.wars["1>0"] = nil, nil
 	broken("late, a peace with the person", function() end)
