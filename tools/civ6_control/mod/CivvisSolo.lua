@@ -55,18 +55,88 @@ end
 -- the CIVVIS program can be closed at any time after. Civ VI then plays them, and needs
 -- its plans to settle and to fight. CivvisAiFixRest lists the computers
 -- available for Civ VI while either controller is running.
-GameEvents.CivvisSoloPlays.Add(function(pid)
+local missed = {}; -- by seat: its last turn that opened as a computer's, and how many in a row
+local function plays(pid)
 	if not ours(pid) then return false; end
 	if type(X.CivvisSoloSeats) ~= "table" then return true; end
 	-- The built-in engine can stop mid-turn. Keep the marked seat out
 	-- of Civ VI's second pass until the handoff finishes (CivvisSolo.sql).
 	local open = X.CivvisSoloOpen;
 	if X.CivvisSoloPlanner and open and open.seat == pid then return true; end
-	-- A reserved rival can still open as a computer, for example while a
-	-- deal waits for the person. Give it its operations on that turn too.
 	local rest = X.CivvisAiFixRest;
-	return type(rest) == "string" and string.find(rest, "," .. pid .. ",", 1, true) == nil;
-end);
+	if type(rest) ~= "string" then return false; end
+	if string.find(rest, "," .. pid .. ",", 1, true) == nil then return true; end
+	-- A reserved rival can still open as a computer, for example while a
+	-- deal waits for the person. One such turn needs no operations, and an
+	-- answer of no holds for twenty: Playtest 12 missed one turn each of
+	-- three rivals (t39, t94, t153), and Civ VI made plans of its own beside
+	-- the engine's until t59 and t114 (AI_Victories.csv, AI_Operation.csv).
+	-- From the second turn in a row the rival is Civ VI's and has its plans,
+	-- and at once if the engine failed it twice and leaves it for a while.
+	local planner, last = X.CivvisSoloPlanner, missed[pid];
+	if planner and planner.rests and planner.rests(pid) then return false; end
+	return last ~= nil and last.turns == 1;
+end
+GameEvents.CivvisSoloPlays.Add(plays);
+-- Whose Spies Civ VI moves (CivvisSolo.sql). Never those of a rival of ours, not
+-- even while the engine rests: Civ VI holds the answer for twenty turns, and the
+-- engine is back after 1, 8 or 27.
+GameEvents.CivvisSoloSpares.Add(function(pid) return not ours(pid); end);
+-- A "Manage Spy" that Civ VI has begun lives on in the save: version 18 and older could
+-- leave one behind for every turn they missed. It holds its Spies for good, also idle
+-- ones. Once our engine moves one, its "Do Operation" asks for the tile of a Spy that is
+-- off the map and stops the game (GameCore_XP2.dll, arm64, 0xb04f58; Playtest 12 t155).
+-- With no Spy left it gives up. So in a save without our record each Spy is replaced
+-- once by a new one on its tile with the same promotions and experience, and one on a
+-- journey when it is back. The record: the first turn, and the Spies known to be free.
+local SPIES_FREE = "CivvisSoloSpies1";
+local JOURNEYS = 40; -- the longest takes 8 turns at Standard speed, 24 at Marathon
+local function replaceSpy(player, unit)
+	local x, y, old = unit:GetX(), unit:GetY(), unit:GetExperience();
+	local points, learned = old:GetExperiencePoints(), {};
+	for row in GameInfo.UnitPromotions() do
+		if row.PromotionClass == "PROMOTION_CLASS_SPY" and old:HasPromotion(row.Index) then
+			learned[#learned + 1] = row.Index;
+		end
+	end
+	if x < 0 then
+		local home = player:GetCities():GetCapitalCity();
+		x, y = home:GetX(), home:GetY();
+	end
+	UnitManager.Kill(unit, false);
+	local new = UnitManager.InitUnit(player:GetID(), "UNIT_SPY", x, y);
+	-- The promotions first: experience stops at the next level.
+	pcall(function()
+		local own = new:GetExperience();
+		for _, index in ipairs(learned) do own:SetPromotion(index); end
+		own:ChangeExperience(points - own:GetExperiencePoints());
+	end);
+	return new:GetID();
+end
+local function freeSpies(pid)
+	local player, turn = Players[pid], Game.GetCurrentGameTurn();
+	-- A property nobody has set comes back as no value at all, not nil.
+	local record = player:GetProperty(SPIES_FREE);
+	local first, known = tostring(record):match("^(-?%d+)|([%d,]*)$");
+	first, known = tonumber(first), known or ",";
+	if first and turn - first > JOURNEYS then return; end
+	local held = {};
+	for _, unit in player:GetUnits():Members() do
+		local kind = GameInfo.Units[unit:GetType()];
+		if kind and kind.UnitType == "UNIT_SPY" and not known:find("," .. unit:GetID() .. ",", 1, true) then
+			held[#held + 1] = unit;
+		end
+	end
+	if first and #held == 0 then return; end
+	-- Nothing can be left behind in a game that has just begun.
+	local fresh = not first and turn <= GameConfiguration.GetStartTurn();
+	for _, unit in ipairs(held) do
+		local done, id = true, unit:GetID();
+		if not fresh then done, id = pcall(replaceSpy, player, unit); end
+		if done then known = known .. id .. ","; end
+	end
+	player:SetProperty(SPIES_FREE, (fresh and turn - JOURNEYS - 1 or first or turn) .. "|" .. known);
+end
 local person = nil;
 local function humanSeat()
 	if person ~= nil then return person; end
@@ -211,6 +281,12 @@ GameEvents.PlayerTurnStarted.Add(function(pid)
 	if mine then yields(pid, "started"); end
 	X.CivvisSoloRelease();
 	local marked = mine and Players[pid]:IsHuman();
+	if mine then
+		local last, turn = missed[pid], Game.GetCurrentGameTurn();
+		missed[pid] = not marked and { turn = turn,
+			turns = last and last.turn == turn - 1 and last.turns + 1 or 1 } or nil;
+		pcall(freeSpies, pid);
+	end
 	local planner = X.CivvisSoloPlanner;
 	if type(X.CivvisSoloSeats) == "table" and type(planner) == "table" and planner.turn then
 		planner.turn(mine and not marked and pid or nil, Game.GetCurrentGameTurn());

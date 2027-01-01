@@ -1655,12 +1655,9 @@ function knownChartFrameCap() {
   const bounds = miniBounds();
   const unitWidth = SQ3 * (bounds.maxU - bounds.minU + 1);
   const unitHeight = 1.5 * (bounds.maxR - bounds.minR) + 2;
-  // Measured turned, exactly as miniLayout fits it, so the frame asks for the
-  // room the chart's own corners take at this bearing.
-  const cos = Math.abs(Math.cos(chartRot())), sin = Math.abs(Math.sin(chartRot()));
   return {
-    width:(unitWidth * cos + unitHeight * sin) * MINI_KNOWN_HEX_LIMIT + MINI_FRAME_CHROME.width,
-    height:(unitWidth * sin + unitHeight * cos) * MINI_KNOWN_HEX_LIMIT + MINI_FRAME_CHROME.height,
+    width:unitWidth * MINI_KNOWN_HEX_LIMIT + MINI_FRAME_CHROME.width,
+    height:unitHeight * MINI_KNOWN_HEX_LIMIT + MINI_FRAME_CHROME.height,
   };
 }
 // The globe's corner chart is global by design — its crop always holds the
@@ -5118,21 +5115,13 @@ const SUN = Math.PI * 1.25; // world azimuth of the light (upper-left)
 // relighting correctly — so half a rotation put every tree's shadow on its
 // sunlit side.
 let SHX = 0, SHY = 0;   // screen offset of a cast shadow: away from the sun
-function setRot(r, persist = true) {
-  // A bearing that has not changed is not news. Every frame of a globe's turn
-  // reconstructs the camera and hands the same roll back through here, so
-  // without this the resting spin would write to local storage sixty times a
-  // second for as long as the exhibition ran. The threshold is far below any
-  // turn the eye or the needle can tell apart and only ever swallows the
-  // arithmetic's own noise.
-  const moved = Math.abs(r - cam.rot) > 1e-9;
+function setRot(r) {
   cam.rot = r; COSR = Math.cos(r); SINR = Math.sin(r);
   LITF = Math.cos(SUN + r) <= 0 ? 1 : -1;
   SHX = -Math.cos(SUN + r); SHY = -Math.sin(SUN + r) * YS;
   // The needle answers to the same yaw the board does, so it stays honest
   // through drag inertia as well as Q and E (app_camera.js).
   turnCompassNeedle(r);
-  if (persist && moved) rememberCameraBearing(r);
 }
 function setTilt(tilt, persist = true) {
   cam.tilt = clampCameraTilt(tilt);
@@ -5142,69 +5131,11 @@ function setTilt(tilt, persist = true) {
   }
 }
 // ------------------------------------------------------------ which way is up
-// A world does not arrive with north at the top. Each map is first seen from
-// whatever direction the people living on it happened to face, and the bearing
-// comes to them in two pieces, neither of which the client is the judge of.
-// Going the whole way round squares the chart to the world's own axis: the
-// direction the world repeats in is the one direction a people can establish
-// by walking it, and once they have, half a turn is all the doubt that is
-// left. Reading a bearing off the sky settles which half. So the camera paths
-// that used to put north back at the top go through restingRot() instead:
-// north for anyone who has found it, the world's axis for anyone who has been
-// round it, and the facing it was first seen at for everyone else. A spectator
-// is not a civilization and always has north.
-let HOME_ROT = 0;             // the bearing this world was first shown at
-let HOME_ROT_WORLD = null;    // the world that bearing belongs to
-let FOUND_NORTH = true;       // whether the observed civilization can find north
-let WENT_AROUND = true;       // whether it has been the whole way round the world
+// Every map starts north-up. Only the camera controls change the bearing.
+// Circumnavigation still reveals how the chart wraps.
 const compassButton = document.getElementById("compass");
 const compassNeedle = document.getElementById("compass-needle");
 
-// One of the five sixty-degree bearings that is not north itself, so a fresh
-// world is always visibly turned.
-//
-// Sixty degrees is the hexagon's own symmetry: at each of them a flat edge is
-// still horizontal and the grid is laid out exactly as it always was, so the
-// picture itself gives nothing away about how far it has been turned. All that
-// is unknown is which of the six edges is up. A thirty-degree bearing would
-// stand the lattice on its point, which announces that the map has been turned
-// and by roughly how much. It is also a whole number of Q/E steps from north,
-// so a viewer can come back to the angle they started at rather than hunt for
-// it, and it is derived from the seed, so a world always opens the same way.
-function worldFacing(seed) {
-  const text = String(seed ?? "");
-  let a = text.length | 0, b = 0;
-  for (let i = 0; i < text.length; i++) {
-    a = (Math.imul(a, 31) + text.charCodeAt(i)) | 0;
-    b = (Math.imul(b, 17) ^ a) | 0;
-  }
-  return (1 + Math.floor(hash2(a, b) * 5)) * Math.PI / 3;
-}
-function foundNorth(st = state) {
-  // Read from the observation rather than the global SPEC, so this answers the
-  // same during render — before the flag is refreshed — as it does after.
-  return !st || !!st.spectate || st.me?.found_north !== false || northUnlocked(st);
-}
-// A player at the keyboard does not have to wait for the discovery: pressing
-// the compass unlocks north for the world they are playing, and from then on
-// it is found north for every camera path, the needle and the corner chart.
-// It is kept against that world, the way its bearing is, so the next game
-// still opens turned until its own compass is pressed.
-let NORTH_UNLOCKED_WORLD = (() => {
-  try { return localStorage.getItem("civvis-north-unlocked-world"); }
-  catch (_) { return null; }
-})();
-function northUnlocked(st = state) {
-  return !!st && !st.spectate && NORTH_UNLOCKED_WORLD !== null &&
-    NORTH_UNLOCKED_WORLD === String(st.seed ?? "");
-}
-function unlockNorth() {
-  if (!state || state.spectate) return;
-  NORTH_UNLOCKED_WORLD = String(state.seed ?? "");
-  try { localStorage.setItem("civvis-north-unlocked-world", NORTH_UNLOCKED_WORLD); }
-  catch (_) {}
-  syncFoundNorth(state);
-}
 // Whether the observed civilization has been the whole way round its world and
 // so knows that it comes back on itself, and how far round it is. The server
 // decides this from the ground they have actually seen; the client only draws
@@ -5212,94 +5143,18 @@ function unlockNorth() {
 function wentAround(st = state) {
   return !st || !!st.spectate || st.me?.went_around !== false;
 }
-// The two bearings at which the direction the world repeats in lies across the
-// screen. Having been round is knowing that axis, and nothing more: north is
-// still either end of it.
-function axisRot() {
-  const half = Math.PI;
-  return (Math.round(HOME_ROT / half) * half) % (2 * Math.PI);
-}
-function restingRot() {
-  if (foundNorth()) return 0;
-  return wentAround() ? axisRot() : HOME_ROT;
-}
-// Your own charts are drawn the way your own world faces, so the minimap
-// cannot hand you a north the map itself is withholding. Once north is known
-// this is zero and the minimap is the north-up thumbnail it has always been.
-function chartRot() {
-  return restingRot();
-}
-function northTechLabel() {
-  const tech = state?.me?.north_tech;
-  return tech ? titleCase(tech) : "the right discovery";
-}
 function updateCompass() {
   if (!compassButton) return;
-  const found = foundNorth(), around = wentAround();
-  // A played seat can always press it: an unknown bearing is one press from
-  // north (`unlockNorth`). Anything else without north keeps the old ladder,
-  // where having been round the world squares the chart to its axis.
-  const unlocks = !found && !!state && !state.spectate;
-  compassButton.disabled = !found && !around && !unlocks;
-  const title = mobiusMainIsStrip() ? "Fit the Möbius strip and face north"
-    : found ? "Face north"
-    : unlocks ? `Turn the map to face north, for the rest of this game (your civilization finds north with ${northTechLabel()})`
-    : around ? `Square the chart to the world’s axis · ${northTechLabel()} finds north`
-    : `Bearing unknown · a way round the world squares the chart · ${northTechLabel()} finds north`;
+  const title = mobiusMainIsStrip() ? "Fit the Möbius strip and face north" : "Face north";
   if (compassButton.title === title) return;
   compassButton.title = title;
   compassButton.setAttribute("aria-label", title);
 }
-// Turn the map back to whatever "up" means here.
-function resetMapFacing(deltaTilt = 0) {
-  orbitCamera(restingRot() - cam.rot, deltaTilt);
+function resetMapFacing() {
+  if (mobiusMainIsStrip()) mobiusResetView();
+  else orbitCamera(-cam.rot);
 }
-// A world's facing is settled the first time it is seen and then belongs to
-// it: reloading the page returns to the bearing you left off at, while the
-// next world starts from its own instead of inheriting this one's.
-function adoptWorldFacing(st) {
-  settleBearing(); // the last world's, before it is asked for
-  HOME_ROT_WORLD = st?.seed ?? null;
-  FOUND_NORTH = foundNorth(st);
-  WENT_AROUND = wentAround(st);
-  HOME_ROT = FOUND_NORTH || st?.map?.zones ? 0 : worldFacing(HOME_ROT_WORLD);
-  let kept = NaN;
-  try {
-    if (localStorage.getItem("civvis-rot-world") === String(HOME_ROT_WORLD))
-      kept = parseFloat(localStorage.getItem("civvis-rot"));
-  } catch (error) {}
-  // Not restingRot(): the observation being adopted is not the global state
-  // yet, so the rung is read off `st` here the way FOUND_NORTH above is.
-  const resting = FOUND_NORTH ? 0 : WENT_AROUND ? axisRot() : HOME_ROT;
-  setRot(Number.isFinite(kept) ? kept : resting);
-}
-// Neither rung changes anything about the board itself, so the map settles
-// onto the new one once, the way a chart is redrawn when a survey finally
-// comes in: square to the world's axis when a fleet gets the whole way round,
-// and onto north when the sky is finally read.
-function syncFoundNorth(st) {
-  const found = foundNorth(st), around = wentAround(st);
-  if (found !== FOUND_NORTH || around !== WENT_AROUND) {
-    const learned = (found && !FOUND_NORTH) || (around && !WENT_AROUND);
-    FOUND_NORTH = found;
-    WENT_AROUND = around;
-    const resting = found ? 0 : around ? axisRot() : HOME_ROT;
-    if (learned && Math.abs(cam.rot - resting) > .001) {
-      if (mobiusMainIsStrip()) setRot(resting);
-      else orbitCamera(resting - cam.rot);
-    }
-    if (learned) drawMini();
-  }
-  updateCompass();
-}
-if (compassButton) compassButton.onclick = () => {
-  // Unlocking turns the map itself (syncFoundNorth settles it onto north).
-  if (mobiusMainIsStrip()) {
-    if (!foundNorth()) unlockNorth();
-    mobiusResetView();
-  } else if (!foundNorth() && state && !state.spectate) unlockNorth();
-  else resetMapFacing();
-};
+if (compassButton) compassButton.onclick = resetMapFacing;
 
 // ------------------------------------------------------------ the world turns
 // The spin is the world's own motion and not a tour of it: it goes about the
@@ -5500,9 +5355,8 @@ updateSpinButton();
 // Working out that the world is round changes nothing on the board and
 // everything about the picture of it: the chart becomes a globe under the same
 // camera, the zoom carries on out past the surface, and two neighbours are
-// standing there when it does. That is worth saying once, the same way finding
-// north is — otherwise a player who researched Cartography for the harbours
-// never notices what else it bought them.
+// standing there when it does. Tell the player once so the discovery is
+// visible even if they researched Cartography for the harbours.
 let KNOWS_GLOBE = true;
 let KNOWS_GLOBE_WORLD = null;
 function syncKnownWorld(st) {
@@ -9428,9 +9282,9 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   // Open on the continent and hold there by default. An explicit Spin still
   // works, and the preference is left intact for the next non-Pangaea world.
   if ((newWorld || viewChanged) && pangaeaOverviewAutoFrame) WORLD_SPIN = false;
-  // Settled before anything is drawn: a new map must not be painted north-up
-  // for a frame and then swing away from it.
-  if (newWorld) adoptWorldFacing(st);
+  // Set north before the first paint, without taking control from the
+  // automatic framing of a watched seat.
+  if (newWorld) setRot(0);
   // Movement, search and paint all need the incoming map. Only patch an
   // index known to describe the previous snapshot in this same view.
   mobiusSync(st);
@@ -9465,7 +9319,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   updateBuildMarker(st);
   SPEC = !!st.spectate;
   syncFlatMapWrapControls();
-  syncFoundNorth(st);
+  updateCompass();
   syncKnownWorld(st);
   // A unit being read is a unit still moving. Follow it, or put the reading
   // away once it is gone.
@@ -18887,12 +18741,9 @@ function skyFrequency(body) {
 
 // ------------------------------------------------------- what may be looked at
 //
-// The server decides all of it, in the same place and for the same reason it
-// decides who has found north, and a spectator watches from outside the world
-// and was never the party in the dark. A client talking to a server that has
-// not been told about the middle rung yet reads it off the same discovery the
-// server would have used, so an old server serves a sky one rung short rather
-// than a broken one.
+// The server decides what the player can see. Spectators see the whole sky.
+// With an older server the client checks the discovery itself to decide
+// when to show the outer system.
 function knowsGlobe(st = state) {
   return !st || !!st.spectate || st.me?.knows_globe !== false;
 }
@@ -26730,13 +26581,9 @@ function miniLayout(width, height) {
   // above and below the outermost row.
   const unitWidth = SQ3 * (bounds.maxU - bounds.minU + 1);
   const unitHeight = 1.5 * (bounds.maxR - bounds.minR) + 2;
-  // The chart is drawn turned, so it is fitted turned: the sides of a rotated
-  // rectangle need the room its own corners take, or a chart at any bearing
-  // but north loses them off the edge of the canvas.
-  const cos = Math.abs(Math.cos(chartRot())), sin = Math.abs(Math.sin(chartRot()));
   const size = Math.max(0.1, Math.min(
-    Math.max(1, width - pad * 2) / (unitWidth * cos + unitHeight * sin),
-    Math.max(1, height - pad * 2) / (unitWidth * sin + unitHeight * cos)
+    Math.max(1, width - pad * 2) / unitWidth,
+    Math.max(1, height - pad * 2) / unitHeight
   ));
   const contentWidth = size * unitWidth;
   const contentHeight = size * unitHeight;
@@ -26807,16 +26654,12 @@ function drawMini() {
   if (drawPlanetMini() || mobiusDrawMini()) return;
   const tiles = state.map.tiles;
   const {width:miniWidth, height:miniHeight} = syncMiniCanvas();
-  // Turned to the bearing this world is charted at, so the minimap agrees with
-  // the map it belongs to instead of quietly reporting a north the map is
-  // withholding. Everything below, the viewport quad included, is drawn in the
-  // unturned frame and comes along.
-  const chart = chartRot();
+  // The minimap stays north-up even when the player turns the camera.
   const layout = miniLayout(miniWidth, miniHeight);
   const visible = tileSight().turnVisible;
   const canCacheBg = typeof document !== "undefined" && typeof document.createElement === "function" && typeof mx2.drawImage === "function";
   const bgKey = canCacheBg
-    ? `${miniWidth}|${miniHeight}|${DPR}|${chart.toFixed(5)}|${layout.size.toFixed(5)}|${layout.originX.toFixed(3)}|${layout.originY.toFixed(3)}|${TERRITORY_TINT_SCALE}|${state.view_player ?? ""}`
+    ? `${miniWidth}|${miniHeight}|${DPR}|${layout.size.toFixed(5)}|${layout.originX.toFixed(3)}|${layout.originY.toFixed(3)}|${TERRITORY_TINT_SCALE}|${state.view_player ?? ""}`
     : "";
   let bg = drawMini._bg;
   const bgHit = canCacheBg && bg && bg.tiles === tiles && bg.visible === visible && bg.key === bgKey;
@@ -26831,13 +26674,8 @@ function drawMini() {
     }
     try {
       mx2.setTransform(DPR, 0, 0, DPR, 0, 0);
-      const looked = canCacheBg && typeof flatMiniLooked === "function" && flatMiniLooked(tiles, layout, visible, chart, miniWidth, miniHeight);
+      const looked = canCacheBg && typeof flatMiniLooked === "function" && flatMiniLooked(tiles, layout, visible, 0, miniWidth, miniHeight);
       if (!looked) { mx2.fillStyle = "#000"; mx2.fillRect(0, 0, miniWidth, miniHeight); }
-      if (chart) {
-        mx2.translate(miniWidth / 2, miniHeight / 2);
-        mx2.rotate(chart);
-        mx2.translate(-miniWidth / 2, -miniHeight / 2);
-      }
       if (!looked) drawFlatMiniTiles(tiles, layout, visible);
       drawMiniNaturalWonderPerimeters(tiles, layout);
     } finally { mx2 = mainMx; }
@@ -26846,11 +26684,6 @@ function drawMini() {
   if (canCacheBg) {
     mx2.setTransform(DPR, 0, 0, DPR, 0, 0);
     mx2.drawImage(bg.canvas, 0, 0, miniWidth, miniHeight);
-    if (chart) {
-      mx2.translate(miniWidth / 2, miniHeight / 2);
-      mx2.rotate(chart);
-      mx2.translate(-miniWidth / 2, -miniHeight / 2);
-    }
   }
   drawMiniFallout(pos => miniHexCenter(pos, layout), layout.size * .95);
   if (mobiusMainIsStrip()) mobiusMiniMeridian(layout);
@@ -26918,16 +26751,7 @@ mini.addEventListener("click", ev => {
   if (mobiusMiniClick(ev.clientX - r.left, ev.clientY - r.top)) return;
   const layout = miniLayout(r.width, r.height);
   takeCameraControl();
-  // Undo the chart's own bearing before reading a tile off it, so a click lands
-  // where it was aimed on a turned minimap.
-  let clickX = ev.clientX - r.left, clickY = ev.clientY - r.top;
-  const chart = chartRot();
-  if (chart) {
-    const dx = clickX - r.width / 2, dy = clickY - r.height / 2;
-    const cos = Math.cos(chart), sin = Math.sin(chart);
-    clickX = r.width / 2 + cos * dx + sin * dy;
-    clickY = r.height / 2 - sin * dx + cos * dy;
-  }
+  const clickX = ev.clientX - r.left, clickY = ev.clientY - r.top;
   if (mobiusMainIsStrip()) {
     const pos = axialRound(S * (clickX - layout.originX) / layout.size,
                            S * (clickY - layout.originY) / layout.size);
@@ -39792,9 +39616,7 @@ for (const button of document.querySelectorAll("[data-hud-widget-reset]")) {
 }
 installMachineMetricsControls();
 
-// The bearing is not set here: it belongs to a world, and no world is known
-// until the first observation arrives. adoptWorldFacing() applies it then.
-setRot(0, false);
+setRot(0);
 let savedSidebarCollapsed = null;
 try { savedSidebarCollapsed = localStorage.getItem(SIDEBAR_COLLAPSED_STATE_KEY); }
 catch (_) {}

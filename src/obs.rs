@@ -17,17 +17,6 @@ pub fn observation(g: &Game, pid: usize) -> Value {
     obs_impl(g, pid, false, true)
 }
 
-/// The technology that teaches a people to read their bearing off the sky.
-///
-/// Sailing put them out of sight of the coast and astrology gave them the
-/// figures to steer by; together they are the point at which a civilization can
-/// say which way is north rather than only which way it came from. Until then a
-/// map faces the direction it was first seen from, which the viewer keeps in
-/// `found_north` below — a presentation rule, so it is reported rather than
-/// enforced, but it is reported from here so the client is not left deciding
-/// which discovery it was.
-pub const NORTH_TECH: &str = "celestial_navigation";
-
 /// The discoveries at which a people can say their world is a ball.
 ///
 /// Two civilizations reach it two different ways and both are here: the sailors
@@ -39,10 +28,9 @@ pub const NORTH_TECH: &str = "celestial_navigation";
 ///
 /// Until one of them lands, a Planet world is drawn as a surface with no edge a
 /// viewer can find: the camera stops while the horizon is still off-frame, so
-/// there is no silhouette, no space around it, and nothing in the sky. Like
-/// `NORTH_TECH` this is a presentation rule — nothing in the simulation turns
-/// on it — but it is decided here rather than in the viewer so the client is
-/// not left inventing which discovery it was.
+/// there is no silhouette, no space around it, and nothing in the sky.
+/// The server reports this presentation rule so every viewer uses the
+/// same discoveries. It has no effect on the simulation.
 pub const GLOBE_TECHS: [&str; 2] = ["cartography", "astronomy"];
 pub const GLOBE_GREAT_PERSON: &str = "hypatia";
 

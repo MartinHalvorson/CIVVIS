@@ -29,10 +29,8 @@ pub(super) fn own_empire(viewer: &Viewer) -> Value {
         "bankruptcy_amenity_penalty": p.bankruptcy_amenity_penalty,
         "techs": p.techs, "research": p.research,
         "research_progress": round1(p.research_progress),
-        // A spectator watches from above the world rather than inside it,
-        // so it is never the party that has to find north.
-        "found_north": omniscient || p.techs.contains(&Name::new(NORTH_TECH)),
-        "north_tech": NORTH_TECH,
+        // Older viewers also get north from the first turn.
+        "found_north": true,
         // Whether this people's knowledge has ever run the whole way round
         // the world, which is how a civilization finds out that it does
         // come back on itself and how far round it is. Until then their
