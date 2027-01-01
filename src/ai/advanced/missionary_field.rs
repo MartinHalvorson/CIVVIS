@@ -66,6 +66,7 @@ use crate::game::Game;
 use crate::Pos;
 
 mod safe_steps;
+mod unexplored_land;
 pub(super) use safe_steps::SafeSteps;
 
 /// How far version one of the exploring gene looks for fog. Ten tiles is
@@ -553,40 +554,26 @@ impl AdvancedAi {
         let ruler = g.map.ruler(origin);
         let tables = g.movement_tables();
         let max_radius = MISSIONARY_EXPEDITION_RADIUS as usize;
-        // Collect candidates into exact distance buckets while walking
-        // `tiles_slice` (already in ascending `Pos` order). Iterating
-        // `dist` descending and each bucket forward yields the exact
-        // `(dist desc, pos asc)` order without any comparison sort.
-        let mut by_dist: Vec<Vec<Pos>> = vec![Vec::new(); max_radius + 1];
-        let mut max_dist_seen = 0usize;
-        let mut any_candidate = false;
-        let has_threats = !threats.is_empty();
-        for (idx, tile) in tiles_slice.iter().enumerate() {
-            if tile.pos == origin
-                || tables.is_water(tile)
-                || explored.contains(&tile.pos)
-                || !g.rules.is_passable(tile)
-            {
-                continue;
+        // The shared list is in ascending position order. Bucket its indices
+        // by distance so a full reveal can end the search before we check
+        // entry and danger on every nearer tile.
+        let mut by_dist: Vec<Vec<usize>> = vec![Vec::new(); max_radius + 1];
+        unexplored_land::visit(g, pid, |idx| {
+            let pos = tiles_slice[idx].pos;
+            if pos != origin {
+                if let Some(dist) = ruler.within(pos, MISSIONARY_EXPEDITION_RADIUS) {
+                    by_dist[dist as usize].push(idx);
+                }
             }
-            let Some(dist) = ruler.within(tile.pos, MISSIONARY_EXPEDITION_RADIUS) else {
-                continue;
-            };
-            if !g.class_can_enter_index(tables, class, idx, tile)
-                || (has_threats && Self::religious_tile_in_reach(g, pid, tile.pos, threats))
-            {
-                continue;
-            }
-            let d = dist as usize;
-            by_dist[d].push(tile.pos);
-            if d > max_dist_seen {
-                max_dist_seen = d;
-            }
-            any_candidate = true;
-        }
-        if !any_candidate {
-            return None;
-        }
+        });
+        let max_dist_seen = by_dist.iter().rposition(|bucket| !bucket.is_empty())?;
+        let eligible = |idx: usize| {
+            let tile = &tiles_slice[idx];
+            (g.class_can_enter_index(tables, class, idx, tile)
+                && (threats.is_empty()
+                    || !Self::religious_tile_in_reach(g, pid, tile.pos, threats)))
+            .then_some(tile.pos)
+        };
         let sight = g.unit_sight(uid);
         let width = g.map.width;
         let height = g.map.height;
@@ -605,7 +592,7 @@ impl AdvancedAi {
             let mut explored_bits: Option<crate::world::TileBits> = None;
             let mut evaluated = 0usize;
             for d in (0..=max_dist_seen).rev() {
-                for &position in &by_dist[d] {
+                for position in by_dist[d].iter().copied().filter_map(eligible) {
                     evaluated += 1;
                     if evaluated == 33 && explored_bits.is_none() {
                         let mut bits = crate::world::TileBits::with_capacity(tile_count);
@@ -694,7 +681,7 @@ impl AdvancedAi {
         let mut candidates: Vec<(Pos, i32)> = Vec::new();
         for (d, bucket) in by_dist.into_iter().enumerate() {
             let dist = d as i32;
-            for pos in bucket {
+            for pos in bucket.into_iter().filter_map(eligible) {
                 candidates.push((pos, dist));
             }
         }
