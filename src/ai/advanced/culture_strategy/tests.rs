@@ -1017,6 +1017,7 @@ fn the_tourism_lead_precedes_the_first_visitor_and_the_first_forecast() {
     assert!(ai.culture_route_bonus(&g, 0, 1, GrandStrategy::Science) < 0.0);
     assert_eq!(ai.culture_leader_race(&g, 0, 1), None);
     assert_eq!(ai.rival_culture_pressures(&g)[&1], 0);
+    assert_eq!(ai.culture_defense_urgency(&g, 0), 0.0);
     assert!(ai.culture_trade_threats(&g, 0).is_empty());
     assert!(ai.culture_defense_cards(&g, 0).is_empty());
     let theater = Item::District {
@@ -1026,6 +1027,17 @@ fn the_tourism_lead_precedes_the_first_visitor_and_the_first_forecast() {
     let bonus =
         |g: &Game| ai.culture_race_production_bonus(g, 0, &theater, GrandStrategy::Science, 3.0);
     assert!(bonus(&g) > 0.0);
+    let monument = Item::Building {
+        building: crate::name!("monument"),
+    };
+    assert_eq!(
+        ai.culture_race_production_bonus(&g, 0, &monument, GrandStrategy::Science, 1.0),
+        0.0
+    );
+    assert_eq!(
+        ai.culture_race_production_bonus(&g, 0, &theater, GrandStrategy::Science, 100.0),
+        0.0
+    );
     // Another player now sets the target. Keep the route penalty, but
     // leave the queues alone until the ordinary defense would start.
     let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
@@ -1040,7 +1052,7 @@ fn early_bbg_warning_requires_public_evidence_of_both_leads() {
     let (g, ai) = rome_and_sweden();
     let quiet = |ai: &AdvancedAi, g: &Game| {
         assert!(!ai.culture_leader_bars_pact(g, 0, 1));
-        assert_eq!(ai.culture_defense_urgency(g, 0), 0.0);
+        assert!(!ai.early_theater_defense(g, 0));
         assert_eq!(ai.culture_route_bonus(g, 0, 1, GrandStrategy::Science), 0.0);
     };
     let mut off = ai.clone();

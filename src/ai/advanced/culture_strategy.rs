@@ -790,28 +790,18 @@ impl AdvancedAi {
         if !self.victory_planning || !g.victory_conditions.culture {
             return 0.0;
         }
-        let ours = g.domestic_tourists(pid).max(0);
+        let ours = g.domestic_tourists(pid).max(0) as f64;
         self.rival_culture_pressures(g)
             .into_iter()
-            .filter(|&(rival, _)| rival != pid && !g.same_team(pid, rival) && g.has_met(pid, rival))
+            .filter(|(rival, pressure)| {
+                *rival != pid
+                    && !g.same_team(pid, *rival)
+                    && g.has_met(pid, *rival)
+                    && (*pressure >= CULTURE_THREAT_PRESSURE
+                        || self.is_early_large_nobarb_culture_threat(g, *rival, *pressure)
+                        || self.is_early_large_nobarb_bbg_bar_defense(g, *rival, *pressure))
+            })
             .map(|(rival, pressure)| {
-                // Only the seat setting the target gets a head start on
-                // Theater construction and Culture cards. Use the existing
-                // BBG policy threshold locally, leaving the finish estimate
-                // and other seats' production priorities alone.
-                let early = g.base_ruleset.uses_bbg()
-                    && g.observed_culture_target(rival) == Some(ours + 1)
-                    && self.large_no_barbarians_planning_game(g)
-                    && self.runaway_culture_trade_threat(g, pid, rival);
-                if early {
-                    return (f64::from(pressure) / 100.0).max(0.35);
-                }
-                if pressure < CULTURE_THREAT_PRESSURE
-                    && !self.is_early_large_nobarb_culture_threat(g, rival, pressure)
-                    && !self.is_early_large_nobarb_bbg_bar_defense(g, rival, pressure)
-                {
-                    return 0.0;
-                }
                 let bar = g
                     .observed_culture_target(rival)
                     .map(|required| (required - 1).max(1))
@@ -824,13 +814,32 @@ impl AdvancedAi {
                             .unwrap_or(1)
                             .max(1)
                     }) as f64;
-                if (ours as f64) < bar * 0.75 {
+                if ours < bar * 0.75 {
                     0.0
                 } else {
                     pressure as f64 / 100.0
                 }
             })
             .fold(0.0, f64::max)
+    }
+
+    /// The seat setting the target can start its Theater chain before
+    /// there is a meaningful visitor count. Give it the usual early BBG
+    /// construction weight. In replay, raising general urgency displaced
+    /// Liberalism and Serfdom for one Theater in Series 5 Game 15.
+    fn early_theater_defense(&self, g: &Game, pid: usize) -> bool {
+        if !self.culture_reads_the_engine_clock
+            || !g.base_ruleset.uses_bbg()
+            || !self.large_no_barbarians_planning_game(g)
+        {
+            return false;
+        }
+        let bar = g.domestic_tourists(pid);
+        g.players.iter().any(|rival| {
+            g.observed_culture_target(rival.id)
+                .is_some_and(|target| target - 1 == bar)
+                && self.runaway_culture_trade_threat(g, pid, rival.id)
+        })
     }
 
     pub(super) fn culture_race_production_bonus(
@@ -900,7 +909,13 @@ impl AdvancedAi {
         let offense = self.active_victory_target(g) == Some(VictoryTarget::Culture)
             || (self.active_victory_target(g).is_none() && strategy == GrandStrategy::Culture);
         let defense = if culture > 0.0 && turns <= g.standard_duration(30).max(1) as f64 {
-            self.culture_defense_urgency(g, pid) * (360.0 + culture * 120.0)
+            let urgency = self.culture_defense_urgency(g, pid);
+            let weight = if urgency == 0.0 && chain > 0.0 && self.early_theater_defense(g, pid) {
+                0.30
+            } else {
+                urgency
+            };
+            weight * (360.0 + culture * 120.0)
         } else {
             0.0
         };
