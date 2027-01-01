@@ -3479,6 +3479,17 @@ pub fn civ6_governor_base_promotion(civvis: &str) -> Option<&'static str> {
         .find_map(|(ours, host)| (*ours == civvis).then_some(*host))
 }
 
+// Each board repeats these names across many cities, units and rivals.
+// A literal match lets the compiler select by length and bytes without a
+// linear scan for every field. The drift tests use the same predicates.
+type FieldCheck = fn(&str) -> bool;
+
+macro_rules! fields {
+    ($($name:literal),+ $(,)?) => {
+        |name| matches!(name, $($name)|+)
+    };
+}
+
 /// The newest `state` event, or the one for `turn` when asked for a specific one.
 ///
 /// ⚠ Newest-wins rather than first-match: the mod re-emits state as a turn is
@@ -3499,7 +3510,7 @@ pub fn civ6_governor_base_promotion(civvis: &str) -> Option<&'static str> {
 ///
 /// ⚠ A superset is correct, not an error. Serde aliases mean one field answers to two
 /// names — `kind` also accepts `type` — and only the export side needs both.
-const CITY_KEYS: &[&str] = &[
+const CITY_KEYS: FieldCheck = fields![
     "no_trade_route",
     "id",
     "name",
@@ -3604,7 +3615,7 @@ const CITY_KEYS: &[&str] = &[
     "incoming_routes",
 ];
 
-const UNIT_KEYS: &[&str] = &[
+const UNIT_KEYS: FieldCheck = fields![
     "id",
     "kind",
     "type",
@@ -3661,7 +3672,7 @@ const UNIT_KEYS: &[&str] = &[
     "patrol_base",
 ];
 
-const PUBLIC_STATS_KEYS: &[&str] = &[
+const PUBLIC_STATS_KEYS: FieldCheck = fields![
     "city_count",
     "population",
     "food",
@@ -3679,7 +3690,7 @@ const PUBLIC_STATS_KEYS: &[&str] = &[
 /// anything else as `schema:rival.<key>`, and
 /// `the_schema_allowlists_cover_every_declared_field` fails if a
 /// `StateRival` field is missing here.
-const RIVAL_KEYS: &[&str] = &[
+const RIVAL_KEYS: FieldCheck = fields![
     "player",
     "civ",
     "leader",
@@ -3801,7 +3812,7 @@ fn declared_fields(struct_name: &str) -> Vec<String> {
 fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
     fn keys(
         value: &serde_json::Value,
-        allowed: &[&str],
+        allowed: FieldCheck,
         path: &str,
         gaps: &mut std::collections::BTreeSet<String>,
     ) {
@@ -3809,14 +3820,14 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
             return;
         };
         for key in object.keys() {
-            if !allowed.contains(&key.as_str()) {
+            if !allowed(key) {
                 gaps.insert(format!("schema:{path}.{key}"));
             }
         }
     }
 
     #[rustfmt::skip]
-    const STATE: &[&str] = &[
+    const STATE: FieldCheck = fields![
         // Wall-clock stamps are telemetry metadata, not mirrored game facts,
         // but they are intentional top-level keys on every live state export.
         // Keep them out of the gap stream so a real state-schema addition is
@@ -3883,8 +3894,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         // decider, not mirrored onto the game.
         "deals",
     ];
-    const CITY: &[&str] = CITY_KEYS;
-    const DISTRICT: &[&str] = &[
+    const DISTRICT: FieldCheck = fields![
         "type",
         "x",
         "y",
@@ -3897,11 +3907,11 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "wall_damage",
         "max_wall_damage",
     ];
-    const WONDER: &[&str] = &["type", "x", "y"];
-    const WORKED: &[&str] = &["x", "y", "yields"];
-    const GREAT_WORK: &[&str] = &["type", "object", "era", "creator", "building", "slot"];
-    const YIELDS: &[&str] = &["food", "production", "gold", "science", "culture", "faith"];
-    const EMERGENCY: &[&str] = &[
+    const WONDER: FieldCheck = fields!["type", "x", "y"];
+    const WORKED: FieldCheck = fields!["x", "y", "yields"];
+    const GREAT_WORK: FieldCheck = fields!["type", "object", "era", "creator", "building", "slot"];
+    const YIELDS: FieldCheck = fields!["food", "production", "gold", "science", "culture", "faith"];
+    const EMERGENCY: FieldCheck = fields![
         "type",
         "name",
         "target",
@@ -3916,10 +3926,9 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "goals",
         "score_sources",
     ];
-    const EMERGENCY_SCORE: &[&str] = &["player", "score", "tier"];
-    const EMERGENCY_OURS: &[&str] = &["member", "target", "score", "tier"];
-    const UNIT: &[&str] = UNIT_KEYS;
-    const ROUTE: &[&str] = &[
+    const EMERGENCY_SCORE: FieldCheck = fields!["player", "score", "tier"];
+    const EMERGENCY_OURS: FieldCheck = fields!["member", "target", "score", "tier"];
+    const ROUTE: FieldCheck = fields![
         "trader",
         "origin",
         "destination",
@@ -3932,7 +3941,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "posts_foreign",
         "yields",
     ];
-    const GOVERNOR: &[&str] = &[
+    const GOVERNOR: FieldCheck = fields![
         "type",
         "city",
         "city_player",
@@ -3945,14 +3954,14 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "promotions",
         "can_earn_embrasure",
     ];
-    const RIVAL_ROUTE: &[&str] = &[
+    const RIVAL_ROUTE: FieldCheck = fields![
         "origin_x",
         "origin_y",
         "destination_x",
         "destination_y",
         "destination_player",
     ];
-    const MINOR: &[&str] = &[
+    const MINOR: FieldCheck = fields![
         "player",
         "civ",
         "score",
@@ -3971,9 +3980,9 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "quests",
         "envoys_by_player",
     ];
-    const QUEST: &[&str] = &["type", "target", "name"];
-    const ENVOY_COUNT: &[&str] = &["player", "envoys"];
-    const CLIMATE: &[&str] = &[
+    const QUEST: FieldCheck = fields!["type", "target", "name"];
+    const ENVOY_COUNT: FieldCheck = fields!["player", "envoys"];
+    const CLIMATE: FieldCheck = fields![
         "level",
         "temperature",
         "co2_total",
@@ -3985,7 +3994,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "flood_pct",
         "drought_pct",
     ];
-    const ROUTE_OPTION: &[&str] = &[
+    const ROUTE_OPTION: FieldCheck = fields![
         "origin",
         "origin_x",
         "origin_y",
@@ -3995,11 +4004,11 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "dest_y",
         "yields",
     ];
-    const RELIGION: &[&str] = &["type", "founder", "beliefs"];
+    const RELIGION: FieldCheck = fields!["type", "founder", "beliefs"];
 
     fn cities(value: Option<&serde_json::Value>, gaps: &mut std::collections::BTreeSet<String>) {
         for city in value.and_then(|v| v.as_array()).into_iter().flatten() {
-            keys(city, CITY, "city", gaps);
+            keys(city, CITY_KEYS, "city", gaps);
             for district in city
                 .get("districts")
                 .and_then(|v| v.as_array())
@@ -4039,7 +4048,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
     }
     fn units(value: Option<&serde_json::Value>, gaps: &mut std::collections::BTreeSet<String>) {
         for unit in value.and_then(|v| v.as_array()).into_iter().flatten() {
-            keys(unit, UNIT, "unit", gaps);
+            keys(unit, UNIT_KEYS, "unit", gaps);
         }
     }
     fn public_stats(
@@ -4089,7 +4098,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         {
             keys(
                 declaration,
-                &["statement", "allowed"],
+                fields!["statement", "allowed"],
                 "war_declaration",
                 &mut gaps,
             );
@@ -4103,7 +4112,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         {
             keys(
                 reason,
-                &["text", "score"],
+                fields!["text", "score"],
                 "rival.opinion_modifier",
                 &mut gaps,
             );

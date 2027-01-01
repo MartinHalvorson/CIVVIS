@@ -13,6 +13,30 @@ fn tourism_target_and_co2_surcharge_are_read_without_masking_new_fields() {
     assert_eq!(gaps, ["schema:climate.new_effect", "schema:state.new_stat"]);
 }
 
+#[test]
+fn field_checks_match_whole_names_and_report_each_unknown_path_once() {
+    let row = serde_json::json!({
+        "turn": 42, "Turn": 42,
+        "cities": [{"production_cost": 3, "production_costs": 4}],
+        "units": [{"kind": "A", "Kind": "B"}, {"type": "C", "Kind": "D"}],
+        "rivals": [{
+            "player": 1,
+            "public_stats": {"city_count": 2, "city_count_é": 3},
+            "war_declarations": [{"statement": "A", "allowed": true, "allow": 1}]
+        }]
+    });
+    assert_eq!(
+        state_schema_gaps(&row),
+        [
+            "schema:city.production_costs",
+            "schema:rival.public_stats.city_count_é",
+            "schema:state.Turn",
+            "schema:unit.Kind",
+            "schema:war_declaration.allow",
+        ]
+    );
+}
+
 /// ⚠⚠ A GAP LIST THAT REPORTS A FIELD THE MIRROR DOES READ IS A BROKEN
 /// INSTRUMENT, and this project navigates by `unmapped`.
 ///
@@ -41,10 +65,7 @@ fn the_schema_allowlists_cover_every_declared_field() {
             !declared.is_empty(),
             "{struct_name} parsed to no fields — the extractor broke, not the list"
         );
-        let missing: Vec<&String> = declared
-            .iter()
-            .filter(|field| !allowed.contains(&field.as_str()))
-            .collect();
+        let missing: Vec<&String> = declared.iter().filter(|field| !allowed(field)).collect();
         assert!(
             missing.is_empty(),
             "{struct_name} declares {missing:?}, which state_schema_gaps would \
