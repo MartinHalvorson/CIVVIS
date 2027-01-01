@@ -191,6 +191,26 @@ while another rival's orders are carried out (`renew`). One that somebody's move
 broken by then is taken back and made again on a new board, so that nobody waits for it
 in its own turn. Each rival is checked at most twice in the turn of another.
 
+The plan of the rival that comes next is looked at ahead of all others, as soon as the
+orders of the one before it are done. If it is broken or missing, that turn is not given back
+before the new board is read (`following` and `holds`, at most two seconds, and 0.3 s if the
+core does not come to rest). From there on the core is at work, no board can be read, and
+the rival would begin to think only in its own turn.
+
+In your turn a plan made before it opened is looked at once: an emergency begins as a turn
+does. When every rival has its plan, one is looked at every half second, each at most every
+five seconds, and after each new plan twice as long after it (`recheck`), since what you do
+breaks plans as well.
+
+How long the planner works in a draw while another rival's orders are carried out depends on
+the computer (`gap`). The interface's scripts and the core share one lock, and the core needs it
+for every order. Beside 0, 6, 12, 20 and 30 ms of scripts in each draw an order took a fast
+Mac 12, 17, 23, 31 and 46 ms, while the length of a draw alone made no difference. So it is
+4 ms beside orders, 10 if the next rival has no plan yet, and 18 while the core only opens the
+next turn. On a slow computer an order takes the core 50 ms and a plan 7 s, so longer
+stretches save more than they cost: as long as a draw is without them, and twice that while
+nothing waits and the map stands still, up to 36 and 60 ms.
+
 The work must not show in your own turn. The scheduler first measures how long a
 draw takes without it, then works 1.5 to 10 ms in a draw and less as soon as draws
 get slower or come late (`allowance`). Below 45 draws a second it may use up to half
