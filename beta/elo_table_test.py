@@ -329,7 +329,7 @@ class OneTable(unittest.TestCase):
         # Its title (operator 2026-12-10: "change elo rankings to ELO
         # Leaderboard: Civ 6 no-cheat AI (and swaps to ...Civ 6 AI)").
         self.assertIn('<h2 class="res-side-title" id="home-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>', section)
-        self.assertIn('<a href="../steam-mod-civvis-ai-fix/#strategies" title="See playbooks and counterplay for all 8 CIVVIS AI strategies">Meet the 8 strategies</a>', section)
+        self.assertIn('<a href="../steam-mod-civvis-ai-fix/#strategies" title="See playbooks and counterplay for all 9 CIVVIS AI strategies">Meet the 9 strategies</a>', section)
         self.assertIn('<a href="../charts/elo-rankings/#elo-over-time" title="View historical Elo trend lines for CIVVIS strategies and Firaxis AI levels">Elo over time</a>', section)
         self.assertIn('<th class="is-n" scope="col" title="Rank in the currently sorted column (ties share a place; Human Dev sits unmedaled above the AI podium)"><span aria-label="Place">#</span></th>', section)
         self.assertIn(FAIR_MARKUP, section)

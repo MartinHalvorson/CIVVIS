@@ -37,7 +37,7 @@ local function networkLineup()
     return (mode == 1161765858 or mode == 20463770 or mode == -413661464
         or mode == 3881305832 or mode == 285185446)
         and (lineup == "mixed" or lineup == "split" or lineup == "strong" or lineup == "jack"
-            or lineup == "forward" or lineup == "foundry" or lineup == "site"
+            or lineup == "forward" or lineup == "foundry" or lineup == "tally" or lineup == "site"
             or lineup == "holy" or lineup == "tourist" or lineup == "moonshot" or lineup == "siege" or lineup == "swing")
 end
 -- The tutorial, the scenarios and the rulesets of other mods have rules of their own and opponents made for them.

@@ -6070,7 +6070,7 @@ window.civvisSeatLookOnly = TOMORROW;
 window.civvisSeatTracker = TOMORROW;
 // The player strategies the second world is given when the picker shows no
 // rating to rank them by, in the order they are tried.
-const STRANGE_RIVALS = ["siege", "moonshot", "holy", "tourist", "forward", "swing", "jack", "stock"];
+const STRANGE_RIVALS = ["siege", "moonshot", "holy", "tourist", "forward", "swing", "jack", "tally", "foundry", "stock"];
 // The highway's own colour: the board, and the line of the open turn.
 const STRANGE_GOLD = "#f3d27a";
 // The colours branches are given, in the order they are handed out. The
