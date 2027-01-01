@@ -3431,6 +3431,8 @@ impl Game {
             }
             return Some(mask);
         }
+        // A pair that names the later seat first is no war: `is_at_war` asks in order.
+        let in_order = || self.at_war.iter().filter(|(a, b)| a < b);
         let p_client = p.is_city_state();
         let mut direct_mask = 0u64;
         let mut ctrl_mask = 0u64;
@@ -3440,7 +3442,7 @@ impl Game {
             pid
         };
         if pid_ctrl == pid {
-            for &(a, b) in &self.at_war {
+            for &(a, b) in in_order() {
                 if a == pid && b < n {
                     direct_mask |= 1u64 << b;
                 } else if b == pid && a < n {
@@ -3474,7 +3476,7 @@ impl Game {
                 return Some(mask);
             }
         } else {
-            for &(a, b) in &self.at_war {
+            for &(a, b) in in_order() {
                 if a == pid && b < n {
                     direct_mask |= 1u64 << b;
                 } else if b == pid && a < n {

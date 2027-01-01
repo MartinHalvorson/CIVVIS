@@ -874,6 +874,8 @@ mod war_log;
 /// `game/war_pairs.rs`.
 mod war_pairs;
 pub use war_pairs::WarPairs;
+/// Whom each seat is at war with, kept. See `game/war_rows.rs`.
+mod war_rows;
 /// What fighting costs a people, and which cities pay it. See
 /// `game/war_weariness.rs`.
 mod war_weariness;
@@ -14316,50 +14318,12 @@ impl Game {
             .unwrap_or_default()
     }
 
-    /// Bitmask of players `0..players.len()` currently at war with `owner`
-    /// (when `players.len() <= 64`), cached for the active `QueryMemo` scope so
-    /// repeated ZOC, movement, and combat checks share one single-cycle lookup.
-    #[inline]
-    pub(super) fn war_mask_cached(&self, owner: usize) -> Option<u64> {
-        let n = self.players.len();
-        if n > 64 || owner >= n {
-            return None;
-        }
-        if let Some((cached, mask)) = self.memo.war_mask_last.get() {
-            if cached == owner {
-                return Some(mask);
-            }
-        }
-        let mask = self.war_mask_for(owner)?;
-        if self.memo.any_open() {
-            self.memo.war_mask_last.set(Some((owner, mask)));
-        }
-        Some(mask)
-    }
-
     /// Whether `pid` is at war with a living major civilization. A war with a
     /// city-state, the Barbarians or the Free Cities does not count.
     pub fn at_war_with_a_major(&self, pid: usize) -> bool {
         self.players
             .iter()
             .any(|other| other.alive && other.is_major() && self.is_at_war(pid, other.id))
-    }
-
-    #[inline]
-    pub fn is_at_war(&self, a: usize, b: usize) -> bool {
-        if a == b {
-            return false;
-        }
-        if let Some((cached, mask)) = self.memo.war_mask_last.get() {
-            let n = self.players.len();
-            if cached == a && b < n {
-                return (mask & (1u64 << b)) != 0;
-            }
-            if cached == b && a < n {
-                return (mask & (1u64 << a)) != 0;
-            }
-        }
-        self.is_at_war_uncached(a, b)
     }
 
     #[inline]
