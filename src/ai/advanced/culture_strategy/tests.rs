@@ -1832,16 +1832,70 @@ fn culture_carries_on_in_a_distant_war_but_defends_a_city_in_danger() {
     ai.keep_culture_plan(&g, 0, &mut plan);
     assert_eq!(plan.strategy, GrandStrategy::Recovery);
     g.players[0].civics.insert(crate::name!("nationalism"));
+    g.at_war.insert((0, 1));
+    g.board_written();
+    let cid = g.player_city_ids(0)[0];
     let mut town = plan.clone();
-    town.threatened_city = g.player_city_ids(0).first().copied();
-    ai.keep_culture_plan(&g, 0, &mut town);
-    assert_eq!(town.strategy, GrandStrategy::Recovery);
-    assert_eq!(ai.culture_tourism_research(&g, 0, &town), None);
+    town.threatened_city = Some(cid);
     ai.keep_culture_plan(&g, 0, &mut plan);
     assert_eq!(plan.strategy, GrandStrategy::Culture);
     assert_eq!(plan.target_player, Some(1));
     assert_eq!(plan.target_city, town.target_city);
     assert!(ai.culture_tourism_research(&g, 0, &plan).is_some());
+
+    // A warning alone holds the city's queue and the military research
+    // path. An actual attack keeps the empire in Recovery too.
+    for (last_attacked, expected) in [
+        (0, GrandStrategy::Culture),
+        (g.turn - 3, GrandStrategy::Recovery),
+        (g.turn - 4, GrandStrategy::Culture),
+    ] {
+        g.cities.get_mut(&cid).unwrap().last_attacked = last_attacked;
+        g.board_written();
+        let mut turn = town.clone();
+        ai.keep_culture_plan(&g, 0, &mut turn);
+        assert_eq!(turn.strategy, expected);
+        assert_eq!(turn.threatened_city, Some(cid));
+        assert_eq!(ai.culture_tourism_research(&g, 0, &turn), None);
+    }
+}
+
+#[test]
+fn an_active_military_counter_keeps_its_research_and_target() {
+    let mut g = board();
+    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    g.players[0].civics.insert(crate::name!("nationalism"));
+    g.players[0]
+        .techs
+        .extend([crate::name!("education"), crate::name!("currency")]);
+    let mut plan = recovering(&g);
+    plan.strategy = GrandStrategy::Conquest;
+    let target = plan.target_city;
+    ai.keep_culture_plan(&g, 0, &mut plan);
+    assert_eq!(plan.strategy, GrandStrategy::Conquest);
+    assert_eq!(plan.target_city, target);
+    assert_eq!(ai.culture_tourism_research(&g, 0, &plan), None);
+}
+
+#[test]
+fn a_major_war_brings_steel_forward_after_flight() {
+    let mut g = board();
+    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    let plan = recovering(&g);
+    g.players[0].techs.extend([
+        crate::name!("currency"),
+        crate::name!("education"),
+        crate::name!("industrialization"),
+        crate::name!("machinery"),
+    ]);
+    g.at_war.insert((0, 1));
+    g.board_written();
+    let next = |game: &Game| ai.culture_tourism_research(game, 0, &plan);
+    assert_eq!(next(&g), Some("flight"));
+    g.players[0].techs.insert(crate::name!("flight"));
+    assert_eq!(next(&g), Some("steel"));
+    g.players[0].techs.insert(crate::name!("steel"));
+    assert_eq!(next(&g), Some("radio"));
 }
 
 #[test]

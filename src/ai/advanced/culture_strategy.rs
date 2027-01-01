@@ -46,30 +46,51 @@ impl AdvancedAi {
             && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
     }
 
+    /// Only routine Expansion and Recovery can give way. In particular,
+    /// keep a Conquest plan that directly counters a rival's victory.
     fn can_press_for_culture(&self, g: &Game, pid: usize, plan: &StrategicPlan) -> bool {
         self.active_victory_target(g) == Some(VictoryTarget::Culture)
             && !self.lane_lost
-            && plan.threatened_city.is_none()
+            && matches!(
+                plan.strategy,
+                GrandStrategy::Culture | GrandStrategy::Expansion | GrandStrategy::Recovery
+            )
             && self.plays_culture_free_for_all(g, pid)
     }
 
     /// Nationalism opens the Faith reserve for Rock Bands. A distant war
     /// can leave that Faith in the treasury through the end of the game.
-    /// Use the Culture economy for this turn only, leaving the military
-    /// targets and the stored assessment intact.
+    /// Keep military targets and the stored assessment intact. A threat
+    /// still reserves the city and its military research. If any city was
+    /// also hit this turn or in the previous three, keep the wartime plan.
     pub(super) fn keep_culture_plan(&self, g: &Game, pid: usize, plan: &mut StrategicPlan) {
-        if plan.strategy != GrandStrategy::Culture
-            && g.players[pid].civics.contains(&crate::name!("nationalism"))
-            && self.can_press_for_culture(g, pid, plan)
+        if plan.strategy == GrandStrategy::Culture
+            || !g.players[pid].civics.contains(&crate::name!("nationalism"))
+            || !self.can_press_for_culture(g, pid, plan)
         {
-            plan.strategy = GrandStrategy::Culture;
+            return;
         }
+        if plan.threatened_city.is_some()
+            && g.cities.values().any(|city| {
+                city.owner == pid
+                    && city.last_attacked > 0
+                    && g.turn.saturating_sub(city.last_attacked) <= 3
+            })
+        {
+            return;
+        }
+        if plan.assessed_turn == g.turn {
+            crate::think!(self.journal(), Strategy, Strategy,
+                   "Keeping the Culture plan during {}", plan.strategy.as_str();
+                   "after Nationalism the economy can fund Rock Bands while the army keeps its targets");
+        }
+        plan.strategy = GrandStrategy::Culture;
     }
 
     /// Once Universities and Markets are open, invest in factories and
-    /// keep Archers upgradeable to Crossbowmen. Reach Radio and Computers
-    /// before doubling the Tourism from Writing. A city under threat keeps
-    /// the usual wartime research order.
+    /// keep Archers upgradeable to Crossbowmen. After Flight, a major
+    /// war brings Steel's Urban Defenses ahead of Radio and Computers.
+    /// A threatened city keeps the usual wartime research order.
     pub(super) fn culture_tourism_research(
         &self,
         g: &Game,
@@ -79,9 +100,16 @@ impl AdvancedAi {
         let known = &g.players[pid].techs;
         if !known.contains(&crate::name!("education"))
             || !known.contains(&crate::name!("currency"))
+            || plan.threatened_city.is_some()
             || !self.can_press_for_culture(g, pid, plan)
         {
             return None;
+        }
+        if known.contains(&crate::name!("flight"))
+            && !known.contains(&crate::name!("steel"))
+            && g.at_war_with_a_major(pid)
+        {
+            return Some("steel");
         }
         [
             "industrialization",
