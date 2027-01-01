@@ -6844,7 +6844,8 @@ well: a visit of one page takes 1.1 to 1.5 MB more, one of two pages 3.2 to 3.6 
   The whole engine may take thirty times that, or 0.3 s. By the pace of the first part that is from about 200 Mbit/s on a fast
   computer, 25 with 4 slow cores and 12 with 2. Up to 0.6 s (from about 75) the second part is played on meanwhile.
 - Everything else is as it was: on a slower line, for a visitor who saves data, where the first part was in the cache
-  and tells nothing of the line, in Safari and Firefox, which keep no such code, and for a browser that holds an older engine.
+  and tells nothing of the line, and in Safari and Firefox, which keep no such code. (For a browser that holds an older
+  engine see the next section.)
 - The engine must be this build's, or it would make nonsense of the memory, and its address answers with the newest build's
   whatever version is asked for. So its SHA-256 is held against its address first. If it is another, or does not come, the
   parts are fetched as before.
@@ -6882,3 +6883,47 @@ The page after it, medians, before and after:
 - Closed: up to 0.5 s without the second part. At 100 Mbit/s a fast computer's turn 20 comes 0.16 s later.
 - Chrome keeps no code for a file a page put in Cache Storage itself, of its own making or as it was fetched: a second visit
   optimised the same 424 functions as one without, against 144 where the file lies in the HTTP cache.
+
+## A visit after an update leaves the engine's code too (2027-01-01)
+
+A browser that was on the site before an update makes the new engine out of the one it holds: small differences, one for
+each part. Like a first visit before the section above, it played on the parts and left no code, and as the site is
+published several times a day, that is the visit of most who come back. The page after it compiled everything again.
+
+**The change.** Beside the differences for the parts the site has one that makes the whole new engine of the old one
+(`ENGINE_DELTAS` in `beta/shim.js`, in use before for other pages). Now it comes in place of those for the later parts, by the
+rule of the section above (`renewed` in `beta/worker.js`). It is also less to send: 363 KB, where the later parts' are 496.
+
+- The engine's own file is fetched when the page is idle, as it was before this. Chrome keeps the code beside that file, so
+  the worker hands over its code once the file is there.
+- A browser whose engine is some days old gets a difference for the first part alone, and then this build's own parts, as
+  before. Tried: the whole engine in place of those. None of seven visits with 4 slow cores took it, for by the pace of so
+  small a first file it seemed to take seconds.
+- The new engine's SHA-256 is held against its address here too. If the difference is another build's (the site was
+  published anew since the page was opened), or does not come, the parts are fetched as before.
+- Where the first difference was in the browser's cache it tells nothing of the line, and the parts are taken.
+- The world goes over to the whole engine as late as it can: when it asks for a turn the first part was not made for, or 2 s
+  after the new engine's code is ready (`WARM`). Tried first: as soon as that was ready, which was at the sixth turn. By then the
+  browser has optimised the code the world runs on, and another engine begins anew with code made in haste: turns 6 to 10
+  took half as long again on a fast computer (83 → 125 ms), and with 4 slow cores turn 10 came 0.76 ± 0.13 s later.
+
+Visits to the build before, then twice to this one, by turns with the page as it was, a fast line. Medians, and in brackets
+the new less the old in pairs, mean and its standard error:
+
+| | rounds | turn 2 | turn 10 | turn 20 | turn 30 |
+|---|---|---|---|---|---|
+| The page after it, 4 slow cores | 7 | 2.88 → 2.19 s (-0.41 ± 0.17) | 4.26 → 3.24 s (-0.74 ± 0.25) | 5.99 → 4.33 s (-1.38 ± 0.39) | 7.96 → 5.67 s (-1.82 ± 0.52) |
+| The page after it, 2 slow cores | 6 | 4.64 → 3.99 s (-0.63 ± 0.18) | 7.23 → 5.80 s (-1.38 ± 0.31) | 10.7 → 8.2 s (-2.44 ± 0.52) | 14.5 → 11.2 s (-2.93 ± 0.82) |
+| The page after it, 18 cores | 9 | 0.59 → 0.50 s (-0.11 ± 0.02) | 0.95 → 0.83 s (-0.13 ± 0.03) | 1.28 → 1.17 s (-0.17 ± 0.06) | 1.61 → 1.50 s (-0.21 ± 0.08) |
+| The visit itself, 4 slow cores | 15 | 3.12 → 3.05 s (-0.13 ± 0.10) | 4.58 → 4.45 s (-0.20 ± 0.11) | 6.95 → 7.0 s (-0.04 ± 0.12) | 9.12 → 9.03 s (-0.14 ± 0.15) |
+| The visit itself, 2 slow cores | 12 | 4.96 → 5.01 s (+0.12 ± 0.12) | 9.56 → 9.57 s (+0.12 ± 0.26) | 14.09 → 14.87 s (+0.43 ± 0.34) | 17.97 → 18.84 s (+0.58 ± 0.34) |
+| The visit itself, 18 cores | 18 | 0.45 → 0.45 s (-0.01 ± 0.01) | 0.65 → 0.65 s (+0.00 ± 0.02) | 0.93 → 0.95 s (+0.01 ± 0.02) | 1.22 → 1.23 s (+0.01 ± 0.02) |
+
+- With 2 slow cores the visit itself leans later after turn 10. Probably the new engine's code is made anew there with no core
+  to spare for it; that was not measured. The page after it gains five times as much.
+- The same game: the whole `/state` of an update visit at turns 116 and 172 is, in all its 83 parts, that of a new engine which
+  plays the same seed from its start.
+- Closed: the second part played on while the whole is waited for. Turn 10 came 85 ± 19 ms later on a fast computer.
+- Closed: this late change on first visits too. With 4 slow cores turn 10 came 0.23 ± 0.13 s sooner and turn 30 0.33 ± 0.16 later.
+- Closed: three turns played on the copy of the world in place of one. No difference at turns 10 and 20.
+

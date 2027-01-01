@@ -134,7 +134,7 @@
     const { turns, cut, versions, from } = ENGINE_STARTS;
     const held = Object.keys(from).find((version) => new URL(ENGINE_DELTAS[version], here).href === ENGINE_FROM.delta);
     return held ? { parts: from[held].parts.map((part) => new URL(part, here).href), bytes: from[held].bytes,
-      turns, cut, versions, held: false, from: ENGINE_FROM.held } : null;
+      turns, cut, versions, delta: ENGINE_FROM.delta, held: false, from: ENGINE_FROM.held } : null;
   })();
 
   // Everything the engine answers. A path not in here is a real file, such as

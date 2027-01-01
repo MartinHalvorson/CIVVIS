@@ -331,6 +331,10 @@ function laidOut(pieces) {
 // after a first visit shows its tenth turn 1.2 s sooner for it and its twentieth 2 s,
 // with two 2.7 and 4 s, and the first visit's own twentieth comes no later.)
 //
+// A browser that holds an older engine has less to wait for: the difference that makes
+// this one whole of it (`delta`), 0.36 MB where those that make the later parts are 0.5.
+// The file itself is fetched when the page is idle, as it was, and the code goes with it.
+//
 // A part that is not to be had (the site was published anew since the page was
 // opened) leaves an engine that would stop sooner or later, so the whole one
 // is fetched in its place and takes over in the same way.
@@ -344,8 +348,10 @@ function laidOut(pieces) {
 let halves = null;
 const SOON = 300, NOW = 80;
 // How long the whole engine may take to come, in ms, or in times of that first code,
-// if that is more. And how much more of it there is to send than of the first part.
-const STRAIGHT = 300, MEANWHILE = 600, FIRST_CODES = 30, TIMES = 2.5;
+// if that is more. And how much more of it there is to send than of the first part: its
+// difference from an older one is 1.3 to 2.5 times what makes that part (`DIFFERS`). And
+// how long a world that can go on without that one does so, once its code is made.
+const STRAIGHT = 300, MEANWHILE = 600, FIRST_CODES = 30, TIMES = 2.5, DIFFERS = 2, WARM = 2000;
 // What a watched opening asks by itself, and all that is asked of a stage before
 // the last (`stagesOf`): what else a visitor or another page of the site may ask
 // first waits for the whole of the first part, which is made for that as well,
@@ -383,7 +389,7 @@ function hurried(all = false) {
 async function inHalves(wasmUrl, sent) {
   const { bytes, turns, cut = 1, opens, held, from } = sent, stages = [bytes[0]].flat(), sizes = bytes.flat(), ends = endsOf(stages);
   const about = { of: ends.at(-1) }, modules = [];
-  let now = null, runs = null, passed = 0, next = null, attempt = 0, due = () => 0, inOne = false;
+  let now = null, runs = null, passed = 0, next = null, attempt = 0, due = () => 0, inOne = false, lies = false;
   const comes = () => { now.next = new Promise((resolve) => { next = resolve; }); };
   // The page counts this as the first part being in.
   const plays = () => {
@@ -410,8 +416,14 @@ async function inHalves(wasmUrl, sent) {
       hand.postMessage({ rehearse: { module, memory, asked } }, [memory]);
     };
     // One that comes while a world plays is put to work once its code is made
-    // ("code made aside"), or as soon as the world can go no further without it.
-    if (at >= stages.length && ready && !now.wanted) await Promise.race([ready, new Promise((resolve) => { now.hurry = resolve; })]);
+    // ("code made aside"), or as soon as the world can go no further without it. An
+    // engine made of an older one is ready long before that, and later put to work
+    // (`WARM`): the browser has optimised what the world runs on by then, and begins
+    // anew with another.
+    if (at >= stages.length && ready && !now.wanted) {
+      const further = new Promise((resolve) => { now.hurry = resolve; });
+      await Promise.race([whole && !one.lies ? ready.then(() => new Promise((resolve) => setTimeout(resolve, WARM))) : ready, further]);
+    }
     if (now) now.rehearse = null;
     if (whole) {
       const fresh = await instanceOf(module);
@@ -421,6 +433,7 @@ async function inHalves(wasmUrl, sent) {
       runs = fresh;
       modules.splice(0, modules.length, module);
       inOne = true;
+      ({ lies = false } = one);
       now.staged = false;
       next();
       return;
@@ -460,8 +473,8 @@ async function inHalves(wasmUrl, sent) {
   now.rest = all.then(() => {
     compiled = inOne ? modules[0] : modules;
     behind = null;
-    if (inOne) keepCode(wasmUrl);
-    tell({ behind: true, attempt, held: true, ...(inOne && { whole: true }), ...(from && { patched: true }) });
+    if (lies) keepCode(wasmUrl);
+    tell({ behind: true, attempt, held: true, ...(lies && { whole: true }), ...(from && { patched: true }) });
   }).catch(async (error) => {
     now.whole = await arrived(wasmUrl, {}, now.plays ? { behind: true } : {});
     compiled = now.whole.module;
@@ -485,6 +498,14 @@ async function itself(wasmUrl, about, coming) {
   return come;
 }
 
+// The same out of an older one.
+async function renewed(wasmUrl, old, delta, about, coming) {
+  const wanted = wantedOf(wasmUrl), { bytes: sent, attempt } = await arrived(delta, null, about, false, coming);
+  const bytes = applyEngineDelta(old, await unzipped(sent));
+  if (await versionOf(bytes) !== wanted) throw new Error("the patched engine is not this build's");
+  return { module: await WebAssembly.compile(bytes), attempt };
+}
+
 // Where each of the first part's stages ends in the one file they are in.
 function endsOf(stages) {
   let end = stages.length > 1 ? 5 + 4 * stages.length : 0;
@@ -496,8 +517,9 @@ function endsOf(stages) {
 // or without a module if it is passed over, and before each but the first how
 // long it will be (`due`). `compile` makes a module of a part, and is given the
 // first of them too. Where the whole engine (of `size` bytes) comes in place of the
-// later ones it is the last that is put, as `whole`.
-async function bring({ wasmUrl, whole: size, parts: [first, ...later], bytes, turns, opens, cut = 1, held, from, versions }, about, put, compile = (part) => WebAssembly.compile(part)) {
+// later ones it is the last that is put, as `whole`, and `lies` says that its file
+// is in the browser's cache.
+async function bring({ wasmUrl, whole: size, delta, parts: [first, ...later], bytes, turns, opens, cut = 1, held, from, versions }, about, put, compile = (part) => WebAssembly.compile(part)) {
   // How long this thread was at work since then: what came meanwhile lay there
   // unseen, and the line is no slower for it.
   const spent = busyMs, worked = () => busyMs - spent + putIn;
@@ -547,19 +569,20 @@ async function bring({ wasmUrl, whole: size, parts: [first, ...later], bytes, tu
       await file;
       // (A first part out of the browser's cache says nothing of the line.)
       const [lay] = performance.getEntriesByName ? performance.getEntriesByName(new URL(first, self.location.href).href).slice(-1) : [];
-      const { userAgentData, connection } = self.navigator, within = TIMES * took;
-      if (size && userAgentData && !(connection && connection.saveData) && !(lay && lay.transferSize === 0) && !held && !from && cut > at && within < Math.max(MEANWHILE, able)) {
-        const coming = {}, file = itself(wasmUrl, { behind: true, of: size }, coming).catch(() => null);
-        all = { file, coming, for: within < Math.max(STRAIGHT, able) ? at : cut };
+      const { userAgentData, connection } = self.navigator, times = delta ? DIFFERS : TIMES, within = times * took;
+      if ((delta || size) && userAgentData && !(connection && connection.saveData) && !(lay && lay.transferSize === 0) && !held && cut > at && within < Math.max(MEANWHILE, able)) {
+        const coming = {}, whole = delta ? times * end : size, about = { behind: true, of: whole };
+        const file = (delta ? renewed(wasmUrl, old, delta, about, coming) : itself(wasmUrl, about, coming)).catch(() => null);
+        all = { file, coming, whole, times, for: within < Math.max(STRAIGHT, able) ? at : cut };
       }
     }
     if (all && at === all.for) {
-      // (By the same pace: the first part was as much to send as one of its `TIMES` pieces.)
-      const { file, coming } = all, pace = () => (took + coming.at - coming.since) / (size / TIMES + coming.bytes);
-      put({ due: () => (size - coming.bytes) * pace() - (performance.now() - coming.at) });
+      // (By the same pace: the first file was as much to send as one of its `times` pieces.)
+      const { file, coming, whole, times } = all, pace = () => (took + coming.at - coming.since) / (whole / times + coming.bytes);
+      put({ due: () => (whole - coming.bytes) * pace() - (performance.now() - coming.at) });
       const come = await file;
       if (come) {
-        await put({ at, module: come.module, attempt: come.attempt, whole: true });
+        await put({ at, module: come.module, attempt: come.attempt, whole: true, lies: !delta });
         return;
       }
       // It was not to be had, and the parts may be: on with this one.
