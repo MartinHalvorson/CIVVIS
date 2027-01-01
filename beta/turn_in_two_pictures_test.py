@@ -252,6 +252,36 @@ assert.equal(refresh(), 'panels, turn 2 complete, ask');
 assert.equal(asked, reads + 2);
 """)
 
+    def test_a_light_map_already_moved_with_the_camera(self):
+        picture = cut("const WATCH_ANIMATION_SHARE =", "\n") + r"""
+window.__civvisBeta = {};
+worldTurnsAlone = true;
+const spinRunning = () => true, angles = [], advanceUserCameraMotion = now => angles.push(now);
+give = {trail: {}, pace: 0};
+Object.assign(specPending, give);
+drawCost = MAP = 4; PANELS = 16; turnCost = MAP + PANELS;
+const start = clock, reads = asked;
+assert.equal(refresh(), 'map');
+assert.equal(asked, reads);
+assert.equal(refresh(), 'panels, turn 1 complete, ask');
+assert.equal(asked, reads + 1);
+assert.equal(turnCost, 20);
+assert.equal(refresh(0), '', 'the panels still cost their full 16 ms');
+clock = start + 41;
+"""
+        self.run_page("const animationRefreshMs = 1000 / 60;\n" + picture + r"""
+assert.equal(refresh(), 'map', 'at 40 percent, 16 ms of panels earn a turn after 40 ms');
+assert.deepEqual(angles, [start, start + 41]);
+assert.equal(asked, reads + 1);
+""")
+        self.run_page("const animationRefreshMs = 1000 / 120;\n" + picture + r"""
+assert.equal(refresh(0), '', '4 ms is more than a quarter of a refresh at 120 Hz');
+clock = start + 51;
+assert.equal(refresh(), 'map', 'the full 20 ms earned a turn after 50 ms');
+assert.deepEqual(angles, [start, start + 51]);
+assert.equal(asked, reads + 1);
+""")
+
     def test_a_hand_or_a_stopped_globe_keeps_the_animation_time(self):
         self.run_page(r"""
 window.__civvisBeta = {};
