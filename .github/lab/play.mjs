@@ -16,15 +16,15 @@ function ask(method, p, body, raw) {
 }
 const worlds = {default:{num_players:4,num_city_states:6,width:75,height:32,map_script:'tenins_ball'}, six:{num_players:6,num_city_states:9,width:74,height:46,map_script:'continents'}, eight:{num_players:8,num_city_states:12,width:84,height:54,map_script:'continents'}};
 const drop = ['server_commit','server_commit_time','server_built_at','server_instance','server_artifact_bytes','turn_compute_ms'];
-let out;
+let out; const perTurn = [];
 for (let g = 0; g < Number(gamesText); g++) {
   ask('POST', '/new', {seed, ...worlds[roster], map_topology: topo, game_speed:'online', max_turns:250, spectate:true, paused:false, force:true});
   ask('POST', '/pace', {ms:0, paused:false});
   let s = ask('GET', '/state?painted=&viewer=h&think=0'), cur = s.ai_reasoning?.cursor ?? 0, early = 0, late = 0, nl = 0;
-  const h = createHash('sha256');
+  const h = createHash('sha256'); const times = []; perTurn.push(times);
   while (!s.finished && s.turn < limit) {
     const held = `${s.seed}:${s.turn}:0:${s.frame_sequence}`;
-    const n = ask('GET', `/state?painted=&viewer=h&have=${held}&think=${cur}`); const t = ms;
+    const n = ask('GET', `/state?painted=&viewer=h&have=${held}&think=${cur}`); const t = ms; times.push([n.turn, +t.toFixed(3)]);
     if (n.turn > 100) { late += t; nl++; } else early += t;
     cur = n.ai_reasoning?.cursor ?? cur; for (const k of drop) delete n[k];
     if (g === 0) h.update(JSON.stringify(n));
@@ -33,4 +33,4 @@ for (let g = 0; g < Number(gamesText); g++) {
   const save = createHash('sha256').update(ask('GET', '/save', undefined, true)).digest('hex').slice(0, 12);
   out = {seed, roster, turn: s.turn, victory: s.victory_type, frames: g === 0 ? h.digest('hex').slice(0, 12) : out.frames, save, early: +early.toFixed(1), late: +late.toFixed(1), lateTurns: nl};
 }
-console.log(JSON.stringify(out));
+console.log(JSON.stringify({...out, perTurn}));

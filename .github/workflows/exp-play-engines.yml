@@ -16,12 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         games:
-          - six:7311001:planet default:7:planet
-          - six:7311002:planet default:8:planet
-          - six:7311003:planet default:9:planet
-          - six:7311004:planet default:10:planet
-          - six:7311005:planet eight:7311006:planet
-          - six:7311007:flat default:11:flat
+          - six:7311001:planet
+          - six:7311002:planet
+          - default:8:planet
+          - default:7:planet
     steps:
       - uses: actions/checkout@v4
         with:
