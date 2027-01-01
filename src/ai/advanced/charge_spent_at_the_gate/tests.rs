@@ -281,10 +281,14 @@ fn large_nobarb_gate_skips_won_transit_civ_unless_assigned_to_widen_it() {
     g.players[0].explored.extend(g.map.tiles.keys().copied());
 
     // Civ 1 is already buffered (4 of 5 cities follow our faith, `>= 5/2 + 2`);
-    // Civ 2 is the final unconverted holdout farther east.
+    // Civ 2 is the final unconverted holdout farther east, and the other three
+    // rivals are converted.
     Arc::make_mut(&mut g.observed_majority_religion).insert(0, FAITH.into());
     Arc::make_mut(&mut g.observed_majority_religion).insert(1, FAITH.into());
     Arc::make_mut(&mut g.observed_majority_religion).insert(2, "Shinto".into());
+    for rival in 3..6 {
+        Arc::make_mut(&mut g.observed_majority_religion).insert(rival, FAITH.into());
+    }
     g.record_contact(0, 1);
     g.record_contact(0, 2);
     for pos in [(14, 8), (14, 13), (14, 18), (14, 23)] {
@@ -333,6 +337,19 @@ fn large_nobarb_gate_skips_won_transit_civ_unless_assigned_to_widen_it() {
     assert!(!spreads(&ai, &g, marcher));
     assert_eq!(ai.corps_errand(&g, 0, widener, FAITH), Some((20, 8)));
     assert!(spreads(&ai, &g, widener));
+
+    // With four rivals still to convert it is no match point, also while we
+    // have not met three of them, or are at war with them.
+    let mut early = g.clone();
+    for rival in 3..6 {
+        Arc::make_mut(&mut early.observed_majority_religion).insert(rival, "Shinto".into());
+    }
+    assert!(spreads(&ai, &early, marcher));
+    for rival in 3..6 {
+        early.record_contact(0, rival);
+        early.at_war.insert((0, rival));
+    }
+    assert!(spreads(&ai, &early, marcher));
 
     // Once Civ 2 is also converted, any passing spreader with spare charges
     // spends at the gate as before.
