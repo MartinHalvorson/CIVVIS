@@ -15,11 +15,14 @@
 //               The engine's code is taken in the straight stretches that are
 //               run from their first instruction to their last or not at all,
 //               and that is 22% of them (2026-12-31). It runs by itself.
-//               It is of use before all of it is in, for it comes in three
+//               It is of use before all of it is in, for it comes in four
 //               stages, one after the other in the one file (`staged`): on the
-//               first, less than half of it to download, a world is made and
-//               no turn played; on the second it takes its first two turns;
-//               and the third is all of it.
+//               first, 0.5 MB of its 1.8 to download, a world is made and no
+//               turn played; on the second it takes its first two turns; the
+//               third is all of its code; and the fourth is no code, but what
+//               the engine has in its memory from the start and no opening has
+//               read by then (`unread`). That is two thirds of it: what the
+//               panels say, and the names of what a young world has not.
 //   the second  the engine again, on the memory, the table and the variables
 //               of the first, with what the openings run by turn 30: a line
 //               brings the code of a turn sooner than a watched world plays
@@ -46,7 +49,10 @@
 //
 // Where something was left out stands the instruction that stops the engine.
 // So what turns out to be wanted before its part is in is no wrong answer:
-// worker.js waits for the rest and asks everything again.
+// worker.js waits for the rest and asks everything again. Data that is not
+// there stops nothing. So until it is, worker.js asks nothing but what was
+// counted, in the worlds that were counted, and each of those is played here
+// without it and has to come out the same.
 //
 // The later parts are sent as what they have that the ones before them had not
 // (the format of beta/engine_delta.mjs), so that nothing is downloaded twice.
@@ -102,6 +108,9 @@ export const PARTS = ["first", "second", "third", "fourth", "fifth"];
 /// Which stretches the parts that are cut have, a byte each: left beside the parts for
 /// engine_delta.mjs, which takes it away (`comesBack`).
 export const STRETCHES = "stretches";
+/// What of the engine's data comes later (`unread`), two 32-bit numbers a piece: left
+/// there for it as well.
+export const LATER = "later";
 /// The later parts' own section: how the engine is made of them all.
 export const NOTE = "civvis.whole";
 /// What the first part begins with where it is in stages (`staged`).
@@ -114,7 +123,7 @@ export const STAGED = "CVS1";
 /// after that.
 export const LIMITS = [1, 3, 10, 30, 50, 100];
 /// How many of the limits the first part has a stage for: an engine each, laid
-/// end to end in the one file (`staged`).
+/// end to end in the one file (`staged`), and the data that comes later after them.
 export const STAGES = 3;
 /// How many of the limits have an engine of their own that is cut to what is
 /// wanted by then (`early`). The next one has whole functions, for good.
@@ -130,6 +139,11 @@ export const LONG = { seed: 7701, turns: 130 };
 export const BUSY = 3000;
 /// How many bytes a stretch has to have to be worth leaving out, or copying.
 export const WORTH = 12;
+/// And how many a piece of the engine's data, which is sent with its address.
+export const PIECE = 32;
+/// How far below the first byte of that data a game was seen to change (`unread`)
+/// nothing is left out: what else may change lies there.
+export const CLEAR = 16384;
 
 /// Chrome counts the functions of a module that are shorter than this many
 /// bytes. Where they are half of it or more it takes the module for one whose
@@ -142,7 +156,7 @@ export const WORTH = 12;
 export const TINY = 50;
 
 const CUSTOM = 0, TYPES = 1, IMPORTS = 2, FUNCTIONS = 3, TABLES = 4, MEMORY = 5, GLOBALS = 6, EXPORTS = 7, START = 8,
-  ELEMENTS = 9, CODE = 10;
+  ELEMENTS = 9, CODE = 10, DATA = 11;
 const ENTERED = "__entered";
 const MAGIC = Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0);
 
@@ -258,7 +272,22 @@ export function engineOf(bytes) {
     bodies.push({ from, start, end: reader.at });
   });
   if (bodies.length !== types.length) throw new Error("the engine's functions and their code differ in number");
-  return { bytes, all, takes, types, table, memory, named, globals, exported, kept, segments, bodies, ...stretched(bytes, bodies) };
+
+  // What its memory holds from the start, a piece at a time: where in memory,
+  // and where in the module. One that is not laid out so, in order, is not cut.
+  let data = [];
+  if (one(DATA)) {
+    reader = open(DATA);
+    each(reader, () => {
+      if (data && reader.number() !== 0) data = null;
+      if (!data) return;
+      const at = constant(reader), size = reader.number(), last = data.at(-1);
+      if (at === null || (last && at < last.at + last.size)) data = null;
+      else data.push({ at, from: reader.at, size });
+      reader.at += size;
+    });
+  }
+  return { bytes, all, takes, types, table, memory, named, globals, exported, kept, segments, bodies, data: data ?? [], ...stretched(bytes, bodies) };
 }
 
 /// Past a function's variables, to its first instruction.
@@ -331,6 +360,99 @@ export function placeNotes(wasm, first) {
     calls.forEach((count, which) => { if (count) ran[first[which]] = 1; });
     return { calls, ran };
   };
+}
+
+/// The engine's data as it lies in memory, from `base` on.
+export function dataOf({ bytes, data }) {
+  if (!data.length) return { base: 0, image: new Uint8Array(0) };
+  const base = data[0].at, last = data.at(-1), image = new Uint8Array(last.at + last.size - base);
+  for (const { at, from, size } of data) image.set(bytes.subarray(from, from + size), at - base);
+  return { base, image };
+}
+
+/// How many bytes each of the instructions from 0x28 on reads.
+const READS = [4, 8, 4, 8, 1, 1, 2, 2, 1, 1, 2, 2, 4, 4];
+
+/// The engine with a byte for each of its data's that says if it was read, by an
+/// instruction or as part of a block that was copied. They lie in the memory it
+/// is given first (`placeMarks`). Null for an engine that reads in ways this does not
+/// know, or has no data.
+export function marking(engine) {
+  const { bytes, all, takes, types, memory, bodies, first, begins, data } = engine, { base, image } = dataOf(engine);
+  if (!data.length) return null;
+  const marks = memory * 65536, MARK = bodies.length, COPY = MARK + 1, code = [leb(bodies.length + 2)];
+  let known = true;
+  bodies.forEach(({ start, end }, which) => {
+    const reader = new Reader(bytes, begins[first[which]]), body = [];
+    let from = start;
+    while (reader.at < end) {
+      const at = reader.at, op = step(reader), width = READS[op - 0x28], its = new Reader(bytes, at + 1);
+      if (width) {
+        if (its.number() & 64) known = false;
+        body.push(bytes.subarray(from, at), [0x41, ...signed(its.number() | 0), 0x41, width, 0x10, ...leb(MARK)]);
+        from = at;
+      } else if (op === 0xfc) {
+        const what = its.number();
+        if (what === 10) {
+          body.push(bytes.subarray(from, at), [0x10, ...leb(COPY)]);
+          from = reader.at;
+        } else if (what === 8) known = false;
+      } else if (op === 0xfd) {
+        const what = its.number();
+        if (what <= 10 || (what >= 84 && what <= 87) || what === 92 || what === 93) known = false;
+      }
+    }
+    body.push(bytes.subarray(from, end));
+    code.push(leb(lengthOf(body)), ...body);
+  });
+  if (!known) return null;
+  // Within the data, by how far from where it begins: if (at < its size) mark.
+  const within = (size) => [0x41, ...signed(base), 0x6b, 0x22, 3, 0x41, ...signed(image.length), 0x49, 0x04, 0x40,
+    0x20, 3, 0x41, ...signed(marks), 0x6a, 0x41, 1, ...size, 0xfc, 11, 0, 0x0b];
+  // No further than the data goes: the lesser of the size and what is left.
+  const left = [0x41, ...signed(image.length), 0x20, 3, 0x6b], lesser = [0x20, 2, ...left, 0x20, 2, ...left, 0x49, 0x1b];
+  // (address, offset, width) -> address, and (to, from, size) as the instruction takes them.
+  const mark = [1, 1, 0x7f, 0x20, 0, 0x20, 1, 0x6a, ...within([0x20, 2]), 0x20, 0, 0x0b];
+  const copy = [1, 1, 0x7f, 0x20, 1, ...within(lesser), 0x20, 0, 0x20, 1, 0x20, 2, 0xfc, 10, 0, 0, 0x0b];
+  for (const body of [mark, copy]) code.push([...leb(body.length), ...body]);
+  const longer = (found, more) => {
+    const old = new Reader(bytes, found.from), had = old.number();
+    return section(found.id, [leb(had + 2), bytes.subarray(old.at, found.end), more]);
+  };
+  return joined([MAGIC, ...all.filter((found) => found.name !== HINTS).flatMap((found) =>
+    found.id === TYPES ? longer(found, [0x60, 3, 0x7f, 0x7f, 0x7f, 1, 0x7f, 0x60, 3, 0x7f, 0x7f, 0x7f, 0])
+      : found.id === FUNCTIONS ? longer(found, [...leb(takes.length), ...leb(takes.length + 1)])
+        : found.id === CODE ? section(CODE, code) : [bytes.subarray(found.start, found.end)])]);
+}
+
+/// Gives that engine the memory its marks lie in, before it asks for any, and says
+/// which of its data has been read whenever it is asked.
+export function placeMarks(wasm, { memory }, size) {
+  // (And a little more: the last byte may be the first of eight.)
+  if (wasm.memory.grow(Math.ceil((size + 8) / 65536)) !== memory) throw new Error("the engine's memory is not as large as it says");
+  return () => new Uint8Array(wasm.memory.buffer.slice(memory * 65536, memory * 65536 + size));
+}
+
+/// What of the engine's data may come after all the code of the first part, as the
+/// stretches of the module's bytes it is in: what no opening `read` on that code (a
+/// byte each, in any of the memories it was counted in), and no game ever changes.
+/// The engine writes at the end of its data only, from `changed` on.
+///
+/// To read what is not there is no fault that stops an engine, as it is to run what
+/// is not. So nothing is asked before it is in but what was counted (`OPENS` in
+/// worker.js), of the worlds that were counted.
+export function unread({ bytes, data }, read, changed) {
+  const found = [], until = changed - CLEAR, base = data.length ? data[0].at : 0;
+  for (const { at, from, size } of data) {
+    for (let begins = 0; begins < size;) {
+      let ends = begins, some = false;
+      while (ends < size && at + ends < until && !read[at + ends - base]) some = bytes[from + ends++] !== 0 || some;
+      // (Nothing but zeros are as well there.)
+      if (some && ends - begins >= PIECE) found.push([from + begins, from + ends]);
+      begins = ends + 1;
+    }
+  }
+  return found;
 }
 
 // ----------------------------------------------------------------- splitting
@@ -513,10 +635,11 @@ function gaps({ bytes, bodies, first, begins }, has, which) {
 /// The parts. `when[i]` says which of those with whole functions has function
 /// i, from 0 (`short`). With `cuts` they come after a first one that has only
 /// that much of the engine (`early`), or after one for each of them; without,
-/// they are what a page of an older revision takes. `files` are the parts as
-/// they are sent.
-export function halved(engine, when, cuts = []) {
-  const { bytes, all, takes, types, table, memory, named, globals, kept, segments, bodies, first } = engine;
+/// they are what a page of an older revision takes. `later` is what of the
+/// engine's data comes after the last of its stages (`unread`): the first has zeros
+/// there. `files` are the parts as they are sent.
+export function halved(engine, when, cuts = [], later = []) {
+  const { bytes, all, takes, types, table, memory, named, globals, kept, segments, bodies, first, data } = engine;
   // The names the parts give what they share say which engine they are parts
   // of: a part of another build's is not taken.
   const mark = sha256(bytes).slice(0, 16);
@@ -580,6 +703,26 @@ export function halved(engine, when, cuts = []) {
     return section(CUSTOM, [text(NOTE), where, leb(added.length), ...added.map((one) => one.flatMap(leb))]);
   };
 
+  // The engine's data without what comes later, and that by itself.
+  const lacking = (found) => {
+    const out = [];
+    let from = found.start;
+    for (const [begins, ends] of later) {
+      out.push(bytes.subarray(from, begins), new Uint8Array(ends - begins));
+      from = ends;
+    }
+    return [...out, bytes.subarray(from, found.end)];
+  };
+  const brings = () => {
+    if (!later.length) return [];
+    let which = 0;
+    return section(DATA, [leb(later.length), ...later.flatMap(([begins, ends]) => {
+      while (data[which].from + data[which].size <= begins) which++;
+      const { at, from } = data[which];
+      return [[0, 0x41, ...signed(at + begins - from), 0x0b, ...leb(ends - begins)], bytes.subarray(begins, ends)];
+    })]);
+  };
+
   const modules = [];
   let shortened = 0;
   if (cuts.length) {
@@ -599,17 +742,22 @@ export function halved(engine, when, cuts = []) {
       return [leb(lengthOf(body)), ...body];
     })]);
     modules.push([MAGIC, ...all.filter((found) => found !== rare).flatMap((found) =>
-      found.id === EXPORTS ? longer(found, [theTable, ...theVariables]) : found.id === CODE ? cut(cuts[0]) : [as(found)])]);
+      found.id === EXPORTS ? longer(found, [theTable, ...theVariables]) : found.id === CODE ? cut(cuts[0])
+        : found.id === DATA ? lacking(found) : [as(found)])]);
     // Another that is cut is the engine on what the first has: it fills the
     // table with its own functions, and leaves the memory as it is.
     for (const has of cuts.slice(1)) {
       modules.push([MAGIC, as(find(TYPES)), ...taken(), as(find(FUNCTIONS)), ...longer(find(EXPORTS), [theTable, ...theVariables], false),
         as(find(ELEMENTS)), ...cut(has), ...noted(-1)]);
+      // What the first had not of the engine's data is no engine: the game goes on
+      // from the one it is on, and nothing has to be compiled for it.
+      if (modules.length === STAGES && later.length) modules.push([MAGIC, ...section(IMPORTS, [leb(1), shared(named, [2, 0, ...leb(memory)])]), ...brings()]);
     }
-    // And so is the first of those with whole functions.
+    // And so is the first of those with whole functions. It has that data as
+    // well, for an engine that is made without the ones that are cut.
     modules.push([MAGIC, as(find(TYPES)), ...taken(), as(find(FUNCTIONS)), ...section(TABLES, [leb(1), [0x70, 0, ...leb(links.length)]]),
       ...longer(find(EXPORTS), [[...text(LINKS), 1, 1], theTable, ...theVariables], false), ...longer(find(ELEMENTS), [linked(0)], false),
-      ...(rare ? [as(rare)] : []), ...code(0), ...noted(0)]);
+      ...(rare ? [as(rare)] : []), ...code(0), ...brings(), ...noted(0)]);
   } else {
     // The first part is the engine with the emptied functions in place of the
     // real ones, and three of its lists longer at the end.
@@ -636,10 +784,11 @@ export function halved(engine, when, cuts = []) {
       ...section(ELEMENTS, [leb(filled.length), ...filled]), ...(rare ? hintsOf(bytes, rare, (which) => part[which] === mine) : []),
       ...code(mine), ...noted(mine)]);
   }
-  const parts = modules.map(joined), count = (its) => bodies.filter((_, which) => its(which)).length;
+  const parts = modules.map(joined), count = (its) => bodies.filter((_, which) => its(which)).length, begun = cuts.map((has) => count((which) => has[first[which]]));
+  if (later.length) begun.splice(STAGES, 0, 0);
   return {
     modules, parts, files: cuts.length ? sent(bytes, modules, parts) : parts, used, links: links.length, shortened,
-    functions: [...cuts.map((has) => count((which) => has[first[which]])), ...used.map((_, mine) => count((which) => part[which] === mine))],
+    functions: [...begun, ...used.map((_, mine) => count((which) => part[which] === mine))],
   };
 }
 
@@ -709,13 +858,16 @@ function knownWith(bytes, module, known, held) {
 /// lie in the old (`stretches` in engine_delta.mjs), so nothing is searched for
 /// here either: with `make` the two there were then were an eighth larger
 /// (2026-12-31).
-export function comesBack(engine, stretches) {
+export function comesBack(engine, stretches, pieces = []) {
   const { bytes, begins } = engine, cuts = [];
   for (let from = 0; from < stretches.length; from += begins.length) cuts.push(stretches.subarray(from, from + begins.length));
-  const { modules, parts } = halved(engine, engine.bodies.map(() => 0), cuts);
+  const later = Array.from({ length: pieces.length / 2 }, (_, which) => [...pieces.slice(2 * which, 2 * which + 2)]);
+  const { modules, parts } = halved(engine, engine.bodies.map(() => 0), cuts, later);
   // How far a watched opening goes on them: a page that has one cut knows that
   // of the second limit (`publish`).
-  return { parts, turns: LIMITS.slice(CUT - cuts.length, CUT), from: (old, lies) => {
+  const turns = LIMITS.slice(CUT - cuts.length, CUT);
+  if (later.length) turns.splice(STAGES, 0, LIMITS[STAGES - 1]);
+  return { parts, turns, stages: cuts.length === CUT ? STAGES + (later.length ? 1 : 0) : 1, from: (old, lies) => {
     let known = [], held = old;
     return modules.map((module, mine) => {
       const made = difference(bytes, module, known, held, { old, lies });
@@ -819,14 +971,17 @@ export async function together(...parts) {
 
 /// `wholeEngine` of a lane's own worker.js, or null where it has none.
 /// How many parts it names says of which revision it is: two (2026-12-25),
-/// one and the others (2026-12-31), or none by itself, the parts as sent.
+/// one and the others (2026-12-31), or none by itself, the parts as sent. And
+/// whether it knows of stages, of data that comes with the last of them, and of
+/// what is not asked before that is in (`AFTERWARDS`).
 export function workersWhole(source) {
   if (!/\bfunction wholeEngine\(/.test(source)) return null;
   const self = { postMessage() {}, addEventListener() {} };
   const context = vm.createContext({ self, performance, setTimeout, clearTimeout, TextEncoder, TextDecoder, URL, console, WebAssembly });
   vm.runInContext(source, context, { filename: "worker.js" });
   if (typeof context.wholeEngine !== "function") return null;
-  return Object.assign(context.wholeEngine, { stages: typeof context.stagesOf === "function" });
+  return Object.assign(context.wholeEngine, { stages: typeof context.stagesOf === "function",
+    data: typeof context.dataIn === "function", waits: source.includes("const AFTERWARDS = ") });
 }
 
 // ------------------------------------------------------------------- playing
@@ -877,6 +1032,10 @@ export function watched(ask, turns, sight = "", drawn = null, seen = () => {}, a
 /// that does not ask, and its shim says which that is.
 const aheadOf = (shim) => shim.includes("&paths=") ? "&paths=1" : "";
 
+/// Said of a lane's page whose thread keeps the gene program back until the first
+/// part is all in (worker.js, `AFTERWARDS`), which its shim.js does not say.
+export const WAITS = "// The gene program waits for the whole of the first part.";
+
 /// The worlds a first visit opens on, from a lane's own shim.js: each is asked
 /// what its page asks, in that order (seen of the seven pages, 2026-12-25, and
 /// of the front page again on 2026-12-31), and `turns` is how far it is watched.
@@ -888,16 +1047,16 @@ export function openingsOf(shim) {
   // The marks of a map that is drawn from its file are asked for by themselves
   // (`askOpening`). A shim of 2026-12-31 had the next turn played for them too.
   const marks = shim.includes("withoutPaths") ? "" : ahead;
-  const pace = { ...bank.settings, state: false };
+  const pace = { ...bank.settings, state: false }, late = shim.includes(WAITS) ? ["GET", "/gene-program"] : null;
   for (const seed of Object.keys(bank.seeds)) {
     // The map is drawn from its file, so the page asks for its tile marks and
     // goes on from there, as the file has the world: neither the whole of it
     // nor the rules.
-    worlds.push({ page: "", ahead, again: +seed, seed: +seed, turns: WATCHED_TURNS, play(ask) {
+    worlds.push({ page: "", ahead, again: +seed, seed: +seed, turns: WATCHED_TURNS, late, play(ask) {
       ask("GET", "/runtime");
       ask("POST", "/pace", pace);
       ask("GET", "/machine-metrics");
-      ask("GET", "/gene-program");
+      if (!late) ask("GET", "/gene-program");
       ask("GET", `/state?painted=&viewer=h&think=0${marks}&planet=1&baked=${seed}:1:0:0`);
       return { seed: +seed, turn: 1, frame_sequence: 0 };
     } });
@@ -960,9 +1119,12 @@ const worldsOf = (shim) => [...openingsOf(shim).flatMap((world) => world.again =
 /// Plays one world on an engine of its own: `modules` is the engine or its
 /// parts, `first` the engine's where it takes notes (`placeNotes`), and `most`
 /// a turn to stop at. `marks` is how it stood at each of the limits: what it
-/// had answered, and what it had run.
-async function playedOne({ seed, play, turns = 0, long, ahead, again = null, stirred = 0, pressed }, { modules, first = null, most = Infinity }) {
-  const wasm = await together(...modules), notes = first ? placeNotes(wasm, first) : null, heard = crypto.createHash("sha256"), plain = asking(wasm, seed, heard), marks = [];
+/// had answered, and what it had run. With the engine's `data` (`dataOf`), from
+/// which address on the world has changed it; and with where it is `marked` what
+/// was read of it (`placeMarks`). Where the first part is `staged`, not all in,
+/// what is asked after that is not; its answer is `after`.
+async function playedOne({ seed, play, turns = 0, long, ahead, again = null, stirred = 0, pressed, late = null }, { modules, first = null, most = Infinity, data = null, marked = null, staged: waits = false }) {
+  const wasm = await together(...modules), read = marked && placeMarks(wasm, ...marked), notes = first ? placeNotes(wasm, first) : null, heard = crypto.createHash("sha256"), after = crypto.createHash("sha256"), plain = asking(wasm, seed, heard), marks = [];
   // Before every request the engine is asked for room that is never given
   // back, more or less of it: no two visitors' memories are alike.
   let random = (seed + stirred * 7919) % 65521;
@@ -982,11 +1144,22 @@ async function playedOne({ seed, play, turns = 0, long, ahead, again = null, sti
         try { ask(...asked); } catch (error) { if (error instanceof WebAssembly.RuntimeError) throw error; }
       }
       while (marks.length < LIMITS.length && now >= LIMITS[marks.length]) mark();
+      // It is asked when the first part is all in, which is after these turns.
+      if (late && !waits && now >= LIMITS[STAGES - 2]) {
+        asking(wasm, seed, after)(...late);
+        late = null;
+      }
     }, ahead);
   }
   while (marks.length < LIMITS.length) mark();
   if (notes && long) marks.at(-1).calls = notes().calls;
-  return { turn, long, pressed, again, marks, heard: heard.digest("hex") };
+  const told = { turn, long, pressed, again, marks, heard: heard.digest("hex"), ...(!waits && { after: after.digest("hex") }) };
+  if (read) told.read = read();
+  if (data) {
+    const now = new Uint8Array(wasm.memory.buffer, data.base, data.image.length), at = data.image.findIndex((byte, place) => byte !== now[place]);
+    told.changed = data.base + (at < 0 ? data.image.length : at);
+  }
+  return told;
 }
 
 /// Plays a lane's worlds side by side, a thread to a processor: `jobs` says
@@ -1016,7 +1189,7 @@ if (!isMainThread && workerData?.halvesOf) {
 // A promotion and every subsequent publish repeat /test's count on the same
 // engine. Keep a digit for each stretch, by which limit it is wanted, and two
 // for each function, if a long game leans on it and if it goes by the memory,
-// beside the cached engine.
+// and where the data lies that comes later, beside the cached engine.
 // The shim includes the opening bank. The two scripts say which requests to
 // make and how to count them. A different engine, bank, tool or runtime gets
 // a fresh count. Neither the parts nor their playback checks come from here.
@@ -1033,18 +1206,18 @@ function openingCounts(cache, bytes, shim) {
 function readCounts(file, { first, begins }) {
   if (!file) return null;
   try {
-    const data = fs.readFileSync(file, "utf8"), digits = data.slice(64);
-    if (data.slice(0, 64) !== sha256(path.basename(file) + digits)) return null;
-    const functions = first.length - 1, [level, busy, restless] = [[0, begins.length], [begins.length, functions], [begins.length + functions, functions]]
+    const data = fs.readFileSync(file, "utf8"), all = data.slice(64), functions = first.length - 1;
+    if (data.slice(0, 64) !== sha256(path.basename(file) + all)) return null;
+    const digits = all.slice(0, begins.length + 2 * functions), places = all.slice(digits.length), later = places ? JSON.parse(places) : [], [level, busy, restless] = [[0, begins.length], [begins.length, functions], [begins.length + functions, functions]]
       .map(([from, count]) => Uint8Array.from(digits.slice(from, from + count), Number));
     if (digits.length !== begins.length + 2 * functions || /\D/.test(digits)
         || level.some((one) => one > LIMITS.length) || busy.some((one) => one > 1) || restless.some((one) => one > CUT)) return null;
-    return { level, busy, restless };
+    return { level, busy, restless, later };
   } catch { return null; }
 }
 
-function keepCounts(file, { level, busy, restless }, say) {
-  const tmp = `${file}.${crypto.randomUUID()}`, digits = level.join("") + busy.join("") + restless.join("");
+function keepCounts(file, { level, busy, restless, later }, say) {
+  const tmp = `${file}.${crypto.randomUUID()}`, digits = level.join("") + busy.join("") + restless.join("") + (later.length ? JSON.stringify(later) : "");
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(tmp, sha256(path.basename(file) + digits) + digits);
@@ -1062,26 +1235,37 @@ export async function publish(lane, { say = () => {}, worlds = null, cache = nul
   const whole = workersWhole(fs.readFileSync(path.join(lane, "worker.js"), "utf8"));
   if (!whole) return say("   this revision's worker.js takes its engine whole"), null;
   const bytes = new Uint8Array(fs.readFileSync(path.join(lane, "civvis.wasm"))), engine = engineOf(bytes);
-  const played = worlds ?? worldsOf(shim);
+  // What its page asks, and when.
+  const asks = whole.waits ? `${shim}\n${WAITS}\n` : shim, played = worlds ?? worldsOf(asks);
   const play = async (jobs) => {
-    if (!worlds) return sideBySide(shim, jobs);
+    if (!worlds) return sideBySide(asks, jobs);
     const told = [];
     for (const job of jobs) told.push(await playedOne(worlds[job.at], job));
     return told;
   };
   if (!worlds && played.length < 2) throw new Error("the lane has no opening worlds to count");
 
-  const file = worlds ? null : openingCounts(cache, bytes, shim), kept = readCounts(file, engine), examples = [0, played.length - 1];
-  let wanted = kept, expected;
+  const file = worlds ? null : openingCounts(cache, bytes, asks + (whole.data ? "data" : "")), kept = readCounts(file, engine), examples = [0, played.length - 1];
+  let wanted = kept, expected, without = [];
   if (kept) {
     say("   reusing opening counts, replaying the checks against the whole engine");
   } else {
     // The longest first, so that no thread is left with it at the end.
     const modules = [await WebAssembly.compile(noting(engine))];
     const order = played.map((_, at) => at).sort((a, b) => (played[b].turns ?? 0) - (played[a].turns ?? 0) || a - b);
-    const told = await play(order.map((at) => ({ at, modules, first: engine.first })));
-    wanted = sorted(told, engine);
+    const data = dataOf(engine), told = await play(order.map((at) => ({ at, modules, first: engine.first, data })));
+    wanted = { ...sorted(told, engine), later: [] };
     expected = examples.map((at) => told[order.indexOf(at)]);
+    // What they read on all of the first part's code, in each of the memories.
+    const marks = whole.stages && whole.data ? marking(engine) : null, reads = order.filter((at) => Number.isSafeInteger(played[at].again));
+    if (marks && reads.length) {
+      const on = [await WebAssembly.compile(marks)], read = new Uint8Array(data.image.length);
+      for (const one of await play(reads.map((at) => ({ at, modules: on, marked: [{ memory: engine.memory }, read.length], most: LIMITS[STAGES - 1], staged: true })))) {
+        one.read.forEach((yes, at) => { if (yes) read[at] = 1; });
+      }
+      wanted.later = unread(engine, read, Math.min(...told.map((one) => one.changed)));
+      if (wanted.later.length) without = reads.map((at) => ({ at, heard: told[order.indexOf(at)].marks[STAGES - 1].heard }));
+    }
   }
 
   // How many parts the thread's `wholeEngine` names tells the page's revision:
@@ -1089,12 +1273,12 @@ export async function publish(lane, { say = () => {}, worlds = null, cache = nul
   // functions has what is wanted by each limit, and by none:
   // And one that knows of no fifth part has one that is cut, to the second of
   // the limits. One that takes the first in stages has a function for that.
-  const { level, busy, restless } = wanted, revision = whole.length || (whole.stages ? 4 : shim.includes("table.fifth") ? 0 : 3);
+  const { level, busy, restless, later } = wanted, revision = whole.length || (whole.stages ? 4 : shim.includes("table.fifth") ? 0 : 3);
   const has = [[0, 0, 0, 0, 0, 1, 2], [0, 0, 0, 0, 1, 1, 2], [0, 0, 0, 0, 0, 0, 1], [0, 0, 0, 0, 0, 1, 2], [0, 0, 0, 0, 0, 1, 2]][revision];
   const when = short(engine, engine.bodies.map((_, which) => busy[which] ? 0 : has[level[engine.first[which]]]));
   const cuts = [[2, 3], [], [], [3], [0, 1, 2, 3]][revision].map((limit) => early(engine, level, restless, limit));
-  const { parts, files: apart, functions, shortened, links } = halved(engine, when, cuts);
-  const stages = revision === 4 ? STAGES : 1, files = stages > 1 ? [staged(apart.slice(0, stages)), ...apart.slice(stages)] : apart;
+  const { parts, files: apart, functions, shortened, links } = halved(engine, when, cuts, later);
+  const stages = revision === 4 ? STAGES + (later.length ? 1 : 0) : 1, files = stages > 1 ? [staged(apart.slice(0, stages)), ...apart.slice(stages)] : apart;
   if (cuts.length && listsOf(engine) === null) say("   ::warning::the allocator's lists were not found in the engine (crates/civvis-runtime/src/pools.rs); an opening may wait for its second part");
   if (parts.length < 2 || !parts.every((part) => WebAssembly.validate(part))) throw new Error("a part of the engine is not a valid module");
   if (Buffer.compare(whole(...files), bytes) !== 0) throw new Error("worker.js does not make the engine of its parts");
@@ -1103,17 +1287,26 @@ export async function publish(lane, { say = () => {}, worlds = null, cache = nul
   // A fresh count has already played these on the whole engine. When reusing
   // counts, play the two originals alongside the checks.
   const modules = await Promise.all(parts.map((part) => WebAssembly.compile(part)));
-  const goes = [[2, 3, 4, 5], [3, 5], [5], [3, 4, 5], [0, 1, 2, 3, 4, 5]][revision].slice(0, parts.length - 1);
-  const again = [...goes.map((limit, at) => ({ at: examples[0], modules: modules.slice(0, at + 1), most: LIMITS[limit] })), { at: examples[1], modules }];
+  const goes = [[2, 3, 4, 5], [3, 5], [5], [3, 4, 5], [0, 1, 2, 3, 4, 5]][revision];
+  if (later.length) goes.splice(STAGES, 0, STAGES - 1);
+  goes.length = Math.min(goes.length, parts.length - 1);
+  const again = [...goes.map((limit, at) => ({ at: examples[0], modules: modules.slice(0, at + 1), most: LIMITS[limit], staged: at + 1 < stages })), { at: examples[1], modules }];
   if (kept) {
     const one = [await WebAssembly.compile(bytes)];
     again.push(...examples.map((at) => ({ at, modules: one })));
   }
+  // And each that read the engine's data again without what it did not read. (To
+  // miss some of it stops nothing.) With counts that are reused this was done.
+  const missing = await play(without.map(({ at }) => ({ at, modules: modules.slice(0, STAGES), most: LIMITS[STAGES - 1], staged: true })));
+  missing.forEach(({ marks }, which) => {
+    const { at, heard } = without[which];
+    if (marks[STAGES - 1].heard !== heard) throw new Error(`the world of seed ${played[at].seed} is another without the data that comes later`);
+  });
   const answers = await play(again);
   expected ??= answers.slice(again.length - examples.length);
   [...goes, null].forEach((limit, which) => {
-    const { at } = again[which], { heard, turn } = answers[which], told = expected[examples.indexOf(at)];
-    if (heard !== (limit === null ? told.heard : told.marks[limit].heard)) {
+    const { at } = again[which], { heard, after, turn } = answers[which], told = expected[examples.indexOf(at)];
+    if (heard !== (limit === null ? told.heard : told.marks[limit].heard) || (after && turn >= LIMITS[STAGES - 2] && after !== told.after)) {
       throw new Error(`the world of seed ${played[at].seed} is another on the engine's parts (turn ${turn})`);
     }
   });
@@ -1125,25 +1318,33 @@ export async function publish(lane, { say = () => {}, worlds = null, cache = nul
     // By their own bytes: a page that has the first part when the site moves
     // on to the next build can still be sent the others. Cloudflare Pages goes
     // on answering an address a deployment has dropped (beta/_worker.js,
-    // `ENGINE`), where the same name would hold the next build's part. The
-    // later ones are no modules until worker.js has put the ones before them in,
-    // and are named as one: all that is done for an engine's file is for them.
-    const version = sha256(part), file = `${version.slice(0, 16)}.wasm`;
+    // `ENGINE`), where the same name would hold the next build's part. None of
+    // them is a module as it lies there, and by this ending Cloudflare's edge
+    // keeps them, as it does not a `.wasm` (beta/_worker.js, `PRECOMPRESSED`).
+    const version = sha256(part), file = `${version.slice(0, 16)}.bin`;
     fs.writeFileSync(path.join(folder, file), part);
     table[PARTS[at]] = `${FOLDER}/${file}?v=${version}`;
   });
-  if (cuts.length && shim.includes(STARTS)) fs.writeFileSync(path.join(folder, STRETCHES), Buffer.concat(cuts));
+  if (cuts.length && shim.includes(STARTS)) {
+    fs.writeFileSync(path.join(folder, STRETCHES), Buffer.concat(cuts));
+    if (later.length) fs.writeFileSync(path.join(folder, LATER), Uint32Array.from(later.flat()));
+  }
   table.bytes = files.map((part) => part.length);
   if (stages > 1) table.bytes[0] = apart.slice(0, stages).map((stage) => stage.length);
   // How far a watched opening goes on the parts up to each but the last.
   if (whole.length < 2) table.turns = goes.map((limit) => LIMITS[limit]);
   // And how many are soon over, if the thread asks (`inHalves`).
-  if (cuts.length > 1) table.cut = cuts.length;
+  if (cuts.length > 1) {
+    table.cut = cuts.length + (later.length ? 1 : 0);
+    // How long the engine itself is, which may come in place of the later ones.
+    table.whole = bytes.length;
+  }
   fs.writeFileSync(shimPath, shim.replace(PLACEHOLDER, () => `const ENGINE_HALVES = ${JSON.stringify(table)};`));
   const number = (value) => value.toLocaleString("en-US");
   say(`   ${played.length} worlds ${kept ? "from cached counts" : "counted"}: `
-    + apart.map((part, at) => `${number(functions[at])} functions ${PARTS[Math.max(0, at + 1 - stages)]} (${number(part.length)} bytes)`).join(", ")
-    + `, ${number(links)} called across${shortened ? `, ${number(shortened)} shortened` : ""}`);
+    + apart.map((part, at) => `${functions[at] ? `${number(functions[at])} functions` : "data"} ${PARTS[Math.max(0, at + 1 - stages)]} (${number(part.length)} bytes)`).join(", ")
+    + `, ${number(links)} called across${shortened ? `, ${number(shortened)} shortened` : ""}`
+    + (later.length ? `, ${number(later.reduce((sum, [from, to]) => sum + to - from, 0))} bytes of data later, in ${number(later.length)} pieces` : ""));
   return { table, functions, shortened, links };
 }
 

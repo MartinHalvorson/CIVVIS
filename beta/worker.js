@@ -36,10 +36,39 @@ function boot(wasmUrl) {
     ready = download(wasmUrl).then((result) => {
       compiled = result.module;
       engine = result.instance.exports;
-      return engine;
+      return woken();
     });
   }
   return ready;
+}
+
+// An engine with a world on it, as the last visit left it for this one
+// (`shim.js`, "the next visit's world").
+//
+// The world a visit back opens on was made by the visit before, and its engine
+// made the same one again before it could play, which took as long as its first
+// turn. So the memory of the engine that made it is kept as well, and the one
+// that starts goes on from there. It reads that on this thread, unless the page
+// hands it over (`handed`). The memory of another build's engine would be
+// nonsense, so its address names the build. Where there is none, or it is not
+// read `within` so many ms of the engine's start, the world is made as before.
+let kept = null;
+function wakes({ kept: url, cache, within }) {
+  const read = handed.has(url) ? handed.get(url).file
+    : caches.open(cache).then((files) => files.match(url)).then((file) => file && file.arrayBuffer());
+  kept = { url, read: read.catch(() => null), within };
+}
+async function woken() {
+  const own = kept;
+  kept = null;
+  const memory = own && !behind && await Promise.race([own.read, new Promise((resolve) => setTimeout(resolve, own.within, null))]);
+  if (own) handed.delete(own.url);
+  const more = memory ? memory.byteLength - engine.memory.buffer.byteLength : -1;
+  if (more < 0 || more % PAGE_BYTES !== 0) return engine;
+  if (more > 0) engine.memory.grow(more / PAGE_BYTES);
+  new Uint8Array(engine.memory.buffer).set(new Uint8Array(memory));
+  tell({ woken: true });
+  return engine;
 }
 
 // The engine's download, seen through. A first visit draws a baked opening
@@ -256,10 +285,19 @@ function laidOut(pieces) {
 // The first is of use before all of it is in. A world has to be made before it
 // can play, a tenth of a second on a fast computer and half a second on a slow
 // one, and the engine's thread had nothing to do while the line brought what the
-// turns want. So that file has three stages one after the other (`stagesOf`), and
+// turns want. So that file has stages one after the other (`stagesOf`), and
 // is read as it comes: on the first the world is made, on the second it takes
-// its first turns, and the third is all of that part. (2026-12-31: at 5 Mbit/s
+// its first turns, and the third is all of that part's code. (2026-12-31: at 5 Mbit/s
 // a world plays 0.7 s sooner for it, at 100 Mbit/s 0.08 s.)
+//
+// The fourth is no engine but data. Of what the engine has in its memory from the
+// start an opening reads a third by then, and the rest, what the panels say most of
+// all, stood before the first turn: 0.3 MB, a fifth of what that waited for. It
+// lies after the code now, and is put in the memory when it comes; no world goes
+// further for it (`further`). To read what is not there yet would stop nothing and
+// give a wrong answer, so until then nothing is asked but what the openings were
+// counted for (`OPENS`). (2027-01-01: the first turn comes 0.2 s sooner at 20 Mbit/s
+// and 0.44 s at 8.)
 //
 // How far a watched opening goes on the parts that are in is known (`turns`),
 // and it is not asked for the turn after that until the next part is in. A
@@ -281,6 +319,18 @@ function laidOut(pieces) {
 // (`SOON`), the game goes from the first straight to the third, and from the
 // first part's first stage straight to its last (`NOW`).
 //
+// Chrome keeps the code it compiled for the next page this browser opens, but only
+// for the whole engine ("compiled code, for the next visit"), and most of what the
+// parts compile is thrown away where the next takes over. So on a line that brings
+// the whole engine in time it is taken in place of all that comes after the first
+// part (`STRAIGHT`), or else after the second (`MEANWHILE`). The memory of the engine
+// that runs is put in it between two turns, and from there it is that engine. How
+// long a world plays on what is there depends on the computer, and it is told by how
+// long its first code took: 6 ms on a fast one, 65 on one of four cores that are 4 to
+// 5 times slower, and 135 on one of two. (2027-01-01: on those with four the page
+// after a first visit shows its tenth turn 1.2 s sooner for it and its twentieth 2 s,
+// with two 2.7 and 4 s, and the first visit's own twentieth comes no later.)
+//
 // A part that is not to be had (the site was published anew since the page was
 // opened) leaves an engine that would stop sooner or later, so the whole one
 // is fetched in its place and takes over in the same way.
@@ -293,13 +343,20 @@ function laidOut(pieces) {
 // as a first visit has them: `versions` says how many are made of the old one.
 let halves = null;
 const SOON = 300, NOW = 80;
+// How long the whole engine may take to come, in ms, or in times of that first code,
+// if that is more. And how much more of it there is to send than of the first part.
+const STRAIGHT = 300, MEANWHILE = 600, FIRST_CODES = 30, TIMES = 2.5;
 // What a watched opening asks by itself, and all that is asked of a stage before
 // the last (`stagesOf`): what else a visitor or another page of the site may ask
 // first waits for the whole of the first part, which is made for that as well,
 // and everything asked after it waits behind it.
-const OPENS = new RegExp("^GET /(runtime|machine-metrics|gene-program|live-pause" +
+const OPENS = new RegExp("^GET /(runtime|machine-metrics|live-pause" +
   "|state\\?(have=\\d+:\\d+:0:\\d+(&sight=tiles)?(&paths=[01])?|painted=&viewer=[^&]*&think=0&planet=1&baked=[\\d:]+)) $" +
   "|^POST /(pace \\{.*\"state\":false\\}|spectator-status \\{\"paused\":false\\})$");
+// What the page asks at once as well and has no use for yet: the AI's rules with a
+// sentence on each, for a panel. That waits for the whole of the first part by
+// itself, and holds up nothing that is asked after it.
+const AFTERWARDS = /^GET \/gene-program$/;
 // While parts are still to come: `asked`, every request so far; `rest`, the
 // arrival of the last of them; `next`, of the next; `turns`, how far a watched
 // opening goes on the parts so far, and then on each one more; `due`, in how
@@ -309,7 +366,8 @@ const OPENS = new RegExp("^GET /(runtime|machine-metrics|gene-program|live-pause
 // part is not all in; `opens`, that it may be asked meanwhile (`OPENS`);
 // `plays`, that a world has something to go on; `wanted`, that it can go no
 // further without the next, and `all`, without any of them; `hurry` tells one
-// that is in so.
+// that is in so; `rehearse` takes the next turn that is asked for to another thread
+// as well ("code made aside").
 let behind = null;
 
 // The next part is wanted now, or every one that is to come (`all`). Says whether
@@ -325,7 +383,7 @@ function hurried(all = false) {
 async function inHalves(wasmUrl, sent) {
   const { bytes, turns, cut = 1, opens, held, from } = sent, stages = [bytes[0]].flat(), sizes = bytes.flat(), ends = endsOf(stages);
   const about = { of: ends.at(-1) }, modules = [];
-  let now = null, runs = null, passed = 0, next = null, attempt = 0, due = () => 0;
+  let now = null, runs = null, passed = 0, next = null, attempt = 0, due = () => 0, inOne = false;
   const comes = () => { now.next = new Promise((resolve) => { next = resolve; }); };
   // The page counts this as the first part being in.
   const plays = () => {
@@ -339,15 +397,34 @@ async function inHalves(wasmUrl, sent) {
       ({ due } = one);
       return;
     }
-    const { at, module, ready } = one;
+    const { at, module, ready, hand, whole } = one;
     ({ attempt } = one);
     if (!module) {
       passed++;
       return;
     }
+    // (Of the whole engine that is done with the next turn of this very world.)
+    if (hand) now.rehearse = (asked) => {
+      now.rehearse = null;
+      const memory = engine.memory.buffer.slice(0);
+      hand.postMessage({ rehearse: { module, memory, asked } }, [memory]);
+    };
     // One that comes while a world plays is put to work once its code is made
     // ("code made aside"), or as soon as the world can go no further without it.
     if (at >= stages.length && ready && !now.wanted) await Promise.race([ready, new Promise((resolve) => { now.hurry = resolve; })]);
+    if (now) now.rehearse = null;
+    if (whole) {
+      const fresh = await instanceOf(module);
+      // (Nothing is awaited from here on: a turn would be lost.)
+      filled(fresh, runs.memory.buffer);
+      if (engine === runs) engine = fresh;
+      runs = fresh;
+      modules.splice(0, modules.length, module);
+      inOne = true;
+      now.staged = false;
+      next();
+      return;
+    }
     // Put in between two turns of the game.
     const { exports } = await WebAssembly.instantiate(module, at ? { first: runs } : {});
     // (Another engine is made without those that are cut but the first.)
@@ -356,7 +433,7 @@ async function inHalves(wasmUrl, sent) {
       runs = exports;
       // All the parts in this browser's cache: nothing is gained by a start on one.
       now = behind = { asked: [], rest: null, next: null, turns: [...turns], due: () => due(), gone: -Infinity, waiting: held, whole: null,
-        staged: stages.length > 1, opens, plays: false, wanted: false, all: false, hurry: null };
+        staged: stages.length > 1, opens, plays: false, wanted: false, all: false, hurry: null, rehearse: null };
       comes();
       if (!now.staged) plays();
       return;
@@ -375,15 +452,16 @@ async function inHalves(wasmUrl, sent) {
     comes();
   };
   let begun;
-  const first = new Promise((resolve) => { begun = resolve; }), all = brought(sent, about, async (one) => {
+  const first = new Promise((resolve) => { begun = resolve; }), all = brought({ ...sent, wasmUrl }, about, async (one) => {
     await put(one);
     if (now) begun();
   });
   await Promise.race([first, all]);
   now.rest = all.then(() => {
-    compiled = modules;
+    compiled = inOne ? modules[0] : modules;
     behind = null;
-    tell({ behind: true, attempt, held: true, ...(from && { patched: true }) });
+    if (inOne) keepCode(wasmUrl);
+    tell({ behind: true, attempt, held: true, ...(inOne && { whole: true }), ...(from && { patched: true }) });
   }).catch(async (error) => {
     now.whole = await arrived(wasmUrl, {}, now.plays ? { behind: true } : {});
     compiled = now.whole.module;
@@ -399,6 +477,14 @@ async function inHalves(wasmUrl, sent) {
   return now.whole || { module: compiled || modules[0], get instance() { return { exports: runs }; } };
 }
 
+// The whole engine, to go on with a world of this build's: another build's would
+// make nonsense of its memory.
+async function itself(wasmUrl, about, coming) {
+  const wanted = wantedOf(wasmUrl), come = await arrived(wasmUrl, {}, about, true, coming);
+  if (await versionOf(come.bytes) !== wanted) throw new Error("that engine is not this build's");
+  return come;
+}
+
 // Where each of the first part's stages ends in the one file they are in.
 function endsOf(stages) {
   let end = stages.length > 1 ? 5 + 4 * stages.length : 0;
@@ -409,8 +495,9 @@ function endsOf(stages) {
 // (`at`, which of them; `module`; `attempt`, how often it was asked for before),
 // or without a module if it is passed over, and before each but the first how
 // long it will be (`due`). `compile` makes a module of a part, and is given the
-// first of them too.
-async function bring({ parts: [first, ...later], bytes, opens, cut = 1, held, from, versions }, about, put, compile = (part) => WebAssembly.compile(part)) {
+// first of them too. Where the whole engine (of `size` bytes) comes in place of the
+// later ones it is the last that is put, as `whole`.
+async function bring({ wasmUrl, whole: size, parts: [first, ...later], bytes, turns, opens, cut = 1, held, from, versions }, about, put, compile = (part) => WebAssembly.compile(part)) {
   // How long this thread was at work since then: what came meanwhile lay there
   // unseen, and the line is no slower for it.
   const spent = busyMs, worked = () => busyMs - spent + putIn;
@@ -418,6 +505,8 @@ async function bring({ parts: [first, ...later], bytes, opens, cut = 1, held, fr
   const began = performance.now(), in_ = [], stages = [bytes[0]].flat(), sizes = bytes.flat(), come = [];
   let older = from, took = 0, seen = 0;
   const ends = endsOf(stages), end = ends.at(-1), of = sizes.slice(1).reduce((sum, size) => sum + size, 0);
+  // One that is only data is no engine, and a world goes no further for it.
+  const further = (at) => !(turns[at] <= turns[at - 1]);
   // The first file, and each of its stages as soon as that is in.
   const pieces = stages.map(() => new Promise((resolve) => { come.push(resolve); })), line = {};
   const file = arrived(first, null, about, (kept, size) => {
@@ -444,32 +533,54 @@ async function bring({ parts: [first, ...later], bytes, opens, cut = 1, held, fr
   const [sent, old] = await Promise.all([piece(0), from && engineHeld(from)]);
   if (old) in_.push(old);
   const one = await laid(sent);
-  await put({ at: 0, module: await compile(one, 0, one), attempt: line.attempt });
+  const since = performance.now(), module = await compile(one, 0, one), able = FIRST_CODES * (performance.now() - since);
+  await put({ at: 0, module, attempt: line.attempt });
   const ask = (at) => {
     const coming = {}, had = sizes.slice(1, at).reduce((sum, size) => sum + size, 0);
     const file = arrived(later[at - stages.length], null, { behind: true, of, had }, false, coming);
     file.catch(() => {});                                      // it is waited for in its turn
     return { file, coming };
   };
-  let ahead = null;
+  let ahead = null, all = null;
   for (let at = 1; at < sizes.length; at++) {
-    if (at === stages.length) await file;
+    if (at === stages.length) {
+      await file;
+      // (A first part out of the browser's cache says nothing of the line.)
+      const [lay] = performance.getEntriesByName ? performance.getEntriesByName(new URL(first, self.location.href).href).slice(-1) : [];
+      const { userAgentData, connection } = self.navigator, within = TIMES * took;
+      if (size && userAgentData && !(connection && connection.saveData) && !(lay && lay.transferSize === 0) && !held && !from && cut > at && within < Math.max(MEANWHILE, able)) {
+        const coming = {}, file = itself(wasmUrl, { behind: true, of: size }, coming).catch(() => null);
+        all = { file, coming, for: within < Math.max(STRAIGHT, able) ? at : cut };
+      }
+    }
+    if (all && at === all.for) {
+      // (By the same pace: the first part was as much to send as one of its `TIMES` pieces.)
+      const { file, coming } = all, pace = () => (took + coming.at - coming.since) / (size / TIMES + coming.bytes);
+      put({ due: () => (size - coming.bytes) * pace() - (performance.now() - coming.at) });
+      const come = await file;
+      if (come) {
+        await put({ at, module: come.module, attempt: come.attempt, whole: true });
+        return;
+      }
+      // It was not to be had, and the parts may be: on with this one.
+      all = null;
+    }
     // By the pace of the line from when the first was asked for to the last
     // that came. (A line that has stopped holds the world up no longer than
     // it was expected to: it goes on to the last turn it can.)
-    const within = at < stages.length, goal = within ? ends[at] : sizes[at];
+    const within = at < stages.length, goal = (within ? ends[at] : sizes[at]) + (further(at) ? 0 : sizes[at + 1]);
     const { file: whole, coming } = within ? { coming: line } : ahead || ask(at);
     ahead = null;
     const pace = () => (within ? coming.at - began - worked() : took + coming.at - coming.since) / ((within ? 0 : end) + coming.bytes);
     put({ due: () => (goal - coming.bytes) * pace() - (performance.now() - coming.at) });
     // One that will be passed over is not waited for before the next is asked for.
-    const passes = () => sizes[at + 1] * pace() < SOON;
+    const passes = () => !all && sizes[at + 1] * pace() < SOON;
     if (!within && at < cut && passes()) ahead = ask(at + 1);
     const part = await laid(within ? await piece(at) : (await whole).bytes);
     // A stage is passed over only where the next is as good as there (what
     // came while this thread was at work has still to be read): no first turn
     // is kept waiting to save the computer work.
-    const soon = at + 1 < stages.length ? !opens || (ends[at + 1] - coming.bytes) * pace() < NOW
+    const soon = at + 1 < stages.length ? further(at + 1) && (!opens || (ends[at + 1] - coming.bytes) * pace() < NOW)
       : !within && passes();
     // Compiled beside the game.
     const passed = at < cut && (held || soon);
@@ -500,6 +611,11 @@ async function bring({ parts: [first, ...later], bytes, opens, cut = 1, held, fr
 // engine imports nothing, and that memory is thrown away. It cannot grow
 // either, or the engine would ask for gigabytes of it.
 //
+// The whole engine is left as it is, or its code would be that of another module, and
+// there is nothing in it to call them by. So that thread is given a copy of the world
+// and plays its next turn on it, beside the engine that runs, and that is thrown away
+// (`rehearse`). It takes 0.1 s on a fast computer, and 1 s on one of four slow cores.
+//
 // A call that never ends would be the end of that thread alone, which is given
 // `ENOUGH` ms once the last part is in. Nobody waits for it longer than the world
 // can go on without (`hurry`).
@@ -507,7 +623,16 @@ async function bring({ parts: [first, ...later], bytes, opens, cut = 1, held, fr
 // Only Chromium compiles so late. And it is a third thread at work while the page
 // draws its first pictures, so a computer that runs no more than two does it all
 // on the engine's, as does a browser that cannot start one from here.
+//
+// One that runs a few more (`FEW`) has none to spare until the world plays. The page
+// draws its first pictures, Chrome's own compilers are at work for both, and making the
+// code of the first part's stages beside the engine took from the engine what it was to
+// save it. There only the later parts' code is made so, and the thread that makes it is
+// started when there is something for it to do. (2027-01-01: with four slow cores the
+// first turn comes 0.2 s sooner on a fast line, and at 10 Mbit/s the second 0.35 and
+// the twentieth 0.57. With eight fast ones the second would come 0.03 s later.)
 const ASIDE = () => Boolean(self.navigator.userAgentData && self.navigator.hardwareConcurrency > 2 && typeof Worker === "function");
+const FEW = () => self.navigator.hardwareConcurrency < 8;
 const POKES = "pokes", ENOUGH = 5000;
 const clock = () => performance.timeOrigin + performance.now();
 let dueAt = null;
@@ -541,7 +666,7 @@ function aside(sent, about, put) {
       if (loading) tell(loading.behind ? loading : { ...loading, ...about, ...(loading.bytes && { bytes: loading.bytes + (about.had || 0) }) });
       if (one) {
         const ready = one.code && new Promise((done) => { made.set(one.at, done); });
-        last = last.then(() => put({ ...one, ready }));
+        last = last.then(() => put({ ...one, ready, ...(one.whole && { hand }) }));
         last.catch(reject);
       }
       if (poked) made.get(poked)();
@@ -558,8 +683,8 @@ function aside(sent, about, put) {
 
 // That thread. It stays until the last code is made.
 async function byHand(sent) {
-  const { cut = 1 } = sent, codes = new Map();
-  let wants = null, poker = null, poking = null, made = null, spare = new Worker(self.location.href);
+  const { cut = 1, turns } = sent, codes = new Map(), few = FEW(), stages = few ? [sent.bytes[0]].flat().length : 0;
+  let wants = null, poker = null, poking = null, made = null, last = null, whole = false, spare = few ? null : new Worker(self.location.href);
   const put = ({ due, ...one }) => {
     if (due) {
       dueAt = () => clock() + due();
@@ -567,23 +692,33 @@ async function byHand(sent) {
       return;
     }
     const code = codes.get(one.at);
-    self.postMessage({ one: { ...one, code: Boolean(code) } });
-    if (!code) return;
+    ({ whole = false } = one);
+    self.postMessage({ one: { ...one, code: Boolean(code || whole) } });
+    if (!code && !whole) return;
     // Of the one before it no more is wanted, and it may be waited for.
     if (poker) {
       poker.terminate();
       made();
     }
+    poking = new Promise((resolve) => { made = resolve; }).then(() => self.postMessage({ poked: one.at }));
+    if (whole) {
+      rehearsed = made;
+      return;
+    }
     poker = spare || new Worker(self.location.href);
     spare = null;
-    poking = new Promise((resolve) => { made = poker.onmessage = poker.onerror = resolve; }).then(() => self.postMessage({ poked: one.at }));
+    poker.onmessage = poker.onerror = made;
     poker.postMessage({ poke: { module: one.module, first: code.first } });
   };
-  // (The first makes the world while the next is on its way, and is given no help.)
+  // (The first makes the world while the next is on its way, and is given no help.
+  // Nor is a stage where there are few cores; what the last of them that has code
+  // wants is what the whole engine will be asked for, all the same.)
   const compile = (part, at, first) => {
     let code = null;
     try {
-      if (at && at <= cut) code = pokable(part, first, at === cut ? wants : null);
+      if (at && at < stages) {
+        if (turns[at] > turns[at - 1]) last = part;
+      } else if (at && at <= cut) code = pokable(part, first, at === cut ? wants || (last && pokable(last, first).wants) : null);
     } catch (_) {
       // An engine that is not as this knows it is compiled as it is.
     }
@@ -597,10 +732,27 @@ async function byHand(sent) {
     await bring(sent, { of: endsOf([sent.bytes[0]].flat()).at(-1) }, put, compile);
     self.postMessage({ all: true });
     await Promise.race([poking, new Promise((resolve) => setTimeout(resolve, ENOUGH))]);
+    // (A world that stands still asks for no turn.)
+    if (whole) {
+      made();
+      await poking;
+    }
   } catch (error) {
     self.postMessage({ failed: String((error && error.message) || error) });
   }
   self.close();
+}
+
+// A turn of the world that plays, on a copy of it and of the engine it will play on.
+let rehearsed = null;
+async function rehearse({ module, memory, asked }) {
+  try {
+    await adopt(module, memory);
+    request(...asked);
+  } catch (_) {
+    // The engine that runs will say so, if it comes to that.
+  }
+  rehearsed();
 }
 
 // Each of a module's functions in the table `pokable` gave it, called once.
@@ -771,6 +923,7 @@ async function answered(asked) {
   const short = behind;
   if (!short) return request(...asked);
   short.asked.push(asked);
+  if (short.rehearse && /^\/state\?have=/.test(asked[1])) short.rehearse(asked);
   try {
     return request(...asked);
   } catch (_) {
@@ -834,6 +987,9 @@ function wholeEngine(...sent) {
     }
     return found;
   };
+  // What a later one has of the engine's data, which the first has not.
+  const data = (bytes) => dataIn(bytes, sections(bytes).find((one) => one.id === 11), number);
+  const late = later.map((bytes) => ({ bytes, pieces: data(bytes) })).find((one) => one.pieces.length);
   // What it says of its rare branches (`tools/engine_hints.mjs`).
   const rare = (bytes) => sections(bytes).find(({ id, from }) => {
     if (id !== 0) return false;
@@ -842,7 +998,7 @@ function wholeEngine(...sent) {
   });
   const longer = new Map();
   let count = 0;
-  const others = later.map((bytes) => {
+  const others = later.filter((bytes) => sections(bytes).some((one) => one.id === 10)).map((bytes) => {
     const its = sections(bytes), note = its[its.length - 1];
     let [name, noted] = number(bytes, note.from), at, lists;
     noted += name;
@@ -885,11 +1041,36 @@ function wholeEngine(...sent) {
         bodies.push(body);
       }
       written(id, bodies);
+    } else if (id === 11 && late) {
+      const body = first.slice(start, end), its = data(first);
+      let which = 0;
+      for (const { place, at, size } of late.pieces) {
+        while (its[which].place + its[which].size <= place) which++;
+        body.set(late.bytes.subarray(at, at + size), its[which].at - start + place - its[which].place);
+      }
+      parts.push(body);
     } else {
       parts.push(first.subarray(start, end));
     }
   }
   return laidOut(parts);
+}
+
+// The pieces of data a module puts in memory: at which address each goes
+// (`place`), and where in the module it is.
+function dataIn(bytes, section, number) {
+  const found = [];
+  if (!section) return found;
+  let [left, at] = number(bytes, section.from);
+  for (; left > 0; left--) {
+    let place, size;
+    // (A kind, 0, and the address as an instruction that says it.)
+    [place, at] = number(bytes, at + 2);
+    [size, at] = number(bytes, at + 1);
+    found.push({ place, at, size });
+    at += size;
+  }
+  return found;
 }
 
 // ------------------------------------------------------- an engine, patched
@@ -1149,9 +1330,10 @@ async function patched(wasmUrl, from) {
 // as well. Read out of the cache or not at all. Not in Safari or Firefox: they
 // would compile it a second time, and neither has `userAgentData`. Nor of an
 // engine in parts, which is another module than the whole. So a first visit
-// leaves no code; the next finds all the parts in the cache, runs the whole
-// engine joined of them (`joined`) and has it fetched once it is idle; and every
-// visit after that has the code.
+// leaves code where the line brings the whole engine in time ("an engine in
+// parts"). Where it does not, the next finds all the parts in the cache, runs the
+// whole engine joined of them (`joined`) and has it fetched once it is idle; and
+// every visit after that has the code.
 let codeKept = null;
 async function keepCode(wasmUrl) {
   if (codeKept || !compiled || Array.isArray(compiled) || !self.navigator.userAgentData) return;
@@ -1185,18 +1367,23 @@ function leave() {
 // the adopted engine rather than fetching a new one.
 function adopt(module, memory) {
   ready = instanceOf(module).then((fresh) => {
-    const short = memory.byteLength - fresh.memory.buffer.byteLength;
-    if (short < 0 || short % PAGE_BYTES !== 0) {
-      throw new Error("that memory was not taken from this engine");
-    }
-    if (short > 0) fresh.memory.grow(short / PAGE_BYTES);
-    new Uint8Array(fresh.memory.buffer).set(new Uint8Array(memory));
+    filled(fresh, memory);
     compiled = module;
     engine = fresh;
     stopped = false;
     return engine;
   });
   return ready;
+}
+
+// That engine, with the memory of another.
+function filled(fresh, memory) {
+  const short = memory.byteLength - fresh.memory.buffer.byteLength;
+  if (short < 0 || short % PAGE_BYTES !== 0) {
+    throw new Error("that memory was not taken from this engine");
+  }
+  if (short > 0) fresh.memory.grow(short / PAGE_BYTES);
+  new Uint8Array(fresh.memory.buffer).set(new Uint8Array(memory));
 }
 
 // The same engine from its beginning, with no world in it: what a page asks
@@ -1317,9 +1504,17 @@ self.onmessage = async (event) => {
     handOver(event.data);
     return;
   }
+  if (event.data.kept) {
+    wakes(event.data);
+    return;
+  }
   // (What a thread is for that an engine's has started: "code made aside".)
   if (event.data.hand) {
     byHand(event.data.hand);
+    return;
+  }
+  if (event.data.rehearse) {
+    rehearse(event.data.rehearse);
     return;
   }
   if (event.data.poke) {
@@ -1345,6 +1540,10 @@ self.onmessage = async (event) => {
     for (let waited; ;) {
       await (waited = boot(wasmUrl));
       if (waited !== ready) continue;
+      if (!fork && behind && behind.staged && AFTERWARDS.test(`${method} ${path}`)) {
+        await Promise.race([behind.next, behind.rest]).catch(() => {});
+        continue;
+      }
       const wait = fork ? 0 : heldFor(method, path, body);
       if (!(wait > 0)) break;
       const come = Promise.race([behind.next, behind.rest]);
@@ -1382,6 +1581,13 @@ self.onmessage = async (event) => {
       if (behind) throw new Error("the rest of the engine could not be loaded");
       const answer = leave();
       self.postMessage({ id, ok: true, answer }, [answer.memory]);
+      return;
+    }
+    if (fork === "keep") {
+      // Copied before anything is awaited: the next request changes it.
+      const memory = new Response(engine.memory.buffer.slice(0));
+      await (await caches.open(event.data.cache)).put(event.data.as, memory);
+      self.postMessage({ id, ok: true, answer: null });
       return;
     }
     let answer = await answered([method, path, body, seed]);

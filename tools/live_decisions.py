@@ -141,17 +141,51 @@ def worker_command(binary: Path, folder: str, lane: str) -> list[str]:
     return command
 
 
-def growing_frames(recorded: Iterable[str], events: TextIO, last_turn: int = LAST_TURN) -> Iterable[tuple[int, int]]:
+def _continues_opening(event: dict, turn: int) -> bool:
+    """Only the opening terrain and its two export diagnostics can follow the state."""
+    kind = event.get("kind")
+    # The old visibility API note has no stamp. A full sweep omits frame zero.
+    at = event.get("turn", turn if kind == "revealed_api" else None)
+    frame = event.get("frame", 0)
+    return (kind in ("tiles", "export_timing", "revealed_api")
+            and type(at) is int and at == turn
+            and type(frame) is int and frame == 0)
+
+
+def growing_frames(recorded: Iterable[str], events: TextIO, last_turn: int | None = LAST_TURN,
+                   *, skip_terminal: bool = False) -> Iterable[tuple[int, int]]:
     """Expose the next board only after the worker has answered the previous one."""
+    # Older hosts wrote frame zero's state before its terrain. Detect that
+    # layout at the start of the recording. Replans and current recordings
+    # publish terrain first, so the state itself ends those boards.
+    state_first = None
+    pending = None
     for line in recorded:
         event = json.loads(line)
-        state = event.get("kind") == "state"
-        if state and event["turn"] > last_turn:
+        if pending is not None:
+            if _continues_opening(event, pending):
+                events.write(line)
+                continue
+            events.flush()
+            yield pending, 0
+            pending = None
+
+        kind = event.get("kind")
+        if state_first is None and kind in ("state", "tiles"):
+            state_first = kind == "state"
+        if kind == "state" and last_turn is not None and event["turn"] > last_turn:
             break
         events.write(line)
-        if state:
-            events.flush()
-            yield event["turn"], event.get("frame") or 0
+        if kind == "state" and not (skip_terminal and event.get("terminal_snapshot")):
+            frame = event.get("frame") or 0
+            if state_first and frame == 0:
+                pending = event["turn"]
+            else:
+                events.flush()
+                yield event["turn"], frame
+    if pending is not None:
+        events.flush()
+        yield pending, 0
 
 
 def play(command: list[str], frames: Iterable[tuple[int, int]], said: TextIO,

@@ -44,22 +44,16 @@ PANE = "\n".join([
     """
 const did = [], window = {innerWidth: 451, innerHeight: 104}, state = {};
 console.error = (...said) => { throw said.at(-1); };
-const document = {documentElement: {classList: {toggle() {}}}}, STRANGE_PANE = true, REDUCED_MOTION_QUERY = {matches: true};
-let mapPaintHold = null, renderOwesMapPaint = false, watchedEmpireAutoFrame = true, cameraFlight = null, laid = "";
-let backs = 0, area = "451x104";
-const cam = {rot: 0, tilt: 0};
-const debugPaneNumbers = () => {}, clampCameraTilt = tilt => tilt, setTilt = () => {}, setRot = rot => { cam.rot = rot; };
-const tetraNetIsOpen = () => false, mobiusMainIsStrip = () => false;
-const takeCameraControl = () => { watchedEmpireAutoFrame = false; cameraFlight = null; };
+const document = {documentElement: {classList: {toggle() {}}}}, STRANGE_PANE = true;
+let mapPaintHold = null, renderOwesMapPaint = false, watchedEmpireAutoFrame = true;
+const debugPaneNumbers = () => {};
 const draw = () => did.push("map"), drawMini = () => {}, setObservedPlayersView = () => did.push("framed");
 const refreshMapArea = () => { did.push("measured"); repaintMap(); };
 let drawPlayerHud = () => { did.push(mapPaintHold?.fits ? "standings" : "standings, and the map refitted"); };
-let syncFoundNorth = () => orbitCamera(-1);
 """,
-    function(APP, "repaintMap"), function(APP, "paintMapOnceAfter"), function(APP, "orbitCamera"),
+    function(APP, "repaintMap"), function(APP, "paintMapOnceAfter"),
     between(STRANGE, "let strangePaneHudsOn = false", "// Where a world's camera stands"),
     "strangePaneStandings = drawPlayerHud;",
-    between(STRANGE, '  if (typeof syncFoundNorth === "function") {', "  // Given a box again, a headless world"),
 ])
 
 
@@ -98,18 +92,6 @@ class StrangeBoxes(unittest.TestCase):
         # In a box of the size it had, nobody else will: once, framed.
         self.assertEqual(got[1], ["standings", "measured", "framed", "map"])
         self.assertEqual(got[2], [])
-
-    def test_a_world_that_finds_north_goes_on_framing_its_ground(self):
-        got = run(PANE + """
-            renderOwesMapPaint = true; syncFoundNorth({}); const atOnce = [watchedEmpireAutoFrame, cam.rot, cameraFlight, [...did]];
-            REDUCED_MOTION_QUERY.matches = false; cam.rot = 0; syncFoundNorth({}); const flown = [watchedEmpireAutoFrame, cam.rot, cameraFlight, [...did]];
-            watchedEmpireAutoFrame = false; cam.rot = 0; syncFoundNorth({});
-            console.log(JSON.stringify([atOnce, flown, [watchedEmpireAutoFrame, cam.rot, !!cameraFlight]]));""")
-        # Turned at once and painted by the turn being shown, not before it.
-        self.assertEqual(got[0], [True, -1, None, []])
-        self.assertEqual(got[1], [True, -1, None, []])
-        # A map somebody has moved is left as it is.
-        self.assertEqual(got[2], [False, 0, True])
 
     def test_climb_labels_stay_inside_plot_and_never_collide(self):
         # 10 worlds tied near plot.top (as on turn 1) used to climb upward

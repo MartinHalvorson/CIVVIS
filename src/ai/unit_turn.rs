@@ -20,6 +20,10 @@ use std::cell::RefCell;
 
 mod exploration;
 
+/// How long an idle soldier rests at a post (`idle-patrols-rest`). Ten turns and for good
+/// take away about as many walks; with ten the border is still walked.
+const PATROL_REST_TURNS: u32 = 10;
+
 /// Spread scouts across destinations. The gaps between global unit
 /// numbers can include unseen purchases or production by other players.
 /// In FFA practice use only the unit's place among its owner's units.
@@ -172,16 +176,7 @@ impl SafeHealingTargets {
         covered_or_struck: impl Fn(Pos) -> bool,
     ) -> crate::fast_map::FastSet<Pos> {
         let tiles_slice = g.map.tiles.values().as_slice();
-        let dense_flat = g.map.sphere().is_none()
-            && g.map.tiles.is_complete_dense()
-            && matches!(
-                g.map.topology,
-                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
-            );
-        let map_width = g.map.width;
-        let map_height = g.map.height;
-        let wraps = g.map.topology == crate::world::Topology::Cylinder;
-        let slot_slice = g.map.tiles.slot_slice();
+        let lookup = g.map.tile_lookup();
         let mut neutral_tiles = crate::fast_map::FastSet::default();
         neutral_tiles.reserve(tiles_slice.len());
         let has_blocked = blocked_bits.is_some();
@@ -189,21 +184,7 @@ impl SafeHealingTargets {
         let mut last_owner: Option<usize> = None;
         for (index, raw_tile) in tiles_slice.iter().enumerate() {
             let position = raw_tile.pos;
-            let aligned = if dense_flat && position.1 >= 0 && position.1 < map_height {
-                let mut col = position.0 + (position.1 >> 1);
-                if wraps {
-                    if col < 0 || col >= map_width {
-                        col = col.rem_euclid(map_width);
-                    }
-                    slot_slice[(position.1 * map_width + col) as usize] as usize == index
-                } else if col >= 0 && col < map_width {
-                    slot_slice[(position.1 * map_width + col) as usize] as usize == index
-                } else {
-                    false
-                }
-            } else {
-                g.map.tiles.index_of(position) == Some(index)
-            };
+            let aligned = lookup.index_of(position) == Some(index);
             let (tile, city_here) = if aligned {
                 if raw_tile.owner_city.is_none()
                     && raw_tile.district.is_none()
@@ -579,56 +560,25 @@ impl BasicAi {
                 None
             };
             let tiles_slice = g.map.tiles.values().as_slice();
-            let dense_flat = g.map.sphere().is_none()
-                && g.map.tiles.is_complete_dense()
-                && matches!(
-                    g.map.topology,
-                    crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
-                );
-            let map_width = g.map.width;
-            let map_height = g.map.height;
-            let wraps = g.map.topology == crate::world::Topology::Cylinder;
-            let slot_slice = g.map.tiles.slot_slice();
+            let lookup = g.map.tile_lookup();
+            let dense_flat = lookup.is_dense_flat();
             let mut last_cid = u32::MAX;
             let mut last_owner: Option<usize> = None;
             for (index, raw_tile) in tiles_slice.iter().enumerate() {
-                if dense_flat {
-                    let Some(cid) = raw_tile.owner_city else {
-                        continue;
-                    };
-                    if friendly_city_bits_fit {
-                        let c = cid as usize;
-                        if c >= 512 || (friendly_city_bits[c >> 6] & (1u64 << (c & 63))) == 0 {
-                            continue;
-                        }
-                    }
+                let could_be_friendly = raw_tile.owner_city.is_some_and(|cid| {
+                    let c = cid as usize;
+                    !friendly_city_bits_fit
+                        || (c < 512 && friendly_city_bits[c >> 6] & (1u64 << (c & 63)) != 0)
+                });
+                // A dense map can discard other cities before looking up a tile.
+                // Elsewhere a second tile may own the same position.
+                if dense_flat && !could_be_friendly {
+                    continue;
                 }
                 let position = raw_tile.pos;
-                let aligned = if dense_flat && position.1 >= 0 && position.1 < map_height {
-                    let mut col = position.0 + (position.1 >> 1);
-                    if wraps {
-                        if col < 0 || col >= map_width {
-                            col = col.rem_euclid(map_width);
-                        }
-                        slot_slice[(position.1 * map_width + col) as usize] as usize == index
-                    } else if col >= 0 && col < map_width {
-                        slot_slice[(position.1 * map_width + col) as usize] as usize == index
-                    } else {
-                        false
-                    }
-                } else {
-                    g.map.tiles.index_of(position) == Some(index)
-                };
-                if !dense_flat && aligned {
-                    let Some(cid) = raw_tile.owner_city else {
-                        continue;
-                    };
-                    if friendly_city_bits_fit {
-                        let c = cid as usize;
-                        if c >= 512 || (friendly_city_bits[c >> 6] & (1u64 << (c & 63))) == 0 {
-                            continue;
-                        }
-                    }
+                let aligned = lookup.index_of(position) == Some(index);
+                if aligned && !could_be_friendly {
+                    continue;
                 }
                 let (tile, city_here) = if aligned {
                     (raw_tile, g.city_id_at_index(index))
@@ -3073,6 +3023,9 @@ impl BasicAi {
                     .get(pos)
                     .is_some_and(|tile| game.rules.is_water(tile))
         };
+        if self.idle_patrols_rest && self.rests_at_its_post(g, pid, uid) {
+            return false;
+        }
         let previous = self.patrol_targets.get(&uid).copied();
         if let Some(target) = previous {
             if target != current && self.patrol_tile(g, pid, uid, target) {
@@ -3145,6 +3098,17 @@ impl BasicAi {
             return true;
         }
         false
+    }
+
+    /// Whether a soldier with nothing to do stays where it is today. It does for
+    /// [`PATROL_REST_TURNS`] turns at a time once it has come to its post, or has none and
+    /// stands on our own ground. Whatever needs it, a raider in sight or a city to guard,
+    /// has asked before the patrol does.
+    fn rests_at_its_post(&self, g: &Game, pid: usize, uid: u32) -> bool {
+        let at = g.units[&uid].pos;
+        self.patrol_targets.get(&uid).is_none_or(|post| *post == at)
+            && !(g.turn + uid).is_multiple_of(PATROL_REST_TURNS)
+            && self.patrol_tile(g, pid, uid, at)
     }
 
     /// Whether this unit could begin some road today: take its first step, or wait for

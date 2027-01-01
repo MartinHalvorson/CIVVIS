@@ -1632,7 +1632,10 @@ def card_data(board: Board, series: int, game: int, score: tuple[int, int], prio
         roster.append({"seat": seat, "civ": name, "leader": leader, "side": "CIVVIS" if ours else "RHAI",
                        "handle": table.handles.get(seat), "colors": board.colours.of(seat, *board.who[seat])})
     handles = {table.agents[p]: name for p, name in table.handles.items()}
-    agents = {key: handles.get(key, names[0]) for key, names in STRATEGIES.items()
+    # A strategy that sits this game out goes by its current name, or by its old one
+    # in a game from before the renaming.
+    renamed = -1 if all(name == STRATEGIES[key][-1] for key, name in handles.items() if key in STRATEGIES) else 0
+    agents = {key: handles.get(key, names[renamed]) for key, names in STRATEGIES.items()
               if key in handles or any(role == key for _, role, _ in prior or [])}
     common = dict(series=series, game=game, roster=roster, agents=agents, levels=table.levels, rival=table.rival,
                   map=f"{table.size} {table.map}", speed=table.speed, turns=table.turns, revision=table.revision,

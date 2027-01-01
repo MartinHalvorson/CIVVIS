@@ -40,17 +40,17 @@ In Single Player and Hot Seat, hover over the portrait of a CIVVIS leader you’
 [h2]Compatibility and help[/h2]
 [list]
 [*][b]Rulesets & platforms[/b] — Standard Rules, Rise and Fall, and Gathering Storm on Windows, macOS, and Linux / Steam Deck. Scenarios and the tutorial keep their original AI.
-[*][b]Other mods[/b] — Disable other AI overhauls (RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+). Works with Quick Deals (fair trades, no free gifts), Detailed Map Tacks, Extended Policy Cards, CQUI, BBG (Gathering Storm) & Tech/Civic Shuffle.
+[*][b]Other mods[/b] — Disable other AI overhauls (RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+). Works with Quick Deals (fair trades, no free gifts), Detailed Map Tacks, Extended Policy Cards, CQUI, BBG (Gathering Storm) & Tech/Civic Shuffle. Tested beside 240+ other mods, mostly in simulated games.
 [*][b]Saves[/b] — Keep CIVVIS enabled when reloading a CIVVIS save; Workshop updates are tested so existing saves keep loading cleanly. Changing lineups or bonuses requires a new game. Base game files stay untouched.
 [*][b]Hot Seat[/b] — CIVVIS sets strategy priorities while Civ VI handles unit moves (for full native CIVVIS turns in Hot Seat, use the optional desktop app).
 [*][b]LAN and online[/b] — The host enables experimental network play under Choose AI. Everyone needs the same version. CIVVIS sets priorities and Civ VI issues orders.
 [*][b]Report statuses[/b] — Under [b]Reports → Global[/b], [b]CIVVIS ready[/b] means loaded and waiting for the first AI turn; [b]CIVVIS active[/b] confirms the built-in Single Player engine is issuing orders; [b]CIVVIS partial[/b] means one opponent briefly fell back for a turn while others keep using the built-in engine; [b]Connected[/b] appears in Hot Seat or network play (CIVVIS sets priorities while Civ VI moves units).
-[*][b]Between turns[/b] — Opponents finish turns without map flicker or opponent unit sounds, and you can pan/zoom the map, inspect a city, or select a unit while waiting. Check [b]Hide HUD between turns[/b] in Advanced Setup if you prefer an even quieter wait. If Civ VI retries the end of a turn, the interface briefly hides other players’ maps and yields.
+[*][b]Between turns[/b] — Opponents almost always finish turns without map flicker or opponent unit sounds, and you can pan/zoom the map, inspect a city, or select a unit while waiting. Check [b]Hide HUD between turns[/b] in Advanced Setup if you prefer an even quieter wait. If Civ VI retries the end of a turn, the interface briefly hides other players’ maps and yields.
 [*][b]CIVVIS stopped[/b] — Civ VI takes over unit orders. Reload your save to retry.
 [/list]
 
-[h2]What changed in version 18[/h2]
-Opponents think faster (especially on slowest late turns) and finish right after their last move. End Turn never flashes an opponent’s name, and 1v1 / last-opponent turns no longer flicker. Opponents pick victory paths smarter by map size (more Culture in small games, more Science in large ones), portrait hovers confirm “Prince, no bonuses”, and modded UI/governments run smoothly. Existing saves carry over.
+[h2]What changed in version 20[/h2]
+Opponents can plan while you play. They check the board again before acting on their own turn. Choose [b]RunUpTheScore[/b] for an opponent that builds districts and wonders for early points. MoonshotMaven is now MoonshotFactory. With Quick Deals, each item has its own price in the Purchase tab. Your Elo accounts for CIVVIS opponents and space expeditions close to arrival. Existing saves keep their opponents.
 
 [url=https://civvis.ai/battle-civvis-ai-in-civ-6/]Setup guide and optional app[/url]  •  [url=https://civvis.ai/battle-civvis-ai-in-civ-6/#faq]FAQ[/url]  •  [url=https://civvis.ai/]Watch CIVVIS play[/url]  •  [url=https://civvis.ai/charts/elo-rankings/]Live Elo leaderboard[/url]  •  [url=https://civvis.ai/charts/win-analytics/]AI win rates[/url]
 

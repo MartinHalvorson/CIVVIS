@@ -357,7 +357,7 @@ class APageNamesTheEnginesPartsWhereTheyAre(unittest.TestCase):
             parts = []
             for module in (b"first", b"second", b"third", b"fourth", b"fifth"):
                 version = hashlib.sha256(module).hexdigest()
-                parts.append(f"assets/engine-halves/{version[:16]}.wasm?v={version}")
+                parts.append(f"assets/engine-halves/{version[:16]}.bin?v={version}")
                 (lane / parts[-1].split("?")[0]).write_bytes(module)
             (lane / "civvis.wasm").write_bytes(b"whole")
             (lane / "shim.js").write_text('x=1,ENGINE_HALVES={first:"%s",second:"%s",third:"%s",fourth:"%s",fifth:"%s"};' % tuple(parts), encoding="utf-8")
@@ -378,7 +378,7 @@ class APageNamesTheEnginesPartsWhereTheyAre(unittest.TestCase):
 class APlainPageFetchesTheEngineAhead(unittest.TestCase):
     WHOLE = "https://civvis.ai/test/civvis.wasm?v=" + "a" * 64
     NAMES = ("first", "second", "third", "fourth", "fifth")
-    PARTS = [f"assets/engine-halves/{at}.wasm?v={at}" for at in (1, 2, 3, 4, 5)]
+    PARTS = [f"assets/engine-halves/{at}.bin?v={at}" for at in (1, 2, 3, 4, 5)]
     NOTED = {"whole": WHOLE, **{name: "https://civvis.ai/test/" + part for name, part in zip(NAMES, PARTS)}}
     SHIMS = {"as it is written": 'const ENGINE_HALVES = {"first":"%s","second":"%s","third":"%s","fourth":"%s","fifth":"%s","bytes":[1,2,3,4,5]};' % tuple(PARTS),
              "minified": 'x=1,ENGINE_HALVES={first:"%s",second:"%s",third:"%s",fourth:"%s",fifth:"%s",bytes:[1,2,3,4,5]},y=2' % tuple(PARTS)}
@@ -436,7 +436,7 @@ class APlainPageFetchesTheEngineAhead(unittest.TestCase):
 
     def test_the_parts_of_another_build_are_not_this_ones(self):
         for other in ({**self.NOTED, "whole": "https://civvis.ai/test/civvis.wasm?v=b"},
-                      {**self.NOTED, "first": "https://civvis.ai/test/assets/engine-halves/0.wasm?v=0"}):
+                      {**self.NOTED, "first": "https://civvis.ai/test/assets/engine-halves/0.bin?v=0"}):
             got = self.visit(self.SHIMS["minified"], {"civvis-engine-parts": json.dumps(other)})
             self.assertEqual(got["asked"], self.PARTS)
 

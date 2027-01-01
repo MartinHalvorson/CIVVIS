@@ -27,12 +27,23 @@ had never been seen by a CI run. This page is how any Mac gets the same loop.
 | `deploy/com.civvis.keepplaying.plist` | `~/Library/LaunchAgents/…` | `civvis-games ensure` every 5 min |
 | `deploy/com.civvis.run-prune.plist` | `~/Library/LaunchAgents/…` | `civvis-run-prune.sh` hourly |
 | `deploy/com.civvis.worktree-prune.plist` | `~/Library/LaunchAgents/…` | `civvis-worktree-prune.sh` hourly |
+| `tools/ops/civvis_cache_prune.py` | `com.civvis.cache-prune`, by `civvis_collab.py bootstrap` | deletes build folders idle for 48 h, every 2 h |
+| `tools/ops/civvis_video_prune.py` | `com.civvis.video-prune`, by its own `--install` | deletes recordings 3 days after their video passed its checks, and idle working copies, every 6 h |
+| `tools/ops/civvis_trash_prune.py` | `com.civvis.trash-prune`, by its own `--install` | deletes what has been in the Trash for two days, every hour; macOS asks once whether it may control Finder |
 | `tools/ops/win_clips.py` | — (started by the ladder's Terminal host) | records the games `~/.civvis-win-clips` asks for and saves the wins to the Desktop as 4K YouTube masters (`win_clip_master.py`); see [Keeping the wins](#keeping-the-wins) |
 | `tools/ops/civvis-install-host-automation.sh` | — | wires all of the above, idempotently |
 
 Symlinks, never copies: a home copy of a tracked script is exactly what
 `tools/test_ops_portability.py` exists to stop, because a fix landed in
 `tools/ops/` then reaches a file nothing runs.
+
+A file named `KEEP` protects its folder from the run, cache and video jobs, and
+`git worktree lock` protects a task checkout.
+
+On a Mac that plays no ladder, `civvis-install-host-automation.sh --clean-up-only`
+installs the run and worktree jobs alone. All five run from the checkout that holds
+`main`, so they are as current as that checkout: `civvis_collab.py refresh` says when
+it stands still and why.
 
 ## Install on a new Mac
 

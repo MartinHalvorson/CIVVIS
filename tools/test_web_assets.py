@@ -475,7 +475,7 @@ assert.deepEqual(offset(1, clock + duration/2), [-3.5,8.9]);
 const SQ3 = Math.sqrt(3);
 const board = x => ({units:[{id:19,pos:[8,21]}, {id:1178,pos:[8,x]}],map:{tiles:[]}});
 const split = board(20), pair = board(21);
-function flags(drawnUnits, showEffects = true) {
+function flags(drawnUnits, showEffects = true, cameraFollowManual = null) {
   const now = clock, visibleUnits = drawnUnits;
 """ + flat + ";\n" + globe + """;
   if (showEffects) assert.deepEqual(strategicUnitStacks, planetUnitStacks);
@@ -490,8 +490,10 @@ animateDiff(split, pair);
 const duration = anim.moves.get(1178).dur;
 assert.deepEqual(flags(pair.units), alone);
 assert.deepEqual(flags(pair.units, false), together);
+assert.deepEqual(flags(pair.units, false, pair.units[1]), alone);
 clock += duration/2;
 const halfway = flags(pair.units);
+assert.deepEqual(flags(pair.units, false, pair.units[1]), halfway);
 halfway.forEach((p, i) => p.forEach((v, j) =>
   assert(Math.abs(2*v - alone[i][j] - together[i][j]) < .00003)));
 animateDiff(pair, split);
@@ -1132,6 +1134,10 @@ class AMobiusStripHasTwoSides(unittest.TestCase):
 
     def test_spin_zoom_and_pick_go_round_both_sides(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        camera = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        follow = camera[camera.index("function unitMapPoint("):camera.index("function mapPointToView(")]
+        start = camera.index("function frameFollowedUnit(")
+        follow += camera[start:camera.index("\n}", start) + 2]
         strip = (ASSETS / "app_mobius.js").read_text(encoding="utf-8")
         spin = app[app.index("function spinAvailable()"):app.index("function updateSpinButton()")]
         advance = app[app.index("function advanceWorldSpin(dt)"):app.index("const WORLD_SPIN_MAX_STEP_MS")]
@@ -1201,11 +1207,23 @@ for (const [from, seen, hidden] of [[3, pair[0], pair[1]], [48, pair[1], pair[0]
   mobiusStripHits.main = {drawn:[{...entry, cell:{...seen, tile:null}}]};
   assert.equal(mobiusStripHit("main", entry.x, entry.y), null);
 }
+// A unit leaving for the other side must face the viewer and stay in the
+// middle of the map. The two cells occupy the same place on the band.
+const TMAP = new Map(), wrapX = x => x, wrapY = y => y;
+mobiusZoom = 2;
+for (const target of pair) {
+  frameFollowedUnit(target.tile, 0);
+  mobiusProjectColumns(frame(), mobiusStripPhase());
+  const entry = {points:[]};
+  mobiusProjectCell(target, entry, frame().scale);
+  assert.ok(entry.facing > .5);
+  close(entry.x, 480); close(entry.y, 360);
+}
 """
         for preference in (None, "0"):
             storage = "const saved = " + json.dumps(preference) + ", localStorage = {getItem:() => saved};"
             done = subprocess.run(
-                [NODE, "-"], input=storage + strip + spin + advance + zoom + check,
+                [NODE, "-"], input=storage + strip + spin + advance + zoom + follow + check,
                 capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(done.returncode, 0, done.stderr[-2000:])
@@ -1217,8 +1235,6 @@ for (const [from, seen, hidden] of [[3, pair[0], pair[1]], [48, pair[1], pair[0]
 
     def test_the_renderer_asks_the_strip(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
-        camera = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
-        self.assertIn("mobiusMainIsStrip() ? mobiusFace(subject.x) : subject.x", camera)
         for call in ("if (mobiusDrawMain()) return;", "mobiusDrawMini()", "mobiusSwap() ||",
                      "stopWorldSpin(); mobiusFace(S * SQ3 * (pos[0] + pos[1] / 2));",
                      "mobiusStripDragEnd(released);", "mobiusStripDrag(dragState, dx, dy)"):
@@ -2637,6 +2653,94 @@ class TheVictoryTrackerFitsItsRoom(unittest.TestCase):
         )
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("victory fit checks passed", done.stdout)
+
+
+@unittest.skipUnless(NODE, "needs node to draw the tracker")
+class PlayOnVictoryTracker(unittest.TestCase):
+    def test_the_result_stays_put_while_the_cities_change_hands(self):
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+
+        def cut(start, end):
+            return source[source.index(start):source.index(end, source.index(start))]
+
+        script = (standings[standings.index("const HUD_PART = "):standings.index("function hudUnescaped(")]
+                  + cut("const VICTORY_TRACKS = [", "\n];") + "\n];\n"
+                  + cut("function victoryMetric(", "function fitVictoryTracker(")
+                  + cut("const VICTORY_METER_READ_FROM", "function spectatorIdentity(")
+                  + cut("function victoryVerdict(", "\n}\n") + "\n}\n"
+                  + cut("function syncVictoryLeaderCapacity(", "\n}\n") + "\n}\n"
+                  + cut("function compactStat(", "\n}\n") + "\n}\n" + r"""
+const assert = require("node:assert/strict");
+const SPEC = true, DEDICATED_DISPLAY = false;
+const capitalIndex = () => null, empireCapitalFrom = () => null, noCapitalTitle = () => "";
+const escapeAttr = String, onTeam = () => false, trackLabel = track => track.label;
+const metPlayer = p => p.met !== false, amongMet = () => "", pcol = id => ["red","blue","green"][id];
+const simulationStatsSection = () => "", hudFoldButton = () => "", hudResizeHandles = () => "";
+const seat = (id, civ, cities, points) => ({id, civ, alive:true, score:points, victories:{
+  diplomatic:{points, progress:points * 5}, domination:{cities, city_total:20, capitals:1, target:3}
+}});
+const players = [seat(0,"Rome",8,20), seat(1,"Mali",6,14), seat(2,"Egypt",4,12)];
+const state = {seed:7, turn:151, winner:0, victory_type:"diplomatic", victory_turn:150, players};
+const paths = html => [...html.matchAll(/class="victory-track" data-key="(\w+)"/g)].map(m => m[1]);
+const rows = html => [...html.matchAll(/class="victory-entry[^"]*" data-key="(\d+)"/g)].map(m => m[1]);
+const section = (html, id) => html.split('class="victory-track" data-key="' + id + '"')[1].split("</section>")[0];
+const result = playerHudOverview();
+assert.doesNotMatch(result, /data-winner|domination-shares/);
+state.decided = {winner:0, civ:"Rome", turn:150, victory_type:"diplomatic", mode:"last_civ_standing"};
+state.winner = state.victory_type = state.victory_turn = null;
+state.turn_limit = null;
+// Both the ETA and seat rankings have changed by the first extra frame.
+players[0].victories.diplomatic = {points:3, progress:15};
+players[2].victory_eta = [["science",0]];
+const first = playerHudOverview();
+assert.ok(hudParts(first), "city shares and rows need distinct keys for incremental updates");
+assert.deepEqual(paths(first), ["domination", ...paths(result).filter(id => id !== "domination")]);
+const win = section(first, "diplomatic");
+assert.deepEqual(rows(win), rows(section(result,"diplomatic")));
+assert.match(win, /data-winner-rank="0" style="--track:#8dd6b1"/);
+assert.match(win, /data-key="0" data-victory-focus="false" data-winner style="--civ:red"/);
+assert.equal(first.match(/ data-winner /g).length, 1);
+assert.match(win, /3\/20/);
+assert.match(win, /width:15%/);
+assert.match(first, /flex-grow:8;--owner:red.*flex-grow:6;--owner:blue.*flex-grow:4;--owner:green.*Other · 2 of 20/);
+players[0].victories.domination.cities = 1;
+players[2].victories.domination.cities = 11;
+const next = playerHudOverview();
+assert.deepEqual(paths(next), paths(first));
+assert.deepEqual(rows(next), rows(first));
+assert.match(next, /flex-grow:11;--owner:green.*flex-grow:6;--owner:blue.*flex-grow:1;--owner:red/);
+players[0].alive = false;
+const gone = playerHudOverview();
+assert.match(section(gone, "diplomatic"), /data-winner .*Rome won by Diplomacy on turn 150 · Eliminated/);
+assert.doesNotMatch(section(gone, "domination"), /Rome/);
+state.seed++;
+state.decided = null;
+const fresh = playerHudOverview();
+assert.doesNotMatch(fresh, /data-winner|domination-shares|data-play-on/);
+assert.equal(paths(fresh)[0], "science");
+
+// Last Civ Standing still needs the city view with Domination switched off.
+state.victory_conditions = {domination:false, score:false};
+state.decided = {winner:1, civ:"Mali", turn:155, victory_type:"mercy",
+                 victory_label:"Mercy Rule - Science", mode:"last_civ_standing"};
+const mercy = playerHudOverview();
+assert.equal(paths(mercy)[0], "domination");
+assert.match(mercy, /play-on-result.*Mercy Rule - Science.*Mali/);
+assert.doesNotMatch(mercy, /data-winner-rank|Domination Off/);
+assert.match(mercy, /Score Off/);
+state.decided.mode = "until_next_victory";
+assert.doesNotMatch(playerHudOverview(), /domination-shares|play-on-result/);
+
+// A late spectator gets the winner even if the current figures put it
+// behind two other seats. Retain the watched seat as well.
+const entries = players.map(p => ({dataset:{victoryFocus:String(p.id === 1)}}));
+const fitVictoryTracker = () => ({rows:2, type:null, trackEntries:[entries]});
+syncVictoryLeaderCapacity({querySelectorAll:() => [{dataset:{winnerRank:"2"}}]});
+assert.deepEqual(entries.map(e => "away" in e.dataset), [true, false, false]);
+""")
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=20)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
 
 
 LIVE_STANDINGS_SCENARIOS = r"""
@@ -5382,10 +5486,18 @@ for (let month = 0; month < 12; month++) {
     `month ${month} reads ${day.short} / ${day.full}`);
 }
 expect(simulationStatsStart(new Date(2026, 11, 4, 12).getTime()).short === "Dec 4", "December 4");
-// Victory types, Strategies, Civs: the three views in that order.
+// The first view opens by default. Switching views still saves the choice.
 const views = [...summary().markup.matchAll(/data-sim-stats-view="([a-z]+)"/g)].map(match => match[1]);
-expect(views.join() === "victories,strategies,civs", `the views stand as ${views}`);
-expect(Object.keys(SIM_STATS_VIEWS).join() === "victories,strategies,civs", "the table's order");
+expect(views.join() === "strategies,victories,civs", `the views stand as ${views}`);
+const pressedView = () => [...summary().markup.matchAll(/data-sim-stats-view="([a-z]+)" aria-pressed="true"/g)]
+  .map(match => match[1]).join();
+expect(pressedView() === "strategies", "Strategies should open by default");
+for (const view of ["victories", "civs"]) {
+  rememberSimStatsView(view);
+  expect(pressedView() === view && stored[SIM_STATS_VIEW_KEY] === view, `did not select and save ${view}`);
+}
+rememberSimStatsView("unknown");
+expect(pressedView() === "strategies", "an unknown view should fall back to Strategies");
 console.log("arena stats checks passed");
 """
 
@@ -5397,8 +5509,8 @@ class ArenaStatsNameTheProductAndTheDayTheRecordBegan(unittest.TestCase):
     format. so it doesn't look like a record": "12-04 start" read as a 12–4
     record beside the ledger's own records. Later that day: "drop Dec 6 starts
     from the arena stats. lets just reclaim the space": the day leaves the
-    summary's line and is its tooltip only. Also that day: "have victory types,
-    strategies, civs all on the same line in that order", and "lest put arena
+    summary's line and is its tooltip only. The views share one line, with
+    Strategies first by default. The panel sits below the tracker: "lest put arena
     stats below victory tracker. bottom third for arena stats. top two thirds
     for victory tracker".
 
@@ -6497,9 +6609,17 @@ expect(gameStatsButton(world(4, 120)).includes('id="finale-charts"'), "no Charts
 eq(gameStatsButton({...world(4, 120), map: {script: "battlefield"}}), "", "a Tactics battle offers no charts");
 eq(gameStatsButton(world(4, 1)), "", "one turn offers no charts");
 
-// The charts open on a log scale; the switch is remembered either way.
-eq([gameStatsLogScale(), (kept = "0", gameStatsLogScale()), (kept = "1", gameStatsLogScale())], [true, false, true], "the scale they open on");
+// Only an explicit choice of log scale checks the box when the charts open.
+for (const [value, log] of [[null, false], ["0", false], ["1", true], ["invalid", false]]) {
+  kept = value;
+  eq(gameStatsLogScale(), log, "the opening scale");
+  eq(/id="game-stats-log"\s+checked/.test(gameStatsMarkup(world(4, 120))), log, "the log switch");
+}
 kept = null;
+const readScale = localStorage.getItem;
+localStorage.getItem = () => { throw new Error("storage unavailable"); };
+eq(gameStatsLogScale(), false, "linear without browser storage");
+localStorage.getItem = readScale;
 
 // A civilization's lines are its jersey's first colour wherever that shows and
 // is free. The black goes to its other colour. The blue is made lighter, so it
@@ -6577,7 +6697,7 @@ class TheResultScreenIsAScreenOfCharts(unittest.TestCase):
     conveyed cleanly" (read as: end screen, and no scrolling). Since 2026-12-30
     a chart is a measure and not a civilization: "cities, prod, science,
     culture, gpt and fpt on the same chart, and score. then all civs on each
-    graph", "in the color of the civ", on a log scale to begin with.
+    graph", "in the color of the civ". Charts start on a linear scale.
 
     A finished game's card takes the map area. Its verdict is one band across
     the top and the charts share the rest in a fixed arrangement, each drawn
@@ -6923,7 +7043,6 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
             '  players: [{id: 0, civ: "Rome", ai_username: "LeapOfFaith"}, {id: 1, civ: "Greece"}] };\n'
             + arena
             + '\nrecordSimulationResult(state, "g1", [0]);\n'
-            + 'rememberSimStatsView("strategies");\n'
             + 'const html = simulationStatsSection();\n'
             + 'assert.ok(html.includes("LeapOfFaith (Elo 1680) — 1 win, 0 losses · Races for a Great Prophet and sends Apostles."), html);\n'
         )

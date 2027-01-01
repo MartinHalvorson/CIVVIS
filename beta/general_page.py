@@ -50,7 +50,9 @@ in the order both Home and Charts/General show them:
   centaur games where `dev` passed the reins to an AI after turn 20
   (`taken_over.turn >= 20`). Standing and centaur lines belonging to the
   same game (linked by `taken_over.tag` or shared start timestamp `at`)
-  merge and count once.
+  merge and count once. `data/dev_playtests.json` adds published playtests
+  outside the ledger. For Playtests 4, 6 and 7 only the upload is available,
+  so use its publication date until a game record is available.
 - **centaur_games** ("Centaur Games", subrow under Dev Playtesting): subset of
   `dev_playtesting` games where `dev` played at least `DEV_MIN_TURNS` turns
   and handed the game off to a CIVVIS AI (`closer` set) to finish.
@@ -137,15 +139,15 @@ DEV_MIN_TURNS = 20
 DEV_PERSON = "dev"
 
 #: Count of videos posted to the CIVVIS YouTube channel
-#: (`https://www.youtube.com/@civvis`, audited 2026-12-13 across 88 uploads)
+#: (`https://www.youtube.com/@civvis`, audited 2027-01-01, public videos only)
 #: for each game stream so visitors can watch how each mode runs.
 YOUTUBE_VIDEOS: dict[str, int] = {
-    "self_play": 14,          # Simulator Performance Demos playlist (PLPI7k77hCAR4)
+    "self_play": 23,          # Simulator Performance Demos (PLPI7k77hCAR4)
     "firaxis_self_play": 0,   # Civilization VI with Firaxis's own AI in every seat
-    "firaxis": 63,            # Lv 8 Deity Wins + Lv 1-7 Archive + Auto-Tourney series videos
-    "hotseat_testing": 0,     # Automated Firaxis Hotseat Testing
-    "dev_playtesting": 5,     # Playtest 2 (Parts 1-3), Playtest 3, Playtest 4
-    "centaur_games": 1,       # Playtest 2, Part 3 (CIVVIS AI closing out dev's game)
+    "firaxis": 36 + 25 + 3,   # Lv 8 Deity Wins, Lv 1–7 Archive, tournaments 1, 3 and 4
+    "hotseat_testing": 12 + 10 + 3 + 11 + 3,  # Series 1–2, 3, 4, 5 and 6
+    "dev_playtesting": 13,    # PLBPAZbg8PjI4 excluding the setup guide, including all three parts of 2
+    "centaur_games": 3,       # Playtest 2 Part 3, Playtests 11 and 12
 }
 
 UTC = datetime.timezone.utc
@@ -366,6 +368,15 @@ def hotseat_testing_games(
     return games
 
 
+def playtests(source: pathlib.Path) -> list[dict]:
+    """Supplement the site counts only. A filmed game uses the same tag or
+    start as its ledger entry, so a later import still counts just once."""
+    path = source / "data" / "dev_playtests.json"
+    if not path.is_file():
+        return []
+    return [dict(row, person=DEV_PERSON) for row in json.loads(path.read_text(encoding="utf-8"))]
+
+
 def _dev_turns(row: dict) -> int:
     """How many turns `dev` played in one `people.jsonl` line: the handover
     turn on a centaur line (`closer` set), else the line's `turn`."""
@@ -436,9 +447,18 @@ def dev_playtesting_games(
     """Every distinct `dev` game on `people.jsonl` where `dev` played at least
     `min_turns` turns (including centaur games where `dev` handed off to an AI
     at or after `min_turns`). Standing and centaur lines for the same game
-    merge via `taken_over.tag`, shared `tag`, or shared start timestamp `at`."""
+    merge via `taken_over.tag`, shared `tag`, or shared start timestamp `at`.
+    The standard site count includes the three early filmed playtests with
+    no surviving turn logs."""
     games: list[tuple[datetime.datetime | None, int]] = []
     for group in _dev_game_groups(people_rows):
+        # A published playtest without turn logs uses the upload date.
+        # A later ledger entry takes precedence for both turns and date.
+        if min_turns == DEV_MIN_TURNS and all(
+            row.get("published") and row.get("video") and "turn" not in row for row in group
+        ):
+            games.append((moment(group[0]["published"]), 1))
+            continue
         if max(_dev_turns(row) for row in group) < min_turns:
             continue
         whens = [
@@ -621,6 +641,11 @@ def general(source: pathlib.Path, to: datetime.datetime | None = None) -> dict |
         people_rows = ledger_jsonl(source, PEOPLE_REF)
     except Exception as error:  # noqa: BLE001 - see the module's last paragraph
         print(f"general_page: the people ledger could not be read ({error!r}); no Dev Playtesting", file=sys.stderr)
+    if people_rows is not None:
+        try:
+            people_rows = people_rows + playtests(source)
+        except (OSError, TypeError, ValueError) as error:
+            print(f"general_page: using the people ledger alone ({error!r})", file=sys.stderr)
     try:
         data = record(rows, found, to, hotseat_rows=hotseat_rows, people_rows=people_rows)
     except Exception as error:  # noqa: BLE001 - see the module's last paragraph

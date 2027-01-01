@@ -113,6 +113,22 @@ def read_snapshot_prefix(index, snapshot_id: int) -> tuple[list[dict], int]:
     return rows, offset
 
 
+def _snapshot_spans(rows, snapshot_id):
+    """Read consecutive parent deltas as one span of a validated index."""
+    spans = []
+    current = snapshot_id
+    while current is not None:
+        row = rows[current]
+        end = row["offset"] + row["append_bytes"]
+        # A capture can start over or branch from an earlier snapshot.
+        # Only a direct predecessor is also adjacent in the archive.
+        while row["parent"] == row["id"] - 1:
+            row = rows[row["parent"]]
+        spans.append((row["offset"], end - row["offset"]))
+        current = row["parent"]
+    return reversed(spans)
+
+
 def captured_input(capture: dict, snapshot_id: int) -> bytes:
     """Reconstruct one actual read, not a guessed decision-wide file prefix.
 
@@ -128,18 +144,14 @@ def captured_input(capture: dict, snapshot_id: int) -> bytes:
     directory = Path(capture["directory"])
     with (directory / capture["index"]).open(encoding="utf-8") as index:
         rows, offset = read_snapshot_prefix(index, snapshot_id)
-    chain, current = [], snapshot_id
-    while current is not None:
-        chain.append(rows[current])
-        current = rows[current]["parent"]
     chunks = []
     with (directory / capture["archive"]).open("rb") as archive:
         if os.fstat(archive.fileno()).st_size < offset:
             raise ValueError("truncated input archive")
-        for row in reversed(chain):
-            archive.seek(row["offset"])
-            chunk = archive.read(row["append_bytes"])
-            if len(chunk) != row["append_bytes"]:
+        for start, size in _snapshot_spans(rows, snapshot_id):
+            archive.seek(start)
+            chunk = archive.read(size)
+            if len(chunk) != size:
                 raise ValueError("truncated input archive")
             chunks.append(chunk)
     return b"".join(chunks)
@@ -147,18 +159,18 @@ def captured_input(capture: dict, snapshot_id: int) -> bytes:
 
 def exact_fact(expected, actual):
     """JSON shape and scalar types are part of an exact deterministic fact."""
+    # Validate both entire trees before the first mismatch can hide a NaN.
     json.dumps([expected, actual], allow_nan=False)
-    for value in (expected, actual):
-        if isinstance(value, float) and not math.isfinite(value):
-            raise ValueError("non-finite deterministic fact")
+    return _same_fact(expected, actual)
+
+
+def _same_fact(expected, actual):
     if type(expected) is not type(actual):
         return False
     if isinstance(expected, list):
-        # Check every entry even after a mismatch so a later NaN is not hidden.
-        matches = [exact_fact(a, b) for a, b in zip(expected, actual)]
-        return len(expected) == len(actual) and all(matches)
+        return len(expected) == len(actual) and all(_same_fact(a, b) for a, b in zip(expected, actual))
     if isinstance(expected, dict):
-        return expected.keys() == actual.keys() and all(exact_fact(value, actual[key]) for key, value in expected.items())
+        return expected.keys() == actual.keys() and all(_same_fact(value, actual[key]) for key, value in expected.items())
     return expected == actual
 
 

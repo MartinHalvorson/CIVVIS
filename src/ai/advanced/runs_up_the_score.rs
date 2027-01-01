@@ -24,6 +24,10 @@
 //!   victory ([`AdvancedAi::turn_to_a_victory`]). A seat that never turned won 3
 //!   to 5 of 100 six-player games and 20 to 26 of 100 duels. It is seldom ahead in
 //!   science by then and stays on Science all the same: `science_leaves_for_culture.rs`.
+//!   Turning at turn 60 at a ten-player table without Barbarians was tried (#13609):
+//!   on 300 maps with three such seats they won 64 games against 41, our other
+//!   seats 81 against 108, and CIVVIS as a whole 145 against 149. With one such
+//!   seat, as a filmed table has, it is untested.
 //!
 //! ## Why
 //!

@@ -651,120 +651,131 @@ fn a_quick_campus_repair_reads_the_host_district_quote() {
     }
 }
 
+/// Live Series 5 Game 12 (`rhai5-ffa-20261231T135110Z-p5`, Rome t172):
+/// on Online speed with a mirrored board (`district_prices` unset, host menu
+/// quoting 2 turns for `DISTRICT_SPACEPORT`), `science_endgame_vital_repair`
+/// must honor the host turn quote instead of comparing unscaled base repair
+/// cost against Online-speed production, so Rome repairs its Spaceport and
+/// holds against `repair_outer_defenses`.
 #[test]
-fn active_space_race_project_holds_queue_against_non_center_campus_repair() {
+fn online_mirrored_spaceport_repair_honors_host_turn_quote() {
     let (mut game, capital, campus_site) = pillaged_capital();
+    game.game_speed = crate::setup::GameSpeed::Online;
+    game.map.tiles.get_mut(&campus_site).unwrap().pillaged = false;
+    let home = game.cities[&capital].pos;
     let pad_site = game
-        .wdisk(game.cities[&capital].pos, 1)
+        .wdisk(home, 1)
         .into_iter()
         .find(|pos| {
-            *pos != game.cities[&capital].pos
+            *pos != home
                 && *pos != campus_site
                 && game.map.tiles.get(pos).is_some_and(|tile| {
-                    !game.rules.is_water(tile)
-                        && !tile.hills
-                        && tile.owner_city == Some(capital)
-                        && tile.district.is_none()
+                    !game.rules.is_water(tile) && tile.owner_city == Some(capital)
                 })
         })
-        .unwrap_or_else(|| {
-            let fallback = game
-                .wdisk(game.cities[&capital].pos, 1)
-                .into_iter()
-                .find(|pos| *pos != game.cities[&capital].pos && *pos != campus_site)
-                .unwrap();
-            let t = game.map.tiles.get_mut(&fallback).unwrap();
-            t.terrain = crate::name!("grassland");
-            t.hills = false;
-            t.owner_city = Some(capital);
-            if !game.cities[&capital].owned_tiles.contains(&fallback) {
-                game.cities
-                    .get_mut(&capital)
-                    .unwrap()
-                    .owned_tiles
-                    .push(fallback);
-            }
-            fallback
-        });
-    game.cities
-        .get_mut(&capital)
-        .unwrap()
-        .districts
-        .insert(crate::name!("spaceport"), pad_site);
-    game.map.tiles.get_mut(&pad_site).unwrap().district = Some(crate::name!("spaceport"));
-    game.players[0].techs = game.rules.techs.keys().copied().collect();
-    for done in [
-        "launch_earth_satellite",
-        "launch_moon_landing",
-        "launch_mars_colony",
-        "exoplanet_expedition",
-    ] {
-        game.players[0].science_projects.insert(done.to_string());
-    }
-    let laser = Item::Project {
-        project: crate::name!("terrestrial_laser_station"),
+        .expect("fixture: owned land tile beside capital");
+    game.players[0].techs.insert(crate::name!("steel"));
+    game.players[0].techs.insert(crate::name!("rocketry"));
+    game.players[0].techs.insert(crate::name!("robotics"));
+    game.players[0]
+        .science_projects
+        .insert("exoplanet_expedition".to_string());
+    game.at_war.insert((0, 1));
+    game.turn = 172;
+
+    let gdr = Item::Unit {
+        unit: crate::name!("giant_death_robot"),
     };
-    game.cities.get_mut(&capital).unwrap().queue = vec![laser.clone()];
-    assert!(game.can_produce(0, capital, &laser));
+    let city = game.cities.get_mut(&capital).unwrap();
+    city.hp = CITY_MAX_HP;
+    city.wall_hp = 33;
+    city.last_attacked = 165;
+    city.districts.insert(crate::name!("spaceport"), pad_site);
+    city.district_prices.clear();
+    city.queue = vec![gdr.clone()];
+    city.production_progress
+        .insert(Game::item_progress_key(&gdr), 463.0);
+    let pad_tile = game.map.tiles.get_mut(&pad_site).unwrap();
+    pad_tile.district = Some(crate::name!("spaceport"));
+    pad_tile.pillaged = true;
+
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments)
+        .entry(capital)
+        .or_default()
+        .production = 55.0;
+    let pad_offer = Item::District {
+        district: crate::name!("spaceport"),
+        pos: pad_site,
+    };
+    let repair_walls = Item::Project {
+        project: crate::name!("repair_outer_defenses"),
+    };
+    game.replace_host_menus(
+        BTreeMap::from([(
+            capital,
+            BTreeMap::from([
+                (
+                    Game::production_block_key(&pad_offer),
+                    crate::game::HostMenuEntry {
+                        cost: Some(900.0),
+                        turns: Some(2.0),
+                    },
+                ),
+                (
+                    Game::production_block_key(&gdr),
+                    crate::game::HostMenuEntry {
+                        cost: Some(750.0),
+                        turns: Some(4.0),
+                    },
+                ),
+                (
+                    Game::production_block_key(&repair_walls),
+                    crate::game::HostMenuEntry {
+                        cost: Some(13.0),
+                        turns: Some(1.0),
+                    },
+                ),
+            ]),
+        )]),
+        Default::default(),
+        Default::default(),
+    );
+    game.board_written();
 
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.enable_pillaged_districts_repair_first();
-    let campus_repair = Item::Repair {
+    ai.base.garrison_under_fire = true;
+
+    let pad_repair = Item::Repair {
         repair: crate::name!("district"),
-        pos: campus_site,
+        pos: pad_site,
     };
     assert!(
-        ai.science_endgame_vital_repair(&game, 0, capital, &campus_repair),
-        "fixture: Campus repair qualifies as a vital endgame repair when Spaceport is idle"
+        ai.science_endgame_vital_repair(&game, 0, capital, &pad_repair),
+        "2-turn host-quoted Online Spaceport repair qualifies as vital"
     );
-    let mut live_g = game.clone();
-    ai.claim_pillaged_repairs(&mut live_g, 0);
+    ai.claim_pillaged_repairs(&mut game, 0);
     assert_eq!(
-        live_g.cities[&capital].queue.first(),
-        Some(&laser),
-        "working Spaceport laser station must not be displaced by a pillaged Campus repair"
+        game.cities[&capital].queue.first(),
+        Some(&pad_repair),
+        "Spaceport repair claims the queue ahead of the 4-turn Giant Death Robot"
+    );
+    assert!(ai.pillaged_repair_holds(&game, 0, capital, &pad_repair));
+    assert!(
+        ai.redirect_unsafe_city_queue_for_defense(&mut game, 0, Some(capital))
+            .is_none(),
+        "vital Spaceport repair holds against residual wall-damage defense redirect"
     );
 
-    // Once the Spaceport city is instead on a routine military unit, the vital
-    // Campus repair still preempts on planning seats while frozen rivals defer.
-    let mut soldier_g = game.clone();
-    soldier_g.at_war.insert((0, 1));
-    soldier_g.at_war.insert((1, 0));
-    soldier_g.cities.get_mut(&capital).unwrap().wall_hp = 0;
-    soldier_g
-        .cities
+    // A 4-turn host quote exceeds Online's 3-turn vital ceiling and yields.
+    std::sync::Arc::make_mut(&mut game.host_buildable)
         .get_mut(&capital)
         .unwrap()
-        .buildings
-        .push(crate::name!("walls"));
-    soldier_g.cities.get_mut(&capital).unwrap().queue = vec![Item::Unit {
-        unit: crate::name!("warrior"),
-    }];
-    let mut plan_soldier_g = soldier_g.clone();
-    ai.claim_pillaged_repairs(&mut plan_soldier_g, 0);
+        .get_mut(&Game::production_block_key(&pad_offer))
+        .unwrap()
+        .turns = Some(4.0);
     assert!(
-        is_district_repair(plan_soldier_g.cities[&capital].queue.first(), campus_site),
-        "planning seat repairs unbesieged Campus ahead of routine warrior"
-    );
-    let mut frozen = ai.clone();
-    frozen.set_rival_rules_frozen();
-    frozen.claim_pillaged_repairs(&mut soldier_g, 0);
-    assert_eq!(
-        soldier_g.cities[&capital].queue.first(),
-        Some(&Item::Unit {
-            unit: crate::name!("warrior"),
-        }),
-        "frozen rival keeps pre-planning under-fire defender hold"
-    );
-
-    // A ruined City Center still preempts non-finishing Space Race projects.
-    live_g.cities.get_mut(&capital).unwrap().center_pillaged = true;
-    ai.claim_pillaged_repairs(&mut live_g, 0);
-    assert!(
-        is_district_repair(
-            live_g.cities[&capital].queue.first(),
-            live_g.cities[&capital].pos
-        ),
-        "ruined City Center repair keeps top priority"
+        !ai.science_endgame_vital_repair(&game, 0, capital, &pad_repair),
+        "4-turn host quote exceeds Online 3-turn vital repair ceiling"
     );
 }

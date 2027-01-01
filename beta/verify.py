@@ -1345,7 +1345,7 @@ def check_engine_halves(lane: Lane) -> None:
     has the slot still `null`, and no files. The first is in stages, one file of
     several (`stages`), and before 2026-12-31's evening was not. A lane from
     before that day has two, and one of its morning three, and theirs are all
-    modules; one of its noon has four. That they are the engine, and answer as it does, is proved where they are made."""
+    modules; one of its noon has four. Until 2027-01-01 they were `.wasm`. That they are the engine, and answer as it does, is proved where they are made."""
     if "ENGINE_HALVES" not in lane.shim:
         return
     parts = lane.shim_table("ENGINE_HALVES", "the published shim does not state its engine's parts once") or {}
@@ -1353,7 +1353,7 @@ def check_engine_halves(lane: Lane) -> None:
     named = []
     told = [part for at, part in enumerate(ENGINE_PARTS) if at < 2 or part in parts]
     for part, size in zip(told, parts.get("bytes", ())):
-        found = re.fullmatch(r"assets/engine-halves/(([0-9a-f]{16})\.wasm)\?v=([0-9a-f]{64})", str(parts.get(part)))
+        found = re.fullmatch(r"assets/engine-halves/(([0-9a-f]{16})\.(?:bin|wasm))\?v=([0-9a-f]{64})", str(parts.get(part)))
         file = folder / found.group(1) if found else None
         if file is None or not file.is_file():
             raise Refused(f"the engine's {part} part is not where the shim says")
@@ -1365,7 +1365,7 @@ def check_engine_halves(lane: Lane) -> None:
                 or not found.group(3).startswith(found.group(2))):
             raise Refused(f"the engine's {part} part is not the file its address names")
         named.append(file.name)
-    if (parts and len(named) != len(told)) or set(named) != {path.name for path in folder.glob("*.wasm")}:
+    if (parts and len(named) != len(told)) or set(named) != {path.name for path in folder.glob("*.*") if path.suffix in (".bin", ".wasm")}:
         raise Refused("the lane carries parts of an engine its shim does not name")
 
 

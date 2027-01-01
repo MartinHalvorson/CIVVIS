@@ -945,44 +945,20 @@ fn player_standings_report_each_civilizations_age() {
     assert!(INDEX.contains("diplomacy-identity-field diplomacy-age"));
 }
 
-/// The viewer starts a world facing wherever it was found and only puts
-/// north at the top once the civilization it is watching can find north, so
-/// the observation has to say. A spectator is above the world rather than in
-/// it and always can; a civilization has to research it.
 #[test]
-fn finding_north_is_a_technology_for_a_civilization_and_free_for_a_spectator() {
-    let mut game = Game::new(2, 18, 12, 11, 25, 0);
-    assert!(
-        game.rules.techs.get(NORTH_TECH).is_some(),
-        "{NORTH_TECH} must name a technology in the shipped tree",
-    );
-    game.players[0].techs.remove(&Name::new(NORTH_TECH));
-
-    let own = observation(&game, 0);
-    assert_eq!(own["me"]["found_north"], json!(false));
-    assert_eq!(own["me"]["north_tech"], json!(NORTH_TECH));
-    // Watching one civilization's own view is that civilization's knowledge.
-    assert_eq!(
-        observation_player_view(&game, 0)["me"]["found_north"],
-        json!(false),
-    );
-    assert_eq!(
-        observation_spectator(&game, 0)["me"]["found_north"],
-        json!(true),
-    );
-
-    game.players[0].techs.insert(Name::new(NORTH_TECH));
-    assert_eq!(observation(&game, 0)["me"]["found_north"], json!(true));
-    assert_eq!(
-        observation_player_view(&game, 0)["me"]["found_north"],
-        json!(true),
-    );
+fn north_is_known_from_the_first_turn_in_every_view() {
+    let game = Game::new(2, 18, 12, 11, 25, 0);
+    for view in [
+        observation(&game, 0),
+        observation_player_view(&game, 0),
+        observation_spectator(&game, 0),
+    ] {
+        assert_eq!(view["me"]["found_north"], json!(true));
+        assert!(view["me"].get("north_tech").is_none());
+    }
 }
 
-/// The other half of a world's bearing, and all of its extent: a people
-/// know their world comes back on itself once their own knowledge has run
-/// the whole way round it. A spectator is above the world and is told at
-/// once; a civilization has to go.
+/// Circumnavigation reveals the world's extent. Only spectators see it at once.
 #[test]
 fn going_the_whole_way_round_is_earned_by_a_civilization_and_free_for_a_spectator() {
     let mut game = Game::new(2, 18, 12, 11, 25, 0);

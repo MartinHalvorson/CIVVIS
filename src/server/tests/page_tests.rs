@@ -120,14 +120,14 @@ fn a_world_is_drawn_only_as_far_as_its_people_know_it() {
     // The globe has its own renderer, and it is the only one: both globe
     // scripts are drawn by it, so neither needs a projection of its own.
     assert!(EMBEDDED_INDEX.contains("function drawPlanetMap()"));
-    // A world faces the way it was found until north is discovered, so
-    // nothing in the viewer may go back to a bare north-up reset: the
-    // camera paths, the compass and the minimap all read one bearing.
-    assert!(EMBEDDED_INDEX.contains("function restingRot()"));
-    assert!(EMBEDDED_INDEX.contains("function worldFacing(seed)"));
-    assert!(EMBEDDED_INDEX.contains("function adoptWorldFacing(st)"));
-    assert!(EMBEDDED_INDEX.contains("found_north !== false"));
-    // A world's shape and its bearing are earned by going round it: until
+    // A new map faces north before the first draw. Neither a discovery nor
+    // a previous game's saved angle can turn it.
+    assert!(EMBEDDED_INDEX.contains("if (newWorld) setRot(0);"));
+    assert!(EMBEDDED_INDEX.contains("orbitCamera(-cam.rot)"));
+    assert!(!EMBEDDED_INDEX.contains("worldFacing("));
+    assert!(!EMBEDDED_INDEX.contains("found_north"));
+    assert!(!EMBEDDED_INDEX.contains("civvis-rot"));
+    // A world's extent is still earned by going round it. Until
     // then the chart is unrolled about one fixed place instead of about the
     // camera, so panning east does not hand back the coasts you started
     // from, and the thumbnail frames the ground that is known rather than
@@ -137,7 +137,6 @@ fn a_world_is_drawn_only_as_far_as_its_people_know_it() {
     assert!(EMBEDDED_INDEX.contains("function chartAnchorX()"));
     assert!(EMBEDDED_INDEX.contains("function chartCovers(worldX)"));
     assert!(EMBEDDED_INDEX.contains("function miniBounds()"));
-    assert!(EMBEDDED_INDEX.contains("function axisRot()"));
     assert!(!EMBEDDED_INDEX.contains("Math.round((cam.x - x) / WW()) * WW()"));
     // The same rule one step out: a world is drawn as its own people draw
     // it. Until they have proved it round the viewer must keep the chart
@@ -1302,7 +1301,7 @@ fn arena_stats_keep_a_record_of_their_own() {
         "bucket.victories ??= {};",
         "function bumpSimulationVictory(table, victory) {",
         "bumpSimulationVictory(bucket.victories, victoryVerdict(st.victory_type, st.victory_label));",
-        "viewButton(\"victories\") + viewButton(\"strategies\") + viewButton(\"civs\")",
+        "SIM_STATS_VIEW_ORDER.map(viewButton).join(\"\")",
         // Best record first: win rate, then the most wins at that rate.
         ".sort(compareSimulationRecords)",
         "return b.w * aGames - a.w * bGames\n    || b.w - a.w\n",

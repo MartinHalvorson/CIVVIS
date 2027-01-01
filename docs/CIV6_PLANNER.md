@@ -180,6 +180,11 @@ From that turn on a unit that stays where it is gets no order to skip its turn o
 stand guard either. The end of a rival's turn uses up all moves at once, and in a real
 late game each order took Civ VI about 10 ms on a fast Mac.
 
+A soldier with nothing to do rests ten turns at its post before it walks to the next
+one (`idle-patrols-rest`, on for the rivals of a Single Player game only). Walking on
+every turn, such patrols were a third of all walks from turn 80 on, nearly all with no
+enemy in sight, and each walk is an order that Civ VI carries out in a draw of its own.
+
 While the city-states and barbarians play after the last rival, the first rivals
 already plan the next turn, on a board read for it (`BETWEEN`). A rival with an enemy or
 barbarian within 8 tiles does not: those move first, and in simulated late turns half of
@@ -441,6 +446,13 @@ got. For version 19 one of 3,212 inputs differed.
    both coordinates and any empty frames. The companion release checks each
    unpacked platform worker against these results. A different destination
    on a single replan fails the check even if every order count matches.
+   Each seat starts in a fresh Wasm instance of the same compiled module.
+   The receipt's `memory_bytes` measures the linear memory reached by that
+   seat across all its frames. Resetting a worker clears its game state but
+   leaves the previous game's memory allocated. The 16 MiB warning marks
+   where an ordinary Lua array can double. It excludes the assault, which
+   already crosses that boundary. For actual Lua memory, include the extra
+   space reserved for growth and the host's table allocation policy.
    These are recorded boards. The next observation comes from the recording,
    so a matched attack order alone cannot prove that Civ VI took the city.
 3. Load the actual generated pages in Lua 5.1. Replay identical requests and
@@ -500,6 +512,16 @@ integers, no bit operators and no `goto`. These rules keep the result fast:
   8,000 results. There a seat keeps an ordinary table, whose pages beyond 192
   read as zero without being filled. A missing word outside that seat's
   memory still reads as `nil`.
+* On a reload, `foresee` reserves tables only for living rivals. A defeated
+  rival keeps its place in the lineup and its assigned strategy. If liberated,
+  it gets its engine on its first turn back. At 400 pages, this avoids
+  reserving 100 MiB of Lua words for each defeated rival on a host that
+  supports exact allocation. A rival defeated during play retains its
+  existing engine until reload.
+* The board reader caches each JSON key's position separately for every
+  struct. A row of 2,048 positions takes 2 KiB. Each position fits in one
+  byte, with zero for an unexamined key and 255 for an unknown one. The
+  ordinary JSON reader handles structs that declare 255 or more fields.
 * When a table needs a larger array, Lua counts and moves all of it on a write:
   5 to 60 ms on a fast Mac, in one go. It takes a larger one only when every word in
   front of its end has a value; until then it counts again and again. So `M.grow`

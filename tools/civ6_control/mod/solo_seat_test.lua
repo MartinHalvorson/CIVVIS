@@ -3,6 +3,10 @@
 -- CivvisSoloMark.lua, CivvisSoloSeat.lua), run together here on a small fake game.
 --
 -- Run: lua5.1 tools/civ6_control/mod/solo_seat_test.lua
+
+-- Civ VI returns no value at all for a property nobody has set, not nil: `tonumber` of
+-- that is an error.
+local function stored(value) if value ~= nil then return value end end
 local here = arg[0]:match("(.*)/[^/]*$") or "."
 local function read(path)
 	local f = assert(io.open(path)); local text = f:read("*a"); f:close(); return text
@@ -41,7 +45,7 @@ local function game(refuse, set, X0)
 		g.tables[key] = g.tables[key] or {}
 		return g.tables[key]
 	end
-	local hooks = { started = {}, complete = {}, fought = {}, CivvisSoloPressed = {}, CivvisSoloWar = {}, CivvisSoloPact = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {} }
+	local hooks = { started = {}, complete = {}, fought = {}, CivvisSoloPressed = {}, CivvisSoloWar = {}, CivvisSoloPact = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {}, spares = {} }
 	-- What the interface asks waits while the game is busy (`busy`, in seconds).
 	local queue = {}
 	hooks.CivvisSoloCheckMark, hooks.CivvisSoloHeard, hooks.CivvisSoloSettle = {}, {}, {}
@@ -324,7 +328,7 @@ local function game(refuse, set, X0)
 			CivvisSoloCheckMark = event(hooks.CivvisSoloCheckMark),
 			CivvisSoloDone = event(hooks.CivvisSoloDone),
 			CivvisSoloHeard = event(hooks.CivvisSoloHeard), CivvisSoloSettle = event(hooks.CivvisSoloSettle),
-			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays),
+			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays), CivvisSoloSpares = event(hooks.spares),
 			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar), CivvisSoloPact = event(hooks.CivvisSoloPact) },
 		Events = { PlayerTurnActivated = event(hooks.activated),
 			LocalPlayerChanged = set and set.changes and event(hooks.changed),
@@ -3375,8 +3379,9 @@ do
 	assert(h.over and h.slot[2] == 1 and h.X.CivvisAiFixRest == "," and not h.X.CivvisRivalsEngine)
 end
 
--- A live app must leave an unmarked opponent its normal plans. An
--- early mark of the following seat cannot take those plans away.
+-- A live app keeps an opponent's plans away through one unmarked turn: Civ VI
+-- would hold on to them for twenty. A second in a row is an ordinary
+-- computer player's, with its plans.
 for _, mode in ipairs({"mixed", "split"}) do
 	local h = game(0, {app=true, age=1, lineup=mode})
 	fire(h.hooks.loaded)
@@ -3390,14 +3395,119 @@ for _, mode in ipairs({"mixed", "split"}) do
 	h.close(1)
 	if mode == "split" then h.open(2); h.close(2); assert(not plays(2)) end
 	h.open(id)
-	assert(not X.CivvisSoloOpen and X.CivvisAiFixRest == rest..id.."," and not plays(id))
+	local spares = h.hooks.spares[1]
+	assert(not X.CivvisSoloOpen and X.CivvisAiFixRest == rest..id.."," and plays(id) and not spares(id))
 	assert(plays(1) and not plays(0) and h.localPlayer == 0 and h.pending == id..">0")
 	assert(h.slot[id+1] == (mode == "split" and 1 or 3))
+	-- The next turn is missed as well, then one turn later it is missed again.
+	h.turn = 8; h.open(id)
+	assert(X.CivvisAiFixRest == rest..id.."," and not plays(id) and not spares(id) and not spares(1))
+	h.turn = 10; h.open(id)
+	assert(plays(id) and not spares(id), "one missed turn, with a good one before it")
+	assert(spares(0) and (mode ~= "split" or spares(2)), "nobody of ours")
 	h.pending = nil
 	h.close(id); h.open(id+1)
 	assert(X.CivvisAiFixRest == rest and plays(id))
 	h.shutdown()
 	assert(not X.CivvisSoloApp)
+end
+
+-- A "Manage Spy" Civ VI began lives on in the save and holds its Spies for good. In a
+-- save without our record each Spy is replaced once, on its tile, with what it learned.
+do
+	local save, units, made, killed, nextId = {}, {}, 0, 0, 900
+	local function spy(id, x, y, points, learned)
+		local u = { kind = 7, id = id, x = x, y = y, points = points or 0, learned = learned or {} }
+		function u:GetID() return self.id end
+		function u:GetType() return self.kind end
+		function u:GetX() return self.x end
+		function u:GetY() return self.y end
+		function u:GetExperience()
+			return {
+				GetExperiencePoints = function() return self.points end,
+				HasPromotion = function(_, index) return self.learned[index] == true end,
+				SetPromotion = function(_, index) self.learned[index] = true end,
+				-- As in Civ VI: no further than the next level, one level per promotion.
+				ChangeExperience = function(_, by)
+					local level = 1; for _ in pairs(self.learned) do level = level + 1 end
+					self.points = math.min(self.points + by, 15 * level * (level + 1) / 2)
+				end,
+			}
+		end
+		units[id] = u
+		return u
+	end
+	local start = 1
+	local function session()
+		local h = game(0, {app=true, age=1, lineup="mixed"})
+		local shared = h.shared
+		shared.GameConfiguration.GetStartTurn = function() return start end
+		shared.GameInfo.Units = { [3] = { UnitType = "UNIT_WARRIOR" }, [7] = { UnitType = "UNIT_SPY" } }
+		local learnable = { { Index = 1, PromotionClass = "PROMOTION_CLASS_MELEE" },
+			{ Index = 4, PromotionClass = "PROMOTION_CLASS_SPY" }, { Index = 5, PromotionClass = "PROMOTION_CLASS_SPY" } }
+		shared.GameInfo.UnitPromotions = function()
+			local i = 0
+			return function() i = i + 1; return learnable[i] end
+		end
+		shared.UnitManager.Kill = function(unit, late)
+			assert(late == false and units[unit.id] == unit); units[unit.id] = nil; killed = killed + 1
+		end
+		shared.UnitManager.InitUnit = function(pid, kind, x, y)
+			assert(pid == 1 and kind == "UNIT_SPY"); nextId, made = nextId + 1, made + 1
+			return spy(nextId, x, y)
+		end
+		local player = shared.Players[1]
+		function player:GetID() return 1 end
+		function player:GetUnits() return { Members = function() return pairs(units) end } end
+		function player:GetCities() return { GetCapitalCity = function()
+			return { GetX = function() return 2 end, GetY = function() return 3 end } end } end
+		function player:GetProperty(key) return stored(save[key]) end
+		function player:SetProperty(key, value) save[key] = value end
+		fire(h.hooks.loaded)
+		return h, function(turn, marked)
+			h.turn, h.human[1] = turn, marked
+			made, killed = 0, 0
+			fire(h.hooks.started, 1)
+			assert(made == killed, "one for one")
+			return made
+		end
+	end
+	-- A save of version 18: three Spies, one of them off the map, and a Warrior.
+	spy(11, 8, 9, 60, { [4] = true, [5] = true }); spy(12, 8, 9); spy(13, -9999, -9999)
+	spy(14, 6, 6).kind = 3
+	local h, turn = session()
+	assert(turn(40, true) == 3 and units[14] and not units[11] and not units[12] and not units[13])
+	local seen = {}
+	for id, u in pairs(units) do if id ~= 14 then seen[#seen + 1] = u.x .. ":" .. u.y .. " " .. u.points
+		.. (u.learned[4] and u.learned[5] and " learned" or "") end end
+	table.sort(seen)
+	assert(table.concat(seen, ", ") == "2:3 0, 8:9 0, 8:9 60 learned", table.concat(seen, ", "))
+	assert(turn(41, true) == 0 and turn(42, false) == 0, "once, and no more after a missed turn")
+	-- One comes back from a journey under a new id: replaced as well, also after a load.
+	spy(21, 5, 5)
+	h, turn = session()
+	assert(turn(43, true) == 1 and not units[21] and turn(44, true) == 0)
+	-- The longest journey is over: from here on Spies come and go untouched.
+	h, turn = session()
+	assert(turn(80, true) == 0); spy(31, 5, 5); assert(turn(81, true) == 0 and units[31])
+	-- Civ VI does not move them itself, not even in a rest of the engine, however long.
+	h.X.CivvisSoloPlanner = { rests = function() return true end, turn = function() h.X.CivvisAiFixRest = ",1," end }
+	for t = 82, 94 do
+		assert(turn(t, false) == 0)
+		assert(not h.hooks.plays[1](1) and not h.hooks.spares[1](1) and h.hooks.spares[1](0))
+	end
+	-- A new game has nothing left behind, also one that starts in a late era.
+	for _, first in ipairs({ 1, 208 }) do
+		save, start = {}, first
+		h, turn = session()
+		assert(turn(first, true) == 0 and units[31]); spy(first + 40, 4, 4)
+		assert(turn(first + 1, true) == 0 and turn(first + 2, false) == 0 and units[first + 40])
+	end
+	-- A Spy that cannot be replaced does not stop the rival's turn.
+	save, start = {}, 1
+	h, turn = session()
+	h.shared.UnitManager.Kill = function() error("no") end
+	assert(turn(90, true) == 0 and h.X.CivvisSoloOpen and h.X.CivvisSoloOpen.seat == 1)
 end
 
 -- An expired turn must still reach End Turn without reserving a
@@ -3470,7 +3580,7 @@ for _, mode in ipairs({"split", "mixed"}) do
 	if split then h.open(2); h.close(2); assert(not plays(2)) end
 	h.open(id)
 	assert(X.CivvisRivalsEngine == "missed turn" and not X.CivvisSoloOpen)
-	assert(X.CivvisAiFixRest == rest..id.."," and X.CivvisSoloSeats[id] and not plays(id))
+	assert(X.CivvisAiFixRest == rest..id.."," and X.CivvisSoloSeats[id] and plays(id) and not h.hooks.spares[1](id))
 	assert(plays(1) and not plays(0) and h.localPlayer == 0 and h.pending == id..">0")
 	assert(h.slot[id+1] == (split and 1 or 3))
 	h.pending = nil
@@ -4236,7 +4346,7 @@ do
 		g = game(0, person)
 		g.turn = turn
 		for id, player in pairs(g.shared.Players) do
-			function player:GetProperty(key) return properties[id .. "/" .. key] end
+			function player:GetProperty(key) return stored(properties[id .. "/" .. key]) end
 			function player:SetProperty(key, value)
 				assert(g.core, "no game writes on the UI thread")
 				properties[id .. "/" .. key] = value
@@ -5203,7 +5313,7 @@ do
 		g.turn = turn
 		g.allied = activeAlliances or {}
 		for id, player in pairs(g.shared.Players) do
-			function player:GetProperty(key) return save[id .. "/" .. key] end
+			function player:GetProperty(key) return stored(save[id .. "/" .. key]) end
 			function player:SetProperty(key, value)
 				assert(g.core, "no game writes on the UI thread")
 				save[id .. "/" .. key] = value

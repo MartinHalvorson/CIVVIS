@@ -570,7 +570,7 @@ class LaneTests(unittest.TestCase):
         parts = {}
         for part in verify.ENGINE_PARTS:
             data = ("\0asm" if part == "first" else "CVD1") + part
-            name = f"assets/engine-halves/{hashlib.sha256(data.encode()).hexdigest()[:16]}.wasm"
+            name = f"assets/engine-halves/{hashlib.sha256(data.encode()).hexdigest()[:16]}.bin"
             files[name] = data
             parts[part] = version(name, data)
         parts["bytes"] = [9, 10, 9, 10, 9]
@@ -760,7 +760,7 @@ class LaneTests(unittest.TestCase):
     def test_an_engine_in_parts_is_the_files_the_shim_names(self):
         module = b"\0asm\1\0\0\0"
         parts = {name: (module if name == "first" else b"CVD1") + name.encode() for name in verify.ENGINE_PARTS}
-        table = {name: "assets/engine-halves/{0:.16}.wasm?v={0}".format(hashlib.sha256(part).hexdigest())
+        table = {name: "assets/engine-halves/{0:.16}.bin?v={0}".format(hashlib.sha256(part).hexdigest())
                  for name, part in parts.items()}
 
         def lane(shim_table, *names):
@@ -783,7 +783,7 @@ class LaneTests(unittest.TestCase):
         for made, sizes, good in (((module, b"CVD1 b", b"CVD1 cc"), [8, 6, 7], True), ((module, b"CVD1 b", b"CVD1 cc"), [8, 7, 6], False),
                                   ((module, module), [8, 8], False), ((b"CVD1 aaa", b"CVD1 b"), [8, 6], False), ((module, b"CVD1 b"), 27, False)):
             parts["first"] = self.staged(*made)
-            table["first"] = "assets/engine-halves/{0:.16}.wasm?v={0}".format(hashlib.sha256(parts["first"]).hexdigest())
+            table["first"] = "assets/engine-halves/{0:.16}.bin?v={0}".format(hashlib.sha256(parts["first"]).hexdigest())
             told = {**sized(*parts), "bytes": [sizes, *(len(parts[name]) for name in list(parts)[1:])]}
             with self.subTest(sizes=sizes):
                 if good:
@@ -797,7 +797,7 @@ class LaneTests(unittest.TestCase):
                          ("the engine's second part is not the file its address names",))
         for name in parts:
             parts[name] = module + name.encode()
-            table[name] = "assets/engine-halves/{0:.16}.wasm?v={0}".format(hashlib.sha256(parts[name]).hexdigest())
+            table[name] = "assets/engine-halves/{0:.16}.bin?v={0}".format(hashlib.sha256(parts[name]).hexdigest())
         self.assertEqual(self.refused(verify.check_engine_halves, lane(sized(*parts), *parts)),
                          ("the engine's second part is not the file its address names",))
         verify.check_engine_halves(lane(sized("first", "second", "third"), "first", "second", "third"))

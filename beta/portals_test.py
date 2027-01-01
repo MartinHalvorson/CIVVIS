@@ -163,7 +163,7 @@ assert.ok(crossed > 500 && thirds > 10, crossed + " through one gate, " + thirds
             "const mapFocusPoint = () => ({x:MAPW / 2, y:MAPH / 2}), clearCameraInertia = () => {}, draw = () => {}, drawMini = () => {};",
             "const mobiusMainIsStrip = () => false, tetraNetIsOpen = () => false, planetMap = () => false;",
             "const mapVeilPanBounds = () => null;",
-            "const REDUCED_MOTION_QUERY = {matches:false}, cam = {x:0, y:0, scale:1}; let cameraFlight = null, cameraZoom = null;",
+            "const REDUCED_MOTION_QUERY = {matches:false}, cam = {x:0, y:0, scale:1}; let cameraFlight = null, cameraZoom = null, cameraFollowManual = null;",
             "const screenToWorld = (x, y) => [cam.x + (x - MAPW / 2) / cam.scale, cam.y + (y - MAPH / 2) / cam.scale / .8];",
             *(function("app_camera.js", name) for name in ("fitFullWorldView", "wholeBoardShot")),
             *(function("app.js", name) for name in ("applyCameraAnchor", "clampCameraX", "zoneSheetXBounds", "zoomAt", "flatScaleClamp", "zoomsOutToEveryZone")),

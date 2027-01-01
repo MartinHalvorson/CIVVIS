@@ -36,9 +36,16 @@ before this have "RHAI V5" there.
 the latest version always"). Name it in the game's row and in the video's title. A
 game under way keeps the release it started with.
 
+**CIVVIS base releases** give the nearest release tags for the first and latest
+builds in each series. For the exact development revisions, see each game's
+Build column. When adding a game, check its base with
+`git describe --tags --match 'v[0-9]*' --abbrev=0 BUILD` and update the range
+if it changed. The dates are when the games were played.
+
 | | [Series 1](#series-1) | [Series 2](#series-2) | [Series 3](#series-3) | [Series 4](#series-4) | [Series 5](#series-5) | [Series 6](#series-6) |
 |---|---|---|---|---|---|---|
-| Dates (2026) | Dec 16 to 22 | Dec 23 to 26 | Dec 26 to 28 | Dec 28 | since Dec 28 | Dec 30 to 31 |
+| Dates | Dec 16–22, 2026 | Dec 23–26, 2026 | Dec 26–28, 2026 | Dec 28, 2026 | since Dec 28, 2026 | Dec 30–31, 2026 |
+| CIVVIS base releases | v0.7.4–v0.7.10 | v0.7.10–v0.7.14 | v0.7.15–v0.7.16 | v0.7.16–v0.7.17 | v0.7.17–v0.7.21 | v0.7.19–v0.7.20 |
 | Players | 3 CIVVIS, 3 RHAI | 3 CIVVIS, 3 RHAI | 3 CIVVIS, 3 RHAI | 5 CIVVIS, 5 RHAI | 5 CIVVIS, 5 RHAI | 5 CIVVIS, 5 RHAI |
 | Sides | CIVVIS seats play as a team from Game 5 | each for itself | each for itself | each for itself | each for itself | each for itself |
 | CIVVIS level | 4, Prince | 4, Prince | 4, Prince | 4, Prince | 4, Prince | 4, Prince |
@@ -148,6 +155,15 @@ set.
 | Smart timer | CivLan / CWC 2025, the mod's default | `CPL_SMARTTIMER` = 3 |
 | No Map Pins, Teams Share Visibility | on | `CPL_NO_PINS` = 1 |
 | No Duplicate Civilizations, No Duplicate Leaders | off | `NO_DUPLICATE_…` = 0 |
+
+A simulated table plays the rows that move the map, the Culture Victory and the
+disasters with `gene_screen --lobby
+world-age=new,start=balanced,resources=abundant,culture=earliest,disasters=1,ground=league`
+(`src/bin/gene_screen/lobby.rs`). `ground=league` lays Better Balanced Maps' own
+Pangaea (`crates/civvis-mapgen/src/mapgen/league_ground.rs`): more land, a third of
+the mountains, no Desert near a start and its promised tiles. No screen before 2027-01-01 did: they played the
+single-player game's own rows, which make a poorer map and ask for 200 Tourism a
+visitor instead of 150.
 
 - **The victory values are BBG's own defaults**, except that Diplomatic is off.
 - **Trade limits bind people.** The computer's own deals may still move Gold.
@@ -326,6 +342,20 @@ without a reload. On turns 119–121 another full-screen app hid the game for
 about eight minutes, and the camera received six pictures a second instead
 of 28.
 
+Poland won Game 14 by Religion on turn 137, tying the series 7–7. Norway,
+also CIVVIS, had landed three space projects and started the last one. Mali
+had 160 of the 258 visiting tourists it needed to win by Culture, and took
+six Dutch cities between turns 129 and 134. The game ran without a reload.
+Another full-screen app hid it throughout, so the camera received about
+seven pictures a second until about turn 117 and 18 after that, instead of 28.
+
+Sweden won Game 15 by Culture on turn 133, putting RHAI ahead 8–7. Brazil,
+the CIVVIS Religion player, led four of the ten civilizations on turn 101
+and lost six cities to Sweden between turns 99 and 119. Babylon, also
+CIVVIS, had landed two space projects. The game ran without a reload. Other
+full-screen windows hid it on turns 1–21 and 63–85, and the camera received
+about 7 to 20 pictures a second there instead of 29.
+
 | Game | Build | Map seed | Seats (0 first) | Winner |
 |---:|---|---:|---|---|
 | 1 | `828725c25b` | 699629185 | 0 PERICLES · 1 TOKUGAWA **Holy** · 2 RAMSES **Tourist** · 3 MVEMBA **Jack** · 4 POUNDMAKER · 5 MATTHIAS_CORVINUS **Moonshot** · 6 SEJONG **Siege** · 7 LUDWIG · 8 TRAJAN · 9 AMBIORIX | RHAI, Greece, Culture, turn 132 |
@@ -341,6 +371,8 @@ of 28.
 | 11 | `ce18221321` | -649836415 | 0 TOMYRIS **Jack** · 1 JADWIGA · 2 PEDRO · 3 LAURIER **Holy** · 4 T_ROOSEVELT_ROUGHRIDER · 5 HOJO · 6 ELEANOR_FRANCE **Moonshot** · 7 GANDHI · 8 NADER_SHAH **Tourist** · 9 JAYAVARMAN **Siege** | RHAI v5.227, Brazil, Culture, turn 135 |
 | 12 | `cf8996dfa3` | 411471745 | 0 GILGAMESH **Siege** · 1 ROBERT_THE_BRUCE **Moonshot** · 2 HOJO **Jack** · 3 ALEXANDER · 4 PACHACUTI **Holy** · 5 TRAJAN **Tourist** · 6 SHAKA · 7 JADWIGA · 8 JOHN_CURTIN · 9 LADY_TRIEU | RHAI v5.227, Macedon, Science, turn 173 |
 | 13 | `235ab9c2b7` | -584734591 | 0 GITARJA **Siege** · 1 KRISTINA **Forward** · 2 JADWIGA · 3 LAURIER · 4 QIN **Jack** · 5 SHAKA · 6 GILGAMESH **Foundry** · 7 LADY_TRIEU · 8 WILHELMINA · 9 MATTHIAS_CORVINUS **Holy** | CIVVIS LeapOfFaith, Religious, turn 130 (vs RHAI v5.227) |
+| 14 | `bf9cd3a256` | -1373295615 | 0 MVEMBA **Tourist** · 1 SUNDIATA_KEITA · 2 HARALD_ALT **Jack** · 3 JOAO_III · 4 WILHELMINA **Tally** · 5 TAMAR · 6 LADY_TRIEU **Forward** · 7 GILGAMESH · 8 JADWIGA **Holy** · 9 GENGHIS_KHAN | CIVVIS LeapOfFaith, Religious, turn 137 (vs RHAI v5.227) |
+| 15 | `de3b9c1680` | 1453045249 | 0 HAMMURABI **Jack** · 1 BASIL · 2 KRISTINA · 3 PEDRO **Holy** · 4 GILGAMESH · 5 DIDO · 6 PHILIP_II **Forward** · 7 MONTEZUMA · 8 TRAJAN **Siege** · 9 BARBAROSSA **Moonshot** | RHAI v5.227, Sweden, Culture, turn 133 |
 
 ### Series 6
 

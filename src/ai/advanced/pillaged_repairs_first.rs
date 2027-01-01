@@ -129,18 +129,23 @@ impl AdvancedAi {
         let Item::Repair { repair, pos } = item else {
             return false;
         };
-        let is_vital_science = if *repair == "district" {
-            g.map
-                .tiles
-                .get(pos)
-                .and_then(|tile| tile.district)
-                .is_some_and(|district| district == "spaceport" || district == "campus")
+        let offer = if *repair == "district" {
+            let Some(district) = g.map.tiles.get(pos).and_then(|tile| tile.district) else {
+                return false;
+            };
+            let family = g.district_family(district);
+            if family != "spaceport" && family != "campus" {
+                return false;
+            }
+            Item::District {
+                district,
+                pos: *pos,
+            }
+        } else if matches!(repair.as_str(), "library" | "university" | "research_lab") {
+            Item::Building { building: *repair }
         } else {
-            matches!(repair.as_str(), "library" | "university" | "research_lab")
-        };
-        if !is_vital_science {
             return false;
-        }
+        };
         let Some(city) = g.cities.get(&cid) else {
             return false;
         };
@@ -153,10 +158,13 @@ impl AdvancedAi {
         {
             return false;
         }
+        let max_turns = g.game_speed.scale(6.0).max(3.0);
+        if let Some(turns) = g.host_production_turns(cid, &offer) {
+            return turns > 0.0 && turns <= max_turns;
+        }
         let prod = g.city_yields(cid).production.max(1.0);
         let remaining =
             (g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item)).max(0.0);
-        let max_turns = g.game_speed.scale(6.0).max(3.0);
         remaining <= prod * max_turns
     }
 
@@ -287,8 +295,8 @@ impl AdvancedAi {
                     item if needs_lasers && Self::quick_campus_repair(g, cid, item) => 2,
                     Item::Repair { repair, pos } if prioritize_science && *repair == "district" => {
                         match g.map.tiles.get(pos).and_then(|t| t.district) {
-                            Some(d) if d == "spaceport" => 1,
-                            Some(d) if d == "campus" => 2,
+                            Some(d) if g.district_family(d) == "spaceport" => 1,
+                            Some(d) if g.district_family(d) == "campus" => 2,
                             _ => 3,
                         }
                     }
@@ -350,18 +358,18 @@ impl AdvancedAi {
                 // health keeps its military defender rather than ping-ponging
                 // with `redirect_unsafe_city_queue_for_defense` over a
                 // non-center district repair.
-                let active_space_race_head = self.plays_planning_rules()
-                    && Self::production_commitment_is_legal(g, pid, cid, item)
-                    && (self.science_endgame_queue_authoritative(g, pid, cid, item)
-                        || (matches!(item, Item::District { district, .. } if *district == "spaceport")
-                            && self.every_pad_holds_city(g, pid, cid)));
                 let keeps = if Self::repairs_the_city_center(g, cid, &repair) {
                     finishes_now
-                } else if active_space_race_head {
-                    true
                 } else if self.science_endgame_vital_repair(g, pid, cid, &repair) {
-                    finishes_now || self.bombed_city_anti_air_holds(g, pid, cid, item)
-                } else if city_under_fire && defending {
+                    finishes_now
+                        || self.bombed_city_anti_air_holds(g, pid, cid, item)
+                        || (matches!(item, Item::District { district, .. } if *district == "spaceport")
+                            && self.every_pad_holds_city(g, pid, cid))
+                } else if (city_under_fire && defending)
+                    || (self.plays_planning_rules()
+                        && matches!(item, Item::District { district, .. } if *district == "spaceport")
+                        && self.every_pad_holds_city(g, pid, cid))
+                {
                     true
                 } else {
                     !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war)

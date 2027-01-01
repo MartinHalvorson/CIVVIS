@@ -78,7 +78,7 @@ import { promisify } from "node:util";
 import vm from "node:vm";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { FOLDER as IN_PARTS, PARTS, STAGES, STRETCHES, comesBack, engineOf, staged } from "./engine_halves.mjs";
+import { FOLDER as IN_PARTS, LATER, PARTS, STAGES, STRETCHES, comesBack, engineOf, staged } from "./engine_halves.mjs";
 
 export const MAGIC = "CVD1";
 export const FOLDER = "assets/engine-deltas";
@@ -494,12 +494,13 @@ export async function publish(lanePath, site, options = {}) {
   const version = sha256(engine);
   // What the first part has, if the lane has its engine in parts and a page
   // that knows what to do with a difference to it.
-  const kept = path.join(lanePath, IN_PARTS, STRETCHES);
+  const kept = path.join(lanePath, IN_PARTS, STRETCHES), later = path.join(lanePath, IN_PARTS, LATER);
   const start = fs.existsSync(kept) && shim.includes(STARTS)
-    ? comesBack(engineOf(engine), new Uint8Array(fs.readFileSync(kept))) : null;
-  fs.rmSync(kept, { force: true });
+    ? comesBack(engineOf(engine), new Uint8Array(fs.readFileSync(kept)),
+      fs.existsSync(later) ? new Uint32Array(new Uint8Array(fs.readFileSync(later)).buffer) : []) : null;
+  for (const file of [kept, later]) fs.rmSync(file, { force: true });
   // Its first part may be in stages, which make one file of differences too.
-  const stages = start && start.parts.length > STAGES + 1 ? STAGES : 1;
+  const stages = start ? start.stages : 1;
 
   const lanes = (await Promise.all(LANES.map((lane) => live(site, lane)))).filter(Boolean);
   // An old engine's bytes: the live engine itself, or its own file, or the
@@ -597,7 +598,7 @@ export async function publish(lanePath, site, options = {}) {
   };
   // A start is worth its files while it is clearly less than the first part as
   // it is, which a visit takes that holds nothing.
-  const mostToFirst = start ? (ceiling ?? zlib.gzipSync(start.parts[stages - 1], { level: 6 }).length * 0.9) : 0;
+  const mostToFirst = start ? (ceiling ?? zlib.gzipSync(start.parts[Math.min(stages, STAGES) - 1], { level: 6 }).length * 0.9) : 0;
   const startFrom = async (from, old, lies, whole) => {
     const made = start.from(old, lies).slice(0, whole ? undefined : stages);
     let held = old;

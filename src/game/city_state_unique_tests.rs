@@ -2868,6 +2868,7 @@ fn hunza_counts_the_tiles_of_the_way_and_not_the_line() {
     let there = game.cities[&dest].pos;
     let mut added = |steps: usize| {
         game.route_ways = vec![RouteWay {
+            trader: None,
             origin,
             dest,
             share: 0,

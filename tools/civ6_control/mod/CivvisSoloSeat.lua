@@ -1026,7 +1026,17 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		-- `then_research`, `then_civic` and the like come beside the plan, for the case that
 		-- the technology or the civic is done by now. They become plain orders if it is.
 		-- A Governor title spent that way needs no look of its own.
+		--
+		-- Or for a Hero whom the agent leads this turn, or a soldier it has just sent at a
+		-- clan's camp: the board shows either with no moves left, but the plan was made
+		-- before that, on a full turn's moves.
 		function CivvisSolo.premature(row)
+			if row.kind == "unit" then
+				local unit, clans = tonumber(row.subject), CivvisK.clans;
+				if unit and (CivvisK.heroes.led[unit] or clans.cleared[unit] and clans.turn == Game.GetCurrentGameTurn()) then
+					return true;
+				end
+			end
 			local waiting = CivvisSolo.unfinished;
 			if waiting == nil then return false; end
 			local kind = string.match(row.kind, "^then_(.+)$");
