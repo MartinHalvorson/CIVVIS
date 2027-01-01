@@ -832,9 +832,12 @@ mod tests {
     #[test]
     fn the_ledger_holds_what_was_made_and_bought() {
         let lines = |asked: bool| {
-            let mut g = Game::new_full(2, 24, 16, 43_252_011, 150, 0, false);
-            let city = g.found_city_for(0, (9, 7), None);
-            g.found_city_for(1, (18, 7), None);
+            let mut g = Game::new_full(1, 24, 16, 774_507, 120, 0, false);
+            let settler = (g.player_unit_ids(0).into_iter())
+                .find(|unit| g.units[unit].kind == "settler")
+                .unwrap();
+            let city = g.found_city_for(0, g.units[&settler].pos, None);
+            vacate_land_combat_purchase_slot(&mut g, 0, city);
             if asked {
                 (g.players[0].counters).insert("exp_ledger".to_string(), 1);
             }
@@ -842,9 +845,7 @@ mod tests {
             let building = crate::name!("monument");
             g.cities.get_mut(&city).unwrap().queue = vec![Item::Building { building }];
             g.do_buy(0, city, "warrior", "gold").unwrap();
-            for pid in [0, 1] {
-                g.apply(pid, &Action::EndTurn).unwrap();
-            }
+            g.apply(0, &Action::EndTurn).unwrap();
             g.exp_ledger_lines(0)
         };
         assert!(lines(false).is_empty());
