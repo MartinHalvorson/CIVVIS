@@ -688,9 +688,9 @@ fn at_population(citizens: i32, ten: f64, twenty: f64) -> f64 {
 }
 
 /// Trial only, set once by `clock_export --price`: what the seat named `ours` in a roster
-/// is handed. 1: no seat answers its Culture race with a refused pact or a war. 2 and 3:
-/// half as much Tourism again, or twice. 4: its Tourism counts Open Borders and a Trade
-/// Route with everybody.
+/// is handed. 1: no seat answers its Culture race with a refused pact or a war. 2, 3 and 5:
+/// half as much Tourism again, twice, four times. 4: its Tourism counts Open Borders and a
+/// Trade Route with everybody.
 pub static TRIAL_PRICE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// Trial only: the seat named `ours` in each game of a roster, by the game's seed.
@@ -977,11 +977,13 @@ impl Game {
             percent -= self.government_tourism_intolerance(source)
                 + self.government_tourism_intolerance(target);
         }
-        // Trial only (`TRIAL_PRICE` 2 and 3): half as much Tourism again, or twice.
+        // Trial only (`TRIAL_PRICE` 2, 3 and 5): half as much Tourism again, twice, four times.
         let more = if self.trial_pays(source, 2) {
             1.5
         } else if self.trial_pays(source, 3) {
             2.0
+        } else if self.trial_pays(source, 5) {
+            4.0
         } else {
             1.0
         };
