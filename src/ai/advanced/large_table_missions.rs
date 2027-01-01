@@ -17,14 +17,14 @@
 //!   Apostle. Both carry three charges and a Missionary costs about 105 Faith to
 //!   an Apostle's 280 (Online, turn 60);
 //! - a spreader is bought in the city nearest a rival's city that does not
-//!   follow us yet (and, at endgame match point with only one or two
-//!   unconverted majors remaining, buffered `>= half + 2` already-converted
-//!   neighbours step aside so purchases spawn beside the remaining holdouts and
-//!   thin majorities), where the older order was the Holy City first or by
-//!   number.
+//!   follow us yet, where the order was the Holy City first or by number.
 //!
 //! Over 320 paired games of that table the seat won 23.1% against 18.4%
 //! (z 2.0) and our five seats together 38.1% against 33.1% (z 1.9).
+//!
+//! Tried and left out (#13564): with one or two rivals still to convert, buy
+//! past the won rivals whose majority has a city to spare. On 300 fresh maps it
+//! changed the order on 133, and CIVVIS won 118 against 120 without it.
 //!
 //! Every other board keeps the older order.
 //!
@@ -56,32 +56,8 @@ impl AdvancedAi {
         missionaries < cap && self.large_no_barbarians_planning_game(g)
     }
 
-    /// Whether already-converted `owner` holds a buffered majority (`>= total / 2 + 2`)
-    /// so its remaining minority cities need not draw match-point spreader purchases
-    /// away from the final unconverted holdouts. Thin (`half + 1`) majorities stay
-    /// in the purchase target set.
-    fn converted_rival_has_buffered_majority(&self, g: &Game, owner: usize, faith: &str) -> bool {
-        if !self.religion_campaign_releases_civ(g, owner, faith) {
-            return false;
-        }
-        let (mut known_count, mut held) = (0usize, 0usize);
-        for city in g.cities.values().filter(|city| city.owner == owner) {
-            known_count += 1;
-            held += usize::from(g.city_religion(city) == Some(faith));
-        }
-        let total = g
-            .observed_public_empire_stats
-            .get(&owner)
-            .and_then(|stats| stats.city_count)
-            .map_or(known_count, |public| public.max(known_count));
-        held >= total / 2 + 2
-    }
-
     /// Order the purchase `cities` by their distance to the nearest city of
-    /// another major that does not follow `faith`. At Religious Victory match
-    /// point (`1..=2` unconverted living non-team majors remaining), already-won
-    /// rivals with a buffered majority (`>= total / 2 + 2`) step aside for
-    /// unconverted holdouts and thin majorities. Ties keep the older order.
+    /// another major that does not follow `faith`. Ties keep the older order.
     pub(super) fn buy_spreaders_beside_the_work(
         &self,
         g: &Game,
@@ -92,7 +68,7 @@ impl AdvancedAi {
         if cities.len() < 2 || !self.large_no_barbarians_planning_game(g) {
             return;
         }
-        let all_owed: Vec<Pos> = g
+        let owed: Vec<Pos> = g
             .cities
             .values()
             .filter(|city| {
@@ -105,61 +81,6 @@ impl AdvancedAi {
             })
             .map(|city| city.pos)
             .collect();
-        let unconverted_majors = g
-            .players
-            .iter()
-            .filter(|rival| {
-                rival.id != pid
-                    && rival.alive
-                    && rival.is_major()
-                    && !g.same_team(pid, rival.id)
-                    && !self.religion_campaign_releases_civ(g, rival.id, faith)
-            })
-            .count();
-        let owed = if (1..=2).contains(&unconverted_majors) {
-            let mut buffered_mask = 0u64;
-            let mut checked_mask = 0u64;
-            let mut is_buffered = |owner: usize| {
-                let Some(bit) = 1u64.checked_shl(owner as u32) else {
-                    return self.converted_rival_has_buffered_majority(g, owner, faith);
-                };
-                if checked_mask & bit == 0 {
-                    checked_mask |= bit;
-                    if self.converted_rival_has_buffered_majority(g, owner, faith) {
-                        buffered_mask |= bit;
-                    }
-                }
-                buffered_mask & bit != 0
-            };
-            let mut unbuffered_owed = Vec::new();
-            let mut holdout_front = Vec::new();
-            for city in g.cities.values() {
-                let owner = &g.players[city.owner];
-                if city.owner == pid
-                    || !owner.alive
-                    || !owner.is_major()
-                    || g.same_team(pid, city.owner)
-                {
-                    continue;
-                }
-                if g.city_religion(city) != Some(faith) {
-                    if !is_buffered(city.owner) {
-                        unbuffered_owed.push(city.pos);
-                    }
-                } else if !self.religion_campaign_releases_civ(g, city.owner, faith) {
-                    holdout_front.push(city.pos);
-                }
-            }
-            if !unbuffered_owed.is_empty() {
-                unbuffered_owed
-            } else if !holdout_front.is_empty() {
-                holdout_front
-            } else {
-                all_owed
-            }
-        } else {
-            all_owed
-        };
         cities.sort_by_cached_key(|cid| {
             let from = g.cities[cid].pos;
             owed.iter().map(|to| g.wdist(from, *to)).min().unwrap_or(0)
