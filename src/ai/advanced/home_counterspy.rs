@@ -242,19 +242,34 @@ impl AdvancedAi {
                 .and_then(|city| g.cities.get(&city))
                 .map(|city| city.owner)
         };
+        let spy_busy = |agent: &crate::game::Spy| {
+            agent.mission.is_some()
+                || (self.spy_mission_patience && self.spy_orders_until.contains_key(&agent.id))
+                || g.host_unit_facts
+                    .get(&agent.id)
+                    .is_some_and(|facts| facts.spy_operation.is_some())
+        };
         let spy = g
             .spies
             .values()
             .filter(|spy| {
                 spy.owner == pid
                     && spy.captured_by.is_none()
-                    && spy.mission.is_none()
                     && spy.ready_turn <= g.turn
-                    && !(self.spy_mission_patience && self.spy_orders_until.contains_key(&spy.id))
-                    // Never pull a Counterspy already standing on another of our pads.
+                    && !spy_busy(spy)
+                    // Never pull the sole Counterspy holding another pad; a
+                    // spare second Spy in an already-covered pad city remains
+                    // free to cover an unguarded Spaceport.
                     && spy.city.is_none_or(|city| {
                         !(g.cities.get(&city).is_some_and(|c| c.owner == pid)
                             && Self::holds_a_spaceport(g, city))
+                            || g.spies.values().any(|other| {
+                                other.owner == pid
+                                    && other.captured_by.is_none()
+                                    && other.id != spy.id
+                                    && other.city == Some(city)
+                                    && (spy_busy(other) || other.id < spy.id)
+                            })
                     })
                     && owner_of_post(spy).is_none_or(|owner| !racers.contains(&owner))
             })
