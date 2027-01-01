@@ -2133,6 +2133,7 @@ class ResumeAndPolishTest(unittest.TestCase):
                     "assets": [{"updated_at": "2026-12-14T18:00:00Z"}],
                 },
             )
+            self.assertEqual(window.DOWNLOAD_URL, "https://civvis.ai/steam-mod-civvis-ai-fix/")
             self.assertEqual(newer, ("Update available (2026-12-14)", window.DOWNLOAD_URL))
             # Offline / fetcher error -> silently None.
             self.assertIsNone(window.check_update_available(

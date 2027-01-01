@@ -57,7 +57,7 @@ class WorkshopGalleryTest(unittest.TestCase):
         for phrase in (
             "no modded units or balance changes",
             "replaces the AI brain itself",
-            "beating Lv 8 Deity with zero AI bonuses",
+            "beating Firaxis Lv 8 Deity &amp; all known Civ AI mods with zero AI bonuses",
             "not an LLM",
             "offline",
             "No external app or API key",
@@ -66,7 +66,7 @@ class WorkshopGalleryTest(unittest.TestCase):
             "open-source simulator (civvis.ai)",
             "Nudges Civ VI’s built-in AI weights",
             "RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+",
-            "8 distinct victory strategies",
+            "9 distinct victory strategies",
             "millions of simulator games",
             "extra AI-only bonuses",
             "CIVVIS AI fix",
@@ -95,6 +95,7 @@ class WorkshopGalleryTest(unittest.TestCase):
             "Additional Content → Mods",
             "RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+",
             "CQUI, BBG &amp; Tech/Civic Shuffle",
+            "9 Playbooks",
             "Victory threat alerts",
             "grid-template-columns: repeat(2, minmax(0, 1fr))",
         ):
@@ -103,10 +104,10 @@ class WorkshopGalleryTest(unittest.TestCase):
         # Card 3: every deployed strategy from CivvisSetup.sql appears verbatim.
         setup_sql = (ROOT / "tools" / "civ6_control" / "rivals" / "CivvisSetup.sql").read_text(encoding="utf-8")
         sql_strategies = set(re.findall(
-            r"\('CivvisLineups',\s*'(?:jack|forward|foundry|holy|tourist|moonshot|swing|siege)',\s*'([^']+)'",
+            r"\('CivvisLineups',\s*'(?:jack|forward|tally|foundry|holy|tourist|moonshot|swing|siege)',\s*'([^']+)'",
             setup_sql,
         ))
-        self.assertEqual(len(sql_strategies), 8)
+        self.assertEqual(len(sql_strategies), 9)
         roster = cards["03-eight-strategies.jpg"]
         for name in sql_strategies:
             self.assertIn(name, roster)
@@ -114,8 +115,8 @@ class WorkshopGalleryTest(unittest.TestCase):
         self.assertNotIn("aggressive Settlers", roster)
         self.assertIn("Zero-cheat victory strategies", roster)
         self.assertIn("proven beating Lv 8 Deity with zero AI bonuses", roster)
-        self.assertIn("Science, Culture, Religion, Diplomacy, and Domination", roster)
-        for former in ("(was ProdMaxxer)", "(was TouristTrap)", "(was HolyRoller)", "(was MoonshotMaven)"):
+        self.assertIn("Science, Culture, Religion, Diplomacy, Domination, and Score", roster)
+        for former in ("(was ScoreToSettle)", "(was ProdMaxxer)", "(was TouristTrap)", "(was HolyRoller)", "(was MoonshotMaven)"):
             self.assertIn(former, roster)
 
         # Card 4: connects real Civ VI verification with live browser simulator.
@@ -124,7 +125,7 @@ class WorkshopGalleryTest(unittest.TestCase):
             "Tested in the CIVVIS Simulator",
             "Verified in Real Civ VI",
             "Beats Lv 8 Deity (0% Bonuses)",
-            "Zero-bonus CIVVIS beats Lv 8 Deity Firaxis AI",
+            "Zero-bonus CIVVIS beats Firaxis Lv 8 Deity &amp; all known Civ AI mods",
             "RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+",
             "Try Live in Browser",
             "AI Debugger",
