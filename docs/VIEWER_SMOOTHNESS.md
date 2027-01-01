@@ -1714,14 +1714,14 @@ first turns, a hundred MB less at the peak, and 78 KB less to download.
 
 `tools/wasm_function_sizes.py` lists a module's largest function bodies
 (named from the map `publish.sh --symbols-out` keeps), and `publish.sh`
-prints the five largest of each build and warns when one is over 160 KB
-(`CIVVIS_WASM_FUNCTION_MAX_KB`).
+prints the five largest of each build and warns when one is over 100 KB
+(`CIVVIS_WASM_FUNCTION_MAX_KB`; 160 until 2026-12-31).
 
 On 2026-12-31 it warned again. With a fresh record of games ("The engine is
 compiled from a record of games", below) the compiler laid a second copy of
 `production_value`, and of what that calls down to the cities' yields, into
 `advanced_support_production`: 2 KB became 174 KB with one record and 134 KB
-with the next, which is under the limit and as bad. `production_value` is now
+with the next, which was under the limit of 160 KB and as bad. `production_value` is now
 never made part of a caller (`#[inline(never)]`). In Node, four runs each, the
 engine of `c52db6313` with its own record, and with this and a record two hours
 older:
