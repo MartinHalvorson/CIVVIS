@@ -206,6 +206,21 @@ fn cached_boards_keep_the_raw_frame_and_same_history_even_after_an_offset_shift(
 }
 
 #[test]
+fn a_named_state_in_a_deal_never_enters_the_board_history() {
+    let path = Path::new("/seat/events.jsonl");
+    for size in [0, 32 * 1024] {
+        let row = format!(
+            "{{\"kind\":\"deal_session\",\"turn\":76,\"state\":{{}},\"detail\":\"{}\"}}\n",
+            "x".repeat(size)
+        );
+        append_embedded_events(path, &row, true);
+        let raw = log();
+        assert!(read_requested(&raw, (0, row.len() - 1), 76).is_none());
+        EVENTS_READ.with_borrow(|slot| assert!(slot.as_ref().unwrap().history.decoded.is_empty()));
+    }
+}
+
+#[test]
 fn requested_board_keeps_the_scan_rules_for_ambiguous_turns() {
     use crate::mirror::{latest_state_range_scan, requested_state};
     let path = Path::new("/seat/events.jsonl");

@@ -2058,9 +2058,17 @@ pub struct StateResearchQuote {
     pub p: Option<f64>,
 }
 
+/// A deal receipt can have a "state" member too. Only the top-level
+/// event kind identifies a board. Standalone snapshots can omit it.
+fn state_event<'de, D: serde::Deserializer<'de>>(input: D) -> Result<bool, D::Error> {
+    Ok(serde_json::Value::deserialize(input)? == "state")
+}
+
 /// The whole board as one `state` event described it.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateSnapshot {
+    #[serde(default, rename = "kind", deserialize_with = "state_event")]
+    pub is_state_event: bool,
     /// Confirmed combat deaths preceding this exported frame, never predicted kills.
     #[serde(skip)]
     pub confirmed_unit_deaths: Vec<HostUnitDeath>,

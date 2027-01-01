@@ -273,9 +273,9 @@ fn a_worked_hill_never_costs_the_city_a_point_of_science() {
     assert_eq!(site(&g), Some(spare), "eruptions are off");
 }
 
-fn found_second_planning_city(game: &mut Game, center_a: Pos, exact_dist: i32) -> (u32, Pos) {
-    let center_b = game
-        .wdisk(center_a, exact_dist + 2)
+/// A bare tile at `exact_dist` from `center_a`, outside every city's range.
+fn second_planning_site(game: &Game, center_a: Pos, exact_dist: i32) -> Option<Pos> {
+    game.wdisk(center_a, exact_dist + 2)
         .into_iter()
         .find(|&pos| {
             game.wdist(center_a, pos) == exact_dist
@@ -283,10 +283,14 @@ fn found_second_planning_city(game: &mut Game, center_a: Pos, exact_dist: i32) -
                     game.rules.is_passable(tile)
                         && !game.rules.is_water(tile)
                         && tile.owner_city.is_none()
-                        && game.city_at(pos).is_none()
+                        && game.cities.values().all(|it| game.wdist(it.pos, pos) > 3)
                         && game.unit_ids_at(pos).is_empty()
                 })
         })
+}
+
+fn found_second_planning_city(game: &mut Game, center_a: Pos, exact_dist: i32) -> (u32, Pos) {
+    let center_b = second_planning_site(game, center_a, exact_dist)
         .expect("a bare plains tile at exact_dist from capital");
     for pos in game.wdisk(center_b, 4) {
         if game.city_at(pos).is_some() {
@@ -661,5 +665,184 @@ fn joint_cluster_never_double_claims_shared_unowned_border_purchase_plot() {
     assert_ne!(
         campus_a.pos, campus_b.pos,
         "sibling cities must never double-claim the same Campus plot"
+    );
+}
+
+/// A few cities side by side on ground drawn from `draw`, each with some of its
+/// land, some districts and some foundations.
+fn drawn_cluster(draw: &mut impl FnMut(u32) -> u32) -> (Game, Vec<u32>) {
+    let (mut game, first, center) = planning_capital();
+    let mut cities = vec![(first, center)];
+    for distance in [4, 5, 7].into_iter().take(1 + draw(3) as usize) {
+        let beside = cities[draw(cities.len() as u32) as usize].1;
+        if second_planning_site(&game, beside, distance).is_some() {
+            cities.push(found_second_planning_city(&mut game, beside, distance));
+        }
+    }
+    let civs = [
+        "America",
+        "Korea",
+        "Germany",
+        "Vietnam",
+        "Australia",
+        "Gaul",
+        "Japan",
+        "Rome",
+    ];
+    game.players[0].civ = civs[draw(8) as usize].to_string();
+    let techs: Vec<Name> = game.rules.techs.keys().copied().collect();
+    let civics: Vec<Name> = game.rules.civics.keys().copied().collect();
+    let learned = 30 + draw(71);
+    (game.players[0].techs).extend(techs.into_iter().filter(|_| draw(100) < learned));
+    (game.players[0].civics).extend(civics.into_iter().filter(|_| draw(100) < learned));
+
+    let mut land: Vec<Pos> = (cities.iter())
+        .flat_map(|(_, center)| game.wdisk(*center, 4))
+        .collect();
+    land.sort_unstable();
+    land.dedup();
+    let claimed = 30 + draw(71);
+    for pos in land {
+        game.players[0].explored.insert(pos);
+        if game.city_at(pos).is_some() {
+            continue;
+        }
+        let terrain = match draw(20) {
+            0..=7 => crate::name!("plains"),
+            8..=12 => crate::name!("grassland"),
+            13 => crate::name!("desert"),
+            14..=15 => crate::name!("mountain"),
+            16 => crate::name!("lake"),
+            _ => crate::name!("coast"),
+        };
+        let water = terrain == crate::name!("lake") || terrain == crate::name!("coast");
+        let bare = water || terrain == crate::name!("mountain");
+        let feature = (!bare).then(|| match draw(12) {
+            0 | 1 => Some(crate::name!("forest")),
+            2 => Some(crate::name!("jungle")),
+            3 => Some(crate::name!("marsh")),
+            4 | 5 => Some(crate::name!("floodplains")),
+            6 => Some(crate::name!("oasis")),
+            _ => None,
+        });
+        let improvement = (!bare).then(|| match draw(6) {
+            0 => Some(crate::name!("farm")),
+            1 => Some(crate::name!("mine")),
+            _ => None,
+        });
+        let hills = !bare && draw(3) == 0;
+        let near: Vec<u32> = (cities.iter())
+            .filter(|(_, center)| game.wdist(pos, *center) <= 3)
+            .map(|(city, _)| *city)
+            .collect();
+        let already = game.map.tiles[&pos].owner_city;
+        let owner = already.or_else(|| {
+            (!near.is_empty() && draw(100) < claimed)
+                .then(|| near[draw(near.len() as u32) as usize])
+        });
+        if let Some(city) = owner.filter(|_| already.is_none()) {
+            let city = game.cities.get_mut(&city).unwrap();
+            city.owned_tiles.push(pos);
+        }
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = terrain;
+        tile.feature = feature.flatten();
+        tile.improvement = improvement.flatten();
+        tile.hills = hills;
+        tile.owner_city = owner;
+        if !water && draw(3) == 0 {
+            let around = game.nbrs(pos);
+            let side = around[draw(around.len() as u32) as usize];
+            game.map.set_river_edge(pos, side, true);
+        }
+    }
+
+    let families = [
+        "campus",
+        "industrial_zone",
+        "commercial_hub",
+        "aqueduct",
+        "dam",
+        "canal",
+        "government_plaza",
+        "theater_square",
+        "harbor",
+    ];
+    for (city, _) in &cities {
+        game.cities.get_mut(city).unwrap().pop = 1 + draw(16) as i32;
+        for _ in 0..draw(4) {
+            let family = families[draw(families.len() as u32) as usize];
+            let district = game.civ_district_variant(0, family);
+            let sites = game.district_sites(*city, district);
+            if sites.is_empty() {
+                continue;
+            }
+            let pos = sites[draw(sites.len() as u32) as usize];
+            let begun = draw(2) == 0;
+            let tile = game.map.tiles.get_mut(&pos).unwrap();
+            tile.feature = None;
+            tile.improvement = None;
+            if begun {
+                let foundation = crate::world::DistrictFoundation {
+                    district,
+                    cost: 54.0,
+                };
+                tile.district_foundation = Some(foundation);
+            } else {
+                tile.district = Some(district);
+                let city = game.cities.get_mut(city).unwrap();
+                city.districts.insert(district, pos);
+            }
+        }
+    }
+    let cities = cities.into_iter().map(|(city, _)| city).collect();
+    (game, cities)
+}
+
+/// What the planner keeps from one question to the next is what it would read
+/// off the board again, whatever is pinned where; and a city that asks for its
+/// own plan alone gets the one it has among its neighbours'.
+#[test]
+fn a_cluster_is_planned_as_by_reading_the_board_every_time() {
+    const BOARDS: usize = 40;
+    let mut state = 20_270_101_u64;
+    let mut draw = |below: u32| {
+        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut mixed = (state ^ (state >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        ((mixed ^ (mixed >> 31)) % u64::from(below)) as u32
+    };
+    let (mut rows, mut purchases, mut supports) = (0, 0, 0);
+    for board in 0..BOARDS {
+        let (game, cities) = drawn_cluster(&mut draw);
+        let mut ai = AdvancedAi::new();
+        ai.districts_protect_seowon_science = draw(2) == 0;
+        ai.districts_price_the_improvement = draw(2) == 0;
+        let mut plan = district_planning_lane(game.turn);
+        plan.strategy = match draw(5) {
+            0 => GrandStrategy::Expansion,
+            1 => GrandStrategy::Science,
+            2 => GrandStrategy::Culture,
+            3 => GrandStrategy::Conquest,
+            _ => GrandStrategy::Recovery,
+        };
+        for &city in &cities {
+            let read = ai.cluster_district_plans_plainly(&game, 0, &plan, city);
+            let kept = ai.cluster_district_plans(&game, 0, &plan, city);
+            assert_eq!(format!("{kept:?}"), format!("{read:?}"), "board {board}");
+            let own = ai.city_district_plan(&game, 0, &plan, city);
+            assert_eq!(
+                format!("{own:?}"),
+                format!("{:?}", read[&city]),
+                "board {board}, city {city} alone"
+            );
+            rows += own.len();
+            purchases += own.iter().filter(|row| row.purchase.is_some()).count();
+            supports += own.iter().filter(|row| row.support).count();
+        }
+    }
+    assert!(
+        rows > 100 && purchases > 10 && supports > 10,
+        "{rows} rows, {purchases} purchases and {supports} supports try every path"
     );
 }

@@ -68,7 +68,6 @@ mod embedded_history;
 mod embedded_rewind;
 #[cfg(any(target_arch = "wasm32", test))]
 pub use embedded_rewind::{mark_embedded_events, rewind_embedded_events, Mark as EmbeddedMark};
-#[cfg(any(target_arch = "wasm32", test))]
 mod embedded_search;
 #[cfg(target_arch = "wasm32")]
 pub use embedded_history::{
@@ -1121,7 +1120,6 @@ struct EventsRead {
     /// Per needle: the byte ranges of the lines that contain it, and how far
     /// into `text` they were looked for. Kept while the log only grows.
     hits: crate::fast_map::FastMap<String, NeedleHits>,
-    #[cfg(any(target_arch = "wasm32", test))]
     recent: embedded_search::Recent,
     #[cfg(any(target_arch = "wasm32", test))]
     history: embedded_history::History,
@@ -1164,10 +1162,7 @@ impl EventsRead {
     /// Whether one of the integer turns the row spells is `wanted`, or it spells none.
     fn turn_may_be(&mut self, range: (usize, usize), wanted: impl Fn(&str) -> bool) -> bool {
         let raw = &self.text;
-        #[cfg(any(target_arch = "wasm32", test))]
         let places = || self.recent.places(raw, range, TURN);
-        #[cfg(not(any(target_arch = "wasm32", test)))]
-        let places = || None;
         let hints = self
             .turn_hints
             .entry(range)
@@ -1187,11 +1182,7 @@ impl EventsRead {
             });
         if found.scanned < raw.len() {
             let lines = std::rc::Rc::make_mut(&mut found.lines);
-            #[cfg(target_arch = "wasm32")]
-            let scanned = self.recent.hits(raw, found.scanned, needle, lines);
-            #[cfg(not(target_arch = "wasm32"))]
-            let scanned = line_hits(raw, found.scanned, needle, lines);
-            found.scanned = scanned;
+            found.scanned = self.recent.hits(raw, found.scanned, needle, lines);
         }
         found.lines.clone()
     }
@@ -1212,7 +1203,6 @@ impl EventsRead {
 /// Where `word` first begins in `row`. A board is long and is asked for one word
 /// after another, so if it is a row of the kept log its index is asked instead.
 pub fn place_in_row(row: &[u8], word: &str) -> Option<usize> {
-    #[cfg(any(target_arch = "wasm32", test))]
     if let Some(places) = EVENTS_READ.with(|cell| {
         let read = cell.try_borrow().ok()?;
         let read = read.as_ref()?;
@@ -1364,6 +1354,8 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
                             read.text = std::rc::Rc::new(grown);
                         }
                     }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    read.recent.append_file(&read.text, have as usize);
                 }
                 Some(read.text.clone())
             });
@@ -1387,7 +1379,6 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             text: text.clone(),
             generation,
             hits: Default::default(),
-            #[cfg(any(target_arch = "wasm32", test))]
             recent: Default::default(),
             #[cfg(any(target_arch = "wasm32", test))]
             history: Default::default(),
@@ -1896,7 +1887,8 @@ fn requested_state(raw: &str, turn: u32) -> Option<((usize, usize), StateSnapsho
             #[cfg(target_arch = "wasm32")]
             let state = embedded_history::read_requested(raw, (start, end), turn)?;
             #[cfg(not(target_arch = "wasm32"))]
-            let state = receipt_states::read_requested(raw, (start, end), turn)?;
+            let state = receipt_states::read_requested(raw, (start, end), turn)
+                .filter(|s| s.is_state_event)?;
             Some(((start, end), state))
         })
 }
@@ -1961,7 +1953,7 @@ fn latest_state_range_bounded(raw: &str) -> Option<((usize, usize), (u32, u32))>
                 break;
             }
         }
-        let Ok(state) = state_from_json(&raw[range.0..range.1]) else {
+        let Some(state) = event_board(&raw[range.0..range.1]) else {
             continue;
         };
         if state.turn > bound {
@@ -1987,7 +1979,7 @@ fn latest_state_range_scan(raw: &str, turn: Option<u32>) -> Option<((usize, usiz
         if !state_line_can_match_turn_in_log(raw, (start, end), turn) {
             continue;
         }
-        let Ok(state) = state_from_json(line) else {
+        let Some(state) = event_board(line) else {
             continue;
         };
         if turn.is_some_and(|want| state.turn != want) {
@@ -4236,6 +4228,12 @@ fn state_from_value(
     Ok(state)
 }
 
+/// A line containing the word "state" is only a candidate. Check the
+/// parsed kind in the same pass that reads the board, including replans.
+fn event_board(line: &str) -> Option<StateSnapshot> {
+    state_from_json(line).ok().filter(|s| s.is_state_event)
+}
+
 pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<StateSnapshot> {
     let raw = read_events(path).ok()?;
     let ((best_start, _), mut state) = if let Some(want) = turn {
@@ -4257,9 +4255,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
             .iter()
             .copied()
             .filter_map(|(start, end)| {
-                state_from_json(&raw[start..end])
-                    .ok()
-                    .map(|state| ((start, end), state))
+                event_board(&raw[start..end]).map(|state| ((start, end), state))
             })
             .max_by_key(|(_, state)| state.turn)?
     };
@@ -11799,6 +11795,9 @@ mod walled_map_tests;
 #[cfg(test)]
 mod native_strike_scan_tests;
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod native_search_tests;
+
 #[cfg(test)]
 mod native_state_turn_hint_tests;
 
@@ -11806,7 +11805,6 @@ const KIND: &str = "\"kind\"";
 
 /// Whether what follows `text` is the value of the member `key`: what
 /// [`json_may_have_value`] tests, seen from the value.
-#[cfg(any(target_arch = "wasm32", test))]
 fn is_value_of(text: &[u8], key: &str) -> bool {
     fn trimmed(mut text: &[u8]) -> &[u8] {
         while let [rest @ .., b' ' | b'\t' | b'\n' | b'\r'] = text {
@@ -11830,7 +11828,6 @@ fn combat_line_may_match_in_log(raw: &str, range: (usize, usize)) -> bool {
         let row = &raw[range.0..range.1];
         Some(*read.combat_hints.entry(range).or_insert_with(|| {
             // Every unit on a board has a `"combat"`, so its row comes here too.
-            #[cfg(any(target_arch = "wasm32", test))]
             if let Some(places) = read.recent.places(raw, range, "\"combat\"") {
                 let row = row.as_bytes();
                 return places.iter().any(|&at| is_value_of(&row[..at], KIND));

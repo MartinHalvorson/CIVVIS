@@ -8218,6 +8218,9 @@ pub struct AdvancedAi {
     /// its boost threshold when its Eureka or Inspiration is visibly imminent.
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
+    /// Technologies (`true`) and civics that rule has set aside, and the turn
+    /// each one's only wait is over.
+    research_park_deadlines: RefCell<BTreeMap<(bool, Name), u32>>,
     // ---- append: s-s ------------------------------------------------
     /// `simultaneous-turn-initiative`: urgent stationary defensive shots,
     /// one-step threatened civilian retreats, and CPL-FFA local frontier
@@ -12089,6 +12092,7 @@ impl AdvancedAi {
             republican_legacy_claims_its_seat: false,
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
+            research_park_deadlines: RefCell::default(),
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,

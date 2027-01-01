@@ -1,4 +1,4 @@
-//! Share one substring index across all the Workshop's readers of a board export.
+//! Share one substring index across all readers of a board export.
 //!
 //! A turn settles dozens of possible order outcomes, almost all absent. In the
 //! Lua build even the fast native byte search for each one is expensive. Index
@@ -31,8 +31,23 @@ struct Earlier {
 }
 
 impl Recent {
+    /// Native readers often ask dozens of questions about the same append.
+    /// Index only its complete rows. Scan any older gap directly, including
+    /// an archive already on disk when the worker started.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn append_file(&mut self, raw: &str, from: usize) {
+        let added = &raw[from..];
+        // Keep a single export's worth of links. Tiny receipts cost less
+        // to scan than to index. A large catch-up may span an entire game.
+        if (LONG..=1 << 20).contains(&added.len()) {
+            self.open = from;
+            self.newest.index(raw, from, line_ends(added));
+        }
+    }
+
     /// The text was cut, and `moved` tells where a byte went. The newest append
     /// only moves if the last cut, which ends at `cut`, lies before it.
+    #[cfg(any(target_arch = "wasm32", test))]
     pub(super) fn follow(
         &mut self,
         raw: &str,
@@ -53,6 +68,7 @@ impl Recent {
     }
 
     /// The log ends earlier again, with `raw`.
+    #[cfg(any(target_arch = "wasm32", test))]
     pub(super) fn rewind(&mut self, raw: &str) {
         self.earlier = None;
         let from = self.newest.start.min(raw.len());
@@ -60,6 +76,7 @@ impl Recent {
     }
 
     /// `ends` are the line ends of what was appended, counted from `from`.
+    #[cfg(any(target_arch = "wasm32", test))]
     pub(super) fn append(&mut self, raw: &str, from: usize, ends: Vec<usize>) {
         let old = self.earlier.take();
         if self.open <= self.newest.start && self.newest.start < from && self.newest.end == from {
@@ -81,7 +98,10 @@ impl Recent {
         needle: &str,
         out: &mut Vec<Range>,
     ) -> usize {
-        if needle.len() < SHORTEST || needle.as_bytes().contains(&b'\n') {
+        if self.newest.end != raw.len()
+            || needle.len() < SHORTEST
+            || needle.as_bytes().contains(&b'\n')
+        {
             return line_hits(raw, from, needle, out);
         }
         let start = self.newest.start;
