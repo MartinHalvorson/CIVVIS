@@ -1,5 +1,6 @@
 use super::*;
-use crate::game::install_test_district;
+use crate::game::{install_test_district, ObservedPublicEmpireStats};
+use std::sync::Arc;
 
 const FAITH: &str = "Our Faith";
 
@@ -137,4 +138,93 @@ fn at_the_cap_the_bank_is_saved_and_a_converted_neighbour_draws_nobody() {
     game.board_written();
     ai.buy_spreaders_beside_the_work(&game, 0, FAITH, &mut cities);
     assert_eq!(cities, [far, near]);
+}
+
+#[test]
+fn match_point_buffered_neighbour_yields_purchase_order_to_distant_holdout_while_thin_majority_stays(
+) {
+    let (mut game, far, near) = board();
+    let ai = seat();
+
+    // Convert majors 1..=6, leaving major 7 near `near` `(4, 24)` as the sole
+    // unconverted holdout. First give major 1 a thin 2-of-3 majority with one
+    // non-following city at `(10, 4)` beside `far`: thin majorities stay in
+    // the purchase target set so fragile majorities do not slip.
+    for cid in game.cities.keys().copied().collect::<Vec<_>>() {
+        let owner = game.cities[&cid].owner;
+        if (1..=6).contains(&owner) {
+            let city = game.cities.get_mut(&cid).unwrap();
+            city.pressure.clear();
+            city.pressure.insert(FAITH.to_string(), 1_000.0);
+        }
+    }
+    let second_converted = game.found_city_for(1, (18, 8), None);
+    game.cities
+        .get_mut(&second_converted)
+        .unwrap()
+        .pressure
+        .insert(FAITH.to_string(), 1_000.0);
+    let minority_near_holy_city = game.found_city_for(1, (10, 4), None);
+    game.cities
+        .get_mut(&minority_near_holy_city)
+        .unwrap()
+        .pressure
+        .insert("Rival Faith".to_string(), 1_000.0);
+    game.board_written();
+
+    let mut thin_cities = [far, near];
+    ai.buy_spreaders_beside_the_work(&game, 0, FAITH, &mut thin_cities);
+    assert_eq!(
+        thin_cities,
+        [far, near],
+        "thin 2-of-3 converted neighbour stays eligible for nearby reinforcement"
+    );
+
+    // Widen major 1 to a buffered 4-of-5 majority (`4 >= 5 / 2 + 2`): its
+    // leftover minority city at `(10, 4)` no longer pulls match-point purchases
+    // back from unconverted major 7 near `near`.
+    for pos in [(24, 8), (30, 8)] {
+        let extra = game.found_city_for(1, pos, None);
+        game.cities
+            .get_mut(&extra)
+            .unwrap()
+            .pressure
+            .insert(FAITH.to_string(), 1_000.0);
+    }
+    game.board_written();
+    let mut buffered_cities = [far, near];
+    ai.buy_spreaders_beside_the_work(&game, 0, FAITH, &mut buffered_cities);
+    assert_eq!(
+        buffered_cities,
+        [near, far],
+        "buffered 4-of-5 neighbour yields match-point purchase order to unconverted holdout major 7"
+    );
+
+    // When major 7's only seen border city flips to our faith while its public
+    // city count (5) keeps it unconverted, purchases still spawn at `near`
+    // beside major 7's frontier.
+    for cid in game.player_city_ids(7) {
+        let city = game.cities.get_mut(&cid).unwrap();
+        city.pressure.clear();
+        city.pressure.insert(FAITH.to_string(), 1_000.0);
+    }
+    Arc::make_mut(&mut game.observed_public_empire_stats).insert(
+        7,
+        ObservedPublicEmpireStats {
+            city_count: Some(5),
+            ..Default::default()
+        },
+    );
+    Arc::make_mut(&mut game.observed_majority_religion).insert(7, "Rival Faith".to_string());
+    game.board_written();
+    let mut frontier_cities = [far, near];
+    ai.buy_spreaders_beside_the_work(&game, 0, FAITH, &mut frontier_cities);
+    assert_eq!(frontier_cities, [near, far]);
+
+    // Frozen rivals and Barbarian boards preserve pre-existing order.
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    let mut frozen_cities = [far, near];
+    frozen.buy_spreaders_beside_the_work(&game, 0, FAITH, &mut frozen_cities);
+    assert_eq!(frozen_cities, [far, near]);
 }
