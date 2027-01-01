@@ -27236,14 +27236,15 @@ function syncVictoryLeaderCapacity(victoryHud = document.getElementById("victory
     if (displaced > 0 && !DEDICATED_DISPLAY && entries[displaced].dataset.victoryFocus === "true") displaced--;
     for (let index = 0; index < entries.length; index++) {
       const entry = entries[index];
-      const hidden = index === displaced || (index >= rows && index !== winnerRank &&
-        (DEDICATED_DISPLAY || entry.dataset.victoryFocus !== "true"));
+      const hidden = index >= rows &&
+        (DEDICATED_DISPLAY || entry.dataset.victoryFocus !== "true");
+      const away = index === displaced || (hidden && index !== winnerRank);
       // Not the attribute `hidden`: a hundred of the page's rules ask for it,
       // and Safari goes through them each time it changes.
-      if (("away" in entry.dataset) !== hidden) {
-        if (hidden) entry.dataset.away = ""; else delete entry.dataset.away;
+      if (("away" in entry.dataset) !== away) {
+        if (away) entry.dataset.away = ""; else delete entry.dataset.away;
       }
-      if (hidden || type === null) continue;
+      if (away || type === null) continue;
       const civ = entry.querySelector(".victory-civ");
       // The figure beside a name takes its room from it, by its digits.
       if (civ) names.set(`${t}|${entry.dataset.victoryFocus}|${index === winnerRank}|${civ.textContent}|${
