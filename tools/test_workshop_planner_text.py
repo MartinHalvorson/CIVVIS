@@ -1,7 +1,10 @@
 """The text loops written by hand for Lua find what a plain reading finds."""
+from collections import Counter
 from pathlib import Path
+import random
 import subprocess
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -342,6 +345,51 @@ m[self/4+3],m[self/4+4],m[self/4+5]=4096,#long+1,0
 steps=0
 assert(ignore(m,self)==0 and m[self/4+5]==#long and steps>=#long/4/8)
 """
+UTF8 = r"""
+local m=M.new()
+local asked=0
+local check=X.is_utf8(function(m,a,n) asked=asked+1 return 7 end)
+local function says(text) m.sent,m.sent_at=text,4096 return check(m,4096,#text) end
+for line in io.lines(arg[1]) do
+    local want,hex=line:match("^(%d) (%x*)$")
+    local text=hex:gsub("..",function(h) return string.char(tonumber(h,16)) end)
+    assert(says(text)==tonumber(want),hex)
+    assert(m.sent==nil)
+end
+assert(asked==0)
+-- The answer is about this request, and only while it stands in memory.
+assert(check(m,4096,3)==7 and asked==1)
+m.sent,m.sent_at="abc",4096
+assert(check(m,4100,3)==7 and check(m,4096,3)==7 and asked==3)
+m.sent,m.sent_at="abc",4096
+assert(check(m,4096,2)==7 and asked==4)
+"""
+
+
+def spelled(rng):
+    """Text and near misses: every length, the borders of each, cut and swapped."""
+    pieces = [b"a", b"\0", b"\x7f", "é".encode(), "ß".encode(), "東".encode(), "🏛".encode(),
+              b"\x80", b"\xbf", b"\xc0\xaf", b"\xc1\xbf", b"\xc2\x80", b"\xdf\xbf", b"\xe0\x9f\xbf",
+              b"\xe0\xa0\x80", b"\xec\xbf\xbf", b"\xed\x9f\xbf", b"\xed\xa0\x80", b"\xee\x80\x80",
+              b"\xf0\x8f\xbf\xbf", b"\xf0\x90\x80\x80", b"\xf4\x8f\xbf\xbf", b"\xf4\x90\x80\x80", b"\xf5\x80\x80\x80",
+              b"\xff"]
+    for one in pieces:
+        for cut in range(len(one) + 1):
+            for before in (b"", b"a", "é".encode()):
+                for after in (b"", b"a", "é".encode()):
+                    yield before + one[:cut] + after
+    for _ in range(3000):
+        proper = rng.random() < 0.5
+        chosen = [p for p in pieces if not proper or is_utf8(p)]
+        yield b"".join(rng.choice(chosen) for _ in range(rng.randrange(12)))
+
+
+def is_utf8(text):
+    try:
+        text.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
 
 
 class Text(unittest.TestCase):
@@ -365,6 +413,8 @@ class Text(unittest.TestCase):
             json + b"7StrReadE12ignore_valueCs5niTRgHkJiV_12civvis_rules": (1, "ignore_value"),
             json + b"7StrReadE14ignore_integerCs5niTRgHkJiV_12civvis_rules": (1, None),
             json + b"9SliceReadE12ignore_valueB7_": (1, None),
+            b"_RNvNtCs5niTRgHkJiV_13civvis_orders8embedded7is_utf8": (2, "is_utf8"),
+            b"_RNvNtCs5niTRgHkJiV_6civvis8embedded7is_utf8": (2, None),
         }
         known = {}
         for name, (arguments, native) in answers.items():
@@ -395,6 +445,16 @@ class Text(unittest.TestCase):
     @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_a_skipped_value_ends_where_the_grammar_says(self):
         self.run_lua(SKIP)
+
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
+    def test_a_request_is_utf8_when_python_can_read_it(self):
+        texts = list(spelled(random.Random(5)))
+        answers = Counter(map(is_utf8, texts))
+        self.assertGreater(min(answers[True], answers[False]), 500)
+        with tempfile.TemporaryDirectory() as folder:
+            cases = Path(folder) / "cases"
+            cases.write_text("".join(f"{int(is_utf8(text))} {text.hex()}\n" for text in texts))
+            self.run_lua(UTF8.replace("arg[1]", f"{str(cases)!r}"))
 
     def run_lua(self, check):
         program = SETUP + "".join((SOURCE / name).read_text(encoding="utf-8")

@@ -166,7 +166,7 @@ function joined(parts) {
   return out;
 }
 
-/// How long the allocator's lists are in memory (src/pools.rs, `Lists`): the
+/// How long the allocator's lists are in memory (crates/civvis-runtime/src/pools.rs, `Lists`): the
 /// address of a block for each of 128 sizes, and the two of the slab in hand,
 /// which the compiler may lay before them.
 const LISTS = 128 * 4, SLAB = 2 * 4;
@@ -1095,7 +1095,7 @@ export async function publish(lane, { say = () => {}, worlds = null, cache = nul
   const cuts = [[2, 3], [], [], [3], [0, 1, 2, 3]][revision].map((limit) => early(engine, level, restless, limit));
   const { parts, files: apart, functions, shortened, links } = halved(engine, when, cuts);
   const stages = revision === 4 ? STAGES : 1, files = stages > 1 ? [staged(apart.slice(0, stages)), ...apart.slice(stages)] : apart;
-  if (cuts.length && listsOf(engine) === null) say("   ::warning::the allocator's lists were not found in the engine (src/pools.rs); an opening may wait for its second part");
+  if (cuts.length && listsOf(engine) === null) say("   ::warning::the allocator's lists were not found in the engine (crates/civvis-runtime/src/pools.rs); an opening may wait for its second part");
   if (parts.length < 2 || !parts.every((part) => WebAssembly.validate(part))) throw new Error("a part of the engine is not a valid module");
   if (Buffer.compare(whole(...files), bytes) !== 0) throw new Error("worker.js does not make the engine of its parts");
   // The first world on the first part alone, as far as a visit plays it there,

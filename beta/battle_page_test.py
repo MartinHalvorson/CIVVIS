@@ -146,6 +146,7 @@ class SetupPage(unittest.TestCase):
         self.assertIn('href="../charts/unreviewed-gen-ai-charts/#civ-fix"', PAGE)
         self.assertIn('href="../charts/elo-rankings/"', PAGE)
         self.assertIn('href="../charts/win-analytics/"', PAGE)
+        self.assertIn(".bt-roster {\n    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));", PAGE)
 
     @unittest.skipUnless(chrome_installed(), "needs Chrome")
     def test_the_install_is_visible_and_direct_links_reveal_the_right_help(self):

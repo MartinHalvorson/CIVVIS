@@ -74,6 +74,36 @@ do
         m[out/4] = 0
     end
 
+    -- civvis_orders::embedded::is_utf8(request, length). A string is searched in
+    -- one call of the game's own code, so look at the request as it was sent and
+    -- only step through what is not ASCII. Anything else goes to the original.
+    function X.is_utf8(ordinary)
+        local find, byte = string.find, string.byte
+        return function(m,a,n)
+            local text = m.sent
+            m.sent = nil
+            if not text or a~=m.sent_at or n~=#text then return ordinary(m,a,n) end
+            local from, last = 1, 0
+            while true do
+                from, last = find(text,"[\128-\255]+",last+1)
+                if not from then return 1 end
+                while from<=last do
+                    local b, c, d, e = byte(text,from,from+3)
+                    local low, high, more = 128, 191, 1
+                    if b<194 or b>244 then return 0 end
+                    if b==224 then low=160 elseif b==237 then high=159
+                    elseif b==240 then low=144 elseif b==244 then high=143 end
+                    if b>=240 then more=3 elseif b>=224 then more=2 end
+                    -- There is no byte behind the end, and an ASCII one is too low.
+                    if not c or c<low or c>high
+                        or more>1 and (not d or d<128 or d>191)
+                        or more>2 and (not e or e<128 or e>191) then return 0 end
+                    from = from+more+1
+                end
+            end
+        end
+    end
+
     -- embedded_search::line_break has the same Option<usize> result.
     function X.line_break(m,out,a,n)
         X.memchr(m,out,10,a,n)

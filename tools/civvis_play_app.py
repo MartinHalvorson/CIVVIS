@@ -72,7 +72,7 @@ SITE_URL = "https://civvis.ai/"
 REPORT_URL = "https://civvis.ai/home/?kind=issue#report"
 REPORT_LIMIT = 4500
 HELP_URL = "https://civvis.ai/github/blob/main/docs/CIV6_HOTSEAT_RELEASE.md"
-DOWNLOAD_URL = "https://civvis.ai/battle-civvis-ai-in-civ-6/"
+DOWNLOAD_URL = "https://civvis.ai/steam-mod-civvis-ai-fix/"
 RELEASE_CHECK_URL = "https://civvis.ai/github/releases/download/hotseat/SHA256SUMS.txt"
 #: Cushion between a bundle's build time and its GitHub release publish time so
 #: a newly published download never reports itself as outdated.
