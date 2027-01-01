@@ -63,8 +63,31 @@ impl Hint {
     }
 }
 
-pub(super) fn hints(line: &str, places: Option<Vec<usize>>) -> Box<[Hint]> {
-    integers(line, places).map(Hint::read).collect()
+/// Most events name exactly one turn. Keep it in the index itself. An empty
+/// slice needs no allocation and lets an ambiguous row through to the parser.
+pub(super) enum Hints {
+    One(Hint),
+    List(Box<[Hint]>),
+}
+
+impl Hints {
+    pub(super) fn read(line: &str, places: Option<Vec<usize>>) -> Self {
+        let mut hints = integers(line, places).map(Hint::read);
+        let Some(first) = hints.next() else {
+            return Self::List(Box::default());
+        };
+        let Some(second) = hints.next() else {
+            return Self::One(first);
+        };
+        Self::List([first, second].into_iter().chain(hints).collect())
+    }
+
+    pub(super) fn allows(&self, wanted: impl Fn(Hint) -> bool) -> bool {
+        match self {
+            Self::One(hint) => wanted(*hint),
+            Self::List(hints) => hints.is_empty() || hints.iter().copied().any(wanted),
+        }
+    }
 }
 
 /// Reject only rows that spell an integer turn and none of the requested

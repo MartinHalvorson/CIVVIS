@@ -1019,7 +1019,7 @@ struct EventsRead {
     #[cfg(any(target_arch = "wasm32", test))]
     history: embedded_history::History,
     /// Turn numbers already read in each row of this log.
-    turn_hints: crate::fast_map::FastMap<(usize, usize), Box<[turn_hints::Hint]>>,
+    turn_hints: crate::fast_map::FastMap<(usize, usize), turn_hints::Hints>,
     /// Exact combat-kind predicate per line; follows the same retained prefix.
     combat_hints: crate::fast_map::FastMap<(usize, usize), bool>,
     tile_boards: TileBoards,
@@ -1061,11 +1061,10 @@ impl EventsRead {
     ) -> bool {
         let raw = &self.text;
         let places = || self.recent.places(raw, range, turn_hints::TURN);
-        let hints = self
-            .turn_hints
+        self.turn_hints
             .entry(range)
-            .or_insert_with(|| turn_hints::hints(&raw[range.0..range.1], places()));
-        hints.is_empty() || hints.iter().copied().any(wanted)
+            .or_insert_with(|| turn_hints::Hints::read(&raw[range.0..range.1], places()))
+            .allows(wanted)
     }
 
     /// The lines of the kept text that contain `needle`.

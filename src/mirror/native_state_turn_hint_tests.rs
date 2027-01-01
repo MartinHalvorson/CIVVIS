@@ -54,6 +54,20 @@ fn old_congress_results_do_not_send_every_later_board_to_the_decoder() {
 }
 
 #[test]
+fn ordinary_rows_keep_the_turn_inline_and_long_rows_keep_every_candidate() {
+    use super::turn_hints::Hints;
+    let single = Hints::read(r#"{"turn":8}"#, None);
+    assert!(matches!(single, Hints::One(_)));
+    assert!(!single.allows(|hint| hint.matches(&[7])));
+    let many = Hints::read(r#"{"turn":4,"other":{"turn":8},"turn":17}"#, None);
+    for turn in [4, 8, 17] {
+        assert!(many.allows(|hint| hint.matches(&[turn])));
+    }
+    assert!(!many.allows(|hint| hint.matches(&[2])));
+    assert!(Hints::read("{}", None).allows(|_| false));
+}
+
+#[test]
 fn exact_requests_and_improvement_lookback_keep_their_own_number_rules() {
     // The two readers share the search, but compare the numbers differently.
     // Each row gives the exact match for 7, retention since 5 and upper bound.
