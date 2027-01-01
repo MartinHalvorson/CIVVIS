@@ -498,33 +498,6 @@ impl Game {
         (messenger, multiplier)
     }
 
-    pub fn diag_state(&self) -> String {
-        let majors: Vec<_> = (0..4)
-            .map(|p| {
-                (
-                    p,
-                    self.players[p].alive,
-                    self.envoys_at(p, 5),
-                    self.players[p].envoys.clone(),
-                    self.players[p]
-                        .governor_roster
-                        .get_interned(crate::name!("amani"))
-                        .map(|s| (s.city, s.disabled_until)),
-                    self.is_at_war(1, p),
-                    self.is_at_war(5, p),
-                )
-            })
-            .collect();
-        format!(
-            "suzerain of 5 {:?}, afresh {:?}, war(1,5) {}, turn {}, current {}, majors {majors:?}",
-            self.suzerain_of(5),
-            self.suzerain_of_uncached(5),
-            self.is_at_war(1, 5),
-            self.turn,
-            self.current
-        )
-    }
-
     fn governor_envoy_terms(&self, pid: usize, minor: usize) -> (f64, f64) {
         let (mut envoys, multiplier) = self.amani_envoy_terms(pid, minor);
         if let Some(city) = self
