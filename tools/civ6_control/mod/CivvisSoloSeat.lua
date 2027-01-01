@@ -1318,7 +1318,8 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		if CivvisFrames == nil then return; end
 		CivvisSolo.beats = CivvisSolo.beats + 1;
 		local shown = CivvisSolo.playedBack ~= nil and CivvisSolo.playedBack();
-		CivvisSolo.between, CivvisQueue.early = nil, nil;
+		CivvisSolo.between = nil;
+		if CivvisQueue ~= nil then CivvisQueue.early = nil; end
 		if CivvisSolo.beats % 5 ~= 0 then
 			-- An early look at the queue (`carriedOut`) is between two ticks as well.
 			local carried = CivvisQueue.carriedOut();

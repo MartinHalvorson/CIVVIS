@@ -367,7 +367,7 @@ while frames.contactWaits(PID) do polls = polls + 1; assert(polls < 1000, "unbou
 check("a stalled clock is bounded by polls", polls, 239)
 -- Between two rivals of Single Player nobody closes the scene.
 do
-	local cfg, oldUI = CivvisControlConfig, rawget(_G, "UI")
+	local cfg, oldUI, oldSolo = CivvisControlConfig, rawget(_G, "UI"), rawget(_G, "CivvisSolo")
 	local busy, person = false, 0
 	rawget(_G, "CivvisClock").now = function() return clock end
 	CivvisSolo = { beats = 5, person = function() return person end }
@@ -395,7 +395,7 @@ do
 	from({ subject = 4, polls = 0 })
 	cfg.SoloSeat = nil
 	check("and a seat of any other mode", frames.contactWaits(PID), true)
-	UI, CivvisSolo = oldUI, nil
+	UI, CivvisSolo = oldUI, oldSolo
 end
 rawget(_G, "CivvisClock").now = realNow
 openScene = nil
