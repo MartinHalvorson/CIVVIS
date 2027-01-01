@@ -1008,7 +1008,7 @@ impl Game {
         let zones = self.routing_zones(class);
         let access = self.unit_territory_access(unit);
         let _memo = self.movement_query_memo();
-        let ground = RoadGround::new(self, unit, zones.as_slice(), access.as_slice());
+        let ground = RoadGround::new(self, unit, &zones, access.as_slice());
         let mut roads = ROADS.with(RefCell::take);
         // No tile is within less than nothing of another, so this search ends with the ground.
         let road = self.quickest_road(unit, start_index, start, -1, &ground, &mut roads);
