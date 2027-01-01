@@ -6926,4 +6926,3 @@ the new less the old in pairs, mean and its standard error:
 - Closed: the second part played on while the whole is waited for. Turn 10 came 85 ± 19 ms later on a fast computer.
 - Closed: this late change on first visits too. With 4 slow cores turn 10 came 0.23 ± 0.13 s sooner and turn 30 0.33 ± 0.16 later.
 - Closed: three turns played on the copy of the world in place of one. No difference at turns 10 and 20.
-
