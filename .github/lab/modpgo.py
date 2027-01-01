@@ -196,8 +196,17 @@ def variant(name: str, source: Path, out: Path) -> None:
     measure(wasm, source, out, name)
 
 
+def plain(name: str, source: Path, out: Path) -> None:
+    """The planner of the tree as it stands, built as it ships, asked what the base was asked."""
+    out.mkdir(parents=True, exist_ok=True)
+    build(out / f"{name}.wasm", "s", [], ROOT / "target/base")
+    measure(out / f"{name}.wasm", source, out, name)
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "record":
         record(Path(sys.argv[2]).absolute())
+    elif sys.argv[1] == "plain":
+        plain(sys.argv[2], Path(sys.argv[3]).absolute(), Path(sys.argv[4]).absolute())
     else:
         variant(sys.argv[2], Path(sys.argv[3]).absolute(), Path(sys.argv[4]).absolute())

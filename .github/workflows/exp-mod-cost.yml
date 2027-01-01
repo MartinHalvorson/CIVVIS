@@ -1,10 +1,11 @@
-name: exp-mod-pgo
-# TEMPORARY, on this branch only: the Workshop planner compiled from a record of played turns,
-# against today's, in Lua instructions over the repository's own recordings.
+name: exp-mod-cost
+# TEMPORARY, on this branch only: what changes cost the Workshop planner, in Lua instructions over
+# the repository's own recordings, and whether it answers the same. .github/lab/mod-cost.txt holds
+# the base commit on its first line, then NAME=COMMIT words: each is merged onto the base.
 on:
   push:
     branches: ['agent/*/claude-late-speed/exact-late-call-counts-*']
-    paths: ['.github/lab/modpgo.py', '.github/lab/modpgo-ref.txt']
+    paths: ['.github/lab/mod-cost.txt']
 permissions:
   contents: read
 env:
@@ -14,20 +15,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     outputs:
-      ref: ${{ steps.base.outputs.ref }}
+      base: ${{ steps.list.outputs.base }}
+      changes: ${{ steps.list.outputs.changes }}
     steps:
       - uses: actions/checkout@v4
         with:
           path: lab
           sparse-checkout: .github/lab
-      - id: base
+      - id: list
         run: |
           cp lab/.github/lab/modpgo.py "$RUNNER_TEMP/modpgo.py"
-          echo "ref=$(cat lab/.github/lab/modpgo-ref.txt)" >> "$GITHUB_OUTPUT"
+          echo "base=$(head -1 lab/.github/lab/mod-cost.txt)" >> "$GITHUB_OUTPUT"
+          echo "changes=$(tail -n +2 lab/.github/lab/mod-cost.txt | tr -s ' \n' '\n\n' | grep = | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
           rm -rf lab
       - uses: actions/checkout@v4
         with:
-          ref: ${{ steps.base.outputs.ref }}
+          ref: ${{ steps.list.outputs.base }}
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
@@ -36,22 +39,21 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
-          components: llvm-tools
       - run: bash .github/scripts/install-apt-packages.sh lua5.1
-      - run: python3 -u "$RUNNER_TEMP/modpgo.py" record "$RUNNER_TEMP/rec"
+      - run: python3 -u "$RUNNER_TEMP/modpgo.py" record "$RUNNER_TEMP/rec" && rm -rf "$RUNNER_TEMP/rec/train"
       - uses: actions/upload-artifact@v4
         with:
           name: mod-base
           path: ${{ runner.temp }}/rec
           retention-days: 7
-  variant:
+  change:
     needs: record
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        name: [s, two, calls]
+        change: ${{ fromJson(needs.record.outputs.changes) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -60,25 +62,29 @@ jobs:
       - run: cp lab/.github/lab/modpgo.py "$RUNNER_TEMP/modpgo.py" && rm -rf lab
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.record.outputs.ref }}
+          ref: ${{ needs.record.outputs.base }}
+          fetch-depth: 0
+          filter: blob:none
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
             !/docs/eval/
             !/docs/gene_screens/
+      - env:
+          CHANGE: ${{ matrix.change }}
+        run: |
+          git config user.name lab && git config user.email lab@localhost
+          git fetch -q origin "${CHANGE#*=}"
+          git merge -q --no-edit "${CHANGE#*=}"
+          git log --oneline -3 && git diff --stat "${{ needs.record.outputs.base }}" -- src crates | tail -12
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
-          components: llvm-tools
       - run: bash .github/scripts/install-apt-packages.sh lua5.1
       - uses: actions/download-artifact@v4
         with:
           name: mod-base
           path: ${{ runner.temp }}/rec
-      - run: python3 -u "$RUNNER_TEMP/modpgo.py" variant ${{ matrix.name }} "$RUNNER_TEMP/rec" "$RUNNER_TEMP/out"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: mod-${{ matrix.name }}
-          path: ${{ runner.temp }}/out
-          retention-days: 7
+      - env:
+          CHANGE: ${{ matrix.change }}
+        run: python3 -u "$RUNNER_TEMP/modpgo.py" plain "${CHANGE%%=*}" "$RUNNER_TEMP/rec" "$RUNNER_TEMP/out"
