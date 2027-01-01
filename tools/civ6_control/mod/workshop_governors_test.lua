@@ -121,6 +121,10 @@ local function buildGameInfo(opts)
             prereqList[#prereqList + 1] = {GovernorPromotionType = p[3], PrereqGovernorPromotion = req}
         end
     end
+    if opts.rules then
+        govList, promoList = opts.rules.governors, opts.rules.promotions
+        setList, prereqList = opts.rules.sets, opts.rules.prereqs
+    end
     local districts = {
         {Index = 0, DistrictType = "DISTRICT_CITY_CENTER"},
         {Index = 1, DistrictType = "DISTRICT_CAMPUS"},
@@ -686,4 +690,64 @@ do
     assert(next(row.env.ExposedMembers) == nil)
 end
 
+-- The Python test also calls this with the last game's promotion tree.
+-- The same simulated host checks each requested operation against that tree.
+local function checkGovernorTree(rules)
+    local lanes = 0
+    for lane in pairs(expectedChains) do
+        local h = harness({points = 10, rules = rules})
+        local promoted = false
+        for _ = 1, 20 do
+            local before = #h.ops
+            if not h.step(lane) then break end
+            assert(#h.ops == before + 1, lane .. " must send one operation at a time")
+            if h.ops[#h.ops].op == "promote" then promoted = true end
+        end
+        assert(promoted, lane .. " never promoted a governor")
+        lanes = lanes + 1
+    end
+    return lanes
+end
+
+assert(checkGovernorTree(nil) == 6)
+
+-- 7. Zero-City-State boards skip Amani via GetAliveMinors, and zero-title turns
+--    relocate stranded domestic Amani and Space-Initiative Pingala to active payoffs.
+do
+    local h0 = harness({points = 1, minors = {}})
+    assert(h0.step("swing") == "appoint:GOVERNOR_THE_EDUCATOR",
+        "zero-city-state swing board must skip Amani and appoint Pingala")
+
+    -- Stranded domestic Amani moves to a newly met peaceful City-State when titles == 0.
+    local ha = harness({points = 1, spent = 1})
+    ha.appointed["GOVERNOR_THE_AMBASSADOR"] = {
+        city = ha.cities[1],
+        promos = {GOVERNOR_PROMOTION_AMBASSADOR_MESSENGER = true},
+        neutralized = 0,
+    }
+    assert(ha.step("swing") == "assign:GOVERNOR_THE_AMBASSADOR:10:50001")
+
+    -- Space-Initiative Pingala moves to an unoccupied city with an active Spaceport when titles == 0.
+    local hs = harness({
+        points = 5,
+        spent = 5,
+        cities = {
+            {id = 65536, pop = 10, capital = true, campus = true},
+            {id = 131072, pop = 8, industry = true, spaceport = true},
+        },
+    })
+    hs.appointed["GOVERNOR_THE_EDUCATOR"] = {
+        city = hs.cities[1],
+        promos = {
+            GOVERNOR_PROMOTION_EDUCATOR_LIBRARIAN = true,
+            GOVERNOR_PROMOTION_EDUCATOR_SPACE_INITIATIVE = true,
+        },
+        neutralized = 0,
+    }
+    assert(hs.step("moonshot") == "assign:GOVERNOR_THE_EDUCATOR:1:131072",
+        "Space-Initiative Pingala relocates to active Spaceport city when titles == 0")
+    assert(hs.step("moonshot") == nil, "stays once assigned to Spaceport city")
+end
+
 print("ok: legal zero-cheat Governor steering (all 6 lanes, defense override, prereq & title guards, XP1/XP2/Base Game)")
+return checkGovernorTree

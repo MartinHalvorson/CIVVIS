@@ -60,10 +60,10 @@ const planetGpuOverlayQueueTail = (segs, trim, color, alpha, joined) => told.pus
 let drawPlanetUnitMovementTails = () => { throw new Error("fell back"); };
 """ + cut("app_setup.js", "// ---- Active movement tails resolve", "// ---- Lean small health bars") + """
 drawPlanetUnitMovementTails({centerOf: c => ({x: c.center[0] * 100, y: 0, z: 1})}, null, 1); console.log(JSON.stringify(told));"""
-        self.assertEqual(node(STATE.replace("ON", "true") + steps), [["overlay", 2, "#c1", "#t1", .6, [False, True]]])
+        self.assertEqual(node(STATE.replace("ON", "true") + steps), [["overlay", 2, "#c1", "#t1", .75, [False, True]]])
         # Not begun, or stood aside: the gradient, not a lean page's flat tone.
-        self.assertEqual(node(STATE.replace("ON", "false") + steps), [["page", 3, "#c1", "#t1", .6]])
-        self.assertEqual(node(STATE.replace("ON", "true") + "planetGpuOverlayPause(true);" + steps), [["page", 3, "#c1", "#t1", .6]])
+        self.assertEqual(node(STATE.replace("ON", "false") + steps), [["page", 3, "#c1", "#t1", .75]])
+        self.assertEqual(node(STATE.replace("ON", "true") + "planetGpuOverlayPause(true);" + steps), [["page", 3, "#c1", "#t1", .75]])
 
     def test_small_health_bars_go_to_it_and_those_with_figures_do_not(self):
         steps = """

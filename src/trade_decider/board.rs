@@ -291,7 +291,7 @@ impl BoardItem {
     /// Whether a resource item is a luxury copy: the board's class, else a
     /// timed item (a luxury is lent for the deal's turns; a strategic lump is
     /// handed over at once).
-    fn is_luxury(&self) -> bool {
+    pub(super) fn is_luxury(&self) -> bool {
         match self.class.as_deref() {
             Some(class) => class.eq_ignore_ascii_case("luxury"),
             None => self.duration > 0,

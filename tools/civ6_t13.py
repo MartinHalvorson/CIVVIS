@@ -17,7 +17,7 @@ lists 80 times and changes the war operations, behaviour trees, unit roles,
 28 yield weights and 9 global parameters). So each table is:
 
 - seats 0 and 1: CIVVIS, LeapOfFaith and the #2 of the deal (CultureShock,
-  SiegeTheDay, JackOfAllTrades in turn), playing as hot seat humans
+  SiegeTheDay, JackOfAllTrades, RunUpTheScore in turn), playing as hot seat humans
   (`civ6_hotseat.py --civvis-seats 2`), each by its own decider, with no AI
   bonuses (`--agent-cheat-level` is not given);
 - seats 2-5: Civ VI's own AI, all four playing the deal's test: Firaxis'
@@ -37,7 +37,7 @@ lists 80 times and changes the war operations, behaviour trees, unit roles,
 - every seat at Prince, where the game hands nobody anything; 6P Continents,
   Small, Online speed, the speed's 250 turns, random leaders.
 
-The deal goes round a cycle of 84: the test changes every game (Firaxis AI,
+The deal goes round a cycle of 112: the test changes every game (Firaxis AI,
 Real Strategy, RHAI v3, AI+, RHAI v5, then v3 and v5 without their bonuses),
 the victory switches every seven (every victory,
 Diplomatic off, Diplomatic and Religious off, Diplomatic off: 1/4, 1/2,
@@ -128,9 +128,10 @@ VICTORY_MIX = ((), ("VICTORY_DIPLOMATIC",), ("VICTORY_DIPLOMATIC", "VICTORY_RELI
 #: The CIVVIS agents (`civ6_hotseat.AGENT_HANDLES`): LeapOfFaith at every
 #: table, the #2 in turn.
 FIRST = "holy"
-SECONDS = ("tourist", "siege", "jack")
+SECONDS = ("tourist", "siege", "jack", "tally")
 HANDLES = {"jack": "JackOfAllTrades", "holy": "LeapOfFaith", "tourist": "CultureShock",
-           "moonshot": "MoonshotFactory", "siege": "SiegeTheDay", "swing": "SwingVote"}
+           "moonshot": "MoonshotFactory", "siege": "SiegeTheDay", "swing": "SwingVote",
+           "tally": "RunUpTheScore"}
 FORMER_HANDLES = {"HolyRoller": "holy", "TouristTrap": "tourist", "MoonshotMaven": "moonshot"}
 #: The table every game is played at.
 PLAYERS = 6

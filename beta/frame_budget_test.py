@@ -680,7 +680,7 @@ class TailRoutes(unittest.TestCase):
     def test_each_stroke_lands_where_it_did_with_its_ramp_from_head_to_tail(self):
         out = self.strokes("strokePlanetTailRoute([{x: 100.5, y: 40}, {x: 112, y: 52.25}, {x: 131, y: 49}], '#c03030', '#ffe08a', .6);")
         trim, tint = out["strokes"]
-        for stroke, width, colour in ((trim, 2.2, "#ffe08a"), (tint, 1.1, "#c03030")):
+        for stroke, width, colour in ((trim, 2.6, "#ffe08a"), (tint, 1.3, "#c03030")):
             for got, want in zip(stroke["path"], [[100.5, 40], [112, 52.25], [131, 49]]):
                 self.assertAlmostEqual(got[0], want[0], places=9); self.assertAlmostEqual(got[1], want[1], places=9)
             self.assertAlmostEqual(stroke["width"], width, places=9)
@@ -688,6 +688,40 @@ class TailRoutes(unittest.TestCase):
                 self.assertAlmostEqual(got, want, places=9)
             self.assertEqual(stroke["stops"], [[0, colour + "66"], [1, colour + "e6"]])
             self.assertEqual(stroke["alpha"], .6)
+
+    def test_future_uses_screen_dashes_and_fades_in_the_other_direction(self):
+        out = self.strokes("""
+cx.setLineDash = dash => originals.push(dash.map(n => n * Math.hypot(matrix[0], matrix[1])));
+const points = [{x: 20, y: 10}, {x: 20, y: 40}];
+strokePlanetTailRoute(points, '#c03030', '#ffe08a', .75, true);
+strokePlanetTailRoute(points, '#c03030', '#ffe08a', .75);
+""")
+        self.assertEqual(out["originals"], [[4, 5]])
+        self.assertEqual(out["strokes"][0]["axis"], [20, 40, 20, 10])
+        self.assertEqual(out["strokes"][2]["axis"], [20, 10, 20, 40])
+
+    def test_windows_follow_each_seat_across_the_turn_boundary(self):
+        script = function("app_setup.js", "unitMovementRoutes") + "\n}\n"
+        out = node(script + """
+let UNIT_TAIL_TURNS = 1, UNIT_FUTURE_TURNS = 1;
+const path = (owner, turn) => ({owner, turn, path:[[owner,turn],[owner,turn+1]]});
+const state = {turn:10, current:1,
+  unit_move_trails:[path(0,9), path(1,9), path(0,10)],
+  unit_future_paths:[path(1,10), path(0,11), path(1,11)]};
+const read = () => unitMovementRoutes().map(t => [t.future, ...t.path[0]]);
+const one = read();
+UNIT_TAIL_TURNS = 0;
+UNIT_FUTURE_TURNS = 2;
+const ahead = read();
+UNIT_TAIL_TURNS = 2;
+UNIT_FUTURE_TURNS = 0;
+console.log(JSON.stringify([one, ahead, read()]));
+""")
+        self.assertEqual(out, [
+            [[False, 1, 9], [False, 0, 10], [True, 1, 10], [True, 0, 11]],
+            [[True, 1, 10], [True, 0, 11], [True, 1, 11]],
+            [[False, 0, 9], [False, 1, 9], [False, 0, 10]],
+        ])
 
     def test_two_gradients_per_owner_however_many_routes_and_frames(self):
         steps = ("for (let frame = 0; frame < 60; frame++) for (let route = 0; route < 100; route++)"
@@ -1634,7 +1668,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "  save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {},\n"
             "  stroke() { cxStrokes++; }, fill() { cxFills++; }};\n"
             "const mx2 = {fillStyle: '', globalAlpha: 1, beginPath() {}, fill() { mxFills++; }};\n"
-            "const cam = {x: 0, y: 0};\n"
+            "const cam = {x: 0, y: 0, scale: 1};\n"
             "const unitMapPoint = (p) => ({x: p[0] * 10, y: p[1] * 10});\n"
             "const mapPointToView = (pt) => [pt.x, pt.y];\n"
             "let lean = true; const HEALTH_FIGURE_FONT = ''; const leanEffects = () => lean;\n"
@@ -1648,7 +1682,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "]};\n"
         )
         out = node(
-            stand_in + cut("app_setup.js", FLAT_BATCHING, DEFERRED_INIT) + "\n"
+            stand_in + function("app_setup.js", "unitMovementRoutes") + "\n}\n" + cut("app_setup.js", FLAT_BATCHING, DEFERRED_INIT) + "\n"
             "const onscreen = Array.from({length: 100}, (_, i) => [i, i, {pos: [i, 0], c: i % 2 ? '#111' : '#222', owner: i < 60 ? 0 : (i < 80 ? 9 : null)}]);\n"
             "strokeFlatHexBatch(onscreen, '#00000038');\n"
             "const gridStrokes = cxStrokes;\n"
@@ -2332,6 +2366,24 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["spriteCalls"], ["FrontEmpire", "FadingEmpire"])
         self.assertEqual(out["drawn"], 2)
 
+    def test_distant_globe_keeps_ice_on_canvas_and_the_simple_gpu_surface(self):
+        out = node(
+            function("app.js", "planetGpuColor") + "\n}\n"
+            + function("app.js", "drawPlanetGroundInk") + "\n}\n"
+            + """
+const PLANET_STRATEGIC_DETAIL_SCALE = .3, SKY_MARKERS = 58;
+const tileGroundColor = () => "#183e62", rgbOf = hex => hex.slice(1).match(/../g).map(x => parseInt(x, 16));
+const ice = {feature: "ice"}, sea = {feature: null};
+const colour = tile => planetGpuColor(tile, null, true).map(x => Math.round(x * 255));
+const layers = [];
+function drawPlanetIceSheets() { layers.push("ice"); }
+function drawPlanetGroundWash() { layers.push("wash"); }
+drawPlanetGroundInk([], .05, 30, null, true, false);
+console.log(JSON.stringify({layers, ice: colour(ice), sea: colour(sea)}));
+"""
+        )
+        self.assertEqual(out, {"layers": ["ice", "wash"], "ice": [226, 240, 244], "sea": [24, 62, 98]})
+
     def test_wave14_gpu_mesh_reuses_tmap_and_empire_labels_drop_stale_state(self):
         out = node(
             "let getterHits = 0, tileSightCalls = 0, uploaded = 0;\n"
@@ -2406,7 +2458,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         setup_src = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
         tail_start = setup_src.index("{\n  const fallback = drawPlanetUnitMovementTails;")
         tail_end = setup_src.index("// ---- Lean small health bars", tail_start)
-        tail_block = setup_src[tail_start:tail_end]
+        tail_block = function("app_setup.js", "unitMovementRoutes") + "\n}\n" + setup_src[tail_start:tail_end]
         out = node(
             # 1. ledgerRouteBetween O(1) index & looped-route semantics
             function("app.js", "ledgerRouteBetween") + "\n}\n"

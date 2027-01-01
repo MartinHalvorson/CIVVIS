@@ -77,6 +77,27 @@ class CompareGamesTest(unittest.TestCase):
         self.assertIn("4 of 4 games played, 20 lines: 0 differ", said)
         self.assertIn("Slotted bastions: in 4 games", said)
 
+    def test_a_step_under_a_decision_is_only_compared_and_reached_on_request(self):
+        def steps(name, left):
+            script = PLAYS.format(commit=f"c0{name}", secs=1, lost=0, card="bastions")
+            return self.build(name, script + f"""
+case " $* " in *" --journal-detail "*)
+    echo "t9 p0 Expansion · Settler advancing with its escort | {left} tiles remain" >> rows.jsonl.journal.5.txt
+esac
+""")
+
+        old, same, changed = steps("a", 3), steps("b", 3), steps("c", 4)
+        reason = "Settler advancing with its escort"
+        status, said = self.compare(old, changed, "--reach", reason)
+        self.assertEqual(status, 2, said)
+        self.assertIn(f"{reason}: in 0 games", said)
+        status, said = self.compare(old, same, "--journal-detail", "--reach", reason)
+        self.assertEqual(status, 0, said)
+        self.assertIn(f"{reason}: in 4 games", said)
+        status, said = self.compare(old, changed, "--journal-detail")
+        self.assertEqual(status, 1, said)
+        self.assertIn("4 tiles remain", said)
+
     def test_only_the_two_city_yield_counters_may_change_in_the_report(self):
         def run(name, kept, derived, mode="kept", suffix="", journal=False):
             report = (f"city yields on the planning views ({mode}): "

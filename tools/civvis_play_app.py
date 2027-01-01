@@ -179,7 +179,7 @@ FIRAXIS_CROWDED_DIFFICULTIES = {
     FIRAXIS_DEITY: "DIFFICULTY_DEITY",
     FIRAXIS_PRINCE: "DIFFICULTY_PRINCE",
 }
-DEFAULT_TOP_AGENTS = ("holy", "tourist", "jack", "siege", "moonshot", "swing")
+DEFAULT_TOP_AGENTS = ("holy", "tourist", "jack", "siege", "moonshot", "swing", "tally")
 #: What a quick game is, said before Play: CIVVIS's single-player game, not Civ
 #: VI's own Hot Seat defaults (`civ6_hotseat.QUICK_TABLE`; its words,
 #: `QUICK_TABLE_WORDS`, are held here by `test_the_quick_game_says_what_game_it_is`).
@@ -257,7 +257,8 @@ EACH = "each"
 FIRAXIS = "firaxis"
 #: What each agent plays for, as the player reads it (`civ6_hotseat.AGENT_LANES`).
 LANE_WORDS = {"civvis": "all-rounder", "religious": "religion", "culture": "culture",
-              "science": "science", "domination": "conquest", "diplomatic": "diplomacy"}
+              "science": "science", "domination": "conquest", "diplomatic": "diplomacy",
+              "score": "highest score"}
 #: Rows the picker sets: `civ6_hotseat.MANUAL_SEATS` (the test holds them together).
 SEATS = 5
 #: Every agent a seat can play: (handle, lane), as `civ6_hotseat.AGENT_HANDLES`
@@ -265,7 +266,8 @@ SEATS = 5
 #: the window can start without importing the harness.
 AGENTS = {"jack": ("JackOfAllTrades", "civvis"), "holy": ("LeapOfFaith", "religious"),
           "tourist": ("CultureShock", "culture"), "moonshot": ("MoonshotFactory", "science"),
-          "siege": ("SiegeTheDay", "domination"), "swing": ("SwingVote", "diplomatic")}
+          "siege": ("SiegeTheDay", "domination"), "swing": ("SwingVote", "diplomatic"),
+          "tally": ("RunUpTheScore", "score")}
 SEAT_KEYS = tuple(AGENTS)
 #: The ELO Rankings page's ratings (`civ6_hotseat.PUBLISHED_ELO`): beside a
 #: checkout's `tools/`, or under the unpacked program in the bundle.

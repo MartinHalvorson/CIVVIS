@@ -29,6 +29,47 @@ use super::*;
 pub(crate) const DEFENCE_HOLD_TILES: i32 = 4;
 
 impl AdvancedAi {
+    /// On the live board, distinguish a defender about to arrive from a new
+    /// order. Series 5 Game 2, Curitiba t143, had 323/325 paid on Mechanized
+    /// Infantry and an adjacent enemy. Modern Armor needed four turns, but
+    /// its power vetoed the Infantry and a three-turn Machine Gun took over.
+    /// The host prices units with GetUnitProgress and GetTurnsLeft in
+    /// Base/Assets/UI/Panels/ProductionPanel.lua:2127,2138.
+    ///
+    /// Waive only the obsolescence veto, and only when this is the sole
+    /// defense the host can deliver in one turn. Keep the normal choice
+    /// when another combat unit or fortification is just as quick, or its
+    /// time is unknown. Shaat's wall repair and Aksu's Bomber both took
+    /// one turn in the same replay.
+    pub(super) fn sole_native_defender_due(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+    ) -> bool {
+        self.defence_holds_under_fire
+            && g.cities[&cid].queue.first() == Some(item)
+            && g.host_production_turns(cid, item) == Some(1.0)
+            && g.item_invested_production(cid, item) > 0.0
+            && Self::active_queue_answers_siege(g, item)
+            && g.producible_items(pid, cid).iter().all(|other| {
+                let defense = match other {
+                    Item::Unit { unit } | Item::Formation { unit, .. } => {
+                        g.rules.units[unit].class == "military"
+                    }
+                    _ => {
+                        Self::active_queue_answers_siege(g, other)
+                            || Self::repairs_the_city_center(g, cid, other)
+                    }
+                };
+                other == item
+                    || !defense
+                    || g.host_production_turns(cid, other)
+                        .is_some_and(|t| t.is_finite() && t > 1.0)
+            })
+    }
+
     /// Whether `current`, the city's defensive commitment, holds against the
     /// non-defensive `candidate`. `false` with the gene off.
     ///

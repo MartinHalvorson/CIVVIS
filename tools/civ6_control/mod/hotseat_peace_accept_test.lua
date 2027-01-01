@@ -1268,6 +1268,57 @@ check("aiPeacePropose passes 5-arg sub on CITIES", aiOut[2] and aiOut[2].sub, 1)
 check("aiPeacePropose passes 5-arg city id on CITIES", aiOut[2] and aiOut[2].value, 983053)
 held = {}
 
+-- Computer offers may be accepted as they stand. Sending terms back as
+-- our own proposal and answering another human slot obey the lobby.
+do
+	local switches = { NO_TRADING_GOLD = 1, NO_TRADING_CITIES = true,
+		NO_TRADING_STRATEGICS = true, NO_TRADING_FAVOR = true, NO_TRADING_CAPTIVES = true }
+	GameConfiguration = { GetValue = function(key) return switches[key] end }
+	fresh()
+	offer(1)
+	check("a seat may still offer plain peace", trade.seatPeaceAnswer(2, 1, "ACCEPT"), true)
+	offer(0, { { kind = DealItemTypes.GOLD, from = 2, amount = 5, duration = 30 } })
+	check("no Gold demanded by a person", trade.seatPeaceAnswer(2, 0, "ACCEPT"), false)
+	offer(1, { { kind = DealItemTypes.GOLD, from = 1, amount = 3, duration = 30 } })
+	check("no Gold from a CIVVIS seat", order("peace", 1) ~= "peace_accepted", true)
+	check("no acceptance sent", logged("send:ACCEPTED"), 0)
+	offer(1, { { kind = DealItemTypes.RESOURCES, from = 1, value = 44, amount = 5, duration = 0 } })
+	check("no Iron from a seat", trade.seatPeaceAnswer(2, 1, "ACCEPT"), false)
+	offer(1, { { kind = DealItemTypes.RESOURCES, from = 1, value = 12, amount = 1, duration = 30 } })
+	check("Dyes may still come with peace", trade.seatPeaceAnswer(2, 1, "ACCEPT"), true)
+	switches.NO_TRADING_LUXURIES = true
+	check("a separate luxury ban also applies", trade.seatPeaceAnswer(2, 1, "ACCEPT"), false)
+	switches.NO_TRADING_LUXURIES = nil
+	offer(1, { { kind = DealItemTypes.CAPTIVE, from = 1, value = 21 } })
+	check("no captive beside the treaty", trade.seatPeaceAnswer(2, 1, "ACCEPT"), false)
+	for _, term in ipairs({
+		{ kind = DealItemTypes.GOLD, from = 2, amount = 3, duration = 30 },
+		{ kind = DealItemTypes.FAVOR, from = 2, amount = 30, duration = 0 },
+		{ kind = DealItemTypes.CITIES, from = 2, sub = 1, value = 983053, duration = 0 },
+		{ kind = DealItemTypes.RESOURCES, from = 2, value = 46, amount = 5, duration = 0 },
+	}) do
+		fresh()
+		check("no new proposal with " .. term.kind, trade.aiPeacePropose(2, 4, { term }, {}), "trade_banned")
+		check("no send with " .. term.kind, logged("send:PROPOSED"), 0)
+	end
+	-- The same test must hold after the old package clears on a later frame.
+	fresh()
+	trade.aiPeaceQueued = { [4] = { turn = turn, price = { gold = 80, gold_per_turn = 3 },
+		terms = { { kind = DealItemTypes.GOLD, from = 2, amount = 80, duration = 0 },
+			{ kind = DealItemTypes.GOLD, from = 2, amount = 3, duration = 30 } } } }
+	check("a queued payment stays unsent", trade.aiPeaceSendQueued(2, 4, turn), false)
+	check("the lobby stopped it", field(last("peace_ai_offer"), "why"), "trade_banned")
+	check("no queued proposal", logged("send:PROPOSED"), 0)
+	fresh()
+	trade.aiPeaceTried, trade.aiPeaceQueued, trade.aiPeaceAccepted, trade.aiPeaceAcceptMissed = {}, nil, nil, nil
+	pending = { [2] = { [4] = true } }
+	order("peace", 4)
+	package({ { kind = DealItemTypes.GOLD, from = 2, amount = 3, duration = 30 } })
+	check("the computer can ask for Gold", tick(player, 2, turn), 1)
+	check("the original package is accepted", logged("send:ACCEPTED:2>4"), 1)
+	check("no new offer", logged("send:PROPOSED"), 0)
+end
+
 print = realPrint
 if failures > 0 then error(string.format("%d hotseat peace accept check(s) failed", failures)) end
 print("hotseat peace accept: all checks passed")

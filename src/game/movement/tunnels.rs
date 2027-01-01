@@ -212,6 +212,8 @@ impl Tunnels {
         }
     }
 
+    /// The fewest steps to `goal` from a tile that is `across` steps from it over the ground.
+    ///
     /// A road by tunnel leads to an entrance, takes at least one trip
     /// and continues from the exit. The last part of the lower bound
     /// is the same at every tile in a search. For a goal off the board
@@ -220,10 +222,15 @@ impl Tunnels {
         &self,
         goal: Option<usize>,
         range: i32,
-    ) -> impl Fn(usize) -> i32 + '_ {
+    ) -> impl Fn(usize, i32) -> i32 + '_ {
         let distance = self.to_door.as_slice();
         let tail = goal.map(|to| 1 + (i32::from(distance[to]) - range).max(0));
-        move |from| tail.map_or(1, |after| i32::from(distance[from]) + after)
+        move |from, across| match tail {
+            // No trip is shorter than its last part.
+            Some(after) if across <= after => across,
+            Some(after) => across.min(i32::from(distance[from]) + after),
+            None => across.min(1),
+        }
     }
 
     /// Whether a trip through the mountains can begin on this tile.

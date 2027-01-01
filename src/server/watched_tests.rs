@@ -18,6 +18,24 @@ fn table(seed: u64) -> Session {
     Session::new(params)
 }
 
+/// [`table`] with its two players named. Whom a table deals follows the
+/// published ratings, and a duel this small between two others can be over
+/// before the turn a test plays to.
+fn table_of(seed: u64, players: [&str; 2]) -> Session {
+    let mut session = table(seed);
+    for (seat, name) in players.into_iter().enumerate() {
+        let row = crate::strategies::find(name).expect("an agent of the roster");
+        session.ais[seat] = row.build();
+        session.seat_strategies[seat] = Some(row);
+    }
+    crate::strategies::announce(&session.seat_strategies, &mut session.ais);
+    for ai in &mut session.ais {
+        ai.attach_journal(session.journal.handle());
+    }
+    session.seat_fog();
+    session
+}
+
 /// The whole world as a save would carry it.
 fn world(session: &Session) -> String {
     crate::protocol::save_value(&session.game)
@@ -252,5 +270,182 @@ fn a_game_somebody_plays_is_the_debuggers_to_walk() {
         let (out, moved) = table(1).seek(&nonsense);
         assert!(out["error"].is_string(), "{nonsense}");
         assert!(!moved);
+    }
+}
+
+fn preview(session: &mut Session, turns: u32) -> Value {
+    let mut state = json!({});
+    session.add_unit_paths(&format!("/state?paths={turns}"), &mut state);
+    state
+}
+
+#[test]
+fn unit_paths_are_the_next_walks_without_advancing_the_table_or_its_journal() {
+    for simultaneous in [false, true] {
+        let mut session = table(7);
+        if simultaneous {
+            session.game.turn_structure = crate::setup::TurnStructure::Simultaneous;
+        }
+        play_to(&mut session, 8);
+        if !simultaneous {
+            session.step_quietly();
+        }
+        let now = (session.game.turn, session.game.current);
+        let before = world(&session);
+        let thoughts = session.journal.len();
+        let units = session.game.units.clone();
+        let far = preview(&mut session, 6);
+        assert_eq!(far["unit_future_turns"], 5);
+        let near = preview(&mut session, 1);
+        assert_eq!(world(&session), before);
+        assert_eq!(session.journal.len(), thoughts);
+        assert!(session.trail.preview.as_ref().unwrap().cursor().0 >= now.0 + 5);
+        assert!(!near["unit_future_paths"].as_array().unwrap().is_empty());
+        let mut walked = Vec::new();
+        for (length, expected) in [(1, near), (5, far)] {
+            while (session.game.turn, session.game.current) < (now.0 + length, now.1) {
+                let old = session.game.chronicle.unit_move_trails.len();
+                session.step_quietly();
+                for trail in session.game.chronicle.unit_move_trails.iter().skip(old) {
+                    if units.contains_key(&trail.unit) {
+                        walked.push(trail.clone());
+                    }
+                }
+            }
+            assert_eq!(expected["unit_future_paths"], json!(walked));
+        }
+    }
+}
+
+#[test]
+fn unit_paths_follow_the_view_and_are_discarded_on_rewind_or_off() {
+    let mut session = table(7);
+    play_to(&mut session, 10);
+    let all = preview(&mut session, 2);
+    let paths = all["unit_future_paths"].as_array().unwrap();
+    assert!(paths.iter().any(|path| path["owner"] != 0));
+    session.set_view_player(Some(0)).unwrap();
+    let own: Vec<_> = paths.iter().filter(|path| path["owner"] == 0).collect();
+    assert!(!own.is_empty());
+    assert_eq!(preview(&mut session, 2)["unit_future_paths"], json!(own));
+    go(&mut session, json!({"by": -1}));
+    assert!(session.trail.preview.is_none());
+    assert_eq!(preview(&mut session, 1)["unit_future_turns"], 1);
+    assert_eq!(preview(&mut session, 0), json!({}));
+    assert!(session.trail.preview.is_none());
+    session.params.spectate = false;
+    assert_eq!(preview(&mut session, 1), json!({}));
+    assert!(session.trail.preview.is_none());
+}
+
+/// Go on to the next turn as a page at Lightning does that shows the units'
+/// next `turns`: by the turn played ahead where there is one.
+fn page_turn(session: &mut Session, turns: u32) -> (bool, Value) {
+    let turn = session.game.turn;
+    let ahead = session.take_turn_ahead();
+    while session.game.turn == turn && !session.game.is_finished() {
+        assert!(!ahead, "a turn taken is a whole one");
+        session.step_quietly();
+    }
+    (ahead, preview(session, turns))
+}
+
+/// Everything the table is made of: the world, what a page is told of it, what
+/// the agents thought and the marks behind it.
+fn table_top(session: &mut Session) -> (String, Value, crate::reasoning::Delta, Vec<u32>) {
+    (
+        world(session),
+        session.state(),
+        session.journal.since(0),
+        session.trail.marks.iter().map(|mark| mark.turn).collect(),
+    )
+}
+
+#[test]
+fn a_turn_played_ahead_is_the_turn_the_table_plays() {
+    for (seed, players, simultaneous) in [
+        (7, ["holy", "siege"], false),
+        (8, ["jack", "holy"], false),
+        (7, ["holy", "siege"], true),
+    ] {
+        let mut page = table_of(seed, players);
+        let mut plain = table_of(seed, players);
+        if simultaneous {
+            for session in [&mut page, &mut plain] {
+                session.game.turn_structure = crate::setup::TurnStructure::Simultaneous;
+            }
+        }
+        let mut taken = 0;
+        for turn in 2..=40 {
+            let (ahead, shown) = page_turn(&mut page, 1);
+            taken += usize::from(ahead);
+            play_to(&mut plain, turn);
+            assert_eq!(table_top(&mut page), table_top(&mut plain), "turn {turn}");
+            // The paths are those of a copy made there and then.
+            plain.trail.preview = None;
+            assert_eq!(shown, preview(&mut plain, 1), "turn {turn}");
+        }
+        assert_eq!(taken, 38, "every turn after the first shown");
+        // Gone back and on again, it is still that game.
+        for session in [&mut page, &mut plain] {
+            go(session, json!({"by": -7}));
+        }
+        // And to its end, which is played by the seats themselves.
+        while !plain.game.is_finished() {
+            let turn = plain.game.turn;
+            while plain.game.turn == turn && !plain.game.is_finished() {
+                plain.step_quietly();
+            }
+            page_turn(&mut page, 1);
+            assert_eq!(table_top(&mut page), table_top(&mut plain), "turn {turn}");
+        }
+    }
+}
+
+#[test]
+fn a_turn_is_not_taken_from_a_copy_of_another_game() {
+    let mut page = table(7);
+    play_to(&mut page, 10);
+    assert!(!page.take_turn_ahead(), "nothing is played ahead");
+    preview(&mut page, 1);
+    // Every change from outside the game.
+    let changes: [fn(&mut Session); 4] = [
+        |session| session.set_fog_honest(!session.fog_honest()),
+        |session| session.set_disaster_frequency(3.0).unwrap(),
+        |session| {
+            go(session, json!({"by": -1}));
+        },
+        |session| {
+            preview(session, 0);
+        },
+    ];
+    for (which, change) in changes.into_iter().enumerate() {
+        let mut changed = table(7);
+        play_to(&mut changed, 10);
+        preview(&mut changed, 1);
+        change(&mut changed);
+        assert!(!changed.take_turn_ahead(), "change {which}");
+    }
+    // With the round half played the copy is on its way to the same seat of
+    // the next, and that is no turn's opening.
+    page.step_quietly();
+    preview(&mut page, 1);
+    assert!(!page.take_turn_ahead());
+    // Nor is the turn after the next one the next.
+    let mut far = table(7);
+    play_to(&mut far, 10);
+    preview(&mut far, 2);
+    assert!(!far.take_turn_ahead());
+    // Then the seats play, and it is the same game whatever was shown.
+    let mut plain = table(7);
+    play_to(&mut plain, 30);
+    for session in [&mut page, &mut far] {
+        for shown in [2, 1, 5, 0, 1, 1, 3, 1].into_iter().cycle() {
+            if session.game.turn == 30 {
+                break;
+            }
+            page_turn(session, shown);
+        }
+        assert_eq!(table_top(session), table_top(&mut plain));
     }
 }

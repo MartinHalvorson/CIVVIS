@@ -343,3 +343,77 @@ fn bbg_curator_moksha_relocates_to_great_work_hub() {
         "BBG Curator Moksha must relocate to the Great Work hub"
     );
 }
+
+#[test]
+fn eleanor_border_court_and_seondeok_hwarang_boost_governor_placement_with_parity() {
+    let mut g = two_major_board();
+    let interior = g.player_city_ids(0)[0];
+    let border = g.found_city_for(0, crate::hex::offset_to_axial(18, 10), None);
+    let rival_pos = g.cities[&g.player_city_ids(1)[0]].pos;
+    g.players[0].explored.insert(rival_pos);
+
+    let mut works: HousedGreatWorks = HousedGreatWorks::new();
+    works.insert(interior, BTreeMap::from([("writing".to_string(), 2)]));
+    works.insert(border, BTreeMap::from([("writing".to_string(), 2)]));
+
+    std::sync::Arc::make_mut(&mut g.observed_leader_types)
+        .insert(0, "LEADER_ELEANOR_FRANCE".to_string());
+    let modern = AdvancedAi::targeting(VictoryTarget::Culture);
+    let interior_score = modern.pingala_curator_placement_bonus(
+        &g,
+        Some(&works),
+        interior,
+        true,
+        GrandStrategy::Culture,
+    );
+    let border_score = modern.pingala_curator_placement_bonus(
+        &g,
+        Some(&works),
+        border,
+        true,
+        GrandStrategy::Culture,
+    );
+    assert_eq!(
+        border_score - interior_score,
+        360.0,
+        "Eleanor border city within 10 tiles of an explored foreign major gets +180/work"
+    );
+    let mut frozen = modern.clone();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.pingala_curator_placement_bonus(
+            &g,
+            Some(&works),
+            border,
+            true,
+            GrandStrategy::Culture,
+        ),
+        0.0
+    );
+
+    // Seondeok Hwarang adds +3% Science & Culture per Governor title, whereas Sejong does not.
+    g.players[0].civ = "Korea".to_string();
+    std::sync::Arc::make_mut(&mut g.observed_leader_types).insert(0, "LEADER_SEONDEOK".to_string());
+    g.players[0].governor_roster.insert(
+        "pingala".into(),
+        GovernorState {
+            city: Some(interior),
+            assigned_turn: 40,
+            disabled_until: 0,
+            promotions: BTreeSet::from(["librarian".to_string(), "connoisseur".to_string()]),
+        },
+    );
+    let seondeok_score =
+        modern.pingala_curator_placement_bonus(&g, None, interior, false, GrandStrategy::Science);
+    assert!(
+        seondeok_score > 0.0,
+        "Seondeok Hwarang prices 3 Governor titles on high-yield city: {seondeok_score}"
+    );
+    std::sync::Arc::make_mut(&mut g.observed_leader_types).insert(0, "LEADER_SEJONG".to_string());
+    let sejong_score =
+        modern.pingala_curator_placement_bonus(&g, None, interior, false, GrandStrategy::Science);
+    assert_eq!(
+        sejong_score, 0.0,
+        "Sejong leads Korea with Hangul rather than Hwarang"
+    );
+}

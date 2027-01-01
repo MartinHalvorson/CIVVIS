@@ -54,7 +54,7 @@ impl AdvancedAi {
             return 0.0;
         }
         let works = Self::city_curator_great_works(housed_works, city_id);
-        if has_curator {
+        let mut bonus = if has_curator {
             works as f64 * 240.0
         } else if strategy == GrandStrategy::Culture
             || self.active_victory_target(g) == Some(VictoryTarget::Culture)
@@ -62,7 +62,49 @@ impl AdvancedAi {
             works as f64 * 90.0
         } else {
             0.0
+        };
+        if let Some(city) = g.cities.get(&city_id) {
+            let pid = city.owner;
+            // Eleanor Court of Love (`src/game/leader_reach.rs:34`): each Great
+            // Work exerts -1 Loyalty/turn on foreign cities within 10 tiles,
+            // peacefully flipping border cities directly into Eleanor's empire.
+            if works > 0 && Self::eleanor_border_loyalty_reach(g, pid, city.pos) {
+                bonus += works as f64 * 180.0;
+            }
+            // Seondeok Hwarang: +3% Science and +3% Culture per Governor title
+            // in the assigned city, including the initial appointment title.
+            if g.has_ability(pid, "three_kingdoms")
+                && g.observed_leader_types
+                    .get(&pid)
+                    .is_none_or(|leader| leader == "LEADER_SEONDEOK")
+            {
+                let gov = Self::curator_governor(g);
+                let titles = g.players[pid]
+                    .governor_roster
+                    .get(gov)
+                    .map_or(1, |state| 1 + state.promotions.len());
+                let yields = g.city_yields(city_id);
+                bonus += titles as f64 * 0.03 * (yields.science + yields.culture) * 20.0;
+            }
         }
+        bonus
+    }
+
+    fn eleanor_border_loyalty_reach(g: &Game, pid: usize, pos: Pos) -> bool {
+        g.observed_leader_types.get(&pid).is_some_and(|leader| {
+            matches!(
+                leader.as_str(),
+                "LEADER_ELEANOR_ENGLAND" | "LEADER_ELEANOR_FRANCE"
+            )
+        }) && g.cities.values().any(|other| {
+            other.owner != pid
+                && g.players
+                    .get(other.owner)
+                    .is_some_and(|p| p.alive && p.is_major())
+                && !g.same_team(pid, other.owner)
+                && g.players[pid].explored.contains(&other.pos)
+                && g.wdist_capped(pos, other.pos, 10) <= 10
+        })
     }
 
     pub(super) fn regional_iz_sources_in_range(g: &Game, pid: usize, city_id: u32) -> usize {

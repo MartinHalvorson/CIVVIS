@@ -6495,6 +6495,7 @@ flat maps and on the globe, line for line.
 | a Trader's routes are looked for when the seat asks about them (#13356) | -2.34% |
 | what holds for a whole empire, tour or review is read once (#13388) | -1.81% |
 | a seat asks only for what it uses (#13384) | -1.75% |
+| a city's rates are kept until its land pays something else, a view takes all but the routes (#13455) | -1.66% |
 | a rival's kept numbers outlive a deal, an ally's cards and a missionary (#13311) | -1.43% |
 | dear questions are asked only where the answer is read (#13247) | -1.60% |
 | a card that pays Amenities reads again only the cities whose mood it moves (#13240) | -1.1% |
@@ -6502,14 +6503,19 @@ flat maps and on the globe, line for line.
 | a raider's reach on a globe, an army's strength, Faith's list, units in sight (#13375) | -1.06% |
 | a Trader is bought in the cheapest safe city, a route shows its own way (#13363) | -1.01% |
 | which cities a regional building reaches is measured once (#13289) | -0.61% |
+| the ground that cities rule out for another is drawn once, a search checks its kept values once (#13499) | -0.60% |
 | a Settler near home and a soldier after a civilian ask the cheap question first (#13238) | -0.56% |
 | whether a land road exists is asked of the kept land areas first (#13245) | -0.54% |
+| ground without a way out is searched once, a unit's two strengths come from one question (#13433) | -0.53% |
 | what an empire's government and Wonders give is asked once (#13273) | -0.53% |
+| an empire's Luxuries and the plots that may pay Amenities are kept with its land (#13472) | -0.50% |
 | a view changes in place when a city is founded or captured (#13228) | -0.5% |
+| rules by name, deals copied when one changes, two rounds of prices nobody needs (#13502) | -0.48% |
 | demand for Power reads only the buildings that need some (#13235) | -0.47% |
 | what a city's citizens can work is kept until its ground changes (#13412) | -0.44% |
 | a gun's way to its post is searched toward the post (#13224) | -0.43% |
 | war first, saved work, kept tables: three small questions (#13300) | -0.40% |
+| a step asks for a unit's full Movement only where it could matter (#13490) | -0.30% |
 | what a turn has seen is written down from new ground alone (#13404) | -0.30% |
 
 A shared sort that compares through one indirect call instead of three (#13298) shows
@@ -6550,6 +6556,19 @@ The first two were built and played the same; the others were only counted.
   (#13399): -0.08%. The six neighbours were counted 418,017 times instead of
   1,029,370, but finding and comparing a kept answer costs about 700 instructions,
   nearly what the count costs.
+- Whole roads kept for any board where the ground, the rules and the unit are the same:
+  4,102 of 58,739 searches, but only 4% of the tiles looked at. Searches that find
+  nothing look at 12% of them, and closed ground is what is kept now (#13433).
+- A rival's kept numbers on a view, city by city (#13470): +0.13%, of which 0.23% is the
+  copy of a `Game` that grew past 8,192 bytes. A rival's city on a view lists its center
+  alone, so working it out costs about 9,000 instructions and checking it 4,000. With
+  it, 2 of 120 random games played with the checks on met a stale number, and without
+  it none more than before; four checked late games had not shown it.
+- A civilization's tourists counted once for all who ask (#13484): -0.01%.
+- What a seat's units see together, kept across changes of far ground (#13486): -0.07%.
+  It saved 0.24% and spent 0.23% on telling whether a sight still holds.
+- The readings a review of policy cards starts from, taken only when a card is first
+  priced: of 757 late reviews, one prices none.
 
 ⚠ A kept answer that is compared before each use pays only if it is dear and seldom
 thrown out. The list of tiles a city can work (#13412) cost 0.46% at first and saves

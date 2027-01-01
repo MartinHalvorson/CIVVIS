@@ -4,9 +4,13 @@ On a quest to fix Civ 6 AI!
 
 All for fun. Playable [state-of-the-art Civ 6 AI Steam mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201) is out now. Everything from me is free, open source, and runs locally.
 
-I'm going to try to keep this README in my words. Everything else (source code, civvis.ai website, steam mod page, etc) is liberally vibecoded, thanks to Claude, Codex & Gemini. Apologies for any mistakes here or there. Trying to move fast, but will cleanup and fix things where I can.
+I'm going to try to keep this README in my words. Everything else (source code, civvis.ai website, steam mod page, etc) is liberally vibecoded, thanks to Gemini, Claude & Codex. Apologies for any mistakes. Trying to move fast, but will cleanup and fix things where I can.
 
-The Civilization Players League (CPL) is CIVVIS's source of truth for competitive Civ 6 rules, mods and tournament conventions. CIVVIS is working towards full alignment with their rules. [See how CIVVIS compares with CPL](docs/COMPETITIVE.md). Please don't try to use AI against other players in multiplayer online without consent.
+The Civilization Players League (CPL) is CIVVIS's source of truth for competitive Civ 6 rules, mods and tournament conventions. [See how CIVVIS compares with CPL](docs/COMPETITIVE.md).
+
+The intent is for CIVVIS no-cheat AI to play under all the same rules, constraints, and with the same information that a human player would have. There's a lot here and if you find any mistakes or anything questionable that you would like for me to investigate further please let me know! The swarm and I are usually pretty good about cleaning things up quickly. Less good about comms.
+
+Please don't try to use AI or cheats against other players in multiplayer online without consent. Trying to keep the game fun, and hopefully make it even more fun with fixed AI!
 
 ## Civ AI Highlights
 

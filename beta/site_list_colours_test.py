@@ -640,6 +640,20 @@ class Simulator(unittest.TestCase):
         self.assertIn("    --ink: #050607;\n", VIEWER)
         self.assertIn("    --line: #30363a;\n", VIEWER)
 
+    def test_frontdoor_steam_entry_wears_steam_blue(self):
+        self.assertIn(
+            "  .fd-entry.fd-steam {\n"
+            "    color: #fff; border-color: #66c0f4;\n"
+            "    background: linear-gradient(90deg, #1a44c2 35%, #1b74d0) border-box;\n",
+            VIEWER,
+        )
+        self.assertRegex(
+            VIEWER,
+            r'<a class="fd-entry fd-steam" href="/steam-mod-civvis-ai-fix"[^>]*>'
+            r'<b>Steam Mod: CIVVIS&nbsp;AI&nbsp;fix</b>'
+            r'<small>[^<]*normal rules[^<]*beats Lv 8 Deity with zero bonuses[^<]*</small></a>',
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

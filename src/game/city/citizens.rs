@@ -1270,6 +1270,7 @@ impl Game {
                 )
             });
             if let Some((worked, specialists)) = kept {
+                self.memo.placed_by_routes.set(true);
                 return apply_existing_plan(&worked, &specialists, tile_bonuses, ys);
             }
             let keep_plan = self.kept_derivations_for(city.owner).is_some();
@@ -1690,11 +1691,12 @@ impl Game {
                     ys_out,
                 );
             }
+            let mut routes_food = 0.0;
             if !self.routes.is_empty() {
                 let has_observed_routes = !self.observed_route_yields.is_empty();
                 for route in self.routes.iter().filter(|r| r.origin == cid) {
                     if let Some(dest_owner) = self.cities.owner_of(route.dest) {
-                        food += if has_observed_routes {
+                        let brought = if has_observed_routes {
                             self.observed_route_yields
                                 .get(&(cid, route.dest))
                                 .map_or_else(
@@ -1704,6 +1706,8 @@ impl Game {
                         } else {
                             self.route_yields(route.dest, dest_owner == city.owner).food
                         };
+                        food += brought;
+                        routes_food += brought;
                     }
                 }
             }
@@ -1739,6 +1743,11 @@ impl Game {
                 }
             }
             food += selected_food;
+            // No route brings less than nothing, so a city that is fed without any
+            // is fed with every other set of them.
+            if has_locks || food - routes_food + 5e-10 < food_target {
+                self.memo.placed_by_routes.set(true);
+            }
 
             if !has_locks && food + 1e-9 >= food_target {
                 return finish_unswapped_citizens(

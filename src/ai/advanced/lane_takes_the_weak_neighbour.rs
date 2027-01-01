@@ -90,10 +90,20 @@ use crate::think;
 
 /// Standard turn from which the seat looks for such a neighbour: 100 Online.
 pub(crate) const WEAK_NEIGHBOUR_MIN_TURN: u32 = 150;
+/// Earlier standard turn (67 Online) from which a Science seat with Diplomatic
+/// Victory closed or a >=6-tech deficit may absorb a nearby weak neighbour.
+pub(crate) const EARLY_SCIENCE_SNOWBALL_MIN_TURN: u32 = 100;
 /// Our army over the neighbour's steady power.
 pub(crate) const WEAK_NEIGHBOUR_EDGE: f64 = 1.5;
+/// Higher army edge required for the pre-Turn-100 Science snowball window.
+pub(crate) const EARLY_SCIENCE_SNOWBALL_EDGE: f64 = 1.6;
 /// Tiles from a city of ours to one of the neighbour's.
 pub(crate) const WEAK_NEIGHBOUR_REACH: i32 = 12;
+/// Tighter city distance cap for the pre-Turn-100 Science snowball window.
+pub(crate) const EARLY_SCIENCE_SNOWBALL_REACH: i32 = 10;
+/// Minimum tech deficit vs met majors that unlocks the early Science window
+/// even when Diplomatic Victory is enabled.
+const EARLY_SCIENCE_SNOWBALL_TECH_DEFICIT: usize = 6;
 /// Standard turns without a war, or without another city, that end it.
 pub(crate) const WEAK_NEIGHBOUR_PATIENCE: u32 = 30;
 /// Standard turns before the next one.
@@ -138,9 +148,15 @@ impl AdvancedAi {
     }
 
     /// The neighbour to take cities from: a legal target in reach whose army
-    /// ours outweighs by [`WEAK_NEIGHBOUR_EDGE`], the nearest first and then
-    /// the weakest. A seat already at war looks only at its one enemy.
-    fn weak_neighbour(&self, g: &Game, pid: usize) -> Option<usize> {
+    /// ours outweighs by `min_edge`, the nearest first and then the weakest.
+    /// A seat already at war looks only at its one enemy.
+    fn weak_neighbour_with(
+        &self,
+        g: &Game,
+        pid: usize,
+        max_reach: i32,
+        min_edge: f64,
+    ) -> Option<usize> {
         let power = g.military_power(pid);
         let enemies: Vec<usize> = Self::majors_at_war_with(g, pid).collect();
         g.players
@@ -150,7 +166,7 @@ impl AdvancedAi {
             .filter_map(|p| {
                 let theirs = self.steady_rival_power(g, p.id).max(1.0);
                 let distance = Self::neighbour_distance(g, pid, p.id)?;
-                (distance <= WEAK_NEIGHBOUR_REACH && power / theirs >= WEAK_NEIGHBOUR_EDGE)
+                (distance <= max_reach && power / theirs >= min_edge)
                     .then_some((distance, theirs, p.id))
             })
             .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)))
@@ -262,12 +278,25 @@ impl AdvancedAi {
         else {
             return;
         };
-        if g.turn < g.standard_duration(WEAK_NEIGHBOUR_MIN_TURN)
-            || g.turn < self.neighbour_campaign_rests_until
-        {
+        if g.turn < self.neighbour_campaign_rests_until {
             return;
         }
-        let Some(rival) = self.weak_neighbour(g, pid) else {
+        let standard_min = g.standard_duration(WEAK_NEIGHBOUR_MIN_TURN);
+        let early_science_window = self.plays_planning_rules()
+            && lane == VictoryTarget::Science
+            && g.turn >= g.standard_duration(EARLY_SCIENCE_SNOWBALL_MIN_TURN)
+            && g.turn < standard_min
+            && (!g.victory_conditions.diplomatic
+                || self.science_tech_deficit(g, pid) >= EARLY_SCIENCE_SNOWBALL_TECH_DEFICIT);
+        if g.turn < standard_min && !early_science_window {
+            return;
+        }
+        let (max_reach, min_edge) = if early_science_window {
+            (EARLY_SCIENCE_SNOWBALL_REACH, EARLY_SCIENCE_SNOWBALL_EDGE)
+        } else {
+            (WEAK_NEIGHBOUR_REACH, WEAK_NEIGHBOUR_EDGE)
+        };
+        let Some(rival) = self.weak_neighbour_with(g, pid, max_reach, min_edge) else {
             return;
         };
         let civ = g.players[rival].civ.to_string();

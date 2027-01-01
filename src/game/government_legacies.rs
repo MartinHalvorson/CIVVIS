@@ -131,41 +131,70 @@ impl Game {
             }
     }
 
+    #[inline]
+    fn strength_from(&self, effects: &GovEffects, u: &Unit) -> f64 {
+        let mut strength = 0.0;
+        if effects.combat_strength != 0.0 && self.government_reaches(effects, u) {
+            strength += effects.combat_strength;
+        }
+        if effects.melee_combat_strength != 0.0
+            && Self::oligarchy_applies(&self.rules.units[u.kind])
+        {
+            strength += effects.melee_combat_strength;
+        }
+        if effects.promotion_combat_strength != 0.0 && !u.promotions.is_empty() {
+            let spec = &self.rules.units[u.kind];
+            if spec.class == "military" && spec.promotion_class != "giant_death_robot" {
+                strength += effects.promotion_combat_strength * u.promotions.len() as f64;
+            }
+        }
+        strength
+    }
+
+    #[inline]
+    fn attack_strength_from(&self, effects: &GovEffects, u: &Unit) -> f64 {
+        if effects.attack_combat_strength != 0.0 && self.government_reaches(effects, u) {
+            effects.attack_combat_strength
+        } else {
+            0.0
+        }
+    }
+
     /// Combat Strength `u` has of its government and of the cards of those its
     /// owner has left, whoever attacks.
     #[inline]
     pub(super) fn government_strength(&self, u: &Unit) -> f64 {
-        self.government_sum(u.owner, |effects| {
-            let mut strength = 0.0;
-            if effects.combat_strength != 0.0 && self.government_reaches(effects, u) {
-                strength += effects.combat_strength;
-            }
-            if effects.melee_combat_strength != 0.0
-                && Self::oligarchy_applies(&self.rules.units[u.kind])
-            {
-                strength += effects.melee_combat_strength;
-            }
-            if effects.promotion_combat_strength != 0.0 && !u.promotions.is_empty() {
-                let spec = &self.rules.units[u.kind];
-                if spec.class == "military" && spec.promotion_class != "giant_death_robot" {
-                    strength += effects.promotion_combat_strength * u.promotions.len() as f64;
-                }
-            }
-            strength
-        }) + self.previewed_oligarchic_strength(u)
+        self.government_sum(u.owner, |effects| self.strength_from(effects, u))
+            + self.previewed_oligarchic_strength(u)
     }
 
     /// ... and what it has more when it attacks: Fascism's
     /// `FASCISM_REQUIREMENTS` is a single `REQUIREMENT_PLAYER_IS_ATTACKING`.
     #[inline]
     pub(super) fn government_attack_strength(&self, u: &Unit) -> f64 {
-        self.government_sum(u.owner, |effects| {
-            if effects.attack_combat_strength != 0.0 && self.government_reaches(effects, u) {
-                effects.attack_combat_strength
-            } else {
-                0.0
-            }
-        })
+        self.government_sum(u.owner, |effects| self.attack_strength_from(effects, u))
+    }
+
+    /// [`Self::government_strength`] and [`Self::government_attack_strength`], read together.
+    #[inline]
+    pub(super) fn government_strengths(&self, u: &Unit) -> (f64, f64) {
+        let read = |effects: &GovEffects| {
+            (
+                self.strength_from(effects, u),
+                self.attack_strength_from(effects, u),
+            )
+        };
+        let own = self.player_gov_spec(u.owner);
+        let (always, attacking) = own.map_or((0.0, 0.0), |spec| read(&spec.effects));
+        let (mut kept, mut kept_attacking) = (0.0, 0.0);
+        for (always, attacking) in self.government_legacies(u.owner).map(read) {
+            kept += always;
+            kept_attacking += attacking;
+        }
+        (
+            always + kept + self.previewed_oligarchic_strength(u),
+            attacking + kept_attacking,
+        )
     }
 
     /// ... and in a fight on `ground`, the tile under attack, if that is not its

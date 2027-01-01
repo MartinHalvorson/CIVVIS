@@ -499,3 +499,74 @@ fn an_industry_on_cocoa_houses_people_and_a_corporation_houses_twice_as_many() {
         2.0 * housed
     );
 }
+
+#[test]
+fn unimproved_suzerained_city_state_luxuries_qualify_corporations_and_takeovers() {
+    let mut game = Game::new_full(2, 32, 20, 91_704, 200, 1, false);
+    game.game_modes.insert("monopolies".to_owned());
+    let minor = game.players.iter().find(|p| p.is_city_state()).unwrap().id;
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.pillaged = false;
+    }
+    for seat in [0, 1] {
+        let settler = game
+            .player_unit_ids(seat)
+            .into_iter()
+            .find(|uid| game.units[uid].kind == "settler")
+            .unwrap();
+        let pos = game.units[&settler].pos;
+        game.found_city_for(seat, pos, None);
+    }
+    let own_city = game.player_city_ids(0)[0];
+    install_test_district(&mut game, own_city, "commercial_hub");
+    let own_plots: Vec<Pos> = game.cities[&own_city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .filter(|&p| p != game.cities[&own_city].pos && game.map.tiles[&p].district.is_none())
+        .take(2)
+        .collect();
+    assert_eq!(own_plots.len(), 2);
+    game.map.tiles.get_mut(&own_plots[0]).unwrap().resource = Some(crate::name!("silk"));
+    game.map.tiles.get_mut(&own_plots[0]).unwrap().improvement = Some(crate::name!("industry"));
+    game.map.tiles.get_mut(&own_plots[1]).unwrap().resource = Some(crate::name!("silk"));
+    game.map.tiles.get_mut(&own_plots[1]).unwrap().improvement = Some(crate::name!("plantation"));
+
+    let minor_city = game.player_city_ids(minor)[0];
+    let minor_plot = game.cities[&minor_city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|&p| p != game.cities[&minor_city].pos)
+        .unwrap();
+    game.map.tiles.get_mut(&minor_plot).unwrap().resource = Some(crate::name!("silk"));
+    // Deliberately unimproved on the city-state's land (`1c5030`, `307e30`).
+    game.map.tiles.get_mut(&minor_plot).unwrap().improvement = None;
+
+    game.players[0].techs.insert(crate::name!("currency"));
+    game.players[0].techs.insert(crate::name!("economics"));
+    let price = game.gp_cost(0, "merchant");
+    game.players[0].gpp.insert("merchant".to_owned(), price);
+    game.board_written();
+
+    assert_eq!(game.monopoly_controlled_resource_count(0, "silk"), 2);
+    assert!(!game.can_found_corporation(0, own_plots[0]));
+
+    game.players[0].envoys.retain(|(at, _)| *at != minor);
+    game.players[0].envoys.push((minor, 3));
+    game.board_written();
+
+    assert_eq!(game.monopoly_controlled_resource_count(0, "silk"), 3);
+    assert!(game.can_found_corporation(0, own_plots[0]));
+
+    // Submerged city-state copies do not count.
+    game.map.tiles.get_mut(&minor_plot).unwrap().submerged = true;
+    game.board_written();
+    assert_eq!(game.monopoly_controlled_resource_count(0, "silk"), 2);
+    assert!(!game.can_found_corporation(0, own_plots[0]));
+}

@@ -21,7 +21,7 @@ fn reusing_the_queue_and_prices_finds_the_same_road_as_a_new_search() {
     let start = (6, 8);
     let uid = g.spawn_test_unit("warrior", 0, start);
     let unit = &g.units[&uid];
-    let zones = vec![1; g.map.tiles.len()];
+    let zones = Arc::new(vec![1; g.map.tiles.len()]);
     let access = vec![true; g.players.len()];
     let ground = RoadGround::new(&g, unit, &zones, &access);
     let at = g.map.tiles.index_of(start).unwrap();

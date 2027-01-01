@@ -52,8 +52,9 @@ placed.
 
 ## Watching a simulation
 
-When the turn buttons are available, press `→` to play one turn or `←` to go
-back one turn. A paused simulation stays paused.
+When the turn buttons are available, tap `→` to play one turn or `←` to go
+back one turn. Hold either key to keep stepping. The ten-turn and era
+buttons show each turn along the way. A paused simulation stays paused.
 
 ## Watching, or playing
 

@@ -27,6 +27,14 @@
 //! hold back a rival that reads Friendly now (`friendship_refusals.rs`): the
 //! host turns most of them Friendly the turn after a friendship runs out.
 //! A native board is handed nothing.
+//!
+//! **A computer player that still reads Friendly waits half as long**
+//! (2026-12-31, [`FRIENDLY_REFUSAL_WAIT_TURNS`]). It answers each ask anew: in the
+//! filmed games against RHAI of that month 29 of 67 took our friendship on an ask that
+//! followed a refusal they gave while Friendly. The warmth passes, though. In the
+//! ten-player games of 12-28 to 12-31 65 of them refused; 85% still read Friendly on the
+//! fifth turn after, and by the tenth one in nine was at war with us. Nothing changes for
+//! a person or a colder leader.
 //! Off, nothing is read. Grep the journal for `refused-friendship-waits:`.
 
 use super::*;
@@ -35,6 +43,10 @@ use super::*;
 /// again: the order channel's own cooldown (`ORDER_REFUSAL_COOLDOWN_TURNS`),
 /// which keeps the refusal on record exactly as long.
 pub(crate) const REFUSED_FRIENDSHIP_WAIT_TURNS: u32 = 10;
+
+/// The same for a computer player that reads Friendly now: the mod's own clock on
+/// friendship asks (`PeaceRetryTurns`), so no earlier ask would cross.
+pub(crate) const FRIENDLY_REFUSAL_WAIT_TURNS: u32 = 5;
 
 impl AdvancedAi {
     /// `refused-friendship-waits`: the turn of each major's latest refused
@@ -46,11 +58,23 @@ impl AdvancedAi {
 
     /// Whether `refused-friendship-waits` keeps `other` out of this turn's
     /// friendship ask. False with the gene off.
-    pub(super) fn refused_friendship_waits_for(&self, g: &Game, other: usize) -> bool {
-        self.refused_friendship_waits
-            && self.refused_friendships.get(&other).is_some_and(|refused| {
-                *refused <= g.turn && g.turn - *refused < REFUSED_FRIENDSHIP_WAIT_TURNS
-            })
+    pub(super) fn refused_friendship_waits_for(&self, g: &Game, pid: usize, other: usize) -> bool {
+        if !self.refused_friendship_waits {
+            return false;
+        }
+        let Some(&refused) = self.refused_friendships.get(&other) else {
+            return false;
+        };
+        let friendly = g.players[other]
+            .observed_diplomatic_state
+            .get(&pid)
+            .is_some_and(|state| state == "FRIENDLY");
+        let wait = if friendly && !Self::person_plays(g, other) {
+            FRIENDLY_REFUSAL_WAIT_TURNS
+        } else {
+            REFUSED_FRIENDSHIP_WAIT_TURNS
+        };
+        refused <= g.turn && g.turn - refused < wait
     }
 }
 
