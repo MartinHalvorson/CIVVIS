@@ -149,6 +149,13 @@ set.
 | No Map Pins, Teams Share Visibility | on | `CPL_NO_PINS` = 1 |
 | No Duplicate Civilizations, No Duplicate Leaders | off | `NO_DUPLICATE_…` = 0 |
 
+A simulated table plays the rows that move the map, the Culture Victory and the
+disasters with `gene_screen --lobby
+world-age=new,start=balanced,resources=abundant,culture=earliest,disasters=1`
+(`src/bin/gene_screen/lobby.rs`). No screen before 2027-01-01 did: they played the
+single-player game's own rows, which make a poorer map and ask for 200 Tourism a
+visitor instead of 150.
+
 - **The victory values are BBG's own defaults**, except that Diplomatic is off.
 - **Trade limits bind people.** The computer's own deals may still move Gold.
   A CIVVIS seat plays as a person, so they bind it too. This applies to ordinary
