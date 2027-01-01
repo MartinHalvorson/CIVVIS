@@ -224,12 +224,17 @@ impl Session {
             self.foresee(&mut board, &mut state);
         }
         let (ai, arm, memory) = (&mut self.ai, self.options.arm(), &mut self.memory);
+        let mut then = Vec::new();
         let mut rows = if learned {
             decision::learned::rows(&mut board, ai, &snapshot, &state, arm, memory)
         } else {
-            decision::order_rows(&mut board, ai, &snapshot, &state, arm, memory)
+            let (rows, planned) =
+                decision::order_rows(&mut board, ai, &snapshot, &state, arm, memory);
+            if self.before.is_some() {
+                then = self.what_comes_next(&mut board, planned, (&snapshot, &state), &rows);
+            }
+            rows
         };
-        let then = self.what_comes_next(&mut board, &snapshot, &state, &rows);
         board.game.keep_only_who_was_there();
         self.board = Some(board);
         let issued: Vec<_> = rows

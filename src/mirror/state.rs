@@ -2140,6 +2140,11 @@ pub struct StateSnapshot {
     pub research: Option<String>,
     #[serde(default)]
     pub research_progress: f64,
+    /// Only on a board read ahead of its turn: whether the technology is done when that
+    /// turn opens, by the host's own count of turns. It knows what the last one left over,
+    /// which no figure on the board says.
+    #[serde(default)]
+    pub research_due: Option<bool>,
     /// Own-seat native prices/progress for all unfinished technologies, not
     /// only the active selection. An older exporter leaves the list empty.
     #[serde(default)]
@@ -2153,8 +2158,8 @@ pub struct StateSnapshot {
     pub civic: Option<String>,
     #[serde(default)]
     pub civic_progress: f64,
-    /// Only on a board read ahead of a late turn: whether that turn's culture completes
-    /// the civic. No board carries what a civic costs.
+    /// The same for the civic, and only on the board of a late turn. No board carries what
+    /// a civic costs.
     #[serde(default)]
     pub civic_due: Option<bool>,
     /// Complete revealed prerequisite lists from the host's active civic graph.

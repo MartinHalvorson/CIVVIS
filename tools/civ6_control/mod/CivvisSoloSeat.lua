@@ -927,12 +927,23 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end
 			return at;
 		end
+		-- Whether the civic or the technology under way is done when the turn opens. The game
+		-- keeps what the last one left over and adds it a turn later. No script can read how
+		-- much that is, but the game's own count of turns knows it (CivicsTree.lua:1278,
+		-- TechTree.lua:1106): right for all 35 that were finished on turns 146 to 149 of a
+		-- game with nine rivals, where progress and yield alone missed 11. `reckoned` is that
+		-- sum, for a game that gives no count.
+		local function due(tree, reckoned)
+			local ok, left = pcall(function() return tree:GetTurnsLeft(); end);
+			if ok and type(left) == "number" and left >= 0 then return left <= 1; end
+			return reckoned;
+		end
 		-- What each city is building with a turn or less to go, and as `research` the
-		-- technology that a turn's science completes. The planner takes all of it for
+		-- technology that is done by then. The planner takes all of it for
 		-- finished and chooses what comes next (`foresee` in session/ahead.rs). Below 0 the
 		-- game sees no end to a build (CityPanel.lua:388), and neither does the planner.
 		--
-		-- `civic`: whether the turn's culture completes the civic. The plan does not take it
+		-- `civic`: whether the civic is done by then. The plan does not take it
 		-- for finished: seats that did, and chose its policy cards, scored 1.5 +/- 0.6% less on
 		-- 1,351 simulated maps. In a late turn the planner says beside the plan what would
 		-- come next (`what_comes_next` in session/ahead.rs, `premature`).
@@ -946,7 +957,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			pcall(function()
 				local techs = player:GetTechs();
 				local studied = techs:GetResearchingTech();
-				if studied >= 0 and techs:GetResearchCost(studied) - techs:GetResearchProgress(studied) <= techs:GetScienceYield() then
+				if studied >= 0 and due(techs, techs:GetResearchCost(studied) - techs:GetResearchProgress(studied) <= techs:GetScienceYield()) then
 					at.research = studied;
 				end
 			end);
@@ -954,7 +965,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				local culture = player:GetCulture();
 				local studied = culture:GetProgressingCivic();
 				at.civic = studied >= 0
-					and culture:GetCultureCost(studied) - culture:GetCulturalProgress(studied) <= culture:GetCultureYield();
+					and due(culture, culture:GetCultureCost(studied) - culture:GetCulturalProgress(studied) <= culture:GetCultureYield());
 			end);
 			return at;
 		end
@@ -1122,6 +1133,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 					local early = { turn = turn, ground = ground(player, pid) };
 					if round > now and close(early.ground, early.ground.foes, REACH) then return; end
 					early.asked, early.finishing = asked(player, pid), finishing(player);
+					read.research = early.finishing.research ~= nil;
 					if patient(turn) then read.civic = early.finishing.civic; end
 					read.pause();
 					CivvisTiles.publish(player, pid, turn, read);

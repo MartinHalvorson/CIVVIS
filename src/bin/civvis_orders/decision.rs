@@ -71,6 +71,7 @@ pub(super) fn decide(
 /// The in-game dispatcher needs only the ordered actions. Avoid allocating,
 /// serializing and parsing a diagnostic trace just to recover those actions,
 /// and do not list every legal action twice for a note that nobody reads.
+/// With them comes the board as the plan leaves it.
 #[cfg(target_arch = "wasm32")]
 pub(super) fn order_rows(
     mirror_state: &mut LiveMirror,
@@ -79,8 +80,9 @@ pub(super) fn order_rows(
     state: &StateSnapshot,
     arm: DecisionArm<'_>,
     memory: &mut DecisionMemory,
-) -> Vec<Order> {
-    play_turn(mirror_state, ai, snapshot, state, arm, memory, false).orders
+) -> (Vec<Order>, Game) {
+    let turn = play_turn(mirror_state, ai, snapshot, state, arm, memory, false);
+    (turn.orders, turn.planned)
 }
 
 /// Without `told`, the figures that only the reply's note shows are not worked out.

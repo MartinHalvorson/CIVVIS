@@ -15317,6 +15317,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		civics = civics,
 		research = research,
 		research_progress = research_progress,
+		research_due = CivvisTiles.reading and CivvisTiles.reading.research,
 		research_quotes = research_quotes,
 		research_tree = CivvisK.breathe(CivvisMenus.research_tree(ptechs, techVisible)),
 		civic = civic,

@@ -28,7 +28,7 @@ end
 -- Seat 0 is the person, 1 and 2 are the engine's, 3 is an enemy of 1.
 local function world(set)
 	set = set or {}
-	local g = { turn = 10, active = 0, now = 0, busy = false, asked = {}, log = {}, starts = {}, work = 0, wars = { ["1>3"] = true },
+	local g = { turn = 10, active = 0, now = 0, busy = false, asked = {}, log = {}, told = {}, starts = {}, work = 0, wars = { ["1>3"] = true },
 		units = { [0] = {}, {}, {}, {} }, cities = { [0] = {}, {}, {}, {} }, research = { 5, 5, 5 }, tidied = 0, draws = 0 }
 	local function unit(owner, id, kind, x, y)
 		local u = { id = id, kind = kind, x = x, y = y, hurt = 0, moves = 2 }
@@ -64,9 +64,11 @@ local function world(set)
 			IsTurnActive = function() return g.active == id end,
 			GetUnits = function() return members(g.units[id]) end, GetCities = function() return members(g.cities[id]) end,
 			GetTechs = function() return { GetResearchingTech = function() return g.research[id] end, GetResearchCost = function() return 100 end,
-				GetResearchProgress = function() return g.studied or 0 end, GetScienceYield = function() return 10 end } end,
+				GetResearchProgress = function() return g.studied or 0 end, GetScienceYield = function() return 10 end,
+				GetTurnsLeft = g.turnsLeft and function() return g.turnsLeft.tech end } end,
 			GetCulture = function() return { GetProgressingCivic = function() return g.civic or 4 end, GetCultureCost = function() return 80 end,
-				GetCulturalProgress = function() return g.cultured or 0 end, GetCultureYield = function() return 5 end } end,
+				GetCulturalProgress = function() return g.cultured or 0 end, GetCultureYield = function() return 5 end,
+				GetTurnsLeft = g.turnsLeft and function() return g.turnsLeft.civic end } end,
 			GetInfluence = function() return { GetTokensToGive = function() return g.envoys or 0 end } end,
 			GetGovernors = function() return { GetGovernorPoints = function() return g.titles or 0 end } end,
 			GetDiplomacy = function() return {
@@ -144,7 +146,7 @@ local function world(set)
 				end
 			end
 			if read then
-				read.mapped = true
+				read.mapped, g.told[id] = true, { research = read.research, civic = read.civic }
 				if read.late then return end
 			end
 			if g.badRead then error("board") end
@@ -371,6 +373,29 @@ do
 	stands("late, one more tech", function() g.research[1], g.studied = 7, 90 end)
 	stands("late, a tech that is not done after all", function() g.studied = 80 end)
 	check("no order for the next one", seat.CivvisSolo.unfinished.research, true)
+	-- What is due goes out with the board. The game's own count of turns says it, which
+	-- knows what the last technology or civic left over; without one the sum does.
+	local function due(name, tech, civic)
+		stands("late, " .. name, function() end)
+		local read = g.told[1]
+		check(name, tostring(read.research) .. " " .. tostring(read.civic), tostring(tech) .. " " .. tostring(civic))
+	end
+	g.studied, g.cultured = 90, 74
+	stands("late, the sum speaks", function() end)
+	due("a technology by the sum", true, false)
+	g.studied, g.cultured = 80, 75
+	stands("late, the sum speaks again", function() end)
+	due("a civic by the sum", false, true)
+	g.turnsLeft = { tech = 1, civic = 3 }
+	stands("late, the game counts", function() end)
+	due("a technology with something left over", true, false)
+	g.turnsLeft = { tech = 2, civic = 1 }
+	stands("late, the game counts on", function() end)
+	due("a civic with something left over", false, true)
+	g.studied, g.cultured, g.turnsLeft = 90, 75, { tech = -1, civic = -1 }
+	stands("late, the game sees no end", function() end)
+	due("then the sum counts", true, true)
+	g.studied, g.cultured, g.turnsLeft = 80, nil, nil
 	stands("late, the person's offer is gone", function() g.offer = 2 end)
 	stands("late, an offer from the person", function() g.offer = 1 end, "offers")
 	check("so does an offer", seat.CivvisSolo.wide, true)

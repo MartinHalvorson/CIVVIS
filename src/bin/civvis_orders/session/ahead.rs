@@ -90,16 +90,20 @@ fn foresee(board: &mut LiveMirror, state: &mut StateSnapshot) -> Vec<(i64, Strin
 }
 
 /// The technology that this turn's science completes is known when the turn opens, and
-/// the seat chooses the next one now. Over 14 recorded games that was right for 455 of
-/// 466 technologies; 78 more came early, by a Eureka, and ask for a later look.
+/// the seat chooses the next one now. The control mod says whether it is done by then
+/// (`finishing` in `CivvisSoloSeat.lua`), and drops the order where it is still under study
+/// after all.
 ///
-/// The control mod reckons the same way and drops the order where the technology is
-/// still under study after all (`finishing` in `CivvisSoloSeat.lua`).
+/// A board without that word is reckoned by its figures. Over 14 recorded games that was
+/// right for 455 of 466 technologies and missed 78: most of those had what the one before
+/// them left over, which the host adds a turn later.
 fn foresee_research(board: &mut LiveMirror, state: &mut StateSnapshot) -> Option<String> {
     let studied = state.research.clone()?;
-    let quote = state.research_quotes.iter().find(|row| row.t == studied)?;
-    let left = quote.c? - quote.p?;
-    if !state.science.is_some_and(|science| left <= science) {
+    let reckoned = || {
+        let quote = state.research_quotes.iter().find(|row| row.t == studied)?;
+        Some(quote.c? - quote.p? <= state.science?)
+    };
+    if !state.research_due.or_else(reckoned)? {
         return None;
     }
     let tech = civvis::name::Name::new(board.game.players[0].research.as_deref()?);
@@ -120,7 +124,7 @@ pub(super) struct Foreseen {
     turn: u32,
     builds: Vec<Build>,
     learned: Option<String>,
-    next: Option<decision::learned::Next>,
+    next: Vec<decision::learned::Next>,
 }
 
 /// A city whose `build` was taken for finished, and what its queue was last `asked` for.
@@ -185,7 +189,7 @@ impl Session {
             turn: state.turn,
             builds: done.into_iter().map(asked).collect(),
             learned: foresee_research(board, state),
-            next: None,
+            next: Vec::new(),
         });
     }
 
@@ -195,19 +199,16 @@ impl Session {
     pub(super) fn what_comes_next(
         &mut self,
         board: &mut LiveMirror,
-        snapshot: &Snapshot,
-        state: &StateSnapshot,
+        planned: civvis::game::Game,
+        told: (&Snapshot, &StateSnapshot),
         rows: &[Order],
     ) -> Vec<Order> {
-        let Some(foreseen) = self.foreseen.as_mut().filter(|_| self.before.is_some()) else {
+        let Some(foreseen) = &mut self.foreseen else {
             return Vec::new();
         };
         let (ai, arm, memory) = (&self.ai, self.options.arm(), &self.memory);
-        let next = decision::learned::next(board, ai, snapshot, state, arm, memory, rows);
-        let Some((next, then)) = next else {
-            return Vec::new();
-        };
-        foreseen.next = Some(next);
+        let (next, then) = decision::learned::next(board, planned, ai, told, arm, memory, rows);
+        foreseen.next = next;
         then
     }
 
@@ -249,14 +250,16 @@ impl Session {
             };
             unsent("produce", Some(city));
         }
-        let Some(next) = foreseen.next else {
-            return;
-        };
-        let now = [&state.research, &state.civic][usize::from(next.civic)];
         let mut frames = self.pending.iter_mut();
         let frame = frames.find(|frame| (frame.turn, frame.frame) == (foreseen.turn, 0));
-        if let Some(frame) = frame.filter(|_| now.as_ref() != Some(&next.under_way)) {
-            frame.orders.extend(next.orders);
+        let Some(frame) = frame else {
+            return;
+        };
+        for next in foreseen.next {
+            let now = [&state.research, &state.civic][usize::from(next.civic)];
+            if now.as_ref() != Some(&next.under_way) {
+                frame.orders.extend(next.orders);
+            }
         }
     }
 
