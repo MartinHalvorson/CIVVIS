@@ -1224,7 +1224,7 @@ impl GroundWaivers {
 /// or for the host's observation and the terrain model.
 #[derive(Clone, Copy)]
 pub(super) struct StepPosition<'a> {
-    tile: &'a Tile,
+    pub(super) tile: &'a Tile,
     pub(super) embarked: bool,
 }
 
