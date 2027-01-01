@@ -776,6 +776,7 @@ pub(crate) use power::{lagrange_laser_key, terrestrial_laser_key, EXPEDITION_CIT
 /// Religion: pantheons, founding, beliefs, followers, theological combat.
 /// See `game/religion.rs`.
 mod outright_conversion;
+pub mod exp_faith;
 mod religion;
 pub use religion::ObservedCityFaith;
 /// Antiquity Sites, Shipwrecks and what is dug up there. See
@@ -14733,7 +14734,10 @@ impl Game {
         // next snapshot can report a conversion; arithmetic on 100/60/50
         // markers cannot predict how many native charges it takes.
         if !self.observed_city_religion_markers.contains(&cid) {
-            let (added, eviction) = self.religious_spread_effect(&u, target_owner != pid);
+            let (mut added, mut eviction) = self.religious_spread_effect(&u, target_owner != pid);
+            if target_owner != pid && self.exp_free(target_owner, exp_faith::HOME) {
+                (added, eviction) = (0.0, 0.0);
+            }
             let city = self.cities.get_mut(&cid).unwrap();
             for (faith, pressure) in city.pressure.iter_mut() {
                 if *faith != religion {
@@ -14774,6 +14778,7 @@ impl Game {
         target.owner != pid
             && self.rules.units[target.kind].class == "religious"
             && !self.founded_the_faith_of(pid, target)
+            && !self.exp_free(target.owner, exp_faith::CONDEMN)
             && (self.is_at_war(pid, target.owner)
                 || target.religion.as_deref().is_some_and(outlawed))
     }

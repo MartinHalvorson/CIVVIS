@@ -2576,6 +2576,11 @@ impl Game {
         }
         moves += f64::from(conditions.favored);
         moves += terms.adjacent_movement;
+        if self.exp_free(u.owner, super::exp_faith::MOVES)
+            && self.rules.units[u.kind].class == "religious"
+        {
+            moves += 2.0;
+        }
         moves
     }
 

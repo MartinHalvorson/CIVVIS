@@ -477,7 +477,9 @@ impl AdvancedAi {
         uid: u32,
         press: bool,
     ) -> Vec<BarbarianCaptureThreat> {
-        if !self.corps_comes_home_alive {
+        if !self.corps_comes_home_alive
+            || g.exp_free(pid, crate::game::exp_faith::CONDEMN)
+        {
             return Vec::new();
         }
         let Some(origin) = g.units.get(&uid).map(|unit| unit.pos) else {

@@ -1362,6 +1362,9 @@ impl Game {
                 );
             pressure *= 1.0 + more / 100.0;
         }
+        if self.exp_free(unit.owner, super::exp_faith::SPREAD) {
+            pressure *= 1.5;
+        }
         let eviction: f64 = match unit.kind.as_str() {
             "apostle" => 0.25,
             "missionary" => 0.10,
@@ -1385,6 +1388,9 @@ impl Game {
         strength += self.gov_effects(unit.owner).religious_strength;
         strength += self.policy_effect(unit.owner, crate::name!("religious_strength"));
         strength += self.taxis_holy_city_strength(unit.owner);
+        if self.exp_free(unit.owner, super::exp_faith::THEO) {
+            strength += 20.0;
+        }
         if let Some(city) = self.city_with_land(ground) {
             if city.owner == unit.owner {
                 strength += self.policy_effect(unit.owner, crate::name!("home_religious_strength"));
@@ -1850,9 +1856,13 @@ impl Game {
         // Pressure read off a host's banner is a marker, not a sum (`do_spread`).
         let counted = !self.observed_city_religion_markers.contains(&cid);
         let before = self.religions_of(&[cid]);
+        let spared: Vec<String> = (0..self.players.len())
+            .filter(|pid| self.exp_free(*pid, super::exp_faith::HERESY))
+            .filter_map(|pid| self.players[pid].religion.clone())
+            .collect();
         let rows = &mut self.cities.get_mut(&cid).unwrap().pressure;
         for (name, pressure) in rows.iter_mut() {
-            if name != religion {
+            if name != religion && !spared.iter().any(|faith| *faith == *name) {
                 *pressure *= left;
             }
         }

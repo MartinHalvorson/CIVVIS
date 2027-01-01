@@ -577,6 +577,9 @@ impl Game {
         }
         self.settle_gold_budget(pid, gold);
         self.players[pid].faith += faith;
+        if self.turn >= 50 && self.exp_free(pid, super::exp_faith::FAITH) {
+            self.players[pid].faith += 20.0;
+        }
         self.study_with_science(pid, sci);
         self.finish_paid_technology(pid);
         self.study_with_culture(pid, cul);

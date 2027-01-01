@@ -108,6 +108,9 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> Vec<BarbarianCaptureThreat> {
+        if g.exp_free(pid, crate::game::exp_faith::CONDEMN) {
+            return Vec::new();
+        }
         let visible = self.battlefront_visibility(g, pid);
         self.visible_barbarian_capture_threats(g, pid, &visible)
             .into_iter()

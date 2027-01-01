@@ -127,6 +127,11 @@ pub(super) fn set_process_switches(args: &[String]) {
     if present(args, "--assigned-lanes-stay") {
         let _ = ASSIGNED_LANES_STAY.set(());
     }
+    if let Some(list) = text(args, "--exp-faith") {
+        if let Err(why) = civvis::game::exp_faith::take_away(&list) {
+            refuse(why);
+        }
+    }
     // See `MEASURED_PACTS_OFF`.
     if present(args, "--no-measured-pacts") {
         let _ = MEASURED_PACTS_OFF.set(());
