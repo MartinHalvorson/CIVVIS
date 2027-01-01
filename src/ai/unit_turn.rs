@@ -172,16 +172,7 @@ impl SafeHealingTargets {
         covered_or_struck: impl Fn(Pos) -> bool,
     ) -> crate::fast_map::FastSet<Pos> {
         let tiles_slice = g.map.tiles.values().as_slice();
-        let dense_flat = g.map.sphere().is_none()
-            && g.map.tiles.is_complete_dense()
-            && matches!(
-                g.map.topology,
-                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
-            );
-        let map_width = g.map.width;
-        let map_height = g.map.height;
-        let wraps = g.map.topology == crate::world::Topology::Cylinder;
-        let slot_slice = g.map.tiles.slot_slice();
+        let lookup = g.map.tile_lookup();
         let mut neutral_tiles = crate::fast_map::FastSet::default();
         neutral_tiles.reserve(tiles_slice.len());
         let has_blocked = blocked_bits.is_some();
@@ -189,21 +180,7 @@ impl SafeHealingTargets {
         let mut last_owner: Option<usize> = None;
         for (index, raw_tile) in tiles_slice.iter().enumerate() {
             let position = raw_tile.pos;
-            let aligned = if dense_flat && position.1 >= 0 && position.1 < map_height {
-                let mut col = position.0 + (position.1 >> 1);
-                if wraps {
-                    if col < 0 || col >= map_width {
-                        col = col.rem_euclid(map_width);
-                    }
-                    slot_slice[(position.1 * map_width + col) as usize] as usize == index
-                } else if col >= 0 && col < map_width {
-                    slot_slice[(position.1 * map_width + col) as usize] as usize == index
-                } else {
-                    false
-                }
-            } else {
-                g.map.tiles.index_of(position) == Some(index)
-            };
+            let aligned = lookup.index_of(position) == Some(index);
             let (tile, city_here) = if aligned {
                 if raw_tile.owner_city.is_none()
                     && raw_tile.district.is_none()
@@ -579,56 +556,25 @@ impl BasicAi {
                 None
             };
             let tiles_slice = g.map.tiles.values().as_slice();
-            let dense_flat = g.map.sphere().is_none()
-                && g.map.tiles.is_complete_dense()
-                && matches!(
-                    g.map.topology,
-                    crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
-                );
-            let map_width = g.map.width;
-            let map_height = g.map.height;
-            let wraps = g.map.topology == crate::world::Topology::Cylinder;
-            let slot_slice = g.map.tiles.slot_slice();
+            let lookup = g.map.tile_lookup();
+            let dense_flat = lookup.is_dense_flat();
             let mut last_cid = u32::MAX;
             let mut last_owner: Option<usize> = None;
             for (index, raw_tile) in tiles_slice.iter().enumerate() {
-                if dense_flat {
-                    let Some(cid) = raw_tile.owner_city else {
-                        continue;
-                    };
-                    if friendly_city_bits_fit {
-                        let c = cid as usize;
-                        if c >= 512 || (friendly_city_bits[c >> 6] & (1u64 << (c & 63))) == 0 {
-                            continue;
-                        }
-                    }
+                let could_be_friendly = raw_tile.owner_city.is_some_and(|cid| {
+                    let c = cid as usize;
+                    !friendly_city_bits_fit
+                        || (c < 512 && friendly_city_bits[c >> 6] & (1u64 << (c & 63)) != 0)
+                });
+                // A dense map can discard other cities before looking up a tile.
+                // Elsewhere a second tile may own the same position.
+                if dense_flat && !could_be_friendly {
+                    continue;
                 }
                 let position = raw_tile.pos;
-                let aligned = if dense_flat && position.1 >= 0 && position.1 < map_height {
-                    let mut col = position.0 + (position.1 >> 1);
-                    if wraps {
-                        if col < 0 || col >= map_width {
-                            col = col.rem_euclid(map_width);
-                        }
-                        slot_slice[(position.1 * map_width + col) as usize] as usize == index
-                    } else if col >= 0 && col < map_width {
-                        slot_slice[(position.1 * map_width + col) as usize] as usize == index
-                    } else {
-                        false
-                    }
-                } else {
-                    g.map.tiles.index_of(position) == Some(index)
-                };
-                if !dense_flat && aligned {
-                    let Some(cid) = raw_tile.owner_city else {
-                        continue;
-                    };
-                    if friendly_city_bits_fit {
-                        let c = cid as usize;
-                        if c >= 512 || (friendly_city_bits[c >> 6] & (1u64 << (c & 63))) == 0 {
-                            continue;
-                        }
-                    }
+                let aligned = lookup.index_of(position) == Some(index);
+                if aligned && !could_be_friendly {
+                    continue;
                 }
                 let (tile, city_here) = if aligned {
                     (raw_tile, g.city_id_at_index(index))

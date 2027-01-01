@@ -2412,7 +2412,7 @@ impl Game {
         names: &VisibilityNames,
         grid: &crate::world::TileGrid,
         tiles: &[Tile],
-        dense_slot: Option<(i32, i32, bool, &[u32])>,
+        lookup: &crate::world::TileLookup<'_>,
         cache: &mut Option<std::cell::RefMut<'a, super::VisionCache>>,
     ) -> (usize, usize) {
         let entry = unit_vis
@@ -2446,21 +2446,7 @@ impl Game {
             return seen.word_span();
         }
         *cache = None;
-        let origin_idx = match dense_slot {
-            Some((w, h, wraps, slots)) if (origin.1 as u32) < (h as u32) => {
-                let mut col = origin.0 + (origin.1 >> 1);
-                if (col as u32) < (w as u32) {
-                    Some(slots[(origin.1 * w + col) as usize] as usize)
-                } else if wraps {
-                    col = col.rem_euclid(w);
-                    Some(slots[(origin.1 * w + col) as usize] as usize)
-                } else {
-                    None
-                }
-            }
-            Some(_) => None,
-            None => grid.index_of(origin),
-        };
+        let origin_idx = lookup.index_of(origin);
         let viewer_height = origin_idx.map_or(0, |idx| {
             self.see_from_level_at_with_tables(idx, &tiles[idx], unit_vis, names)
         });
@@ -2582,26 +2568,6 @@ impl Game {
                     }
                 }
                 let rules_ptr = Arc::as_ptr(&self.rules);
-                let dense_slot = || {
-                    let w = self.map.width;
-                    let h = self.map.height;
-                    let slots = grid.slot_slice();
-                    let ok = self.map.sphere().is_none()
-                        && matches!(
-                            self.map.topology,
-                            crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
-                        )
-                        && grid.is_complete_dense()
-                        && w > 0
-                        && h > 0
-                        && slots.len() == (w * h) as usize;
-                    ok.then_some((
-                        w,
-                        h,
-                        self.map.topology == crate::world::Topology::Cylinder,
-                        slots,
-                    ))
-                };
                 if !use_buckets {
                     enum SmallProbe {
                         Hit(SharedSight),
@@ -2668,7 +2634,7 @@ impl Game {
                             return;
                         }
                         SmallProbe::Miss(reused_bits, way) => {
-                            let dense_slot = dense_slot();
+                            let lookup = self.map.tile_lookup();
                             let mut whole_bits =
                                 reused_bits.unwrap_or_else(|| TileBits::with_capacity(tiles_len));
                             let mut cache: Option<std::cell::RefMut<'_, super::VisionCache>> = None;
@@ -2682,7 +2648,7 @@ impl Game {
                                     names,
                                     grid,
                                     tiles,
-                                    dense_slot,
+                                    &lookup,
                                     &mut cache,
                                 );
                             }
@@ -2855,7 +2821,7 @@ impl Game {
                         missed_mask,
                     } => (whole_bits, whole_way, bucket_ways, missed_mask),
                 };
-                let dense_slot = dense_slot();
+                let lookup = self.map.tile_lookup();
                 let words_len = whole_bits.words().len();
                 let mut cache: Option<std::cell::RefMut<'_, super::VisionCache>> = None;
                 let whole_words = whole_bits.words_mut().as_mut_slice();
@@ -2883,7 +2849,7 @@ impl Game {
                                 names,
                                 grid,
                                 tiles,
-                                dense_slot,
+                                &lookup,
                                 &mut cache,
                             );
                             if s < e {
@@ -4326,39 +4292,10 @@ impl Game {
             // `tiles_of(visible)` would give, without building that set on
             // every refresh.
             let visible = &GridSight::new(&self.map.tiles, visible);
-            let width = self.map.width;
-            let height = self.map.height;
-            let slots = self.map.tiles.slot_slice();
-            let dense_flat = self.map.sphere().is_none()
-                && matches!(
-                    self.map.topology,
-                    crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
-                )
-                && self.map.tiles.is_complete_dense()
-                && width > 0
-                && height > 0
-                && slots.len() == (width * height) as usize;
-            let wraps = self.map.topology == crate::world::Topology::Cylinder;
-            let pos_to_idx = |pos: Pos| -> Option<usize> {
-                if dense_flat {
-                    if (pos.1 as u32) < (height as u32) {
-                        let mut col = pos.0 + (pos.1 >> 1);
-                        if (col as u32) < (width as u32) {
-                            return Some(slots[(pos.1 * width + col) as usize] as usize);
-                        }
-                        if wraps {
-                            col = col.rem_euclid(width);
-                            return Some(slots[(pos.1 * width + col) as usize] as usize);
-                        }
-                    }
-                    None
-                } else {
-                    self.map.tiles.index_of(pos)
-                }
-            };
+            let lookup = self.map.tile_lookup();
             let vis_words = visible.bits.words();
             let sees_pos = |pos: Pos| -> bool {
-                pos_to_idx(pos).is_some_and(|idx| {
+                lookup.index_of(pos).is_some_and(|idx| {
                     let w = idx >> 6;
                     w < vis_words.len() && (vis_words[w] & (1u64 << (idx & 63))) != 0
                 })
@@ -4372,7 +4309,7 @@ impl Game {
                 remembered_cities.iter().all(|(cid, memory)| {
                     self.cities.contains_key(cid)
                         && memory.defending_districts.iter().all(|d| {
-                            pos_to_idx(d.pos).is_none_or(|idx| {
+                            lookup.index_of(d.pos).is_none_or(|idx| {
                                 let w = idx >> 6;
                                 let bit = 1u64 << (idx & 63);
                                 (w >= vis_words.len() || (vis_words[w] & bit) == 0)

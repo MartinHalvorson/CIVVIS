@@ -190,32 +190,14 @@ impl Game {
             return 0;
         }
         let tiles = self.map.tiles.values().as_slice();
-        let dense_flat = self.map.sphere().is_none()
-            && self.map.tiles.is_complete_dense()
-            && matches!(
-                self.map.topology,
-                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
-            );
-        let width = self.map.width;
-        let height = self.map.height;
-        let wraps = self.map.topology == crate::world::Topology::Cylinder;
-        let slots = self.map.tiles.slot_slice();
+        let lookup = self.map.tile_lookup();
         let target_fam = family.map(|f| self.district_family(f));
         let mut count = 0usize;
         for &pos in &city.owned_tiles {
-            let tile = if dense_flat && (pos.1 as u32) < (height as u32) {
-                let mut col = pos.0 + (pos.1 >> 1);
-                if (col as u32) < (width as u32) {
-                    &tiles[slots[(pos.1 * width + col) as usize] as usize]
-                } else if wraps {
-                    col = col.rem_euclid(width);
-                    &tiles[slots[(pos.1 * width + col) as usize] as usize]
-                } else {
-                    &self.map.tiles[&pos]
-                }
-            } else {
-                &self.map.tiles[&pos]
-            };
+            let index = lookup
+                .index_of(pos)
+                .expect("tile position outside the world map");
+            let tile = &tiles[index];
             if let Some(foundation) = tile.district_foundation.as_ref() {
                 let matches = match target_fam {
                     None => true,
