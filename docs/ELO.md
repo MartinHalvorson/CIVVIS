@@ -720,8 +720,9 @@ seat is rated as the roster agent that plays it (`elo_page.TWINS`,
 `ADAPTIVE`): Science is MoonshotFactory, Culture CultureShock, Religion
 LeapOfFaith, Diplomacy SwingVote, Domination SiegeTheDay, Score RunUpTheScore
 (since 2026-12-31; the live lane played no plan of its own before), and no lane
-JackOfAllTrades. Those seven are `elo_page.TESTABLE`. The roster's other five,
-ForwardSettle, HammerTime, ByTheBook, OldGuard and TrainingWheels, are genomes
+JackOfAllTrades. The expansion and production openings are ForwardSettle and
+HammerTime. Those nine are `elo_page.TESTABLE`. The other three, ByTheBook,
+OldGuard and TrainingWheels, are genomes
 of the simulator alone: no game in Civilization VI seats one, so no game against the
 Firaxis AI can test its Elo, and it has no row in the Elo table and no line on
 the graph, in Firaxis play or in self-play. The record leaves them out of
@@ -766,11 +767,30 @@ lead is its score less the mean of the other strategies at the table:
 |  | **As it plays now** | 168 | +75 | +94 | 63% |
 
 The first two rows of each group are the same strategy without the points push,
-partly on other maps than the third. At six seats the push costs about 5 games of
-100 against turning to Science at turn 75 without it (standard error 2). It is kept
-because a high score is what this strategy is for. Turning at turn 100 instead
-won 5 games of 100 fewer than at turn 75 (standard error 1.4), and Culture won 0 to
-8 of 100.
+partly on other maps than the third. Turning at turn 100 instead won 5 games of 100
+fewer than at turn 75 (standard error 1.4), and Culture won 0 to 8 of 100.
+
+At six seats two versions of it sat at most of those tables. They race each other
+for the same wonders, so the one that starts first looks better than it is. Measured
+again with one at a table, the same 400 maps, seats and opponents for each version,
+every victory open at half of them and Diplomacy closed at the other half (standard
+errors in brackets, against the plan as it is):
+
+| Six seats, one at a table | Lead at turn 75 | Lead at turn 100 | Wins | Wins against the plan |
+| --- | --- | --- | --- | --- |
+| **As it plays now**: points from turn 60, a victory from 80 | +79 | +89 | 22.5% | |
+| No push for points | +3 | +15 | 25.5% | +3.0 (2.2) |
+| Points from turn 45 | +85 | +83 | 21.0% | -1.5 (2.2) |
+| A victory from turn 100 | +79 | +122 | 17.0% | -5.5 (2.1) |
+
+The push is kept because a high score is what this strategy is for. It may cost about
+3 games of 100, which these maps cannot tell from chance. Starting it at turn 45 is
+not worth it at two to six seats (larger tables were not measured this way). It is 6 points (2) behind by turn 100 at six seats
+and at five, and 10 (2) behind at three and four, where it also won 6.3 fewer of 100
+(2.0). In duels it is 13 to 15 behind and won 5.8 fewer (2.3). More Settlers early do
+not pay either. A free one on turn 25 is worth 16 points (3) more at turn 100 than its
+price in production. But a plan that trains one more at a time has no higher score
+and won 2 to 3 fewer of 100 (400 maps, standard error 2).
 
 Until 2026-12-31 a Science seat that trailed was sent on to Diplomacy with every
 victory open and three to six players, and this one trails in about four games of
@@ -785,7 +805,9 @@ others):
 | 4 | 200 | +50 | +60 | 19% | **41%** |
 | 3 | 200 | +62 | +80 | 28% | **49%** |
 
-The leads are the seat's that stays. With Diplomacy or Religion closed it was sent
+The leads are the seat's that stays. With one of it at a table, at six seats with
+every victory open, it won 17.2% leaving and **41.6%** staying (250 maps, +24.4,
+standard error 3.1). With Diplomacy or Religion closed it was sent
 to Culture instead, at most sizes, and staying won 17 to 36 more of 100 there. So
 now it stays wherever three or more play. `docs/VICTORY_GENES.md`, section 12, has
 those games and MoonshotFactory's, which gained as much.
@@ -822,8 +844,8 @@ The points push on top of that plan, again with Score alone: 60 of 160 seats won
 difference is more than chance (standard errors 5 and 115); the lead of 60 more
 points at turn 75 is.
 
-It is still played by name only (`strategies::BY_NAME_ONLY`): the Steam mod does not
-offer it and the watched table does not deal it.
+RunUpTheScore is available by name, in the watched rotation and in mixed
+games. Earlier live Score games keep their original attribution.
 
 **SiegeTheDay** (`siege`) has a plan of its own since 2026-12-31
 (`src/ai/advanced/friendship_waits_for_the_war.rs`), on the operator's word: "we
@@ -944,7 +966,7 @@ is published, the benchmark's games of that kind are read against it.
 ### The strategies with an AI's bonuses
 
 Operator 2026-12-30: "we should test and rank our top CIVVIS strategies at
-higher cheat levels too". The six strategies the site's Elo table lists
+higher cheat levels too". The nine strategies the site's Elo table lists
 (`strategies::RATED_WITH_BONUSES`) are rated with the bonuses Civilization VI
 hands its own AI at Lv 5 (King) to Lv 8 (Deity), one to four steps on the
 Scale of Cheating, in the four setups the table has a column for.
@@ -1515,16 +1537,13 @@ honest part: after one game it is wider than the gap between any two agents.
 
 A world nobody is playing, which is what civvis.ai opens on, is a contest
 between the agents. `Session::deal_watched_table` seats the top of the published
-ranking (`strategies::ranked`, strongest first) in every seat but one, and gives
-that one to a rated deployment agent from below the cut, drawn by the world's
-seed (`strategies::table`). Until 2026-12-24 the cut was final: HammerTime and
-SiegeTheDay never sat down at six seats, while JackOfAllTrades and ForwardSettle,
-one player since 2026-12-05, held two. A player under two names is now seated
-once, under the first. The seed also deals the agents round the seats, so none of
-them always moves first. An agent waits for its first rating, because a table
-with an unrated seat shows no opening odds. A table larger than the roster seats
-the ranking again from the top. A battlefield keeps the house fleet: the ratings were measured on whole
-games.
+ranking first. At two to four seats the world seed draws one opponent from the
+remaining strategies. At five to nine seats it draws two without replacement.
+The same seed shuffles seats, so the leader does not always move first.
+Each of the nine deployment names gets a turn, including JackOfAllTrades and
+ForwardSettle, which share a planner but have separate game records.
+Larger tables seat comparison players after all nine. A battlefield keeps the
+house fleet because the ratings were measured on whole games.
 
 Each agent plays exactly as its roster row is written, because that is what its
 rating describes. The site's experiment list (`SITE_EXPERIMENT_GENES`) therefore

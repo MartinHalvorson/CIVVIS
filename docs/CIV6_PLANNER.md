@@ -367,9 +367,13 @@ got. For version 19 one of 3,212 inputs differed.
 1. Enumerate deployed planner IDs and handles from the compiled worker. Check
    that the menu and controller can address every plan.
 2. Run every plan on every `live_mirror*events.jsonl` recording in
-   `tests/fixtures/differential`. The opening and midgame are joined by two
-   battles. On turn 101 a rival goes from a legal target to an active enemy
-   between decisions. On turns 185 and 186 a Winged Hussar lands beside
+   `tests/fixtures/differential`. The points recording covers the first two
+   decisions of Online turn 64 from `civvis-t91-20261229T093755Z` on the
+   ledger branch. RunUpTheScore still pursues points here and queues
+   Stonehenge while MoonshotFactory queues a Commercial Hub.
+   The recordings also cover two battles. On turn 101 a rival goes from
+   a legal target to an active enemy between decisions.
+   On turns 185 and 186 a Winged Hussar lands beside
    Macedon's last city and the city falls to zero health with Religious
    Victory disabled. Two more hold the first of these battles as Rise and Fall
    and Standard Rules would report it. `tools/civ6_older_rules_recording.py`
@@ -787,8 +791,8 @@ reports=$(mktemp -d)
 play_civvis_trial() { python3 tools/workshop_trial.py "$stage" --turns 4 "$@"; }
 compare_civvis_trial() { play_civvis_trial --compare-native "$worker" "$@"; }
 play_civvis_trial --lineup split --reload > "$reports/plain.json"
-compare_civvis_trial --map-size MAPSIZE_STANDARD > "$reports/ranked.json"
-compare_civvis_trial --map-size MAPSIZE_STANDARD --live-rules > "$reports/experimental.json"
+compare_civvis_trial --map-size MAPSIZE_LARGE > "$reports/ranked.json"
+compare_civvis_trial --map-size MAPSIZE_LARGE --live-rules > "$reports/experimental.json"
 compare_civvis_trial --map-size MAPSIZE_DUEL --lineup forward --reload > "$reports/forward.json"
 compare_civvis_trial --map-size MAPSIZE_DUEL --lineup siege --start-era ERA_INFORMATION \
   --map InlandSea.lua --reload > "$reports/edges.json"

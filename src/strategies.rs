@@ -76,8 +76,8 @@ fn dealt_from(from: &[&'static str], seed: u64, index: usize, seats: usize) -> V
 /// because Civilization VI can seat them (`beta/elo_page.py` `TESTABLE`).
 /// Operator, 2026-12-30: "we should test and rank our top CIVVIS strategies
 /// at higher cheat levels too".
-pub const RATED_WITH_BONUSES: [&str; 7] = [
-    "jack", "siege", "moonshot", "tourist", "holy", "swing", "tally",
+pub const RATED_WITH_BONUSES: [&str; 9] = [
+    "jack", "siege", "moonshot", "tourist", "holy", "swing", "tally", "forward", "foundry",
 ];
 
 /// The bonuses they are rated with, counted in steps of the yields an AI is
@@ -397,17 +397,9 @@ pub const ROSTER: &[PlayerStrategy] = &[
     },
 ];
 
-/// The deployment agents that play only where they are asked for by name: a
-/// person's pick on the website, a rating table, a search. The Steam mod does
-/// not offer them, and the watched table does not deal them, because the mod's
-/// civvis.ai lineup has to seat the players the website seats.
-///
-/// `tally` is rated and plays live since 2026-12-31 (operator, 2026-12-30:
-/// "make sure we add this into all of our rotations and relevant elo tables
-/// too"). It waits here for the Steam mod, which has to offer it on the day the
-/// watched table deals it. Before that day it never turned to a victory and won 3
-/// to 5 of 100 games with every victory open.
-pub const BY_NAME_ONLY: &[&str] = &["tally"];
+/// Deployment agents reserved for explicit picks until the Workshop and
+/// watched table can both offer their plans.
+pub const BY_NAME_ONLY: &[&str] = &[];
 
 impl PlayerStrategy {
     /// Whether it is one of [`BY_NAME_ONLY`].
@@ -730,68 +722,36 @@ pub fn ranked() -> Vec<&'static PlayerStrategy> {
 /// Keeps the deal apart from every other stream drawn from a game's seed.
 const TABLE_DEAL_STREAM: u64 = 0x7ab1_e0f5_ea75_d0a1;
 
-/// Whether two rows seat the same player under two names, as `jack` and
-/// `forward` do since every deployment agent settles without a city count.
-fn same_player(one: &PlayerStrategy, other: &PlayerStrategy) -> bool {
-    let genes = |row: &PlayerStrategy| {
-        genes_on(row.id).map(|(_, on)| on.into_iter().collect::<BTreeSet<&str>>())
-    };
-    one.chassis == other.chassis
-        && one.target == other.target
-        && one.plan == other.plan
-        && matches!((genes(one), genes(other)), (Ok(a), Ok(b)) if a == b)
-}
-
-/// [`ranked`] with each player in it once, under its first name in the roster,
-/// and without the ones that are [`BY_NAME_ONLY`].
-fn distinct() -> &'static [&'static PlayerStrategy] {
-    static DISTINCT: std::sync::OnceLock<Vec<&'static PlayerStrategy>> = std::sync::OnceLock::new();
-    DISTINCT.get_or_init(|| {
-        let mut players: Vec<&'static PlayerStrategy> = Vec::new();
-        for row in ROSTER.iter().filter(|row| !row.by_name_only()) {
-            if !players.iter().any(|held| same_player(held, row)) {
-                players.push(row);
-            }
-        }
-        ranked()
+/// All deployed handles keep their own records and can be drawn, including
+/// ForwardSettle and JackOfAllTrades, which currently share a plan.
+fn watched_players() -> &'static [&'static PlayerStrategy] {
+    static PLAYERS: std::sync::OnceLock<Vec<&'static PlayerStrategy>> = std::sync::OnceLock::new();
+    PLAYERS.get_or_init(|| {
+        let mut players: Vec<_> = ranked()
             .into_iter()
-            .filter(|row| players.iter().any(|held| held.id == row.id))
-            .collect()
+            .filter(|row| !row.by_name_only())
+            .collect();
+        players.sort_by_key_shared(|row| row.chassis != Chassis::Deployment);
+        players
     })
 }
 
-/// Who plays a watched table of `seats` majors: the strongest agents, one to
-/// a seat and none under two names, with the last seat dealt by `seed` among
-/// the other rated deployment agents.
-///
-/// The last seat is what gets every strategy we develop played. By rating
-/// alone the agents below the cut never sat down at all, HammerTime among
-/// them, while `jack` and `forward`, one player, held two seats (operator
-/// 2026-12-24: "we should be swapping this in more often in our self-play
-/// games and testing, like the other civvis strategies"). An agent with no
-/// rating waits for one, because a table with an unrated seat has no opening
-/// odds to show (`Session::rated_table`).
-///
-/// The deal is what keeps an agent from always drawing the first seat, and
-/// with it the first move and the first start position. It is a stream of
-/// its own, never the game's, so seating a table cannot move the world it
-/// is played on. A table larger than the roster seats the ranking again from
-/// the top.
+/// Reserve the leading seats by Elo. Rotate one seat at small tables and
+/// two from five players on. The Workshop mirrors these draws in Site.lua.
+/// Keep the deal on its own stream so it cannot change the world.
 pub fn table(seats: usize, seed: u64) -> Vec<&'static PlayerStrategy> {
-    let players = distinct();
-    let mut table: Vec<&'static PlayerStrategy> = (0..seats)
-        .map(|seat| players[seat % players.len()])
-        .collect();
+    let players = watched_players();
+    let mut table: Vec<_> = players.iter().copied().cycle().take(seats).collect();
     let mut rng = crate::rng::Rng::new(seed ^ TABLE_DEAL_STREAM);
-    if (2..players.len()).contains(&seats) {
-        let waiting: Vec<&'static PlayerStrategy> = players[seats - 1..]
-            .iter()
-            .copied()
-            .filter(|row| row.chassis == Chassis::Deployment)
-            .filter(|row| published().ratings.contains_key(row.id))
-            .collect();
-        if !waiting.is_empty() {
-            table[seats - 1] = waiting[rng.below(waiting.len())];
+    let deployed = players
+        .iter()
+        .take_while(|row| row.chassis == Chassis::Deployment)
+        .count();
+    if (2..=deployed).contains(&seats) {
+        let fixed = seats - if seats >= 5 { 2 } else { 1 };
+        let mut waiting = players[fixed..deployed].to_vec();
+        for seat in &mut table[fixed..] {
+            *seat = waiting.remove(rng.below(waiting.len()));
         }
     }
     for index in (1..table.len()).rev() {
@@ -823,6 +783,8 @@ pub fn seat_json(row: &PlayerStrategy) -> Value {
 pub enum LiveLane {
     /// `civvis`: no contract, the agent follows whichever victory is open.
     Adaptive,
+    /// Named opening without a fixed victory.
+    Opening(&'static str),
     /// Contracted to one victory for the whole game.
     Target(VictoryTarget),
 }
@@ -833,7 +795,11 @@ impl LiveLane {
         if id == "civvis" {
             return Some(LiveLane::Adaptive);
         }
-        id.parse().ok().map(LiveLane::Target)
+        match id {
+            "expansion" => Some(LiveLane::Opening("forward")),
+            "production" => Some(LiveLane::Opening("foundry")),
+            _ => id.parse().ok().map(LiveLane::Target),
+        }
     }
 }
 
@@ -952,6 +918,7 @@ pub fn civ6_ai_seat_json(difficulty: &str, mod_label: Option<&str>) -> Value {
 /// RunUpTheScore's plan (`civvis_orders`, `live_agent`).
 fn live_agent(lane: LiveLane) -> Option<&'static PlayerStrategy> {
     let target = match lane {
+        LiveLane::Opening(id) => return find(id),
         LiveLane::Adaptive => None,
         LiveLane::Target(target) => Some(target),
     };
@@ -981,6 +948,9 @@ pub fn live_seat_json(lane: Option<LiveLane>, level: Option<usize>, built: Optio
     let tilt = match lane {
         None => "Live agent".to_string(),
         Some(LiveLane::Adaptive) => "Live agent · whichever victory is open".to_string(),
+        Some(LiveLane::Opening(id)) => {
+            format!("Live agent · {}", find(id).map_or(id, |row| row.tilt))
+        }
         Some(LiveLane::Target(target)) => format!("Live agent · {} victory", victory(target)),
     };
     let who = match (lane, lane.and_then(live_agent)) {
@@ -1613,10 +1583,32 @@ mod tests {
         assert!(find("nobody").is_none());
     }
 
-    /// A watched table seats the strongest agents, each exactly once, and the
-    /// seed decides who sits where and who has the last seat.
+    /// The same reference draws are checked in workshop_rivals_test.lua.
     #[test]
-    fn a_table_seats_the_top_rated_agents_and_one_of_the_others() {
+    fn site_deals_match_the_workshop_by_rank() {
+        let check = |seed, ranks: &[usize]| {
+            let actual: Vec<_> = table(ranks.len(), seed)
+                .iter()
+                .map(|row| {
+                    watched_players()
+                        .iter()
+                        .position(|p| p.id == row.id)
+                        .unwrap()
+                        + 1
+                })
+                .collect();
+            assert_eq!(actual, ranks);
+        };
+        check(0, &[1]);
+        check(1, &[1, 9]);
+        check(7, &[9, 8, 3, 1, 2]);
+        check(4294967295, &[3, 1, 9, 4, 2, 7, 5]);
+    }
+
+    /// A watched table seats the strongest agents, each exactly once, and the
+    /// seed decides who sits where and who has the rotating seats.
+    #[test]
+    fn a_table_seats_the_top_rated_agents_and_rotates_the_others() {
         let ranked = ranked();
         assert_eq!(ranked.len(), ROSTER.len());
         let file = published();
@@ -1628,12 +1620,14 @@ mod tests {
             rated.windows(2).all(|pair| pair[0] >= pair[1]),
             "strongest first: {rated:?}"
         );
-        for seats in [4, 6] {
-            let top: BTreeSet<&str> = distinct()[..seats - 1].iter().map(|row| row.id).collect();
-            let others: BTreeSet<&str> = distinct()[seats - 1..]
+        for (seats, fixed) in [(2, 1), (4, 3), (5, 3), (6, 4), (9, 7)] {
+            let top: BTreeSet<&str> = watched_players()[..fixed]
+                .iter()
+                .map(|row| row.id)
+                .collect();
+            let others: BTreeSet<&str> = watched_players()[fixed..]
                 .iter()
                 .filter(|row| row.chassis == Chassis::Deployment)
-                .filter(|row| file.ratings.contains_key(row.id))
                 .map(|row| row.id)
                 .collect();
             let mut first_seats = BTreeSet::new();
@@ -1655,24 +1649,10 @@ mod tests {
             );
         }
         // More seats than players: everybody sits before anybody sits twice.
-        let crowded = table(distinct().len() + 2, 7);
+        let crowded = table(watched_players().len() + 2, 7);
         let players: BTreeSet<&str> = crowded.iter().map(|row| row.id).collect();
-        assert_eq!(players.len(), distinct().len());
+        assert_eq!(players.len(), watched_players().len());
         assert!(table(0, 7).is_empty());
-    }
-
-    /// One player under two names holds one seat, and HammerTime is a player
-    /// of its own: the genes of `jack`, and another plan.
-    #[test]
-    fn a_player_under_two_names_is_seated_once() {
-        let row = |id: &str| find(id).unwrap();
-        assert!(same_player(row("jack"), row("forward")));
-        assert!(!same_player(row("jack"), row("foundry")));
-        assert!(!same_player(row("jack"), row("moonshot")));
-        assert!(!same_player(row("wheels"), row("oldguard")));
-        let held: BTreeSet<&str> = distinct().iter().map(|row| row.id).collect();
-        assert!(held.contains("jack") && held.contains("foundry"));
-        assert!(!held.contains("forward"));
     }
 
     /// SiegeTheDay alone plans its wars around its pacts, on the deployment genome.
@@ -1697,7 +1677,7 @@ mod tests {
     /// RunUpTheScore plays for Score on a plan of its own, with the deployment
     /// genome as it is. No watched table deals an agent by name only.
     #[test]
-    fn an_agent_by_name_only_is_found_and_never_dealt() {
+    fn run_up_the_score_is_dealt_with_its_points_plan() {
         let row = find("RunUpTheScore").unwrap();
         assert_eq!((row.id, row.target), ("tally", Some(VictoryTarget::Score)));
         assert_eq!(genes_on("tally").unwrap().1, genes_on("jack").unwrap().1);
@@ -1705,10 +1685,11 @@ mod tests {
         assert!(ROSTER
             .iter()
             .all(|other| other.id == "tally" || other.plan != OwnPlan::Points));
+        assert!(watched_players().iter().any(|held| held.id == row.id));
         for id in BY_NAME_ONLY {
             let row = find(id).expect("a roster row");
             assert_eq!(row.chassis, Chassis::Deployment);
-            assert!(distinct().iter().all(|held| held.id != row.id));
+            assert!(watched_players().iter().all(|held| held.id != row.id));
             assert!(roster_json()
                 .as_array()
                 .unwrap()
@@ -1790,6 +1771,8 @@ mod tests {
             ("diplomatic", "CIVVIS SwingVote"),
             ("domination", "CIVVIS SiegeTheDay"),
             ("score", "CIVVIS RunUpTheScore"),
+            ("production", "CIVVIS HammerTime"),
+            ("expansion", "CIVVIS ForwardSettle"),
             ("civvis", "CIVVIS JackOfAllTrades"),
         ] {
             let lane = LiveLane::from_id(id).unwrap_or_else(|| panic!("{id} is a lane"));
@@ -1900,19 +1883,16 @@ mod tests {
         }
     }
 
-    /// The strategies rated with bonuses are the ones a live lane plays.
+    /// Every deployed handle plays both sides of each bonus step.
     #[test]
-    fn the_strategies_rated_with_bonuses_are_the_lanes_and_sit_evenly() {
+    fn the_strategies_rated_with_bonuses_are_all_the_deployed_agents() {
         let lanes: BTreeSet<&str> = ROSTER
             .iter()
-            .filter(|row| {
-                row.chassis == Chassis::Deployment
-                    && row.genes.is_empty()
-                    && row.plan != OwnPlan::IndustryFirst
-            })
+            .filter(|row| row.chassis == Chassis::Deployment && !row.by_name_only())
             .map(|row| row.id)
             .collect();
         assert_eq!(lanes, BTreeSet::from(RATED_WITH_BONUSES));
+        assert_eq!(lanes.len(), RATED_WITH_BONUSES.len());
         for (players, tables) in [(2, 6), (4, 4), (6, 2)] {
             for step in BONUS_STEPS {
                 let mut sat: BTreeMap<(&str, usize), usize> = BTreeMap::new();

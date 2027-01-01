@@ -71,6 +71,13 @@ The next recording can start once both the startup disk and the film's volume
 have 20.5 GB free. The extra space covers the first minute before the next check.
 Any play while the recorder waits will be missing from the footage.
 
+A game leaves about 70 GB of recording and 20 GB of video behind, and as much again
+for every new cut. `tools/ops/civvis_video_prune.py` clears them: a recording three
+days after its video passed the checks, and working copies after three idle days. It
+asks the receipt and not the Desktop, because a finished video leaves the Desktop
+after its upload. Put a file named `KEEP` in a folder that must stay. Read
+`--dry-run` before `--install`, which runs it every six hours on that Mac only.
+
 You can use CIVVIS full screen on its own macOS Space. If the game window
 is on a different Space and its video stream pauses, the recorder checks for
 a fresh frame of that window after 250 ms of silence. The on-screen threshold

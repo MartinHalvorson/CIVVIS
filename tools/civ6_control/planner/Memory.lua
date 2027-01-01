@@ -307,6 +307,24 @@ do
         for i=a,a+n-1 do store8(m,i,v) end
     end
 
+    -- Keep the registers for unpack outside the common short copies.
+    -- Read a block before storing any of it. A sparse word read by
+    -- Lua 5.1 unpack is nil, still an implicit zero in this memory.
+    local words = unpack
+    local function bulk(m,j,last,k)
+        local stop=last-32
+        repeat
+            local i=j+k
+            m[j],m[j+1],m[j+2],m[j+3],m[j+4],m[j+5],m[j+6],m[j+7],
+                m[j+8],m[j+9],m[j+10],m[j+11],m[j+12],m[j+13],m[j+14],m[j+15],
+                m[j+16],m[j+17],m[j+18],m[j+19],m[j+20],m[j+21],m[j+22],m[j+23],
+                m[j+24],m[j+25],m[j+26],m[j+27],m[j+28],m[j+29],m[j+30],m[j+31]
+                = words(m,i,i+31)
+            j=j+32
+        until j>stop
+        for i=j,last-1 do m[i]=m[i+k] end
+    end
+
     -- Forward copy of at least four bytes. Each partial destination
     -- word takes bytes from one in-range 32-bit load. The last load
     -- ends at the source boundary, even at the end of memory.
@@ -320,7 +338,9 @@ do
         local t, rest = off%4, stop%4
         local k, last = (off-t)/4, (stop-rest)/4
         if t==0 then
-            for i=d/4,last-1 do m[i]=m[i+k] end
+            local i = d/4
+            if words and last-i>=32 then bulk(m,i,last,k)
+            else for i=i,last-1 do m[i]=m[i+k] end end
         else
             local low, high = shift[t], 4294967296/shift[t]
             local u = m[d/4+k]
@@ -339,23 +359,6 @@ do
         end
     end
 
-    -- Keep the registers for unpack outside the common short copies.
-    -- Read a block before storing any of it. A sparse word read by
-    -- Lua 5.1 unpack is nil, still an implicit zero in this memory.
-    local words = unpack
-    local function bulk(m,j,last,k)
-        local stop=last-32
-        repeat
-            local i=j+k
-            m[j],m[j+1],m[j+2],m[j+3],m[j+4],m[j+5],m[j+6],m[j+7],
-                m[j+8],m[j+9],m[j+10],m[j+11],m[j+12],m[j+13],m[j+14],m[j+15],
-                m[j+16],m[j+17],m[j+18],m[j+19],m[j+20],m[j+21],m[j+22],m[j+23],
-                m[j+24],m[j+25],m[j+26],m[j+27],m[j+28],m[j+29],m[j+30],m[j+31]
-                = words(m,i,i+31)
-            j=j+32
-        until j>stop
-        for i=j,last-1 do m[i]=m[i+k] end
-    end
     -- A late board can span several MiB. Check the draw deadline every
     -- 128 KiB, in memmove order, leaving the usual fuel charge to M.copy.
     local function blocks(m,j,last,k,back)

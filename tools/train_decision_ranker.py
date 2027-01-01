@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, replace
+from functools import partial
 import json
 import math
 from operator import mul
@@ -48,6 +49,7 @@ from pathlib import Path
 import random
 import subprocess
 import sys
+import tempfile
 from typing import Sequence
 
 CITY_SITE_SCHEMA_V1 = "civvis-city-site-ranker-v1"
@@ -1720,7 +1722,7 @@ def run_dagger_rounds(
     l2_grid: Sequence[float] = DEFAULT_L2_GRID,
     seed: int = 7,
     allow_nonimproving: bool = False,
-    runner=subprocess.run,
+    runner=None,
 ) -> dict[str, object]:
     """Execute multi-round DAgger collection, deduplicated aggregation, and screening.
 
@@ -1738,6 +1740,10 @@ def run_dagger_rounds(
     4. Optionally runs `decision_corpus eval` on disjoint `eval_span` for the
        best promoted ranker.
     """
+    # Keep the CLI's JSON stdout separate from the collector's progress.
+    if runner is None:
+        runner = partial(subprocess.run, stdout=sys.stderr)
+
     if not dagger_betas:
         raise RankerTrainError("dagger_betas must contain at least one round")
     for beta in dagger_betas:
@@ -1800,7 +1806,8 @@ def run_dagger_rounds(
     active_ranker_path: Path | None = None
     best_artifact: dict[str, object] | None = None
     best_round: int | None = None
-    best_lift = float("-inf")
+    diagnostic_round: int | None = None
+    best_lift: float | None = None
     ranker_flag = _ranker_cli_flag_for_domain(domain)
 
     for r_idx, beta in enumerate(dagger_betas):
@@ -1854,14 +1861,15 @@ def run_dagger_rounds(
             round_ranker_path.write_text(
                 json.dumps(artifact, indent=2) + "\n", encoding="utf-8"
             )
-        if gate_ok and val_lift >= best_lift - 1e-12:
+        if gate_ok and (best_lift is None or val_lift >= best_lift - 1e-12):
             best_lift = val_lift
+            diagnostic_round = None
             best_round = r_idx
             best_artifact = artifact
             active_ranker_path = round_ranker_path
             promoted = True
         elif active_ranker_path is None and allow_nonimproving:
-            best_round = r_idx
+            diagnostic_round = r_idx
             best_artifact = artifact
             active_ranker_path = round_ranker_path
 
@@ -1880,7 +1888,7 @@ def run_dagger_rounds(
             }
         )
 
-    if best_artifact is None:
+    if best_artifact is None or active_ranker_path is None:
         summary_fail = {
             "domain": domain,
             "profile": profile,
@@ -1893,12 +1901,6 @@ def run_dagger_rounds(
         raise RankerTrainError(
             "no DAgger round cleared the held-out validation quality gate"
         )
-
-    dest = Path(out_path)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_name(dest.name + ".tmp")
-    tmp.write_text(json.dumps(best_artifact, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(dest)
 
     eval_report_path: str | None = None
     if eval_span is not None:
@@ -1916,23 +1918,40 @@ def run_dagger_rounds(
             "--jobs",
             str(jobs),
             ranker_flag,
-            str(dest),
-            "--out",
-            str(ev_out),
+            str(active_ranker_path),
         ]
         if turns is not None:
             ev_cmd.extend(["--turns", str(turns)])
-        res_ev = runner(ev_cmd, check=False)
-        if getattr(res_ev, "returncode", 1) != 0:
-            raise RankerTrainError(
-                f"decision_corpus unseen eval failed (rc={res_ev.returncode})"
-            )
+        # collect writes --out, but eval only writes --json. A zero
+        # exit status alone cannot distinguish a missing or stale report.
+        with tempfile.TemporaryDirectory(dir=work) as staging:
+            fresh = Path(staging) / ev_out.name
+            res_ev = runner([*ev_cmd, "--json", str(fresh)], check=False)
+            if getattr(res_ev, "returncode", 1) != 0:
+                raise RankerTrainError(
+                    f"decision_corpus unseen eval failed (rc={res_ev.returncode})"
+                )
+            try:
+                evaluated = json.loads(fresh.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise RankerTrainError(f"missing or invalid unseen eval report: {exc}") from exc
+            if (not isinstance(evaluated, dict) or evaluated.get("games") != ev_count
+                    or evaluated.get("start_seed") != ev_start):
+                raise RankerTrainError("unseen eval report does not match the requested seeds")
+            fresh.replace(ev_out)
         eval_report_path = str(ev_out)
+
+    dest = Path(out_path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(dest.name + ".tmp")
+    tmp.write_text(json.dumps(best_artifact, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(dest)
 
     summary = {
         "domain": domain,
         "profile": profile,
         "promoted_round": best_round,
+        "diagnostic_round": diagnostic_round,
         "best_val_gated_lift": best_lift,
         "out_ranker": str(dest),
         "unseen_eval_report": eval_report_path,
@@ -2066,6 +2085,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             if args.json:
                 print(json.dumps(summary, indent=2, sort_keys=True))
+            elif summary["promoted_round"] is None:
+                print(
+                    f"DAgger [{args.domain}/{args.profile}]: diagnostic round {summary['diagnostic_round']} "
+                    f"(no round passed) -> {summary['out_ranker']}"
+                )
             else:
                 print(
                     f"DAgger [{args.domain}/{args.profile}]: promoted round {summary['promoted_round']} "

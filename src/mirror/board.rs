@@ -47,7 +47,10 @@ pub(super) fn apply_finished_improvements(
     state_start: Option<usize>,
     snapshot: &mut Snapshot,
 ) {
-    for (start, end) in line_ranges_containing(raw, "\"improved\"") {
+    let mut rows = line_ranges_containing(raw, "\"improved\"");
+    // Every look comes to all of them, and most were finished before the last sweep.
+    drop_rows_before(raw, &mut rows, snapshot.turn);
+    for (start, end) in rows {
         if state_start.is_some_and(|limit| start > limit) {
             break;
         }

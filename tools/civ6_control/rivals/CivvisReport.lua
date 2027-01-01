@@ -189,6 +189,9 @@ local books = {
     {"ForwardSettle", "Expansion", "Same adaptive planner as JackOfAllTrades; founds new cities wherever another city pays back its cost.",
         "Match its city count early, watch which districts it stacks to spot its pivot, and keep pace in Science.",
         tip="ForwardSettle - Adaptive expansion playbook that founds new cities wherever they pay back their cost.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
+    {"RunUpTheScore", "Score", "Earn points from wonders and districts, then turn to Science or another open victory.",
+        "Contest early wonders and watch for Spaceports. When only Score can win, protect your border cities.",
+        tip="RunUpTheScore - Score specialist playbook.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
     {"HammerTime", "Industry", "Build an Industrial Zone core first, then use high Production to rush an open victory.",
         "Contest Great Engineers and keep your Production up. Pillage Industrial Zones if war breaks out.",
         tip="HammerTime (formerly ProdMaxxer) - Industry-first playbook that builds Production early to rush an open victory.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
@@ -246,7 +249,7 @@ local labels = {holy="Religion", tourist="Culture", moonshot="Science", swing="D
 -- Loading a report or restoring old history does not prove that the active
 -- player AI is evaluating our lists. Only a true strategy callback counts.
 local lineups = {site="civvis.ai lineup", mixed="Mixed AI Strategies", split="CIVVIS + Firaxis", strong="Strongest",
-    jack="JackOfAllTrades", forward="ForwardSettle", foundry="HammerTime"}
+    jack="JackOfAllTrades", forward="ForwardSettle", foundry="HammerTime", tally="RunUpTheScore"}
 for i, key in ipairs(lanes) do lineups[key] = books[i][1] end
 -- Only the opponents CIVVIS plays count here. A person can also be
 -- playing with AI bonuses, and a split opponent can be on another level.
@@ -566,7 +569,7 @@ local function attach()
         if app and not computer then engine, tip = "CIVVIS app", appTip end
     end
     Controls.RivalsButton:SetText(engine or "CIVVIS AI fix")
-    Controls.RivalsButton:SetToolTipString(tip or "Open CIVVIS AI fix status, offline Your Elo, Victory pace, and all 8 strategy playbooks.")
+    Controls.RivalsButton:SetToolTipString(tip or "Open CIVVIS AI fix status, offline Your Elo, Victory pace, and all 9 strategy playbooks.")
     if not Controls.RivalsButton:IsHidden() then return end
     local stack = ContextPtr:LookUpControl("/InGame/ReportsList/GlobalReportsStack")
     if stack then

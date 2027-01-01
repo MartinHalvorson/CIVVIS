@@ -566,7 +566,7 @@ impl DeclarationLedger {
     fn state_turn(line: &[u8]) -> Option<u32> {
         // The Single Player relay writes compact JSON. Skip its boards here
         // too. They can contain an entire menu of *possible* declarations.
-        let at = memchr::memmem::find(line, Self::TURN_ANCHOR.as_bytes())?;
+        let at = civvis::mirror::place_in_row(line, Self::TURN_ANCHOR)?;
         let before = &line[..at];
         let head = before
             .strip_suffix(b", ")

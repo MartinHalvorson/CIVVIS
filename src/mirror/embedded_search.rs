@@ -6,6 +6,8 @@
 //! the whole game. An infrequent reader scans its older gap the usual way.
 
 use super::line_hits;
+#[cfg(test)]
+use super::EVENTS_READ;
 
 type Range = (usize, usize);
 
@@ -79,8 +81,7 @@ impl Recent {
         needle: &str,
         out: &mut Vec<Range>,
     ) -> usize {
-        // Seven bytes always include a whole aligned four-byte word.
-        if needle.len() < WHOLE || needle.as_bytes().contains(&b'\n') {
+        if needle.len() < SHORTEST || needle.as_bytes().contains(&b'\n') {
             return line_hits(raw, from, needle, out);
         }
         let start = self.newest.start;
@@ -110,10 +111,41 @@ impl Recent {
             .hits(raw.as_bytes(), from, needle.as_bytes(), out);
         self.newest.end
     }
+
+    /// Where `needle` begins in `raw[row]`, counted from the row's start and in
+    /// order. `None` if that is quicker read: a short row, or an unindexed one.
+    pub(super) fn places(&self, raw: &str, row: Range, needle: &str) -> Option<Vec<usize>> {
+        let (start, end) = row;
+        if end - start < LONG || needle.len() < SHORTEST {
+            return None;
+        }
+        let frame = [
+            Some(&self.newest),
+            self.earlier.as_ref().map(|old| &old.last),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|frame| frame.start <= start && end <= frame.end)?;
+        let mut places = Vec::new();
+        frame.each(raw.as_bytes(), start, needle.as_bytes(), |hit| {
+            if hit + needle.len() <= end {
+                places.push(hit - start);
+            }
+        });
+        places.sort_unstable();
+        Some(places)
+    }
 }
 
 /// A run of this many bytes holds a whole word of the text wherever it lies.
 const WHOLE: usize = 7;
+
+/// One byte less does so in three of four positions. In the fourth it follows
+/// the first byte of a word, and that byte can be any of 256.
+const SHORTEST: usize = WHOLE - 1;
+
+/// To read a row that is shorter takes no longer than to look a word up.
+const LONG: usize = 16 * 1024;
 
 /// Words are told apart by their remainder. Lua has no cheaper mixing step.
 const BUCKETS: usize = 16381;
@@ -194,14 +226,54 @@ impl Frame {
         self.newlines = newlines;
     }
 
+    /// Every place from `from` on where `needle` begins, each once, in no order.
+    fn each(&self, raw: &[u8], from: usize, needle: &[u8], mut found: impl FnMut(usize)) {
+        // Only the entire literal, in the original bytes, is evidence.
+        let stands =
+            |hit: usize| raw.get(hit) == Some(&needle[0]) && raw[hit..self.end].starts_with(needle);
+        // Names begin alike and end apart, so look for the last seven bytes.
+        let tail = needle.len().saturating_sub(WHOLE);
+        for (skip, word) in needle.windows(4).enumerate().skip(tail) {
+            let mut word = self.heads[bucket(word.try_into().unwrap())] as usize;
+            while word != 0 {
+                let at = self.words + (word - 1) * 4;
+                // The words of a chain stand in it from the last to the first.
+                if at < from + skip {
+                    break;
+                }
+                word = self.previous[word - 1] as usize;
+                if stands(at - skip) {
+                    found(at - skip);
+                }
+            }
+        }
+        if needle.len() >= WHOLE {
+            return;
+        }
+        // At the start of the text the byte before is not part of a word.
+        if from + 3 == self.words && stands(from) {
+            found(from);
+        }
+        let first = bucket([0, needle[0], needle[1], needle[2]]);
+        for before in 0..256 {
+            let mut word = self.heads[(first + before) % BUCKETS] as usize;
+            while word != 0 {
+                let at = self.words + (word - 1) * 4;
+                if at + 1 < from {
+                    break;
+                }
+                word = self.previous[word - 1] as usize;
+                if stands(at + 1) {
+                    found(at + 1);
+                }
+            }
+        }
+    }
+
     /// The lines from `from` on, which is where one begins.
     fn hits(&self, raw: &[u8], from: usize, needle: &[u8], out: &mut Vec<Range>) {
         let base = out.len();
-        let mut record = |hit: usize| {
-            // Only the entire literal, in the original bytes, is evidence.
-            if !raw[hit..self.end].starts_with(needle) {
-                return;
-            }
+        self.each(raw, from, needle, |hit| {
             let line = self.newlines.partition_point(|&nl| self.start + nl < hit);
             let start = if line == 0 {
                 self.start
@@ -215,21 +287,7 @@ impl Frame {
             if hit + needle.len() <= end && out.last() != Some(&(start, end)) {
                 out.push((start, end));
             }
-        };
-        // Names begin alike and end apart, so look for the last seven bytes.
-        let tail = needle.len() - WHOLE;
-        for (skip, word) in needle.windows(4).enumerate().skip(tail) {
-            let mut word = self.heads[bucket(word.try_into().unwrap())] as usize;
-            while word != 0 {
-                let at = self.words + (word - 1) * 4;
-                // The words of a chain stand in it from the last to the first.
-                if at < from + skip {
-                    break;
-                }
-                word = self.previous[word - 1] as usize;
-                record(at - skip);
-            }
-        }
+        });
         // Different byte alignments can name the same line. Earlier calls
         // already appended their distinct lines in file order.
         out[base..].sort_unstable();
@@ -374,6 +432,135 @@ fn a_cut_text_is_searched_as_a_fresh_one() {
                     assert_eq!(index.hits(&short, from, needle, &mut got), short.len());
                     assert_eq!(got, fresh, "{needle:?} from {from}");
                 }
+            }
+        }
+    }
+}
+
+/// What the index says of a row is what reading the row says, wherever its words lie.
+#[test]
+fn a_row_is_searched_as_by_reading_it() {
+    let pieces = [
+        "\"turn\"",
+        "\"turn\":",
+        "\"seat\"",
+        "turn",
+        "\"tur",
+        "n\"",
+        "\"combat\":20,",
+        "\"",
+        "é",
+        " ",
+        "x",
+        "\r",
+        "\"turn",
+        "missin",
+    ];
+    let needles = [
+        "\"turn\"",
+        "\"seat\"",
+        "\"combat\"",
+        "turn\"\"",
+        "\"turn\"\"turn\"",
+        "xxxxxx",
+        "missing",
+        "absent",
+        "\"gp\"",
+    ];
+    let mut dice = crate::rng::Rng::new(7);
+    let (mut looked_up, mut found) = (0, 0);
+    for skew in 0..8 {
+        let mut index = Recent::default();
+        let mut log = format!("{}\n", "o".repeat(skew));
+        let mut before = 0;
+        for _ in 0..3 {
+            let from = log.len();
+            for long in [true, false] {
+                // On both sides of where a row is long.
+                let length = if long {
+                    LONG - 40 + dice.below(80)
+                } else {
+                    200
+                };
+                let row = log.len();
+                while log.len() - row < length {
+                    log.push_str(pieces[dice.below(pieces.len())]);
+                }
+                log.push('\n');
+            }
+            index.append(&log, from, line_ends(&log[from..]));
+            let mut rows = Vec::new();
+            line_hits(&log, 0, "", &mut rows);
+            for needle in needles {
+                for &(start, end) in &rows {
+                    let row = &log.as_bytes()[start..end];
+                    let Some(places) = index.places(&log, (start, end), needle) else {
+                        assert!(row.len() < LONG || start < before || needle.len() < SHORTEST);
+                        continue;
+                    };
+                    let read: Vec<usize> = (0..row.len())
+                        .filter(|&at| row[at..].starts_with(needle.as_bytes()))
+                        .collect();
+                    assert_eq!(places, read, "{needle:?} in {start}..{end}");
+                    looked_up += 1;
+                    found += places.len();
+                }
+                let (mut got, mut fresh) = (Vec::new(), Vec::new());
+                index.hits(&log, before, needle, &mut got);
+                line_hits(&log, before, needle, &mut fresh);
+                assert_eq!(got, fresh, "{needle:?} from {before}");
+            }
+            before = from;
+        }
+    }
+    assert!(looked_up > 60 && found > 5_000, "{looked_up} {found}");
+}
+
+/// The readers of a long board say of it what they say of the same text elsewhere.
+#[test]
+fn a_long_board_is_known_as_by_reading_it() {
+    use super::{cached_turn_hint, combat_line_may_match_in_log, json_may_have_value};
+    let path = std::path::Path::new("/seat/long-board.jsonl");
+    let units = "{\"combat\":20,\"turn\" : 5,\"kind\":\"UNIT_ROCK_BAND\"},".repeat(500);
+    let rows = [
+        format!("{{\"kind\":\"state\",\"units\":[{units}{{}}],\"turn\":7}}"),
+        format!("{{\"units\":[{units}{{}}],\"kind\" \t: \"combat\",\"turn\":17}}"),
+        format!("{{\"units\":[{units}{{}}],\"combat\":\"kind\",\"turn\":7.5}}"),
+        "{\"kind\":\"combat\",\"turn\":8}".to_string(),
+    ];
+    for skew in 0..4 {
+        let text = format!("{}\n{}\n", "o".repeat(skew), rows.join("\n"));
+        super::append_embedded_events(path, &text, true);
+        let raw = EVENTS_READ.with_borrow(|read| read.as_ref().unwrap().text.clone());
+        let mut lines = Vec::new();
+        line_hits(&raw, 0, "\"units\"", &mut lines);
+        assert_eq!(lines.len(), 3);
+        for range in lines {
+            let known = EVENTS_READ.with_borrow(|read| {
+                let index = &read.as_ref().unwrap().recent;
+                index.places(&raw, range, "\"turn\"").is_some()
+            });
+            assert!(known, "looked up, not read");
+            let row = &raw[range.0..range.1];
+            let elsewhere = row.to_string();
+            assert_eq!(
+                combat_line_may_match_in_log(&raw, range),
+                json_may_have_value(&elsewhere, "\"kind\"", "\"combat\"")
+            );
+            for turn in [3, 5, 7, 17] {
+                let possible = super::turn_may_match(&elsewhere, turn);
+                assert_eq!(cached_turn_hint(&raw, range, turn), Some(possible));
+            }
+            for word in [
+                "\"turn\":",
+                "\"UNIT_ROCK_BAND\"",
+                "\"combat\":\"",
+                "\"spy\"",
+                "\"BUILDING\"",
+            ] {
+                let read = elsewhere.find(word);
+                assert_eq!(super::place_in_row(row.as_bytes(), word), read, "{word}");
+                assert_eq!(super::place_in_row(elsewhere.as_bytes(), word), read);
             }
         }
     }

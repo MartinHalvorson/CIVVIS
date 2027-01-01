@@ -79,7 +79,7 @@ on:
       - src/mirror/state.rs
       - src/obs.rs
       - src/obs/map_tiles.rs
-      - src/pools.rs
+      - crates/civvis-runtime/src/pools.rs
       - src/server.rs
       - tools/civ6_embedded_orders.py
       - tools/test_civ6_embedded_orders.py

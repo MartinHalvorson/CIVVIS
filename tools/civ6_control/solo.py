@@ -176,11 +176,11 @@ def body_sha256(folder: Path) -> str | None:
 
 
 def specialist_lanes() -> dict[str, str]:
-    """The Hot Seat agents the mod offers too, each with its lane. It does not
-    offer RunUpTheScore yet (`strategies::BY_NAME_ONLY`)."""
+    """The adaptive seat and victory specialists shared by Hot Seat and the mod."""
     import hotseat_options
 
-    return {agent: lane for agent, lane in hotseat_options.AGENT_LANES.items() if agent != "tally"}
+    return {agent: lane for agent, lane in hotseat_options.AGENT_LANES.items()
+            if agent not in ("forward", "foundry")}
 
 
 def planner_lanes() -> dict[str, str]:

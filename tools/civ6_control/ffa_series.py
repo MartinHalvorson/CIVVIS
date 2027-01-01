@@ -24,7 +24,7 @@ from . import ffa_draft as draft, ffa_openings as audit
 MAPS = ("pangaea", "lakes", "seven_seas", "rich_highlands", "continents_islands",
         "highlands", "east_west", "primordial", "rich_riverlands", "tilted_axis")
 FIELDS = (
-    "tourist siege moonshot holy jack holy moonshot siege tourist",
+    "tourist siege moonshot holy jack tally forward foundry swing",
     "jack jack jack siege tourist moonshot holy swing foundry",
     "tourist foundry siege moonshot tourist siege moonshot jack tourist",
 )

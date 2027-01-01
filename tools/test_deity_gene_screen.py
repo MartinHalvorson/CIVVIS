@@ -1280,5 +1280,86 @@ class TestMultiBlockAndButterflyBias(unittest.TestCase):
                     ])
 
 
+class TestDeityNoDiploProductionCalibration(unittest.TestCase):
+    def test_deity_no_diplo_attaches_and_renders_live_scaled_t100_production(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ranking = _fixed_ranking(root)
+            hdr = _make_header(["settle-sooner"], turns=250, rival_mod="")
+            base_rows: list[dict] = []
+            arm_rows: list[dict] = []
+            for seed in range(1, 17):
+                b = _make_game_rows(
+                    seed,
+                    turn=190,
+                    trace=[
+                        {"turn": 80, "alive": True, "production": 95.0, "cities": 6},
+                        {"turn": 100, "alive": True, "production": 133.0, "cities": 7, "pop": 44, "science": 61.0, "techs": 25},
+                    ],
+                )
+                a = _make_game_rows(
+                    seed,
+                    turn=186,
+                    trace=[
+                        {"turn": 80, "alive": True, "production": 100.0, "cities": 6},
+                        {"turn": 100, "alive": True, "production": 143.0, "cities": 7, "pop": 45, "science": 63.0, "techs": 26},
+                    ],
+                )
+                base_rows.extend(b)
+                arm_rows.extend(a)
+            base_p = _write_jsonl(root / "base.jsonl", hdr, base_rows)
+            arm_p = _write_jsonl(root / "arm.jsonl", hdr, arm_rows)
+            manifest = {
+                "profile": "deity-no-diplo",
+                "mode": "paired",
+                "games": 16,
+                "start_seed": 1,
+                "baseline_jsonl": str(base_p),
+                "arms": [
+                    {
+                        "tag": "settle-sooner",
+                        "jsonl": str(arm_p),
+                        "baseline_was_on": False,
+                        "replaced_siblings": [],
+                    }
+                ],
+            }
+            report = dgs.analyze_manifest(
+                manifest,
+                prince_map=dgs.parse_prince_ranking(ranking),
+                bootstrap_samples=200,
+            )
+            pcal = report.get("production_calibration")
+            self.assertIsNotNone(pcal)
+            assert pcal is not None
+            self.assertAlmostEqual(pcal["field_mean"], 133.0, places=2)
+            self.assertAlmostEqual(pcal["live_mean"], 91.7, places=2)
+            expected_scale = 91.7 / 133.0
+            self.assertAlmostEqual(pcal["sim_to_live_scale"], expected_scale, places=5)
+            self.assertTrue(pcal["inflated"])
+
+            res = report["results"][0]
+            self.assertAlmostEqual(res["metrics"]["t100_production"]["delta"], 10.0, places=3)
+            cal = res.get("t100_production_calibrated")
+            self.assertIsNotNone(cal)
+            assert cal is not None
+            self.assertAlmostEqual(cal["delta"], 10.0 * expected_scale, places=3)
+            self.assertAlmostEqual(cal["mean_off"], 133.0 * expected_scale, places=3)
+
+            md = dgs.render_markdown(report)
+            self.assertIn("Turn-100 Production calibration:", md)
+            self.assertIn("t100 Prod Δ (live-cal", md)
+
+            # Profiles without production_100 in live_reference carry no production_calibration.
+            manifest_rhai = {**manifest, "profile": "rhai-5-live"}
+            report_rhai = dgs.analyze_manifest(
+                manifest_rhai,
+                prince_map=dgs.parse_prince_ranking(ranking),
+                bootstrap_samples=100,
+            )
+            self.assertNotIn("production_calibration", report_rhai)
+            self.assertNotIn("t100_production_calibrated", report_rhai["results"][0])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -54,6 +54,7 @@ sys.path.insert(0, str(HERE / "civ6_control"))
 
 import ai_bonuses  # noqa: E402
 import start_with_civ  # noqa: E402
+from strategy_roster import AGENTS  # noqa: E402
 
 FROZEN = bool(getattr(sys, "frozen", False))
 #: The harness flag this window runs (`civ6_hotseat.SCREEN_FREE_FLAG`; the test
@@ -71,7 +72,7 @@ SITE_URL = "https://civvis.ai/"
 REPORT_URL = "https://civvis.ai/home/?kind=issue#report"
 REPORT_LIMIT = 4500
 HELP_URL = "https://civvis.ai/github/blob/main/docs/CIV6_HOTSEAT_RELEASE.md"
-DOWNLOAD_URL = "https://civvis.ai/battle-civvis-ai-in-civ-6/"
+DOWNLOAD_URL = "https://civvis.ai/steam-mod-civvis-ai-fix/"
 RELEASE_CHECK_URL = "https://civvis.ai/github/releases/download/hotseat/SHA256SUMS.txt"
 #: Cushion between a bundle's build time and its GitHub release publish time so
 #: a newly published download never reports itself as outdated.
@@ -179,7 +180,7 @@ FIRAXIS_CROWDED_DIFFICULTIES = {
     FIRAXIS_DEITY: "DIFFICULTY_DEITY",
     FIRAXIS_PRINCE: "DIFFICULTY_PRINCE",
 }
-DEFAULT_TOP_AGENTS = ("holy", "tourist", "jack", "siege", "moonshot", "swing", "tally")
+DEFAULT_TOP_AGENTS = ("holy", "tourist", "jack", "siege", "moonshot", "swing", "tally", "forward", "foundry")
 #: What a quick game is, said before Play: CIVVIS's single-player game, not Civ
 #: VI's own Hot Seat defaults (`civ6_hotseat.QUICK_TABLE`; its words,
 #: `QUICK_TABLE_WORDS`, are held here by `test_the_quick_game_says_what_game_it_is`).
@@ -246,8 +247,8 @@ OPPONENTS = (
     ("jack", "The all-rounder in every seat", None),
     ("strongest", "The highest rated agent in every seat",
      "strongest,strongest,strongest,strongest,strongest"),
-    ("mix", "A mix of specialists (religion, culture, science, conquest)",
-     "jack,holy,tourist,moonshot,siege"),
+    ("mix", "A mix of specialists (score, religion, culture, science, conquest)",
+     "tally,holy,tourist,moonshot,siege"),
     ("each", "Choose each seat", None),
 )
 #: The preset that hands the five seats to the seat picker (`Options.seats`).
@@ -258,16 +259,9 @@ FIRAXIS = "firaxis"
 #: What each agent plays for, as the player reads it (`civ6_hotseat.AGENT_LANES`).
 LANE_WORDS = {"civvis": "all-rounder", "religious": "religion", "culture": "culture",
               "science": "science", "domination": "conquest", "diplomatic": "diplomacy",
-              "score": "highest score"}
+              "score": "highest score", "production": "industry", "expansion": "expansion"}
 #: Rows the picker sets: `civ6_hotseat.MANUAL_SEATS` (the test holds them together).
 SEATS = 5
-#: Every agent a seat can play: (handle, lane), as `civ6_hotseat.AGENT_HANDLES`
-#: and `AGENT_LANES` have them (the test holds them together). Spelled here so
-#: the window can start without importing the harness.
-AGENTS = {"jack": ("JackOfAllTrades", "civvis"), "holy": ("LeapOfFaith", "religious"),
-          "tourist": ("CultureShock", "culture"), "moonshot": ("MoonshotFactory", "science"),
-          "siege": ("SiegeTheDay", "domination"), "swing": ("SwingVote", "diplomatic"),
-          "tally": ("RunUpTheScore", "score")}
 SEAT_KEYS = tuple(AGENTS)
 #: The ELO Rankings page's ratings (`civ6_hotseat.PUBLISHED_ELO`): beside a
 #: checkout's `tools/`, or under the unpacked program in the bundle.
@@ -768,7 +762,7 @@ def opponents_note(opponents: str, ratings: dict[str, float] | None = None) -> s
         return (f"Seats the top-rated CIVVIS strategy ({handle}, {lane_word}{elo}) "
                 "in every CIVVIS row with zero AI cheats.")
     if opponents == "mix":
-        return ("Seats JackOfAllTrades, LeapOfFaith (religion), CultureShock (culture), "
+        return ("Seats RunUpTheScore (score), LeapOfFaith (religion), CultureShock (culture), "
                 "MoonshotFactory (science), and SiegeTheDay (conquest) — zero AI cheats.")
     return ""
 

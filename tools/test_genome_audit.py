@@ -236,6 +236,84 @@ class SyntheticAuditTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertIn("CIVVIS Genome & Force-List Audit", stdout.getvalue())
 
+    def test_orthogonal_prune_plan_isolates_clobbers_protects_operator_requests_and_filters_siblings(
+        self,
+    ) -> None:
+        extra_genes = SYNTHETIC_GENES_RS.replace(
+            'pub const GENES: &[Gene] = &[',
+            'pub const GENES: &[Gene] = &[\n'
+            '    Gene { tag: "alpha-3", field: "alpha_3", kind: Kind::OptIn, enable: AdvancedAi::enable_alpha_3, disable: AdvancedAi::disable_alpha_3 },\n'
+            '    Gene { tag: "quest-production", field: "quest_production", kind: Kind::OptIn, enable: AdvancedAi::enable_quest_production, disable: AdvancedAi::disable_quest_production },',
+        )
+        extra_ranking = (
+            SYNTHETIC_RANKING_MD
+            + "| 11 | `quest-production` | Operator quest rule | 1 \\| 1 | off | 1.0% | -5 | -6 | -4 | 16.2% | 16.7% | -0.50% | +0.00% | +0.00% |\n"
+            + "| 12 | `alpha-3` | Armed sibling gem | 1 \\| 3 | off | 99.0% | +10 | +9 | +8 | 17.0% | 16.5% | 0.50% | +0.00% | +0.00% |\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_fixture(
+                Path(tmp),
+                live="alpha-2,deadweight,gamma-2,quest-production\n",
+                hotseat="",
+                lanes={"science": "deadweight\n"},
+            )
+            (root / "src" / "ai" / "advanced" / "genes.rs").write_text(extra_genes, encoding="utf-8")
+            (root / "GENE_HEURISTIC_RANKING.md").write_text(extra_ranking, encoding="utf-8")
+
+            report = genome_audit.audit_repo(root)
+            plan = genome_audit.build_orthogonal_prune_plan(report)
+
+            # alpha-2 and gamma-2 are [FORCED WORSE] clobbers of default-ON alpha and gamma.
+            self.assertEqual(
+                [item["forced_tag"] for item in plan["forced_worse_clobbers"]],
+                ["alpha-2", "gamma-2"],
+            )
+            # deadweight is in negative_forced_candidates (not duplicated from alpha-2),
+            # while quest-production is protected as an OPERATOR_REQUESTS rule!
+            self.assertEqual(
+                [item["tag"] for item in plan["negative_forced_candidates"]],
+                ["deadweight"],
+            )
+            self.assertEqual(
+                [item["tag"] for item in plan["protected_operator_requests"]],
+                ["quest-production"],
+            )
+            self.assertEqual(
+                [item["tag"] for item in plan["lane_leak_duplicates"]],
+                ["deadweight"],
+            )
+            # alpha-3 has default-ON/armed family siblings so only truly orthogonal `gem` is included!
+            self.assertEqual(
+                [item["tag"] for item in plan["orthogonal_unarmed_winners"]],
+                ["gem"],
+            )
+            self.assertIn(
+                "--without alpha-2,gamma-2",
+                plan["verification_commands"]["screen_drop_forced_worse_clobbers"],
+            )
+            self.assertIn(
+                "--without deadweight",
+                plan["verification_commands"]["screen_drop_negative_forced"],
+            )
+            self.assertIn(
+                "--genes gem",
+                plan["verification_commands"]["screen_add_orthogonal_winners"],
+            )
+
+            buf_txt = io.StringIO()
+            with contextlib.redirect_stdout(buf_txt):
+                rc_txt = genome_audit.main(["--repo", str(root), "--prune-plan"])
+            self.assertEqual(rc_txt, 0)
+            self.assertIn("Orthogonal Prune & Deity Screening Plan", buf_txt.getvalue())
+            self.assertIn("Protected operator requests", buf_txt.getvalue())
+
+            buf_json = io.StringIO()
+            with contextlib.redirect_stdout(buf_json):
+                rc_json = genome_audit.main(["--repo", str(root), "--prune-plan", "--json"])
+            self.assertEqual(rc_json, 0)
+            payload = json.loads(buf_json.getvalue())
+            self.assertIn("prune_plan", payload)
+
 
 class LiveRepositoryAuditTests(unittest.TestCase):
     """Hold the shipped repository force lists to zero collisions and zero unknown tags."""
@@ -250,6 +328,14 @@ class LiveRepositoryAuditTests(unittest.TestCase):
 
     def test_repository_passes_check_collisions(self) -> None:
         self.assertEqual(genome_audit.collision_failures(self.report), [])
+
+    def test_repository_passes_check_deployment_collisions(self) -> None:
+        """Prevent deploy/live-force-on.txt or deploy/hotseat-force-on.txt from
+        silently clobbering a promoted DEPLOYMENT_GENOME sibling."""
+        self.assertEqual(
+            genome_audit.collision_failures(self.report, check_deployment_collisions=True),
+            [],
+        )
 
     def test_what_the_operator_asked_for_is_armed(self) -> None:
         """2026-12-24: a prune by ranking took `no-city-limit` and, for the

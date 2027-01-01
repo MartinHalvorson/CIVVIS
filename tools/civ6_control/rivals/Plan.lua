@@ -13,7 +13,7 @@ local function available(s, lane)
     return true
 end
 
-local function ranked(enabled, elo, religion)
+local function ranked(enabled, elo, religion, seats, seed)
     local choices = {}
     for _, lane in ipairs(lanes) do
         if enabled[lane] and (lane ~= "holy" or religion) then choices[#choices+1] = lane end
@@ -22,6 +22,12 @@ local function ranked(enabled, elo, religion)
         if elo[a] == elo[b] then return a < b end
         return elo[a] > elo[b]
     end)
+    -- Deal Score before checking the founder restrictions so a swap
+    -- cannot take the only religion seat away from its eligible leader.
+    if enabled.tally and seats and seats >= 3 then
+        local last = #choices + 1
+        table.insert(choices, seed % 2 == 1 and math.min(seats, last) or last, "tally")
+    end
     return choices
 end
 
@@ -39,7 +45,7 @@ local function mixedOpenings(config, order, excluded)
     end
     if not (allowed and blocked) then return dealt end
     local elo = ratings[reference(config.duel, config.enabled)]
-    local choices = ranked(config.enabled, elo, true)
+    local choices = ranked(config.enabled, elo, true, #order, config.seed)
     local width = math.min(#choices, #order)
     for i, id in ipairs(order) do
         dealt[id] = choices[1 + ((i - 1 + config.seed) % width)]
@@ -60,7 +66,8 @@ end
 local function draft(s, elo)
     if s.dealt and earlyReligion(s) and available(s, s.dealt) then return s.dealt end
     -- A late start, a closed religion race or no eligible founders.
-    local choices = ranked(s.enabled, elo, available(s, "holy"))
+    local mixed = s.mode == "mixed" or s.mode == "split"
+    local choices = ranked(s.enabled, elo, available(s, "holy"), mixed and s.seats, s.seed)
     if #choices == 0 then return "score" end
     local width = math.min(#choices, s.seats)
     return choices[1 + ((s.seat + s.seed) % width)]
@@ -90,7 +97,7 @@ end
 -- determines the scarce races. Count from the last computer seat so
 -- two Jacks do not both spend the opening chasing the same Prophet.
 local function adaptiveOpening(s)
-    if s.mode ~= "jack" or s.age >= 50 or s.turnLimit < 400 then return end
+    if (s.mode ~= "jack" and s.mode ~= "forward") or s.age >= 50 or s.turnLimit < 400 then return end
     local open, majors = s.enabled, s.originalMajors
     if majors < 2 or (majors >= 4 and s.era > 2 and not open.swing) then return end
     if open.moonshot and not (open.swing or open.tourist or open.holy) then return "moonshot" end
@@ -129,6 +136,20 @@ end
 -- JackOfAllTrades compares the opening prior to investments that can still
 -- pay. A faith bank is no longer evidence for religion once founding closes.
 local function choose(s, old)
+    -- The full planner keeps its original identity across the turn to Science.
+    -- Mirror it here in Standard turns (80 Online), including on reload.
+    local mixed = s.mode == "mixed" or s.mode == "split"
+    local elo = ratings[reference(s.duel, s.enabled)]
+    local picked = mixed and not old.opening and draft(s, elo)
+    local points = mixed and (old.opening == "tally" or picked == "tally")
+    if s.enabled.tally and (s.mode == "tally" or points) then
+        if 100 * s.age >= 32 * math.min(s.turnLimit, 500) then
+            for _, lane in ipairs({"moonshot", "swing", "tourist"}) do
+                if s.enabled[lane] then return lane, "tally" end
+            end
+        end
+        return "score", "tally"
+    end
     -- ProdMaxxer (production_first.rs) spends the first 48% of the
     -- shorter of the game clock and the speed clock building industry.
     -- Choose by time even when loading a save played by the companion.
@@ -139,7 +160,6 @@ local function choose(s, old)
         end
         return "score", "foundry"
     end
-    local elo = ratings[reference(s.duel, s.enabled)]
     local known = proven(s)
     local opening = old.opening
     if not opening then
@@ -147,7 +167,7 @@ local function choose(s, old)
             local culture = s.enabled.tourist and ((s.seat + s.seed) % 5 == 0 or not s.enabled.moonshot)
             opening = culture and "tourist" or "moonshot"
         else
-            opening = (s.mode == "mixed" or s.mode == "split" or s.mode == "strong") and draft(s, elo) or s.mode
+            opening = picked or (s.mode == "strong" and draft(s, elo)) or s.mode
             -- Between two players a religion needs only the other one's cities. In our Deity test duels it won five games of
             -- eight, the first on turn 58 (Online), and the simulator's ratings do not know that.
             if s.duel and opening ~= s.mode and available(s, "holy") then opening = "holy" end

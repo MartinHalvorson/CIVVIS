@@ -18,7 +18,7 @@ MODULE = "f" * 64
 
 
 def sample(lineup="site", ruleset=trial.RULESETS[0], *, late=False, live=False, traced=True, modes=()):
-    size = "MAPSIZE_STANDARD" if lineup == "site" else "MAPSIZE_DUEL"
+    size = "MAPSIZE_LARGE" if lineup == "site" else "MAPSIZE_DUEL"
     seats = trial.seats(size, lineup)
     board = (dict(origin=208, walled=True, map="InlandSea.lua", start_era="ERA_INFORMATION") if late else
              dict(origin=1, walled=False, map="Continents.lua", start_era="ERA_ANCIENT"))
@@ -32,7 +32,9 @@ def sample(lineup="site", ruleset=trial.RULESETS[0], *, late=False, live=False, 
     if lineup == "site":
         game["draw"] = ",".join(f"{s}={p}" for s, p in zip(seats, checks.rivals.site_ranks(), strict=True))
     if traced:
-        game["replay"] = dict(instrumented_lab_copy=True, frames=n + 1, replans=1, strategies=len(seats),
+        # In live play ForwardSettle and JackOfAllTrades share one lane.
+        strategies = len(set(checks.solo.planner_lanes().values())) if live and lineup == "site" else len(seats)
+        game["replay"] = dict(instrumented_lab_copy=True, frames=n + 1, replans=1, strategies=strategies,
                               rows=18, by_kind=dict(unit=18), replies_sha256="c" * 64,
                               dispatch=dict(frames=n + 1, rows=17, government_held=1, sha256="d" * 64))
     else:
@@ -74,7 +76,7 @@ class TrialCoverage(unittest.TestCase):
         result = self.check(examples())
         self.assertTrue(result["complete"])
         self.assertEqual((result["games"], result["reloads"]), (6, 1))
-        self.assertEqual(result["decisions_compared"], 3 * 15 + 3 * 3)
+        self.assertEqual(result["decisions_compared"], 3 * 19 + 3 * 3)
         self.assertEqual(result["rows_dispatched"], 6 * 17)
         self.assertEqual(result["replans_compared"], 6)
 
@@ -148,7 +150,7 @@ class TrialCoverage(unittest.TestCase):
                     game.exercise()
 
     def test_one_case_cannot_fill_a_different_gap(self):
-        for slot, item in enumerate(("ranked draw", "experimental draw", "workshop:forward",
+        for slot, item in enumerate(("ranked draw", "experimental draw", "later start",
                                      trial.RULESETS[1], trial.RULESETS[2], "unmodified game")):
             games = examples()
             games.pop(slot)
@@ -164,7 +166,7 @@ class TrialCoverage(unittest.TestCase):
 
     def test_a_claimed_strategy_count_does_not_prove_a_ranked_draw(self):
         games = examples()
-        games[1]["draw"] = ",".join(f"{s}=jack" for s in range(1, 8))
+        games[1]["draw"] = ",".join(f"{s}=jack" for s in games[1]["seats"])
         with self.assertRaisesRegex(ValueError, "missing ranked strategy"):
             self.check(games)
 

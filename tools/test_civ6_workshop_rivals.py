@@ -235,6 +235,7 @@ class RivalsBuild(unittest.TestCase):
             "JackOfAllTrades",
             "ForwardSettle",
             "HammerTime",
+            "RunUpTheScore",
             "MoonshotFactory",
             "CultureShock",
             "LeapOfFaith",
@@ -281,7 +282,7 @@ class RivalsBuild(unittest.TestCase):
         self.assertIn("Adaptive expansion playbook that founds new cities wherever they pay back their cost.", report)
         self.assertNotIn("Aggressive expansion playbook", report)
         self.assertEqual(report.count("Normal Civ VI rules; zero hidden cheats."), 2)
-        self.assertIn("Open CIVVIS AI fix status, offline Your Elo, Victory pace, and all 8 strategy playbooks.", report)
+        self.assertIn("Open CIVVIS AI fix status, offline Your Elo, Victory pace, and all 9 strategy playbooks.", report)
         self.assertNotIn("follows a rival religion", report)
         self.assertNotIn("Claim contested land early with aggressive Settlers", report)
         player_elo = (rivals.SOURCE / "PlayerElo.lua").read_text(encoding="utf-8")
@@ -392,10 +393,9 @@ class RivalsBuild(unittest.TestCase):
             self.assertTrue(deployed)
             self.assertEqual(dict(modes[4:]), {"strong": "Strongest", **deployed})
             self.assertEqual(set(install.AI_FIX_LINEUPS), {"mixed", "strong", "site", *deployed})
-            # Same order as the deployment roster at equal Elo. Jack
-            # and Forward share one seat in the watched table.
+            # Same order as the deployment roster at equal Elo.
             ratings = json.loads((rivals.DATA / "strategy_elo.json").read_text(encoding="utf-8"))["ratings"]
-            expected = sorted((k for k in deployed if k != "forward"), key=lambda k: -ratings[k]["elo"])
+            expected = sorted(deployed, key=lambda k: -ratings.get(k, {}).get("elo", float("-inf")))
             self.assertEqual(rivals.site_ranks(), expected)
             self.assertIn("local siteRanks = " + install.lua_value(expected), payload["CivvisRivals.lua"])
             # A leader's votes hold for every computer player: only for all-CIVVIS games.
@@ -1473,7 +1473,7 @@ class NativeLists(unittest.TestCase):
             self.assertNotEqual(sort_idx["CivvisBonuses"], 55)
             self.assertGreater(sort_idx["CivvisBonuses"], sort_idx["CivvisNetworkLineup"])
 
-    def test_setup_tooltips_clarify_offline_engine_and_all_eight_strategies(self):
+    def test_setup_tooltips_clarify_offline_engine_and_all_nine_strategies(self):
         sql = (rivals.SOURCE / "CivvisSetup.sql").read_text(encoding="utf-8")
         self.assertTrue(sql.isascii(), "CivvisSetup.sql must remain strictly ASCII for Civ VI")
         self.assertNotRegex(sql, r"(?i)\brivals?\b")
@@ -1490,6 +1490,7 @@ class NativeLists(unittest.TestCase):
             for key, expected in (
                 ("jack", "Balanced / Adaptive:"),
                 ("forward", "Expansion:"),
+                ("tally", "Score:"),
                 ("foundry", "Industry (formerly ProdMaxxer):"),
                 ("holy", "Religion (formerly HolyRoller):"),
                 ("tourist", "Culture (formerly TouristTrap):"),

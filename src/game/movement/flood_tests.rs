@@ -155,6 +155,25 @@ fn check_allowances(game: &Game, uid: u32, positions: &[Pos]) {
 }
 
 #[test]
+fn a_search_can_reuse_a_land_allowance_only_on_uniform_ground() {
+    let mut game = plain();
+    game.players[0].civ = "Rome".into();
+    for (kind, uniform) in [("knight", true), ("war_cart", false), ("berserker", false)] {
+        let uid = game.spawn_test_unit(kind, 0, (7, 7));
+        let unit = &game.units[&uid];
+        let moves = game.unit_max_moves(uid);
+        assert_eq!(game.flood_allowance_and_reach(unit).1, uniform, "{kind}");
+        assert_eq!(
+            game.flood_ordinary_allowance_for(unit, moves, false),
+            uniform.then_some(moves),
+            "{kind}"
+        );
+        assert_eq!(game.flood_ordinary_allowance_for(unit, moves, true), None);
+        game.remove_unit(uid);
+    }
+}
+
+#[test]
 fn chariots_distinguish_clear_ground_rough_ground_and_embarkation() {
     let mut game = plain();
     let [flat, hill, wood, coast, bridge, observed] =
@@ -203,6 +222,11 @@ fn emergency_allowance_applies_only_in_target_territory_and_expires() {
     });
     check_allowances(&game, uid, &[outside, inside]);
     let ordinary = game.unit_max_moves_at(uid, outside);
+    assert!(!game.flood_allowance_and_reach(&game.units[&uid]).1);
+    assert_eq!(
+        game.flood_ordinary_allowance_for(&game.units[&uid], ordinary, false),
+        None
+    );
     assert_eq!(game.unit_max_moves_at(uid, inside), ordinary + 1.0);
     // `EmergencyBuffs` has no Movement row for a City-State Emergency.
     game.active_emergencies[0].kind = "city_state".into();
@@ -242,4 +266,38 @@ fn linked_caps_use_the_peers_own_embarkation_and_mobility() {
         game.remove_unit(escort);
         game.remove_unit(builder);
     }
+}
+
+#[test]
+fn the_host_prices_the_current_turn_but_each_destination_prices_the_whole_column() {
+    let mut game = plain();
+    let (shore, sea) = ((7, 7), (8, 7));
+    game.map.tiles.get_mut(&sea).unwrap().terrain = crate::name!("coast");
+    let [escort, settler, ram] =
+        ["knight", "settler", "battering_ram"].map(|kind| game.spawn_test_unit(kind, 0, shore));
+    game.units.get_mut(&settler).unwrap().bonus_moves = 2.0;
+    game.bind_formation(&[escort, settler, ram]);
+    assert!(matches!(game.unit_moves_cap(escort), MovesCap::Slowest));
+
+    // The ram limits the column on land. At sea its extra movement cannot
+    // make the escort any faster, even on a return visit within the search.
+    game.units.get_mut(&ram).unwrap().bonus_moves = 1.0;
+    game.units.get_mut(&escort).unwrap().host_embarked = Some((shore, false));
+    std::sync::Arc::make_mut(&mut game.host_unit_facts).insert(
+        escort,
+        HostUnitFacts {
+            max_moves: Some(7.0),
+            ..Default::default()
+        },
+    );
+    assert_eq!(game.unit_max_moves(escort), 7.0);
+    assert_eq!(game.unit_max_moves_for(&game.units[&escort]), 7.0);
+    assert_eq!(game.unit_max_moves_at(escort, shore), 3.0);
+    assert_eq!(game.unit_max_moves_at(escort, sea), 2.0);
+    check_allowances(&game, escort, &[shore, sea]);
+
+    // The host reading was for the previous embarkation state.
+    game.units.get_mut(&escort).unwrap().host_embarked = Some((sea, true));
+    assert_eq!(game.unit_max_moves(escort), 3.0);
+    assert_eq!(game.unit_max_moves_for(&game.units[&escort]), 3.0);
 }

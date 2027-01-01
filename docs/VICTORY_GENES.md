@@ -2236,6 +2236,9 @@ other seats drawn from the other strategies. Games won of 100:
 | 3 | RunUpTheScore | 200 | 27.5 | **49.0** | +21.5 (6.0) |
 | 3 | MoonshotFactory | 200 | 24.5 | **48.0** | +23.5 (5.8) |
 
+With only one of the two versions at a table, on the same 250 maps for both, RunUpTheScore
+won 17.2 of 100 six-player games leaving and **41.6** staying: +24.4 (3.1).
+
 RunUpTheScore trails at turn 80, when it turns to Science, in about four games of five: it
 has spent its first turns on points. Choosing its victory freely from there, as
 JackOfAllTrades does, won 14.1 of the same 640 six-player games.

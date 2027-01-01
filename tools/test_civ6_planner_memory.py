@@ -414,6 +414,33 @@ class Memory(unittest.TestCase):
         self.assertEqual(bench.lua_bytes(code), expected)
 
     @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
+    def test_a_long_text_moves_the_same_from_every_byte_of_a_word(self):
+        memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
+        code = "local M,initial={},1\n" + memory.read_text(encoding="utf-8") + """
+        local m = M.new()
+        M.step = function() end
+        local t = {}
+        for i=1,9200 do t[i] = string.char(i*i*7%251) end
+        -- A stretch nobody ever wrote is zero as well.
+        local bytes = table.concat(t)
+        for _,n in ipairs({124,127,128,131,132,257,4095,4096,4099,4230,8300}) do
+            for d=0,3 do
+                for _,s in ipairs({4,5,6,7,130,131,133,300,301,302,303}) do
+                    M.write(m,1024,bytes)
+                    M.copy(m,1024+d,1024+s,n)
+                    local want = bytes:sub(1,d)..bytes:sub(s+1,s+n)..bytes:sub(d+n+1)
+                    assert(M.read(m,1024,#bytes)==want,n.." bytes from "..s.." to "..d)
+                end
+                M.write(m,1024,bytes)
+                M.copy(m,1024+d,40960+d,n)
+                local want = bytes:sub(1,d)..string.rep("\\0",n)..bytes:sub(d+n+1)
+                assert(M.read(m,1024,#bytes)==want,n.." zeros at "..d)
+            end
+        end
+        """
+        subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
+
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_partial_words_with_overlap_and_at_the_end_of_memory(self):
         memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
         code = "local M,initial={},1\n" + memory.read_text(encoding="utf-8") + """
