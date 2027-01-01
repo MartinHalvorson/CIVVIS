@@ -10,8 +10,9 @@
 //   node tools/site_wasm_frames.mjs /tmp/civvis.wasm --turns 100 --arrows --paths 5 --rewind 100
 //
 // `--arrows` uses tile sight and one turn of unit paths as on the page.
-// `--rewind 30` or `--rewind 100` adds a longer round trip as on a
-// smaller or larger machine. `--paths N` chooses a longer preview.
+// `--rewind 30` or `--rewind 100` adds two long round trips on a smaller
+// or larger machine, timing the first rewind and a second pass.
+// `--paths N` chooses a longer preview.
 // With no options the workload stays comparable to earlier profiles.
 //
 // By hand only: it needs a built or downloaded module, and a CI runner's clock
@@ -155,7 +156,7 @@ function arrows(ask, state, held, cursor) {
   const at = state.turn, paths = JSON.stringify(state.unit_future_paths);
   const save = ask("GET", "/save");
   if (REWIND >= at) throw new Error(`--rewind ${REWIND} needs at least ${REWIND} turns of play`);
-  for (const steps of REWIND ? [1, 10, REWIND] : [1, 10]) {
+  for (const steps of REWIND ? [1, 10, REWIND, REWIND] : [1, 10]) {
     if (steps >= at) continue;
     const times = [];
     for (const by of [-1, 1]) {

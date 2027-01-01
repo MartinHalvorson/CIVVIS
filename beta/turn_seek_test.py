@@ -26,7 +26,8 @@ def shipped() -> str:
     start = SETUP.index("const SEEK_INTERVAL_MS")
     end = SETUP.index("\n}\n", SETUP.index("function forgetLaterTurns(")) + 3
     pause = APP[APP.index("function updateSpecPauseButtons("):APP.index("\n}\n", APP.index("function toggleSpecPause(")) + 3]
-    return state + "\n" + pause + SETUP[start:end]
+    split = re.search(r"^const TURN_FITS_TWO_MS = .*?;", APP, re.M).group(0)
+    return state + "\n" + split + "\n" + pause + SETUP[start:end]
 
 
 # The engine: turn 1 to 60, eras begun on 1, 20 and 45, a round of play a turn.
@@ -63,7 +64,9 @@ const playback = () => ({labels: [], get textContent() { return this.labels.at(-
 const controls = {"seek-row": row, specpause: playback(), collapsepause: playback()};
 const document = {querySelectorAll: () => buttons, getElementById: id => controls[id], querySelector: () => arrows};
 let SPEC = true, newSimulationBusy = false, specFetchGeneration = 0, specFetchAbort = null, specFetching = true, specPending = {}, tileStore = {};
+const window = {__civvisBeta: true};
 let state = stateNow(), specPaused = true, panelsOwed = null;
+let turnCost = 0, mapFirst = false, panelsWithoutMap = false;
 const syncLiveClockRun = () => {}, paintLiveClock = () => {}, reportSpecStatus = () => {}, setPace = () => {};
 const isBattlefieldMapScript = id => id === "battlefield";
 const worldTransitionPending = () => false, workerGroundBakeCancelPending = () => {}, paintedQuery = () => tileStore ? "?have=x" : "?painted=";
@@ -71,7 +74,7 @@ const gameFinished = st => st.finished;
 const showNewSimulationError = error => errors.push(String(error.message || error));
 const specFetch = () => { if (!TURN_SEEK.step) loops.push(state.turn); };
 const adoptTiles = st => { tileStore = {}; return st; };
-const render = st => { drawn.push([st.turn, TURN_SEEK.drawing]); state = st; updateSpecPauseButtons(); syncTurnSeek(st); };
+let render = st => { drawn.push([st.turn, TURN_SEEK.drawing]); state = st; updateSpecPauseButtons(); syncTurnSeek(st); };
 async function fetchJSON(url, opts) {
   if (url.startsWith("/state")) { engine.reads = (engine.reads || []).concat(url); return stateNow(); }
   const body = JSON.parse(opts.body); engine.asked.push(body);
@@ -96,7 +99,7 @@ const off = () => buttons.map(b => b.disabled ? 1 : 0).join("");
 KEYBOARD = """
 let modal = false;
 const listeners = {}, cities = [], cycleCity = by => cities.push(by);
-const window = {addEventListener(type, listener) { listeners[type] = listener; }};
+window.addEventListener = (type, listener) => { listeners[type] = listener; };
 const screenHoldsKeyboard = () => modal, debuggerView = () => false;
 document.addEventListener = window.addEventListener;
 document.querySelector = selector => buttons.find(b => selector === `#seek-row button[data-seek="${b.dataset.seek}"]`);
@@ -281,6 +284,37 @@ class TheTurnButtonsMoveTheSimulation(unittest.TestCase):
         """)
         self.assertEqual(out, [[*range(29, 19, -1), *range(21, 31)], list(range(10, 201, 10)), [20, 30], []])
 
+    def test_a_slow_arrow_can_seek_during_the_panels_but_reads_only_after_them(self):
+        out = self.play("""
+            pace = 0; turnCost = 40;
+            const panels = [], paint = render;
+            render = st => {
+              if (panelsOwed || !mapFirst || !panelsWithoutMap || TURN_SEEK.paintDue) throw Error("wrong picture");
+              paint(st); panelsOwed = st;
+              setTimeout(() => {
+                panels.push([st.turn, engine.reads.length, loops.length]);
+                panelsOwed = null; turnCost += 40;
+              }, 15);
+            };
+            press("-10"); await advance(5);
+            const due = TURN_SEEK.paintDue;
+            await advance(7);
+            const first = [engine.asked.length, engine.reads.length, panelsOwed?.turn];
+            press("+10"); await settled();
+            console.log(JSON.stringify([due, first, panels, loops, mapFirst, TURN_SEEK.paintDue, errors]));
+        """)
+        self.assertEqual(out, [True, [2, 1, 29], [[29, 1, 0], [28, 2, 0], [29, 3, 0], [30, 4, 0]],
+                               [30], False, False, []])
+
+    def test_cancelling_a_queued_paint_gives_the_camera_its_refresh_back(self):
+        out = self.play("""
+            press("+1"); await advance(5);
+            const due = TURN_SEEK.paintDue;
+            endTurnSeek(); await settled();
+            console.log(JSON.stringify([due, TURN_SEEK.paintDue, drawn, errors]));
+        """)
+        self.assertEqual(out, [True, False, [], []])
+
     def test_press_between_map_and_panels_finishes_the_picture_first(self):
         out = self.play("""
             pace = 0;
@@ -350,11 +384,29 @@ class TheTurnButtonsMoveTheSimulation(unittest.TestCase):
                         "console.log(JSON.stringify([errors, loops, TURN_SEEK.step]));")
         self.assertEqual(out, [["no"], [30], None])
 
+    def test_the_first_read_after_a_rewind_replaces_repeated_turns_only_once(self):
+        between = """
+        const eventLogs = new Map(), chronicleServer = () => {}, REASON_KEEP = 6000;
+        let seenServerEvents = new Set(), seenServerEventsPrev = new Set(), reasoningAwaited = {};
+        let reasoningLog = {cursor: 3, world: 7, viewer: null,
+                            thoughts: [{id: 1, turn: 2}, {id: 2, turn: 3}, {id: 3, turn: 6}]};
+        """ + APP[APP.index("function absorbReasoning(st)"):APP.index("// Nobody reads the reasoning")]
+        out = self.play("""
+            forgetLaterTurns({turn: 5});
+            const read = (cursor, thoughts) => absorbReasoning({seed: 7, ai_reasoning: {cursor, thoughts}});
+            read(3, []);
+            read(5, [{id: 3, turn: 2}, {id: 4, turn: 3}, {id: 5, turn: 4}]);
+            read(6, [{id: 6, turn: 4}]);
+            console.log(JSON.stringify([reasoningLog.thoughts.map(t => t.id), reasoningAwaited]));
+        """, between)
+        self.assertEqual(out, [[1, 4, 5, 6], None])
+
     def test_the_logs_let_go_of_what_has_yet_to_happen(self):
         between = """
         let eventLogs = new Map([["7:spectator", [{turn: 25, text: "b"}, {turn: 20, text: "a"}, {turn: 3, text: "c"},
           {turn: 1, text: "A new world begins with seed 7."}]]]), chronicled = 0;
         let seenServerEvents = new Set(["7:spectator|25|War|b", "7:spectator|3|War|c"]), seenServerEventsPrev = new Set(["7:spectator|20|War|a"]);
+        let reasoningAwaited = null;
         const reasoningLog = {thoughts: [{turn: 3}, {turn: 20}]}, chronicleServer = () => { chronicled++; };
         """
         out = self.play("forgetLaterTurns({turn: 20}); const at20 = eventLogs.get('7:spectator').map(e => e.turn);"

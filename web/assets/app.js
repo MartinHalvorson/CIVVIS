@@ -8348,7 +8348,7 @@ let lastSpecFrameAt = Date.now();
 let specRestUntil = 0; // a finished world is asked about at a rest (`heldFinishedWorld`)
 // The turn buttons' presses, and the one being carried out (app_setup.js). The
 // loop below asks for nothing while there is one: it would play on past it.
-const TURN_SEEK = {step: null, steps: [], pressed: null, held: null, wake: null, stop: false, run: 0, drawing: false};
+const TURN_SEEK = {step: null, steps: [], pressed: null, held: null, wake: null, stop: false, run: 0, drawing: false, paintDue: false};
 function specFetch() {
   if (!SPEC || specFetching || specPending || TURN_SEEK.step || worldTransitionPending()) return;
   if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
@@ -32983,6 +32983,16 @@ function absorbReasoning(st) {
   reasoningLog.cursor = delta.cursor;
   reasoningLog.dropped = delta.dropped || 0;
   reasoningLog.truncatedTurns = delta.truncated_turns || 0;
+  // Replaying from an earlier mark or refilling an empty journal can
+  // bring back whole turns the panel still has, under fresh ids. This
+  // can be the first read after the panel has been folded for a while.
+  if (reasoningLog.rewound) {
+    const first = delta.thoughts.find(thought => thought.id > held);
+    if (first) {
+      while (reasoningLog.thoughts.at(-1)?.turn >= first.turn) reasoningLog.thoughts.pop();
+      reasoningLog.rewound = false;
+    }
+  }
   for (const thought of delta.thoughts) if (!(thought.id <= held)) reasoningLog.thoughts.push(thought);
   if (reasoningLog.thoughts.length > REASON_KEEP) {
     reasoningLog.thoughts.splice(0, reasoningLog.thoughts.length - REASON_KEEP);
@@ -39821,6 +39831,9 @@ function animTick(now) {
     drawAnimationFrame(true); paintMiniWithCamera(now, true);
     return;
   }
+  // A turn fetched by an arrow is about to paint at this same refresh.
+  // Move the camera above, but leave the old turn off the canvas.
+  if (state.trail && TURN_SEEK.paintDue && !userCameraMoving && !followCameraMoving && !handOnCamera(now)) return;
   const spinning = spinRunning();
   const active = cameraMoving || anim.moves.size > 0 || anim.slotMoves.size > 0 || anim.floats.length > 0 ||
     anim.sparks.length > 0 || anim.deaths.length > 0 || anim.strike ||

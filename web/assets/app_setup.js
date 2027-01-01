@@ -272,11 +272,28 @@ async function drawSoughtTurn(turn, mine) {
     if (whole) tileStore = null;
     const st = await fetchJSON(`/state${paintedQuery()}&seek=1`);
     if (!mine() || st.seed !== state?.seed) return;
+    TURN_SEEK.paintDue = true;
     await new Promise(requestAnimationFrame);
-    if (!mine() || st.seed !== state?.seed) return;
+    if (!mine()) return;
+    TURN_SEEK.paintDue = false;
+    if (st.seed !== state?.seed) return;
     try { adoptTiles(st); } catch (error) { if (whole) throw error; continue; }
+    // A slow Lightning turn can draw the same two pictures as live
+    // play. Start the next seek while its panels finish. The read above
+    // waits for them, and the last step waits here before handing back.
+    const lightning = specPace() === 0 && window.__civvisBeta &&
+        (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch");
+    const began = performance.now();
+    mapFirst = panelsWithoutMap = lightning && turnCost > TURN_FITS_TWO_MS;
     TURN_SEEK.drawing = true;
-    try { render(st); } finally { TURN_SEEK.drawing = false; }
+    try { render(st); } finally { TURN_SEEK.drawing = mapFirst = false; }
+    if (lightning) turnCost = performance.now() - began;
+    if (panelsOwed && (TURN_SEEK.stop || turnSeekReached(TURN_SEEK.step))) {
+      while (panelsOwed) {
+        await new Promise(requestAnimationFrame);
+        if (!mine()) return;
+      }
+    }
     return true;
   }
 }
@@ -292,6 +309,7 @@ function stopTurnSeek() {
 // Nothing is on its way any more, whatever was asked for.
 function endTurnSeek() {
   TURN_SEEK.run++;
+  TURN_SEEK.paintDue = false;
   TURN_SEEK.wake?.();
   TURN_SEEK.held = TURN_SEEK.step = TURN_SEEK.pressed = null;
   TURN_SEEK.steps = [];
@@ -331,6 +349,8 @@ function forgetLaterTurns(st) {
   const before = seen => new Set([...seen].filter(key => Number(key.split("|")[1]) < st.turn));
   seenServerEvents = before(seenServerEvents);
   seenServerEventsPrev = before(seenServerEventsPrev);
+  reasoningAwaited = null;
+  reasoningLog.rewound = true;
   reasoningLog.thoughts = reasoningLog.thoughts.filter(thought => thought.turn < st.turn);
   chronicleServer(st);
 }
