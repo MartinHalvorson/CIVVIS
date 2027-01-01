@@ -6,16 +6,14 @@ use super::*;
 /// Give every incremental host ledger a seekable view of exactly the
 /// journal the mirror read, including when there is no filesystem.
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn open_events(path: &Path) -> std::io::Result<(std::fs::File, Option<u64>)> {
+fn open_events(path: &Path) -> std::io::Result<(std::fs::File, Option<u64>)> {
     let file = std::fs::File::open(path)?;
     let length = file.metadata().ok().map(|meta| meta.len());
     Ok((file, length))
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(super) fn open_events(
-    path: &Path,
-) -> std::io::Result<(impl std::io::Read + std::io::Seek, Option<u64>)> {
+fn open_events(path: &Path) -> std::io::Result<(impl std::io::Read + std::io::Seek, Option<u64>)> {
     struct Bytes(std::rc::Rc<String>);
     impl AsRef<[u8]> for Bytes {
         fn as_ref(&self) -> &[u8] {
@@ -25,6 +23,84 @@ pub(super) fn open_events(
     let text = mirror::read_events(path)?;
     let length = text.len() as u64;
     Ok((std::io::Cursor::new(Bytes(text)), Some(length)))
+}
+
+/// If the journal opens but its length cannot be read, the aluminum
+/// history keeps its place. The other ledgers start over from byte zero.
+pub(super) enum MissingLength {
+    Reset,
+    Keep,
+}
+
+impl MissingLength {
+    fn truncated(self, length: Option<u64>, offset: u64) -> bool {
+        match self {
+            Self::Reset => length.unwrap_or(0) < offset,
+            Self::Keep => length.is_some_and(|size| size < offset),
+        }
+    }
+}
+
+/// Visit only newly completed rows that can matter to this ledger. The
+/// Workshop can use its journal index. A native file may still be growing,
+/// so advance by original bytes, including CRLF, and stop before a partial row.
+pub(super) fn refresh_events<L: Default, const N: usize>(
+    ledger: &mut L,
+    events: &Path,
+    markers: [&str; N],
+    missing: MissingLength,
+    cursor: fn(&mut L) -> &mut u64,
+    read: fn(&mut L, &[u8]),
+) {
+    #[cfg(target_arch = "wasm32")]
+    if indexed_events(ledger, events, &markers, cursor, read) {
+        return;
+    }
+    use std::io::{Seek, SeekFrom};
+    let Ok((mut file, length)) = open_events(events) else {
+        return;
+    };
+    if missing.truncated(length, *cursor(ledger)) {
+        *ledger = L::default();
+    }
+    if file.seek(SeekFrom::Start(*cursor(ledger))).is_err() {
+        return;
+    }
+    let needles = markers.map(memchr::memmem::Finder::new);
+    complete_rows(std::io::BufReader::with_capacity(64 * 1024, file), |row| {
+        *cursor(ledger) += row.len() as u64;
+        if needles.iter().any(|needle| needle.find(row).is_some()) {
+            read(ledger, row);
+        }
+    });
+}
+
+/// Most rows fit entirely in one block. Only a row crossing a block
+/// boundary needs its own buffer, including a marker split across blocks.
+fn complete_rows(mut input: impl std::io::BufRead, mut visit: impl FnMut(&[u8])) {
+    let mut partial = Vec::new();
+    loop {
+        let block = match input.fill_buf() {
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) | Ok([]) => return,
+            Ok(bytes) => bytes,
+        };
+        let mut start = 0;
+        for end in memchr::memchr_iter(b'\n', block) {
+            let row = &block[start..=end];
+            if partial.is_empty() {
+                visit(row);
+            } else {
+                partial.extend_from_slice(row);
+                visit(&partial);
+                partial.clear();
+            }
+            start = end + 1;
+        }
+        partial.extend_from_slice(&block[start..]);
+        let used = block.len();
+        input.consume(used);
+    }
 }
 
 /// A ledger's necessary literals are already searchable in the Workshop

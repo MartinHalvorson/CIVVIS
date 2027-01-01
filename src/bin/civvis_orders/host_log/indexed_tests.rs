@@ -1,6 +1,6 @@
 //! Compare the Workshop's indexed receipt rows with a sequential host reader.
 
-use super::{indexed_events, BarterShortLedger};
+use super::{complete_rows, indexed_events, refresh_events, BarterShortLedger, MissingLength};
 use std::path::Path;
 
 #[derive(Default)]
@@ -19,6 +19,68 @@ impl Reader {
             |r, line| r.rows.push(line.to_vec()),
         )
     }
+
+    fn stream(&mut self, file: &Path) {
+        refresh_events(
+            self,
+            file,
+            ["_refused", "unit_lost"],
+            MissingLength::Reset,
+            |r| &mut r.offset,
+            |r, line| r.rows.push(line.to_vec()),
+        )
+    }
+}
+
+#[test]
+fn block_boundaries_never_split_or_complete_a_row() {
+    let log = b"\n\xff_refused\r\nunit_lost\n\r\nboth_refused unit_lost\npart_refused\r";
+    let expected: Vec<_> = log
+        .split_inclusive(|&b| b == b'\n')
+        .filter(|line| line.ends_with(b"\n"))
+        .collect();
+    for size in 1..=log.len() + 1 {
+        let mut got = Vec::new();
+        let input = std::io::BufReader::with_capacity(size, &log[..]);
+        complete_rows(input, |row| got.push(row.to_vec()));
+        assert_eq!(got, expected, "buffer size {size}");
+    }
+}
+
+#[test]
+fn the_native_cursor_counts_unmatched_lines_and_retries_only_the_partial_row() {
+    let file = std::env::temp_dir().join(format!("ledger-blocks-{}.jsonl", std::process::id()));
+    let mut reader = Reader::default();
+    // Split the first marker between blocks and put both markers in the
+    // same row. It must arrive exactly once with the original terminator.
+    let first = format!("{}unit_lost war_refused\r\n", "x".repeat(65532));
+    let prefix = format!("{first}\n{}\n", "y".repeat(180_000));
+    std::fs::write(&file, format!("{prefix}step_refused\r")).unwrap();
+    reader.stream(&file);
+    reader.stream(&file);
+    assert_eq!(reader.offset, prefix.len() as u64);
+    assert_eq!(reader.rows, [first.as_bytes()]);
+    let appended = format!("{prefix}step_refused\r\nunrelated\n");
+    std::fs::write(&file, &appended).unwrap();
+    reader.stream(&file);
+    assert_eq!(reader.rows, [first.as_bytes(), b"step_refused\r\n"]);
+    assert_eq!(reader.offset, appended.len() as u64);
+    std::fs::write(&file, "unit_lost\n").unwrap();
+    reader.stream(&file);
+    assert_eq!(reader.rows, [b"unit_lost\n"]);
+    assert_eq!(reader.offset, 10);
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn unknown_file_lengths_preserve_each_ledgers_reset_rule() {
+    assert!(MissingLength::Reset.truncated(None, 8));
+    assert!(!MissingLength::Keep.truncated(None, 8));
+    for policy in [MissingLength::Keep, MissingLength::Reset] {
+        assert!(policy.truncated(Some(7), 8));
+    }
+    assert!(!MissingLength::Reset.truncated(None, 0));
+    assert!(!MissingLength::Keep.truncated(Some(8), 8));
 }
 
 #[test]
