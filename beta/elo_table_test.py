@@ -324,7 +324,7 @@ class OneTable(unittest.TestCase):
         # count (for the week) ...").
         home = PAGES["home"]
         main = cut(home, '<main class="shell">', "</main>")
-        self.assertEqual(re.findall(r"<section [^>]*\bid=\"([\w-]+)\"", main), ["elo", "games", "watch"])
+        self.assertEqual(re.findall(r"<section [^>]*\bid=\"([\w-]+)\"", main), ["series", "elo", "games", "watch"])
         section = cut(home, '<section class="res-block home-elo" id="elo" aria-labelledby="home-elo-title" hidden>', "</section>")
         # Its title (operator 2026-12-10: "change elo rankings to ELO
         # Leaderboard: Civ 6 no-cheat AI (and swaps to ...Civ 6 AI)").
