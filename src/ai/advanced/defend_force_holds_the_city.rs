@@ -1313,7 +1313,7 @@ impl AdvancedAi {
             })
             .collect();
         let here = g.units[&uid].pos;
-        stands.sort_unstable_by_key(|&p| (g.wdist(here, p), g.wdist(p, at), p));
+        stands.sort_by_key_shared(|&p| (g.wdist(here, p), g.wdist(p, at), p));
         for stand in stands {
             let step = g.route_step_avoiding_when(uid, stand, |p| {
                 g.wdist(p, at) > HOLD_RADIUS
