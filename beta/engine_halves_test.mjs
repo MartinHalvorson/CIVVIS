@@ -707,6 +707,35 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
     assert.deepEqual(joins.told.at(-1), { codeKept: true });
     assert.deepEqual(await go(joins), { k: "C", n: 3 }, "the same engine goes on");
   }
+  // In Safari the page reads what the cache holds and hands it over: joined as
+  // well, and this thread asks for nothing. What the page could not read, or has
+  // not in time, it asks for itself.
+  {
+    const cached = { ...others, "first.wasm": file }, hands = (one, files, bring) => {
+      one.say({ engineFiles: Object.keys(files) });
+      for (const [engineFile, bytes] of Object.entries(files)) if (bring(engineFile)) one.say({ engineFile, bytes: bytes && Uint8Array.from(bytes).buffer });
+    };
+    for (const [bring, gone, asks] of [[() => true, [], []], [() => true, ["first.wasm"], ["first.wasm"]], [(name) => name !== names[2], [], [names[2]]]]) {
+      const safari = thread({}, cached, 1, {});
+      safari.say(said({ held: true, opens: false }));
+      hands(safari, Object.fromEntries(names.map((name) => [name, gone.includes(name) ? null : cached[name]])), bring);
+      assert.deepEqual([await go(safari), await go(safari, LONG)], [{ k: "C", n: 1 }, { k: "R", n: 2 }]);
+      assert.deepEqual([safari.told, safari.fetched], [[{ attempt: 0, done: true, joined: true }], asks.map((name) => [name, "only-if-cached"])]);
+    }
+    // The engine as it is, where that lies there; and another build's under its
+    // address is not run.
+    const whole = thread({}, {}, 1, {});
+    hands(whole, { [url]: ENGINE }, () => true);
+    assert.deepEqual([await go(whole), await go(whole, LONG), whole.told, whole.fetched], [{ k: "C", n: 1 }, { k: "R", n: 2 }, [{ attempt: 0, done: true, held: true }], []]);
+    const wrong = thread({ "engine.wasm": ENGINE }, {}, 1, {});
+    hands(wrong, { [url]: other }, () => true);
+    assert.deepEqual([await go(wrong), wrong.fetched.map(([name]) => name)], [{ k: "C", n: 1 }, ["engine.wasm"]]);
+    // An older engine, which this one is made of.
+    const older = thread({ "delta.bin": make(other, ENGINE) }, {}, 1, {});
+    older.say({ engineFrom: { held: "elder.wasm", delta: "delta.bin" } });
+    hands(older, { "elder.wasm": other }, () => true);
+    assert.deepEqual([await go(older), older.told.at(-1), older.fetched.map(([name]) => name)], [{ k: "C", n: 1 }, { attempt: 0, done: true, patched: true }, ["delta.bin"]]);
+  }
   // One of them gone from the cache, or another build's there: they are taken as
   // they come, and there is no one engine to keep code for.
   const [a_, b_, c_, ...rest_] = tool.halved(tool.engineOf(other), Uint8Array.from([0, 0, 0, 0, 0, 1, 1, 1]), [has, more, more_, more_]).files;

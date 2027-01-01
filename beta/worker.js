@@ -73,10 +73,11 @@ const TOLD_EVERY_MS = 250;
 async function download(wasmUrl) {
   const from = engineFrom;
   engineFrom = null;
-  if (halves && halves.held && self.navigator.userAgentData) {
+  const whole = handed.has(wasmUrl);
+  if (whole || halves && halves.held && (self.navigator.userAgentData || handed.size)) {
     try {
-      const result = await joined(wasmUrl, halves.parts);
-      tell({ attempt: 0, done: true, joined: true });
+      const result = await joined(wasmUrl, whole ? wasmUrl : halves.parts);
+      tell({ attempt: 0, done: true, [whole ? "held" : "joined"]: true });
       return result;
     } catch (_) {
       // One of them has gone from the cache: they are taken as they come.
@@ -1051,10 +1052,35 @@ function applyEngineDelta(old, delta) {
   return out;
 }
 
+// What the page reads of the engine for this thread (`ENGINE_FILES` in shim.js).
+//
+// Safari passes what a worker fetches through the page's thread. That one is
+// drawing its first map just then, so each `fetch` here stood still until it
+// had a moment, and so did each answer: an engine that lay in the cache in its
+// parts was ready to run 575 ms after the page was opened. The page asks for
+// them before it has anything to draw, and it is at 180 ms.
+//
+// By address: what will be the file's bytes, or null if the page could not
+// read it, or has not in the time a line is given. This thread then asks.
+const handed = new Map();
+function handOver({ engineFiles, engineFile, bytes }) {
+  for (const url of engineFiles || []) {
+    let come;
+    const file = new Promise((resolve) => { come = resolve; });
+    setTimeout(come, STALL_MS, null);
+    handed.set(url, { file, come });
+  }
+  if (engineFile && handed.has(engineFile)) handed.get(engineFile).come(bytes ? new Uint8Array(bytes) : null);
+}
+
 // An engine this browser holds: out of its cache or not at all, since the old
 // one is never downloaded to make the new one. It may lie there in its parts.
 async function engineHeld(held) {
-  const kept = (url) => fetchedWhole("the engine held", url, { cache: "only-if-cached", mode: "same-origin" });
+  const kept = async (url) => {
+    const brought = handed.get(url), bytes = brought && await brought.file;
+    handed.delete(url);
+    return bytes || fetchedWhole("the engine held", url, { cache: "only-if-cached", mode: "same-origin" });
+  };
   return Array.isArray(held) ? wholeEngine(...await Promise.all(held.map(kept))) : kept(held);
 }
 
@@ -1081,11 +1107,14 @@ function wantedOf(wasmUrl) {
 
 // The whole engine out of its parts, which are all in the browser's cache. It
 // starts no sooner than they do, but it is the engine whose compiled code the
-// browser can keep ("compiled code, for the next visit").
-async function joined(wasmUrl, parts) {
-  const wanted = wantedOf(wasmUrl), bytes = await engineHeld(parts);
-  if (await versionOf(bytes) !== wanted) throw new Error("the joined engine is not this build's");
-  return WebAssembly.instantiate(bytes, {});
+// browser can keep ("compiled code, for the next visit"), and one module where
+// the page brings them. Or the engine as it is, where that is what lies there.
+// It is compiled while its version is read: neither takes this thread's time.
+async function joined(wasmUrl, held) {
+  const wanted = wantedOf(wasmUrl), bytes = await engineHeld(held);
+  const [version, result] = await Promise.all([versionOf(bytes), WebAssembly.instantiate(bytes, {})]);
+  if (version !== wanted) throw new Error("the joined engine is not this build's");
+  return result;
 }
 
 async function patched(wasmUrl, from) {
@@ -1282,6 +1311,10 @@ self.onmessage = async (event) => {
   }
   if (event.data.engineHeld) {
     keepCode(event.data.engineHeld);
+    return;
+  }
+  if (event.data.engineFiles || event.data.engineFile) {
+    handOver(event.data);
     return;
   }
   // (What a thread is for that an engine's has started: "code made aside".)
