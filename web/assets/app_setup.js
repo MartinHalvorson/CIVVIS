@@ -2439,7 +2439,7 @@ if (responsiveTypeRoots.size && !responsiveTypeFrame) responsiveTypeFrame = requ
 const HUD_TEXT_WIDTH_CACHE = new Map();
 let hudTextWidthFontStatus = "";
 function widestPlayerHudTextCached(cells, typeSize) {
-  const fontStatus = (typeof document !== "undefined" && document.fonts?.status) || "";
+  const fontStatus = typeof document !== "undefined" ? pageFontsStatus() : "";
   if (fontStatus !== hudTextWidthFontStatus) { HUD_TEXT_WIDTH_CACHE.clear(); hudTextWidthFontStatus = fontStatus; }
   const seen = new Set(), read = [];
   let widest = 0;
