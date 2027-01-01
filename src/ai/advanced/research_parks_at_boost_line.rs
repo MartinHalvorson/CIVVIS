@@ -29,6 +29,11 @@
 //!      wonder/unit head, active Builder for `<= 2` improvements, city growing
 //!      by 1 citizen, walking/queued Settler or Trader, or actively studied
 //!      cross-trigger tech/civic).
+//! - A node waits once, for the turns forecast when it was first parked. The
+//!   forecast assumes the Builder goes to the missing Mine and the city starts
+//!   on time; made afresh each turn it read "2 turns" for as long as they did
+//!   not. In 55 filmed Series 5 seats 182 nodes were parked for a forecast 2.9
+//!   turns and waited 9.1 on average: Apprenticeship 13.5 turns in 22 seats.
 //! - Switches to the highest-value available alternative (`!= N`) that is not
 //!   itself at an imminent boost line (preferring already-boosted nodes). If no
 //!   such alternative exists, finishes `N` normally without stalling.
@@ -68,6 +73,10 @@ impl AdvancedAi {
         }
         let (eta, trigger) = self.node_boost_park_reason(g, pid, plan, node, techs)?;
         let alt = self.pick_parking_alternative(g, pid, plan, node, techs)?;
+        self.research_park_deadlines
+            .borrow_mut()
+            .entry((techs, node))
+            .or_insert(g.turn + eta.ceil().max(1.0) as u32);
         if self.journal().wants(crate::reasoning::Level::Decision) {
             let kind = if techs { "research" } else { "civic" };
             let boost_kind = if techs { "Eureka" } else { "Inspiration" };
@@ -155,6 +164,14 @@ impl AdvancedAi {
         techs: bool,
     ) -> Option<(f64, String)> {
         if self.node_is_protected_from_parking(g, pid, plan, node, techs) {
+            return None;
+        }
+        let waited_out = self
+            .research_park_deadlines
+            .borrow()
+            .get(&(techs, node))
+            .is_some_and(|deadline| g.turn >= *deadline);
+        if waited_out {
             return None;
         }
         let boost = if techs {

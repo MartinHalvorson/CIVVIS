@@ -80,7 +80,7 @@ pub(super) fn read_requested(
         Some(pair) => pair,
         None => (super::state_from_text(line).ok()?, None),
     };
-    if state.turn != turn {
+    if !state.is_state_event || state.turn != turn {
         return None;
     }
     remember_board(raw, range, &state, record);
@@ -719,6 +719,10 @@ impl EventsRead {
         follow(&mut self.combat_hints, start, &cut);
         // Retiring a sweep can change the row number of every later tile.
         self.tile_boards = Default::default();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.receipt_states = None;
+        }
         for (needle, hit) in &mut self.hits {
             if hit.scanned <= start {
                 continue;

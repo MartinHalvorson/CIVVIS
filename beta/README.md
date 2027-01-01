@@ -572,7 +572,12 @@ to 2s before the sim starts"):
   joins them to the whole engine again (`joined`, in Chromium), and has that
   fetched once the page is idle, as after a difference: the browser keeps
   compiled code only for a file it was sent, and from the third visit on it is
-  there. Only a visit that opens on a
+  there. Safari passes what a worker fetches through the page's own thread,
+  which is drawing a map just then. So there the page reads the parts before it
+  draws, or the whole engine, or the older one, and hands them to the worker,
+  which joins them too (`ENGINE_FILES` in `shim.js`, `handed` in `worker.js`).
+  It knows no `prefetch` either: after an update the page fetches the next
+  visit's engine itself. Only a visit that opens on a
   baked world starts so, and not CIVVIS: Moneyball, which copies its engine
   before it shows a figure. `engine_halves_test.py` holds the parts,
   `shim_test.py` the page's half, `verify.py` the files.

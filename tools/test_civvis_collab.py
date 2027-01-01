@@ -588,6 +588,33 @@ class ShipResumeTests(unittest.TestCase):
         (asked,) = calls["keepable_gate"].call_args_list
         self.assertEqual(asked.args[2], "local-head")
 
+    def test_the_run_a_ready_transition_starts_is_told_by_github_s_clock(self):
+        # Whatever this computer's says. The run that began two seconds after
+        # the transition counts; the draft's, a minute before it, does not.
+        for date, wanted in (("Date: Fri, 01 Jan 2027 06:44:16 GMT\r\n", "2027-01-01T06:44:11Z"),
+                             ("", None), ("date: soon\n", None)):
+            with self.subTest(date=date):
+                answer = subprocess.CompletedProcess((), 0, stdout=f"HTTP/2.0 200 OK\n{date}\n{{}}", stderr="")
+                real = collab.github_now
+                with mock.patch.object(collab, "github_now", lambda root: self.with_answer(real, root, answer)):
+                    calls = self.run_ship(draft=True, gate_state="pending", keepable=self.KEPT)
+                after = calls["required_check_state"].call_args.kwargs["minimum_started"]["collaboration-policy"]
+                if wanted is None:      # GitHub does not say: this computer's own.
+                    self.assertLess(abs(dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(
+                        after.replace("Z", "+00:00"))), dt.timedelta(minutes=5))
+                    continue
+                self.assertEqual(after, wanted)
+                row = {"name": "collaboration-policy", "status": "COMPLETED", "conclusion": "SUCCESS"}
+                for began, state in (("2027-01-01T06:43:16Z", "pending"), ("2027-01-01T06:44:18Z", "success")):
+                    self.assertEqual(collab.required_check_state(
+                        [{**row, "startedAt": began}], required=["collaboration-policy"],
+                        minimum_started={"collaboration-policy": after})[0], state)
+
+    @staticmethod
+    def with_answer(real, root, answer):
+        with mock.patch.object(collab, "run", return_value=answer):
+            return real(root)
+
     def test_a_draft_whose_gate_is_not_worth_keeping_takes_the_old_path(self):
         calls = self.run_ship(draft=True, gate_state="pending", keepable="")
         calls["keepable_gate"].assert_called_once()
@@ -1924,7 +1951,8 @@ class DownloadCleanupTests(unittest.TestCase):
                 (pack / "tmp_pack_bb1234").symlink_to(linked)
             keep = set(pack.iterdir()) - {stale}
             with mock.patch.object(collab, "pack_is_closed", side_effect=lambda f: f != active), \
-                    mock.patch.object(collab.shutil, "disk_usage", return_value=mock.Mock(free=0)), \
+                    mock.patch.object(collab.shutil, "disk_usage",
+                                      return_value=mock.Mock(free=collab.SYNC_RESERVE_BYTES - 1)), \
                     mock.patch.object(collab, "FreshnessLock", side_effect=AssertionError("disk full")), \
                     mock.patch.object(collab, "fetch_ledger_without_logs", side_effect=AssertionError("fetch")):
                 result = collab.refresh_repository(repo, scheduled=True)
@@ -9753,6 +9781,22 @@ class TheLadderKeeperIsInstalledSomewhereItSurvives(unittest.TestCase):
                              "an ephemeral bootstrap overwrote the live keeper")
 
 
+def service_clone(base, *scripts):
+    """A real local fetch with only the service sources under test."""
+    seed, clone = base / "seed", base / "clone"
+    subprocess.run(["git", "init", "-q", "-b", "main", str(seed)], check=True)
+    for name in scripts:
+        script = seed / "tools" / name
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+    (seed / "tools" / "civvis_collab.py").write_text(f"# {collab.FRESHNESS_MARKER}\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(seed), "add", "tools"], check=True)
+    subprocess.run(["git", "-C", str(seed), "-c", "user.name=Test", "-c", "user.email=t@example.invalid",
+                    "commit", "-q", "-m", "init"], check=True)
+    subprocess.run(["git", "clone", "-q", str(seed), str(clone)], check=True)
+    return clone
+
+
 class LedgerPublishServiceTests(unittest.TestCase):
     """Every Civ VI seat gets a periodic catch-up publisher across platforms."""
 
@@ -9881,26 +9925,17 @@ class LedgerPublishServiceTests(unittest.TestCase):
 
     def test_scheduled_refresh_heals_ledger_publish_service_on_civ6_hosts(self):
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
-            origin = base / "origin.git"
-            seed = base / "seed"
-            clone = base / "clone"
-            subprocess.run(["git", "init", "--bare", "-q", "-b", "main", str(origin)], check=True)
-            subprocess.run(["git", "clone", "-q", str(origin), str(seed)], check=True)
-            subprocess.run(["git", "-C", str(seed), "config", "user.name", "Test"], check=True)
-            subprocess.run(["git", "-C", str(seed), "config", "user.email", "t@example.com"], check=True)
-            (seed / "tools").mkdir()
-            (seed / "tools" / "civ6_ladder.py").write_text("#\n", encoding="utf-8")
-            (seed / "tools" / "civvis_collab.py").write_text(f"# {collab.FRESHNESS_MARKER}\n", encoding="utf-8")
-            subprocess.run(["git", "-C", str(seed), "add", "tools"], check=True)
-            subprocess.run(["git", "-C", str(seed), "commit", "-q", "-m", "init"], check=True)
-            subprocess.run(["git", "-C", str(seed), "push", "-q", "origin", "main"], check=True)
-            subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)
-
-            with mock.patch.object(collab, "install_ledger_publish_service") as install_lp, \
+            clone = service_clone(Path(tmp), "civ6_ladder.py")
+            with mock.patch.object(collab.shutil, "disk_usage",
+                                   return_value=mock.Mock(free=collab.SYNC_RESERVE_BYTES)), \
+                    mock.patch.object(collab, "disabled_services", return_value=frozenset()) as disabled, \
+                    mock.patch.object(collab, "install_ledger_publish_service") as install_lp, \
                     mock.patch.object(collab, "install_push_guard"):
                 collab.refresh_repository(clone, scheduled=False)
                 install_lp.assert_not_called()
+                collab.refresh_repository(clone, scheduled=True)
+                install_lp.assert_called_once()
+                disabled.return_value = frozenset({collab.LEDGER_PUBLISH_LABEL})
                 collab.refresh_repository(clone, scheduled=True)
                 install_lp.assert_called_once()
 
@@ -10056,26 +10091,36 @@ class FleetDiskHygieneTests(unittest.TestCase):
             self.assertFalse(cooled["ran"])
             self.assertIn("cooldown window", cooled["skipped"])
 
+    def test_maintenance_keeps_a_commit_that_lost_its_branch_for_two_weeks(self):
+        for days, kept in ((0, True), (15, False)):
+            with self.subTest(days=days), tempfile.TemporaryDirectory() as tmp:
+                repo = Path(tmp) / "repo"
+                subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+
+                def git(*args):
+                    return subprocess.run(
+                        ["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=t@example.invalid",
+                         "-c", "core.logAllRefUpdates=false", *args], capture_output=True, text=True)
+
+                git("commit", "-q", "--allow-empty", "-m", "init")
+                git("checkout", "-q", "-b", "task")
+                git("commit", "-q", "--allow-empty", "-m", "work")
+                lost = git("rev-parse", "HEAD").stdout.strip()
+                git("repack", "-a", "-d", "-q")
+                git("checkout", "-q", "main")
+                git("branch", "-D", "task")
+                then = time.time() - days * 24 * 3600
+                for path in (repo / ".git" / "objects" / "pack").iterdir():
+                    os.utime(path, (then, then))
+                self.assertTrue(collab.maintain_repository(repo, force=True)["ran"])
+                self.assertEqual(git("cat-file", "-t", lost).stdout.strip(), "commit" if kept else "")
+
     def test_scheduled_refresh_heals_the_cache_pruner_and_the_memory_guard_on_macos(self):
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
-            origin = base / "origin.git"
-            seed = base / "seed"
-            clone = base / "clone"
-            subprocess.run(["git", "init", "--bare", "-q", "-b", "main", str(origin)], check=True)
-            subprocess.run(["git", "clone", "-q", str(origin), str(seed)], check=True)
-            subprocess.run(["git", "-C", str(seed), "config", "user.name", "Test"], check=True)
-            subprocess.run(["git", "-C", str(seed), "config", "user.email", "t@example.invalid"], check=True)
-            (seed / "tools" / "ops").mkdir(parents=True)
-            for name in ("civvis_cache_prune.py", "memguard.py"):
-                (seed / "tools" / "ops" / name).write_text("#!/usr/bin/env python3\n", encoding="utf-8")
-            (seed / "tools" / "civvis_collab.py").write_text(f"# {collab.FRESHNESS_MARKER}\n", encoding="utf-8")
-            subprocess.run(["git", "-C", str(seed), "add", "tools"], check=True)
-            subprocess.run(["git", "-C", str(seed), "commit", "-q", "-m", "init"], check=True)
-            subprocess.run(["git", "-C", str(seed), "push", "-q", "origin", "main"], check=True)
-            subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)
-
+            clone = service_clone(Path(tmp), "ops/civvis_cache_prune.py", "ops/memguard.py")
             with mock.patch.object(collab.sys, "platform", "darwin"), \
+                    mock.patch.object(collab.shutil, "disk_usage",
+                                      return_value=mock.Mock(free=collab.SYNC_RESERVE_BYTES)), \
                     mock.patch.object(collab, "disabled_services", return_value=frozenset()) as disabled, \
                     mock.patch.object(collab, "install_cache_prune_service") as install_cp, \
                     mock.patch.object(collab, "install_memory_guard") as install_guard, \
