@@ -3546,7 +3546,7 @@ impl Session {
     /// action of every turn for a reader that does not exist was the only
     /// difference.
     pub fn step_quietly(&mut self) -> usize {
-        self.trail_begins();
+        self.trail_seat();
         let turn = self.game.turn;
         let pid = Self::play_seat(
             &mut self.game,

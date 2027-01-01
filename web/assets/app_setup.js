@@ -238,10 +238,11 @@ async function runTurnSeek() {
         const shown = await seekOneTurn(step.start ? step.to : state.turn + (back ? -1 : 1), seed, mine);
         if (!mine() || !shown || state?.seed !== seed || !state.trail) return;
         if (step.start) break;
-        // Give slower computers breathing room proportional to the work
-        // this turn took. A fast one shows at most ten turns a second.
+        // At Lightning the paint above already yields once per turn. Start
+        // fetching the next one immediately. Keep the deliberate cadence
+        // for visitors who picked a speed ceiling.
         const now = performance.now();
-        ready = Math.max(began + SEEK_INTERVAL_MS, now + (now - began) / 4);
+        ready = specPace() === 0 ? 0 : Math.max(began + SEEK_INTERVAL_MS, now + (now - began) / 4);
       }
     }
   } catch (error) {
@@ -253,6 +254,12 @@ async function runTurnSeek() {
 // The engine compares the tiles against the frame the page holds in either
 // direction. Fall back to the whole map if the patch no longer fits.
 async function drawSoughtTurn(turn, mine) {
+  // The press may have landed between the map and its panels. Let the
+  // ordinary loop finish both before naming the frame the page holds.
+  while (panelsOwed) {
+    await new Promise(requestAnimationFrame);
+    if (!mine()) return;
+  }
   if (turn === state.turn) tileStore = null;
   for (let whole = !tileStore; ; whole = true) {
     if (whole) tileStore = null;
