@@ -4,7 +4,7 @@
     cargo build --features developer-tools --profile ci --bin gene_screen   # before the change, then after it
     python3 tools/compare_games.py OLD NEW
     python3 tools/compare_games.py OLD NEW --games 200 --jobs 8 --reach "Slotted bastions"
-    python3 tools/compare_games.py OLD NEW --journal-detail --reach "Settler advancing with its escort"
+    python3 tools/compare_games.py OLD NEW --journal-detail --reach "Settler marching to"
 
 For a change to the engine or the AI that should not change play, such as a long
 function split into steps. Both builds play the same games to the end, and what
