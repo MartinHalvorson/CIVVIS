@@ -1375,9 +1375,9 @@ def check_a_browser_holding_an_older_engine_patches_it(dev, port: int) -> None:
 
 
 #: This build's engine in parts, the first of them in stages.
-PARTS = {"first": "assets/engine-halves/0123456789abcdef.wasm?v=01", "second": "assets/engine-halves/fedcba9876543210.wasm?v=fe",
-         "third": "assets/engine-halves/00112233445566ff.wasm?v=00", "fourth": "assets/engine-halves/ff66554433221100.wasm?v=ff",
-         "fifth": "assets/engine-halves/0f1e2d3c4b5a6978.wasm?v=0f",
+PARTS = {"first": "assets/engine-halves/0123456789abcdef.bin?v=01", "second": "assets/engine-halves/fedcba9876543210.bin?v=fe",
+         "third": "assets/engine-halves/00112233445566ff.bin?v=00", "fourth": "assets/engine-halves/ff66554433221100.bin?v=ff",
+         "fifth": "assets/engine-halves/0f1e2d3c4b5a6978.bin?v=0f",
          "bytes": [[5_000_000, 2_500_000, 1_500_000], 1_000_000, 500_000, 500_000, 4_000_000], "turns": [1, 3, 10, 30, 50, 100], "cut": 4}
 #: And as the difference from the older engine, in three (`engine_delta.mjs`).
 START = {"parts": [f"assets/engine-deltas/{OLDER_ENGINE[:16]}.{part}.bin.gz?v=0123456789abcdef" for part in ("first", "second", "third")],

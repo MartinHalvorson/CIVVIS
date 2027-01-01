@@ -1318,10 +1318,10 @@ export async function publish(lane, { say = () => {}, worlds = null, cache = nul
     // By their own bytes: a page that has the first part when the site moves
     // on to the next build can still be sent the others. Cloudflare Pages goes
     // on answering an address a deployment has dropped (beta/_worker.js,
-    // `ENGINE`), where the same name would hold the next build's part. The
-    // later ones are no modules until worker.js has put the ones before them in,
-    // and are named as one: all that is done for an engine's file is for them.
-    const version = sha256(part), file = `${version.slice(0, 16)}.wasm`;
+    // `ENGINE`), where the same name would hold the next build's part. None of
+    // them is a module as it lies there, and by this ending Cloudflare's edge
+    // keeps them, as it does not a `.wasm` (beta/_worker.js, `PRECOMPRESSED`).
+    const version = sha256(part), file = `${version.slice(0, 16)}.bin`;
     fs.writeFileSync(path.join(folder, file), part);
     table[PARTS[at]] = `${FOLDER}/${file}?v=${version}`;
   });

@@ -309,8 +309,14 @@ async function fileReport(request, env, url, lane) {
 // size the viewer shows — counts those copies;
 // Cloudflare's own on-the-fly compression favours speed and comes out about
 // 30% larger on the engine.
+//
+// The engine's parts are `.bin` since 2027-01-01. Cloudflare's edge keeps a file
+// by the ending of its address: `.js`, `.gz`, `.bin` and pictures are on its list and
+// `.wasm` is not, so each visit's every part was a run of this Worker, 40 to 75 ms
+// where a kept file takes 25, and 424 ms the first time. A lane from before has them
+// as `.wasm`.
 const PRECOMPRESSED =
-  /^(?:\/test)?\/(?:civvis\.wasm|shim\.js|worker\.js|assets\/[^/]+\.(?:js|json|css)|assets\/engine-halves\/[^/]+\.wasm)$/;
+  /^(?:\/test)?\/(?:civvis\.wasm|shim\.js|worker\.js|assets\/[^/]+\.(?:js|json|css)|assets\/engine-halves\/[^/]+\.(?:bin|wasm))$/;
 // And the bank a first visit's world comes from
 // (beta/bake_openings.mjs). Its files are gzip the page decodes itself, so
 // that any static host can serve them, and each has its text again in brotli
@@ -433,8 +439,15 @@ async function precompressedCopy(request, env, url) {
   if (request.method !== "GET" || !path) return null;
   if (!readsBrotli(request)) return null;
   const gatedLane = page ? (page[1] || "") : (sidecar ? (sidecar[1] || "") : null);
-  if (gatedLane !== null && (await laneBuild(env, url, gatedLane))?.page_copies !== true) return null;
-  const copy = await deployedFile(env, url, `${path}.br`);
+  // Both asked for at once: a copy of this Worker that has just started has read
+  // no build.json yet, and a page waited for the one and then for the other.
+  const reading = deployedFile(env, url, `${path}.br`);
+  reading.catch(() => {});
+  if (gatedLane !== null && (await laneBuild(env, url, gatedLane))?.page_copies !== true) {
+    reading.then((file) => file?.body?.cancel()).catch(() => {});
+    return null;
+  }
+  const copy = await reading;
   return copy ? { copy, encoding: "br", page: Boolean(page), sidecar: Boolean(sidecar) } : null;
 }
 
@@ -958,6 +971,11 @@ async function asset(request, env, gated) {
       }
     }
   }
+  const buildFile = path.endsWith(".js") || path.endsWith(".wasm") || path.includes("/assets/");
+  const versionedBuildFile = url.searchParams.has("v") && buildFile;
+  // What the lane holds is asked for with the file and not after it: a copy of this
+  // Worker that has just started has not read the list yet.
+  const holding = versionedBuildFile ? versionHeld(env, url) : null;
   const encoded = await precompressedCopy(request, env, url) || await engineFromItsGzipCopy(request, env, url);
   const response = encoded ? encoded.copy : await env.ASSETS.fetch(request);
   const copy = Boolean(encoded);
@@ -972,9 +990,7 @@ async function asset(request, env, gated) {
     // `WebAssembly.instantiateStreaming` refuses anything else.
     headers.set("Content-Type", "application/wasm");
   }
-  const buildFile = path.endsWith(".js") || path.endsWith(".wasm") || path.includes("/assets/");
-  const versionedBuildFile = url.searchParams.has("v") && buildFile;
-  const held = versionedBuildFile && (response.ok || response.status === 304) ? await versionHeld(env, url) : null;
+  const held = response.ok || response.status === 304 ? await holding : null;
   if (held === "asked") {
     // publish.sh derives `v` from these exact bytes. They may therefore live
     // in a browser cache indefinitely: changed content always has a new URL.

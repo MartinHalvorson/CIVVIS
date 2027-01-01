@@ -6721,3 +6721,17 @@ of every panel, notice and city list. Counted on the eight openings, 0.63 MB of 
   `/rules`, `/pedia` and `/gene-program` once it is in: the same for all eight worlds.
 - Closed: the data in the third stage, in front of nothing but behind turn 2. Turn 2 came as soon as now, and turns 4 to
   10 waited for it.
+
+## The site's edge keeps the engine's parts (2027-01-01)
+
+Cloudflare keeps a file at its edge by the ending of its address. `.js`, `.gz`, `.bin` and pictures are on its list and
+`.wasm` is not, so every visit's every part of the engine was a run of the site's Worker, and five of a first visit's
+requests counted against its day's 100,000.
+
+- Asked for once in 75 s to 7 minutes, ms to the first byte: the first part 52, 54, 57, 71, 86, and right after 44, 65, 67, 74 and 398; the
+  page, which is the Worker's too, 42 to 55 and once 208; a world, which the edge keeps, 30 to 36. The first part's first answer
+  a few minutes earlier took 424.
+- So the parts are `.bin` (`beta/engine_halves.mjs`). None of them is a module as it lies there. The Worker still
+  answers a `.wasm` part, for a lane from before.
+- A copy of the Worker that has just started has read neither the lane's `build.json` nor the list of what it holds. It
+  read a file and then the list, and for a page its build and then the page. Now it asks for both at once.
