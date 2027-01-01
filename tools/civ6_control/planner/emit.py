@@ -14,6 +14,8 @@ import re
 from .lower import I64, Block, Function, negate
 from .ordering import ASSIGN, compare_keys
 from .reuse import Graph, share
+from .searches import search_nodes
+from .fields import test_fields
 
 LEFT = "\0"            # where a loop in eights is left
 REGISTER = re.compile(r"\b[qstuvw]\d+\b")
@@ -124,29 +126,35 @@ def reached(blocks: list[Block]) -> list[Block]:
     return [c for b in blocks if b in seen for c in own.get(b) or [b]]
 
 
+SHARE = 128             # of the 1024 steps between two chances for the game to draw
+
+
 def weight(b: Block) -> int:
+    """The steps of a round."""
     return max(8, min(512, b.count))
 
 
-def charge(b: Block, inside: int = 0) -> str:
-    """Every eighth round of a loop tells the turn controller, for all eight.
+def charge(b: Block) -> str:
+    """A loop tells the turn controller of its work, a share at a time.
 
     This is M.step written out: late in a game a turn comes here millions of
     times, and the call cost more than the work. The counter holds what is
-    left of the budget while it is not counting. `inside` is the work of the
-    loops in this one that do not tell of their last rounds.
+    left of the budget while it is not counting. It is one for all loops of
+    a function: most end after a few rounds, and only together tell of any.
     """
-    work = 8 * (weight(b) + inside)
-    return f"n=n-1 if n==0 then n=m.fuel-{work} if n>0 then m.fuel=n else M.tick(m) end n=8 end\n"
+    return (f"n=n-{weight(b)} if n<=0 then n=m.fuel+n-{SHARE} "
+            f"if n>0 then m.fuel=n else M.tick(m) end n={SHARE} end\n")
 
 
-def eights(b: Block, body: str) -> str:
+def eights(b: Block, body: str, within: int = 0, nested: bool = False) -> str:
     """A loop with no other loop in it takes its rounds in eights. (The way
     out of it may stand in its text and hold loops of its own.)
 
     One step of a counted loop takes the place of the four that count a
     round, test the counter and go back to the top. `no` tells a loop that
-    was left from one that has done its eight and goes on.
+    was left from one that has done its eight and goes on. It tells of every
+    whole eight, and leaves the rest, four rounds on average, to the loop
+    around it.
 
     Lua keeps four of its 200 locals for a counted loop. Where many stand
     behind the way out, this one counts by hand.
@@ -155,11 +163,12 @@ def eights(b: Block, body: str) -> str:
         return fill
     if body.count("for ni=") > 8:
         return "while 1 do\n" + charge(b) + body.replace(LEFT, "break\n") + "end\n"
-    work = 8 * weight(b)
+    work = weight(b) + within
     left = LEFT in body
+    rest = f"n=n-{4*work} " if nested else ""
     return ("while 1 do\n" + ("no=nil\n" if left else "") + "for ni=1,8 do\n"
-            + body.replace(LEFT, "no=1\nbreak\n") + "end\n" + ("if no then break end\n" if left else "")
-            + f"no=m.fuel-{work} if no>0 then m.fuel=no else M.tick(m) end\nend\n")
+            + body.replace(LEFT, "no=1\nbreak\n") + "end\n" + (f"if no then {rest}break end\n" if left else "")
+            + f"no=m.fuel-{8*work} if no>0 then m.fuel=no else M.tick(m) end\nend\n")
 
 
 def diamonds(blocks: list[Block]) -> list[Block]:
@@ -323,12 +332,11 @@ class Flow:
         self.loops = loops
         # Those with another loop inside keep their own counter.
         self.eights = set(loops) - {head for b in loops for head in self.around[b] if head is not b}
-        # They tell of every whole eight. The loop around them answers for the
-        # rest, four rounds on average: most end before their eighth.
-        self.untold = defaultdict(int)
-        for b in self.eights:
-            for outer in self.around[b][1:2]:
-                self.untold[outer] += 4 * weight(b)
+        self.within = defaultdict(int)      # work of searches in such a loop
+        for b in blocks:
+            for loop in self.around[b][:1]:
+                if loop in self.eights:
+                    self.within[loop] += b.untold
         self.inside = defaultdict(list)     # behind a block's own branches
         self.behind = defaultdict(list)     # behind the end of a loop
         self.level = {blocks[0]: None}      # the loop whose text a block stands in
@@ -391,9 +399,11 @@ class Flow:
             raise TooDeep
         text = ""
         if b in self.loops and b not in self.eights:
-            text = charge(b, self.untold[b])
+            text = charge(b)
         if b.lines:
             text += "\n".join(b.lines) + "\n"
+        if b.untold and self.around[b] and self.around[b][0] not in self.eights:
+            text += f"n=n-{b.untold}\n"
         if b.switch:
             cases = list(dict.fromkeys(b.targets))
             key = f"J[{self.index}][{len(self.aux)+1}]"
@@ -444,7 +454,7 @@ class Flow:
                 if not rest <= {b}:
                     raise AssertionError("a path misses the end of its loop")
                 body = ("p=0\n" if "if p" in body else "") + body
-                out.append(eights(b, body) if b in self.eights else "while 1 do\n" + body + "end\n")
+                out.append(eights(b, body, self.within[b], len(self.around[b]) > 1) if b in self.eights else "while 1 do\n" + body + "end\n")
                 rest = set(self.left[b])
                 # Some go on to leave the loop around this one as well.
                 far = {t for t in rest if (t is not loop if loop and t in self.around[loop]
@@ -493,7 +503,8 @@ class Output:
             blocks, shared = share(blocks, room)
             fn.names |= set(shared)
         compare_keys(blocks, fn.types)
-        self.blocks = blocks
+        self.blocks = blocks = search_nodes(blocks)
+        test_fields(blocks)
         self.head = None
         self.closed = False
 
@@ -601,11 +612,11 @@ class Output:
         jumps = parts or re.search(r"\bp[<>=]", code)
         if "for ni=" in code:
             head += "local no\n"
-        loops = "n=n-1 " in code
+        loops = re.search(r"\bn=n-", code)
         if loops and jumps:
-            head += "local n,p=8,0\n"
+            head += f"local n,p={SHARE},0\n"
         elif loops:
-            head += "local n=8\n"
+            head += f"local n={SHARE}\n"
         elif jumps:
             head += "local p=0\n"
         if parts:

@@ -6,7 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from civ6_control.planner.emit import LEFT, Block, Flow, charge, eights  # noqa: E402
+from civ6_control.planner.emit import LEFT, SHARE, Block, Flow, charge, eights  # noqa: E402
 
 LUA = shutil.which("lua5.1")
 RUNTIME = Path(__file__).resolve().parent / "civ6_control/planner/Runtime.lua"
@@ -23,22 +23,22 @@ for _,fuel in ipairs{1,63,64,65,1000,1024} do
         -- Calls one after another share what is left of the budget.
         for call=1,60 do
             loop(a,rounds)
-            local left = 8
+            local left = SHARE
             for i=1,rounds do
                 b.at = b.at+1
-                left = left-1
-                if left==0 then left=8 M.step(b,WORK) end
+                left = left-STEPS
+                if left<=0 then M.step(b,SHARE-left) left=SHARE end
             end
         end
         assert(a.fuel==b.fuel and a.at==b.at and #a.pauses==#b.pauses)
         for i,at in ipairs(b.pauses) do assert(a.pauses[i]==at) end
-        assert(rounds<8 or #b.pauses>0)
+        assert(rounds*STEPS<SHARE or #b.pauses>0)
     end
 end
 -- Without a scheduler there is nothing to pause for.
 local m = {fuel=1}
-loop(m,20)
-assert(m.fuel==1024-WORK or m.fuel==1024)
+loop(m,SHARE/8)
+assert(m.fuel>1 and m.fuel<=1024)
 """
 
 
@@ -47,9 +47,9 @@ class Rounds(unittest.TestCase):
     def test_the_same_pauses_as_the_function_it_stands_for(self):
         for count in (1, 8, 13, 100, 512, 4000):
             with self.subTest(count=count):
-                loop = ("function loop(m,rounds)\nlocal n=8\nfor i=1,rounds do\nm.at=(m.at or 0)+1\n"
+                loop = ("function loop(m,rounds)\nlocal n=SHARE\nfor i=1,rounds do\nm.at=(m.at or 0)+1\n"
                         + charge(Block(count=count, loop=True)) + "end\nend\n")
-                work = f"WORK={8 * max(8, min(512, count))}\n"
+                work = f"SHARE,STEPS={SHARE},{max(8, min(512, count))}\n"
                 program = HEAD + RUNTIME.read_text(encoding="utf-8") + loop + work + CHECK
                 subprocess.run([LUA, "-"], input=program, text=True, check=True)
 
@@ -107,16 +107,20 @@ class Eights(unittest.TestCase):
         for i, b in enumerate((first, outer, inner, after, end)):
             b.index = i
         text = Flow(0, [first, outer, inner, after, end]).text
-        self.assertEqual((text.count("for ni=1,8 do"), text.count("n=n-1 ")), (1, 1))
-        self.assertLess(text.index("n=n-1 "), text.index("for ni=1,8 do"))
+        self.assertEqual((text.count("for ni=1,8 do"), text.count("n=n-8 if n<=0 ")), (1, 1))
+        self.assertLess(text.index("n=n-8 if n<=0 "), text.index("for ni=1,8 do"))
         self.assertNotIn(LEFT, text)
-        # Short inner loops end before their eighth round and tell of nothing:
-        # the game still gets its chance to draw, from the loop around them.
-        self.assertIn(f"n=m.fuel-{8*(8 + 4*8)} ", text)
-        inner.count, inner.index = 300, 2
+        # It tells of whole eights, and leaves the rest to the loop around it.
+        # The game would get far fewer chances to draw without those.
+        self.assertIn("no=m.fuel-64 if no>0 ", text)
+        self.assertIn(f"if no then n=n-{4*8} break end\n", text)
+        inner.count = 300
         text = Flow(0, [first, outer, inner, after, end]).text
-        self.assertIn(f"n=m.fuel-{8*(8 + 4*300)} ", text)
-        self.assertIn(f"no=m.fuel-{8*300} ", text)
+        self.assertIn("no=m.fuel-2400 if no>0 ", text)
+        self.assertIn(f"if no then n=n-{4*300} break end\n", text)
+        self.assertIn("n=n-8 if n<=0 ", text)
+        # Nobody asks for the rest of a loop that stands alone.
+        self.assertIn("if no then break end\n", eights(inner, "a=1\n" + LEFT))
 
     @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_loops_behind_the_way_out_stay_within_the_locals(self):
@@ -126,7 +130,7 @@ class Eights(unittest.TestCase):
         for _ in range(40):
             text = eights(head, f"s0=s0+1\nif s0%3==0 then\n{text}{LEFT}end\n")
         self.assertIn("for ni=", text)
-        self.assertIn("n=n-1 ", text)
+        self.assertIn("n=n-9 ", text)
         names = ",".join(f"s{i}" for i in range(150))
         program = f"local function f(m)\nlocal {names}\nlocal x,y,z,n,p,no\ns0,s1,n=0,0,8\n{text}return s0,s1\nend\n"
         program += "local s0,s1=f({fuel=1e9})\nassert(s0==120 and s1==1, s0)\n"
