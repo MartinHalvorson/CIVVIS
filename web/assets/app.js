@@ -8403,7 +8403,11 @@ const TURN_FITS_TWO_MS = 22; // past this, two pictures are longer than two refr
 // budget 40% of the main thread for complete turns, including their panels.
 // The wait overlaps the next turn's computation and never discards a frame.
 const WATCH_TURN_SHARE = .4;
-let lastTurnBegan = -Infinity;
+// An 8 ms turn earns another slot 20 ms later. On a 60 Hz screen that
+// slot opens between refreshes. Charge the next turn from the slot it
+// used, carrying at most one 60 Hz refresh of spare time across a stall.
+const WATCH_SPARE_MS = 1000 / 60;
+let watchBudgetFrom = -Infinity;
 // The first world is drawn before it is shown (`exhibition-boot`, app_setup.js), and a
 // turn drawn in between would keep it out of sight for as long as that takes.
 let stageHeld = false;
@@ -8439,9 +8443,10 @@ function completeTurn() {
   if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }
   if (stageHeld) return;
   const began = performance.now();
-  if (st.trail && window.__civvisBeta && st.pace === 0 && !st.paused && !st.finished &&
-      st.seed === state?.seed && st.turn > state.turn &&
-      began - lastTurnBegan < Math.min(250, turnCost / WATCH_TURN_SHARE)) return;
+  const lightning = st.trail && window.__civvisBeta && st.pace === 0 && !st.paused && !st.finished &&
+      st.seed === state?.seed && st.turn > state.turn;
+  const nextTurnAt = lightning ? watchBudgetFrom + Math.min(250, turnCost / WATCH_TURN_SHARE) : began;
+  if (began < nextTurnAt) return;
   if (began < turnGivesWayUntil && (handOnCamera(began) || began - handDragAt < HAND_ON_CAMERA_MS)) return;   // this frame is the hand's
   specPending = null;
   try {
@@ -8454,7 +8459,11 @@ function completeTurn() {
     // The ground it changes is painted beside the page: the globe goes on with the
     // turn before until that is there, and `st` is the next one to be drawn again.
     if (typeof workerGroundBakeHold === "function" && workerGroundBakeHold(st)) return;
-    lastTurnBegan = began;
+    watchBudgetFrom = Number.isFinite(nextTurnAt)
+      ? Math.max(nextTurnAt, began - WATCH_SPARE_MS) : began;
+    // This refresh is already painting the map. Show the globe at this
+    // refresh's angle, even when the previous refresh drew it too.
+    if (lightning && worldTurnsAlone && spinRunning() && !handOnCamera(began)) advanceUserCameraMotion(now);
     mapFirst = turnTakesTwoPictures();
     try { render(st); } finally { mapFirst = false; if (typeof workerGroundBakeDropReady === "function") workerGroundBakeDropReady(); }
     turnCost = performance.now() - began;
@@ -36333,6 +36342,8 @@ function zoomsOutToEveryZone(scale) {
 // Whether the last step moved the camera only because the world turns by itself.
 let worldTurnsAlone = false;
 function advanceUserCameraMotion(now = performance.now()) {
+  // A turn may have moved the unattended globe earlier in this refresh.
+  if (worldTurnsAlone && now === cameraMotionLast) return true;
   worldTurnsAlone = false;
   const dt = Math.max(1, Math.min(50, now - (cameraMotionLast || now - 16)));
   const spinDt = worldSpinStep(now - (cameraMotionLast || now - 16));

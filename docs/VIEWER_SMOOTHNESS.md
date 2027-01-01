@@ -4292,6 +4292,29 @@ The machine was busy and its load moves these by a fifth from run to run. Compar
   or five presses a page had said 30% slower once and no slower the next time. Leaving
   the globe still in the picture after a press gained nothing and was dropped.
 
+### Keeping the globe moving at Lightning (2027-01-01)
+
+An 8 ms turn earns another turn 20 ms later at the page's 40% share.
+On a 60 Hz screen, starting every wait from the actual paint stretched
+every 20 ms to 33. The next wait now starts from the time the turn was due.
+After a stall it can use at most 16.7 ms of spare time. A turn also advances
+the unattended globe before drawing. The animation callback sees the same
+timestamp and leaves that angle alone.
+
+In headless Chrome at 1440×900, seed 7 with six majors, two runs each way
+showed turns 1 through 101 in order. Counting changes of longitude at map draws
+from turn 10 through 100 gives these means of the two runs.
+
+| Browser | Changes per second | 95th percentile gap | Time for 100 turns |
+|---|---:|---:|---:|
+| Full speed | 34 → 59 | 46 → 21 ms | 3.31 → 3.14 s |
+| 4× CPU throttle | 26 → 32 | 70 → 46 ms | 9.46 → 9.37 s |
+
+Turn time varied between runs. The repeatable gain was in movement between
+turns. The throttle simulates a slower browser and the counts measure page
+draws, before display compositing. `beta/turn_in_two_pictures_test.py` checks
+the 8 ms case, recovery from a stall and the single step of the globe.
+
 ### A heavy one in three (2026-12-23)
 
 With two pictures a turn, a slow computer drew exactly two: a turn was ready again as
@@ -6455,5 +6478,36 @@ longer does. The same opening of the same engine, in macOS 26.6's own `jsc` and 
 In a `WKWebView` of 1366x768 at two pixels to a point, `/test` had turn 2 on the page 0.93
 s after it was opened on a first visit, turn 10 after 1.3 and turn 50 after 3.0. Visits
 after that had turn 2 after 0.80 to 0.93 s, where Chrome, which keeps the code it
-compiled, needs about 0.4. Almost all of it is a new world made by code that runs for the
-first time.
+compiled, needs about 0.4. Part of it is a new world made by code that runs for the first
+time. The rest was waiting, see the next section.
+
+## In Safari the page hands the engine its files (2026-12-31)
+
+Safari passes what a worker fetches through the page's own thread. On a visit back that
+thread is drawing the stored world just when the engine's thread reads the engine out of
+the cache. So each `fetch` stood still, and then each answer: the engine could run 575 ms
+after the page was opened.
+
+- The page now reads those files itself before it has anything to draw, and hands them
+  over (`ENGINE_FILES` in `beta/shim.js`, `handed` in `beta/worker.js`): the parts, the
+  whole engine, or the older one an update is made from. The engine can run at 180 ms. A
+  file the page cannot read the engine's thread asks for as before.
+- It runs as one module, joined of its parts, as in Chrome.
+- **After an update each visit made the new engine of the old one again.** The new one is
+  fetched for the next visit once the page is idle, by `<link rel=prefetch>`. Safari does
+  not know that, and says nothing. There the page fetches it itself now, 4.6 MB at low
+  priority. Safari does not tell a page that the line asks to save data.
+
+Medians in a `WKWebView` of 1366x768, one browser profile for each series, ms from the
+opening of the page, before and after:
+
+| | visits | stored world drawn | turn 2 | turn 10 | turn 20 | turn 50 |
+|---|---:|---:|---:|---:|---:|---:|
+| back to the same build | 10 and 10 | 330 → 408 | 830 → 612 | 1,203 → 967 | 1,637 → 1,392 | 2,870 → 2,656 |
+| second and third after an update | 12 and 14 | 316 → 426 | 791 → 593 | 1,272 → 942 | 1,692 → 1,370 | 2,935 → 2,638 |
+
+The stored picture comes 0.1 s later, for the page and the engine now work at the same
+time. An engine that waited for the picture gave back most of what was won: turn 2 at 784
+ms. A first visit, and the first one after an update, are as they were. So is Chrome, where
+none of this runs. Firefox was not measured. Tools: `safari/timeline` and
+`safari/update.sh` of the rig.
