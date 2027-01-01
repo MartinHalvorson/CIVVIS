@@ -1158,7 +1158,7 @@ def check_a_world_stands_still_until_its_engine_plays_it(dev, port: int, build: 
     order = dev.evaluate("window.askedInOrder")
     assert order.index(f"file {STILL_SEED}.json.gz high") < order.index("engine /runtime"), order
     # The rules are the file's to bring, and the engine is asked for them
-    # once it has answered and the file still is not in.
+    # once it has answered and the file still is not in half a second later.
     dev.evaluate("window.rulesRead = fetch('/rules').then(r => r.json()), true")
     time.sleep(0.1)
     assert "/rules" not in calls(), calls()
@@ -1166,6 +1166,12 @@ def check_a_world_stands_still_until_its_engine_plays_it(dev, port: int, build: 
     assert dev.evaluate("window.rulesRead") == {}, "the rules waited for a file the engine had overtaken"
     assert calls().count("/rules") == 1, calls()
     dev.evaluate("window.releaseFiles(), true")
+
+    # --- a file that is only a little behind the engine is waited for: the
+    # engine would be longer at writing the whole world out.
+    open_page("still", "behind", more=f"&hold={STILL_SEED}.json.gz", world=False)
+    dev.evaluate("window.rulesRead = fetch('/rules').then(r => r.json()), window.releaseRuntime(), setTimeout(window.releaseFiles, 100), true")
+    assert dev.evaluate("window.rulesRead") == {"baked": "rules"} and "/rules" not in calls(), calls()
 
     # --- and a world whose own file failed leaves the engine the world to
     # make, which it was asked for before anybody knew, and the rules.
