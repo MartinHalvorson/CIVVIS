@@ -429,6 +429,7 @@ fn send(g: &mut Game, home: u32, away: u32) {
     let mut tiles = g.cities[&away].owned_tiles.clone();
     tiles.truncate(1);
     g.route_ways.push(RouteWay {
+        trader: None,
         origin,
         dest,
         share: 0,

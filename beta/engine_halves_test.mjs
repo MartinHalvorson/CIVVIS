@@ -294,7 +294,7 @@ assert.throws(() => tool.engineOf(Uint8Array.from([...ENGINE.subarray(0, 8), ...
 /// brought and their code made on threads of their own (`ASIDE`): `threads` are
 /// those it started, and `above` is the one that started this one. `slow` keeps
 /// the word that the code is made.
-const ASIDE = process.argv.includes("--aside"), COMPILES_LATE = { userAgentData: {}, hardwareConcurrency: 4 };
+const ASIDE = process.argv.includes("--aside"), COMPILES_LATE = { userAgentData: {}, hardwareConcurrency: 8 };
 function thread(sends, cached = {}, fast = 1, navigator = ASIDE ? COMPILES_LATE : {}, { above = null, slow = null, WorkerToo = Worker => Worker, caches = null } = {}) {
   const fetched = above ? above.fetched : [], told = [], waiting = new Map(), made = above ? above.made : [], threads = above ? above.threads : [], codes = above ? above.codes : [], grown = new Map();
   const counted = Object.create(WebAssembly, { compile: { value: (bytes) => { made.push(grown.get(bytes) || bytes.length); return WebAssembly.compile(bytes); } } });
@@ -679,6 +679,20 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
     const after = one.told.slice(one.told.findIndex((told) => told.done) + 1).filter((told) => told.bytes);
     assert.ok(after.every((told) => told.behind && told.of === b.length + c.length + rest.reduce((sum, part) => sum + part.length, 0)));
   }
+  // A computer of few cores has the code of no stage made aside, only of the parts after
+  // them, and no thread for it before there is some: for the whole engine it is that
+  // which the one before it was found to want, or the last stage (that is looked at,
+  // and not made).
+  if (ASIDE) for (const [cores, fast, looked, pokes] of [[8, 1e5, 3, 3], [4, 1e5, 2, 2], [7, 1e5, 2, 2], [8, 1, 2, 2], [4, 1, 2, 1]]) {
+    const one = thread({ ...others, "first.wasm": file }, {}, fast, { ...COMPILES_LATE, hardwareConcurrency: cores });
+    one.say(said());
+    assert.deepEqual([await one.answer("", "/runtime"), await one.after(1)], [{ k: "C", n: 1 }, { k: "C", n: 2 }]);
+    await made(one);
+    const does = (what) => one.threads.filter((its) => its.does === what).length, [[, , found], [size, only]] = one.codes.slice(-2);
+    assert.deepEqual([one.codes.length, does("hand"), does("poke"), one.threads.length], [looked, 1, pokes, 1 + pokes], `${cores} cores, ${fast}`);
+    assert.ok(found.length);
+    assert.deepEqual([size, only, await one.answer(LONG)], [sizes[4], found, { k: "R", n: 3 }]);
+  }
   // What a page asks by itself, and nothing else, is asked of the first stage.
   // (In less than 100 bytes, or this engine wants the rest for it.)
   for (const [asks, goes] of [[[["GET", "/runtime"], ["POST", "/pace", '{"ms":0,"state":false}'], ["GET", "/machine-metrics"], ["GET", "/live-pause"],
@@ -933,6 +947,14 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
     assert.deepEqual([await one.answer("", "/runtime"), await one.after(1)], [{ k: "C", n: 1 }, { k: "C", n: 2 }]);
     await ended(one);
     assert.deepEqual([one.made.slice(0, 3), await one.answer(LONG)], [[sizes[0], sizes[2], sizes[3]], { k: "R", n: 3 }]);
+  }
+  // Where there are few cores (below) it is not the last stage that has code.
+  if (ASIDE) {
+    const one = thread({ ...others_, "first.wasm": file }, {}, 1, { ...COMPILES_LATE, hardwareConcurrency: 4 });
+    one.say(said());
+    assert.deepEqual([await one.answer("", "/runtime"), await one.after(1)], [{ k: "C", n: 1 }, { k: "C", n: 2 }]);
+    await ended(one);
+    assert.deepEqual([one.codes.map(([size]) => size), await one.answer(LONG)], [[sizes[2], sizes[5]], { k: "R", n: 3 }]);
   }
   const held = thread({ ...others_, "first.wasm": file });
   held.say(said({ held: true, opens: false }));

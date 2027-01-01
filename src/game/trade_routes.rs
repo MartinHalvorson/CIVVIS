@@ -706,7 +706,7 @@ impl Game {
             owner: pid,
             ends,
         });
-        self.keep_route_way(pid, origin, dest);
+        self.keep_route_way(pid, uid, origin, dest);
         if self.host_observed.is_empty() {
             let start = self.cities[&origin].pos;
             self.lay_road(start, self.road_level_at(pid, start));
@@ -803,18 +803,21 @@ impl Game {
     /// road its owner knows on the land it steps onto, and a Cree one claims it.
     /// On a board that mirrors the host, the host moves them and lays the roads.
     pub(super) fn traders_step(&mut self, pid: usize) {
-        let steps: Vec<Pos> = self
+        let steps: Vec<_> = self
             .routes
             .iter()
             .filter(|route| route.owner == pid)
-            .filter_map(|route| self.trader_after(route, 1))
+            .filter_map(|route| self.trader_step(route))
             .collect();
         if steps.is_empty() {
             return;
         }
-        for pos in steps {
-            self.lay_road(pos, self.road_level_at(pid, pos));
-            self.claim_nihithaw_land(pid, pos);
+        for (trader, from, to) in steps {
+            if let Some(uid) = trader {
+                self.record_move_step(pid, uid, from, to);
+            }
+            self.lay_road(to, self.road_level_at(pid, to));
+            self.claim_nihithaw_land(pid, to);
         }
         self.value_route_ways(pid);
     }
