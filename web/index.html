@@ -4325,6 +4325,7 @@
     border-color: #efd184; box-shadow: 0 7px 22px #0005, inset 0 1px #fff7;
   }
   .spec-controls #restart-sim.primary .sub { color: #51401f; }
+  .spec-controls #restart-sim:not(.human-start) .sub { color: inherit; }
   .speed-row, .view-row { display: grid; grid-template-columns: minmax(0, auto) minmax(76px, 1fr); align-items: center; gap: 10px; margin-top: 9px; }
   .speed-row > span, .view-row > span { min-width: 0; }
   .speed-row > select, .view-row > select { min-width: 0; }
@@ -6602,11 +6603,12 @@
     border-color: #5b6368;
   }
   button.primary, .spec-controls #restart-sim.primary,
+  .spec-controls #restart-sim:not(.human-start),
   .empire-tabs button.on {
     color: #17130c; background: linear-gradient(135deg, #d8b663, #b58435);
     border-color: #d8b763; box-shadow: 0 7px 22px #0006, inset 0 1px #fff4;
   }
-  button.primary:hover {
+  button.primary:hover, .spec-controls #restart-sim:not(.human-start):hover {
     color: #120f09; background: linear-gradient(135deg, #e2c26f, #c18f3e);
     border-color: #e2c370;
   }
