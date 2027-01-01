@@ -1226,11 +1226,13 @@ and verify the first steps, links, formatting and version against Change Notes.
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
    from the revision that built the item.
 
-   Steam published **version 18** on [December 30, 2026 UTC](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
-   The downloaded copy of build `5948bb953ecd` holds 99 files, totaling
-   46,701,623 bytes under Steam manifest `7084886060886372896`. It was built
-   from commit `4b7250796d`, before this branch took in later changes from
-   `main`. Use the preserved release package for comparison.
+   Steam published [versions 19 and 20 on January 1, 2027 UTC](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
+   The version 20 download matched all 106 files of build `aa9bae1b324e`,
+   totaling 51,587,094 bytes under Steam manifest `3472636519247298355`.
+   Use commit `d54a6d6c07` and the planner from qualification run
+   `53154353754` for this build. The release includes the Spy repair from
+   version 19. The planner was checked again with `workshop_retest.py`
+   against the run's source commit `6bcf65b842`.
 
    To check just the files after the build artifacts expire, run this from
    the subscription directory (`steamapps/workshop/content/289070/3859997201`).
@@ -1247,11 +1249,21 @@ and verify the first steps, links, formatting and version against Change Notes.
            raise SystemExit(f"Unexpected entry: {path.name}")
        files[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
    encoded = json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
-   if hashlib.sha256(encoded).hexdigest() != "694591cb522ffa42b7cca77167906f2e1028f359060459a73724644bebc0551d":
-       raise SystemExit("Files differ from the published version 18")
-   print("Verified all 99 files of version 18 (5948bb953ecd)")
+   if hashlib.sha256(encoded).hexdigest() != "3b80f74ec29829d3f484e61205f5363ca04e764f90d1aeccc292846041018b25":
+       raise SystemExit("Files differ from the published version 20")
+   print("Verified all 106 files of version 20 (aa9bae1b324e)")
    PYTHON
    ```
+
+   For **version 19** (build `76d78bdcae58`, commit `8dae5e8d46`),
+   use digest `d169cf725664b4ea680c56bb1beaba88d339df41bbca082e225854b07b769d5b`.
+   All 101 files matched the download under manifest `4939821209510491347`,
+   totaling 47,849,324 bytes. The planner came from run `52791450993`.
+
+   For **version 18** (build `5948bb953ecd`, commit `4b7250796d`),
+   use digest `694591cb522ffa42b7cca77167906f2e1028f359060459a73724644bebc0551d`.
+   Steam published the 99 files on December 30, 2026 UTC under manifest
+   `7084886060886372896`, totaling 46,701,623 bytes.
 
    For **version 17** (build `7c3053fe5903`), use digest
    `9e27d093cbac05fa95eea895c0ea63ad0116fd7313e17097a342d47a3dd91207`.
