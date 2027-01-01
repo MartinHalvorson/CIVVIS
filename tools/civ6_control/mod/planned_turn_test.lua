@@ -155,6 +155,22 @@ do
 	check("a blow of a later look", blow("ATTACK", 5, 6), false)
 	F.current, CivvisSolo.vacated = 0, {}
 	check("an enemy who stayed", blow("ATTACK", 5, 6), false)
+	-- A unit that the agent leads itself this turn: the board says it has no moves, and the
+	-- plan was made before that. Else a working Hero got a walk of the plan's behind its own.
+	local agent, game = CivvisK, Game
+	CivvisK = { heroes = { led = { [786441] = { x = 11, y = 20 } } }, clans = { turn = 9, cleared = { [21] = true } } }
+	Game = { GetCurrentGameTurn = function() return 9 end }
+	local function walk(unit) return held({ kind = "unit", subject = unit, verb = "MOVE_TO", x = 12, y = 22 }) == true end
+	check("a walk of a Hero who is led", walk("786441"), true)
+	check("a walk of another Hero", walk("786442"), false)
+	check("a soldier sent at a clan's camp", walk(21), true)
+	check("an order without a unit", walk(nil), false)
+	check("a city of the same number", held({ kind = "focus", subject = "786441" }) == true, false)
+	CivvisK.clans.turn = 8
+	check("one sent a turn ago", walk(21), false)
+	F.current = 1
+	check("a later look has seen it on the board", walk("786441"), false)
+	F.current, CivvisK, Game = 0, agent, game
 	-- What was chosen for the case that the technology or the civic is done by now.
 	local studied, civic, points = 7, 9, 3
 	Players = { [2] = "two" }

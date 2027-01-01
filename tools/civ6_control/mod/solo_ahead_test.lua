@@ -830,6 +830,31 @@ check("with an answer", rows and rows[1].verb, "NR_" .. #g.asked)
 g.grow = nil
 g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0
 
+-- One that waits, and its turn opens as a computer's: Civ VI did not hand it to us. The
+-- engine is at work on that plan still, so nothing more is asked of it until a turn of
+-- this seat's own ends the plan. The other seat goes on.
+n = #g.asked
+g.grow = 1
+g.draws_(300)
+check("half made", heads(g, n + 1) .. " " .. tostring(g.asked[n + 1].done), "1@" .. g.turn .. " ahead, 2@" .. g.turn .. " ahead nil")
+g.active = 1; g.draws_(5); g.active = nil
+g.turn, g.active = g.turn + 1, 0
+local half, engines = n + 1, g.starts[1]
+n = #g.asked
+g.draws_(300)
+check("only the other plans", heads(g, n + 1):find("1@", 1, true), nil)
+check("and does", heads(g, n + 1):find("2@" .. g.turn .. " ahead", 1, true) ~= nil, true)
+rows = g.play(1)
+check("its own turn ends that plan", g.asked[half].done, true)
+check("and takes it back", heads(g, n + 1):find("1@" .. g.turn .. " undo", 1, true) ~= nil and rows ~= nil, true)
+check("with the same engine", g.starts[1], engines)
+g.grow = nil
+g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0
+n = #g.asked
+g.draws_(300)
+check("a round later both plan ahead", heads(g, n + 1), "1@" .. g.turn .. " ahead, 2@" .. g.turn .. " ahead")
+g.play(1); g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0
+
 -- The engine fails over a plan. No turn is lost: it is a new one by its own turn, which
 -- hears everything from the start. After the third time it plans no more ahead.
 for time = 1, 3 do
