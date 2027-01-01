@@ -34956,6 +34956,9 @@ end;
 
 CivvisQueue.drain = function(player, pid, turn)
 	local q = CivvisQueue;
+	-- See `carriedOut`: an early look is not a tick.
+	local counts = q.early and 0 or 1;
+	q.early = nil;
 	if q.count + q.watching <= 0 then return 0; end
 	-- The host's own `UnitMoveComplete` / `UnitOperationDeactivated` mark a
 	-- unit ready the moment its order settles; the grace period is only the
@@ -34972,7 +34975,7 @@ CivvisQueue.drain = function(player, pid, turn)
 			if unit == nil then
 				CivvisQueue.refuseRest(subject, entry, "unit_gone:" .. tostring(subject));
 			else
-				entry.wait = entry.wait + 1;
+				entry.wait = entry.wait + counts;
 				local ux = tonumber(try(function() return unit:GetX(); end, -1)) or -1;
 				local uy = tonumber(try(function() return unit:GetY(); end, -1)) or -1;
 				local moves = tonumber(try(function() return unit:GetMovesRemaining(); end, nil));
@@ -35317,7 +35320,7 @@ CivvisQueue.drain = function(player, pid, turn)
 				if ready and #entry.rows > 0 then
 					local target = CivvisQueue.warPending(player, pid, entry.rows[entry.next], turn);
 					if target ~= nil then
-						entry.war_wait = (entry.war_wait or 0) + 1;
+						entry.war_wait = (entry.war_wait or 0) + counts;
 						if entry.war_wait == 1 then
 							emit("queue_war_wait", { turn = turn, unit = subject, target = target,
 								verb = tostring(entry.rows[entry.next].verb or "") });
@@ -35400,7 +35403,7 @@ CivvisQueue.drain = function(player, pid, turn)
 					local ahead = CivvisQueue.moveDepartureState(pid, entry.departure_wait);
 					if ahead ~= "clear" then
 						if ahead == "leaving" or ahead == "unreadable" then
-							entry.departure_ticks = (entry.departure_ticks or 0) + 1;
+							entry.departure_ticks = (entry.departure_ticks or 0) + counts;
 							if ahead == "leaving" and entry.departure_ticks == 1 then
 								entry.departure_clock = CivvisClock.now();
 							end
@@ -35548,7 +35551,7 @@ CivvisQueue.drain = function(player, pid, turn)
 							if entry.concert_waits == nil then
 								emit("concert_deferred", { turn = turn, unit = subject, from = "queue" });
 							end
-							entry.concert_waits = (entry.concert_waits or 0) + 1;
+							entry.concert_waits = (entry.concert_waits or 0) + counts;
 						elseif CivvisPace.holds(pid, subject, row, ux, uy) then
 							-- `--watch`: a later tick (the camera first, one action at a time).
 						elseif entry.crossing and (turn ~= entry.crossing.turn
@@ -39156,6 +39159,13 @@ CivvisFrames.contactWaits = function(pid)
 	local now = try(function() return CivvisClock.now(); end, nil);
 	contact.since = contact.since or now;
 	contact.polls = contact.polls + 1;
+	-- Between two rivals of Single Player there is no scene and nobody to close one.
+	-- All three such waits in 121 timed rival turns (2026-12-30) ran out their two
+	-- seconds. The mission is over once the core has taken it up.
+	if cfg.SoloSeat == true and not contact.gift and contact.subject ~= try(CivvisSolo.person, contact.subject)
+			and now ~= nil and now - contact.since >= 0.3 and CivvisQueue.ordersDone() then
+		return false;
+	end
 	-- A scene that never closes, or a stalled clock, must not hold the turn.
 	-- Deal sessions are slower than missions: of 3,770 live, 14% were answered
 	-- after two seconds and 1% after 5.5.
@@ -41160,7 +41170,7 @@ local function settleTurn(player, pid, turn, playFallback)
 		-- draining. Hold the turn for them, bounded — see `CivvisQueue`.
 		if CivvisQueue.pendingCount() > 0 then
 			-- `--watch`: a tick its pace held is not a stalled tick.
-			if not (CivvisPace ~= nil and CivvisPace.spare()) then CivvisQueue.ticks = CivvisQueue.ticks + 1; end
+			if not CivvisQueue.early and not (CivvisPace ~= nil and CivvisPace.spare()) then CivvisQueue.ticks = CivvisQueue.ticks + 1; end
 			if CivvisQueue.ticks > (tonumber(cfg.OrderQueueMaxTicks) or 240) then
 				CivvisQueue.giveUp(turn);
 				return true;
@@ -44874,13 +44884,22 @@ CivvisQueue.ordersDone = function()
 end;
 -- True once for each answer, on the first peek that finds its orders carried out.
 -- The seat looks at the board again, or ends its turn, on that peek and not on the
--- next fifth one, 0.12 s apart at 120 Hz and 0.17 s at 60. What counts ticks
--- (`OrderQueueMaxTicks`) keeps its pace: not while an order is queued or watched.
+-- next fifth one, 0.12 s apart at 120 Hz and 0.17 s at 60.
+--
+-- With orders still queued the same moment is when a follow-up can go: its unit has
+-- walked, or the one ahead has left the plot. On turns 106 to 109 of a Standard game
+-- 33 queues of seven rivals took 10 s, two to five ticks each. So each batch of orders
+-- brings one early look at the queue (`early`). It counts for none of the queue's
+-- limits (`OrderQueueGraceTicks`, `OrderQueueMaxTicks`): they keep their pace.
 CivvisQueue.carriedOut = function()
-	if not awaiting.done or awaiting.carriedOut or CivvisQueue.pendingCount() > 0
-			or not CivvisQueue.ordersDone() then
-		return false;
+	if not awaiting.done then return false; end
+	if CivvisQueue.pendingCount() > 0 then
+		if cfg.SoloSeat ~= true or CivvisQueue.earlyBeat == CivvisQueue.orderBeat
+				or not CivvisQueue.ordersDone() then return false; end
+		CivvisQueue.earlyBeat, CivvisQueue.early = CivvisQueue.orderBeat, true;
+		return true;
 	end
+	if awaiting.carriedOut or not CivvisQueue.ordersDone() then return false; end
 	awaiting.carriedOut = true;
 	return true;
 end;

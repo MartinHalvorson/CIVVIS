@@ -1725,7 +1725,7 @@ Its profile is flat (the largest function is 2%), so there is no one thing left
 to make faster. What was left is how it is compiled: LLVM decides which calls
 to open up in place, and which code to keep small, without knowing what runs.
 
-**The change.** Once a day `engine-profile-auto-daily` compiles the engine with
+**The change.** Every two hours `engine-profile-auto-2h` compiles the engine with
 a counter on every branch, plays two watched games in it and keeps the record
 (`tools/engine_profile.py`). `beta/publish.sh` compiles each lane's engine from
 the newest one. A record says how often and never what, so the games are the
@@ -1782,9 +1782,10 @@ its time cannot be told to within 20%: `node --wasm-sync-tier-up` under `/usr/bi
 (macOS), one process playing a game three times less one playing it once, halved. The first game of
 a process has the compiling in it.
 
-A record need not be fresh. One made of a revision 118 engine commits newer
-than the engine compiled from it (three days, 13,000 lines) still gave -5.3% of
-the engine's time and -2.4% of all cycles, in the same six pairs.
+A record that is not fresh still helps. One made of a revision 118 engine
+commits newer than the engine compiled from it (three days, 13,000 lines) gave
+-5.3% of the engine's time and -2.4% of all cycles, in the same six pairs. But
+see "A record is of the day's engine for two hours", below.
 
 What was tried on the way, against the engine without a record:
 
@@ -1817,6 +1818,52 @@ Tried and left out:
   time in twelve pairs, which is nothing: the record has already said it. With a record made
   while the marks were there it took 3.5% more time and 5.6% more instructions, which is what a
   record costs that does not fit the source.
+
+### A record is of the day's engine for two hours (2027-01-01)
+
+A record goes by the names of functions, and the compiler puts into a method's
+name how many `impl` blocks stand above it in its file. One block more, and every
+function below it has another name. Of a late turn's time in a browser, this much
+was spent in functions that the record of 2026-12-31, 10:27 UTC, knew nothing
+about, or knew as they no longer were:
+
+| the engine published at | of a late turn's time |
+|---|---|
+| 11:12 UTC | 0.6% |
+| 12:18 | 10.2% |
+| 16:14 | 13.5% |
+| 21:12 | 19.5% |
+| 23:41 | 22.1% |
+
+`quickest_road`, the busiest function of all, was among them by the evening. Such
+a function goes without what a record gives, and without most ordinary inlining
+too: `inline_limits` is strict with what a record does not call hot.
+
+One revision, compiled from that record 15 hours later and from one of the same
+day's engine. Each turn's quickest play of eight, in Node, all the same games:
+
+| | turns 50 to 109 | turns 110 to the end | first game, turns 1 to 49 |
+|---|---|---|---|
+| four players, seed 7 | -5.4% | -5.7% | +0.7 s |
+| four players, seed 8 | -5.2% | -4.7% | +0.7 s |
+| six players, seed 7311001 | -4.3% | -5.2% | +0.6 s |
+| six players, seed 7311002 | -3.4% | -2.4% | +0.5 s |
+
+The last column is what a fitting record costs: 4.7% more to download (4.78 MB in
+place of 4.57), and more for the browser to optimise in the first minutes. It is
+counted here on the game's own thread (`--wasm-sync-tier-up`); a browser does that
+work beside the game where it has a core to spare.
+
+So the record is made every two hours, not once a day. It takes ten minutes of a
+runner and nothing waits for it.
+
+Left out: a record of the two games to their end (turns 167 and 194), not to turn
+165. Late turns were as fast as with the shorter record (-4.6% and -4.5%, the
+mean of the four), and the first game's start took 0.2 s longer.
+
+⚠ Pairs of whole games on GitHub's Macs (`wasm-paired-cost`) read from 8% less to
+11% more processor time for the same two engines. They prove the same games, and
+say nothing about a difference under 10%.
 
 ## Cold code kept out of hot functions (2026-12-24)
 
@@ -6124,6 +6171,45 @@ the engine again at every page it opened, and played its first turns on code not
   drawing is what takes the time (two rounds, and noisy). The third and fourth visits took 10.3 s of processor time for
   12.4.
 - Tool: `visits/backs.sh` of the rig, two folders in turn.
+
+### A first visit's engine is compiled on a thread of its own (2026-12-31)
+
+Chrome compiles a WASM function when it is first called, on the thread that calls it. A world's first turn calls 4,608
+functions for the first time, and some 90 of its 130 ms are that. Where the game goes over from one part of the engine to
+the next it all comes again, for that is another module. So one turn of every first visit, about the tenth, took five times
+as long as the one before it: 0.13 s on a fast computer, 0.4 to 0.6 s on one four times slower.
+
+- The code belongs to the module, whichever thread made it. The parts are now downloaded and compiled by a thread of their
+  own, and one more calls every function the turns want, once, on an empty memory that cannot grow. Nearly every call ends
+  at its first read or write, and the code stays (`poke` and `pokable`, `beta/worker.js`, "code made aside").
+- Which functions: those the first part's first stage had not, or had less of, 6,686 of them. They are 90% of the code the
+  first turn wants, by size, and 96% of what the changeover does. Calling them takes 0.15 s for one part and 0.23 s for the
+  whole engine.
+- A part that is in is put to work when its code is made, and at once if the world can go no further without it.
+- On a fast line the third part is asked for together with the second, where the second would be passed over.
+- Only in Chromium, for the others compile beforehand, and only on a computer that runs more than two threads.
+- First visits in swapped pairs, before and after, 100 Mbit/s, medians in ms from the navigation. In brackets the middle of
+  the differences and in how many pairs it was sooner:
+
+  | | full speed, 10 pairs | four times slower, 9 pairs |
+  |---|---:|---:|
+  | turn 2 | 605 → 602 (−3, 5) | 1,437 → 1,348 (−112, 6) |
+  | turn 10 | 848 → 842 (−8, 5) | 3,039 → 2,270 (−610, 9) |
+  | turn 20 | 1,402 → 1,296 (−121, 9) | 4,769 → 4,291 (−326, 8) |
+  | turn 30 | 1,826 → 1,684 (−146, 8) | 6,579 → 6,387 (−321, 7) |
+  | turn 50 | 2,900 → 2,684 (−193, 7) | 11,390 → 11,647 (+318, 3) |
+  | processor time | +0.6 s of 13.8 | +0.7 s of 12.2 |
+
+- On the slow computer three sets of such pairs said three things of turn 50 (−44, −15 and +318 ms): nothing can be told
+  there. At 10 Mbit/s it is the line that the turns wait for, and nothing is gained: on one world turn 20 came 0.07 s later
+  (seven pairs).
+- What was tried and left: two threads that call the functions instead of one (no sooner), and playing the same game ahead
+  on another thread to have its code (on a fast line there is no time for it before the tenth turn).
+- Each number a function is called with is the first address after that memory. With −1 one function took it for a count and
+  went round for 5 s.
+- Tools of the rig: `visits/pairs.py`, and `slow/duty`, which stops and starts a whole browser many times a second
+  (`SLOW="2.5 4000"` is about four times slower, page and engine alike). macOS's background class is no slow computer: an
+  empty page gets 10 pictures a second there.
 
 ## The edge kept the larger copy (2026-12-25)
 

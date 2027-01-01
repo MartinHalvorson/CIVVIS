@@ -120,7 +120,17 @@ impl AdvancedAi {
         {
             return Some((Self::curator_governor(g), runway));
         }
-        (self.domination_seat_titles_pingala_first(g) || self.science_seat_titles_pingala_first(g))
+        let large_nobarb_science_keeps_pingala = self.large_no_barbarians_planning_game(g)
+            && (self.active_victory_target(g) == Some(VictoryTarget::Science)
+                || self.raced_target() == Some(VictoryTarget::Science)
+                || (self.victory_target.is_none()
+                    && self
+                        .plan
+                        .as_ref()
+                        .is_some_and(|plan| plan.strategy == GrandStrategy::Science)));
+        (self.domination_seat_titles_pingala_first(g)
+            || self.science_seat_titles_pingala_first(g)
+            || large_nobarb_science_keeps_pingala)
             .then_some(("pingala", runway))
     }
 
