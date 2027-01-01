@@ -418,7 +418,7 @@ do
 		-- as soon as the orders of the one before are done, ahead of all others, and a new
 		-- board is read before that turn is given back (`holds`). True for a draw's work.
 		local function following(open, turn)
-			open.looked = true;
+			open.boardAsked = true;
 			for _, id in ipairs(order) do
 				if id > open.seat and Players[id]:IsAlive() then
 					local w = workers[id];
@@ -431,7 +431,7 @@ do
 						if not check(w, turn) then return true; end
 					end
 					-- A plan under way for a later one waits (`ahead` takes it up again).
-					foresight, scout, w.chosen, w.early, open.awaits = nil, w, turn, nil, w;
+					foresight, scout, w.chosen, w.early, open.boardFor = nil, w, turn, nil, w;
 					return true;
 				end
 			end
@@ -439,14 +439,14 @@ do
 		-- Whether the turn of `open` is kept for the board of the next rival. A core that does
 		-- not come to rest (a message can stay pending until End Turn) is not waited for.
 		local function holds(open, dt)
-			if open.awaits == nil or scout ~= open.awaits then return false; end
+			if open.boardFor == nil or scout ~= open.boardFor then return false; end
 			dt = math.min(dt, 0.1);
-			if UI.IsGameCoreBusy() or UI.IsProcessingMessages() then open.stalled = (open.stalled or 0) + dt; end
-			open.held = (open.held or 0) + dt;
-			if open.held < 2 and (open.stalled or 0) < 0.3 then return true; end
+			if UI.IsGameCoreBusy() or UI.IsProcessingMessages() then open.boardStuck = (open.boardStuck or 0) + dt; end
+			open.boardWait = (open.boardWait or 0) + dt;
+			if open.boardWait < 2 and (open.boardStuck or 0) < 0.3 then return true; end
 			-- It reads that board in its own turn, and the others plan on beside the core.
-			shelve(open.awaits, open.turn);
-			open.awaits = nil;
+			shelve(open.boardFor, open.turn);
+			open.boardFor = nil;
 			return false;
 		end
 		-- In the person's turn a plan that was made before it opened is looked at once, before
@@ -626,7 +626,7 @@ do
 				-- No more of a draw than a rival's own planning takes on a fast display
 				-- (`window`): here orders and the next turn's start wait for the draws. A
 				-- person whose turns take ten seconds leaves most plans to this part.
-				if open.close and not open.looked and following(open, open.turn) then return; end
+				if open.close and not open.boardAsked and following(open, open.turn) then return; end
 				local from = seconds();
 				ahead(open.turn, gap(open, moving), open.seat);
 				spent = from and (seconds() or from) - from;

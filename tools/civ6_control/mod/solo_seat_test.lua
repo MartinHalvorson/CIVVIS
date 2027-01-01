@@ -3316,6 +3316,39 @@ for _, pending in ipairs({"2>0", "0>2"}) do
 	clearDuringHandoff({app=true, age=1, lineup="mixed"}, pending)
 end
 
+-- A turn is kept while the board of the next rival is read (`holds`), and given back right
+-- after: as many draws later as that took. What it notes on the open turn has a name of its
+-- own. Called `held` like the time of a talk, it kept every such turn for five more seconds.
+do
+	local function draws(count)
+		local h = game(0, {embedded=true, lineup="site"})
+		fire(h.hooks.loaded)
+		h.toFirst()
+		local asked = 0
+		h.scheduler.holds = function(open)
+			assert(open == h.X.CivvisSoloOpen and open.close == "agent" and not open.quiet and open.marked == nil)
+			asked = asked + 1
+			return asked <= count
+		end
+		h.agent.UI.RequestAction("end")
+		local n = 0
+		while not h.over do n = n + 1; assert(n < 200, "the turn never ends"); h.frame(1 / 60) end
+		return n
+	end
+	assert(draws(20) == draws(0) + 20 and draws(90) == draws(0) + 90)
+	local own, elsewhere = {}, read(here .. "/CivvisSoloMark.lua") .. read(here .. "/CivvisSoloSeat.lua") .. read(here .. "/CivvisSolo.lua") .. read(here .. "/CivvisControlAgent.lua")
+	local source = read(here .. "/CivvisSoloEmbedded.lua")
+	local part = source:sub(assert(source:find("local function following", 1, true)), assert(source:find("In the person's turn a plan that was made", 1, true)))
+	for name in part:gmatch("open%.(%w+)") do own[name] = true end
+	own.seat, own.turn = nil, nil
+	local count = 0
+	for name in pairs(own) do
+		count = count + 1
+		assert(not elsewhere:find("open%." .. name .. "%f[^%w_]"), name .. " is somebody else's as well")
+	end
+	assert(count == 4)
+end
+
 -- An older named app still owns its earlier handoff protocol.
 do
 	local h = game(0, {app=true, legacy=true, age=1, lineup="mixed"})
