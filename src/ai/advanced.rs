@@ -15776,8 +15776,7 @@ impl AdvancedAi {
         // `advanced/league_autocracy.rs`.
         let choice = self.league_autocracy_choice(g, pid, objective, choice);
         // A real board refuses every return: the best of the others counts.
-        let choice =
-            first_time_government::within_reach(g, pid, priorities, unlocked, choice);
+        let choice = first_time_government::within_reach(g, pid, priorities, unlocked, choice);
         if let Some(government) = choice
             .filter(|government| g.players[pid].government.as_deref() != Some(government.as_str()))
         {
