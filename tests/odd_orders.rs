@@ -8,8 +8,8 @@
 //! would offer. 224 whole games of this met nothing on 2026-12-26; this plays
 //! the start of a few, so that a new kind of order is asked the same.
 
-use crate::ai::{Ai, BasicAi};
-use crate::game::{Action, Game, GameOptions};
+use civvis::ai::{Ai, BasicAi};
+use civvis::game::{Action, Game, GameOptions};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 

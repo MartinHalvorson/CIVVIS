@@ -264,3 +264,67 @@ fn an_aircraft_lends_no_city_its_strength() {
     game.spawn_test_unit("tank", 0, pos);
     assert_eq!(game.players[0].counters["strongest_unit_built"], 85);
 }
+
+/// Knowing Gunpowder, a Warrior becomes a Musketman in one upgrade: one bill from
+/// the first unit's cost to the last one's, in Niter, and no Iron for the two units
+/// between. Logged games quoted this very jump 482 times.
+#[test]
+fn a_unit_upgrades_straight_to_its_newest_unlocked_successor() {
+    let mut game = settled_seat(7_408);
+    let (warrior, musketman) = (crate::name!("warrior"), crate::name!("musketman"));
+    game.players[0]
+        .techs
+        .extend([crate::name!("apprenticeship"), crate::name!("gunpowder")]);
+    game.players[0].strategic_resources.clear();
+    game.players[0].gold = 1_000.0;
+    let city = game.player_city_ids(0)[0];
+    let unit = game.spawn_test_unit("warrior", 0, game.cities[&city].pos);
+
+    let (target, gold, niter) = game.unit_upgrade_price(0, "warrior").unwrap();
+    assert_eq!(target, musketman);
+    let cost = |kind: Name| game.rules.units[kind].cost;
+    assert_eq!(gold, shipped_upgrade_gold(cost(warrior), cost(musketman)));
+    assert_eq!(niter, game.rules.units[musketman].resource_cost);
+
+    // The game does not step back to a unit the stockpile could pay for.
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("iron"), 100.0);
+    assert_eq!(
+        game.unit_gold_upgrade_detail(0, unit),
+        Err("not enough strategic material")
+    );
+
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("niter"), niter);
+    game.apply(0, &Action::UpgradeUnit { unit }).unwrap();
+    assert_eq!(game.units[&unit].kind, musketman);
+    assert_eq!(game.players[0].gold, 1_000.0 - gold);
+    assert_eq!(game.strategic_stockpile(0, crate::name!("iron")), 100.0);
+    assert_eq!(game.strategic_stockpile(0, crate::name!("niter")), 0.0);
+}
+
+/// An upgrade stops at the first locked unit, whatever is unlocked past it: 187
+/// quotes in logged games had an unlocked unit beyond a locked one, and none
+/// reached it. A queue still moves one unit at a time.
+#[test]
+fn an_upgrade_stops_at_the_first_locked_unit() {
+    let mut game = settled_seat(7_409);
+    let warrior = crate::name!("warrior");
+    game.players[0]
+        .techs
+        .extend([crate::name!("gunpowder"), crate::name!("replaceable_parts")]);
+    let target = |game: &Game| game.unit_upgrade_target(0, warrior);
+    assert_eq!(target(&game), Some(crate::name!("swordsman")));
+
+    game.players[0].techs.insert(crate::name!("apprenticeship"));
+    assert_eq!(target(&game), Some(crate::name!("musketman")));
+    assert_eq!(
+        game.next_unit_in_line(0, warrior),
+        Some(crate::name!("swordsman"))
+    );
+
+    game.players[0].techs.remove(&crate::name!("iron_working"));
+    assert_eq!(target(&game), None);
+}
