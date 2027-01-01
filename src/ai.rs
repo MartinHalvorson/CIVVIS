@@ -7026,6 +7026,59 @@ impl BasicAi {
         g: &Game,
         pid: usize,
     ) -> &'static [&'static str] {
+        let deck = g.exp_free(pid, crate::game::exp_faith::DECK);
+        let deckp = g.exp_free(pid, crate::game::exp_faith::DECK_PROSELYTIZER);
+        if deck || deckp {
+            let taken = &g.players[pid].promotions_taken;
+            let cleared = taken.contains(&crate::name!("martyr"))
+                && taken.contains(&crate::name!("heathen_conversion"));
+            return match (deckp, cleared) {
+                (false, false) => &[
+                    "translator",
+                    "proselytizer",
+                    "orator",
+                    "martyr",
+                    "heathen_conversion",
+                    "debater",
+                    "chaplain",
+                    "indulgence_vendor",
+                    "pilgrim",
+                ],
+                (true, false) => &[
+                    "proselytizer",
+                    "translator",
+                    "orator",
+                    "martyr",
+                    "heathen_conversion",
+                    "debater",
+                    "chaplain",
+                    "indulgence_vendor",
+                    "pilgrim",
+                ],
+                (false, true) => &[
+                    "translator",
+                    "proselytizer",
+                    "orator",
+                    "debater",
+                    "chaplain",
+                    "indulgence_vendor",
+                    "pilgrim",
+                    "martyr",
+                    "heathen_conversion",
+                ],
+                (true, true) => &[
+                    "proselytizer",
+                    "translator",
+                    "orator",
+                    "debater",
+                    "chaplain",
+                    "indulgence_vendor",
+                    "pilgrim",
+                    "martyr",
+                    "heathen_conversion",
+                ],
+            };
+        }
         if g.exp_free(pid, crate::game::exp_faith::PROSELYTIZER) {
             return &[
                 "proselytizer",

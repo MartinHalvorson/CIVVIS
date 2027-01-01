@@ -6,9 +6,9 @@ use std::sync::OnceLock;
 /// The obstacles taken away in this process, one bit each, in the order of [`NAMES`].
 static TAKEN: OnceLock<u32> = OnceLock::new();
 
-const NAMES: [&str; 12] = [
+const NAMES: [&str; 14] = [
     "condemn", "heresy", "theo", "spread", "moves", "faith", "home", "gold1", "gold2", "gold3",
-    "abroad", "proselytizer",
+    "abroad", "proselytizer", "deck", "deckp",
 ];
 pub(crate) const CONDEMN: u32 = 1;
 pub(crate) const HERESY: u32 = 1 << 1;
@@ -23,6 +23,11 @@ const GOLD_CLASSICAL: u32 = 1 << 7;
 pub(crate) const ABROAD: u32 = 1 << 10;
 /// The same, and Proselytizer before Translator.
 pub(crate) const PROSELYTIZER: u32 = 1 << 11;
+/// As `ABROAD`, and with none of the three that convert on offer, Martyr and Heathen
+/// Conversion while the empire has not had them: until then they fill two of three places.
+pub(crate) const DECK: u32 = 1 << 12;
+/// The same, and Proselytizer before Translator.
+pub(crate) const DECK_PROSELYTIZER: u32 = 1 << 13;
 
 /// Take away every obstacle named in `list`, commas between them.
 pub fn take_away(list: &str) -> Result<(), String> {
