@@ -172,6 +172,7 @@ NATIVE = {
     "line_break": (re.compile(r"6mirror15embedded_search10line_break$"), (I * 3, b"")),
     "memcmp": (re.compile(r"^memcmp$"), (I * 3, I)),
     "same_bytes": (re.compile(r"17civvis_foundation7specmap10same_bytes$"), (I * 4, I)),
+    "planner_wdistance": (re.compile(r"17civvis_foundation3hex17planner_wdistance$"), (I * 5, I)),
     "roundf": (re.compile(r"^roundf$"), (b"\x7d", b"\x7d")),
     # Without its second argument when every caller passes the same one.
     "skip_to_escape": (re.compile(r"9SliceRead14skip_to_escape$"), (I * 2, b""), (I, b"")),
