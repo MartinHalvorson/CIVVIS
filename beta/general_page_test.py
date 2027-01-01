@@ -1303,31 +1303,22 @@ class Drawn(unittest.TestCase):
         self.assertEqual((seen["empty"], seen["record"]), (False, True))
         self.assertTrue(all(card["hidden"] for card in seen["cards"]))
 
-    def test_header_buttons_stay_on_single_clean_rows(self):
+    def test_home_header_buttons_share_one_row_above_the_title(self):
         probe = """(() => {
-          const navTops = new Set([...document.querySelectorAll(".site-nav > a, .site-nav > .site-folder")].map((n) => Math.round(n.getBoundingClientRect().top)));
-          const utilItems = [...document.querySelectorAll(".utility-nav > *")];
-          const utilTops = new Set(utilItems.map((n) => Math.round(n.getBoundingClientRect().top)));
+          const buttons = [...document.querySelectorAll(".site-nav > a, .site-folder > a, .utility-nav > *")];
+          const boxes = buttons.map(button => button.getBoundingClientRect());
           const brand = document.querySelector(".site-brand").getBoundingClientRect();
-          const util = document.querySelector(".utility-nav").getBoundingClientRect();
-          const root = document.documentElement;
           return {
-            navRows: navTops.size,
-            utilRows: utilTops.size,
-            besideBrand: util.left >= brand.right - 1 && util.top >= brand.top && util.bottom <= brand.bottom,
-            flushLeft: Math.abs(util.left - brand.left) <= 2,
-            page: [root.scrollWidth, root.clientWidth],
+            count: boxes.length,
+            rows: new Set(boxes.map(box => box.top)).size,
+            heights: new Set(boxes.map(box => box.height)).size,
+            fits: boxes.every(box => box.bottom <= brand.top && box.left >= 0 && box.right <= document.documentElement.clientWidth)
+              && buttons.every(button => button.scrollWidth <= button.clientWidth + 1),
           }; })()"""
-        for width in (1280, 1120, 1024):
+        for width in (390, 760, 960, 1024, 1060, 1280):
             seen = self.opened("home", width, probe)
-            self.assertEqual((seen["navRows"], seen["utilRows"]), (1, 1), (width, seen))
-            self.assertTrue(seen["besideBrand"], (width, seen))
-            self.assertEqual(seen["page"][0], seen["page"][1], width)
-        # At 960px, top nav is still 1 row and utility buttons sit cleanly flush-left on 1 row.
-        seen_960 = self.opened("home", 960, probe)
-        self.assertEqual((seen_960["navRows"], seen_960["utilRows"]), (1, 1), seen_960)
-        self.assertTrue(seen_960["flushLeft"], seen_960)
-        self.assertEqual(seen_960["page"][0], seen_960["page"][1])
+            self.assertEqual(seen, {"count": 8, "rows": 2 if width == 390 else 1,
+                                    "heights": 1, "fits": True}, width)
 
     def test_daily_table_headers_have_tooltips(self):
         for col in ("Day (UTC)", "Games that day", "Games in the 7 days to it"):
