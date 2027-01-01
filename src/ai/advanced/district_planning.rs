@@ -951,7 +951,7 @@ impl AdvancedAi {
             .map(|pos| (pos, false))
             .chain(sibling_positions.into_iter().map(|pos| (pos, true)))
             .collect();
-        combined.sort_by_key(|&(pos, is_sib)| (pos, is_sib));
+        combined.sort();
         combined
     }
 
