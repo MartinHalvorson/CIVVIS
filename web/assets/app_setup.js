@@ -2128,17 +2128,10 @@ const MAP_AREA_TOP_OVERLAP = 4;
 // page's thread a second, drawing them solid 42, and reusing gradients 30
 // (measured 2026-11-29, PR #6144).
 //
-// So each route is stroked in its own frame: x runs from its first point to
-// its last, y across, both scaled by the route's length. In that frame the
-// ramp always runs from (0, 0) to (1, 0), one gradient per colour serves
-// every route, and the widths are divided by the length the transform
-// multiplies back. A similarity transform keeps the strokes where they were:
-// the same axis, the same ends, the same widths and round caps and joins.
-// Compared pixel for pixel at DPR 2 over 60 random routes, the mean
-// difference was 0.4/255 and 25 of 24,504 painted pixels moved by more than
-// a quarter: faint (< 20% alpha) antialiasing at a cap's edge, where the
-// browser tessellates the round cap at the other scale. A route whose ends
-// coincide takes the original path.
+// Trace the path at screen coordinates first. Canvas keeps that path in
+// place when the transform changes for the stroke. A unit gradient along x
+// then covers the route from its oldest point to its newest. Divide the
+// widths and dashes by the length the transform multiplies back.
 {
   const stroke = strokePlanetTailRoute;
   const ramps = new Map();
@@ -2152,29 +2145,16 @@ const MAP_AREA_TOP_OVERLAP = 4;
     }
     return gradient;
   };
-  strokePlanetTailRoute = function (points, color, trim, alpha, future = false) {
+  strokePlanetTailRoute = function (points, color, trim, alpha, future = false, tip = true) {
     if (points.length < 2 || alpha <= 0) return;
     const start = future ? points.at(-1) : points[0], end = future ? points[0] : points.at(-1);
     const dx = end.x - start.x, dy = end.y - start.y, length2 = dx * dx + dy * dy;
-    if (!(length2 > 1e-6) || ramps.size > 256) return stroke(points, color, trim, alpha, future);
-    const length = Math.sqrt(length2);
+    if (!(length2 > 1e-6) || ramps.size > 256) return stroke(points, color, trim, alpha, future, tip);
     cx.save();
-    cx.globalAlpha = alpha;
-    cx.lineCap = "round";
-    cx.lineJoin = "round";
-    cx.transform(dx, dy, -dy, dx, start.x, start.y);
-    if (future) cx.setLineDash([4 / length, 5 / length]);
     cx.beginPath();
-    for (let at = 0; at < points.length; at++) {
-      const x = points[at].x - start.x, y = points[at].y - start.y;
-      const u = (x * dx + y * dy) / length2, v = (y * dx - x * dy) / length2;
-      if (at) cx.lineTo(u, v); else cx.moveTo(u, v);
-    }
-    // One path, stroked twice: the trim under the colour, as before.
-    cx.strokeStyle = ramp(trim); cx.lineWidth = 2.6 / length;
-    cx.stroke();
-    cx.strokeStyle = ramp(color); cx.lineWidth = 1.3 / length;
-    cx.stroke();
+    traceUnitRoute(cx, points, 1, future, tip);
+    cx.transform(dx, dy, -dy, dx, start.x, start.y);
+    strokeRouteInk(ramp(color), ramp(trim), alpha, 1 / Math.sqrt(length2), future);
     cx.restore();
   };
 }
@@ -3173,8 +3153,8 @@ function planetGpuOverlayQueueTail(segs, trimColor, fillColor, alpha, joined, al
   const data = planetGpuOverlayGrow(batch, 11, n * 2);
   const trim = planetGpuOverlayColor(trimColor), fill = planetGpuOverlayColor(fillColor);
   for (let pass = 0; pass < 2; pass++) {
-    const c = pass === 0 ? trim : fill, width = pass === 0 ? 2.6 : 1.3;
-    const a = c[3] * alpha * TRAIL_FADE_FULL, climb = 1 - TRAIL_FADE_FROM;
+    const c = pass === 0 ? trim : fill, width = pass === 0 ? ROUTE_INK.edge : ROUTE_INK.core;
+    const a = c[3] * (pass === 0 ? alpha : routeCoreAlpha(alpha)) * TRAIL_FADE_FULL, climb = 1 - TRAIL_FADE_FROM;
     for (let i = 0; i < segs.length; i += 4) {
       const at = batch.count * 11, step = i >> 2;
       data[at] = segs[i]; data[at + 1] = segs[i + 1]; data[at + 2] = segs[i + 2]; data[at + 3] = segs[i + 3];
@@ -4679,6 +4659,69 @@ function planetMarkStamper(cells, visible, spectator) {
 
 // ---- Active movement tails resolve their planet cells once per turn
 //
+// Keep a sliver of the secondary colour visible around a clear centre.
+// Widths are in screen pixels on the globe. On the flat map let the line
+// grow with the tiles, within bounds at either end of the zoom range.
+const ROUTE_INK = {edge: 3.4, core: 2, dash: 6, gap: 7};
+// Let the primary show through on a bright tile, where the trim underneath
+// would otherwise wash it out. Both layers still fade along the same ramp.
+function routeCoreAlpha(alpha) {
+  return Math.min(1, alpha * 1.25);
+}
+function flatRouteScale() {
+  return Math.max(.6, Math.min(1.5, cam.scale)) / cam.scale;
+}
+function strokeRouteInk(color, trim, alpha, scale, future) {
+  cx.lineCap = cx.lineJoin = "round";
+  cx.globalAlpha = alpha;
+  if (future) cx.setLineDash([ROUTE_INK.dash * scale, ROUTE_INK.gap * scale]);
+  cx.strokeStyle = trim; cx.lineWidth = ROUTE_INK.edge * scale; cx.stroke();
+  cx.globalAlpha = routeCoreAlpha(alpha);
+  cx.strokeStyle = color; cx.lineWidth = ROUTE_INK.core * scale; cx.stroke();
+}
+
+// Trace a preview backwards so a whole dash always lands on the destination.
+// Each wing fits in one dash. Leave it off a clipped run or a portal crossing,
+// and shrink it away where the last two cells crowd together at the horizon.
+function traceUnitRoute(pen, points, scale, future, tip) {
+  const step = future ? -1 : 1, end = future ? 0 : points.length - 1;
+  let i = future ? points.length - 1 : 0;
+  let x = points[i].x ?? points[i][0], y = points[i].y ?? points[i][1];
+  if (future && tip) {
+    const a = points[i - 1], dx = (a.x ?? a[0]) - x, dy = (a.y ?? a[1]) - y;
+    const length = Math.hypot(dx, dy);
+    if (length > 10 * scale) {
+      const size = Math.min(scale, (length - 10 * scale) / 10) / length;
+      const u = dx * size, v = dy * size;
+      pen.moveTo(x, y); pen.lineTo(x + 4.6 * u - 3.6 * v, y + 4.6 * v + 3.6 * u);
+      pen.moveTo(x, y); pen.lineTo(x + 4.6 * u + 3.6 * v, y + 4.6 * v - 3.6 * u);
+    }
+  }
+  pen.moveTo(x, y);
+  while (i !== end) {
+    i += step;
+    const b = points[i], bx = b.x ?? b[0], by = b.y ?? b[1];
+    if (i !== end) {
+      const c = points[i + step], dx = bx - x, dy = by - y;
+      const ex = (c.x ?? c[0]) - bx, ey = (c.y ?? c[1]) - by;
+      // Round only the inside of a bend. Never cut across a reversal or
+      // spend more than a quarter of either step on the curve.
+      const cross = dx * ey - dy * ex, dot = dx * ex + dy * ey;
+      if (Math.abs(cross) > .12 * Math.abs(dot)) {
+        const before = Math.hypot(dx, dy), after = Math.hypot(ex, ey);
+        const r = Math.min(10 * scale, .25 * before, .25 * after);
+        const enter = r / before, leave = r / after;
+        pen.lineTo(bx - dx * enter, by - dy * enter);
+        pen.quadraticCurveTo(bx, by, bx + ex * leave, by + ey * leave);
+        x = bx; y = by;
+        continue;
+      }
+    }
+    pen.lineTo(bx, by);
+    x = bx; y = by;
+  }
+}
+
 // `state.unit_move_trails` carries up to ~512 routes while only the last
 // `UNIT_TAIL_TURNS` turns are drawn. Pre-filtering the active routes and
 // resolving each position to its PLANET cell once per turn avoids walking all
@@ -4748,117 +4791,108 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
     const cull = !onSheet && typeof planetGroundProjection === "function" && planetGroundProjection() >= .999999 &&
       typeof MAPW === "number" && typeof MAPH === "number";
     const useGpuTails = typeof planetGpuOverlayQueueTail === "function" && planetGpuOverlayActive();
-    if (typeof leanEffects === "function" && (useGpuTails || leanEffects()) && typeof cx !== "undefined" && cx) {
-      if (useGpuTails) {
-        const segs = [], joined = [], along = [], run = [];
-        // A stretch in sight, which fades from its first point to its last as
-        // the full page's own does (`strokePlanetTailRoute`). One that ends
-        // where it began has no such line, and is drawn as one tone.
-        const flush = future => {
-          const first = run[0], last = run[run.length - 1];
-          const dx = last?.x - first?.x, dy = last?.y - first?.y, length2 = dx * dx + dy * dy;
-          const at = p => length2 > 1e-6 ? ((p.x - first.x) * dx + (p.y - first.y) * dy) / length2 : .75;
-          let drawing = false, phase = 0;
-          for (let i = 1; i < run.length; i++) {
-            const a = run[i - 1], b = run[i];
-            if (cull && ((a.x < -16 && b.x < -16) || (a.x > MAPW + 16 && b.x > MAPW + 16) ||
-                         (a.y < -16 && b.y < -16) || (a.y > MAPH + 16 && b.y > MAPH + 16))) {
-              drawing = false; continue;
+    const run = [];
+    if (useGpuTails) {
+      const segs = [], joined = [], along = [];
+      const period = ROUTE_INK.dash + ROUTE_INK.gap;
+      let origin, dx, dy, length2, future, x, y, drawing, phase;
+      const at = (px, py) => length2 > 1e-6 ? ((px - origin.x) * dx + (py - origin.y) * dy) / length2 : .75;
+      // The overlay takes straight segments. Keep the dash phase through
+      // each bend and across culled steps as the camera moves.
+      const pen = {
+        moveTo(px, py) { x = px; y = py; phase = 0; },
+        lineTo(px, py) {
+          const ax = x, ay = y;
+          x = px; y = py;
+          const out = cull && ((ax < -16 && x < -16) || (ax > MAPW + 16 && x > MAPW + 16) ||
+                               (ay < -16 && y < -16) || (ay > MAPH + 16 && y > MAPH + 16));
+          if (!future) {
+            if (!out) {
+              segs.push(ax, ay, x, y);
+              joined.push(drawing);
+              along.push(at(ax, ay), at(x, y));
             }
-            if (!future) {
-              segs.push(a.x, a.y, b.x, b.y);
-              joined.push(drawing); drawing = true;
-              along.push(at(a), at(b));
-              continue;
+          } else {
+            const vx = x - ax, vy = y - ay, length = Math.hypot(vx, vy);
+            if (!out && length > 0) {
+              const start = at(ax, ay), slope = at(x, y) - start;
+              for (let d = -phase; d < length; d += period) {
+                const lo = Math.max(0, d) / length, hi = Math.min(length, d + ROUTE_INK.dash) / length;
+                if (!(hi > lo)) continue;
+                segs.push(ax + vx * lo, ay + vy * lo, ax + vx * hi, ay + vy * hi);
+                joined.push(d <= 0 && drawing);
+                along.push(start + slope * lo, start + slope * hi);
+              }
             }
-            // The overlay takes solid segments. Keep the dash phase across
-            // bends in a visible run, with the same spacing as Canvas.
-            const x = b.x - a.x, y = b.y - a.y, length = Math.hypot(x, y);
-            const start = 1 - at(a), slope = at(a) - at(b);
-            for (let d = -phase; d < length; d += 9) {
-              const lo = Math.max(0, d) / length, hi = Math.min(length, d + 4) / length;
-              if (!(hi > lo)) continue;
-              segs.push(a.x + x * lo, a.y + y * lo, a.x + x * hi, a.y + y * hi);
-              joined.push(d < 0 && drawing);
-              along.push(start + slope * lo, start + slope * hi);
-            }
-            phase = (phase + length) % 9;
-            drawing = true;
+            phase = (phase + length) % period;
           }
-          run.length = 0;
-        };
-        for (const group of kept.groups) {
-          const alpha = unitAlpha * group.alpha;
-          if (!(alpha > 0)) continue;
-          segs.length = joined.length = along.length = 0;
-          for (const cells of group.trails) {
-            for (const cell of cells) {
-              const center = cell && cellByKey.centerOf(cell);
-              if (!center || center.z < minZ) flush(group.future);
-              else run.push(center);
-            }
-            flush(group.future);
+          // Only a painted end can share its cap with the next piece.
+          drawing = !out && (!future || (phase > 0 && phase < ROUTE_INK.dash));
+        },
+        quadraticCurveTo(bx, by, px, py) {
+          const ax = x, ay = y;
+          for (let i = 1; i <= 4; i++) {
+            const t = i / 4, u = 1 - t;
+            this.lineTo(u*u*ax + 2*u*t*bx + t*t*px, u*u*ay + 2*u*t*by + t*t*py);
           }
-          if (segs.length) planetGpuOverlayQueueTail(segs, group.trim, group.color, alpha, joined, along);
+        },
+      };
+      const flush = tip => {
+        if (run.length > 1) {
+          origin = future ? run.at(-1) : run[0];
+          const end = future ? run[0] : run.at(-1);
+          dx = end.x - origin.x; dy = end.y - origin.y;
+          length2 = dx * dx + dy * dy;
+          drawing = false;
+          traceUnitRoute(pen, run, 1, future, tip);
         }
-        return;
-      }
-      // A path a trail, not a path a colour: one path spread over the globe is
-      // painted as a mask the size of its bounds on some graphics processors,
-      // 20 ms a frame for 150 trails on the 4 GB laptop against under 2 so.
-      let opened = false;
+        run.length = 0;
+      };
       for (const group of kept.groups) {
-        const alpha = unitAlpha * group.alpha * 0.78;
+        const alpha = unitAlpha * group.alpha;
         if (!(alpha > 0)) continue;
+        future = group.future;
+        segs.length = joined.length = along.length = 0;
         for (const cells of group.trails) {
-          let prev = null, drawing = false, hasSeg = false;
-          for (let i = 0; i < cells.length; i++) {
-            const cell = cells[i];
+          for (const cell of cells) {
             const center = cell && cellByKey.centerOf(cell);
-            if (!center || center.z < minZ) { prev = null; drawing = false; continue; }
-            if (prev) {
-              if (cull && ((prev.x < -16 && center.x < -16) || (prev.x > MAPW + 16 && center.x > MAPW + 16) ||
-                           (prev.y < -16 && center.y < -16) || (prev.y > MAPH + 16 && center.y > MAPH + 16))) {
-                drawing = false; prev = center; continue;
-              }
-              if (!hasSeg) {
-                if (!opened) { cx.save(); cx.lineCap = "round"; cx.lineJoin = "round"; opened = true; }
-                cx.beginPath();
-                hasSeg = true;
-              }
-              if (!drawing) { cx.moveTo(prev.x, prev.y); drawing = true; }
-              cx.lineTo(center.x, center.y);
-            }
-            prev = center;
+            if (!center || center.z < minZ) flush(false);
+            else run.push(center);
           }
-          if (hasSeg) {
-            if (group.future) cx.setLineDash([4, 5]);
-            cx.globalAlpha = alpha;
-            cx.strokeStyle = group.trim; cx.lineWidth = 2.6; cx.stroke();
-            cx.strokeStyle = group.color; cx.lineWidth = 1.3; cx.stroke();
-          }
+          flush(true);
         }
+        if (segs.length) planetGpuOverlayQueueTail(segs, group.trim, group.color, alpha, joined, along);
       }
-      if (opened) cx.restore();
       return;
     }
+    // A path per visible run keeps the lean page's paint bounds small.
+    const lean = typeof leanEffects === "function" && leanEffects();
+    let opened = false;
     for (const trail of kept.active) {
       const alpha = unitAlpha * trail.alpha;
-      let run = [], minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-      const flush = () => {
-        if (run.length > 1 && (!cull || (maxX >= -16 && minX <= MAPW + 16 && maxY >= -16 && minY <= MAPH + 16)))
-          strokePlanetTailRoute(run, trail.color, trail.trim, alpha, trail.future);
-        run = []; minX = Infinity; maxX = -Infinity; minY = Infinity; maxY = -Infinity;
+      if (!(alpha > 0)) continue;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      const flush = tip => {
+        if (run.length > 1 && (!cull || (maxX >= -16 && minX <= MAPW + 16 && maxY >= -16 && minY <= MAPH + 16))) {
+          if (lean) {
+            if (!opened) { cx.save(); opened = true; }
+            cx.beginPath();
+            traceUnitRoute(cx, run, 1, trail.future, tip);
+            strokeRouteInk(trail.color, trail.trim, alpha * .78, 1, trail.future);
+          } else strokePlanetTailRoute(run, trail.color, trail.trim, alpha, trail.future, tip);
+        }
+        run.length = 0; minX = Infinity; maxX = -Infinity; minY = Infinity; maxY = -Infinity;
       };
       for (const cell of trail.cells) {
         const center = cell && cellByKey.centerOf(cell);
-        if (!center || center.z < minZ) { flush(); continue; }
+        if (!center || center.z < minZ) { flush(false); continue; }
         if (center.x < minX) minX = center.x; if (center.x > maxX) maxX = center.x;
         if (center.y < minY) minY = center.y; if (center.y > maxY) maxY = center.y;
         run.push(center);
       }
-      flush();
+      flush(true);
     }
+    if (opened) cx.restore();
   };
 }
 
@@ -5891,56 +5925,34 @@ function drawFlatMiniTiles(tiles, layout, visible) {
     if (!trails.length) return;
     if (!keptFlat || keptFlat.trails !== trails) {
       const active = [];
-      const groupMap = new Map();
       for (const {owner, path, alpha, future} of trails) {
         const color = pcol(owner), trim = pcol2(owner);
-        const gk = `${owner}|${alpha}|${future}`;
-        let group = groupMap.get(gk);
-        if (!group) { group = {color, trim, alpha, future, paths: []}; groupMap.set(gk, group); }
-        // The sheet ends at a portal. Keep the walk on each side, without
-        // drawing a line through the other boards in between.
+        // A portal ends a stroke, but only the real last tile gets a tip.
         const paths = state.map?.zones ? portalTrailSegments(path) : [path];
         for (const segment of paths) {
-          active.push({path:segment, alpha, color, trim, future});
-          group.paths.push(segment);
+          active.push({path:segment, alpha, color, trim, future, tip:segment.at(-1) === path.at(-1)});
         }
       }
-      keptFlat = {trails, active, groups: [...groupMap.values()]};
+      keptFlat = {trails, active};
     }
-    if (typeof leanEffects === "function" && leanEffects() && typeof cx !== "undefined" && cx) {
-      let opened = false;
-      const scale = Math.max(1, .55 / cam.scale);
-      for (const group of keptFlat.groups) {
-        const alpha = unitAlpha * group.alpha * 0.78;
-        if (!(alpha > 0)) continue;
-        if (!opened) { cx.save(); cx.lineCap = "round"; cx.lineJoin = "round"; opened = true; }
-        cx.globalAlpha = alpha;
-        if (group.future) cx.setLineDash([4 * scale, 5 * scale]);
-        for (const path of group.paths) { // a path a trail, as on the globe
-          let nearX = cam.x, nearY = cam.y;
-          cx.beginPath();
-          for (let i = 0; i < path.length; i++) {
-            const point = unitMapPoint(path[i], nearX, nearY);
-            nearX = point.x; nearY = point.y;
-            const [px, py] = mapPointToView(point);
-            if (i) cx.lineTo(px, py + 7); else cx.moveTo(px, py + 7);
-          }
-          cx.strokeStyle = group.trim; cx.lineWidth = 2.8 * scale; cx.stroke();
-          cx.strokeStyle = group.color; cx.lineWidth = 1.4 * scale; cx.stroke();
-        }
-      }
-      if (opened) cx.restore();
-      return;
-    }
-    for (const trail of keptFlat.active) {
+    const lean = typeof leanEffects === "function" && leanEffects();
+    const scale = flatRouteScale(), points = [];
+    if (lean) { cx.save(); cx.translate(0, 7); }
+    for (const {path, color, trim, alpha, future, tip} of keptFlat.active) {
       let nearX = cam.x, nearY = cam.y;
-      const points = trail.path.map(pos => {
+      points.length = 0;
+      for (const pos of path) {
         const point = unitMapPoint(pos, nearX, nearY);
         nearX = point.x; nearY = point.y;
-        return mapPointToView(point);
-      });
-      strokeUnitTailRoute(points, trail.color, trail.trim, unitAlpha * trail.alpha, trail.future);
+        points.push(mapPointToView(point));
+      }
+      if (lean) {
+        cx.beginPath();
+        traceUnitRoute(cx, points, scale, future, tip);
+        strokeRouteInk(color, trim, unitAlpha * alpha * .78, scale, future);
+      } else strokeUnitTailRoute(points, color, trim, unitAlpha * alpha, future, tip);
     }
+    if (lean) cx.restore();
   };
 }
 
