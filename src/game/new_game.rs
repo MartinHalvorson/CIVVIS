@@ -483,7 +483,7 @@ impl GameOptions {
             units: Units::default(),
             spies: CowMap::new(),
             cities: Cities::default(),
-            at_war: BTreeSet::new(),
+            at_war: WarPairs::default(),
             peace_treaties: CowMap::new(),
             wars: CowMap::new(),
             chronicle: Chronicle::default(),
