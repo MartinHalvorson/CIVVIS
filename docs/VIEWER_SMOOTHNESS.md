@@ -4292,6 +4292,29 @@ The machine was busy and its load moves these by a fifth from run to run. Compar
   or five presses a page had said 30% slower once and no slower the next time. Leaving
   the globe still in the picture after a press gained nothing and was dropped.
 
+### Keeping the globe moving at Lightning (2027-01-01)
+
+An 8 ms turn earns another turn 20 ms later at the page's 40% share.
+On a 60 Hz screen, starting every wait from the actual paint stretched
+every 20 ms to 33. The next wait now starts from the time the turn was due.
+After a stall it can use at most 16.7 ms of spare time. A turn also advances
+the unattended globe before drawing. The animation callback sees the same
+timestamp and leaves that angle alone.
+
+In headless Chrome at 1440×900, seed 7 with six majors, two runs each way
+showed turns 1 through 101 in order. Counting changes of longitude at map draws
+from turn 10 through 100 gives these means of the two runs.
+
+| Browser | Changes per second | 95th percentile gap | Time for 100 turns |
+|---|---:|---:|---:|
+| Full speed | 34 → 59 | 46 → 21 ms | 3.31 → 3.14 s |
+| 4× CPU throttle | 26 → 32 | 70 → 46 ms | 9.46 → 9.37 s |
+
+Turn time varied between runs. The repeatable gain was in movement between
+turns. The throttle simulates a slower browser and the counts measure page
+draws, before display compositing. `beta/turn_in_two_pictures_test.py` checks
+the 8 ms case, recovery from a stall and the single step of the globe.
+
 ### A heavy one in three (2026-12-23)
 
 With two pictures a turn, a slow computer drew exactly two: a turn was ready again as
