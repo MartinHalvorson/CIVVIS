@@ -128,3 +128,35 @@ fn a_board_without_a_named_offer_reads_its_own_roster() {
     assert_eq!(admirals(&mut hopper, VictoryTarget::Science, true), 1);
     assert_eq!(admirals(&mut g, VictoryTarget::Science, true), 0);
 }
+
+/// The paired test of the gene is played on large tables without Barbarians. A
+/// rule armed there in code would make its two sides the same game (#13549).
+#[test]
+fn on_a_large_table_without_barbarians_the_gene_alone_decides() {
+    let mut options = crate::game::GameOptions::new(6, 74, 46, 7_119, 250, 0);
+    options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    options.barbarians = false;
+    let mut g = Game::new_with(options);
+    g.current = 0;
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| g.units[unit].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let city = g.player_city_ids(0)[0];
+    let port = crate::game::install_test_district(&mut g, city, "harbor");
+    let tile = g.map.tiles.get_mut(&port).unwrap();
+    tile.terrain = crate::name!("coast");
+    (tile.feature, tile.hills, tile.resource) = (None, false, None);
+    g.players[0].gold = 0.0;
+    g.players[0].faith = 20_000.0;
+    g.players[0].live_great_person_offers = Some(["admiral".to_string()].into());
+    g.players[0]
+        .live_great_person_offer_individuals
+        .insert("admiral".into(), "grace_hopper".into());
+    assert!(AdvancedAi::targeting(VictoryTarget::Science).large_no_barbarians_planning_game(&g));
+
+    assert_eq!(admirals(&mut g.clone(), VictoryTarget::Science, false), 0);
+    assert_eq!(admirals(&mut g, VictoryTarget::Science, true), 1);
+}

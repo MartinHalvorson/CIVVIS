@@ -4,7 +4,6 @@
 use super::{Order, GUN_RESOURCE_BUY_CEILING_MAX, GUN_RESOURCE_BUY_CEILING_MIN};
 use civvis::mirror::StateSnapshot;
 use std::collections::BTreeMap;
-use std::io::{BufRead, Seek, SeekFrom};
 use std::path::Path;
 
 const SHORT_MEMORY: u32 = 5;
@@ -33,38 +32,14 @@ pub(super) struct AluminumBarterHistory {
 
 impl AluminumBarterHistory {
     pub(super) fn refresh(&mut self, events: &Path) {
-        #[cfg(target_arch = "wasm32")]
-        if super::host_log::indexed_events(
+        super::host_log::refresh_events(
             self,
             events,
-            &["barter_short"],
+            ["barter_short"],
+            super::host_log::MissingLength::Keep,
             |ledger| &mut ledger.offset,
             Self::read,
-        ) {
-            return;
-        }
-        let Ok((mut file, length)) = super::host_log::open_events(events) else {
-            return;
-        };
-        if length.is_some_and(|size| size < self.offset) {
-            *self = Self::default();
-        }
-        if file.seek(SeekFrom::Start(self.offset)).is_err() {
-            return;
-        }
-        let mut reader = std::io::BufReader::new(file);
-        let mut line = Vec::new();
-        loop {
-            line.clear();
-            let Ok(read) = reader.read_until(b'\n', &mut line) else {
-                return;
-            };
-            if read == 0 || line.last() != Some(&b'\n') {
-                return;
-            }
-            self.offset += read as u64;
-            self.read(&line);
-        }
+        );
     }
 
     fn read(&mut self, line: &[u8]) {

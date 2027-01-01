@@ -742,6 +742,10 @@ impl EventsRead {
         follow(&mut self.combat_hints, start, &cut, |_| ());
         // Retiring a sweep can change the row number of every later tile.
         self.tile_boards = Default::default();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.receipt_states = None;
+        }
         for (needle, hit) in &mut self.hits {
             if hit.scanned <= start {
                 continue;

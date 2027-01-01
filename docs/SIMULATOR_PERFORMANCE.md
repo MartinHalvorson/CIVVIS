@@ -6502,6 +6502,7 @@ flat maps and on the globe, line for line.
 | six small savings that look something up once (#13323) | -1.09% |
 | a raider's reach on a globe, an army's strength, Faith's list, units in sight (#13375) | -1.06% |
 | a Trader is bought in the cheapest safe city, a route shows its own way (#13363) | -1.01% |
+| whom a seat is at war with is kept, a short culture is measured only where a city could mend it (#13516) | -0.92% |
 | which cities a regional building reaches is measured once (#13289) | -0.61% |
 | the ground that cities rule out for another is drawn once, a search checks its kept values once (#13499) | -0.60% |
 | a Settler near home and a soldier after a civilian ask the cheap question first (#13238) | -0.56% |
@@ -6515,6 +6516,7 @@ flat maps and on the globe, line for line.
 | what a city's citizens can work is kept until its ground changes (#13412) | -0.44% |
 | a gun's way to its post is searched toward the post (#13224) | -0.43% |
 | war first, saved work, kept tables: three small questions (#13300) | -0.40% |
+| whether two seats are at war is read from a row of bits (#13515) | -0.31% |
 | a step asks for a unit's full Movement only where it could matter (#13490) | -0.30% |
 | what a turn has seen is written down from new ground alone (#13404) | -0.30% |
 
@@ -6532,6 +6534,8 @@ only in WebAssembly: 1.27% to 0.70% of a late turn in the browser.
   from every city, a price for every policy card. Keep the board the question was
   about (a copy costs about 30,000 instructions, and one copy of every city if the
   real board's cities change while it is held) and answer from it when asked.
+- An answer kept for the one seat asked about last. Two that are asked about in turn
+  throw each other's away: of 940,000 rows of wars, 159,000 were needed.
 - A whole family of actions listed to use one kind of them.
 - A row of numbers copied where a pointer to it was meant: `let mut row = match ...
   { Some(kept) => Cow::Borrowed(kept), ... }` moves the whole `Cow`, as large as

@@ -444,25 +444,7 @@ impl Game {
     }
 
     fn zoc_mover<'a>(&self, unit: &'a Unit) -> ZocMover<'a> {
-        let religious = (zoc_tables(&self.rules)
-            .unit_flags
-            .get(unit.kind.id() as usize)
-            .copied()
-            .unwrap_or(0)
-            & ZOC_U_RELIGIOUS)
-            != 0;
-        let war_mask = self
-            .memo
-            .war_mask_last
-            .get()
-            .and_then(|(cached, mask)| (cached == unit.owner).then_some(mask));
-        let enemy_has_cities = self.zoc_enemy_has_cities(war_mask);
-        ZocMover {
-            owner: unit.owner,
-            religion: unit.religion.as_deref().filter(|_| religious),
-            war_mask,
-            enemy_has_cities,
-        }
+        self.zoc_mover_with_mask(unit, zoc_tables(&self.rules))
     }
 
     fn zoc_mover_with_mask<'a>(&self, unit: &'a Unit, tables: &ZocTables) -> ZocMover<'a> {

@@ -116,13 +116,17 @@ impl AdvancedAi {
         .then_some(cid)
     }
 
-    /// At endgame match point (`1..=2` unconverted met major rivals remaining)
-    /// on a large No-Barbarians planning board, a spreader whose active
+    /// At endgame match point (one or two living major rivals still to
+    /// convert, whether or not we have met them or are at war with them) on a
+    /// large No-Barbarians planning board, a spreader whose active
     /// `spare-charges-hold-the-majority` errand targets a city of an
     /// unconverted rival keeps marching instead of burning a charge (and its
     /// remaining movement turn) at the gate of a buffered already-converted
     /// transit rival (`held >= total / 2 + 2`). Widening and unassigned surplus
     /// spreaders still spend spare charges at the gate as before.
+    ///
+    /// On 300 fresh maps of the Series 5 table it acted on 87, and CIVVIS won
+    /// 141 against 137 without it (+7/-3, p = 0.34): no harm, not proven.
     fn gate_spreader_owes_unconverted_errand(
         &self,
         g: &Game,
@@ -134,7 +138,7 @@ impl AdvancedAi {
         if !self.large_no_barbarians_planning_game(g) {
             return false;
         }
-        let unconverted_met_rivals = g
+        let still_to_convert = g
             .players
             .iter()
             .filter(|rival| {
@@ -142,12 +146,10 @@ impl AdvancedAi {
                     && rival.alive
                     && rival.is_major()
                     && !g.same_team(pid, rival.id)
-                    && g.players[pid].met.contains(&rival.id)
-                    && self.religion_target_war_allowed(g, pid, rival.id, faith)
                     && !self.religion_campaign_releases_civ(g, rival.id, faith)
             })
             .count();
-        if !(1..=2).contains(&unconverted_met_rivals) {
+        if !(1..=2).contains(&still_to_convert) {
             return false;
         }
         let (mut known_count, mut held) = (0usize, 0usize);

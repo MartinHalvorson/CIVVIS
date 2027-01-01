@@ -217,7 +217,7 @@ jobs:
       # for by name. On 2026-12-26 those were 60 caches and 5.75 GB of the
       # 10 GB a repository may hold, GitHub was dropping whatever had gone a
       # day unread to make room, and the daily record the engines are compiled
-      # from (engine-profile-auto-daily) is read less often than that. The
+      # from (engine-profile-auto-2h) is read less often than that. The
       # paths are the publish job's, in its order: a cache is found by them.
       - uses: actions/cache/restore@v4
         with:

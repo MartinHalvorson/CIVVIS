@@ -365,6 +365,38 @@ rawget(_G, "CivvisClock").now = function() return nil end
 local polls = 0
 while frames.contactWaits(PID) do polls = polls + 1; assert(polls < 1000, "unbounded wait") end
 check("a stalled clock is bounded by polls", polls, 239)
+-- Between two rivals of Single Player nobody closes the scene.
+do
+	local cfg, oldUI = CivvisControlConfig, rawget(_G, "UI")
+	local busy, person = false, 0
+	rawget(_G, "CivvisClock").now = function() return clock end
+	CivvisSolo = { beats = 5, person = function() return person end }
+	UI = { IsGameCoreBusy = function() return busy end, IsProcessingMessages = function() return false end }
+	local function from(contact)
+		clock, busy, cfg.SoloSeat = 200, false, true
+		frames.contact = contact
+		check("a mission to a rival waits at first", frames.contactWaits(PID), true)
+		clock = 200.4
+	end
+	from({ subject = 4, polls = 0 })
+	busy = true
+	check("...while the core is busy", frames.contactWaits(PID), true)
+	busy = false
+	check("...and no longer once it has taken it up", frames.contactWaits(PID), false)
+	from({ subject = 4, polls = 0 })
+	busy, clock = true, 202
+	check("a core that stays busy keeps the two seconds", frames.contactWaits(PID), false)
+	from({ subject = 4, polls = 0 })
+	person = 4
+	check("a mission to the person waits as ever", frames.contactWaits(PID), true)
+	person = 0
+	from({ subject = 4, polls = 0, gift = true })
+	check("so does a gift", frames.contactWaits(PID), true)
+	from({ subject = 4, polls = 0 })
+	cfg.SoloSeat = nil
+	check("and a seat of any other mode", frames.contactWaits(PID), true)
+	UI, CivvisSolo = oldUI, nil
+end
 rawget(_G, "CivvisClock").now = realNow
 openScene = nil
 frames.contact = { subject = 4, polls = 0 }

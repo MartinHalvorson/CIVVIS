@@ -1,7 +1,7 @@
-name: engine-profile-auto-daily
+name: engine-profile-auto-2h
 
-# Records which code of the engine a game runs, and how often, once a day, for
-# the compiler to build civvis.ai's engine from. The name says when it runs.
+# Records which code of the engine a game runs, and how often, every two hours,
+# for the compiler to build civvis.ai's engine from. The name says when it runs.
 #
 # `beta/publish.sh --make-engine-profile` compiles the engine with a counter on
 # every branch and plays two watched games in it; tools/engine_profile.py says
@@ -12,11 +12,18 @@ name: engine-profile-auto-daily
 # engine it builds, and wasm-qualify does the same.
 #
 # It is made here and not in the publish because it takes a whole build of the
-# engine more, on every publish of a new commit, to say what yesterday's
-# already says: a function that changed since is compiled as it always was, and
-# the rest are as they were. Nothing waits for this job. When it fails, engines
-# are built from the last one. Only a compiler or a set of crates that has none
-# yet gets its first from the publish itself, the same way (to-test-auto-30).
+# engine more, ten minutes on every publish of a new commit. Nothing waits for
+# this job. When it fails, engines are built from the last one. Only a compiler
+# or a set of crates that has none yet gets its first from the publish itself,
+# the same way (to-test-auto-30).
+#
+# It was made once a day until 2027-01-01, as a function that changed since is
+# compiled as it always was. But a record goes by names, and a name counts the
+# `impl` blocks above it in its file: one more, and every function below has
+# another. Two hours after the record of 2026-12-31 a tenth of a late turn's
+# time was spent in functions it said nothing about, and after fifteen over a
+# quarter, the busiest one among them (docs/VIEWER_SMOOTHNESS.md, "A record is
+# of the day's engine for two hours").
 #
 # A record is no part of what a game does: engines built with and without one
 # play the same games. So an engine that is kept is never built again for a
@@ -28,12 +35,13 @@ name: engine-profile-auto-daily
 
 on:
   schedule:
-    # An odd minute, away from the rush on the hour.
-    - cron: "23 10 * * *"
+    # An odd minute, away from the rush on the hour. It takes ten, so the
+    # publish at 37 builds from it.
+    - cron: "23 */2 * * *"
   workflow_dispatch:
   pull_request:
     paths:
-      - .github/workflows/engine-profile-auto-daily.yml
+      - .github/workflows/engine-profile-auto-2h.yml
       - tools/engine_profile.py
       - tools/engine_profile_play.mjs
 
@@ -41,7 +49,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: engine-profile-auto-daily-${{ github.ref }}
+  group: engine-profile-auto-2h-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -75,4 +83,4 @@ jobs:
           name: engine-profile
           path: engine-profile
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 3

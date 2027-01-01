@@ -316,10 +316,25 @@ impl AdvancedAi {
             }
             sum
         };
-        let ours = yields(pid);
+        // What everyone makes is asked for the culture debt alone, and that debt
+        // is answered by a building. Late on, the idle cities mostly have none
+        // left to build, so look at what they could build before every city
+        // in sight is priced. The menus are kept for the choice below.
+        let culture_on_offer = self.culture_building_catchup_3
+            && cities.iter().any(|cid| {
+                may_take(*cid)
+                    && g.producible_items(pid, *cid)
+                        .iter()
+                        .any(|item| Debt::Culture.matches(g, item))
+            });
+        let ours = if culture_on_offer {
+            yields(pid)
+        } else {
+            crate::rules::Yields::default()
+        };
         let mut best_culture = 0.0_f64;
         let mut rival_cultures = Vec::new();
-        if self.culture_building_catchup_3 {
+        if culture_on_offer {
             for p in &g.players {
                 if p.id != pid && p.alive && p.is_major() && g.has_met(pid, p.id) {
                     let y = yields(p.id);
@@ -328,7 +343,7 @@ impl AdvancedAi {
                 }
             }
         }
-        if self.culture_building_catchup_3 && !rival_cultures.is_empty() {
+        if !rival_cultures.is_empty() {
             rival_cultures.sort_by_shared(f64::total_cmp);
             let n = rival_cultures.len();
             best_culture = (rival_cultures[(n - 1) / 2] + rival_cultures[n / 2]) / 2.0;
@@ -352,7 +367,7 @@ impl AdvancedAi {
             ),
             (
                 Debt::Culture,
-                self.culture_building_catchup_3 && ours.culture < 0.7 * best_culture,
+                culture_on_offer && ours.culture < 0.7 * best_culture,
             ),
             (
                 Debt::Builder,

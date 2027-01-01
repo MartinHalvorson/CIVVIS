@@ -1318,10 +1318,12 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		if CivvisFrames == nil then return; end
 		CivvisSolo.beats = CivvisSolo.beats + 1;
 		local shown = CivvisSolo.playedBack ~= nil and CivvisSolo.playedBack();
-		CivvisSolo.between = nil;
-		if CivvisSolo.beats % 5 ~= 0 and not CivvisQueue.carriedOut() then
-			if not (shown and CivvisQueue.awaitsGame()) then return; end
-			CivvisSolo.between = true;
+		CivvisSolo.between, CivvisQueue.early = nil, nil;
+		if CivvisSolo.beats % 5 ~= 0 then
+			-- An early look at the queue (`carriedOut`) is between two ticks as well.
+			local carried = CivvisQueue.carriedOut();
+			if not carried and not (shown and CivvisQueue.awaitsGame()) then return; end
+			CivvisSolo.between = not carried or CivvisQueue.early or nil;
 		end
 		local fights = ExposedMembers.CivvisSoloFights;
 		if type(fights) == "table" then

@@ -205,8 +205,8 @@ export CARGO_ENCODED_RUSTFLAGS="$(engine_flags ${inline_args[@]+"${inline_args[@
 # Which code a game runs, and how often, from two games played in an engine
 # that counts (tools/engine_profile.py). Told that, the compiler makes an
 # engine that takes 7% less time and is 13% smaller, and it plays the same
-# games. It is made once a day, apart from any publish
-# (engine-profile-auto-daily), of the tree and with the command below.
+# games. It is made every two hours, apart from any publish
+# (engine-profile-auto-2h), of the tree and with the command below.
 if [ -n "$profile_out" ]; then
   [ -n "$commit_ref" ] || { echo "--make-engine-profile needs --commit: it writes to the tree it compiles" >&2; exit 2; }
   python3 "$repo_root/tools/engine_profile.py" make --tree "$engine_tree" --out "$profile_out" -- "${engine_build[@]}"
@@ -357,7 +357,11 @@ fi
 # browser optimises each hot one whole (see the inline cost scale above), so
 # one that outgrows the limit is a warning on the build that made it.
 echo "==> the engine's largest functions"
-size_args=(--top 5 --max-kb "${CIVVIS_WASM_FUNCTION_MAX_KB:-160}")
+# 100: the largest was 98 KB when the inline costs were scaled (2026-12-07) and
+# is 69 KB now. At 160, a caller that had swallowed another function went out
+# unmentioned at 134 KB (2026-12-31), and a browser held 106 MB to optimise it.
+size_max_kb="${CIVVIS_WASM_FUNCTION_MAX_KB:-100}"
+size_args=(--top 5 --max-kb "$size_max_kb")
 if [ -n "$symbols_out" ] && [ -f "$symbols_out/functions.map" ]; then
   size_args+=(--map "$symbols_out/functions.map")
 fi
@@ -368,7 +372,7 @@ if [ -f "$size_tool" ]; then
   size_status=0
   python3 "$size_tool" "$out/civvis.wasm" "${size_args[@]}" || size_status=$?
   if [ "$size_status" = 3 ]; then
-    echo "::warning::the engine has a function over ${CIVVIS_WASM_FUNCTION_MAX_KB:-160} KB: a slow computer's browser holds hundreds of MB to optimise it (docs/VIEWER_SMOOTHNESS.md, \"The engine's biggest function\")"
+    echo "::warning::the engine has a function over ${size_max_kb} KB: a slow computer's browser holds over 100 MB to optimise it (docs/VIEWER_SMOOTHNESS.md, \"The engine's biggest function\")"
   elif [ "$size_status" != 0 ]; then
     echo "(the size report could not read the engine: exit $size_status)"
   fi

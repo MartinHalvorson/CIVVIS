@@ -24,6 +24,8 @@ pub struct WarPairs(Arc<Wars>);
 #[derive(Clone)]
 struct Wars {
     pairs: BTreeSet<Pair>,
+    /// A new number at every write: where two are equal, so are the pairs. No pairs: 0.
+    written: u64,
     /// Bit `b` of row `a` is set where `(a, b)` is one of the pairs.
     rows: [u64; SEATS],
 }
@@ -32,6 +34,7 @@ impl Default for Wars {
     fn default() -> Self {
         Self {
             pairs: BTreeSet::new(),
+            written: 0,
             rows: [0; SEATS],
         }
     }
@@ -39,6 +42,7 @@ impl Default for Wars {
 
 impl Wars {
     fn mark(&mut self, (a, b): Pair, at_war: bool) {
+        self.written = super::next_cow_state_id();
         if a < SEATS && b < SEATS {
             let bit = 1 << b;
             if at_war {
@@ -60,6 +64,12 @@ impl WarPairs {
         } else {
             self.0.pairs.contains(pair)
         }
+    }
+
+    /// Equal on two reads when no war began or ended in between.
+    #[inline]
+    pub(super) fn written(&self) -> u64 {
+        self.0.written
     }
 
     /// Whether `pair` was not there before.

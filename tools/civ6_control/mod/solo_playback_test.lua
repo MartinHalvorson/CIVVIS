@@ -69,6 +69,18 @@ check(draws(4), nil, "and nothing is left over for later")
 CivvisQueue.waiting = false
 draw(); fire("GameCoreEventPlaybackComplete")
 check(draw(), nil, "nothing is awaited: no extra tick")
+-- `CivvisQueue.carriedOut` with orders still queued is an early look: between two ticks too.
+-- With none queued it is the seat's next step and counts.
+local plain = CivvisQueue.carriedOut
+CivvisQueue.carriedOut = function() CivvisQueue.early = true; return true end
+check(draw(), "between", "an early look at the queue is no tick")
+CivvisQueue.carriedOut = function() return true end
+check(draw(), "tick", "the orders are all done: a tick, and no old mark is left")
+CivvisQueue.carriedOut = plain
+CivvisQueue.early = true
+check(draws(5), "tick", "a mark nobody took is gone with the next draw")
+check(CivvisQueue.early, nil, "for good")
+draws(2)
 CivvisQueue.waiting = true
 CivvisSolo.played = false
 fire("GameCoreEventPlaybackComplete")

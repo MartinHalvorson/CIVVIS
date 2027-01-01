@@ -22031,6 +22031,12 @@ impl AdvancedAi {
         bonus
     }
 
+    /// Never made part of its caller. With a fresh record of games (2026-12-31)
+    /// the compiler laid a second copy of all this, down to the cities' yields,
+    /// into `advanced_support_production`: that one function was then 174 KB of
+    /// the site's engine, and a browser held 148 MB to optimise it
+    /// (`docs/VIEWER_SMOOTHNESS.md`, "The engine's biggest function").
+    #[inline(never)]
     fn production_value(
         &self,
         g: &Game,

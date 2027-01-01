@@ -458,8 +458,18 @@ do
 	s.busy, s.talking = false, true
 	assert(s.q.carriedOut() == false and s.q.unitsSettling(6, 100.03) == true, "so does one with news for us")
 	s.talking, s.queued = false, 1
-	assert(s.q.carriedOut() == false, "an order still queued keeps the usual pace")
-	s.queued = 0
+	assert(s.q.carriedOut() == true and s.q.early == true, "a queued order gets one early look")
+	s.q.early = nil
+	assert(s.q.carriedOut() == false and s.q.early == nil, "...and keeps the usual pace after it")
+	s.env.CivvisSolo.beats = 12
+	assert(s.q.carriedOut() == false, "on every later draw too")
+	s.q.noteOrder()
+	assert(s.q.carriedOut() == false, "a follow-up has gone out: not in its own draw")
+	s.env.CivvisSolo.beats, s.busy = 13, true
+	assert(s.q.carriedOut() == false and s.q.early == nil, "nor while the core is busy with it")
+	s.busy = false
+	assert(s.q.carriedOut() == true and s.q.early == true, "then it brings an early look of its own")
+	s.q.early, s.queued = nil, 0
 	assert(s.q.carriedOut() == true, "carried out: look or end at once")
 	assert(s.q.carriedOut() == false, "once an answer")
 	assert(s.q.unitsSettling(6, 100.03) == false, "and the end does not wait out the 0.15 s")
@@ -473,15 +483,18 @@ do
 	s.env.ExposedMembers.CivvisSoloOpen.polling = nil
 	s.awaiting.done = true
 	s.q.noteOrder()
-	s.env.CivvisSolo.beats = 9
+	s.env.CivvisSolo.beats = 14
 	assert(s.q.carriedOut() == false, "that peek may be of the same draw")
-	s.env.CivvisSolo.beats = 10
+	s.env.CivvisSolo.beats = 15
 	assert(s.q.carriedOut() == true, "the one after is not")
 	s.env.UI.IsGameCoreBusy = function() error("no such question") end
 	s.awaiting.carriedOut = nil
 	assert(s.q.carriedOut() == false, "a core that cannot be asked counts as busy")
 	local h = solo({ Hotseat = true })
 	h.env.CivvisSolo.beats = 20
+	h.queued = 1
+	assert(h.q.carriedOut() == false and h.q.early == nil, "no early look in a Hot Seat game")
+	h.queued = 0
 	assert(h.q.orderBeat == nil and h.q.unitsSettling(6, 100.03) == true, "a Hot Seat turn keeps its 0.15 s")
 	-- Handed back: every unit with movement left is held where it stands,
 	-- its running path or operation cancelled first, once per hand-back.

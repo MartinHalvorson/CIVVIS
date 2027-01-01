@@ -12,9 +12,10 @@
 
 use super::city::{BeforeRoutes, BuilderImprovements, CityTileBonuses, EmpireTileBonuses};
 use super::tourism::GreatWorkSlots;
+use super::war_rows::WarRows;
 use super::*;
 use crate::fast_map::FastMap;
-use std::cell::{Cell, Ref, RefCell, RefMut};
+use std::cell::{Cell, OnceCell, Ref, RefCell, RefMut};
 use std::hash::Hash;
 
 /// Answers by key. A shut table is empty and keeps nothing, so every ask is
@@ -240,9 +241,8 @@ pub(crate) struct QueryTables {
     pub(in crate::game) air_patrols: RefCell<Option<AirPatrols>>,
     /// A mark for each name that might be a living city-state's.
     pub(in crate::game) city_state_names: Cell<Option<u64>>,
-    /// The player last asked about and whom that player is at war with. A guard
-    /// for a route search wipes it too.
-    pub(in crate::game) war_mask_last: Cell<Option<(usize, u64)>>,
+    /// Whom each seat is at war with. It has a stamp of its own and needs no guard.
+    pub(in crate::game) war_rows: OnceCell<Box<WarRows>>,
 }
 
 impl Clone for QueryTables {
@@ -305,7 +305,7 @@ impl QueryTables {
                     placed_by_routes: _,
                     air_patrols: _,
                     city_state_names: _,
-                    war_mask_last: _,
+                    war_rows: _,
                     $($table,)*
                 } = self;
                 $(if wanted(ALL | $sets) {
@@ -354,12 +354,6 @@ impl QueryTables {
         }
     }
 
-    /// Whether any guard is alive.
-    #[inline]
-    pub(in crate::game) fn any_open(&self) -> bool {
-        self.scopes.get() != 0
-    }
-
     /// Exchange the open tables in `set` with those put by in `saved`.
     #[inline]
     pub(in crate::game) fn swap(&self, saved: &Self, set: u8) {
@@ -404,7 +398,6 @@ impl QueryMemo<'_> {
         tables.scopes.set(still_open);
         let ours = |sets| sets & self.set != 0 && sets & still_open == 0;
         tables.each(tables, ours, Shut);
-        tables.war_mask_last.set(None);
         if self.opened & CITY != 0 {
             tables.alternate_production.set(None);
             tables.city_state_names.set(None);

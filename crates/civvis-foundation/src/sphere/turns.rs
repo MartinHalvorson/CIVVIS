@@ -30,53 +30,100 @@ pub(super) struct Turns {
 }
 
 impl Turns {
-    pub(super) fn of(sphere: &Sphere) -> Turns {
+    /// The turns of a globe, and for each tile one that takes its row's own
+    /// tile to it, which is what [`Turns::carried`] wants.
+    pub(super) fn of(sphere: &Sphere) -> (Turns, Vec<u32>) {
         let tiles = sphere.len();
         let corners: Vec<usize> = (0..tiles)
             .filter(|tile| sphere.degree[*tile] != 6)
             .collect();
-        // Every turn is a spin about the first corner, and then the move that
-        // takes that corner to one of them.
-        let first = corners[0];
-        let spin = turn(sphere, first, first, 1);
-        let mut moved: Vec<u32> = Vec::new();
-        for &corner in &corners {
-            let mut image = turn(sphere, first, corner, 0);
-            for _ in 0..sphere.degree[first] {
-                let Some(now) = image else { break };
-                moved.extend(&now);
-                image = spin
-                    .as_ref()
-                    .map(|spin| spin.iter().map(|tile| now[*tile as usize]).collect());
+        // Two neighbours tell a turn: no two turns take both where the other
+        // does. The first corner and a neighbour of it are asked.
+        let asked = (corners[0], sphere.adjacent[corners[0]][0] as usize);
+        let known_by = |turn: &[u32]| (turn[asked.0], turn[asked.1]);
+        // Two of them make all the others, one after another: a spin about the
+        // first corner, and a move of that corner to another. Only these are
+        // walked over the globe. (A move to the corner opposite makes too few,
+        // and then the next corner out of reach gives one more.)
+        let mut moved: Vec<u32> = (0..tiles as u32).collect();
+        let mut known = vec![known_by(&moved)];
+        let mut makers: Vec<Vec<u32>> = Vec::new();
+        for (at, &corner) in corners.iter().enumerate() {
+            if at > 0 && known.iter().any(|(image, _)| *image as usize == corner) {
+                continue;
+            }
+            let Some(maker) = turn(sphere, corners[0], corner, usize::from(at == 0)) else {
+                continue;
+            };
+            makers.push(maker);
+            let mut next = 0;
+            while next < known.len() {
+                for maker in &makers {
+                    let (a, b) = known[next];
+                    let made = (maker[a as usize], maker[b as usize]);
+                    if !known.contains(&made) {
+                        known.push(made);
+                        let from = next * tiles;
+                        moved.reserve(tiles);
+                        for tile in from..from + tiles {
+                            moved.push(maker[moved[tile] as usize]);
+                        }
+                    }
+                }
+                next += 1;
             }
         }
-        let mut rows: Vec<(u32, OnceLock<Steps>)> = Vec::new();
-        let mut row_of = vec![EMPTY; tiles];
-        let seats = (0..tiles)
-            .map(|tile| {
-                // The first tile that a turn takes this one to.
-                let (first, start) = (0..moved.len())
-                    .step_by(tiles)
-                    .map(|start| (moved[start + tile], start as u32))
-                    .min()
-                    .expect("to leave every tile where it is, is a turn");
-                if row_of[first as usize] == EMPTY {
-                    row_of[first as usize] = rows.len() as u32;
-                    rows.push((first, OnceLock::new()));
-                }
-                (row_of[first as usize], start)
+        // Where the turn begins that undoes each.
+        let undone: Vec<u32> = (known.iter())
+            .map(|(a, b)| {
+                let back = moved
+                    .chunks_exact(tiles)
+                    .position(|turn| (turn[*a as usize], turn[*b as usize]) == known[0]);
+                (back.expect("what turns a globe is undone by another") * tiles) as u32
             })
             .collect();
-        Turns {
+        // The first tile of each kind has a row, and the turns take it to all
+        // the others of its kind.
+        let mut rows: Vec<(u32, OnceLock<Steps>)> = Vec::new();
+        let mut seats = vec![(EMPTY, EMPTY); tiles];
+        let mut carriers = vec![0; tiles];
+        for first in 0..tiles {
+            if seats[first].0 != EMPTY {
+                continue;
+            }
+            for (&back, start) in undone.iter().zip((0..).step_by(tiles)) {
+                let tile = moved[start + first] as usize;
+                seats[tile] = (rows.len() as u32, back.min(seats[tile].1));
+                carriers[tile] = start as u32;
+            }
+            rows.push((first as u32, OnceLock::new()));
+        }
+        let turns = Turns {
             seats,
             moved,
             rows,
             kept: AtomicUsize::new(0),
-        }
+        };
+        (turns, carriers)
+    }
+
+    /// The tiles that have a row of their own, in the order of the rows.
+    pub(super) fn firsts(&self) -> impl Iterator<Item = u32> + '_ {
+        self.rows.iter().map(|(first, _)| *first)
+    }
+
+    /// Which row is a tile's, and where the turn that begins at `carrier`
+    /// takes each tile.
+    pub(super) fn carried(&self, tile: usize, carrier: u32) -> (usize, &[u32]) {
+        let start = carrier as usize;
+        (
+            self.seats[tile].0 as usize,
+            &self.moved[start..start + self.seats.len()],
+        )
     }
 
     /// Steps from one tile to another; `None` until `from` has its row.
-    #[inline]
+    #[inline(always)]
     pub(super) fn steps(&self, from: u32, to: u32) -> Option<u16> {
         let (row, start) = self.seats[from as usize];
         let steps = self.rows[row as usize].1.get()?;

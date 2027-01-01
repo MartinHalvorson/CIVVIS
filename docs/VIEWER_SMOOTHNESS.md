@@ -1714,8 +1714,27 @@ first turns, a hundred MB less at the peak, and 78 KB less to download.
 
 `tools/wasm_function_sizes.py` lists a module's largest function bodies
 (named from the map `publish.sh --symbols-out` keeps), and `publish.sh`
-prints the five largest of each build and warns when one is over 160 KB
-(`CIVVIS_WASM_FUNCTION_MAX_KB`).
+prints the five largest of each build and warns when one is over 100 KB
+(`CIVVIS_WASM_FUNCTION_MAX_KB`; 160 until 2026-12-31).
+
+On 2026-12-31 it warned again. With a fresh record of games ("The engine is
+compiled from a record of games", below) the compiler laid a second copy of
+`production_value`, and of what that calls down to the cities' yields, into
+`advanced_support_production`: 2 KB became 174 KB with one record and 134 KB
+with the next, which was under the limit of 160 KB and as bad. `production_value` is now
+never made part of a caller (`#[inline(never)]`). In Node, four runs each, the
+engine of `c52db6313` with its own record, and with this and a record two hours
+older:
+
+| | folded | apart |
+|---|---:|---:|
+| largest function | 133.6 KB | 68.8 KB |
+| largest optimising compile to turn 90 | 106 MB, 0.19 s | 17 MB, 0.04 s |
+| peak memory of the process, to turn 90 | 377-387 MB | 264-271 MB |
+| the same, to turn 200 | 476-481 MB | 356-363 MB |
+| 200 turns | 11.7-12.7 s | 12.1-12.6 s |
+| processor time of those | 15.0-15.9 s | 15.2-15.4 s |
+| module | 17,726,351 B | 17,450,852 B |
 
 ## The engine is compiled from a record of games (2026-12-22)
 
@@ -1725,7 +1744,7 @@ Its profile is flat (the largest function is 2%), so there is no one thing left
 to make faster. What was left is how it is compiled: LLVM decides which calls
 to open up in place, and which code to keep small, without knowing what runs.
 
-**The change.** Once a day `engine-profile-auto-daily` compiles the engine with
+**The change.** Every two hours `engine-profile-auto-2h` compiles the engine with
 a counter on every branch, plays two watched games in it and keeps the record
 (`tools/engine_profile.py`). `beta/publish.sh` compiles each lane's engine from
 the newest one. A record says how often and never what, so the games are the
@@ -1782,9 +1801,10 @@ its time cannot be told to within 20%: `node --wasm-sync-tier-up` under `/usr/bi
 (macOS), one process playing a game three times less one playing it once, halved. The first game of
 a process has the compiling in it.
 
-A record need not be fresh. One made of a revision 118 engine commits newer
-than the engine compiled from it (three days, 13,000 lines) still gave -5.3% of
-the engine's time and -2.4% of all cycles, in the same six pairs.
+A record that is not fresh still helps. One made of a revision 118 engine
+commits newer than the engine compiled from it (three days, 13,000 lines) gave
+-5.3% of the engine's time and -2.4% of all cycles, in the same six pairs. But
+see "A record is of the day's engine for two hours", below.
 
 What was tried on the way, against the engine without a record:
 
@@ -1817,6 +1837,52 @@ Tried and left out:
   time in twelve pairs, which is nothing: the record has already said it. With a record made
   while the marks were there it took 3.5% more time and 5.6% more instructions, which is what a
   record costs that does not fit the source.
+
+### A record is of the day's engine for two hours (2027-01-01)
+
+A record goes by the names of functions, and the compiler puts into a method's
+name how many `impl` blocks stand above it in its file. One block more, and every
+function below it has another name. Of a late turn's time in a browser, this much
+was spent in functions that the record of 2026-12-31, 10:27 UTC, knew nothing
+about, or knew as they no longer were:
+
+| the engine published at | of a late turn's time |
+|---|---|
+| 11:12 UTC | 0.6% |
+| 12:18 | 10.2% |
+| 16:14 | 13.5% |
+| 21:12 | 19.5% |
+| 23:41 | 22.1% |
+
+`quickest_road`, the busiest function of all, was among them by the evening. Such
+a function goes without what a record gives, and without most ordinary inlining
+too: `inline_limits` is strict with what a record does not call hot.
+
+One revision, compiled from that record 15 hours later and from one of the same
+day's engine. Each turn's quickest play of eight, in Node, all the same games:
+
+| | turns 50 to 109 | turns 110 to the end | first game, turns 1 to 49 |
+|---|---|---|---|
+| four players, seed 7 | -5.4% | -5.7% | +0.7 s |
+| four players, seed 8 | -5.2% | -4.7% | +0.7 s |
+| six players, seed 7311001 | -4.3% | -5.2% | +0.6 s |
+| six players, seed 7311002 | -3.4% | -2.4% | +0.5 s |
+
+The last column is what a fitting record costs: 4.7% more to download (4.78 MB in
+place of 4.57), and more for the browser to optimise in the first minutes. It is
+counted here on the game's own thread (`--wasm-sync-tier-up`); a browser does that
+work beside the game where it has a core to spare.
+
+So the record is made every two hours, not once a day. It takes ten minutes of a
+runner and nothing waits for it.
+
+Left out: a record of the two games to their end (turns 167 and 194), not to turn
+165. Late turns were as fast as with the shorter record (-4.6% and -4.5%, the
+mean of the four), and the first game's start took 0.2 s longer.
+
+⚠ Pairs of whole games on GitHub's Macs (`wasm-paired-cost`) read from 8% less to
+11% more processor time for the same two engines. They prove the same games, and
+say nothing about a difference under 10%.
 
 ## Cold code kept out of hot functions (2026-12-24)
 
@@ -6125,6 +6191,50 @@ the engine again at every page it opened, and played its first turns on code not
   12.4.
 - Tool: `visits/backs.sh` of the rig, two folders in turn.
 
+### A first visit's engine is compiled on a thread of its own (2026-12-31)
+
+Chrome compiles a WASM function when it is first called, on the thread that calls it. A world's first turn calls 4,608
+functions for the first time, and some 90 of its 130 ms are that. Where the game goes over from one part of the engine to
+the next it all comes again, for that is another module. So one turn of every first visit, about the tenth, took five times
+as long as the one before it: 0.13 s on a fast computer, 0.4 to 0.6 s on one four times slower.
+
+- The code belongs to the module, whichever thread made it. The parts are now downloaded and compiled by a thread of their
+  own, and one more calls every function the turns want, once, on an empty memory that cannot grow. Nearly every call ends
+  at its first read or write, and the code stays (`poke` and `pokable`, `beta/worker.js`, "code made aside").
+- Which functions: those the first part's first stage had not, or had less of, 6,686 of them. They are 90% of the code the
+  first turn wants, by size, and 96% of what the changeover does. Calling them takes 0.15 s for one part and 0.23 s for the
+  whole engine.
+- A part that is in is put to work when its code is made, and at once if the world can go no further without it.
+- On a fast line the third part is asked for together with the second, where the second would be passed over.
+- Only in Chromium, for the others compile beforehand, and only on a computer that runs more than two threads.
+- First visits in swapped pairs, before and after, 100 Mbit/s, medians in ms from the navigation. In brackets the middle of
+  the differences and in how many pairs it was sooner:
+
+  | | full speed, 10 pairs | four times slower, 9 pairs |
+  |---|---:|---:|
+  | turn 2 | 605 → 602 (−3, 5) | 1,437 → 1,348 (−112, 6) |
+  | turn 10 | 848 → 842 (−8, 5) | 3,039 → 2,270 (−610, 9) |
+  | turn 20 | 1,402 → 1,296 (−121, 9) | 4,769 → 4,291 (−326, 8) |
+  | turn 30 | 1,826 → 1,684 (−146, 8) | 6,579 → 6,387 (−321, 7) |
+  | turn 50 | 2,900 → 2,684 (−193, 7) | 11,390 → 11,647 (+318, 3) |
+  | processor time | +0.6 s of 13.8 | +0.7 s of 12.2 |
+
+- Those were on the engine of `dd5aa8b62`, which played every turn twice ("The turn shown ahead is the turn played"). On
+  that of `8197b16cd` the turns are 1.7 times as fast, and four times slower the gain is larger and lasts: turn 10 comes
+  0.73 s sooner (10 of 10 pairs), turn 20 and 30 0.53 s (10 and 9), turn 50 0.47 s (9). At full speed, on one world, turns
+  20 to 60 come 0.08 to 0.14 s sooner (8 to 11 of 14).
+- The page's process on that engine, six visits each: 879 → 832 MB at the peak of the first four seconds, 954 → 986 MB
+  after ten. The threads are gone by the third second.
+- At 10 Mbit/s it is the line that the turns wait for, and nothing is gained: on one world turn 20 came 0.07 s later
+  (seven pairs).
+- What was tried and left: two threads that call the functions instead of one (no sooner), and playing the same game ahead
+  on another thread to have its code (on a fast line there is no time for it before the tenth turn).
+- Each number a function is called with is the first address after that memory. With −1 one function took it for a count and
+  went round for 5 s.
+- Tools of the rig: `visits/pairs.py`, and `slow/duty`, which stops and starts a whole browser many times a second
+  (`SLOW="2.5 4000"` is about four times slower, page and engine alike). macOS's background class is no slow computer: an
+  empty page gets 10 pictures a second there.
+
 ## The edge kept the larger copy (2026-12-25)
 
 Every script of the site, and every world a first visit is drawn from, lies in the deployment a second
@@ -6304,3 +6414,46 @@ what the agent that opened the game for the test remembers of the person's own
 seat. Copying the memory kept the engine from other requests for 8 ms at turn
 40 and 27 ms at turn 125.
 `beta/turn_ahead_test.py` holds the page's half, over a toy engine.
+
+## A new world's globe is laid out in less time (2026-12-31)
+
+Before its first turn can be played a world has to be made. In Node, on the engine of
+`c52db6313`, what a page asks for a new world takes 264 ms in a fresh engine and 95 once
+its code is warm. The globe itself was 17.5 of the one and 8.6 of the other: which tile
+touches which, and for every tile a list of all within six steps. Each of its 3,242 tiles
+was searched from, though the globe looks the same from 60 sides.
+
+Now 56 tiles are searched from, and the turns that take the globe onto itself
+(`crates/civvis-foundation/src/sphere/turns.rs`) carry what was found to the others. All
+60 turns are made of two that are walked over the globe, not of 13.
+
+The crate by itself, the site's globe, middle of three:
+
+| | before | after |
+|---|---|---|
+| a fresh engine, Node | 17.7 ms | 12.3 ms |
+| warm code, Node | 9.1 ms | 7.2 ms |
+| compiled for the computer itself | 5.1 ms | 3.0 ms |
+| the same, 57,762 tiles | 84.7 ms | 65.4 ms |
+
+Every tile's place, outline, neighbours and surroundings, and a sample of the distances,
+were the same bit for bit in both, for the round globe and the four-cornered one at 1 to
+34, 41, 60 and 76 steps an edge. What is left is mostly writing the lists down, 412,000
+entries three times over.
+
+## Safari, measured again (2026-12-31)
+
+A note of 2026-12-12 had Safari's engine play three times slower than Chrome's. It no
+longer does. The same opening of the same engine, in macOS 26.6's own `jsc` and in Node
+24, two runs each, with the same checksum of the answers:
+
+| | world made | turn 50 | turn 100 |
+|---|---|---|---|
+| Node | 112 ms | 1.5 s | 4.4 s |
+| Safari's `jsc` | 140 ms | 1.5-1.7 s | 3.9-4.1 s |
+
+In a `WKWebView` of 1366x768 at two pixels to a point, `/test` had turn 2 on the page 0.93
+s after it was opened on a first visit, turn 10 after 1.3 and turn 50 after 3.0. Visits
+after that had turn 2 after 0.80 to 0.93 s, where Chrome, which keeps the code it
+compiled, needs about 0.4. Almost all of it is a new world made by code that runs for the
+first time.
