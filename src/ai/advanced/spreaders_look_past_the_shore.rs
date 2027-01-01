@@ -119,12 +119,18 @@ fn ranked_edge(
     threats: &[BarbarianCaptureThreat],
 ) -> Vec<(bool, i32, Pos)> {
     let mut best = Vec::with_capacity(ROUTE_TRIES);
+    let ruler = g.map.ruler(origin);
+    let threatened =
+        |goal| !threats.is_empty() && AdvancedAi::religious_tile_in_reach(g, pid, goal, threats);
     visit_water_edge(g, class, |goal, score| {
-        if AdvancedAi::religious_tile_in_reach(g, pid, goal, threats) {
+        // Check an unscored tile before counting the fog around it. Once
+        // that count is known, only a contender needs a fresh safety check.
+        let unscored = score.is_none();
+        if unscored && threatened(goal) {
             return;
         }
         let unseen = *score.get_or_insert_with(|| unseen_around(g, goal));
-        let cost = g.wdist(origin, goal) - unseen;
+        let cost = ruler.to(goal) - unseen;
         // When even a free goal loses, skip checking every other spreader.
         if best.len() == ROUTE_TRIES && (false, cost, goal) >= best[ROUTE_TRIES - 1] {
             return;
@@ -132,7 +138,7 @@ fn ranked_edge(
         let crowded = taken.iter().any(|other| g.wdist(*other, goal) < FAN_OUT);
         let rank = (crowded, cost, goal);
         let at = best.partition_point(|kept| *kept < rank);
-        if at < ROUTE_TRIES {
+        if at < ROUTE_TRIES && (unscored || !threatened(goal)) {
             best.truncate(ROUTE_TRIES - 1);
             best.insert(at, rank);
         }

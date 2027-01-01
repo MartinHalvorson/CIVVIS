@@ -395,3 +395,66 @@ fn each_shortlist_matches_the_full_sort_including_crowding_and_ties() {
         }
     }
 }
+
+#[test]
+fn a_warm_land_search_keeps_the_order_and_rechecks_danger() {
+    use crate::world::Topology;
+    for shape in [Topology::Cylinder, Topology::Rectangle] {
+        let (mut g, corps, _) = at_sea(2, true);
+        g.map.topology = shape;
+        // Passable ground on the far shore, beyond the visible water.
+        for tile in g.map.tiles.values_mut() {
+            if tile.terrain == crate::name!("unknown") {
+                tile.terrain = crate::name!("grassland");
+            }
+        }
+        g.board_written();
+        for uid in corps {
+            let origin = g.units[&uid].pos;
+            let sight = g.unit_sight(uid);
+            let class = g.unit_traversal(uid).unwrap();
+            let explored = &g.players[0].explored;
+            let mut ranked: Vec<_> = g
+                .map
+                .tiles
+                .values()
+                .filter(|t| {
+                    t.pos != origin
+                        && !explored.contains(&t.pos)
+                        && !g.rules.is_water(*t)
+                        && g.rules.is_passable(*t)
+                        && g.wdist(origin, t.pos)
+                            <= super::super::missionary_field::MISSIONARY_EXPEDITION_RADIUS
+                        && g.class_can_enter(class, t.pos)
+                })
+                .map(|t| {
+                    let reveal = g
+                        .map
+                        .disk_count(t.pos, sight, |pos| !explored.contains(&pos));
+                    (
+                        std::cmp::Reverse(reveal),
+                        std::cmp::Reverse(g.wdist(origin, t.pos)),
+                        t.pos,
+                    )
+                })
+                .collect();
+            ranked.sort();
+            assert!(ranked.len() > 20);
+            for n in [0, 19, ranked.len(), 0] {
+                let blocked = [BarbarianCaptureThreat {
+                    capture_tiles: ranked[..n].iter().map(|row| row.2).collect(),
+                    sea: false,
+                }];
+                let expected = ranked[n..]
+                    .iter()
+                    .map(|row| row.2)
+                    .find(|&pos| g.route_step(uid, pos, 0).is_some());
+                assert_eq!(expected.is_some(), n != ranked.len());
+                assert_eq!(
+                    AdvancedAi::missionary_expedition_goal(&g, 0, uid, &blocked),
+                    expected
+                );
+            }
+        }
+    }
+}
