@@ -65,6 +65,7 @@ on:
       - src/bin/civvis_orders/native_aluminum_barter.rs
       - src/bin/civvis_orders/session.rs
       - src/bin/civvis_orders/session/ahead.rs
+      - src/bin/civvis_orders/verification.rs
       - src/game/new_game.rs
       - src/game/pathfinding.rs
       - src/game/vision_key.rs
