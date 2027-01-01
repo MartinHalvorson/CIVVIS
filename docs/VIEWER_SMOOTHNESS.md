@@ -6975,3 +6975,28 @@ in pairs, mean and its standard error:
   the next page a world already made.
 - The same game: the whole `/state` of such a visit at turns 144 and 173 is, in all its 83 parts, that of a new engine which plays
   the same seed from its start (but for the countdown to the next game, where the page's had ended).
+
+## And finds the first picture's files there too (2027-01-01)
+
+A visitor who came from another page of the site had the engine in the browser's cache and still waited for what the simulator
+draws its first picture with: the 14 scripts its page names (0.47 MB) and the opening world (0.12 MB). The site's other pages
+fetch those ahead now as well, before the engine (`ENGINE_PREFETCH` in `beta/cache_bust.py`). Which world it is, is drawn by lot
+there as it was in the simulator, and noted for it (`civvis-world-ahead`). The simulator that opens on it takes the note off.
+
+From `/home/` to the simulator at 10 Mbit/s and 40 ms, medians, and in brackets the new less the old in pairs, mean and its
+standard error:
+
+| | rounds | first turn | turn 2 | turn 10 |
+|---|---|---|---|---|
+| 18 cores, 9 s on `/home/` | 8 | 0.72 → 0.27 s (-0.45 ± 0.00) | 0.81 → 0.36 s (-0.45 ± 0.01) | 0.99 → 0.55 s (-0.44 ± 0.01) |
+| 18 cores, 2.2 s on `/home/` | 7 | 0.88 → 0.26 s (-0.64 ± 0.02) | 0.96 → 0.36 s (-0.63 ± 0.02) | 1.26 → 0.57 s (-0.69 ± 0.01) |
+| 4 slow cores, 8 s on `/home/` | 6 | 2.00 → 1.75 s (-0.28 ± 0.07) | 2.69 → 2.55 s (-0.18 ± 0.12) | 4.07 → 3.93 s (-0.11 ± 0.10) |
+| 2 slow cores, 8 s on `/home/` | 5 | 2.63 → 2.52 s (-0.17 ± 0.11) | 5.98 → 6.08 s (+0.10 ± 0.25) | 9.36 → 9.45 s (+0.21 ± 0.33) |
+
+- The first row was measured with all eight worlds of the bank fetched, before the one was drawn by lot. Two rounds with the
+  change as it is gave the same.
+- With 2 slow cores the computer and not the line is what the visitor waits for, and the differences are within the error.
+- It costs a visitor who never goes on to the simulator 0.6 MB, on top of the engine's 5.5. Nothing is fetched on a line that
+  asks to save data or calls itself 2G or 3G, as before.
+- A browser that has the engine is sent the scripts only. Most builds change one of them and not the engine, and what has not
+  changed comes from its cache. It opens on a world of its own, as it did.
