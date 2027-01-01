@@ -214,8 +214,8 @@ for every order. Beside 0, 6, 12, 20 and 30 ms of scripts in each draw an order 
 Mac 12, 17, 23, 31 and 46 ms, while the length of a draw alone made no difference. So it is
 4 ms beside orders, 10 if the next rival has no plan yet, and 18 while the core only opens the
 next turn. A computer that draws fewer than 50 times a second needs 50 ms for an order and 7 s
-for a plan. There it is 18 ms beside orders, and while none waits and the map stands still nine
-tenths of a draw without work, up to 36 ms. Only draws without work say how long that is: where a
+for a plan. There it is 18 ms beside orders and between turns, and while no order waits in an open
+turn and the map stands still nine tenths of a draw without work, up to 36 ms. Only draws without work say how long that is: where a
 draw waits for the graphics side, work in it does not show.
 
 The work must not show in your own turn. The scheduler first measures how long a

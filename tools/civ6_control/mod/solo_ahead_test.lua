@@ -1156,7 +1156,8 @@ g.draws_(300)
 check("a round later both plan ahead", heads(g, n + 1), "1@" .. g.turn .. " ahead, 2@" .. g.turn .. " ahead")
 g.play(1); g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0
 
--- The same for the rival whose turn comes next: its board is not read at the last moment.
+-- The same for the rival whose turn comes next. Beside the orders of the one before it the
+-- old plan can be ended, and then it plans anew, all before its turn.
 n = #g.asked
 g.grow = 2
 g.draws_(300)
@@ -1166,19 +1167,70 @@ g.turn, g.active = g.turn + 1, 0
 half, engines = n + 2, g.starts[2]
 g.draws_(300)
 n = #g.asked
+check("not while the person plays", g.asked[half].done, nil)
+g.play(1)
+g.draws_(20)
+check("beside the first one's orders", g.asked[half].done, true)
+check("and planned anew", heads(g, n + 1):find("2@" .. g.turn .. " ahead undo", 1, true) ~= nil, true)
+g.grow = nil
+g.close(1)
+rows = g.play(2)
+check("ready for its turn", rows ~= nil and g.seats[2].waited <= 2, true)
+check("with the engine it had", g.starts[2], engines)
+g.close(2); g.turn, g.active = g.turn + 1, 0
+-- One that takes too long for that: its board is not read at the last moment.
+n = #g.asked
+while #g.asked == n do g.draw() end
+g.work = 400000
+while #g.asked == n + 1 do g.draw() end
+check("under way, the second", heads(g, n + 1) .. " " .. tostring(g.asked[n + 2].done), "1@" .. g.turn .. " ahead, 2@" .. g.turn .. " ahead nil")
+g.active = 1; g.draws_(5); g.active = 2; g.draws_(5); g.active = nil
+g.turn, g.active, g.work = g.turn + 1, 0, 0
+half = n + 2
+g.draws_(60)
+n = #g.asked
 g.play(1)
 reads = g.seats[2].reads
 check("its turn is not kept for it", handOver(X.CivvisSoloOpen), 0)
-g.draws_(100)
+g.draws_(40)
 check("nor is its board read", g.seats[2].reads, reads)
 check("or its engine asked", heads(g, n + 1):find("2@", 1, true), nil)
 g.close(1)
 rows = g.play(2)
 check("its own turn ends that plan too", g.asked[half].done, true)
 check("and answers", heads(g, n + 1):find("2@" .. g.turn .. " undo", 1, true) ~= nil and rows ~= nil, true)
-check("with the engine it had", g.starts[2], engines)
-g.grow = nil
+check("with its engine again", g.starts[2], engines)
 g.close(2); g.turn, g.active = g.turn + 1, 0
+do
+	-- The old plan of a later rival is under way as the next one's board is read. It waits,
+	-- and then it goes on and is ended before that rival's turn.
+	local h = world({ ours = 3 })
+	h.unit(1, 11, 1, 5, 5); h.unit(2, 41, 1, 60, 60); h.unit(3, 31, 1, 30, 30)
+	h.round()
+	while #h.asked < 5 do h.draw() end
+	h.work = 60000
+	while #h.asked < 6 do h.draw() end
+	check("the third is under way", heads(h, 4) .. " " .. tostring(h.asked[6].done), "1@11 ahead, 2@11 ahead, 3@11 ahead nil")
+	for id = 1, 3 do h.active = id; h.draws_(5) end
+	h.active = nil
+	h.turn, h.active, h.work = h.turn + 1, 0, 0
+	h.draws_(60)
+	check("still", h.asked[6].done, nil)
+	h.play(1)
+	local open = h.X.CivvisSoloOpen
+	open.close = "agent"
+	h.draw()
+	while h.holds(open, 1 / 60) do h.draw() end
+	check("the second's board first", h.asked[6].done, nil)
+	h.close(1)
+	h.play(2)
+	h.draws_(400)
+	check("then the old plan is ended", h.asked[6].done, true)
+	check("and the third plans anew", heads(h, 7):find("3@12 ahead undo", 1, true) ~= nil, true)
+	h.close(2)
+	local rows = h.play(3)
+	check("before its turn", rows ~= nil and h.seats[3].waited <= 2 and h.starts[3], 1)
+end
 
 -- The engine fails over a plan. No turn is lost: it is a new one by its own turn, which
 -- hears everything from the start. After the third time it plans no more ahead.
@@ -1199,8 +1251,8 @@ g.draws_(200)
 check("enough", g.seats[1].reads, n)
 check("no order went out of an early read", g.error == nil or not tostring(g.error):find("an order while"), true)
 
--- How long a draw is held: a few milliseconds, less while the map moves, and never
--- the two in sixty that measure the display.
+-- How long a draw is held: a few milliseconds, and never the two in sixty that measure
+-- the display.
 do
 	local h = world()
 	h.unit(1, 11, 1, 5, 5); h.unit(2, 12, 1, 9, 9)

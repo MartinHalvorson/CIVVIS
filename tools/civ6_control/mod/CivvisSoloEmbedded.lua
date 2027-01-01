@@ -576,8 +576,10 @@ do
 					for _, id in ipairs(order) do
 						local w = workers[id];
 						local begun = w.ahead;
-						-- Set aside in the person's turn (`checkpoint`).
-						if current and id > current and begun and begun.round == turn and begun.thread then
+						-- Set aside in the person's turn (`checkpoint`), or for the next rival's
+						-- board (`following`). One of an earlier round, whose turn never opened as
+						-- ours, is ended here as well: nothing new can be asked before.
+						if current and id > current and begun and begun.thread then
 							foresight = begun;
 							return true;
 						end
@@ -684,8 +686,8 @@ do
 		-- On a computer that draws fewer than 50 times a second an order takes the core 50 ms
 		-- and a plan 7 s: with 4 ms a draw 25 of 32 plans were unfinished as their turn opened
 		-- (the same game with a processor 4.5 times slower). So orders get no shorter stretch
-		-- there than the rest, and while none waits and the map stands still, the planner takes
-		-- what a draw has to spare anyway.
+		-- there than the rest, and while none waits in an open turn and the map stands still,
+		-- the planner takes what a draw has to spare anyway.
 		local function gap(open, moving)
 			local ok, busy = pcall(UI.IsGameCoreBusy);
 			local slow = beat > 0.020 and query ~= nil;
