@@ -412,7 +412,7 @@ async function inHalves(wasmUrl, sent) {
     // One that comes while a world plays is put to work once its code is made
     // ("code made aside"), or as soon as the world can go no further without it.
     if (at >= stages.length && ready && !now.wanted) await Promise.race([ready, new Promise((resolve) => { now.hurry = resolve; })]);
-    now && (now.rehearse = null);
+    if (now) now.rehearse = null;
     if (whole) {
       const fresh = await instanceOf(module);
       // (Nothing is awaited from here on: a turn would be lost.)
