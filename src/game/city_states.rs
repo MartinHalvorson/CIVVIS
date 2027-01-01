@@ -506,7 +506,10 @@ impl Game {
                     self.players[p].alive,
                     self.envoys_at(p, 5),
                     self.players[p].envoys.clone(),
-                    self.players[p].governor_roster.clone(),
+                    self.players[p]
+                        .governor_roster
+                        .get_interned(crate::name!("amani"))
+                        .map(|s| (s.city, s.disabled_until)),
                     self.is_at_war(1, p),
                     self.is_at_war(5, p),
                 )
