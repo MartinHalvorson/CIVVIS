@@ -2061,7 +2061,7 @@ fn a_split_opens_at_once_and_locked_with_a_lock_between_its_lanes_and_one_panel(
         "if (debugSplit.locked && data.how !== \"follow\" && data.how !== \"boot\")",
         "else debugSplitTell(other, {civvis: \"pane-op\", body: debugMirrored(data.body)});",
         // Locked, the host's deck is the one panel and each half's is away.
-        "return debugSplit && debugSplit.locked ? debugSplit.panes.a.deck || null : null;",
+        "const panel = debugSplit && debugSplit.locked ? debugSplit.panes.a.deck : null;",
         "#debugbar.dbg-split-on:not(.dbg-merged) .dbg-deck, #debugbar.dbg-split-on:not(.dbg-merged) .dbg-pop { display: none; }",
         "html.dbg-pane-locked #debugbar, html.dbg-pane-locked #humanfooter { display: none !important; }",
         "if (debugSplit) { debugRemote(\"pane-press\", event.target); return; }",
