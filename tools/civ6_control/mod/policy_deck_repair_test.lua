@@ -585,6 +585,8 @@ local function resume(t)
 	host.turn, host.discount, host.changeMade = t, 0, false
 	observe(t)
 end
+-- A seat of the Steam mod, in a game without golden cards (policy_golden_cards_test.lua).
+CivvisSolo = { channel = stub() }
 CivvisControlConfig.SoloEmbedded = true
 host.unlockCost = 90
 resume(328)

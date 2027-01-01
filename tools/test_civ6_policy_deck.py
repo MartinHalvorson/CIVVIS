@@ -46,6 +46,7 @@ culture = {
         return true
     end,
 }
+cfg = {}
 player = { GetCulture = function() return culture end }
 function try(call, otherwise)
     local ok, value = pcall(call)

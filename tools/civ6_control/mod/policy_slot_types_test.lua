@@ -28,5 +28,5 @@ assert(told("SLOT_GREAT_PERSON", "SLOT_MOD_ANY", "SLOT_WILDCARD") == "SLOT_WILDC
 assert(told("SLOT_MOD_SENATE") == "SLOT_MOD_SENATE=1", "another mod's kind keeps its own name")
 assert(told("?", "SLOT_ECONOMIC") == "SLOT_ECONOMIC=1", "a slot the game does not name is left out")
 assert(told() == nil and told("?") == nil, "an empty table would be written as a list")
-assert(source:find("policy_slot_types = CivvisPolicy.slotTypes(policy_slot_details)", 1, true), "it is on the board")
+assert(source:find("policy_slot_types = CivvisPolicy.slotTypes(cfg.SoloEmbedded == true and CivvisSolo.golden", 1, true), "it is on the board")
 print("policy slot kinds: passed")
