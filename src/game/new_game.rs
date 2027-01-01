@@ -530,7 +530,7 @@ impl GameOptions {
             retired_great_people: CowSet::new(),
             great_person_offer_costs: CowMap::new(),
             pending_deals: Vec::new(),
-            active_trade_deals: Vec::new(),
+            active_trade_deals: SharedVec::default(),
             next_deal_id: 1,
             congress: None,
             next_regular_congress: None,

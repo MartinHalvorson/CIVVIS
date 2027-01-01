@@ -375,3 +375,48 @@ fn a_patrol_looks_for_roads_only_while_some_first_step_will_do() {
     assert!(!g.can_move(uid, open));
     assert!(ai.some_first_step_will_do(&g, uid));
 }
+
+/// A city-state's guard two tiles out is past its border, where no upgrade is
+/// offered. It comes home for one, pays the minimum bill out of a purse a major
+/// would hold back, and then stands guard again. A Free City never upgrades, so
+/// its guard stays where it is.
+#[test]
+fn a_city_states_guard_comes_home_to_upgrade() {
+    let mut g = Game::new_full(2, 24, 16, 14_233, 80, 0, true);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.map.clear_rivers();
+    for tile in g.map.tiles.values_mut() {
+        *tile = crate::world::Tile::new(tile.pos);
+        tile.terrain = crate::name!("plains");
+    }
+    let (home, post) = ((6, 7), (8, 7));
+    g.place_city(1, home, None);
+    g.players[1].is_minor = true;
+    g.players[1].techs.insert(crate::name!("iron_working"));
+    g.players[1].strategic_resources.clear();
+    g.players[1].gold = 20.0;
+    g.current = 1;
+    let guard = g.spawn_test_unit("warrior", 1, post);
+    assert_eq!(g.wdist(home, post), 2);
+    assert!(g.map.tiles[&post].owner_city.is_none());
+
+    let mut ai = BasicAi::new();
+    ai.minor = true;
+    let mut free = g.clone();
+    free.players[1].is_barbarian = true;
+    free.players[1].is_free_city = true;
+    ai.peacetime_step(&mut free, 1, guard, false);
+    assert_eq!(free.units[&guard].pos, post);
+
+    assert!(ai.peacetime_step(&mut g, 1, guard, false));
+    let now = g.units[&guard].pos;
+    assert!(g.map.tiles[&now].owner_city.is_some(), "it came home");
+
+    let unit = g.units.get_mut(&guard).unwrap();
+    (unit.moves_left, unit.acted, unit.moved) = (2.0, false, false);
+    BasicAi::upgrade_units(&mut g, 1);
+    assert_eq!(g.units[&guard].kind, "swordsman");
+    assert_eq!(g.players[1].gold, 5.0, "the minimum bill, 15 Gold");
+}

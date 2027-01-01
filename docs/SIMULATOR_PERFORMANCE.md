@@ -6510,6 +6510,7 @@ flat maps and on the globe, line for line.
 | what an empire's government and Wonders give is asked once (#13273) | -0.53% |
 | an empire's Luxuries and the plots that may pay Amenities are kept with its land (#13472) | -0.50% |
 | a view changes in place when a city is founded or captured (#13228) | -0.5% |
+| rules by name, deals copied when one changes, two rounds of prices nobody needs (#13502) | -0.48% |
 | demand for Power reads only the buildings that need some (#13235) | -0.47% |
 | what a city's citizens can work is kept until its ground changes (#13412) | -0.44% |
 | a gun's way to its post is searched toward the post (#13224) | -0.43% |
@@ -6563,6 +6564,11 @@ The first two were built and played the same; the others were only counted.
   alone, so working it out costs about 9,000 instructions and checking it 4,000. With
   it, 2 of 120 random games played with the checks on met a stale number, and without
   it none more than before; four checked late games had not shown it.
+- A civilization's tourists counted once for all who ask (#13484): -0.01%.
+- What a seat's units see together, kept across changes of far ground (#13486): -0.07%.
+  It saved 0.24% and spent 0.23% on telling whether a sight still holds.
+- The readings a review of policy cards starts from, taken only when a card is first
+  priced: of 757 late reviews, one prices none.
 
 ⚠ A kept answer that is compared before each use pays only if it is dear and seldom
 thrown out. The list of tiles a city can work (#13412) cost 0.46% at first and saves

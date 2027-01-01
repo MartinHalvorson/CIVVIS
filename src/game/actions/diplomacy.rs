@@ -1317,6 +1317,7 @@ impl Game {
             // (`cancel_trade_deals_with`) and an elimination end them.
             let id = self.next_deal_id;
             self.next_deal_id = self.next_deal_id.saturating_add(1);
+            let ends = self.turn + self.diplomatic_deal_turns();
             self.active_trade_deals.push(ActiveTradeDeal {
                 id,
                 from: deal.from,
@@ -1330,7 +1331,7 @@ impl Game {
                     ..DealItems::default()
                 },
                 started: self.turn,
-                ends: self.turn + self.diplomatic_deal_turns(),
+                ends,
             });
         }
         if Self::diplomatic_deal_is_gift(&deal) {

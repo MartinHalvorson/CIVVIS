@@ -2,13 +2,14 @@
 import math
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from civ6_control import planner  # noqa: E402
 from test_workshop_planner import (  # noqa: E402
-    ANSWER, F64, I32, PAGES, REQUEST, TOOLS, Builder, access, compare_pages, const, get, i32, put, tee,
+    ANSWER, F64, I32, LUA, PAGES, REQUEST, TOOLS, Builder, access, compare_pages, const, get, i32, put, tee,
 )
 
 
@@ -44,7 +45,36 @@ class DoubleFields(unittest.TestCase):
         ])
         answers, pages = compare_pages(fields(REQUEST), requests)
         self.assertNotIn("trap", answers)
-        self.assertIn("hL[m[", pages["CivvisPlanner0000.lua"])
+        self.assertIn("hL[(m[", pages["CivvisPlanner0000.lua"])
+        self.assertIn("/8192]", pages["CivvisPlanner0000.lua"])
+
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
+    def test_common_fields_still_hit_the_table(self):
+        # A missing entry would quietly take the slower decoder and give the same answer.
+        program = """
+            N,P,W,O = {},{},{},{}
+            dofile("Numbers.lua")
+            local function check(x)
+                local l,h = N.bits64(x)
+                assert(l == 0 and N.by_high[h / 8192] == x)
+                assert(N.by_high[(h + 1) / 8192] == nil)
+            end
+            for x = 0,256 do check(x) end
+            check(math.huge)
+            check(-math.huge)
+            assert(N.by_high[2147483648 / 8192] == nil)
+        """
+        subprocess.run([LUA, "-"], cwd=planner.HERE, input=program, text=True, check=True, timeout=10)
+
+    @TOOLS
+    def test_fractional_keys_do_not_round_to_a_cached_word(self):
+        requests = []
+        for x in (*range(257), math.inf, -math.inf):
+            # Keep the low half zero and change just the high word by one.
+            _, high = struct.unpack("<II", struct.pack("<d", x))
+            requests.append((0, struct.pack("<IIII", 0, high + 1, 0, (high - 1) & 0xFFFFFFFF)))
+        answers, _ = compare_pages(fields(REQUEST), requests)
+        self.assertNotIn("trap", answers)
 
     @TOOLS
     def test_zero_low_word_does_not_mask_a_missing_high_word(self):
