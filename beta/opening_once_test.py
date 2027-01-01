@@ -34,7 +34,7 @@ def node(script: str):
 
 PANEL = r"""
 let named = true, widths = {name: 143, rating: 48}, wrote = [];
-const namedTableInPlay = () => named, document = {fonts: {status: "loaded"}};
+const namedTableInPlay = () => named, pageFontsStatus = () => "loaded";
 const HUD_ELO_MAX_TYPE_SIZE = 13;
 const widestPlayerHudText = cells => cells[0].kind === "name" ? widths.name : widths.rating;
 const held = {};

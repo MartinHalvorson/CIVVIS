@@ -3078,6 +3078,20 @@ function widestPlayerHudText(cells, typeSize) {
   return widest;
 }
 
+// `document.fonts.status`. Safari styles and lays out the whole page before it
+// answers that: 2 ms at every turn, and 40 to 50 in an opening (2026-12-31). So
+// it is asked until the fonts are in, and again only when more are on their way.
+let pageFontsIn = false;
+function pageFontsStatus() {
+  if (pageFontsIn) return "loaded";
+  const fonts = document.fonts, status = fonts?.status || "";
+  if (status === "loaded" && fonts.addEventListener) {
+    pageFontsIn = true;
+    fonts.addEventListener("loading", () => { pageFontsIn = false; }, {once:true});
+  }
+  return status;
+}
+
 let eloDeltaFloorKey = "", eloDeltaFloorValue = "";
 function syncPlayerHudEloFloor() {
   const hud = document.getElementById("playerhud");
@@ -3087,7 +3101,7 @@ function syncPlayerHudEloFloor() {
   playerHudColumnBias(hud);
   const scores = [...hud.querySelectorAll(".diplomacy-elo-delta-value")];
   if (scores.length) {
-    const key = `${document.fonts?.status}|${scores.map(cell => cell.textContent).sort().join()}`;
+    const key = `${pageFontsStatus()}|${scores.map(cell => cell.textContent).sort().join()}`;
     if (key !== eloDeltaFloorKey) {
       eloDeltaFloorKey = key;
       eloDeltaFloorValue = `${Math.max(HUD_ELO_MIN_FLOOR, widestPlayerHudText(scores, HUD_ELO_MAX_TYPE_SIZE))}px`;
@@ -3150,7 +3164,7 @@ function syncRatedPlayerFloors(hud) {
   // order, 18 repaints of 28 measured both columns again for a table that
   // had only been re-sorted (civvis.ai on a 4 GB laptop, 2026-12-06).
   const texts = cells => cells.map(cell => cell.textContent).sort().join();
-  const key = `${document.fonts?.status}|${texts(names)}|${texts(ratings)}`;
+  const key = `${pageFontsStatus()}|${texts(names)}|${texts(ratings)}`;
   if (key === ratedPlayerFloorKey || (!names.length && !ratings.length)) return false;
   ratedPlayerFloorKey = key;
   let moved = false;
@@ -5934,9 +5948,8 @@ let turnPlateSeamGesture = null;
 // The standings keep a readable stretch beside the plate. They scroll
 // sideways inside their own frame, so the table survives any division — this
 // floor only keeps the plate from swallowing the whole masthead.
-function turnPlateMaxWidth() {
-  const hud = document.getElementById("playerhud");
-  return Math.max(TURN_PLATE_MIN_WIDTH, (hud?.clientWidth || 0) - 240);
+function turnPlateMaxWidth(hudWidth = document.getElementById("playerhud")?.clientWidth) {
+  return Math.max(TURN_PLATE_MIN_WIDTH, (hudWidth || 0) - 240);
 }
 
 // The automatic track follows the overlay's own live width rather than the
@@ -5944,21 +5957,25 @@ function turnPlateMaxWidth() {
 // manually resized standings window with the same rule. The lower bound stays
 // comfortably beyond the split threshold; from there the plate grows gently
 // until each settings column has all the room it can use.
-function automaticTurnPlateWidth() {
-  const hud = document.getElementById("playerhud");
-  if (!hud || hud.clientWidth < TURN_PLATE_AUTO_WIDE_HUD_WIDTH) return null;
+function automaticTurnPlateWidth(hudWidth) {
+  if (hudWidth < TURN_PLATE_AUTO_WIDE_HUD_WIDTH) return null;
   return Math.round(Math.min(TURN_PLATE_AUTO_WIDE_MAX_WIDTH,
-    Math.max(TURN_PLATE_SPLIT_WIDTH + 12, hud.clientWidth * .18)));
+    Math.max(TURN_PLATE_SPLIT_WIDTH + 12, hudWidth * .18)));
 }
 
 // Re-resolve a preferred or automatic width against the room available now.
 // Crucially this does not overwrite turnPlateWidth: a wide preference clamped
-// by a temporary split-screen window returns when that room returns.
-function syncTurnPlateWidth() {
+// by a temporary split-screen window returns when that room returns. A turn's
+// drawing names the panel's width as it was before the first write, and the
+// plate's own is read again only when something it follows has changed.
+let turnPlateDrawn = {at:"", width:0};
+function syncTurnPlateWidth(hudWidth = null) {
   const hud = document.getElementById("playerhud");
   if (!hud) return;
-  const maxWidth = turnPlateMaxWidth();
-  const desired = turnPlateWidth ?? automaticTurnPlateWidth();
+  const moved = hudWidth === null;
+  if (moved) hudWidth = hud.clientWidth;
+  const maxWidth = turnPlateMaxWidth(hudWidth);
+  const desired = turnPlateWidth ?? automaticTurnPlateWidth(hudWidth);
   const effective = Number.isFinite(desired)
     ? Math.round(Math.max(TURN_PLATE_MIN_WIDTH, Math.min(maxWidth, desired)))
     : null;
@@ -5969,7 +5986,10 @@ function syncTurnPlateWidth() {
   const seam = hud.querySelector("[data-turn-plate-seam]");
   if (seam) {
     const minStr = `${TURN_PLATE_MIN_WIDTH}`, maxStr = `${Math.round(maxWidth)}`;
-    const nowStr = `${effective ?? Math.round(hud.querySelector(".victory-turn")?.getBoundingClientRect().width || TURN_PLATE_MIN_WIDTH)}`;
+    const at = `${hudWidth}|${hud.dataset.typeSize}|${hud.className}`;
+    if (effective === null && (moved || turnPlateDrawn.at !== at))
+      turnPlateDrawn = {at, width:hud.querySelector(".victory-turn")?.getBoundingClientRect().width || 0};
+    const nowStr = `${effective ?? Math.round(turnPlateDrawn.width || TURN_PLATE_MIN_WIDTH)}`;
     if (seam.getAttribute("aria-valuemin") !== minStr) seam.setAttribute("aria-valuemin", minStr);
     if (seam.getAttribute("aria-valuemax") !== maxStr) seam.setAttribute("aria-valuemax", maxStr);
     if (seam.getAttribute("aria-valuenow") !== nowStr) seam.setAttribute("aria-valuenow", nowStr);
@@ -6061,7 +6081,7 @@ function finishTurnPlateSeamGesture(event) {
   // plate immediately. Its inner track cannot resize the observed outer box,
   // so this observer has no feedback loop.
   const turnPlateSizeObserver = typeof ResizeObserver === "function"
-    ? new ResizeObserver(syncTurnPlateWidth) : null;
+    ? new ResizeObserver(() => syncTurnPlateWidth()) : null;
   turnPlateSizeObserver?.observe(hud);
   syncTurnPlateWidth();
 }
@@ -27229,9 +27249,11 @@ function applyVictoryType(victoryHud, type, rows, focusRank) {
     if (victoryHud.style.getPropertyValue(name) !== value) victoryHud.style.setProperty(name, value);
 }
 
-// What the width guard last settled, so a repaint that changed only numbers
-// does not lay the tracker out a second time.
-let victoryTypeGuard = {key:"", type:0};
+// How far each name is too wide for its column at the type the room allows, for
+// this arrangement. A name is measured the first time a path shows it. Reading
+// every name again each time two leaders changed places had the page laid out
+// once more in most early turns.
+let victoryTypeGuard = {key:"", stretch:new Map()};
 
 // The arrangement is part of the fit. A tall box stands its paths in one rail,
 // a short wide one lays them out in a row, and a box dragged out to something
@@ -27337,31 +27359,37 @@ function syncVictoryLeaderCapacity(victoryHud = document.getElementById("victory
   if (!tracks.length) return;
   const {rows, type, focusRank, width, columns, trackEntries} =
     fitVictoryTracker(victoryHud, tracks, DEDICATED_DISPLAY ? DEDICATED_VICTORY_LEADERS : null);
-  const names = [], shown = [];
+  const names = new Map();
   for (let t = 0; t < tracks.length; t++) {
     const entries = trackEntries ? trackEntries[t] : tracks[t].querySelectorAll(".victory-entry");
-    const from = names.length;
     for (let index = 0; index < entries.length; index++) {
-      const entry = entries[index];
-      const hidden = index >= rows &&
-        (DEDICATED_DISPLAY || entry.dataset.victoryFocus !== "true");
-      if (entry.hidden !== hidden) entry.hidden = hidden;
-      if (!hidden && type !== null) {
-        const civ = entry.querySelector(".victory-civ");
-        if (civ) names.push(civ);
+      const entry = entries[index], focus = entry.dataset.victoryFocus === "true";
+      const away = index >= rows && (DEDICATED_DISPLAY || !focus);
+      // Not `hidden`: a hundred of the page's rules ask what is hidden, and
+      // Safari goes through them each time that changes.
+      if (("away" in entry.dataset) !== away) {
+        if (away) entry.dataset.away = ""; else delete entry.dataset.away;
       }
+      if (away || type === null) continue;
+      const civ = entry.querySelector(".victory-civ");
+      // The figure beside a name takes its room from it, by its digits.
+      if (civ) names.set(`${t}|${focus}|${civ.textContent}|${
+        entry.querySelector(".victory-value")?.textContent.replace(/\d/g, "0")}`, civ);
     }
-    // Two names of one path that change places are as wide as they were.
-    shown.push(names.slice(from).map(name => name.textContent).sort().join());
   }
   if (type === null) return;
-  const key = `${victoryHud.dataset.typeShape}|${width}|${columns}|${type}|${rows}|` + shown.join("|");
-  if (key !== victoryTypeGuard.key) {
+  const key = `${victoryHud.dataset.typeShape}|${width}|${columns}|${type}|${rows}`;
+  if (key !== victoryTypeGuard.key || victoryTypeGuard.stretch.size > 1000)
+    victoryTypeGuard = {key, stretch:new Map()};
+  const {stretch} = victoryTypeGuard;
+  const unread = [...names].filter(([name]) => !stretch.has(name));
+  if (unread.length) {
     applyVictoryType(victoryHud, type, rows, focusRank);
-    const stretch = Math.max(1, ...names.map(name => name.scrollWidth / Math.max(1, name.clientWidth)));
-    victoryTypeGuard = {key, type:Math.max(VICTORY_TYPE_FLOOR, Math.floor(type / stretch * 2) / 2)};
+    for (const [name, civ] of unread) stretch.set(name, civ.scrollWidth / Math.max(1, civ.clientWidth));
   }
-  applyVictoryType(victoryHud, Math.min(type, victoryTypeGuard.type), rows, focusRank);
+  const widest = Math.max(1, ...[...names.keys()].map(name => stretch.get(name)));
+  applyVictoryType(victoryHud, Math.min(type,
+    Math.max(VICTORY_TYPE_FLOOR, Math.floor(type / widest * 2) / 2)), rows, focusRank);
 }
 
 // The turn plate is the standings' left cell: the world's age and turn first,
@@ -27924,9 +27952,9 @@ let hudHtml = "", victoryHudHtml = "";
 // changes.
 //
 // What the markup does not name is left alone: the leader-capacity pass writes
-// `hidden`, the type fitter writes a font size and its clipped mark, and both
+// `data-away`, the type fitter writes a font size and its clipped mark, and both
 // run again straight after every repaint.
-const HUD_PATCH_KEEPS = new Set(["hidden", "style", "data-fit-clipped"]);
+const HUD_PATCH_KEEPS = new Set(["hidden", "style", "data-fit-clipped", "data-away"]);
 const hudPatchKey = node => node.getAttribute?.("data-key") ?? null;
 
 // The standings run this over every node they hold on every turn, so it asks
@@ -28023,6 +28051,17 @@ function playerHudStandings() {
   return {scoreRankedMajors, majors, rankById, statsByPlayer};
 }
 
+// What a drawing of the standings and the victory tracker can move a box by:
+// the panel's height, the rows it holds, what its classes and its band lay out
+// differently, and the tracker's own fit.
+function playerHudBoxes(hud, mapArea) {
+  const tracker = document.getElementById("victoryhud");
+  return `${mapArea.style.getPropertyValue("--player-hud-height")}|${hud.className}|${hud.dataset.typeSize}|` +
+    `${hud.style.getPropertyValue("--turn-plate-width")}|` +
+    `${hud.querySelector(".diplomacy-ribbon")?.style.getPropertyValue("--hud-rows")}|` +
+    `${tracker?.className}|${tracker?.dataset.typeShape}|${tracker?._vtApplied}`;
+}
+
 function drawPlayerHud() {
   if (window.CIVVIS_PHONE_STAGE) {
     drawPhoneBar();
@@ -28044,6 +28083,12 @@ function drawPlayerHud() {
   const playerScroll = hud.querySelector(".diplomacy-ribbon")?.scrollTop || 0;
   const playerScrollLeft = hud.querySelector(".player-standings")?.scrollLeft || 0;
   const standingsExisted = Boolean(hud.querySelector(".player-standings"));
+  // In most turns only figures change, and no box moves for them: how wide the
+  // panel is and whether the map still fits beside the panels is asked here,
+  // where the page stands as the last picture left it. Below, after the first
+  // write, each such question lays the whole page out.
+  const hudWidth = hud.clientWidth, boxes = standingsExisted && !fitted ? playerHudBoxes(hud, mapArea) : null;
+  const refitted = boxes !== null && refitMapAreaToChrome();
   holdNukesColumn();
   // Asked with the reads above: after a write below, the table's width costs a
   // layout of the whole page.
@@ -28437,14 +28482,14 @@ function drawPlayerHud() {
   // tracks those cells stand on are written from the same model. Left to the
   // bars alone the new cell would land in an implicit track outside the list.
   // This is a string comparison on every other frame.
-  playerHudSteadyTurn = standingsExisted && !headingChanged && !eloFloorMoved;
+  const steadyTurn = playerHudSteadyTurn = standingsExisted && !headingChanged && !eloFloorMoved;
   syncPlayerHudColumns();
   const rosterChanged = syncHudColumnRoster();
   const playerStandings = hud.querySelector(".player-standings");
   if (playerStandings && playerScrollLeft) playerStandings.scrollLeft = playerScrollLeft;
   // The patch strips what the markup does not name, the plate seam's range
   // among it; restamp its live automatic or preferred width and that range.
-  syncTurnPlateWidth();
+  syncTurnPlateWidth(steadyTurn ? hudWidth : null);
   // The very first paint had no table to measure, and nothing else would ask
   // again until the panel changed size.
   // A column that arrives or leaves with the world (a table of rated agents
@@ -28453,13 +28498,15 @@ function drawPlayerHud() {
   if (!standingsExisted || rosterChanged) refreshPlayerHudShedColumns();
   const plateNeed = measureTurnPlateNeed(hud);
   const chrome = measurePlayerHudChrome(hud);
-  if (plateNeed !== turnPlateNeed || chrome !== playerHudChrome) {
+  const needMoved = plateNeed !== turnPlateNeed || chrome !== playerHudChrome;
+  if (needMoved) {
     turnPlateNeed = plateNeed;
     playerHudChrome = chrome;
     if (!HUD_LAYOUT.players) pickPlayerHudHeight();
   }
   // The masthead is as tall as the table it holds, so a civilization met or
   // destroyed moves the map area's top edge as surely as dragging it does.
+  if (steadyTurn && !refitted && !rosterChanged && !needMoved && boxes === playerHudBoxes(hud, mapArea)) return;
   if (!fitted) refitMapAreaToChrome();
   reframeIfMapFocusBoundsChanged(priorBounds, priorFocus);
 }

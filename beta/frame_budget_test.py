@@ -2055,7 +2055,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "responsiveTypeRoots.add(root); fitResponsiveType();\n"
             "const fullRefitAt5s = styleReads === 1;\n"
             "const DEDICATED_DISPLAY = false, DEDICATED_VICTORY_LEADERS = 2, DEFAULT_VICTORY_LEADERS = 3, VICTORY_TYPE_FLOOR = 8;\n"
-            "let victoryTrackerRows = null, victoryTypeGuard = {key: '', type: 0};\n"
+            "let victoryTrackerRows = null, victoryTypeGuard = {key: '', stretch: new Map()};\n"
             "const victoryBandMetrics = () => ({line: 12, meter: 4, rowGap: 2, head: 14, headGap: 2, dot: 6, dotGap: 3});\n"
             "const victoryBandHeight = () => 40;\n"
             "const chooseVictoryLayout = () => ({columns: 1, rows: 2, type: 11});\n"

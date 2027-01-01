@@ -55,7 +55,7 @@ function widestPlayerHudText(cells, typeSize) {
   measured.push(cells.map(cell => cell.textContent).join());
   return Math.max(...cells.map(cell => cell.textContent.length)) * typeSize;
 }
-const document = {fonts: {status: "loaded"}};
+const document = {fonts: {status: "loaded"}}, pageFontsStatus = () => document.fonts.status;
 const written = {};
 const table = (names, ratings) => ({
   querySelectorAll: selector => (selector === ".diplomacy-player" ? names : ratings).map(textContent => ({textContent})),
@@ -140,7 +140,7 @@ const hud = {
   querySelectorAll: selector => cells[selector].map(textContent => ({textContent})),
   style: {getPropertyValue: name => written[name] || "", setProperty(name, value) { did.push(`write ${name}`); written[name] = value; }},
 };
-const document = {fonts: {status: "loaded"}, getElementById: () => hud};
+const document = {fonts: {status: "loaded"}, getElementById: () => hud}, pageFontsStatus = () => document.fonts.status;
 const namedTableInPlay = () => true;
 const playerHudColumnBias = () => { did.push("read bias"); return 1; };
 const widestPlayerHudText = cells => { did.push(`read ${cells[0].textContent}`); return 40; };
@@ -166,7 +166,7 @@ const bumpResponsiveTypeEpoch = () => did.push("sizes forgotten");
         floors = draw.index("const eloFloorMoved = syncPlayerHudEloFloor();")
         again = draw.index("if (!standingsExisted && eloFloorMoved && syncPlayerHudShedColumns()) {\n    drawPlayerHud();")
         self.assertLess(floors, again)
-        for later in ("observePlayerRibbon();", "syncPlayerHudColumns();", "syncTurnPlateWidth();", "measureTurnPlateNeed(hud)"):
+        for later in ("observePlayerRibbon();", "syncPlayerHudColumns();", "syncTurnPlateWidth(", "measureTurnPlateNeed(hud)"):
             self.assertLess(again, draw.index(later), later)
 
 
@@ -174,7 +174,7 @@ class TheKeyIsTheTablesContent(unittest.TestCase):
     def test_the_key_sorts_each_column_and_keeps_the_fonts_state(self):
         rule = cut("function syncRatedPlayerFloors(hud) {", "\n}\n")
         self.assertIn("const texts = cells => cells.map(cell => cell.textContent).sort().join();", rule)
-        self.assertIn("const key = `${document.fonts?.status}|${texts(names)}|${texts(ratings)}`;", rule)
+        self.assertIn("const key = `${pageFontsStatus()}|${texts(names)}|${texts(ratings)}`;", rule)
         # What the Rust suite pins, and what makes the key worth having.
         self.assertIn("if (key === ratedPlayerFloorKey || (!names.length && !ratings.length)) return false;", rule)
 
