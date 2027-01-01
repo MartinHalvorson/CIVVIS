@@ -90,7 +90,7 @@ pub(super) fn note_rivals(raw: &str, start: usize, state: &mut StateSnapshot) {
 }
 
 /// The highest level on the boards of a prefix of the kept log.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Kept {
     highest: Option<i64>,
     /// Every board that starts before this byte has been looked at.

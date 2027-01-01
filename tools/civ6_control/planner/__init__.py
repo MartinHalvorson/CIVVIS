@@ -28,8 +28,8 @@ local floor,hL=math.floor,N.by_high
 # Keep the most frequent immutable helpers in page locals. Each translated
 # function closes over just the ones it uses. Leave room under Lua 5.1's 60
 # upvalues for the page's existing bindings and for changes in the emitter.
-# The emitter itself uses D,F,J,L,M,N,O,P,W,m,n,p,r,x,y,z and q,s,t,u,v,w
-# with a number.
+# The emitter itself uses D,F,J,L,M,N,O,P,W,m,n,ni,no,p,r,x,y,z and
+# q,s,t,u,v,w with a number.
 _HELPERS = """N.bxor N.bor N.band N.f64 M.tick M.copy M.load64 N.bits64 N.mul64
 M.load32 M.store64 N.mul N.shr_s M.store32 N.shr_u64 M.indirect N.ctz64 N.clz
 N.shl64 M.fill N.f32 M.step N.i64_trunc_sat_f64_s N.i32_trunc_sat_f64_s M.trap N.masked_xor

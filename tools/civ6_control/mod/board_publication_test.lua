@@ -130,12 +130,13 @@ Game = { GetLocalPlayer = function() return PID end, GetCurrentGameTurn = functi
 local chunk, err = loadfile(here .. "/CivvisControlAgent.lua")
 assert(chunk, err); assert(pcall(chunk))
 local begin = assert(rawget(_G, "CivvisBeginTurn"))
+local publish = assert(CivvisTiles.publish)
 local published = {}
 local function replace(name, replacement)
  for i = 1, 250 do
-  local n = debug.getupvalue(begin, i)
+  local n = debug.getupvalue(publish, i)
   if n == nil then break end
-  if n == name then debug.setupvalue(begin, i, replacement); return end
+  if n == name then debug.setupvalue(publish, i, replacement); return end
  end
  error("missing actual exporter upvalue: " .. name)
 end

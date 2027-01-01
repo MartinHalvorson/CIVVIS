@@ -186,6 +186,92 @@ fn ground_without_a_road_is_searched_once_beside_a_tunnel() {
     assert!(g.route_step(far, to, 0).is_some());
 }
 
+/// One search of all the ground says of every tile what a search for that tile says: with
+/// mountains, tunnels, cliffs, water and closed borders in the way, others beside the unit
+/// or marching with it, and an enemy that holds it where it stands.
+#[test]
+fn all_the_ground_a_unit_can_walk_to_is_what_a_search_for_each_tile_finds() {
+    let mut roll = 0x2545_f491_4f6c_dd1d_u64;
+    let mut next = move |below: usize| {
+        roll ^= roll << 13;
+        roll ^= roll >> 7;
+        roll ^= roll << 17;
+        (roll % below as u64) as usize
+    };
+    let (mut open, mut shut, mut held, mut linked) = (0, 0, 0, 0);
+    for board in 0..90 {
+        let (mut g, start) = plains();
+        g.players[1].civics.insert(crate::name!("early_empire"));
+        if next(2) == 0 {
+            g.players[0].techs.insert(crate::name!("sailing"));
+            g.players[0].techs.insert(crate::name!("shipbuilding"));
+        }
+        for tile in g.map.tiles.values_mut() {
+            match next(12) {
+                _ if tile.pos == start => {}
+                0..=2 => tile.terrain = crate::name!("mountain"),
+                3 | 4 => tile.terrain = crate::name!("coast"),
+                5 => tile.hills = true,
+                6 => tile.cliff_edges[next(6)] = true,
+                _ => {}
+            }
+            if tile.terrain == "mountain" && next(8) == 0 {
+                tile.improvement = Some(crate::name!("mountain_tunnel"));
+            }
+        }
+        let land: Vec<Pos> = (g.map.tiles.values())
+            .filter(|tile| tile.terrain == "plains" && g.wdist(tile.pos, start) > 2)
+            .map(|tile| tile.pos)
+            .collect();
+        for _ in 0..next(5) {
+            let site = land[next(land.len())];
+            if g.city_at(site).is_none() {
+                g.found_city_for(1, site, None);
+            }
+        }
+        for _ in 0..next(4) {
+            g.closed_borders.insert(land[next(land.len())]);
+        }
+        if next(3) == 0 {
+            g.at_war.insert((0, 1));
+        }
+        let kind = ["settler", "builder", "warrior", "scout", "horseman"][board % 5];
+        let uid = g.spawn_test_unit(kind, 0, start);
+        for pos in g.nbrs(start) {
+            if g.map.tiles[&pos].terrain == "plains" && next(3) == 0 {
+                g.spawn_test_unit("warrior", next(2), pos);
+            }
+        }
+        if kind == "settler" && next(2) == 0 {
+            let guard = g.spawn_test_unit("warrior", 0, start);
+            g.units.get_mut(&uid).unwrap().linked_to = Some(guard);
+            g.units.get_mut(&guard).unwrap().linked_to = Some(uid);
+            g.units.get_mut(&guard).unwrap().zoc_stopped = next(6) == 0;
+            linked += 1;
+        }
+        if next(12) == 0 {
+            g.units.get_mut(&uid).unwrap().zoc_stopped = true;
+        }
+        let ground = g.route_ground(uid).unwrap();
+        let mut any = false;
+        for (index, tile) in g.map.tiles.values().enumerate() {
+            let way = g.route_step(uid, tile.pos, 0).is_some();
+            assert_eq!(
+                ground.contains(index),
+                way,
+                "board {board}: {kind} to {:?}",
+                tile.pos
+            );
+            any |= way;
+            open += usize::from(way);
+            shut += usize::from(!way);
+        }
+        held += usize::from(!any);
+    }
+    assert!(open > 5_000 && shut > 5_000, "{open} {shut}");
+    assert!(held > 5 && linked > 5, "{held} {linked}");
+}
+
 /// `uid` with all of its movement.
 fn rest(g: &mut Game, uid: u32) {
     let whole = g.unit_max_moves(uid);

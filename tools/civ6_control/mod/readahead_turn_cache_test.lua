@@ -254,6 +254,7 @@ PlayersVisibility = {
 }
 DB = { Query = function() return { { seconds = 1000 } } end }
 CivvisClock.now = function() return 10 end
+CivvisSolo = {}
 
 local function runLook(open, turn)
 	ExposedMembers = { CivvisSoloOpen = open }

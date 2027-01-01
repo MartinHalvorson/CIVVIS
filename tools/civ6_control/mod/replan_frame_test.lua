@@ -295,7 +295,7 @@ host.units[5].moves = 2
 -- and every other reason stay, and so does the app's planner.
 do
 	local cfg, long, asked = CivvisControlConfig, true, {}
-	CivvisSolo = { channel = {
+	CivvisSolo = { newcomers = function() return 1 end, channel = {
 		emit = function(_, _, line) LOG[#LOG + 1] = line end,
 		costly = function(turn) asked[#asked + 1] = turn; return long end,
 	} }
@@ -325,6 +325,8 @@ do
 	check("a new turn starts afresh", frames.costly, false)
 	cfg.SoloEmbedded, CivvisSolo = nil, nil
 end
+-- Below, a seat of the built-in engine has nothing new and reads its own ground.
+CivvisSolo = setmetatable({ newcomers = function() return 0 end, sharedGround = function() end }, { __index = CivvisSolo })
 
 -- 5. A strike still opens a combat frame under ReplanFrames alone.
 frames.reset()
@@ -365,7 +367,7 @@ while frames.contactWaits(PID) do polls = polls + 1; assert(polls < 1000, "unbou
 check("a stalled clock is bounded by polls", polls, 239)
 -- Between two rivals of Single Player nobody closes the scene.
 do
-	local cfg, oldUI = CivvisControlConfig, rawget(_G, "UI")
+	local cfg, oldUI, oldSolo = CivvisControlConfig, rawget(_G, "UI"), rawget(_G, "CivvisSolo")
 	local busy, person = false, 0
 	rawget(_G, "CivvisClock").now = function() return clock end
 	CivvisSolo = { beats = 5, person = function() return person end }
@@ -393,7 +395,7 @@ do
 	from({ subject = 4, polls = 0 })
 	cfg.SoloSeat = nil
 	check("and a seat of any other mode", frames.contactWaits(PID), true)
-	UI, CivvisSolo = oldUI, nil
+	UI, CivvisSolo = oldUI, oldSolo
 end
 rawget(_G, "CivvisClock").now = realNow
 openScene = nil
@@ -1164,6 +1166,106 @@ do
 	assert(decide("RAZE"))
 	frames.reset()
 	check("a new turn clears a pending departure", frames.departures, nil)
+end
+
+-- The engine inside the game looks again for new ground and for something new of
+-- our own, as the simulator does, and not for a plot that only came into sight.
+do
+	frames.reset()
+	host.units = { [1] = { id = 1, x = 0, y = 0, moves = 2, attacks = 1, kind = "UNIT_WARRIOR" } }
+	CivvisControlConfig.SoloEmbedded, CivvisControlConfig.SoloSeat = true, true
+	ExposedMembers = {}
+	local told = {}
+	CivvisSolo = { channel = { costly = function() return false end, whole = function() return false end,
+			emit = function(kind, payload) told[kind] = payload.plots end },
+		shipped = { Game = { GetCurrentGameTurn = function() return 12 end } } }
+	-- The seat's part of it, as it stands in CivvisSoloSeat.lua.
+	local part = assert(io.open(here .. "/CivvisSoloSeat.lua", "r"))
+	assert(loadstring(assert(part:read("*a"):match("%-%- BEGIN only for the built%-in engine[^\n]*\n(.-)\n\t%-%- ★ THE FIRST LOOK"))))()
+	part:close()
+	for k in pairs(revealed) do revealed[k] = nil end
+	tiles.known[PID] = nil
+	revealed[key(0, 0)], revealed[key(1, 0)] = true, true
+	visible[key(1, 0)] = false
+	CivvisSolo.newcomers(player, true)
+	frames.observe(player, PID, 12)
+	check("embedded: new ground counts", frames.revealed, 2)
+	check("embedded: new ground opens a look", frames.why(), "revealed")
+	visible[key(1, 0)], visible[key(0, 0)] = true, false
+	frames.observe(player, PID, 12)
+	check("embedded: a change of sight alone does not count", frames.revealed, 0)
+	check("embedded: nor does it open a look", frames.why(), nil)
+	check("embedded: the board still hears of it", told.tiles_delta, 2)
+	revealed[key(2, 0)] = true
+	frames.observe(player, PID, 12)
+	check("embedded: one new plot opens a look", frames.why(), "revealed")
+	host.units[2] = { id = 2, x = 1, y = 0, moves = 2, attacks = 1, kind = "UNIT_WARRIOR" }
+	frames.observe(player, PID, 12)
+	check("embedded: a unit the last board did not have", frames.revealed, 1)
+	CivvisSolo.newcomers(player, true)
+	frames.observe(player, PID, 12)
+	check("embedded: the next board has it", frames.revealed, 0)
+	host.units[1].moves, host.units[2].moves = 0, 0
+	revealed[key(3, 0)] = true
+	frames.observe(player, PID, 12)
+	check("embedded: nobody left to use the ground", frames.why(), nil)
+	-- Late in a game new ground alone opens none, and no sweep is made for it.
+	local late = frames.GROUND_LOOKS_TO
+	CivvisSolo.shipped.Game.GetCurrentGameTurn = function() return late end
+	host.units[1].moves = 2
+	told.tiles_delta = nil
+	revealed[key(0, 1)] = true
+	frames.observe(player, PID, late, true)
+	check("embedded: late, new ground opens nothing", frames.why(), nil)
+	check("embedded: late, nothing is read for it", told.tiles_delta, nil)
+	host.units[3] = { id = 3, x = 0, y = 0, moves = 2, attacks = 1, kind = "UNIT_WARRIOR" }
+	frames.observe(player, PID, late, true)
+	check("embedded: late, nor does a new unit", frames.why(), nil)
+	-- A Governor title from a tribal village would end the turn by the switch.
+	local governors, points = player.GetGovernors, 1
+	player.GetGovernors = function() return { GetGovernorPoints = function() return points end } end
+	frames.titles = 1
+	frames.observe(player, PID, late, true)
+	check("embedded: late, a title that its last board had waits", frames.why(), nil)
+	points = 2
+	frames.observe(player, PID, late, true)
+	check("embedded: late, one more opens a look", frames.why(), "title")
+	player.GetGovernors, frames.titles, frames.titled = governors, nil, nil
+	told.tiles_delta = nil
+	frames.revealed, frames.strikes = 0, 1
+	revealed[key(1, 1)] = true
+	frames.observe(player, PID, late, true)
+	check("embedded: late, a strike still opens a look", frames.why(), "strike")
+	check("embedded: late, and its board has the ground", told.tiles_delta ~= nil, true)
+	-- What the look is for goes to the engine with the number of its board, and with
+	-- anything else that waits for that board it is a whole one.
+	local only, said = true, nil
+	local learned, learns = CivvisSolo.onlyLearned, CivvisSolo.channel.learns
+	CivvisSolo.onlyLearned = function(_, turn, reason) said = turn .. " " .. reason; return only end
+	local word
+	CivvisSolo.channel.learns = function(turn, frame, yes) word = turn .. "." .. frame .. " " .. tostring(yes) end
+	local function begins(name, want, set)
+		frames.current, frames.revealed, frames.requested, frames.contact, frames.peaceShot = 0, 0, false, nil, nil
+		if set then set() end
+		word = nil
+		check("embedded: it begins, " .. name, frames.begin(player, PID, late, "news"), true)
+		check("embedded: " .. name, word, late .. ".1 " .. tostring(want))
+	end
+	begins("only what was learned", true)
+	check("embedded: asked for its reason", said, late .. " news")
+	begins("a rival met as well", false, function() frames.contact = { subject = 3, turn = late, polls = 0 } end)
+	begins("a peace as well", false, function() frames.peaceShot = true end)
+	begins("an air raid as well", false, function() frames.requested = true end)
+	begins("ground as well", false, function() frames.revealed = 1 end)
+	only = false
+	begins("more than that", false)
+	CivvisSolo.onlyLearned, CivvisSolo.channel.learns = learned, learns
+	frames.current = 0
+	frames.strikes = 0
+	revealed[key(2, 1)] = true
+	frames.observe(player, PID, late - 1, true)
+	check("embedded: the turn before, ground opens a look", frames.why(), "revealed")
+	CivvisControlConfig.SoloEmbedded, CivvisControlConfig.SoloSeat = nil, nil
 end
 
 if failures > 0 then

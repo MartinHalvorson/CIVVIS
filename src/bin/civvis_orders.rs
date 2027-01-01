@@ -424,7 +424,7 @@ const HOST_PEACE_RETRY_TURNS: u32 = 5;
 /// which is what live games had with fewer asks.
 const MAJOR_PEACE_RETRY_TURNS: u32 = 1;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct HostPeaceRetries {
     last_request: std::collections::BTreeMap<i64, u32>,
     /// The majors at war with us on the last frame, none at a hotseat table.
@@ -4579,6 +4579,7 @@ fn append_next_production_hints(
     state: &civvis::mirror::StateSnapshot,
     orders: &mut Vec<Order>,
     ours: &mut std::collections::BTreeMap<i64, String>,
+    only: Option<&std::collections::BTreeSet<i64>>,
 ) -> usize {
     let mut hinted = 0;
     // ★★★★★ THE HINT NEVER FIRED, IN ANY RECORDED GAME. `planned_game` is the
@@ -4596,6 +4597,7 @@ fn append_next_production_hints(
     // decision frame, even when no city qualifies for a hint.
     for city in &state.cities {
         if !host_production_finishes_this_turn(city)
+            || only.is_some_and(|only| !only.contains(&city.id))
             || orders
                 .iter()
                 .any(|order| order.kind == "produce" && order.subject == Some(city.id))

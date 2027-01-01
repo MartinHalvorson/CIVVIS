@@ -44,7 +44,7 @@ fn has(line: &[u8], needle: &[u8]) -> bool {
 /// coordinates, with every turn each was refused on. Every turn is kept, not
 /// the latest, so a replay reading a log that runs past its own turn answers
 /// as the live game did.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Ledger {
     pub(super) offset: u64,
     pub(super) refused: BTreeMap<(i32, i32), BTreeSet<u32>>,

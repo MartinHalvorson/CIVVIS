@@ -26,7 +26,7 @@ struct Detour {
     guard: Option<i64>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct History {
     last: BTreeMap<i64, (u32, Detour)>,
     reversed: BTreeMap<i64, (u32, Detour)>,

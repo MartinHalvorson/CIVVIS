@@ -52,7 +52,7 @@ impl HostCityDamage {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct HostCityAttackCooldowns {
     pub(super) observed_turn: Option<u32>,
     pub(super) health: std::collections::BTreeMap<i64, HostCityDamage>,
@@ -134,7 +134,7 @@ impl HostCityAttackCooldowns {
 /// Victor's Embrasure grants one extra strike; the count of strikes ordered
 /// is kept so `extra_strikes_used` carries it and `city_can_strike` reads the
 /// same rule it reads for a strike applied on the board itself.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct HostCityStrikes {
     pub(super) turn: Option<u32>,
     pub(super) city: std::collections::BTreeMap<i64, i32>,
@@ -215,7 +215,7 @@ pub(super) fn district_strike_source(verb: &str) -> Option<(i32, i32)> {
 /// the order a refusal strike toward `HostOrderRefusals`' ten-turn hold on
 /// that exact bomber and target. A sortie the host refused this turn (it is in
 /// `Game::blocked_strikes`) did not spend the aircraft and is left alone.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct HostAirStrikes {
     pub(super) turn: Option<u32>,
     pub(super) sorties: std::collections::BTreeSet<(i64, (i32, i32))>,
@@ -264,7 +264,7 @@ impl HostAirStrikes {
 /// own `events.jsonl`, from where it stopped last time: the mod appends every
 /// turn, and only whole lines are consumed. A shorter file is a new run and
 /// starts the ledger over.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct SpyLossLedger {
     pub(super) offset: u64,
     pub(super) turns: Vec<u32>,
@@ -352,7 +352,7 @@ impl SpyLossLedger {
 /// when none is in the log), read from the run's `events.jsonl` the way
 /// `SpyLossLedger` reads it: incrementally, whole lines only, and over from
 /// the start on a shorter (new) log.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct BarterShortLedger {
     pub(super) offset: u64,
     pub(super) shorts: Vec<(u32, i64)>,
@@ -445,7 +445,7 @@ impl BarterShortLedger {
 /// Two Single Player engines have no leader screen. The defender instead
 /// reports a confirmed `solo_declaration` on its first turn at war. That
 /// row carries the turn to use, even when the attacker moved this round.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct DeclarationLedger {
     pub(super) offset: u64,
     /// The turn of the last state row read.
@@ -574,7 +574,7 @@ mod solo_declaration_tests;
 /// Carrying the last non-empty `buildable` menu observed for each city on the
 /// same turn preserves the host's positive gate across transient empty replan
 /// frames and resets immediately when the turn changes.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct HostCityBuildableMenus {
     turn: Option<u32>,
     menus: std::collections::BTreeMap<i64, Vec<civvis::mirror::StateMenuItem>>,

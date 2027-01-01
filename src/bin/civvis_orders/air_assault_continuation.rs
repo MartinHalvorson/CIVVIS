@@ -14,7 +14,7 @@ struct Pending {
     taker: Option<i64>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Continuation {
     pending: Option<Pending>,
 }

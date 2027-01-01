@@ -234,7 +234,15 @@ mod tests {
         let mut hints = Vec::new();
         let mut owners = BTreeMap::new();
         assert_eq!(
-            append_next_production_hints(&ai, &planned, &mirror, &state, &mut hints, &mut owners),
+            append_next_production_hints(
+                &ai,
+                &planned,
+                &mirror,
+                &state,
+                &mut hints,
+                &mut owners,
+                None
+            ),
             1
         );
         assert_eq!(hints[0].kind, "produce_next");

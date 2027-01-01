@@ -1,5 +1,5 @@
-//! ⭐ `--lobby world-age=new,start=balanced,resources=abundant,culture=earliest,disasters=1`
-//! (2027-01-01): the lobby settings a screen plays, where they are not the
+//! ⭐ `--lobby world-age=new,start=balanced,resources=abundant,culture=earliest,
+//! disasters=1,ground=league` (2027-01-01): the lobby settings a screen plays, where they are not the
 //! single-player game's own.
 //!
 //! **Why.** The filmed series against RHAI plays a lobby of its own
@@ -14,7 +14,7 @@
 //! which was read back from the mod's own database, and nothing else of it.
 //! Without the flag every game plays as it did.
 use civvis::game::{Game, GameOptions};
-use civvis::mapgen::ResourceProfile;
+use civvis::mapgen::{MapGround, ResourceProfile};
 use civvis::rules::Rules;
 use civvis::setup::{BaseRuleset, StartPosition, WorldAge};
 
@@ -27,6 +27,7 @@ pub struct Lobby {
     abundant: bool,
     culture_earliest: bool,
     disasters: Option<u8>,
+    league_ground: bool,
 }
 
 impl Lobby {
@@ -59,6 +60,13 @@ impl Lobby {
                         _ => return Err(unknown()),
                     }
                 }
+                "ground" => {
+                    lobby.league_ground = match value {
+                        "shipped" => false,
+                        "league" => true,
+                        _ => return Err(unknown()),
+                    }
+                }
                 "disasters" => {
                     let level: u8 = value.parse().map_err(|_| unknown())?;
                     if level > 4 {
@@ -79,6 +87,9 @@ impl Lobby {
         if self.abundant {
             options.resources = ResourceProfile::CplFfa;
         }
+        if self.league_ground {
+            options.map_ground = MapGround::League;
+        }
         if let Some(level) = self.disasters {
             options.disaster_intensity = level;
         }
@@ -97,10 +108,9 @@ impl Lobby {
         to.moon_landing_culture_multiplier = from.moon_landing_culture_multiplier;
         to.great_work_art_lock_time = from.great_work_art_lock_time;
         to.great_work_rates = from.great_work_rates.clone();
-        for name in ["computers_boost_all_tourism"] {
-            let row = league.modifiers[name].clone();
-            rules.modifiers.insert(name.into(), row);
-        }
+        let computers = "computers_boost_all_tourism";
+        let row = league.modifiers[computers].clone();
+        rules.modifiers.insert(computers.into(), row);
     }
 
     /// The setting as the header records it: only the rows that were moved, so
@@ -122,6 +132,9 @@ impl Lobby {
         if let Some(level) = self.disasters {
             parts.push(format!("disasters={level}"));
         }
+        if self.league_ground {
+            parts.push("ground=league".into());
+        }
         parts.join(",")
     }
 }
@@ -131,7 +144,7 @@ mod tests {
     use super::*;
 
     const SERIES: &str =
-        "world-age=new,start=balanced,resources=abundant,culture=earliest,disasters=1";
+        "world-age=new,start=balanced,resources=abundant,culture=earliest,disasters=1,ground=league";
 
     #[test]
     fn the_series_lobby_reads_back_as_it_was_written() {
@@ -167,6 +180,7 @@ mod tests {
         assert_eq!(options.start_position, StartPosition::Balanced);
         assert_eq!(options.resources, ResourceProfile::CplFfa);
         assert_eq!(options.disaster_intensity, 1);
+        assert_eq!(options.map_ground, MapGround::League);
         let mut world = Game::new_with(options);
         lobby.set_rules(&mut world);
         let parameters = &world.rules.parameters;
@@ -179,6 +193,7 @@ mod tests {
         assert_eq!(asked.world_age, was.world_age);
         assert_eq!(asked.start_position, was.start_position);
         assert_eq!(asked.resources, was.resources);
+        assert_eq!(asked.map_ground, was.map_ground);
         assert_eq!(asked.disaster_intensity, was.disaster_intensity);
         let mut world = Game::new_with(options);
         Lobby::default().set_rules(&mut world);

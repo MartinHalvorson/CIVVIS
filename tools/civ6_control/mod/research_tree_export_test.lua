@@ -60,5 +60,5 @@ techs.IsTechRevealed = function() error("unsupported") end
 assert(menus.research_tree(techs) == nil)
 Game.GetTechs = function() error("unavailable") end
 assert(menus.research_tree(techs) == nil)
-assert(source:find("research_tree = CivvisMenus.research_tree(ptechs, techVisible),", 1, true), "tree observation is not wired to state")
+assert(source:find("research_tree = CivvisK.breathe(CivvisMenus.research_tree(ptechs, techVisible)),", 1, true), "tree observation is not wired to state")
 print("native revealed research tree export checks passed")

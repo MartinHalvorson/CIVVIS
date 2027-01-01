@@ -566,7 +566,7 @@ pub struct GeneLedgerApplied {
 /// A live seat revisits the same arm on each frame. Only the ordered names
 /// and the compiled registry decide which edits to make. Replay the edits on
 /// the current AI so flags reset or changed during play are still restored.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct LiveLedger {
     forced_on: Vec<&'static str>,
     edits: Vec<fn(&mut AdvancedAi)>,

@@ -10,6 +10,7 @@ use civvis::mirror::{Snapshot, StateSnapshot, StateUnit};
 
 type Plot = (i32, i32);
 
+#[derive(Clone)]
 pub(super) struct Stop {
     pub turn: u32,
     pub frame: u32,

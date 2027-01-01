@@ -14,7 +14,7 @@ local env = setmetatable({ cfg = cfg, awaiting = { turn = turn, done = true },
     emit = function(kind, row) events[#events + 1] = { kind = kind, row = row } end,
     try = function(f, fallback) local ok, value = pcall(f); if ok then return value end; return fallback end,
     exportState = function() exports = exports + 1 end,
-    CivvisQueue = { pendingCount = function() return 0 end },
+    CivvisQueue = { pendingCount = function() return 0 end, tickStep = function() return 1 end },
     Game = { GetCurrentGameTurn = function() return turn end, GetLocalPlayer = function() return 0 end },
     CombatVisType = { ATTACKER = 1, DEFENDER = 2 },
     UnitOperationTypes = { PARAM_X = "x", PARAM_Y = "y" },
@@ -230,7 +230,7 @@ do
     cfg.SoloEmbedded = true
     env.liveUnit = function() return unit end
     env.ExposedMembers = {CivvisSoloOpen={seat=0, turn=turn}}
-    env.CivvisSolo = {channel={costly=function() return false end}}
+    env.CivvisSolo = {newcomers=function() return 0 end, afterStrike=function() end, channel={costly=function() return false end}}
     env.CivvisK.readAhead = function() end
     local tiles = env.CivvisTiles
     local sweep = tiles.sweep

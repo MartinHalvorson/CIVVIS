@@ -143,6 +143,8 @@ PlayersVisibility = setmetatable({}, { __index = function()
 end })
 Game = { GetLocalPlayer = function() return PID end, GetCurrentGameTurn = function() return 7 end }
 
+CivvisControlConfig = stub()
+
 local chunk, loadErr = loadfile(here .. "/CivvisControlAgent.lua")
 assert(chunk, "could not load agent: " .. tostring(loadErr))
 local ran, runtimeErr = pcall(chunk)
@@ -242,6 +244,29 @@ check("unmentioned ranged unit is held", calls(13), "operation:UNITOPERATION_FOR
 check("unmentioned melee unit is held", calls(14), "operation:UNITOPERATION_FORTIFY")
 check("every unmentioned unit is counted", field(lastEvent("orders"), "unmentioned_held"), 2)
 check("every hold is accepted", field(lastEvent("orders"), "unmentioned_held_applied"), 2)
+
+-- 4. The engine inside the game (CivvisSoloSeat.lua) leaves a walk to the order that
+-- replaces it, for Civ VI takes one request a draw. A host operation is cancelled as ever.
+local asked = {}
+CivvisSolo = setmetatable({ leavesPath = function(id, underway, named)
+	asked[#asked + 1] = tostring(id) .. (underway and " underway" or "") .. (named and " named" or "")
+	return not underway
+end }, getmetatable(stub()))
+rawset(CivvisControlConfig, "SoloEmbedded", true)
+reset()
+host.units[15] = { id = 15, kind = "UNIT_WARRIOR", x = 1, y = 1, moves = 2, activity = "awake", queued = 505 }
+applyOrders(player, PID, 7, { row(15, "MOVE_TO", 2, 1) })
+check("the walk is left to the order", calls(15), "operation:UNITOPERATION_MOVE_TO")
+check("the engine's part was asked", asked[1] ~= nil and asked[1]:find("^15") ~= nil, true)
+reset()
+host.units[16] = { id = 16, kind = "UNIT_WARRIOR", x = 1, y = 1, moves = 2, activity = "operation" }
+applyOrders(player, PID, 7, { row(16, "MOVE_TO", 2, 1) })
+check("an operation is cancelled first", calls(16), "command:UNITCOMMAND_CANCEL,operation:UNITOPERATION_MOVE_TO")
+rawset(CivvisControlConfig, "SoloEmbedded", nil)
+reset()
+host.units[17] = { id = 17, kind = "UNIT_WARRIOR", x = 1, y = 1, moves = 2, activity = "awake", queued = 505 }
+applyOrders(player, PID, 7, { row(17, "MOVE_TO", 2, 1) })
+check("elsewhere the walk is cancelled", calls(17), "command:UNITCOMMAND_CANCEL,operation:UNITOPERATION_MOVE_TO")
 
 if failures > 0 then
 	print(string.format("%d failure(s)", failures))

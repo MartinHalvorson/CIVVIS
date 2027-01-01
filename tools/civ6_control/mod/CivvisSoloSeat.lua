@@ -51,7 +51,10 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	end
 	-- Whose seat this copy answers for: its own while its turn is open, and
 	-- while it hears that turn end (the news arrives after the close).
-	function CivvisSolo.mine() return CivvisSolo.ending == true or CivvisSolo.open(); end
+	-- And while it reads its coming board early (`look`, below), which only reads.
+	function CivvisSolo.mine()
+		return CivvisSolo.ending == true or CivvisSolo.looking == true or CivvisSolo.open();
+	end
 	-- A table that answers with the shipped one's functions, but for `ours`.
 	function CivvisSolo.over(shipped, ours)
 		return setmetatable(ours, { __index = function(_, key) return shipped[key]; end });
@@ -69,7 +72,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	end
 	Game = CivvisSolo.over(Game, {
 		GetCurrentGameTurn = function()
-			return CivvisSolo.counted(CivvisSolo.shipped.Game.GetCurrentGameTurn());
+			return CivvisSolo.counted(CivvisSolo.coming or CivvisSolo.shipped.Game.GetCurrentGameTurn());
 		end,
 		GetLocalPlayer = function()
 			if CivvisSolo.mine() then return CivvisSolo.seat; end
@@ -107,6 +110,11 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		HasSentTurnComplete = function() return false; end,
 		GetInterfaceMode = function() return InterfaceModeTypes.SELECTION; end,
 		SetInterfaceMode = function() end,
+		-- A board read ahead is read, and nothing else (`look`, below).
+		RequestPlayerOperation = function(...)
+			if CivvisSolo.looking then error("an order while reading ahead"); end
+			return CivvisSolo.shipped.UI.RequestPlayerOperation(...);
+		end,
 		-- The person's own camera, sound and selection are not this seat's.
 		LookAtPlot = function() end, LookAtPlotScreenPosition = function() end,
 		SelectUnit = function() end, SelectCity = function() end,
@@ -561,6 +569,699 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end
 		end
 	end
+-- BEGIN only for the built-in engine: the desktop app's scripts go without (install.py)
+	-- In a late turn a unit that stays where it is gets no request. The end of the turn
+	-- uses up what moves all of them have left at once (`settle` in CivvisSolo.lua),
+	-- whether they were told to skip it or not. From turn 110 on each of nine rivals sent
+	-- 17 such requests a turn, a quarter of all, not counting repeats (2026-12-30), and
+	-- the game takes 55 to 117 a second, on a slow computer too. FORTIFY still goes out:
+	-- it is worth Strength.
+	--
+	-- Civ VI carries out one request a draw, so each costs a sixtieth of a second on most
+	-- displays. A quarter of all were `UNITCOMMAND_CANCEL`, two for a unit whose walk of
+	-- the turn before had not reached its end (turns 145 to 149, nine rivals, 2026-12-31:
+	-- 871 of 3,432). Any operation asked for takes that walk's place by itself:
+	-- without the cancels 459 of 462 such units moved as told, of those with no walk left
+	-- 543 of 550. A walk that nothing took the place of is cancelled behind the turn's
+	-- first orders. None of 58 such units had moved by then or later.
+	if CivvisControlConfig.SoloEmbedded == true then
+		local shipped, idle = UnitManager, {};
+		local left, clans = {}, nil;
+		for _, name in ipairs({ "SKIP_TURN", "ALERT", "SLEEP" }) do
+			pcall(function() idle[GameInfo.UnitOperations["UNITOPERATION_" .. name].Hash] = true; end);
+		end
+		UnitManager = setmetatable({
+			RequestOperation = function(unit, operation, ...)
+				local late = CivvisFrames and CivvisFrames.GROUND_LOOKS_TO;
+				if late and idle[operation] and Game.GetCurrentGameTurn() >= late then return; end
+				if next(left) ~= nil then pcall(function() left[unit:GetID()] = nil; end); end
+				CivvisSolo.askedAt = CivvisSolo.beats;
+				return shipped.RequestOperation(unit, operation, ...);
+			end,
+			RequestCommand = function(...)
+				CivvisSolo.askedAt = CivvisSolo.beats;
+				return shipped.RequestCommand(...);
+			end,
+		}, { __index = shipped });
+		-- Whether this unit's old walk needs no cancel now (`cancelQueuedPaths`). One that
+		-- the game is carrying out does, and so does every one where a clan can be hired
+		-- or sent away: that command goes to the unit before any order.
+		function CivvisSolo.leavesPath(id, underway, named)
+			if clans == nil then
+				local ok, row = pcall(function() return GameInfo.UnitCommands["UNITCOMMAND_TREAT_WITH_CLAN_DISPERSE"]; end);
+				clans = not ok or row ~= nil;
+			end
+			if underway or clans then return false; end
+			if not named then left[id] = true; end
+			return true;
+		end
+		-- The planner's board shows such a walk as cancelled, as it was before.
+		function CivvisSolo.leftPath(id) return left[id] == true; end
+		-- The turn's first orders are out.
+		function CivvisSolo.dropPaths(pid)
+			local walks = left;
+			left = {};
+			for id in pairs(walks) do
+				pcall(function()
+					local unit = UnitManager.GetUnit(pid, id);
+					local cancel = GameInfo.UnitCommands["UNITCOMMAND_CANCEL"].Hash;
+					if unit and shipped.GetQueuedDestination(unit) ~= nil and shipped.CanStartCommand(unit, cancel, false, true) == true then
+						shipped.RequestCommand(unit, cancel);
+					end
+				end);
+			end
+		end
+	end
+	-- What the agent's readers ask of a seat that the planner inside the game plays.
+	do
+		-- A board read ahead of its turn (`look`, below) can stop after every `rest` units or
+		-- cities. One that is gone by the time its turn comes is left out.
+		function CivvisSolo.eachSlowly(player, list, fn, rest)
+			local ids = {};
+			CivvisK.guard(function()
+				for _, thing in player[list](player):Members() do ids[#ids + 1] = thing:GetID(); end
+			end);
+			for i, id in ipairs(ids) do
+				CivvisK.guard(function()
+					local thing = player[list](player):FindID(id);
+					if thing ~= nil then fn(thing); end
+				end);
+				if i % rest == 0 then CivvisK.breathe(); end
+			end
+		end
+		-- How many units and cities this seat has that its last board did not. `note` writes
+		-- them down as a board goes out.
+		local roster = {};
+		function CivvisSolo.newcomers(player, note)
+			local now, more = {}, 0;
+			for _, list in ipairs({ "GetUnits", "GetCities" }) do
+				pcall(function()
+					for _, thing in player[list](player):Members() do
+						local ok, id = pcall(thing.GetID, thing);
+						if ok then
+							now[list .. id] = true;
+							if not roster[list .. id] then more = more + 1; end
+						end
+					end
+				end);
+			end
+			if note then roster = now; end
+			return more;
+		end
+		-- Only a Trader that can leave needs the route offers of this very moment.
+		-- Without one they only help to decide what to build, and those of a look up to two
+		-- turns old (`survey`) serve as well: in 14 recorded games not one of 5,337 answers
+		-- changed. A city of ours more or less asks again. Every one of the `active` routes
+		-- has its Trader on the map: one more stands idle.
+		function CivvisSolo.offers(player, turn, cities, active)
+			local kept = CivvisSolo.survey;
+			local age = kept and turn and turn - kept.turn;
+			if not age or age < 0 or age > 2 or kept.cities ~= cities then return; end
+			local traders = 0;
+			local ok = pcall(function()
+				for _, unit in player:GetUnits():Members() do
+					local row = GameInfo.Units[unit:GetType()];
+					if row.MakeTradeRoute == true or row.MakeTradeRoute == 1 then traders = traders + 1; end
+				end
+			end);
+			if ok and traders <= active then return kept.survey; end
+		end
+		-- ★★ NINE RIVALS READ THE SAME GROUND. Each of them asked Civ VI some fifteen
+		-- things about every plot it has explored, on every board: about 7,000 plots at
+		-- turn 88 of a Large game. All but its own sight is the same for everybody. So
+		-- the first rival to come by a plot in a round reads it for all of them. A rival
+		-- with that plot in the fog, then as now, asks for its sight alone, and goes on
+		-- when nobody has seen a change since its own last board.
+		--
+		-- What a rival sees, what it owns and what counts down in the fog is read in
+		-- full as before. What changes in the fog later in the round reaches it in the
+		-- next one: a person would not know of it at all.
+		--
+		-- `stamp` is the round a plot was last read in, `ver` goes up when what was
+		-- read differs from `sig`. Single Player only: a round there is one game turn.
+		-- Every agent copy starts it afresh as it loads, before anybody's first turn.
+		-- `settled` is what each seat holds: the version of every foggy plot it has sent. A
+		-- new ground counts its versions from the start again.
+		local settled = {};
+		-- For one sweep of the map by `pid`, or nil: `sent(key, x, y)`, whether this seat
+		-- holds a plot in the fog as it is, and `note(key, lay, plot)` for one it read and
+		-- sends. A `full` sweep sends everything. `field` and `flag` spell out what was read.
+		function CivvisSolo.sharedGround(width, height, pid, full, field, flag)
+			if CivvisControlConfig.SharedGround == false or type(ExposedMembers) ~= "table" then return nil; end
+			local ok, round = pcall(function() return CivvisSolo.shipped.Game.GetCurrentGameTurn(); end);
+			if not ok or type(round) ~= "number" then return nil; end
+			local ground = ExposedMembers.CivvisSoloGround;
+			-- An earlier turn is an earlier save.
+			if type(ground) ~= "table" or ground.width ~= width or ground.height ~= height or round < ground.round then
+				ground = { width = width, height = height, round = round, stamp = {}, ver = {}, sig = {} };
+				ExposedMembers.CivvisSoloGround = ground;
+			end
+			ground.round = round;
+			local own = settled[pid];
+			if own == nil or own.ground ~= ground then own = { ground = ground }; settled[pid] = own; end
+			local seen, sight = pcall(function() return PlayersVisibility[pid]; end);
+			local ver, stamp, sig = ground.ver, ground.stamp, ground.sig;
+			-- A failed read says no.
+			local function foggy(x, y) return seen and sight:IsVisible(x, y) == false; end
+			local function sent(key, x, y)
+				local held = own[key];
+				if not held then return false; end
+				if not full and held == ver[key] and stamp[key] == round then
+					local asked, hidden = pcall(foggy, x, y);
+					if asked and hidden then return true; end
+				end
+				own[key] = nil;
+				return false;
+			end
+			-- What everybody reads alike on a plot, in sight or not, added to `lay`. A
+			-- district's damage and its parent are each seat's own last sighting. The seat
+			-- holds the version it read unless it has to read the plot again next time.
+			local function note(key, lay, plot)
+				if plot.improvement ~= -1 or plot.district ~= -1 or plot.wonder ~= -1
+					or plot.route ~= -1 or plot.routePillaged or plot.park then
+					lay = lay .. field[plot.improvement] .. field[plot.route] .. field[plot.district] .. field[plot.wonder]
+						.. ":" .. (flag[plot.complete] or "?") .. (plot.routePillaged and "1" or "0")
+						.. (plot.park and "1" or "0") .. (plot.improvement ~= -1 and plot.pillaged and "1" or "0");
+				end
+				if sig[key] ~= lay then sig[key], ver[key] = lay, (ver[key] or 0) + 1; end
+				stamp[key] = round;
+				own[key] = not plot.visible and plot.owner ~= pid and not plot.fallout and ver[key] or nil;
+			end
+			return sent, note;
+		end
+		if type(ExposedMembers) == "table" then ExposedMembers.CivvisSoloGround = nil; end
+	end
+	-- ★ THE FIRST LOOK OF ITS NEXT TURN, WHILE THE PERSON STILL PLAYS. The engine side
+	-- and why: `foresight` in CivvisSoloEmbedded.lua. This is what the seat itself does
+	-- for it: it reads its coming board a few milliseconds a draw (`look`), and when its
+	-- turn opens it says whether the plan made on that board still stands (`foresaw`).
+	--
+	-- What broke a plan in 1,200 simulated tables of six, where seats that planned ahead
+	-- won and scored as often as the others: a war begun or ended, a unit or a city of
+	-- its own gone, moved or badly hurt, an enemy near them that came, left, moved or was
+	-- hurt. What was finished, learned, met or offered in between breaks nothing. The
+	-- early board still shows it under way, so the plan leaves it alone, and `news` has
+	-- the seat look again once the orders are out. In a late turn not all of it is worth
+	-- another look (`patient`), and of the enemies only the person's break a plan then: on
+	-- 1,440 simulated maps seats whose plans no enemy near them broke won 1.9 +/- 1.0 points
+	-- more often and scored 0.2 +/- 0.5% more. In late rounds with nine rivals one or two such
+	-- plans were made again while the person waited, and as many while others moved.
+	do
+		local NEAR, HURT, REACH = 4, 10, 8;
+		local reading, plan = nil, nil;
+		local function each(player, list, visit)
+			local held = player[list](player);
+			if held ~= nil then for _, thing in held:Members() do visit(thing); end end
+		end
+		-- What a plan rests on, as this seat sees it. An error here means no plan.
+		local function ground(player, pid)
+			local g = { own = {}, cities = {}, wars = {}, foes = {}, crises = {} };
+			each(player, "GetUnits", function(unit)
+				local row = GameInfo.Units[unit:GetUnitType()];
+				local kind = row and row.UnitType or "?";
+				-- A Trader walks its route by itself, and a Spy its mission.
+				local errand = kind == "UNIT_SPY" or (row and (row.MakeTradeRoute == true or row.MakeTradeRoute == 1));
+				g.own[unit:GetID()] = { kind = kind, x = unit:GetX(), y = unit:GetY(), hurt = unit:GetDamage(), errand = errand };
+			end);
+			each(player, "GetCities", function(city)
+				local x, y = city:GetX(), city:GetY();
+				local center = CityManager.GetDistrictAt(Map.GetPlot(x, y));
+				local hurt = center and (center:GetDamage(DefenseTypes.DISTRICT_GARRISON) or 0)
+					+ (center:GetDamage(DefenseTypes.DISTRICT_OUTER) or 0) or 0;
+				g.cities[city:GetID()] = { x = x, y = y, hurt = hurt };
+			end);
+			local diplomacy = player:GetDiplomacy();
+			for id = 0, 63 do
+				local other = id ~= pid and Players[id];
+				if other and other:IsAlive() and (other:IsBarbarian() or diplomacy:IsAtWarWith(id)) then
+					g.wars[id] = true;
+					each(other, "GetUnits", function(unit)
+						local seen, x, y = CivvisUnitVisible(pid, unit);
+						if seen then g.foes[id .. ":" .. unit:GetID()] = { x = x, y = y, hurt = unit:GetDamage() }; end
+					end);
+				end
+			end
+			-- A special session of the World Congress starts one between two turns.
+			pcall(function()
+				for _, crisis in ipairs(CivvisSolo.shipped.Game.GetEmergencyManager():GetEmergencyInfoTable(pid) or {}) do
+					if crisis.HasBegun ~= false and (tonumber(crisis.TurnsLeft) or 0) >= 0 then
+						g.crises[tostring(crisis.EmergencyType) .. ":" .. tostring(crisis.TargetID)] = true;
+					end
+				end
+			end);
+			return g;
+		end
+		-- Whether one of `foes` is within `far` tiles of a unit or a city of this seat.
+		local function close(g, foes, far)
+			for _, list in ipairs({ g.own, g.cities }) do
+				for _, mine in pairs(list) do
+					for _, foe in pairs(foes) do
+						if Map.GetPlotDistance(mine.x, mine.y, foe.x, foe.y) <= far then return true; end
+					end
+				end
+			end
+			return false;
+		end
+		-- From this turn on a later look has to be worth its time: a board to read and a plan
+		-- to wait for. In a real game with nine rivals (2026-12-30) nine late turns of ten had
+		-- one, for a tenth of the orders. Simulated on 720 maps, seats that looked again only
+		-- where no technology, civic or build was under way won 0.7 +/- 1.4 points more often
+		-- and scored 0.1 +/- 0.7% more than with the looks they had before. Turns and not eras:
+		-- a unit walks as far in one at every speed.
+		local function patient(turn) return turn >= (CivvisFrames.GROUND_LOOKS_TO or math.huge); end
+		CivvisSolo.patient = patient;
+		-- Why a plan made on `was` for `turn` does not stand on `now`, or nil.
+		local function broken(was, now, turn)
+			for id in pairs(was.wars) do if not now.wars[id] then return "peace"; end end
+			for id in pairs(now.wars) do if not was.wars[id] then return "war"; end end
+			for id in pairs(now.crises) do if not was.crises[id] then return "emergency"; end end
+			for id, unit in pairs(was.own) do
+				local is = now.own[id];
+				if not unit.errand then
+					if not is or is.kind ~= unit.kind or is.x ~= unit.x or is.y ~= unit.y then return "units"; end
+					if is.hurt > unit.hurt + HURT then return "hurt"; end
+				end
+			end
+			for id, city in pairs(was.cities) do
+				if not now.cities[id] or now.cities[id].hurt > city.hurt + HURT then return "cities"; end
+			end
+			for id in pairs(now.cities) do if not was.cities[id] then return "cities"; end end
+			local moved = {};
+			local person = patient(turn) and "^" .. tostring(CivvisSolo.person()) .. ":" or "";
+			local function compare(one, other)
+				for id, foe in pairs(one) do
+					local is = other[id];
+					if (not is or is.x ~= foe.x or is.y ~= foe.y or is.hurt ~= foe.hurt) and string.find(id, person) then
+						moved[#moved + 1] = foe;
+					end
+				end
+			end
+			compare(was.foes, now.foes);
+			compare(now.foes, was.foes);
+			return close(now, moved, NEAR) and "enemies" or nil;
+		end
+		-- The plots that an enemy has left since `was`. An attack on one would be a walk.
+		local function left(was, now)
+			local at, stands = {}, {};
+			for _, foe in pairs(now.foes) do stands[foe.x .. "," .. foe.y] = true; end
+			for _, foe in pairs(was.foes) do
+				local plot = foe.x .. "," .. foe.y;
+				if not stands[plot] then at[plot] = true; end
+			end
+			return at;
+		end
+		-- What waits for a word of this seat. Each on its own: a rule set can lack any.
+		local ASKED = {
+			research = function(player) return player:GetTechs():GetResearchingTech(); end,
+			civic = function(player) return player:GetCulture():GetProgressingCivic(); end,
+			production = function(player)
+				local at = {};
+				each(player, "GetCities", function(city)
+					at[#at + 1] = city:GetID() .. "=" .. tostring(city:GetBuildQueue():GetCurrentProductionTypeHash());
+				end);
+				table.sort(at);
+				return table.concat(at, ",");
+			end,
+			units = function(player)
+				local at = {};
+				each(player, "GetUnits", function(unit) at[#at + 1] = unit:GetID(); end);
+				table.sort(at);
+				return table.concat(at, ",");
+			end,
+			envoys = function(player) return player:GetInfluence():GetTokensToGive(); end,
+			titles = function(player) return player:GetGovernors():GetGovernorPoints(); end,
+			beliefs = function(player) return player:GetReligion():GetNumBeliefsEarned(); end,
+			pantheon = function(player) return player:GetReligion():CanCreatePantheon(); end,
+			era = function() return Game.GetEras():GetCurrentEra(); end,
+			dedication = function(_, pid) return Game.GetEras():GetPlayerNumAllowedCommemorations(pid); end,
+			people = function(_, pid)
+				local people, at = Game.GetGreatPeople(), {};
+				for _, entry in ipairs(people:GetTimeline()) do
+					if entry.Claimant == nil and people:CanRecruitPerson(pid, entry.Individual) then at[#at + 1] = entry.Individual; end
+				end
+				table.sort(at);
+				return table.concat(at, ",");
+			end,
+			met = function(player, pid)
+				local diplomacy, n = player:GetDiplomacy(), 0;
+				for id = 0, 63 do
+					if id ~= pid and Players[id] and Players[id]:IsAlive() and diplomacy:HasMet(id) then n = n + 1; end
+				end
+				return n;
+			end,
+			offers = function(_, pid)
+				local at, person = {}, CivvisSolo.person();
+				if CivvisSolo.shipped.DealManager.HasPendingDeal(person, pid) == true then at[1] = "person"; end
+				for key, offer in pairs(ExposedMembers.CivvisSoloMail or {}) do
+					if string.match(key, ":(%d+)$") == tostring(pid) then at[#at + 1] = key .. "@" .. tostring(offer.turn); end
+				end
+				table.sort(at);
+				return table.concat(at, ",");
+			end,
+		};
+		local function asked(player, pid)
+			local at = {};
+			for key, read in pairs(ASKED) do
+				local ok, value = pcall(read, player, pid);
+				at[key] = ok and tostring(value) or "?";
+			end
+			return at;
+		end
+		-- Whether the civic or the technology under way is done when the turn opens. The game
+		-- keeps what the last one left over and adds it a turn later. No script can read how
+		-- much that is, but the game's own count of turns knows it (CivicsTree.lua:1278,
+		-- TechTree.lua:1106): right for all 35 that were finished on turns 146 to 149 of a
+		-- game with nine rivals, where progress and yield alone missed 11. `reckoned` is that
+		-- sum, for a game that gives no count.
+		local function due(tree, reckoned)
+			local ok, left = pcall(function() return tree:GetTurnsLeft(); end);
+			if ok and type(left) == "number" and left >= 0 then return left <= 1; end
+			return reckoned;
+		end
+		-- What each city is building with a turn or less to go, and as `research` the
+		-- technology that is done by then. The planner takes all of it for
+		-- finished and chooses what comes next (`foresee` in session/ahead.rs). Below 0 the
+		-- game sees no end to a build (CityPanel.lua:388), and neither does the planner.
+		--
+		-- `civic`: whether the civic is done by then. The plan does not take it
+		-- for finished: seats that did, and chose its policy cards, scored 1.5 +/- 0.6% less on
+		-- 1,351 simulated maps. In a late turn the planner says beside the plan what would
+		-- come next (`what_comes_next` in session/ahead.rs, `premature`).
+		local function finishing(player)
+			local at = {};
+			each(player, "GetCities", function(city)
+				local queue = city:GetBuildQueue();
+				local builds, left = queue:GetCurrentProductionTypeHash(), queue:GetTurnsLeft();
+				if builds ~= 0 and type(left) == "number" and left >= 0 and left <= 1 then at[city:GetID()] = builds; end
+			end);
+			pcall(function()
+				local techs = player:GetTechs();
+				local studied = techs:GetResearchingTech();
+				if studied >= 0 and due(techs, techs:GetResearchCost(studied) - techs:GetResearchProgress(studied) <= techs:GetScienceYield()) then
+					at.research = studied;
+				end
+			end);
+			pcall(function()
+				local culture = player:GetCulture();
+				local studied = culture:GetProgressingCivic();
+				at.civic = studied >= 0
+					and due(culture, culture:GetCultureCost(studied) - culture:GetCulturalProgress(studied) <= culture:GetCultureYield());
+			end);
+			return at;
+		end
+		-- What was new when the turn opened and cannot do without another look then. A
+		-- Governor title: unspent, it ends the turn by the switch (CivvisSoloMark.lua,
+		-- `governed`), which costs more than the look. An offer of the person's: they wait for
+		-- a word. Another rival's stands for three turns (`mail`), and the plan for the next
+		-- one answers it. With nine rivals half of the late looks came of those alone.
+		-- Beliefs and the like come a few times in a game. A city without a build that nobody
+		-- foresaw stands idle. All else has its orders a turn later, and a plan that leaves
+		-- the seat without a technology or a civic asks for itself (`leftOpen`). So does a
+		-- civic that was finished: the game lets the seat change its cards on that turn.
+		local NOW = { titles = true, beliefs = true, pantheon = true, dedication = true };
+		local function waits(player, early, key, value)
+			if key == "offers" then
+				return not string.find(value, "person", 1, true) or string.find(early.asked.offers, "person", 1, true) ~= nil;
+			end
+			if key ~= "production" then return not NOW[key]; end
+			local idle = false;
+			each(player, "GetCities", function(city)
+				if city:GetBuildQueue():GetCurrentProductionTypeHash() == 0 and not early.finishing[city:GetID()] then idle = true; end
+			end);
+			return not idle;
+		end
+		-- An order planned before the turn for a city, or for a next technology, on the
+		-- word that what is under way there would be done by now. It is not. Or a blow at an
+		-- enemy who has left, where no city or district stands either.
+		--
+		-- `then_research`, `then_civic` and the like come beside the plan, for the case that
+		-- the technology or the civic is done by now. They become plain orders if it is.
+		-- A Governor title spent that way needs no look of its own.
+		function CivvisSolo.premature(row)
+			local waiting = CivvisSolo.unfinished;
+			if waiting == nil then return false; end
+			local kind = string.match(row.kind, "^then_(.+)$");
+			if kind then
+				local player = Players[CivvisSolo.seat];
+				local ok, current = pcall(ASKED[kind == "research" and kind or "civic"], player);
+				if not ok or type(current) ~= "number" or current >= 0 then return true; end
+				row.kind = kind;
+				if string.find(kind, "^governor") and type(CivvisFrames.titles) == "number" then
+					CivvisFrames.titles = CivvisFrames.titles + 1;
+					if CivvisFrames.news == "titles" and not CivvisSolo.wide and CivvisFrames.titles >= ASKED.titles(player) then
+						CivvisFrames.news = nil;
+					end
+				end
+				return false;
+			end
+			if row.kind == "unit" then
+				if row.verb ~= "ATTACK" and row.verb ~= "CAPTURE" then return false; end
+				local x, y = tonumber(row.x), tonumber(row.y);
+				return x ~= nil and y ~= nil and CivvisSolo.vacated[x .. "," .. y] == true
+					and CityManager.GetDistrictAt(Map.GetPlot(x, y)) == nil;
+			end
+			return row.kind == "produce" and waiting[tonumber(row.subject)]
+				or row.kind == "research" and waiting.research or false;
+		end
+		-- What the orders of a plan made ahead leave open: `research` or `civic` where none is
+		-- under way and none of them begins one, and in an early turn an order that the game
+		-- refused. (A city without a build has a look of its own, `CivvisFrames.repairProduction`.)
+		-- `by`: the refusals of each kind.
+		function CivvisSolo.leftOpen(player, rows, refused, turn, by)
+			if refused > 0 and not patient(turn) then return "refused"; end
+			for _, key in ipairs({ "research", "civic" }) do
+				local ok, current = pcall(ASKED[key], player);
+				local begun = not ok or type(current) ~= "number" or current >= 0;
+				for _, row in ipairs(rows) do begun = begun or row.kind == key and not (by and by[key]); end
+				if not begun then return key; end
+			end
+		end
+		-- Whether a city of this seat's has no build, as one that it just took. What cannot
+		-- be read here is no reason to do less, below as well.
+		local function idles(player)
+			local ok, idle = pcall(function()
+				local idle = false;
+				each(player, "GetCities", function(city)
+					idle = idle or city:GetBuildQueue():GetCurrentProductionTypeHash() == 0;
+				end);
+				return idle;
+			end);
+			return not ok or idle;
+		end
+		-- Whether something of this seat's stands open: that, or no technology or civic
+		-- under way.
+		function CivvisSolo.standsOpen(player)
+			local ok, open = pcall(function()
+				return player:GetTechs():GetResearchingTech() < 0 or player:GetCulture():GetProgressingCivic() < 0;
+			end);
+			return not ok or open or idles(player);
+		end
+		-- Whether the late look that is due for `reason` has only this to settle: the next
+		-- technology or civic, the cards that a civic lets a seat change, a Governor title.
+		-- The planner then leaves all else as it is (`decision/learned.rs`), in a fraction of
+		-- the time. Asked once for each look.
+		local LEARNED = { research = true, civic = true, titles = true };
+		function CivvisSolo.onlyLearned(player, turn, reason)
+			local wide = CivvisSolo.wide;
+			CivvisSolo.wide = nil;
+			return patient(turn) and not wide and (reason == "news" or reason == "strike" or reason == "title")
+				and not idles(player);
+		end
+		local function news(key)
+			CivvisSolo.news = key;
+			if not LEARNED[key] then CivvisSolo.wide = true; end
+		end
+		-- After an attack in a late turn: nil asks for the look that every attack has had,
+		-- "wait" is for one that has not landed yet, "over" needs none.
+		function CivvisSolo.afterStrike(player, pid, turn)
+			if not patient(turn) then return nil; end
+			if not CivvisFrames.strikesSettled(turn)
+					or (CivvisFrames.pendingSpend and not CivvisFrames.spendingSettled(pid)) then return "wait"; end
+			return not CivvisSolo.standsOpen(player) and "over" or nil;
+		end
+		-- A rival's first turns are short, and a plan made half a round early cost rivals half
+		-- a turn on the way to their second city, which they did not make up.
+		local function young(player, turn)
+			local cities = 0;
+			each(player, "GetCities", function() cities = cities + 1; end);
+			return cities < 4 and turn < 1.2 * CivvisK.speedMultiplier();
+		end
+		-- One more stretch of the early read, of `limit` seconds. Its thread is its own:
+		-- the agent's other parts never see a read of theirs in it.
+		local function stretch(read)
+			local outer = CivvisTiles.reading;
+			CivvisTiles.reading, CivvisSolo.looking, CivvisSolo.coming = read, true, read.open.turn;
+			read.slice = CivvisK.wallSeconds();
+			local ok, why = coroutine.resume(read.thread);
+			CivvisTiles.reading, CivvisSolo.looking, CivvisSolo.coming = outer, nil, nil;
+			if not ok then CivvisK.noteError(why, "look ahead"); end
+			return ok and coroutine.status(read.thread) == "suspended";
+		end
+		-- A city's food focus on its way back (`CivvisTiles.settledOrders`).
+		function CivvisSolo.lettingGo()
+			for _, phase in pairs(CivvisCitizenGrowth.managed) do
+				if phase == "releasing" or phase == "recovering" then return true; end
+			end
+			return false;
+		end
+		-- Called by the scheduler: true for more to come, "done" when the board is with
+		-- the engine, false when there is none this turn. `round` is the game's turn that
+		-- it is for: the next one while the city-states play. Not if the World Congress
+		-- meets in between: what it passes, no plan made before would know. And not with an
+		-- enemy or barbarians in reach, who move first: in simulated late turns half of
+		-- such plans were broken, of the others one in seven, as in the person's turn.
+		local function meets()
+			local ok, left = pcall(function() return Game.GetWorldCongress():GetMeetingStatus().TurnsLeft; end);
+			return ok and type(left) == "number" and left <= 1;
+		end
+		function CivvisSolo.look(limit, round)
+			if reading == nil then
+				local pid = CivvisSolo.seat;
+				local now = CivvisSolo.shipped.Game.GetCurrentGameTurn();
+				round = round or now;
+				local player, turn = Players[pid], CivvisSolo.counted(round);
+				plan = nil;
+				-- An answer of the game's to an earlier order is still on its way.
+				if CivvisFrames == nil or CivvisTiles.publish == nil or not CivvisTiles.settledOrders()
+						or young(player, turn) or (round > now and meets()) then return false; end
+				local read = { open = { seat = pid, turn = round }, turn = turn, ahead = true };
+				read.pause = function()
+					local now = CivvisK.wallSeconds();
+					if not now or not read.slice or now - read.slice >= read.limit then coroutine.yield(); end
+				end;
+				read.thread = coroutine.create(function()
+					CivvisK.arrive();
+					read.pause();
+					local early = { turn = turn, ground = ground(player, pid) };
+					if round > now and close(early.ground, early.ground.foes, REACH) then return; end
+					early.asked, early.finishing = asked(player, pid), finishing(player);
+					read.research = early.finishing.research ~= nil;
+					if patient(turn) then read.civic = early.finishing.civic; end
+					read.pause();
+					CivvisTiles.publish(player, pid, turn, read);
+					if not read.late then plan = early; end
+				end);
+				reading = read;
+			end
+			reading.limit = limit;
+			if stretch(reading) then return true; end
+			reading = nil;
+			return plan ~= nil and "done";
+		end
+		-- Whether the plan for the coming turn is broken already. Called by the scheduler
+		-- while another rival's orders are carried out (`renew`).
+		function CivvisSolo.stale()
+			local early, pid = plan, CivvisSolo.seat;
+			if early == nil or reading ~= nil then return false; end
+			CivvisSolo.looking = true;
+			local ok, why = pcall(function() return broken(early.ground, ground(Players[pid], pid), early.turn); end);
+			CivvisSolo.looking = nil;
+			return ok and why ~= nil;
+		end
+		-- This seat's turn has opened (`beginTurn`, in the thread that reads its board).
+		-- True when a plan made ahead stands and is this turn's first answer.
+		function CivvisSolo.foresaw(player, pid, turn)
+			CivvisSolo.news, CivvisSolo.wide, CivvisSolo.unfinished, CivvisSolo.vacated = nil, nil, {}, {};
+			local channel = CivvisSolo.channel;
+			if reading ~= nil then
+				-- Half of the ground is noted as sent. Send the other half too; the rest
+				-- of that board is not worth finishing.
+				local read = reading;
+				reading, plan, read.late = nil, nil, true;
+				read.limit = 0.016;
+				while not read.mapped and stretch(read) do coroutine.yield(); end
+			end
+			local ahead = channel and channel.foreseen and channel.foreseen(turn);
+			if ahead == nil then return false; end
+			local early, why = plan, "old";
+			plan = nil;
+			if ahead and early ~= nil and early.turn == turn then
+				local ok, reason = pcall(function()
+					local now = ground(player, pid);
+					CivvisSolo.vacated = left(early.ground, now);
+					return broken(early.ground, now, turn);
+				end);
+				why = reason;
+				if not ok then why = "error"; CivvisK.noteError(reason, "look ahead"); end
+			end
+			channel.settle(turn, why == nil, why);
+			if why == nil then
+				local now = asked(player, pid);
+				local calm = patient(turn);
+				for key, value in pairs(now) do
+					if early.asked[key] ~= value then
+						local ok, later = pcall(waits, player, early, key, value);
+						if not (calm and ok and later) then news(key); end
+					end
+				end
+				-- A technology or a city still at it after all keeps on: no order from this plan
+				-- (`premature`), and in a late turn that is all.
+				local function unfinished(key)
+					CivvisSolo.unfinished[key] = true;
+					if not calm then news("unfinished"); end
+				end
+				if early.finishing.research ~= nil and now.research == tostring(early.finishing.research) then unfinished("research"); end
+				pcall(each, player, "GetCities", function(city)
+					local id = city:GetID();
+					if early.finishing[id] and city:GetBuildQueue():GetCurrentProductionTypeHash() == early.finishing[id] then unfinished(id); end
+				end);
+				-- A surprise attack is told on the board of the turn itself.
+				if next(ExposedMembers.CivvisSoloOpen.surprises or {}) then news("surprise"); end
+				return true;
+			end
+			while channel.busy() do coroutine.yield(); end
+			return false;
+		end
+	end
+	-- ★ WHAT CIV VI HAS DONE IS READ AS SOON AS IT SHOWS.
+	--
+	-- A unit's plot changes here when the game plays back its events, and none of 307 ends
+	-- of a playback came inside a fight that the person was watching (turns 145 to 149,
+	-- 2026-12-31). The next fifth peek came 0.04 to 0.1 s later: 1.6 to 2.5 s a round.
+	--
+	-- `allDone`: some walks never happen, as the one of a unit whose neighbour did not make
+	-- room, and held their rival for 1.4 to 2 s. An idle core says nothing: of 83 units
+	-- short of their plot at such a moment 67 still moved, for the game carries out one
+	-- request a draw. So one more request goes out behind the others and does nothing.
+	-- Once it has come up, and for ten peeks nothing moved, all is done. Without an answer
+	-- the queue's own limits stand.
+	do
+		local shown, fighting, stirred, asked, count, round = false, false, 0, nil, 0, nil;
+		local events = CivvisSolo.shipped.Events;
+		local function hear(name, f)
+			pcall(function() events[name].Add(function() if CivvisSolo.played then f(); end end); end);
+		end
+		local function stir() stirred = CivvisSolo.beats; end
+		hear("UnitMoved", stir);
+		hear("CombatVisBegin", function() fighting = true; stir(); end);
+		hear("CombatVisEnd", function() fighting = false; stir(); end);
+		hear("GameCoreEventPlaybackComplete", function() shown = true; stir(); end);
+		-- True once for each time. Every peek of this seat's turn asks.
+		function CivvisSolo.playedBack()
+			local was, open = shown, ExposedMembers.CivvisSoloOpen;
+			shown = false;
+			-- A fight whose end never came is not this turn's.
+			if round ~= open.turn then round, fighting, asked = open.turn, false, nil; end
+			return was;
+		end
+		function CivvisSolo.allDone()
+			local now, last = CivvisSolo.beats, math.max(CivvisQueue.orderBeat or 0, CivvisSolo.askedAt or 0);
+			local open = ExposedMembers.CivvisSoloOpen;
+			if fighting or now - last < 10 or now - stirred < 5
+					or UI.IsGameCoreBusy() or UI.IsProcessingMessages() then return false; end
+			if asked == nil or asked.beat <= last then
+				count = count + 1;
+				asked = { beat = now, id = count };
+				UI.RequestPlayerOperation(CivvisSolo.seat, PlayerOperations.EXECUTE_SCRIPT,
+					{ OnStart = "CivvisSoloDone", Turn = open.turn, Id = count });
+				return false;
+			end
+			if open.done ~= asked.id then return false; end
+			asked.back = asked.back or now;
+			return now - asked.back >= 10 and now - stirred >= 10;
+		end
+	end
+-- END only for the built-in engine
 	-- The turn's beginning and end, as this seat sees them.
 	CivvisSolo.begin, CivvisSolo.done = {}, {};
 	function CivvisSolo.hook(list) return { Add = function(f) list[#list + 1] = f; end, Remove = function() end }; end
@@ -616,7 +1317,15 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		CivvisSolo.answer();
 		if CivvisFrames == nil then return; end
 		CivvisSolo.beats = CivvisSolo.beats + 1;
-		if CivvisSolo.beats % 5 ~= 0 and not CivvisQueue.carriedOut() then return; end
+		local shown = CivvisSolo.playedBack ~= nil and CivvisSolo.playedBack();
+		CivvisSolo.between = nil;
+		if CivvisQueue ~= nil then CivvisQueue.early = nil; end
+		if CivvisSolo.beats % 5 ~= 0 then
+			-- An early look at the queue (`carriedOut`) is between two ticks as well.
+			local carried = CivvisQueue.carriedOut();
+			if not carried and not (shown and CivvisQueue.awaitsGame()) then return; end
+			CivvisSolo.between = not carried or CivvisQueue.early or nil;
+		end
 		local fights = ExposedMembers.CivvisSoloFights;
 		if type(fights) == "table" then
 			ExposedMembers.CivvisSoloFights = nil;

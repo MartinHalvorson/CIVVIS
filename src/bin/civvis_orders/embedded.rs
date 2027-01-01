@@ -31,6 +31,17 @@ struct Request {
     /// Who else of ours plays in this game: `civvis::strategies::sit_at`.
     #[serde(default)]
     table: Option<String>,
+    /// Plan this seat's next turn before it opens: `session/ahead.rs`. The
+    /// early board is the last line.
+    #[serde(default)]
+    ahead: bool,
+    /// The turn planned ahead opened differently. Forget that plan first.
+    #[serde(default)]
+    undo: bool,
+    /// Only a civic, a technology or a Governor title is new since the last look at this
+    /// turn: `decision/learned.rs`.
+    #[serde(default)]
+    learned: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -168,6 +179,11 @@ struct Worker {
     first: Request,
     session: Session,
     last: Option<(u32, u32)>,
+    /// `last` before the plan made ahead of its turn.
+    before: Option<(u32, u32)>,
+    /// A board was answered. After a load even the first one can be an early board: taken
+    /// back, it leaves the map that was told with it, and no `last`.
+    told: bool,
 }
 
 impl Worker {
@@ -200,7 +216,11 @@ impl Worker {
             return Err("missing board events".to_owned());
         }
         let compact = matches!(request.format, Output::Tsv);
-        if let Some(worker) = slot.as_ref() {
+        let (ahead, learned) = (request.ahead, request.learned);
+        if ahead && !compact {
+            return Err("only a compact answer is planned ahead".to_owned());
+        }
+        if let Some(worker) = slot.as_mut() {
             if worker.first.seat != request.seat
                 || worker.first.plan != request.plan
                 || worker.first.with != request.with
@@ -209,6 +229,7 @@ impl Worker {
             {
                 return Err("reset required before changing seats or plans".to_owned());
             }
+            worker.settle_the_early_plan(request.undo);
             if worker.last.is_some_and(|last| stamp <= last) {
                 return Err("frame already answered or reset required".to_owned());
             }
@@ -219,22 +240,54 @@ impl Worker {
                 first: request,
                 session: Session::new(opts, ai, None),
                 last: None,
+                before: None,
+                told: false,
             }));
         }
         let worker = slot.as_mut().unwrap();
         let path = std::path::Path::new("/seat/events.jsonl");
-        mirror::append_embedded_board(path, lines, worker.last.is_none(), stamp.0);
+        mirror::append_embedded_board(path, lines, !worker.told, stamp.0);
+        if ahead {
+            // Only the board, its last row, can be taken back. The rest are facts.
+            worker.session.set_aside()?;
+        }
         // The journal has them now. Lua keeps every byte this memory ever grew
         // to, times four, so nothing stays that the decision does not need.
         drop(text);
         drop(bytes);
         let answer = worker
             .session
-            .embedded_turn(stamp, worker.first.seat, compact)?;
-        worker.session.compact_journal(stamp.0);
+            .embedded_turn(stamp, worker.first.seat, compact, learned);
         civvis::ai::workshop_boards::forget();
+        if ahead {
+            if answer.is_err() {
+                worker.session.take_back();
+                return answer;
+            }
+            worker.before = worker.last;
+        } else if answer.is_ok() {
+            worker.session.compact_journal(stamp.0);
+        } else {
+            return answer;
+        }
         worker.last = Some(stamp);
-        Ok(answer)
+        worker.told = true;
+        answer
+    }
+
+    /// The first request after an early plan says what became of it.
+    fn settle_the_early_plan(&mut self, undo: bool) {
+        if !self.session.is_ahead() {
+            return;
+        }
+        if undo {
+            self.session.take_back();
+            self.last = self.before.take();
+        } else if let Some((turn, _)) = self.last {
+            if self.session.went_ahead(turn) {
+                self.session.compact_journal(turn);
+            }
+        }
     }
 }
 

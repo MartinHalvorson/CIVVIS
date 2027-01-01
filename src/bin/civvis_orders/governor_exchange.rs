@@ -56,6 +56,7 @@ impl City {
     }
 }
 
+#[derive(Clone)]
 struct Exchange {
     first: String,
     second: String,
@@ -118,7 +119,7 @@ fn is_governor(order: &Order) -> bool {
 }
 
 /// Per-decider memory, retained across `--fresh-board` reconstructions.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Continuation {
     pending: Option<Exchange>,
 }

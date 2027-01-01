@@ -70,7 +70,7 @@ fn ask_key(order: &Order) -> Option<AskKey> {
 }
 
 /// The asks sent so far in one host turn.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Asks {
     turn: Option<u32>,
     sent: std::collections::BTreeSet<AskKey>,

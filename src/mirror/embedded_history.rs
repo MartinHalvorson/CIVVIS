@@ -45,6 +45,9 @@ pub(super) struct History {
     pending: Vec<Board>,
     through: usize,
     decoded: std::collections::VecDeque<Decoded>,
+    /// The newest board can still be taken back (`embedded_rewind`). The boards
+    /// before it then stay as they are: once cut, a row cannot be decoded again.
+    pub(super) marked: bool,
 }
 
 struct Decoded {
@@ -165,6 +168,8 @@ pub fn embedded_cached_state(
         let state = if i + 1 == history.decoded.len() {
             history.decoded[i].receipt = Some(receipt.clone());
             (*history.decoded[i].state).clone()
+        } else if history.marked {
+            (*history.decoded[i].state).clone()
         } else {
             *history.decoded.remove(i)?.state
         };
@@ -173,6 +178,13 @@ pub fn embedded_cached_state(
 }
 
 impl History {
+    /// Forget the boards from byte `end` on: they leave the log.
+    pub(super) fn forget_from(&mut self, end: usize) {
+        self.pending.retain(|board| board.start < end);
+        self.decoded.retain(|board| board.range.0 < end);
+        self.marked = false;
+    }
+
     fn queue(&mut self, start: usize, end: usize, turn: u32, record: Option<Record>) {
         if start >= self.through && self.pending.last().is_none_or(|last| last.start < start) {
             self.pending.push(Board {
@@ -648,6 +660,7 @@ impl EventsRead {
     }
 
     fn retire(&mut self, oldest: u32, ledgers: &mut [&mut u64]) {
+        self.history.marked = false;
         let n = self
             .history
             .pending

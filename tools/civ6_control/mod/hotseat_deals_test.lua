@@ -342,7 +342,7 @@ check("no deal action of any kind", sends, 0)
 local file = assert(io.open(here .. "/CivvisControlAgent.lua"))
 local source = file:read("*a"); file:close()
 local rivalsAt = assert(source:find("\t\trivals = rivals,\n", 1, true), "rivals on the state record")
-local dealsAt = source:find("deals = try(function() return CivvisTrade.seatBoard(player, pid, turn); end, nil),", rivalsAt, true)
+local dealsAt = source:find("deals = CivvisK.breathe(try(function() return CivvisTrade.seatBoard(player, pid, turn); end, nil)),", rivalsAt, true)
 check("deals beside rivals on the state record", dealsAt ~= nil and dealsAt - rivalsAt < 300, true)
 check("the listener is registered in hotseat only", source:find(
 	"if cfg.Hotseat == true and CivvisSeat.seat ~= nil then\n\t\tpcall(function() Events.DiplomacyIncomingDeal.Add(CivvisTrade.seatHeard); end);",

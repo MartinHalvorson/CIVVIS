@@ -2274,6 +2274,9 @@ pub struct AdvancedAi {
     pub(crate) production_stands: bool,
     /// Whether that frame kept them.
     production_kept: bool,
+    /// This look decides only what a finished civic or technology, or a new
+    /// Governor title, has brought. See [`AdvancedAi::plan_what_was_learned`].
+    learns: Option<Learned>,
     /// Whether this seat's planning views keep city yields between passes,
     /// and how many they have answered that way; see `player::ViewYields`.
     pub(crate) view_yields: crate::ai::player::ViewYieldKeeping,
@@ -25817,6 +25820,23 @@ impl AdvancedAi {
         self.napoleon_return_weights();
         self.note_frame_declarations(g, pid, frame_log_start);
     }
+
+    /// Plan only the next technology and civic and, unless just a technology was `learned`,
+    /// the government with its cards and the Governors. All else of this turn is decided on
+    /// that disposable board. What the agent then remembers fits no whole turn: call this
+    /// on a copy.
+    pub fn plan_what_was_learned(&mut self, g: &mut Game, pid: usize, learned: Learned) {
+        self.learns = Some(learned);
+        self.plan_observed_turn(g, pid);
+        self.learns = None;
+    }
+}
+
+/// What [`AdvancedAi::plan_what_was_learned`] plans for: `Civic` is a Governor title too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Learned {
+    Technology,
+    Civic,
 }
 
 /// Shared `#[cfg(test)]` helpers for the gene submodules' own `tests` blocks,

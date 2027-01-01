@@ -566,6 +566,81 @@ for _, embedded in ipairs({true, false}) do
     check("Solo fortification drains", queue.pendingCount(), 0)
 end
 
+-- Single Player with the built-in engine: a tick between the counted ones
+-- (`CivvisSolo.between`) goes on with what has landed and shortens no limit, and a unit
+-- that is still short of its plot once everything is done (`CivvisSolo.allDone`) is given
+-- up at once.
+do
+	cfg.SoloEmbedded, cfg.CivvisDecides = true, true
+	local done = false
+	CivvisSolo = { allDone = function() return done end,
+		channel = { discards = function(kind, payload)
+			-- What the planner is told also goes to this test's log.
+			LOG[#LOG + 1] = '"kind":"' .. kind .. '"' .. table.concat((function()
+				local out = {}
+				for reason, n in pairs(payload.refusals or {}) do out[#out + 1] = '"' .. reason .. '":' .. n end
+				return out
+			end)())
+			return true
+		end } }
+	local function between(n) CivvisSolo.between = true; drain(n); CivvisSolo.between = nil end
+	local function follow()
+		reset(); LOG = {}
+		host.units[50] = { id = 50, kind = "UNIT_WARRIOR", x = 1, y = 1, moves = 2 }
+		applyOrders(player, PID, 7, { row(50, "MOVE_TO", 2, 1), row(50, "PILLAGE") })
+	end
+	follow()
+	host.arrive(50); between()
+	check("between: what has landed goes on at once", ops(50), "UNITOPERATION_MOVE_TO,UNITOPERATION_PILLAGE")
+	follow()
+	between(100)
+	check("between: a walk on its way is waited for", queue.pending[50] ~= nil and queue.pending[50].wait, 0)
+	check("between: …and asked nothing", ops(50), "UNITOPERATION_MOVE_TO")
+	incident()
+	drain(5); between(50)
+	check("between: no wait is any shorter", queue.pending[WARRIOR] ~= nil and queue.pending[WARRIOR].departure_ticks, 5)
+	drain()
+	check("between: …nor any longer", queue.pending[WARRIOR], nil)
+	-- A shot says nothing about where its unit stands: the next row waits for a counted tick.
+	reset(); LOG = {}
+	host.units[60] = { id = 60, kind = "UNIT_ARCHER", x = 1, y = 1, moves = 2 }
+	applyOrders(player, PID, 7, { row(60, "RANGE_ATTACK", 3, 1), row(60, "MOVE_TO", 1, 2) })
+	between(3)
+	check("between: an order just sent is not taken for done", ops(60), "UNITOPERATION_RANGE_ATTACK")
+	drain()
+	check("between: …on the next counted tick as ever", ops(60), "UNITOPERATION_RANGE_ATTACK,UNITOPERATION_MOVE_TO")
+
+	follow()
+	drain(2)
+	check("all done: not yet, so the walk is waited for", queue.pending[50] ~= nil, true)
+	done = true; drain()
+	check("all done: it will not come", queue.pending[50], nil)
+	check("all done: …by the name the grace gives",
+		(lastEvent("orders_queue") or ""):find("queue_prior_not_arrived", 1, true) ~= nil, true)
+	check("all done: …and nothing runs on the wrong plot", ops(50), "UNITOPERATION_MOVE_TO")
+	follow()
+	host.arrive(50); drain()
+	check("all done: a walk that has landed goes on", ops(50), "UNITOPERATION_MOVE_TO,UNITOPERATION_PILLAGE")
+	done = false; incident(); drain(); done = true; drain()
+	check("all done: the unit ahead stays, so the one behind it does", queue.pending[WARRIOR], nil)
+	check("all done: …refused by the wait's own name",
+		(lastEvent("orders_queue") or ""):find("queue_move_departure_not_clear", 1, true) ~= nil, true)
+	done = false; incident(); drain(); host.arrive(SCOUT); done = true; drain()
+	check("all done: a plot that is free is taken", ops(WARRIOR), "UNITOPERATION_MOVE_TO")
+	-- A walk with nothing behind it holds only the next board.
+	done = false; reset(); LOG = {}
+	host.units[50] = { id = 50, kind = "UNIT_WARRIOR", x = 1, y = 1, moves = 2 }
+	applyOrders(player, PID, 7, { row(50, "MOVE_TO", 2, 1) })
+	drain(2)
+	check("all done: a walk alone is waited for too", queue.pendingCount(), 1)
+	done = true; drain(2)
+	check("all done: …and let go", queue.pendingCount(), 0)
+	cfg.SoloEmbedded = nil
+	done = false; follow(); done = true; drain(3)
+	check("the desktop app's rivals never ask", queue.pending[50] ~= nil, true)
+	CivvisSolo = nil
+end
+
 if failures > 0 then
 	print(string.format("\n%d check(s) failed", failures))
 	os.exit(1)
