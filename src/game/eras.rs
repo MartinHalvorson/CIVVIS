@@ -128,7 +128,7 @@ impl Game {
             // The chain is acyclic and every rung is checked against what the
             // owner now knows, so this walks to the newest unit the start era
             // — or this unit's slice of the era pool — reaches and stops.
-            while let Some(next) = self.unit_upgrade_target(owner, upgraded) {
+            while let Some(next) = self.next_unit_in_line(owner, upgraded) {
                 if cap.is_some_and(|era| !self.unit_within_era(next, era)) {
                     break;
                 }
