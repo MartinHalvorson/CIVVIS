@@ -88,6 +88,11 @@ impl AdvancedAi {
         if let Some((last, nearest)) = self.final_war_objective(g, pid) {
             (rival, city) = (Some(last), Some(nearest));
         }
+        if let Some(fist) = self.fist_objective().and_then(|cid| g.cities.get(&cid)) {
+            if rival == Some(fist.owner) && claims.emergency.is_none() {
+                city = Some(fist.id);
+            }
+        }
         self.journal_siege(g, &siege, city, open_city.is_some());
         self.journal_campaign(g, pid, field, rival, city);
         (rival, city)

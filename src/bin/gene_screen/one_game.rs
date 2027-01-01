@@ -658,6 +658,7 @@ fn write_final_board(row: &mut Row, world: &Game, seat: usize) {
     let (lost, taken) = cities_lost_and_taken(world, seat);
     row.cities_lost = Some(lost);
     row.cities_taken = Some(taken);
+    row.x = x_conquest::campaign(row.seed, row.seat);
     row.loyalty_revolts = Some(counter(world, seat, "loyalty_revolts"));
     row.capital_held = Some(
         world

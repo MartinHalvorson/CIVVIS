@@ -325,7 +325,7 @@ impl AdvancedAi {
         .flatten();
         let opening_archery = self.opening_archery_goal(g, pid);
         let capital_archers = self.capital_archers_research_goal(g, pid);
-        let edge_unit = self.edge_unit_research_goal(g, pid);
+        let edge_unit = self.victim_research_goal(g, pid).or_else(|| self.edge_unit_research_goal(g, pid));
         let border_masonry = self.border_masonry_research(g, pid);
         let post_peace_masonry = self.post_peace_masonry_research(g, pid);
         let city_walls = self

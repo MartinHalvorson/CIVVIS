@@ -1103,7 +1103,7 @@ impl AdvancedAi {
         }
         // The homeland is asked about last: that weighs every enemy in sight
         // against every city, and most turns the technologies already say no.
-        if Self::air_surge_missing_techs(g, pid) > AIR_SURGE_TECH_HORIZON
+        if Self::air_surge_missing_techs(g, pid) > self.bomber_horizon(g, AIR_SURGE_TECH_HORIZON)
             || self.threatened_city(g, pid).is_some()
             || !self.air_surge_affordable(g, pid)
         {
@@ -1896,7 +1896,7 @@ impl AdvancedAi {
                 .contains(&Name::new(AIR_SURGE_GOAL_TECH))
             && g.player_city_ids(pid).len() >= 2
             && Self::air_surge_bomber(g, pid).is_some()
-            && Self::air_surge_missing_techs(g, pid) <= AIR_SURGE_TECH_HORIZON
+            && Self::air_surge_missing_techs(g, pid) <= self.bomber_horizon(g, AIR_SURGE_TECH_HORIZON)
             && self.air_surge_affordable(g, pid)
     }
 

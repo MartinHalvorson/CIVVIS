@@ -31,6 +31,15 @@ struct Terms {
     patience: u32,
     /// Cities the seat holds before it arms.
     cities: usize,
+    fist: crate::ai::advanced::siege_train::FistTerms,
+    /// Soldiers its cities train ahead of other work once a victim is named.
+    train: usize,
+    /// Whether research goes for their weapons first.
+    tech: bool,
+    /// Technologies short of the Bomber from which research goes straight for
+    /// it, and the first turn it may.
+    air: usize,
+    air_from: u32,
 }
 
 fn terms() -> Option<&'static Terms> {
@@ -52,6 +61,16 @@ fn terms() -> Option<&'static Terms> {
                 last: of("last", 250.0) as u32,
                 patience: of("patience", 40.0) as u32,
                 cities: of("cities", 2.0) as usize,
+                fist: crate::ai::advanced::siege_train::FistTerms {
+                    bodies: of("fist", 0.0) as usize,
+                    local: of("local", 1.3),
+                    surprise: of("surprise", 1.0) > 0.0,
+                    patience: of("press", 12.0) as u32,
+                },
+                train: of("train", 0.0) as usize,
+                tech: of("tech", 1.0) > 0.0,
+                air: of("air", 0.0) as usize,
+                air_from: of("airfrom", 50.0) as u32,
             })
         })
         .as_ref()
@@ -131,6 +150,15 @@ impl AdvancedAi {
         self.victim.as_ref().is_some_and(|victim| victim.rival == other)
     }
 
+    pub(in crate::ai::advanced) fn fist_terms(
+        &self,
+        g: &Game,
+    ) -> Option<crate::ai::advanced::siege_train::FistTerms> {
+        self.plays_first_victim(g)
+            .map(|terms| terms.fist)
+            .filter(|fist| fist.bodies > 0)
+    }
+
     /// The victim, once the army can go: at war with it, or out of every pact
     /// with the edge in hand.
     pub(in crate::ai::advanced) fn victim_to_march_on(&self, g: &Game, pid: usize) -> Option<usize> {
@@ -154,6 +182,135 @@ impl AdvancedAi {
                 ordinary + terms.army
             }
             _ => ordinary,
+        }
+    }
+
+    /// How many technologies short of the Bomber the beeline may open.
+    pub(in crate::ai::advanced) fn bomber_horizon(&self, g: &Game, ordinary: usize) -> usize {
+        self.plays_first_victim(g)
+            .filter(|terms| terms.air > 0 && g.turn >= terms.air_from)
+            .map_or(ordinary, |terms| terms.air)
+    }
+
+    /// The next weapon the army lacks, in the order it pays.
+    pub(in crate::ai::advanced) fn victim_research_goal(&self, g: &Game, pid: usize) -> Option<Name> {
+        self.plays_first_victim(g).filter(|terms| terms.train > 0 && terms.tech)?;
+        self.victim.as_ref()?;
+        let known = &g.players[pid].techs;
+        let iron = || {
+            let seen = |city: &u32| {
+                (g.wdisk(g.cities[city].pos, 3).into_iter())
+                    .filter_map(|pos| g.map.get(pos))
+                    .any(|tile| tile.resource == Some(crate::name!("iron")))
+            };
+            g.player_city_ids(pid).iter().any(seen)
+        };
+        [
+            (crate::name!("archery"), true),
+            (crate::name!("masonry"), true),
+            (crate::name!("bronze_working"), true),
+            (crate::name!("iron_working"), known.contains(&crate::name!("bronze_working")) && iron()),
+        ]
+        .into_iter()
+        .find(|(tech, wanted)| *wanted && !known.contains(tech))
+        .map(|(tech, _)| tech)
+    }
+
+    /// Its cities train the army: a ram, then shooters and melee in turn, in
+    /// an idle queue and, past the opening book, ahead of work that can wait.
+    pub(in crate::ai::advanced) fn arm_for_the_victim(&mut self, g: &mut Game, pid: usize, ahead: bool) {
+        let Some(terms) = self.plays_first_victim(g).filter(|terms| terms.train > 0) else { return };
+        let Some(victim) = self.victim.as_ref().map(|victim| victim.rival) else { return };
+        let mut cities = g.player_city_ids(pid);
+        if cities.len() < terms.cities {
+            return;
+        }
+        let near = |g: &Game, cid: u32| {
+            let here = g.cities[&cid].pos;
+            (g.player_city_ids(victim).iter()).map(|theirs| g.wdist(here, g.cities[theirs].pos)).min()
+        };
+        cities.sort_by_key_shared(|cid| (near(g, *cid), *cid));
+        for cid in cities {
+            let head = g.cities[&cid].queue.first().cloned();
+            let free = match &head {
+                None => true,
+                Some(Item::Unit { unit }) if g.rules.units[*unit].class == "military" => continue,
+                Some(item) => ahead && Self::victim_army_may_displace(g, pid, cid, item),
+            };
+            if !free {
+                continue;
+            }
+            let (mut shooters, mut melee, mut rams) = (0, 0, 0);
+            let mut count = |kind: Name| {
+                let spec = &g.rules.units[kind];
+                if matches!(kind.as_str(), "battering_ram" | "siege_tower") {
+                    rams += 1;
+                } else if spec.class != "military" || matches!(spec.domain.as_deref(), Some("sea" | "air")) || spec.promotion_class == "recon" {
+                } else if spec.has_ranged_attack() {
+                    shooters += 1;
+                } else {
+                    melee += 1;
+                }
+            };
+            for uid in g.player_unit_ids(pid) {
+                count(g.units[&uid].kind);
+            }
+            for city in g.player_city_ids(pid) {
+                if let Some(Item::Unit { unit }) = g.cities[&city].queue.first() {
+                    count(*unit);
+                }
+            }
+            if shooters + melee >= terms.train && rams > 0 {
+                return;
+            }
+            let wants_ram = rams == 0 && shooters + melee >= terms.train / 2;
+            let catalog = Self::player_unit_catalog(g, pid);
+            let best = (catalog.into_iter())
+                .filter_map(|kind| {
+                    let spec = &g.rules.units[kind];
+                    if kind == crate::name!("battering_ram") {
+                        return wants_ram.then_some((1000.0, kind));
+                    }
+                    if spec.class != "military"
+                        || matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                        || spec.promotion_class == "recon"
+                        || shooters + melee >= terms.train
+                    {
+                        return None;
+                    }
+                    let shoots = spec.has_ranged_attack();
+                    let power = if shoots { spec.ranged_strength.max(spec.strength) } else { spec.strength };
+                    let short = shoots == (shooters <= melee);
+                    // A ram opens the walls to foot soldiers only.
+                    let foot = matches!(spec.promotion_class.as_str(), "melee" | "anti_cavalry");
+                    let power = if foot { power + 8.0 } else { power };
+                    Some((power + if short { 100.0 } else { 0.0 }, kind))
+                })
+                .filter(|(_, kind)| g.can_produce(pid, cid, &Item::Unit { unit: *kind }))
+                .max_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            let Some((_, unit)) = best else { continue };
+            let item = Item::Unit { unit };
+            if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
+                think!(self.journal(), Military, Decision,
+                       "{} trains a {unit} for the conquest", g.cities[&cid].name;
+                       "first-victim: {shooters} shooters, {melee} melee and {rams} rams of {} soldiers", terms.train);
+            }
+        }
+    }
+
+    /// Work that can wait for a soldier: nothing nearly done, no soldier, no
+    /// wall, no wonder, and no Settler while the empire has under three cities.
+    fn victim_army_may_displace(g: &Game, pid: usize, cid: u32, item: &Item) -> bool {
+        let left = g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item);
+        if left <= g.city_yields(cid).production {
+            return false;
+        }
+        match item {
+            Item::Unit { unit } if *unit == "settler" => g.player_city_ids(pid).len() >= 3,
+            Item::Unit { unit } => matches!(unit.as_str(), "builder" | "scout" | "trader"),
+            Item::Building { building } => !g.rules.is_wall(*building),
+            Item::District { .. } => g.item_invested_production(cid, item) <= 0.0,
+            _ => false,
         }
     }
 }

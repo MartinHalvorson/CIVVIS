@@ -400,6 +400,7 @@ impl AdvancedAi {
         // Exact no-op while off. See
         // `advanced/edge_unit_takes_the_soft_city.rs`.
         self.maintain_edge_unit_window(g, pid);
+        self.lead_the_fist(g, pid);
         // `city_campaign`: drop the cities the plan has taken, expire one
         // never launched, draw or refresh one at peace. See
         // `advanced/city_campaign.rs`.
@@ -1003,6 +1004,7 @@ impl AdvancedAi {
         // governor. Exact no-op off the rush. See
         // `advanced/edge_unit_takes_the_soft_city.rs`.
         self.claim_edge_rush_queue(g, pid);
+        self.arm_for_the_victim(g, pid, false);
     }
 
     fn run_the_governors(

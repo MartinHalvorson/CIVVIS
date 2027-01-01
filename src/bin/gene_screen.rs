@@ -2286,6 +2286,9 @@ struct Row {
     /// engine's per-player ledger rather than invented here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cities_taken: Option<usize>,
+    /// Experiment: the Domination seat's campaign (`x_conquest.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    x: Option<serde_json::Value>,
     /// The other half of the city ledger. See `cities_taken`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cities_lost: Option<usize>,
@@ -4088,6 +4091,7 @@ fn row_for_seat(
         specialty_districts: None,
         buildings: None,
         cities_taken: None,
+        x: None,
         cities_lost: None,
         loyalty_revolts: None,
         capital_held: None,
@@ -8798,6 +8802,7 @@ fn main() {
         flags::usage();
     }
     flags::check(&args).unwrap_or_else(|why| refuse(why));
+    x_conquest::from_flags(&args);
     let run = Run::from_args(&args);
     let replay_game = replay::asked(&args).then(|| {
         replay::index(&args, run.games)
@@ -9316,6 +9321,7 @@ mod tests {
             specialty_districts: None,
             buildings: None,
             cities_taken: None,
+        x: None,
             cities_lost: None,
             loyalty_revolts: None,
             capital_held: None,

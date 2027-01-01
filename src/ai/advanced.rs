@@ -8200,6 +8200,7 @@ pub struct AdvancedAi {
     /// The neighbour that plan is conquering: see its `first_victim.rs`.
     victim: Option<friendship_waits_for_the_war::Victim>,
     victim_rests_until: u32,
+    fist: Option<siege_train::Fist>,
     /// That plan's war is on: the seat plays the Domination army for the points
     /// its captures add.
     points_war_is_on: bool,

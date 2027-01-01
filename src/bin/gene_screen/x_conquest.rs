@@ -14,6 +14,7 @@ use std::io::Write;
 pub(super) struct ConquestSeat {
     pub(super) inner: AdvancedAi,
     measured: bool,
+    seed: u64,
     gifts: Vec<(u32, String, usize)>,
     upkeep: f64,
     out: Option<std::fs::File>,
@@ -21,7 +22,45 @@ pub(super) struct ConquestSeat {
 }
 
 pub(super) fn wanted() -> bool {
-    std::env::var_os("CIVVIS_X_LOG").is_some()
+    std::env::var_os("CIVVIS_X_LOG").is_some() || std::env::var_os("CIVVIS_X_CAMPAIGN").is_some()
+}
+
+/// GitHub's runners pass flags on, not environment variables.
+pub(super) fn from_flags(args: &[String]) {
+    let value = |flag: &str| args.iter().position(|arg| arg == flag).and_then(|at| args.get(at + 1));
+    for (flag, name) in [("--x-first", "CIVVIS_X_FIRST"), ("--x-army", "CIVVIS_X_ARMY")] {
+        if let Some(text) = value(flag) {
+            std::env::set_var(name, text);
+        }
+    }
+    if present(args, "--x-campaign") {
+        std::env::set_var("CIVVIS_X_CAMPAIGN", "1");
+        std::env::set_var("CIVVIS_X_PLAN", "1");
+    }
+}
+
+/// What a seat's row says of its campaign: turns of wars, captures, losses and Bombers.
+#[derive(Default)]
+struct Campaign {
+    took: Vec<u32>,
+    lost: Vec<u32>,
+    wars: Vec<(u32, usize)>,
+    fighting: Vec<usize>,
+    bombers: [Option<u32>; 2],
+    wing: usize,
+    techs: Vec<usize>,
+    power: Vec<f64>,
+}
+
+static CAMPAIGNS: std::sync::Mutex<BTreeMap<(u64, usize), Campaign>> =
+    std::sync::Mutex::new(BTreeMap::new());
+
+pub(super) fn campaign(seed: u64, seat: usize) -> Option<serde_json::Value> {
+    let c = CAMPAIGNS.lock().unwrap().remove(&(seed, seat))?;
+    Some(serde_json::json!({
+        "took": c.took, "lost": c.lost, "wars": c.wars, "bomber": c.bombers[0],
+        "bomber3": c.bombers[1], "wing": c.wing, "techs": c.techs, "power": c.power,
+    }))
 }
 
 fn gifts() -> Vec<(u32, String, usize)> {
@@ -41,8 +80,7 @@ fn gifts() -> Vec<(u32, String, usize)> {
 
 impl ConquestSeat {
     pub(super) fn new(mut inner: AdvancedAi, pid: usize, measured: bool, seed: u64) -> Self {
-        let out = measured.then(|| {
-            let dir = std::env::var("CIVVIS_X_LOG").unwrap();
+        let out = std::env::var("CIVVIS_X_LOG").ok().filter(|_| measured).map(|dir| {
             std::fs::File::create(format!("{dir}/{seed}-{pid}.jsonl")).expect("the campaign log")
         });
         if measured && std::env::var_os("CIVVIS_X_PLAN").is_some() {
@@ -51,6 +89,7 @@ impl ConquestSeat {
         ConquestSeat {
             inner,
             measured,
+            seed,
             gifts: if measured { gifts() } else { Vec::new() },
             upkeep: std::env::var("CIVVIS_X_UPKEEP").map_or(0.0, |gold| gold.parse().unwrap()),
             out,
@@ -75,7 +114,6 @@ impl ConquestSeat {
     }
 
     fn write(&mut self, g: &Game, pid: usize) {
-        let Some(out) = &mut self.out else { return };
         let soldiers: Vec<&civvis::game::Unit> = g
             .player_unit_ids(pid)
             .into_iter()
@@ -123,6 +161,34 @@ impl ConquestSeat {
                         && g.rules.units[g.units[uid].kind].class == "military").count(),
             }))
         });
+        // Who stands where around the city it wants: kind, tiles out, x, y, health, moves left.
+        let around = |owner: Option<usize>, tiles: i32| -> Vec<serde_json::Value> {
+            let Some(city) = plan
+                .and_then(|plan| plan.target_city)
+                .and_then(|cid| g.cities.get(&cid))
+            else {
+                return Vec::new();
+            };
+            let owner = owner.unwrap_or(city.owner);
+            let mut near: Vec<(i32, u32)> = g
+                .player_unit_ids(owner)
+                .into_iter()
+                .filter(|uid| g.rules.units[g.units[uid].kind].class != "civilian")
+                .map(|uid| (g.wdist(g.units[&uid].pos, city.pos), uid))
+                .filter(|(out, _)| *out <= tiles)
+                .collect();
+            near.sort_unstable();
+            near.into_iter()
+                .map(|(out, uid)| {
+                    let unit = &g.units[&uid];
+                    serde_json::json!([
+                        uid, unit.kind.to_string(), out, unit.pos.0, unit.pos.1, unit.hp,
+                        unit.moves_left, unit.attacks_left
+                    ])
+                })
+                .collect()
+        };
+        let (ours, theirs) = (around(Some(pid), 12), around(None, 5));
         let held: BTreeMap<u32, usize> = g
             .player_city_ids(pid)
             .into_iter()
@@ -147,9 +213,39 @@ impl ConquestSeat {
             "plan": plan.map(|plan| format!("{:?}", plan.strategy)),
             "rival": plan.and_then(|plan| plan.target_player), "target": target,
             "taken": taken, "gone": gone, "rivals": rivals,
+            "ours": ours, "theirs": theirs,
             "killed": ledger.units_killed, "lost": ledger.units_lost,
         });
-        writeln!(out, "{row}").unwrap();
+        if let Some(out) = &mut self.out {
+            writeln!(out, "{row}").unwrap();
+        }
+        let wing: usize = (soldiers.iter())
+            .filter(|unit| matches!(unit.kind.as_str(), "bomber" | "jet_bomber"))
+            .count();
+        let fighting: Vec<usize> = (0..g.players.len())
+            .filter(|&id| id != pid && g.players[id].is_major() && g.is_at_war(pid, id))
+            .collect();
+        let mut campaigns = CAMPAIGNS.lock().unwrap();
+        let c = campaigns.entry((self.seed, pid)).or_default();
+        c.took.extend(taken.iter().map(|_| g.turn));
+        c.lost.extend(gone.iter().map(|_| g.turn));
+        c.wars.extend(fighting.iter().filter(|id| !c.fighting.contains(id)).map(|&id| (g.turn, id)));
+        c.fighting = fighting;
+        c.wing = c.wing.max(wing);
+        for (slot, least) in c.bombers.iter_mut().zip([1, 3]) {
+            if wing >= least {
+                slot.get_or_insert(g.turn);
+            }
+        }
+        if g.turn % 20 == 0 {
+            c.techs.push(g.players[pid].techs.len());
+            let best = (0..g.players.len())
+                .filter(|&id| id != pid && g.players[id].is_major() && g.players[id].alive)
+                .map(|id| g.military_power(id))
+                .fold(1.0, f64::max);
+            c.power.push((g.military_power(pid) / best * 100.0).round() / 100.0);
+        }
+        drop(campaigns);
         self.held = held;
     }
 }

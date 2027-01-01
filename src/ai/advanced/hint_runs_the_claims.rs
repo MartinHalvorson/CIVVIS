@@ -77,6 +77,7 @@ impl AdvancedAi {
         // no-op while the gene is off. See
         // `advanced/edge_unit_takes_the_soft_city.rs`.
         self.claim_edge_unit_queue(g, pid);
+        self.arm_for_the_victim(g, pid, true);
         // `holdable-land-keeps-settling`: past the opening floor, a
         // Settler for a holdable seat, ahead of the routine claims below.
         // Exact no-op while the gene is off. See

@@ -143,6 +143,7 @@ impl AdvancedAi {
                 .is_some_and(|objective| objective.target == target)
         };
         plan.strategy == GrandStrategy::Conquest
+            && self.fist_objective().is_none()
             && (has_launched || !another_front())
             && g.turn >= 35
             && g.turn >= self.peace_until
