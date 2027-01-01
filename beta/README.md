@@ -272,7 +272,7 @@ to be movable.
 | `beta/bake_openings_test.py` | Holds that nothing in the bake or in `shim.js` records a turn or hands one over, the other pages' worlds to the requests `shim.js` posts for them, the watched page's to the eyes it is seen through, and the brotli copies to their files' text. Needs node; no browser, no network. |
 | `beta/engine_delta.mjs` | Writes, at publish, what turns each engine the site has lately served into this lane's, so a browser that holds one downloads the difference in place of the engine, and what turns it into the engine's first part, on which the world plays sooner. `publish.sh` runs it; `CIVVIS_ENGINE_DELTAS=0` leaves it out. |
 | `beta/engine_delta_test.py` | Holds the differences' format (read forwards by `worker.js` itself, backwards by the publisher) and the carrying of a site's engines from build to build. Needs node; no browser, no network. |
-| `beta/engine_halves.mjs` | Writes, at publish, the lane's engine a second time in five parts: a first visit's world plays once the first is in, and the others are fetched behind it, each as the difference from those before. (A lane of an older revision gets four, or three or two of whole functions.) Which code goes first is counted on the baked worlds. `publish.sh` runs it; `CIVVIS_ENGINE_HALVES=0` leaves it out. |
+| `beta/engine_halves.mjs` | Writes, at publish, the lane's engine a second time in five parts: a first visit's world plays once the first is in, and the others are fetched behind it, each as the difference from those before. The first is in three stages in one file, and the world is made on the first of those while the rest is on its way. (A lane of an older revision gets it in one, or four parts, or three or two of whole functions.) Which code goes first is counted on the baked worlds. `publish.sh` runs it; `CIVVIS_ENGINE_HALVES=0` leaves it out. |
 | `beta/engine_halves_test.py` | Holds, on a small engine of its own, that the parts answer what the engine answers (before the others are in, while they are waited for, after, and when they cannot be had) and make the engine again byte for byte. Needs node; no browser, no network. |
 | `beta/slow_line.py` | A rate-limited relay to the real site, for timing a start as a slow line sees it: the site's own server decides the order, which a browser's throttle cannot show. |
 | `beta/slow_line_test.py` | Holds the relay to its rate and to being one line: two downloads at once share it. No browser, no network. |
@@ -350,8 +350,14 @@ world from the baked answers. The engine is still asked for its world, in the
 same order, so the world it builds is the one on screen, and the next turn is
 its own; it is asked for the rules only if the file does not bring them. The
 gene program, which one closed panel shows, is the engine's to say. So a first visit after each publish shows one of that build's 8
-worlds; once the engine is in the browser's cache, which a returning visit
-loads in well under a second anyway, every world is new again.
+worlds; once the engine is in the browser's cache, every world is new again.
+A visit back draws its world as soon, since the visit before had it made: eight
+seconds after a world plays, a second engine on a thread of its own is asked for
+the opening of a new seed, and the answers are kept in the browser
+(`makeNextWorld` in `shim.js`; Cache Storage, 3.5 MB, one world). It is drawn
+once, by a page of the same build on the same settings, and the engine makes
+that world too, as it does with one of the bank. A visit that finds none, since
+the one before was shorter than that, waits for its engine.
 
 **What a start waits for, and in what order.** The engine is four fifths of
 a first visit's bytes and the first frame needs none of it, so the rest is
@@ -537,6 +543,11 @@ to 2s before the sim starts"):
   fifth. `engine_halves.mjs` writes the engine a second time
   (`assets/engine-halves/`); `civvis.wasm` stays what it was. The first part
   is the engine with everything left out that no opening runs in those turns.
+  Its file has three stages, one after the other, and `worker.js` reads it as
+  it comes: when 0.8 MB of 1.8 are in it makes the world, at 1.4 the world
+  takes its first turns, and nothing on the page starts before that. On those
+  two only what an opening's page asks by itself is asked (`OPENS`); a press,
+  or another page of the site, waits for the third, which is all of the part.
   The second is an engine on the memory of the first, with what the openings
   run by turn 30, and the game goes over to it, unless the third is as good
   as in: that one has whole functions, and the game stays on it for good. The
@@ -545,7 +556,7 @@ to 2s before the sim starts"):
   sent as the difference from those before it. The world plays from the
   moment the first is in, and `worker.js` puts the others in as they come. A
   watched world does not run ahead of them: the turns it can still take are
-  spread over the time the next part needs. Should something left out be
+  spread over the time the next stage or part needs. Should something left out be
   wanted sooner (another map, a press on something no opening uses), the
   engine stops where it would be and nothing is answered: the request waits
   for the rest, and a new engine is asked everything again, which comes to the

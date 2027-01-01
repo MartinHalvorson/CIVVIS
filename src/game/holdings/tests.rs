@@ -238,3 +238,49 @@ fn a_strategic_resource_is_available_from_the_stockpile() {
     assert_eq!(game.resource_access_count(0, "iron"), 12);
     assert_eq!(game.resource_access_count(0, "nothing"), 0);
 }
+
+/// What an empire enjoys is asked for every time its cities are fed anew, and is made again
+/// only when one of its sources is no longer what it was.
+#[test]
+fn the_kinds_enjoyed_are_kept_until_a_source_changes() {
+    let (mut game, minor) = board();
+    connect(&mut game, 0, SILK);
+    connect(&mut game, minor, "tea");
+    connect(&mut game, 1, "wine");
+    let silk = game.amenity_kinds(0);
+    assert_eq!(silk.len(), 1);
+    let city = game.player_city_ids(0)[0];
+    game.cities.get_mut(&city).unwrap().pop += 3;
+    game.players[0].gold += 100.0;
+    let center = game.cities[&city].pos;
+    game.map.tiles.get_mut(&center).unwrap().disaster_science += 1;
+    game.board_written();
+    assert!(Arc::ptr_eq(&silk, &game.amenity_kinds(0)));
+
+    let mut sizes = Vec::new();
+    let mut look = |game: &Game| {
+        let kinds = game.amenity_kinds(0);
+        assert_eq!(*kinds, game.amenity_kinds_uncached(0));
+        sizes.push(kinds.len());
+    };
+    game.players[0].envoys.retain(|(at, _)| *at != minor);
+    game.players[0].envoys.push((minor, 3));
+    game.board_written();
+    look(&game);
+    game.players[minor].civ = "Zanzibar".to_string();
+    game.board_written();
+    look(&game);
+    send_home(&mut game, 0, "jade");
+    look(&game);
+    sell(&mut game, 1, 0, "wine", 1);
+    look(&game);
+    sell(&mut game, 0, 1, SILK, 1);
+    look(&game);
+    game.turn += 5;
+    game.board_written();
+    look(&game);
+    game.players[0].envoys.clear();
+    game.board_written();
+    look(&game);
+    assert_eq!(sizes, [2, 4, 5, 6, 5, 5, 2]);
+}

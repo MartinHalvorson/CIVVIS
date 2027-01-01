@@ -519,6 +519,8 @@ class Pages(unittest.TestCase):
         comparison = HOME[start:HOME.index('<section class="home-games"')]
         self.assertEqual(re.findall(r'<div class="games-visual-name">([^<]+)</div>', comparison),
                          ["Firaxis play", "CIVVIS self-play"])
+        firaxis = comparison.split('id="games-visual-firaxis"', 1)[1].split("</figure>", 1)[0]
+        self.assertIn("proven beating Firaxis Lv 8 Deity and all known Civ AI mods.", firaxis)
         self.assertIn('<a class="games-visual-frame" href="../steam-mod-civvis-ai-fix/"', comparison)
         self.assertIn('<a class="games-visual-frame" href="../"', comparison)
         self.assertEqual(

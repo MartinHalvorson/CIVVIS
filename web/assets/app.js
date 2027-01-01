@@ -7679,14 +7679,10 @@ function reportSpecStatus() {
     body: JSON.stringify({paused: specPaused})}, 3000).catch(() => {});
 }
 function updateSpecPauseButtons() {
-  // Turn 1 can already contain several completed seats, so the turn number
-  // alone does not mean the simulation has never run. Seat 0 still acting is
-  // the untouched opening position; a paused world there is started, not
-  // resumed. Every later paused position resumes in the ordinary sense.
-  const atStart = state?.turn === 1 && state?.current === 0 && !gameFinished(state);
-  // A paused world on its way to another turn is moving, and Pause stops it.
-  const held = specPaused && !TURN_SEEK.step;
-  const action = held ? (atStart ? "Start" : "Resume") : "Pause";
+  // Pause can stop a ten-turn or era advance. Arrow steps and the jump
+  // back to Start leave the playback control alone, even on turn one.
+  const held = specPaused && !TURN_SEEK.step?.showPause;
+  const action = held ? "Resume" : "Pause";
   const icon = held ? "▶" : "⏸\uFE0E";
   const main = document.getElementById("specpause");
   const collapsed = document.getElementById("collapsepause");
@@ -7705,7 +7701,10 @@ function updateSpecPauseButtons() {
   finale?.setAttribute("aria-pressed", String(specPaused));
 }
 function toggleSpecPause() {
-  if (!SPEC || (stopTurnSeek() && specPaused)) return;
+  if (!SPEC) return;
+  const stopping = specPaused && TURN_SEEK.step?.showPause;
+  stopTurnSeek();
+  if (stopping) return;
   specPaused = !specPaused;
   syncLiveClockRun();
   paintLiveClock();

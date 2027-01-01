@@ -183,6 +183,8 @@ fn play_turn<'a>(
     if !replying_to_invitation {
         turn.last_asks(refill);
     }
+    let barred = lobby_trade_limits::keep(state, &turn.mirror.game, &mut turn.orders);
+    turn.note("asks_the_lobby_bars", barred);
     turn.reserve_envoys(reclaim);
     if told {
         turn.note_the_board(&peace_waits, work.skipped);

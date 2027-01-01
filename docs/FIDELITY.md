@@ -11039,6 +11039,15 @@ CIVVIS kept the Lagrange stations' for good, and gave the other two back to whoe
 city. 🟡 No log shows a Lagrange station's city falling, nor a launch city retaken: both rest
 on the code.
 
+**BBG: the Spaceport carries the ship after launch too.** Since 2025-07-07
+`xp2__gathering_storm.sql` puts `BBG_CITY_HAS_DISTRICT_SPACEPORT` on the light year of the
+launch and of each Lagrange station, and the same with Power on that of each Terrestrial
+station. A pillaged one does not count. In `rhai5-ffa-20261231T135110Z` the Spaceports of
+Scotland (turn 157) and Rome (turn 163) were pillaged in cities both still held, and their
+ships stood still from those turns on, at 1 and 6 of 25 light-years. CIVVIS flew on
+(`Game::pad_counts`). 🟡 No log shows a repaired pad under a waiting ship: that it flies on
+rests on the requirement being asked every turn.
+
 ## What a city keeps when it changes hands (2026-12-25)
 
 Read off the frame each city first appears in as ours, 158 of them in 330 logged

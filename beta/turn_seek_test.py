@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The turn buttons under New game and Pause: -era, -10, -1, +1, +10, +era.
+"""The watch controls from Start through +era and the playback button.
 
 The code between `TURN_SEEK` and `forgetLaterTurns` is cut out of
 `web/assets/app_setup.js` as it ships and run in node, on a stand-in for the
@@ -25,7 +25,8 @@ def shipped() -> str:
     state = re.search(r"^const TURN_SEEK = \{.*?\};$", APP, re.M).group(0)
     start = SETUP.index("const SEEK_INTERVAL_MS")
     end = SETUP.index("\n}\n", SETUP.index("function forgetLaterTurns(")) + 3
-    return state + "\n" + SETUP[start:end]
+    pause = APP[APP.index("function updateSpecPauseButtons("):APP.index("\n}\n", APP.index("function toggleSpecPause(")) + 3]
+    return state + "\n" + pause + SETUP[start:end]
 
 
 # The engine: turn 1 to 60, eras begun on 1, 20 and 45, a round of play a turn.
@@ -48,23 +49,27 @@ async function advance(ms) {
   clock = until;
 }
 let onSeek = null;
-const stateNow = () => ({seed: engine.seed, turn: engine.turn, finished: engine.turn >= engine.over, map: {script: engine.script}, tactics: {fog: true},
-  trail: {first: 1, eras: engine.eras.filter(([t]) => t <= engine.reached), last_era: engine.turn >= 55}});
+const stateNow = () => ({seed: engine.seed, turn: engine.turn, current: 0, finished: engine.turn >= engine.over, map: {script: engine.script}, tactics: {fog: true},
+  trail: {first: engine.first || 1, eras: engine.eras.filter(([t]) => t <= engine.reached), last_era: engine.turn >= 55}});
 engine.reached = 30;
 const classes = () => { const held = new Set(); return {contains: c => held.has(c), toggle: (c, on = !held.has(c)) => { on ? held.add(c) : held.delete(c); }}; };
 const make = dataset => ({dataset, disabled: false, classList: classes()});
-const buttons = [{seekEra: "-1"}, {seek: "-10"}, {seek: "-1"}, {seek: "1"}, {seek: "10"}, {seekEra: "1"}].map(make);
+const buttons = [{seekStart: ""}, {seekEra: "-1"}, {seek: "-10"}, {seek: "-1"}, {seek: "1"}, {seek: "10"}, {seekEra: "1"}].map(make);
 const row = {hidden: false, children: buttons}, arrows = make({});
-const document = {querySelectorAll: () => buttons, getElementById: () => row, querySelector: () => arrows};
+const playback = () => ({labels: [], get textContent() { return this.labels.at(-1); },
+  set textContent(v) { this.labels.push(v); }, setAttribute(k,v) { this[k] = v; }});
+const controls = {"seek-row": row, specpause: playback(), collapsepause: playback()};
+const document = {querySelectorAll: () => buttons, getElementById: id => controls[id], querySelector: () => arrows};
 let SPEC = true, newSimulationBusy = false, specFetchGeneration = 0, specFetchAbort = null, specFetching = true, specPending = {}, tileStore = {};
-let state = stateNow(), labels = 0;
+let state = stateNow(), specPaused = true;
+const syncLiveClockRun = () => {}, paintLiveClock = () => {}, reportSpecStatus = () => {}, setPace = () => {};
 const isBattlefieldMapScript = id => id === "battlefield";
 const worldTransitionPending = () => false, workerGroundBakeCancelPending = () => {}, paintedQuery = () => tileStore ? "?have=x" : "?painted=";
-const updateSpecPauseButtons = () => { labels++; }, gameFinished = st => st.finished;
+const gameFinished = st => st.finished;
 const showNewSimulationError = error => errors.push(String(error.message || error));
 const specFetch = () => { if (!TURN_SEEK.step) loops.push(state.turn); };
 const adoptTiles = st => { tileStore = {}; return st; };
-const render = st => { drawn.push([st.turn, TURN_SEEK.drawing]); state = st; syncTurnSeek(st); };
+const render = st => { drawn.push([st.turn, TURN_SEEK.drawing]); state = st; updateSpecPauseButtons(); syncTurnSeek(st); };
 async function fetchJSON(url, opts) {
   if (url.startsWith("/state")) { engine.reads = (engine.reads || []).concat(url); return stateNow(); }
   const body = JSON.parse(opts.body); engine.asked.push(body);
@@ -73,7 +78,7 @@ async function fetchJSON(url, opts) {
   const to = era ?? body.to;
   if (to < engine.turn) {
     const stride = engine.stride || 5;
-    engine.turn = Math.max(1, stride * Math.floor(to / stride)); // the mark before it
+    engine.turn = Math.max(engine.first || 1, stride * Math.floor(to / stride)); // the mark before it
   }
   for (let n = 0; n < body.most && engine.turn < to && engine.turn < engine.over; n++) { engine.turn++; engine.played++; }
   engine.reached = Math.max(engine.reached, engine.turn);
@@ -81,7 +86,7 @@ async function fetchJSON(url, opts) {
           done: engine.turn >= to || engine.turn >= engine.over, ...(era === null ? {to} : {to_era: body.to_era})};
 }
 const settled = () => advance(20000);
-const press = label => buttons[["-era", "-10", "-1", "+1", "+10", "+era"].indexOf(label)].onclick();
+const press = label => buttons[["Start", "-era", "-10", "-1", "+1", "+10", "+era"].indexOf(label)].onclick();
 const off = () => buttons.map(b => b.disabled ? 1 : 0).join("");
 """
 
@@ -193,12 +198,45 @@ class TheTurnButtonsMoveTheSimulation(unittest.TestCase):
         self.assertEqual(out, [False, [], []])
 
     def test_each_button_goes_where_it_says(self):
-        for label, to in (("-10", 20), ("-1", 29), ("+1", 31), ("+10", 40), ("-era", 20), ("+era", 45)):
+        for label, to in (("Start", 1), ("-10", 20), ("-1", 29), ("+1", 31), ("+10", 40), ("-era", 20), ("+era", 45)):
             with self.subTest(label):
                 out = self.play(f"press('{label}'); await settled();"
                                 "console.log(JSON.stringify([state.turn, loops, errors, TURN_SEEK.step]));")
                 # The page's own loop starts again from the turn arrived at, once.
                 self.assertEqual(out, [to, [to], [], None])
+
+    def test_start_jumps_to_the_first_saved_turn_and_replaces_pending_steps(self):
+        out = self.play("""
+            engine.first = 7; state = stateNow();
+            press("+era"); press("+10"); press("Start"); await settled();
+            console.log(JSON.stringify([engine.asked.map(a => a.to), drawn, buttons[0].disabled, loops, errors]));
+        """)
+        self.assertEqual(out, [[31, 7], [[31, True], [7, True]], True, [7], []])
+
+    def test_arrows_never_flash_the_other_playback_label_even_on_turn_one(self):
+        out = self.play("""
+            engine.turn = 2; state = stateNow(); updateSpecPauseButtons();
+            for (const running of [false, true]) {
+              if (running) toggleSpecPause();
+              press("-1"); await settled(); press("+1"); await settled();
+              key("ArrowRight"); await advance(420); up("ArrowRight"); await settled();
+              key("ArrowLeft"); await advance(420); up("ArrowLeft"); await settled();
+              press("Start"); await settled(); press("+1"); await settled();
+            }
+            console.log(JSON.stringify([controls.specpause.labels, controls.collapsepause.labels, errors]));
+        """, KEYBOARD)
+        self.assertEqual(out, [["▶ Resume", "⏸\ufe0e Pause"], ["▶", "⏸\ufe0e"], []])
+
+    def test_the_playback_button_resumes_during_an_arrow_step_and_stops_a_long_move(self):
+        out = self.play("""
+            press("-1"); toggleSpecPause(); await settled();
+            const running = !specPaused;
+            toggleSpecPause(); press("+10"); await advance(150);
+            const label = controls.specpause.textContent;
+            toggleSpecPause(); await settled();
+            console.log(JSON.stringify([running, label, specPaused, state.turn, controls.specpause.textContent, errors]));
+        """)
+        self.assertEqual(out, [True, "⏸\ufe0e Pause", True, 31, "▶ Resume", []])
 
     def test_from_the_first_turn_of_an_era_minus_era_goes_to_the_one_before(self):
         out = self.play("press('-era'); await settled(); const once = state.turn;"
@@ -253,7 +291,7 @@ class TheTurnButtonsMoveTheSimulation(unittest.TestCase):
                         "syncTurnSeek({...state, trail: undefined}); const away = gone(); syncTurnSeek(state);"
                         "console.log(JSON.stringify([mid, first, last, here, away, gone()]));")
         # The list of shortcuts names the arrow keys while there are turns to go to.
-        self.assertEqual(out, ["000000", "111000", "000111", [False, False], [True, True], [False, False]])
+        self.assertEqual(out, ["0000000", "1111000", "0000111", [False, False], [True, True], [False, False]])
         page = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
         self.assertIn("  body.watching-sim .shortcut-arrows.no-turns { display: none; }", page)
 
@@ -261,7 +299,7 @@ class TheTurnButtonsMoveTheSimulation(unittest.TestCase):
         """Every game sends `tactics`, an arena or not, so it is the map that says."""
         out = self.play("syncTurnSeek(state); const game = off(); engine.script = 'battlefield'; syncTurnSeek(stateNow());"
                         "console.log(JSON.stringify([game, off()]));")
-        self.assertEqual(out, ["000000", "000001"])
+        self.assertEqual(out, ["0000000", "0000001"])
 
     def test_a_refusal_is_said_and_the_loop_goes_on(self):
         out = self.play("onSeek = () => { throw new Error('no'); }; press('+1'); await settled();"
@@ -282,16 +320,12 @@ class TheTurnButtonsMoveTheSimulation(unittest.TestCase):
 
 
 class TheDeckHoldsTheControlsInTheOrderAskedFor(unittest.TestCase):
-    """Operator, 2026-12-30: "move new game left of pause/unpause. below
-    pause/unpause and new game, lest add -era, -10, -1, +1, +10, +era buttons",
-    "move max speed: max out of the turn box and down above this new -era...
-    +era line. change the max speed label to "Speed Ceiling:"", "have the line
-    be thinner than say the new game / pause line"."""
-
     def test_the_order(self):
-        deck = PAGE[PAGE.index('<div class="spec-controls">'):PAGE.index('id="humanfooter"')]
-        labels = [">New game<", 'id="specpause"', ">Speed Ceiling:<", 'id="specspeed"',
-                  ">−era<", ">−10<", ">−1<", ">+1<", ">+10<", ">+era<"]
+        deck = PAGE[PAGE.index('<div class="side-scroll">'):PAGE.index('id="humanfooter"')]
+        labels = ["What is this? · How to watch", 'id="seek-row"', "data-seek-start", ">Start</button>",
+                  ">−era<", ">−10<", ">−1<", ">+1<", ">+10<", ">+era<",
+                  'id="unittail"', 'id="unitfuture"', ">Speed Ceiling:<", 'id="specspeed"',
+                  'id="restart-sim"', ">New game<", 'id="specpause"']
         at = [deck.index(label) for label in labels]
         self.assertEqual(at, sorted(at))
         self.assertEqual(PAGE.count('id="specspeed"'), 1)

@@ -106,7 +106,8 @@ async function download(wasmUrl) {
 
 // A module of the engine's, asked for until it is here. `about` goes with
 // all the page is told of it. With `keep` its bytes are given back as well,
-// and with no `imports` they are all that is wanted.
+// and with no `imports` they are all that is wanted; a `keep` that can be called
+// is shown what there is each time more of it comes.
 async function arrived(url, imports = {}, about = {}, keep = false) {
   for (let attempt = 0; ; attempt += 1) {
     try {
@@ -138,11 +139,11 @@ function retryable(error) {
 }
 
 // The download that is on, or was last: when it began, how much of it is in,
-// and when the last of that came.
+// when the last of that came, and how often it was asked for before.
 let coming = null;
 
 async function downloadOnce(wasmUrl, attempt, imports, about, keep) {
-  const since = performance.now(), came = coming = { since, bytes: 0, at: since };
+  const since = performance.now(), came = coming = { since, bytes: 0, at: since, attempt };
   const abort = new AbortController();
   let stalled = false;
   let timer = 0;
@@ -192,6 +193,7 @@ async function downloadOnce(wasmUrl, attempt, imports, about, keep) {
         came.bytes += part.value.byteLength;
         came.at = performance.now();
         if (keep) kept.push(part.value);
+        if (keep.call) keep(kept, came.bytes);
         watch();
         tell({ ...about, attempt, bytes: came.bytes + (about.had || 0) }, false);
       }
@@ -239,9 +241,16 @@ function laidOut(pieces) {
 // over to it when it comes; and then to the third, which has its functions
 // whole. The others fill in what that lacks. The page names them before its first
 // request (`engineHalves`), when its browser holds no engine this build's can
-// be made from. The world plays from the moment the first is in, and the
-// others are fetched behind it, one after the other, each as the difference
-// from those before it.
+// be made from. The others are fetched behind the first, one after the other,
+// each as the difference from those before it.
+//
+// The first is of use before all of it is in. A world has to be made before it
+// can play, a tenth of a second on a fast computer and half a second on a slow
+// one, and the engine's thread had nothing to do while the line brought what the
+// turns want. So that file has three stages one after the other (`stagesOf`), and
+// is read as it comes: on the first the world is made, on the second it takes
+// its first turns, and the third is all of that part. (2026-12-31: at 5 Mbit/s
+// a world plays 0.7 s sooner for it, at 100 Mbit/s 0.08 s.)
 //
 // How far a watched opening goes on the parts that are in is known (`turns`),
 // and it is not asked for the turn after that until the next part is in. A
@@ -260,7 +269,8 @@ function laidOut(pieces) {
 // The parts that are cut to a world's first turns (`cut` says how many they are)
 // are soon over, and a computer compiles anew what runs on each: on the second
 // 4 to 11% of all the work to turn 30. So where the next is in at once anyway
-// (`SOON`), the game goes from the first straight to the third.
+// (`SOON`), the game goes from the first straight to the third, and from the
+// first part's first stage straight to its last (`NOW`).
 //
 // A part that is not to be had (the site was published anew since the page was
 // opened) leaves an engine that would stop sooner or later, so the whole one
@@ -273,22 +283,47 @@ function laidOut(pieces) {
 // of some days ago has the difference to the first part alone, and the others
 // as a first visit has them: `versions` says how many are made of the old one.
 let halves = null;
-const SOON = 300;
+const SOON = 300, NOW = 80;
+// What a watched opening asks by itself, and all that is asked of a stage before
+// the last (`stagesOf`): what else a visitor or another page of the site may ask
+// first waits for the whole of the first part, which is made for that as well,
+// and everything asked after it waits behind it.
+const OPENS = new RegExp("^GET /(runtime|machine-metrics|gene-program|live-pause" +
+  "|state\\?(have=\\d+:\\d+:0:\\d+(&sight=tiles)?(&paths=[01])?|painted=&viewer=[^&]*&think=0&planet=1&baked=[\\d:]+)) $" +
+  "|^POST /(pace \\{.*\"state\":false\\}|spectator-status \\{\"paused\":false\\})$");
 // While parts are still to come: `asked`, every request so far; `rest`, the
 // arrival of the last of them; `next`, of the next; `turns`, how far a watched
 // opening goes on the parts so far, and then on each one more; `due`, in how
 // many ms the next will be in; `gone`, when a watched world last went on;
 // `waiting`, that something waits for the rest and will go on to the new engine
-// itself; `whole`, the engine that came in their place.
+// itself; `whole`, the engine that came in their place; `staged`, that the first
+// part is not all in; `opens`, that it may be asked meanwhile (`OPENS`);
+// `plays`, that a world has something to go on.
 let behind = null;
 
-async function inHalves(wasmUrl, { parts: [first, ...later], bytes, turns, cut = 1, held, from, versions }) {
-  const began = performance.now(), in_ = [];
-  let older = from;
-  const [one, old] = await Promise.all([arrived(first, from ? null : {}, { of: bytes[0] }, true), from && engineHeld(from)]);
-  const took = performance.now() - began;
+async function inHalves(wasmUrl, { parts: [first, ...later], bytes, opens, turns, cut = 1, held, from, versions }) {
+  // How long this thread was at work since then: what came meanwhile lay there
+  // unseen, and the line is no slower for it.
+  const spent = busyMs, worked = () => busyMs - spent + putIn;
+  let putIn = 0;
+  const began = performance.now(), in_ = [], stages = [bytes[0]].flat(), sizes = bytes.flat(), come = [];
+  let older = from, took = 0, end = stages.length > 1 ? 5 + 4 * stages.length : 0;
+  const ends = stages.map((size) => end += size), of = sizes.slice(1).reduce((sum, size) => sum + size, 0);
+  // The first file, and each of its stages as soon as that is in.
+  const pieces = stages.map(() => new Promise((resolve) => { come.push(resolve); })), about = { of: end };
+  let seen = 0;
+  const file = arrived(first, null, about, (kept, size) => {
+    if (kept[0][0] === 31 || size < ends[seen]) return;
+    const all = stagesOf(laidOut(kept));
+    while (size >= ends[seen]) come[seen](all[seen++]);
+  }).then(async (one) => {
+    took = performance.now() - began - worked();
+    stagesOf(await unzipped(one.bytes)).forEach((piece, at) => come[at](piece));
+  });
+  const piece = (at) => Promise.race([pieces[at], file.then(() => pieces[at])]);
   const laid = async (sent) => {
-    const part = partOf(in_, older ? await unzipped(sent) : sent);
+    const plain = older ? await unzipped(sent) : sent, from_ = performance.now(), part = partOf(in_, plain);
+    putIn += performance.now() - from_;
     if (older && await versionOf(part) !== versions[in_.length - 1]) throw new Error("the patched engine is not this build's");
     in_.push(part);
     // The others are the differences from this build's own parts.
@@ -298,28 +333,41 @@ async function inHalves(wasmUrl, { parts: [first, ...later], bytes, turns, cut =
     }
     return part;
   };
-  if (from) {
-    in_.push(old);
-    Object.assign(one, await WebAssembly.instantiate(await laid(one.bytes), {}));
-  } else in_.push(one.bytes);
+  const [sent, old] = await Promise.all([piece(0), from && engineHeld(from)]);
+  if (old) in_.push(old);
+  const one = await WebAssembly.instantiate(await laid(sent), {});
   let runs = one.instance.exports;
   // All the parts in this browser's cache: nothing is gained by a start on one.
-  const now = behind = { asked: [], rest: null, next: null, turns: [...turns], due: () => 0, gone: -Infinity, waiting: held, whole: null };
+  const now = behind = { asked: [], rest: null, next: null, turns: [...turns], due: () => 0, gone: -Infinity, waiting: held, whole: null,
+    staged: stages.length > 1, opens, plays: false };
+  // The page counts this as the first part being in.
+  const plays = () => {
+    now.plays = true;
+    Object.assign(about, { behind: true, of, had: -ends[0] });
+    tell({ attempt: coming.attempt, done: true });
+  };
+  if (!now.staged) plays();
   now.rest = (async () => {
-    const modules = [one.module], of = bytes.slice(1).reduce((sum, size) => sum + size, 0);
-    let had = 0, attempt = 0, come = null, passed = 0;
-    for (const [at, url] of later.entries()) {
-      if (!come) now.next = new Promise((resolve) => { come = resolve; });
+    const modules = [one.module];
+    let next = null, passed = 0;
+    for (let at = 1; at < sizes.length; at++) {
+      if (!next) now.next = new Promise((resolve) => { next = resolve; });
+      if (at === stages.length) await file;
       // By the pace of the line from when the first was asked for to the last
       // that came. (A line that has stopped holds the world up no longer than
       // it was expected to: it goes on to the last turn it can.)
-      const size = bytes[at + 1], pace = () => (took + coming.at - coming.since) / (bytes[0] + coming.bytes);
-      now.due = () => (size - coming.bytes) * pace() - (performance.now() - coming.at);
-      const part = await arrived(url, null, { behind: true, of, had });
+      const within = at < stages.length, goal = within ? ends[at] : sizes[at];
+      const pace = () => (within ? coming.at - began - worked() : took + coming.at - coming.since) / ((within ? 0 : end) + coming.bytes);
+      now.due = () => (goal - coming.bytes) * pace() - (performance.now() - coming.at);
+      const had = sizes.slice(1, at).reduce((sum, size) => sum + size, 0);
+      const part = within ? { bytes: await piece(at) } : await arrived(later[at - stages.length], null, { behind: true, of, had });
       const sent = await laid(part.bytes);
-      had += size;
-      attempt = part.attempt;
-      if (at + 1 < cut && (held || bytes[at + 2] * pace() < SOON)) {
+      // A stage is passed over only where the next is as good as there (what
+      // came while this thread was at work has still to be read): no first turn
+      // is kept waiting to save the computer work.
+      const soon = at + 1 < stages.length ? !opens || (ends[at + 1] - coming.bytes) * pace() < NOW
+        : at >= stages.length && sizes[at + 1] * pace() < SOON;
+      if (at < cut && (held || soon)) {
         passed++;
         continue;
       }
@@ -331,26 +379,28 @@ async function inHalves(wasmUrl, { parts: [first, ...later], bytes, turns, cut =
         runs = exports;
       }
       // (Another engine is made without those that are cut but the first.)
-      if (at + 1 >= cut) modules.push(module);
+      if (at >= cut) modules.push(module);
       now.turns.splice(0, passed + 1);
       passed = 0;
-      come();
-      come = null;
+      now.staged = at + 1 < stages.length;
+      if (!now.plays) plays();
+      next();
+      next = null;
     }
     compiled = modules;
     behind = null;
-    tell({ behind: true, attempt, held: true, ...(from && { patched: true }) });
+    tell({ behind: true, attempt: coming.attempt, held: true, ...(from && { patched: true }) });
   })().catch(async (error) => {
-    now.whole = await arrived(wasmUrl, {}, { behind: true });
+    now.whole = await arrived(wasmUrl, {}, now.plays ? { behind: true } : {});
     compiled = now.whole.module;
+    if (!now.plays) plays();
     behind = null;
     tell({ behind: true, attempt: now.whole.attempt, held: true, whole: true, why: String((error && error.message) || error) });
     if (!now.waiting) await (ready = askedAgain(now));
   });
   // Told to the page above, and to whatever request comes to need it.
-  now.rest.catch(() => { now.turns = []; });
+  now.rest.catch(() => { now.turns = []; now.staged = false; });
   if (held) await now.rest;
-  tell({ attempt: one.attempt, done: true });
   // (Asked for when it is put to work, and the second may be in by then.)
   return now.whole || { module: compiled || one.module, get instance() { return { exports: runs }; } };
 }
@@ -358,11 +408,15 @@ async function inHalves(wasmUrl, { parts: [first, ...later], bytes, turns, cut =
 // How many ms a watched world that is asked to go on from a turn
 // (`/state?have=SEED:TURN:`) is held for the next part's sake: until it is in,
 // if the parts that are in were not made for the turn, and else its share of
-// the time until then.
-function heldFor(method, path) {
+// the time until then. (Their parts are made for a page that has the engine play
+// a turn ahead of each, `paths=1`, and one that has more of them played is that
+// much further on.) And whatever a stage is not made for, until there is one that
+// is.
+function heldFor(method, path, body) {
+  if (behind && behind.staged && !(behind.opens &&= OPENS.test(`${method} ${path} ${body || ""}`))) return Infinity;
   const from = behind && method === "GET" && /^\/state\?have=\d+:(\d+):/.exec(path);
   if (!from) return 0;
-  const left = behind.turns[0] - from[1];
+  const left = behind.turns[0] - from[1] - Math.max(0, (/&paths=([2-5])\b/.exec(path)?.[1] ?? 1) - 1);
   if (left <= 0) return Infinity;
   const share = behind.due() / left - (performance.now() - behind.gone);
   if (share > 0) return share;
@@ -410,6 +464,17 @@ async function answered(asked) {
   }
 }
 
+// The stages of the first part as it was sent: the engine as far as a world is
+// made on it, as far as its first turns go, and all of that part, each the
+// difference from those before it. In front stand how many they are and their
+// sizes. (Nothing else is sent so, and is one by itself.)
+function stagesOf(sent) {
+  if (sent[0] !== 67 || sent[2] !== 83) return [sent];
+  const view = new DataView(sent.buffer, sent.byteOffset), count = sent[4];
+  let at = 5 + 4 * count;
+  return Array.from({ length: count }, (_, which) => sent.subarray(at, at += view.getUint32(5 + 4 * which, true)));
+}
+
 // A part of the engine as it runs, from the one that was sent and those `before`
 // it. The first is sent as it is, and so were all of them until 2026-12-31;
 // since then each other is sent as the difference from the ones before it, laid
@@ -423,7 +488,7 @@ const partOf = (before, sent) => sent[0] === 67 ? applyEngineDelta(laidOut(befor
 // the engine says of its rare branches lies in the first that says anything.
 function wholeEngine(...sent) {
   const modules = [];
-  for (const one of sent) modules.push(partOf(modules, one));
+  for (const one of sent.flatMap(stagesOf)) modules.push(partOf(modules, one));
   const [first, ...later] = modules;
   const number = (bytes, at) => {
     let value = 0, scale = 1;
@@ -767,8 +832,12 @@ function adopt(module, memory) {
 }
 
 // The same engine from its beginning, with no world in it: what a page asks
-// for when the one it had has stopped. Nothing is downloaded or compiled.
-function afresh() {
+// for when the one it had has stopped. Nothing is downloaded or compiled. A
+// thread that has no engine is handed another's `module` for it, which is
+// that engine's code as far as it is compiled (`shim.js`, "the next visit's
+// world").
+function afresh(module) {
+  if (module) compiled = module;
   ready = (async () => {
     if (behind) {
       behind.waiting = true;
@@ -883,7 +952,7 @@ self.onmessage = async (event) => {
       return;
     }
     if (fork === "fresh") {
-      await afresh();
+      await afresh(event.data.module);
       self.postMessage({ id, ok: true, answer: null });
       return;
     }
@@ -894,15 +963,18 @@ self.onmessage = async (event) => {
     for (let waited; ;) {
       await (waited = boot(wasmUrl));
       if (waited !== ready) continue;
-      const wait = fork ? 0 : heldFor(method, path);
+      const wait = fork ? 0 : heldFor(method, path, body);
       if (!(wait > 0)) break;
       const come = Promise.race([behind.next, behind.rest]);
       if (wait < Infinity) {
         await Promise.race([come, new Promise((resolve) => setTimeout(resolve, wait))]).catch(() => {});
         continue;
       }
-      if (!held) tell({ behind: true, wanted: true });
-      held = true;
+      // (Until a world plays, the page says that of the first part.)
+      if (!held && behind.plays) {
+        held = true;
+        tell({ behind: true, wanted: true });
+      }
       await come.catch(() => {});
     }
     if (held && !(behind && behind.waiting)) tell({ behind: true, wanted: false });
@@ -912,6 +984,11 @@ self.onmessage = async (event) => {
       // everything asked meanwhile would wait for that as well.
       if (behind && event.data.idle) {
         self.postMessage({ id, ok: true, answer: null });
+        return;
+      }
+      // Only its code, for another engine from the beginning.
+      if (event.data.code) {
+        self.postMessage({ id, ok: true, answer: { module: compiled } });
         return;
       }
       // A copy is a copy of all of it.

@@ -150,7 +150,8 @@ pub(super) fn buy_lab_fuel(
 
 /// `luxury-swap-asks`: a spare copy for a luxury the seat lacks, ahead of
 /// the Gold-only ask on the same slot. `luxury-swap-asks-2` fits the spare to
-/// the partner by the board: the rival's seat holds no copy of it.
+/// the partner by the board: the rival's seat holds no copy of it. A Hot Seat
+/// table that bars Gold asks every partner a spare fits ([`hotseat_spares::swaps`]).
 pub(super) fn luxury_swap(
     ai: &AdvancedAi,
     mirror_state: &mirror::LiveMirror,
@@ -167,11 +168,22 @@ pub(super) fn luxury_swap(
         game.rules.resources.get(id.as_str())?;
         seat_of(mirror_state, state, seller).map(|seat| game.resource_access_count(seat, &id) == 0)
     };
+    let stale = ai.luxury_swap_stale_luxuries(game);
+    let takes = |player: i64, resource: &str| {
+        let refused = stale.contains(resource);
+        lacks(player, resource).map_or(refused.then_some(false), |lacks| Some(lacks && !refused))
+    };
+    let swaps = hotseat_spares::swaps::asks(state, orders, &takes);
+    if !swaps.is_empty() {
+        note_bits.push(format!("luxury_swap={}", swaps.len()));
+        orders.extend(swaps);
+        return;
+    }
     let fit = ai
         .luxury_swap_asks_2_enabled()
         .then_some(&lacks as &dyn Fn(i64, &str) -> Option<bool>);
     let swapped = if ai.luxury_asks_pay_in_strategics_2_enabled() {
-        append_luxury_swap_order_2(state, orders, fit, &ai.luxury_swap_stale_luxuries(game))
+        append_luxury_swap_order_2(state, orders, fit, &stale)
     } else {
         append_luxury_swap_order(state, orders, fit)
     };
@@ -519,6 +531,31 @@ mod tests {
         assert_eq!(orders.len(), 1);
         assert_eq!((orders[0].kind, orders[0].subject), ("buy", Some(4)));
         assert_eq!(note, ["luxury_swap=1"]);
+    }
+
+    #[test]
+    fn a_table_without_gold_swaps_a_spare_though_no_city_is_short() {
+        let mut ai = AdvancedAi::new();
+        ai.enable_luxury_swap_asks_2();
+        let (mirror, mut state) = board(3.0);
+        state.cities[0].amenities = state.cities[0].amenities_needed + 1.0;
+        state.rivals[0].our_tradeable_resources = Some([("RESOURCE_SPICES".into(), 1)].into());
+        let ask = |state: &StateSnapshot| {
+            let (mut orders, mut note) = (Vec::new(), Vec::new());
+            luxury_swap(&ai, &mirror, state, &mut orders, &mut note);
+            (orders, note)
+        };
+        assert!(ask(&state).0.is_empty());
+        state.deals = Some(serde_json::json!({
+            "v": 1, "counterparts": [{"kind": "ai", "player": 4}]
+        }));
+        state.seat.no_trading_gold = Some(true);
+        let (orders, note) = ask(&state);
+        assert_eq!(note, ["luxury_swap=1"]);
+        assert_eq!(
+            (orders[0].subject, orders[0].verb.as_deref(), orders[0].pos),
+            (Some(4), Some("LUXURY_ANY;RESOURCE_SPICES=1"), Some((0, 0)))
+        );
     }
 
     #[test]

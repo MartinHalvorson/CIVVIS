@@ -14,8 +14,12 @@
 //   the first   what the openings run in their first ten turns, and no more.
 //               The engine's code is taken in the straight stretches that are
 //               run from their first instruction to their last or not at all,
-//               and that is 22% of them (2026-12-31). It runs by itself, and
-//               the world is played on it as soon as it is in.
+//               and that is 22% of them (2026-12-31). It runs by itself.
+//               It is of use before all of it is in, for it comes in three
+//               stages, one after the other in the one file (`staged`): on the
+//               first, less than half of it to download, a world is made and
+//               no turn played; on the second it takes its first two turns;
+//               and the third is all of it.
 //   the second  the engine again, on the memory, the table and the variables
 //               of the first, with what the openings run by turn 30: a line
 //               brings the code of a turn sooner than a watched world plays
@@ -75,7 +79,8 @@
 // the engine whole, as it always was.
 //
 // A lane may be of an older revision than this script. Its page is given what
-// it knows: four parts, the first cut to thirty turns (2026-12-31), or whole
+// it knows: the first part in one (until the evening of 2026-12-31), four
+// parts, the first cut to thirty turns (that morning), or whole
 // functions in three or in two, the first of them with what an opening calls by
 // turn 30 or 100.
 
@@ -99,15 +104,21 @@ export const PARTS = ["first", "second", "third", "fourth", "fifth"];
 export const STRETCHES = "stretches";
 /// The later parts' own section: how the engine is made of them all.
 export const NOTE = "civvis.whole";
+/// What the first part begins with where it is in stages (`staged`).
+export const STAGED = "CVS1";
 
-/// How far an opening world that is watched can go on the first part, on the
-/// first two, three and four. It opens at the engine's own pace, up to fifty
-/// turns a second, and the second part comes 0.3 to 2 s after the first (10 to
-/// 1.6 Mbit/s), the third 1 to 6 s after that.
-export const LIMITS = [10, 30, 50, 100];
-/// How many of the limits have a part of their own that is cut to what is
+/// How far an opening world that is watched can go on each of the first part's
+/// stages, on all of that part, and with the second, the third and the fourth.
+/// It opens at the engine's own pace, up to fifty turns a second, and the second
+/// part comes 0.3 to 2 s after the first (10 to 1.6 Mbit/s), the third 1 to 6 s
+/// after that.
+export const LIMITS = [1, 3, 10, 30, 50, 100];
+/// How many of the limits the first part has a stage for: an engine each, laid
+/// end to end in the one file (`staged`).
+export const STAGES = 3;
+/// How many of the limits have an engine of their own that is cut to what is
 /// wanted by then (`early`). The next one has whole functions, for good.
-const CUT = 2;
+export const CUT = STAGES + 1;
 export const WATCHED_TURNS = LIMITS.at(-1);
 /// How many turns the player of one that is played ends at once.
 export const PLAYED_TURNS = 3;
@@ -119,10 +130,6 @@ export const LONG = { seed: 7701, turns: 130 };
 export const BUSY = 3000;
 /// How many bytes a stretch has to have to be worth leaving out, or copying.
 export const WORTH = 12;
-/// How many bytes of a stretch may be other in an older engine for it to be
-/// copied from there all the same, and not from the first part, where all are
-/// as they should be: another place to copy from takes about as many to say.
-const NEAR = 8;
 
 /// Chrome counts the functions of a module that are shorter than this many
 /// bytes. Where they are half of it or more it takes the module for one whose
@@ -342,26 +349,28 @@ const sha256 = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex"
 export function sorted(told, { first, begins }) {
   const functions = first.length - 1, level = new Uint8Array(begins.length).fill(LIMITS.length);
   const busy = new Uint8Array(functions), restless = new Uint8Array(functions).fill(CUT), once = new Map();
-  const presses = [], unpressed = Array.from({ length: CUT }, () => new Uint8Array(begins.length));
+  const presses = [], ten = STAGES - 1, unpressed = Array.from({ length: CUT }, () => new Uint8Array(begins.length));
   // By each limit a part is cut for: which functions had run a stretch that
   // the `other` had not, and, unless only `more` counts, the other way.
   const compare = (marks, other, more) => {
     for (let limit = 0; limit < CUT; limit++) {
       const { ran } = marks[limit], than = other[limit];
       for (let which = 0; which < functions; which++) {
-        for (let at = first[which]; at < first[which + 1] && restless[which] > limit; at++) {
-          if (ran[at] !== than[at] && (ran[at] || !more)) restless[which] = more ? 0 : limit;
+        for (let at = first[which]; at < first[which + 1] && restless[which] > (more ? ten : limit); at++) {
+          if (ran[at] !== than[at] && (ran[at] || !more)) restless[which] = more ? ten : limit;
         }
       }
     }
   };
-  for (const { long, pressed, again, marks } of told) {
+  for (const { long, pressed, again = null, marks } of told) {
     if (long) {
       marks.at(-1).calls.forEach((calls, which) => { if (calls >= BUSY) busy[which] = 1; });
       continue;
     }
     marks.forEach(({ ran }, limit) => {
-      const by = pressed === "panels" ? Math.max(CUT, limit) : limit;
+      // On the stages before the last worker.js asks only what a watched
+      // opening asks by itself (`OPENS`).
+      const by = pressed === "panels" ? Math.max(CUT, limit) : again === null ? Math.max(ten, limit) : limit;
       ran.forEach((yes, at) => { if (yes && level[at] > by) level[at] = by; });
     });
     if (pressed === "clock") presses.push(marks);
@@ -666,19 +675,31 @@ function sent(bytes, modules, parts) {
   });
 }
 
+/// Several files in one, each of use as soon as it is in: in front how many
+/// there are, and of how many bytes (`stagesOf` in worker.js).
+export function staged(files) {
+  const front = Buffer.alloc(STAGED.length + 1 + 4 * files.length, STAGED);
+  front[STAGED.length] = files.length;
+  files.forEach(({ length }, at) => front.writeUInt32LE(length, STAGED.length + 1 + 4 * at));
+  return joined([front, ...files]);
+}
+
 /// What is `known` of the engine's bytes (`eachOf`) once a module that begins
-/// at `held` is there too.
+/// at `held` is there too. What it has is copied from it, and not from one
+/// before it that has that as well: what lies together in the next lies together
+/// in the last, and takes fewer steps to say (110 KB of the parts, 2026-12-31).
 function knownWith(bytes, module, known, held) {
-  const fresh = [];
+  const fresh = [], before = [];
   for (const piece of module) {
-    if (piece.buffer === bytes.buffer) {
-      eachOf(known, piece.byteOffset - bytes.byteOffset, piece.length, (from, size, at) => {
-        if (at < 0) fresh.push([from, from + size, held + from - (piece.byteOffset - bytes.byteOffset)]);
-      });
-    }
+    const from = piece.byteOffset - bytes.byteOffset;
+    if (piece.buffer === bytes.buffer && piece.length) fresh.push([from, from + piece.length, held]);
     held += piece.length;
   }
-  return [...known, ...fresh].sort((a, b) => a[0] - b[0]);
+  fresh.sort((a, b) => a[0] - b[0]);
+  for (const [from, to, at] of known) {
+    eachOf(fresh, from, to - from, (begins, size, there) => { if (there < 0) before.push([begins, begins + size, at + begins - from]); });
+  }
+  return [...before, ...fresh].sort((a, b) => a[0] - b[0]);
 }
 
 /// For a browser that holds an older engine: the parts that are cut, and the
@@ -773,19 +794,10 @@ function difference(bytes, module, known, held, { old = null, lies = [] } = {}) 
       if (other) { changed++; data.push(other); } else alike(1);
     }
   };
-  // Whether a stretch lies in the older engine in one, all but `NEAR` bytes.
-  const near = (its, size) => {
-    let places = 0, others = 0;
-    eachOf(lies, its, size, (at, count, where) => {
-      places += where < 0 ? 2 : 1;
-      for (let along = 0; places < 2 && along < count; along++) if (bytes[at + along] !== old[where + along]) others++;
-    });
-    return places < 2 && others <= NEAR;
-  };
   for (const piece of module) {
     if (piece.buffer !== bytes.buffer) { give(piece); continue; }
     eachOf(known, piece.byteOffset - bytes.byteOffset, piece.length, (its, size, at) => {
-      if (at >= 0 && !(old && near(its, size)) || !old) copy(its, size, at, true);
+      if (at >= 0 || !old) copy(its, size, at, true);
       else eachOf(lies, its, size, (mine, count, where) => copy(mine, count, where, false));
     });
   }
@@ -813,7 +825,8 @@ export function workersWhole(source) {
   const self = { postMessage() {}, addEventListener() {} };
   const context = vm.createContext({ self, performance, setTimeout, clearTimeout, TextEncoder, TextDecoder, URL, console, WebAssembly });
   vm.runInContext(source, context, { filename: "worker.js" });
-  return typeof context.wholeEngine === "function" ? context.wholeEngine : null;
+  if (typeof context.wholeEngine !== "function") return null;
+  return Object.assign(context.wholeEngine, { stages: typeof context.stagesOf === "function" });
 }
 
 // ------------------------------------------------------------------- playing
@@ -836,15 +849,17 @@ export function asking(wasm, seed, heard = null) {
 
 /// Watches the world an engine has made, turn after turn as the page asks for
 /// them, to `turns`, and says each turn to `seen`. `drawn` is the world as a
-/// page has it that drew its map from a file, and does not ask for it.
-export function watched(ask, turns, sight = "", drawn = null, seen = () => {}) {
+/// page has it that drew its map from a file, and does not ask for it. `ahead`
+/// is what a page asks with every turn to be told where the units go next
+/// (`aheadOf`).
+export function watched(ask, turns, sight = "", drawn = null, seen = () => {}, ahead = "") {
   let state = drawn ?? ask("GET", "/state?painted=&viewer=h&think=0&planet=1"), thought = state.ai_reasoning?.cursor ?? 0;
   ask("GET", "/live-pause");
   ask("POST", "/spectator-status", { paused: false });
   seen(state.turn);
   while (!state.finished && state.turn < turns) {
     const have = `${state.seed}:${state.turn}:0:${state.frame_sequence}`;
-    const next = ask("GET", `/state?have=${have}${drawn ? "" : `&think=${thought}`}${sight}`);
+    const next = ask("GET", `/state?have=${have}${drawn ? "" : `&think=${thought}`}${state === drawn ? "" : sight}${ahead}`);
     if (next.turn === state.turn && next.frame_sequence === state.frame_sequence && !next.finished) {
       throw new Error("the world did not advance");
     }
@@ -855,31 +870,42 @@ export function watched(ask, turns, sight = "", drawn = null, seen = () => {}) {
   return state.turn;
 }
 
+/// What a page asks with every turn it watches for the units' next one
+/// (`UNIT_FUTURE_TURNS` in web/assets/app.js, one turn unless the visitor chose
+/// another): the engine plays that far ahead on a copy of the world, so the first
+/// answer has run what the turn after it will. Nothing for a page of a revision
+/// that does not ask, and its shim says which that is.
+const aheadOf = (shim) => shim.includes("&paths=") ? "&paths=1" : "";
+
 /// The worlds a first visit opens on, from a lane's own shim.js: each is asked
 /// what its page asks, in that order (seen of the seven pages, 2026-12-25, and
 /// of the front page again on 2026-12-31), and `turns` is how far it is watched.
 export function openingsOf(shim) {
   const found = /const OPENING_BANK\s*=\s*(\{.*\});$/m.exec(shim);
   if (!found) return [];
-  const bank = JSON.parse(found[1]), worlds = [];
-  const reads = ["/machine-metrics", "/gene-program", "/state?painted=&viewer=h&think=0&planet=1", "/rules"];
+  const bank = JSON.parse(found[1]), worlds = [], ahead = aheadOf(shim);
+  const reads = ["/machine-metrics", "/gene-program", `/state?painted=&viewer=h&think=0${ahead}&planet=1`, "/rules"];
+  // The marks of a map that is drawn from its file are asked for by themselves
+  // (`askOpening`). A shim of 2026-12-31 had the next turn played for them too.
+  const marks = shim.includes("withoutPaths") ? "" : ahead;
   const pace = { ...bank.settings, state: false };
   for (const seed of Object.keys(bank.seeds)) {
     // The map is drawn from its file, so the page asks for its tile marks and
-    // goes on from there: neither the whole world nor the rules.
-    worlds.push({ page: "", again: +seed, seed: +seed, turns: WATCHED_TURNS, play(ask) {
+    // goes on from there, as the file has the world: neither the whole of it
+    // nor the rules.
+    worlds.push({ page: "", ahead, again: +seed, seed: +seed, turns: WATCHED_TURNS, play(ask) {
       ask("GET", "/runtime");
       ask("POST", "/pace", pace);
       ask("GET", "/machine-metrics");
       ask("GET", "/gene-program");
-      ask("GET", `/state?painted=&viewer=h&think=0&planet=1&baked=${seed}:1:0:0`);
-      return ask("GET", `/state?have=${seed}:1:0:0`);
+      ask("GET", `/state?painted=&viewer=h&think=0${marks}&planet=1&baked=${seed}:1:0:0`);
+      return { seed: +seed, turn: 1, frame_sequence: 0 };
     } });
   }
   // A page whose file did not come asks for all of it. One world tells what
   // that takes.
   for (const seed of Object.keys(bank.seeds).slice(0, 1)) {
-    worlds.push({ page: "", whole: true, seed: +seed, turns: WATCHED_TURNS, play(ask) {
+    worlds.push({ page: "", ahead, whole: true, seed: +seed, turns: WATCHED_TURNS, play(ask) {
       ask("GET", "/runtime");
       ask("POST", "/pace", pace);
       for (const read of reads) ask("GET", read);
@@ -888,7 +914,7 @@ export function openingsOf(shim) {
   for (const [page, world] of Object.entries(bank.modes ?? {})) {
     const made = JSON.parse(world.preset), seen = Number.isSafeInteger(world.view);
     for (const seed of Object.keys(world.seeds)) {
-      worlds.push({ page, seed: +seed, turns: made.spectate === true ? WATCHED_TURNS : 0, play(ask) {
+      worlds.push({ page, ahead, seed: +seed, turns: made.spectate === true ? WATCHED_TURNS : 0, play(ask) {
         ask("POST", "/new", { ...made, state: false });
         if (seen) ask("POST", "/view", { player: world.view, state: false });
         ask("POST", "/pace", { between_game_countdown_ms: bank.settings.between_game_countdown_ms, state: false });
@@ -925,7 +951,7 @@ const pressedAt = (pressed, turn) => pressed === "panels" ? (turn % 6 === 3 ? PA
 /// tools/engine_hints.mjs counts.
 const worldsOf = (shim) => [...openingsOf(shim).flatMap((world) => world.again === undefined ? [world]
   : [world, { ...world, stirred: 1, turns: LIMITS[CUT - 1] }, { ...world, stirred: 2, turns: LIMITS[CUT - 1] }, { ...world, again: undefined, stirred: 1, pressed: "clock" }]),
-  ...openingsOf(shim).filter((world) => world.again !== undefined).slice(0, 3).map((world) => ({ ...world, again: undefined, stirred: 1, pressed: "panels" })), { long: true, seed: LONG.seed, turns: LONG.turns, play(ask) {
+  ...openingsOf(shim).filter((world) => world.again !== undefined).slice(0, 3).map((world) => ({ ...world, again: undefined, stirred: 1, pressed: "panels" })), { long: true, ahead: aheadOf(shim), seed: LONG.seed, turns: LONG.turns, play(ask) {
   ask("POST", "/new", { seed: LONG.seed, num_players: 6, num_city_states: 9, width: 74, height: 46, map_script: "continents",
     map_topology: "planet", game_speed: "online", max_turns: 250, spectate: true, paused: false, force: true });
   ask("POST", "/pace", { ms: 0, paused: false });
@@ -935,7 +961,7 @@ const worldsOf = (shim) => [...openingsOf(shim).flatMap((world) => world.again =
 /// parts, `first` the engine's where it takes notes (`placeNotes`), and `most`
 /// a turn to stop at. `marks` is how it stood at each of the limits: what it
 /// had answered, and what it had run.
-async function playedOne({ seed, play, turns = 0, long, again = null, stirred = 0, pressed }, { modules, first = null, most = Infinity }) {
+async function playedOne({ seed, play, turns = 0, long, ahead, again = null, stirred = 0, pressed }, { modules, first = null, most = Infinity }) {
   const wasm = await together(...modules), notes = first ? placeNotes(wasm, first) : null, heard = crypto.createHash("sha256"), plain = asking(wasm, seed, heard), marks = [];
   // Before every request the engine is asked for room that is never given
   // back, more or less of it: no two visitors' memories are alike.
@@ -956,7 +982,7 @@ async function playedOne({ seed, play, turns = 0, long, again = null, stirred = 
         try { ask(...asked); } catch (error) { if (error instanceof WebAssembly.RuntimeError) throw error; }
       }
       while (marks.length < LIMITS.length && now >= LIMITS[marks.length]) mark();
-    });
+    }, ahead);
   }
   while (marks.length < LIMITS.length) mark();
   if (notes && long) marks.at(-1).calls = notes().calls;
@@ -1062,12 +1088,13 @@ export async function publish(lane, { say = () => {}, worlds = null, cache = nul
   // two, one and the others, or none by itself. Which part of those with whole
   // functions has what is wanted by each limit, and by none:
   // And one that knows of no fifth part has one that is cut, to the second of
-  // the limits.
-  const { level, busy, restless } = wanted, revision = whole.length || (shim.includes("table.fifth") ? 0 : 3);
-  const has = [[0, 0, 0, 1, 2], [0, 0, 1, 1, 2], [0, 0, 0, 0, 1], [0, 0, 0, 1, 2]][revision];
+  // the limits. One that takes the first in stages has a function for that.
+  const { level, busy, restless } = wanted, revision = whole.length || (whole.stages ? 4 : shim.includes("table.fifth") ? 0 : 3);
+  const has = [[0, 0, 0, 0, 0, 1, 2], [0, 0, 0, 0, 1, 1, 2], [0, 0, 0, 0, 0, 0, 1], [0, 0, 0, 0, 0, 1, 2], [0, 0, 0, 0, 0, 1, 2]][revision];
   const when = short(engine, engine.bodies.map((_, which) => busy[which] ? 0 : has[level[engine.first[which]]]));
-  const cuts = [[0, 1], [], [], [1]][revision].map((limit) => early(engine, level, restless, limit));
-  const { parts, files, functions, shortened, links } = halved(engine, when, cuts);
+  const cuts = [[2, 3], [], [], [3], [0, 1, 2, 3]][revision].map((limit) => early(engine, level, restless, limit));
+  const { parts, files: apart, functions, shortened, links } = halved(engine, when, cuts);
+  const stages = revision === 4 ? STAGES : 1, files = stages > 1 ? [staged(apart.slice(0, stages)), ...apart.slice(stages)] : apart;
   if (cuts.length && listsOf(engine) === null) say("   ::warning::the allocator's lists were not found in the engine (src/pools.rs); an opening may wait for its second part");
   if (parts.length < 2 || !parts.every((part) => WebAssembly.validate(part))) throw new Error("a part of the engine is not a valid module");
   if (Buffer.compare(whole(...files), bytes) !== 0) throw new Error("worker.js does not make the engine of its parts");
@@ -1076,7 +1103,7 @@ export async function publish(lane, { say = () => {}, worlds = null, cache = nul
   // A fresh count has already played these on the whole engine. When reusing
   // counts, play the two originals alongside the checks.
   const modules = await Promise.all(parts.map((part) => WebAssembly.compile(part)));
-  const goes = [[0, 1, 2, 3], [1, 3], [3], [1, 2, 3]][revision].slice(0, parts.length - 1);
+  const goes = [[2, 3, 4, 5], [3, 5], [5], [3, 4, 5], [0, 1, 2, 3, 4, 5]][revision].slice(0, parts.length - 1);
   const again = [...goes.map((limit, at) => ({ at: examples[0], modules: modules.slice(0, at + 1), most: LIMITS[limit] })), { at: examples[1], modules }];
   if (kept) {
     const one = [await WebAssembly.compile(bytes)];
@@ -1107,6 +1134,7 @@ export async function publish(lane, { say = () => {}, worlds = null, cache = nul
   });
   if (cuts.length && shim.includes(STARTS)) fs.writeFileSync(path.join(folder, STRETCHES), Buffer.concat(cuts));
   table.bytes = files.map((part) => part.length);
+  if (stages > 1) table.bytes[0] = apart.slice(0, stages).map((stage) => stage.length);
   // How far a watched opening goes on the parts up to each but the last.
   if (whole.length < 2) table.turns = goes.map((limit) => LIMITS[limit]);
   // And how many are soon over, if the thread asks (`inHalves`).
@@ -1114,7 +1142,7 @@ export async function publish(lane, { say = () => {}, worlds = null, cache = nul
   fs.writeFileSync(shimPath, shim.replace(PLACEHOLDER, () => `const ENGINE_HALVES = ${JSON.stringify(table)};`));
   const number = (value) => value.toLocaleString("en-US");
   say(`   ${played.length} worlds ${kept ? "from cached counts" : "counted"}: `
-    + files.map((part, at) => `${number(functions[at])} functions ${PARTS[at]} (${number(part.length)} bytes)`).join(", ")
+    + apart.map((part, at) => `${number(functions[at])} functions ${PARTS[Math.max(0, at + 1 - stages)]} (${number(part.length)} bytes)`).join(", ")
     + `, ${number(links)} called across${shortened ? `, ${number(shortened)} shortened` : ""}`);
   return { table, functions, shortened, links };
 }
