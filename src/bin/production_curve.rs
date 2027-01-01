@@ -907,8 +907,9 @@ mod tests {
 
     #[test]
     fn parse_force_tags_splits_commas_newlines_and_comments() {
-        let parsed = parse_force_tags("alpha, beta # note\ngamma\n# full comment\ndelta");
-        assert_eq!(parsed, vec!["alpha", "beta", "gamma", "delta"]);
+        let parsed =
+            parse_force_tags("tag-one, tag-two # note\ntag-three\n# full comment\ntag-four");
+        assert_eq!(parsed, vec!["tag-one", "tag-two", "tag-three", "tag-four"]);
     }
 
     #[test]
