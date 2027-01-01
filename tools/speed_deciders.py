@@ -6,10 +6,12 @@
     python3 tools/speed_deciders.py OLD NEW --games /tmp/games --rounds 2 --complete-file
 
 The default plays each frame as it arrives, through the live check's last turn.
+With --all-frames it continues through every playable frame in file order,
+including replans and reloads. Terminal exports stay in the log.
 With --complete-file the worker sees the entire journal and answers the last
 nonterminal board of each eligible turn. That measures historical replay.
-Both use this checkout's live genes for the recorded lane. Only the worker
-is counted. A changed reply, verdict or explanation invalidates the reading.
+All modes use this checkout's live genes for the recorded lane. Only the
+worker is counted. A changed reply, verdict or explanation invalidates the reading.
 Both workers must identify the requested turn and frame in each decision.
 """
 
@@ -36,7 +38,9 @@ class Reading(NamedTuple):
     counts: dict[str, int]
 
 
-def measure(binary: Path, log: Path, complete: bool) -> Reading:
+def measure(binary: Path, log: Path, complete: bool, *, all_frames: bool = False) -> Reading:
+    if complete and all_frames:
+        raise ValueError("a complete file cannot be replayed incrementally")
     lane = log.name.partition("--")[0]
     with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryFile("w+") as said:
         command = [str(speed_ab.COUNTER), "-l", *live.worker_command(binary, folder, lane), "--explain"]
@@ -48,7 +52,8 @@ def measure(binary: Path, log: Path, complete: bool) -> Reading:
             replies, trouble = live.play(command, frames, said, full_replies=True)
         else:
             with gzip.open(log, "rt", encoding="utf-8") as source, path.open("w", encoding="utf-8") as events:
-                frames = live.growing_frames(source, events)
+                frames = live.growing_frames(source, events, None if all_frames else live.LAST_TURN,
+                                             skip_terminal=all_frames)
                 replies, trouble = live.play(command, frames, said, full_replies=True)
         if trouble or not replies:
             raise ValueError(f"{log.name} with {binary}: {trouble or 'no recorded boards'}")
@@ -61,7 +66,8 @@ def measure(binary: Path, log: Path, complete: bool) -> Reading:
     return Reading(replies, [line for line in lines if line.startswith("[why]")], counts)
 
 
-def compare(old: Path, new: Path, logs: list[Path], rounds: int, complete: bool) -> None:
+def compare(old: Path, new: Path, logs: list[Path], rounds: int, complete: bool,
+            *, all_frames: bool = False) -> None:
     if not logs or rounds < 1:
         raise ValueError("need at least one recording and one round")
     totals = [Counter(), Counter()]
@@ -70,7 +76,7 @@ def compare(old: Path, new: Path, logs: list[Path], rounds: int, complete: bool)
         for i, log in enumerate(logs):
             # Alternate the first worker, including on the same file next round.
             order = (1, 0) if (i + repeat) % 2 else (0, 1)
-            pair = {side: measure((old, new)[side], log, complete) for side in order}
+            pair = {side: measure((old, new)[side], log, complete, all_frames=all_frames) for side in order}
             if pair[0].replies != pair[1].replies:
                 raise ValueError(f"{log.name}: replies differ")
             if pair[0].reasons != pair[1].reasons:
@@ -80,7 +86,11 @@ def compare(old: Path, new: Path, logs: list[Path], rounds: int, complete: bool)
             replies += len(pair[0].replies)
             reasons += len(pair[0].reasons)
 
-    mode = "complete files" if complete else f"growing logs through turn {live.LAST_TURN}"
+    mode = f"growing logs through turn {live.LAST_TURN}"
+    if all_frames:
+        mode = "growing logs, all playable frames"
+    elif complete:
+        mode = "complete files"
     print(f"{mode} (games={len(logs)}, rounds={rounds}), {replies:,} replies and {reasons:,} reason lines matched")
     for name in ("instructions", "cycles"):
         before, after = (total[name] for total in totals)
@@ -93,7 +103,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("new", type=Path)
     parser.add_argument("--games", required=True, type=Path, help="directory made by live_decisions.py games")
     parser.add_argument("--rounds", type=int, default=1)
-    parser.add_argument("--complete-file", action="store_true", help="decide one board per turn on a finished log")
+    workload = parser.add_mutually_exclusive_group()
+    workload.add_argument("--all-frames", action="store_true", help="play every nonterminal frame in file order")
+    workload.add_argument("--complete-file", action="store_true", help="decide one board per turn on a finished log")
     args = parser.parse_args(argv)
     if sys.platform != "darwin" or not speed_ab.COUNTER.is_file():
         parser.error("worker instruction counts require /usr/bin/time -l on a Mac")
@@ -101,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
         if filecmp.cmp(args.old, args.new, shallow=False):
             print("Identical executables. This measures repeatability only.")
         compare(args.old.resolve(), args.new.resolve(), sorted(args.games.glob("*--*.gz")),
-                args.rounds, args.complete_file)
+                args.rounds, args.complete_file, all_frames=args.all_frames)
     except (OSError, EOFError, ValueError) as error:
         print(f"No measurement: {error}", file=sys.stderr)
         return 1
