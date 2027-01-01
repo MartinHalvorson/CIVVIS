@@ -1166,7 +1166,7 @@ clock += 9000; draw(frameAt(600)); state = {...state, view_player: 3}; assert.eq
             "// ---- WebGL 2 batched globe overlays on lean pages",
             "// ---- A page that cannot hold its frame rate",
         )
-        self.check_js(overlay_src + """
+        self.check_js(between(setup, "const ROUTE_INK =", "function flatRouteScale(") + overlay_src + """
 let fine = 1, sel = null, mapSearchQuery = "", mapSearchCivId = null, sitePick = null, mapLens = null, lensWrites = false;
 const HEALTH_FIGURE_MIN_DEVICE_PX = 6, unitFlagFineness = () => fine;
 const planetLensWrites = () => lensWrites;
@@ -1270,11 +1270,14 @@ planetGpuOverlayFlush();
 assert.equal(depthMaskCalls, 0);
 // A step that goes on from the one before it says so, and does not ink their shared end twice.
 const near = (got, want) => assert.ok(got.length === want.length && got.every((v, i) => Math.abs(v - want[i]) < 1e-6), `${got}`);
-near(sent[1].filter((_, i) => i % 11 === 8), [2.6, -2.6, 1.3, -1.3]);
+near(sent[1].filter((_, i) => i % 11 === 8), [3.4, -3.4, 2, -2]);
 // It is as full at its two ends as the canvas's gradient makes it, "66" and "e6".
-const ends = sent[1].filter((_, i) => i % 11 > 8), full = sent[1][7];
-[0x66, (0x66 + 0xe6) / 2, (0x66 + 0xe6) / 2, 0xe6].forEach((want, i) =>
-  assert.ok(Math.abs(full * ends[i] - .5 * want / 255) < 1e-6, `${full * ends[i]}`));
+const ends = sent[1].filter((_, i) => i % 11 > 8);
+for (const [pass, alpha] of [.5, .625].entries()) {
+  const full = sent[1][pass * 22 + 7];
+  [0x66, (0x66 + 0xe6) / 2, (0x66 + 0xe6) / 2, 0xe6].forEach((want, i) =>
+    assert.ok(Math.abs(full * ends[pass * 4 + i] - alpha * want / 255) < 1e-6));
+}
 // Flags and bars go in the order they were painted: textured (0) flags, then solid (-1) bars.
 assert.deepEqual(sent[2].filter((_, i) => i % 12 === 6).map(u => u < 0 ? "bar" : "flag"),
   ["flag", "flag", "flag", "bar", "bar", "bar", "bar", "bar"]);
@@ -1475,9 +1478,14 @@ const trail = (owner, turn, ...names) => ({owner, turn, path: names.map(name => 
 const draw = (...trails) => { queued.length = 0; state = {turn: 20, unit_move_trails: trails}; drawPlanetUnitMovementTails(cellByKey, null, 1); return queued; };
 // Down the line from its first point to its last, whatever way the steps between them turn.
 const [bent] = draw(trail(1, 20, "a", "b", "c", "d"));
-assert.deepEqual(bent.segs, [100,100,200,100, 200,100,200,200, 200,200,300,200]);
-assert.deepEqual(bent.along, [0, .4, .4, .6, .6, 1]);
-assert.deepEqual(bent.joined, [false, true, true]);
+// Straight legs meet the rounded corners 10 px before and after each turn.
+assert.deepEqual(bent.segs.slice(0, 4), [100,100,190,100]);
+assert.deepEqual(bent.segs.slice(20, 24), [200,110,200,190]);
+assert.deepEqual(bent.segs.slice(-4), [210,200,300,200]);
+assert.deepEqual(bent.along.slice(0, 2), [0, .36]);
+assert.deepEqual(bent.along.slice(-2), [.64, 1]);
+assert.equal(bent.joined[0], false);
+assert.ok(bent.joined.slice(1).every(Boolean));
 assert.deepEqual([bent.trim, bent.color, bent.alpha], ["#00ff01", "#ff0001", .75]);
 // Two stretches either side of the horizon are two ramps, and so are two trails of one owner and age.
 const [split] = draw(trail(1, 20, "a", "b", "back", "c", "d"));
@@ -1493,15 +1501,26 @@ assert.deepEqual(loop.along, [.75, .75, .75, .75]);
 // Older is fainter, too old is gone, and one point is not a trail.
 assert.ok(Math.abs(draw(trail(1, 16, "a", "b"))[0].alpha - .375) < 1e-9);
 assert.equal(draw(trail(1, 13, "a", "b"), trail(1, 20, "a", "back")).length, 0);
-// The first 100 px leg ends 1 px into a dash. The other 3 px turn the corner.
+// The dash starts at the real destination and continues around a bend.
+// Clipping off the destination leaves the same dashes without the arrow.
 const UNIT_FUTURE_TURNS = 1;
-state = {turn: 20, current: 0, unit_future_paths: [trail(1, 20, "a", "b", "c")]};
-drawPlanetUnitMovementTails(cellByKey, null, 1);
-const [dashed] = queued;
-assert.deepEqual(dashed.segs.slice(0, 8), [100,100,104,100,109,100,113,100]);
-assert.deepEqual(dashed.segs.slice(44, 52), [199,100,200,100,200,100,200,103]);
-assert.deepEqual(dashed.joined.slice(11, 14), [false, true, false]);
-assert.ok(dashed.along[0] > dashed.along.at(-1));
+function preview(...names) {
+  queued.length = 0;
+  state = {turn: 20, current: 0, unit_future_paths: [trail(1, 20, ...names)]};
+  drawPlanetUnitMovementTails(cellByKey, null, 1);
+  return queued[0];
+}
+const dashed = preview("a", "b", "c");
+assert.deepEqual(dashed.segs.slice(0, 12), [200,200,203.6,195.4, 200,200,196.4,195.4, 200,200,200,194]);
+assert.deepEqual(dashed.segs.slice(12, 16), [200,187,200,181]);
+assert.ok(dashed.along[0] < dashed.along.at(-1));
+const clipped = preview("a", "b", "c", "back");
+assert.deepEqual(clipped.segs, dashed.segs.slice(8));
+assert.equal(clipped.joined[0], false);
+assert.ok(clipped.joined.some(Boolean));
+for (let i = 1; i < clipped.joined.length; i++) {
+  if (clipped.joined[i]) assert.deepEqual(clipped.segs.slice(i*4-2, i*4), clipped.segs.slice(i*4, i*4+2));
+}
 """)
 
     def test_zoomed_in_a_landmark_is_painted_once_and_stamped_on_every_frame_after(self):

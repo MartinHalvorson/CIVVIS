@@ -32,6 +32,35 @@ fn verification_gets_the_export_before_planning_enrichment() {
 }
 
 #[test]
+fn a_deal_after_a_cached_opening_is_neither_a_board_nor_a_receipt_for_it() {
+    // Frame zero alone cannot distinguish the opening from a non-board.
+    let opening = r#"{"kind":"state","turn":9,"frame":0,"gold":38}"#;
+    let path = Path::new("/seat/opening-deal.jsonl");
+    append_embedded_events(path, opening, true);
+    let raw = read_events(path).unwrap();
+    assert!(cached_ledger_state(&raw, 0, opening.len()).is_none());
+    assert_eq!(state_from_events(path, Some(9)).unwrap().gold, 38);
+    let (_, cached) = cached_ledger_state(&raw, 0, opening.len()).unwrap();
+    assert_eq!(cached.gold, 38);
+
+    let deal = r#"{"kind":"deal_session","turn":9,"state":"open"}"#;
+    append_embedded_events(path, deal, false);
+    let grown = read_events(path).unwrap();
+    let (range, board) = crate::mirror::requested_state(&grown, 9).unwrap();
+    assert_eq!(range, (0, opening.len()));
+    assert_eq!(board.gold, 38);
+    let start = grown.find(deal).unwrap();
+    assert!(cached_ledger_state(&grown, start, start + deal.len()).is_none());
+    assert_eq!(
+        cached_ledger_state(&grown, 0, opening.len())
+            .unwrap()
+            .1
+            .gold,
+        38
+    );
+}
+
+#[test]
 fn repaired_or_unrelated_rows_cannot_become_receipts() {
     let path = Path::new("/seat/repaired-receipt.jsonl");
     for line in [

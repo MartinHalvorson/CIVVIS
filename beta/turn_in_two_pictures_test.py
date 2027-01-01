@@ -40,6 +40,7 @@ const addEventListener = (kind, act) => { on[kind] = act; }, requestAnimationFra
 let state = {seed: 1, turn: 0}, specPending = null, specRestUntil = 0, lastSpecFrameAt = 0, lastSeed2 = 1, tileStore = {}, sel = null, selCity = null;
 let turnGivesWayUntil = 0, lastIdleDraw = 0, lastMiniDraw = 0, dragOwesPaint = false, renderOwesMapPaint = false, drawCost = 2;
 const HAND_TURN_WAIT = 2, HAND_TURN_WAIT_MS = 400, HAND_ON_CAMERA_MS = 150, SPEC = true;
+let worldTurnsAlone = false;
 const handOnCamera = () => false, samePausedSnapshot = () => false, heldFinishedWorld = () => 0, adoptTiles = () => {};
 let MAP = 11, SIDES = 0, PANELS = 10, turn = 0;
 const paint = (what, ms) => { if (broken === what) throw new Error(what); said.push(what); clock += ms; };
@@ -80,6 +81,45 @@ class TurnInTwoPictures(unittest.TestCase):
         run = subprocess.run(["node", "-"], input=STAGE + LOOP + STAGE_END + script, text=True, capture_output=True, timeout=30)
         self.assertEqual(run.returncode, 0, run.stderr[-2500:])
         return run.stdout
+
+    def test_pause_and_speed_leave_the_current_picture_to_finish(self):
+        self.run_page("async " + function("setPace") + r"""
+window.__civvisBeta = {};
+let pauseSent = 0, pauseSettled = 0;
+const pauseAtRead = new WeakMap(), posts = [];
+const fetchJSON = async (url, opts) => {
+  const body = JSON.parse(opts.body);
+  posts.push([url, body]);
+  return body.state === false ? null : {seed:1, turn:3, paused:true};
+};
+(async () => {
+  give = {trail:{}, pace:0};
+  refresh(80);
+  assert.equal(refresh(), 'map');
+  const current = state;
+  for (const opts of [{paused:true}, {paused:false}, {ms:500}]) {
+    await setPace(opts);
+    assert.deepEqual(posts.at(-1), ['/pace', {...opts, state:false}]);
+    assert.equal(state, current);
+    assert.equal(panelsOwed, current);
+  }
+  assert.equal(pauseSettled, 2);
+  assert.equal(refresh(), 'panels, turn 2 complete, ask');
+  assert.equal(asked, 3);
+  // A result can be resting and a socket page can be waiting on
+  // another computer. Both still take the reply as their next state.
+  state.over = true;
+  await setPace({paused:true});
+  assert.deepEqual(posts.at(-1), ['/pace', {paused:true}]);
+  assert.equal(state.turn, 3);
+  assert.equal(pauseAtRead.get(state), 3);
+  state.trail = {};
+  delete window.__civvisBeta;
+  await setPace({paused:false});
+  assert.deepEqual(posts.at(-1), ['/pace', {paused:false}]);
+  assert.equal(pauseAtRead.get(state), 4);
+})().catch(error => { console.error(error); process.exitCode=1; });
+""")
 
     def test_the_map_then_the_panels_and_only_then_the_next_turn(self):
         self.run_page(r"""
@@ -165,6 +205,62 @@ assert.equal(asked, reads + 1);
 assert.equal(refresh(), '', 'all three pictures count towards the next wait');
 specPending.paused = true;
 assert.equal(refresh(), 'map', 'the pause is shown right away');
+""")
+
+    def test_lightning_spends_the_rest_of_a_refresh_without_skipping_a_turn(self):
+        self.run_page(r"""
+window.__civvisBeta = {};
+give = {trail: {}, pace: 0};
+Object.assign(specPending, give);
+MAP = PANELS = 4;
+const painted = [];
+for (let i = 0; i < 60; i++) {
+  const line = refresh();
+  if (line) painted.push(line);
+}
+// 8 ms at 40% is 20 ms per turn. Rounding each wait up to two
+// refreshes would have shown only 30 of them.
+assert.equal(painted.length, 50);
+painted.forEach((line, i) => assert.equal(line, `panels, map, turn ${i + 1} complete, ask`));
+assert.equal(asked, painted.length + 1);
+""")
+
+    def test_a_turn_uses_this_refreshes_angle_and_the_globe_steps_only_once(self):
+        self.run_page(function("advanceUserCameraMotion") + r"""
+const steps = [], spinRunning = () => true, worldSpinStep = dt => dt;
+const advanceWorldSpin = dt => { steps.push(dt); return true; };
+const cameraZoom = null, cameraFlight = null, dragState = null;
+const stoppedCameraInertia = () => ({vx:0, vy:0, vrot:0, vtilt:0});
+let cameraInertia = stoppedCameraInertia(), cameraMotionLast = 980;
+const settleCameraBounce = () => false;
+window.__civvisBeta = {};
+worldTurnsAlone = true;
+give = {trail: {}, pace: 0};
+Object.assign(specPending, give);
+MAP = PANELS = 4;
+const now = clock;
+assert.match(refresh(), /turn 1 complete/);
+assert.deepEqual(steps, [20], 'the paint has the new angle');
+assert.ok(advanceUserCameraMotion(now), 'animation still sees motion');
+assert.deepEqual(steps, [20], 'no second step in this refresh');
+advanceUserCameraMotion(now + 17);
+assert.deepEqual(steps, [20, 17], 'the next refresh still moves');
+""")
+
+    def test_a_stall_cannot_build_up_a_run_of_overdue_turns(self):
+        self.run_page(r"""
+window.__civvisBeta = {};
+give = {trail: {}, pace: 0};
+Object.assign(specPending, give);
+MAP = PANELS = 5;
+refresh();
+clock += 5000;
+const count = asked;
+for (let i = 0; i < 30; i++) refresh();
+assert.ok(asked - count <= 21, 'a single spare refresh at most');
+assert.ok(asked - count >= 20, 'still using the budget');
+specPending.pace = 100;
+assert.match(refresh(), /complete/, 'a speed ceiling is timed by the engine');
 """)
 
     def test_panels_that_fail_ask_for_the_world_again_and_whole(self):
