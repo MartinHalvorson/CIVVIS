@@ -57,12 +57,16 @@ fn every_point_on_a_road_keeps_its_bound_via_the_mountains() {
     for range in [0, 1, 4, 255, i32::MAX] {
         let off_board = tunnels.fewest_steps_to(None, range);
         for to in 0..tiles {
-            assert_eq!(off_board(to), 1);
+            assert_eq!(off_board(to, i32::MAX), 1);
+            assert_eq!(off_board(to, 0), 0);
             let bound = tunnels.fewest_steps_to(Some(to), range);
             for from in 0..tiles {
                 let before = i32::from(tunnels.to_door[from]);
                 let after = i32::from(tunnels.to_door[to]) - range;
-                assert_eq!(bound(from), before + 1 + after.max(0));
+                let by_tunnel = before + 1 + after.max(0);
+                for across in [0, 1, after.max(0) + 1, by_tunnel, 9, i32::MAX] {
+                    assert_eq!(bound(from, across), across.min(by_tunnel));
+                }
             }
         }
     }

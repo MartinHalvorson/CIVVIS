@@ -272,3 +272,394 @@ fn a_worked_hill_never_costs_the_city_a_point_of_science() {
     g.rules = crate::rules::Rules::better_balanced_game();
     assert_eq!(site(&g), Some(spare), "eruptions are off");
 }
+
+fn found_second_planning_city(game: &mut Game, center_a: Pos, exact_dist: i32) -> (u32, Pos) {
+    let center_b = game
+        .wdisk(center_a, exact_dist + 2)
+        .into_iter()
+        .find(|&pos| {
+            game.wdist(center_a, pos) == exact_dist
+                && game.map.get(pos).is_some_and(|tile| {
+                    game.rules.is_passable(tile)
+                        && !game.rules.is_water(tile)
+                        && tile.owner_city.is_none()
+                        && game.city_at(pos).is_none()
+                        && game.unit_ids_at(pos).is_empty()
+                })
+        })
+        .expect("a bare plains tile at exact_dist from capital");
+    for pos in game.wdisk(center_b, 4) {
+        if game.city_at(pos).is_some() {
+            continue;
+        }
+        if let Some(tile) = game.map.tiles.get_mut(&pos) {
+            tile.terrain = crate::name!("plains");
+            tile.feature = None;
+            tile.hills = false;
+            tile.resource = None;
+            tile.improvement = None;
+            if tile.owner_city.is_none() {
+                tile.district = None;
+                tile.wonder = None;
+            }
+            tile.river_edges = [false; 6];
+        }
+    }
+    let settler = game.spawn_test_unit("settler", 0, center_b);
+    game.current = 0;
+    game.apply(0, &Action::FoundCity { unit: settler })
+        .expect("found second planning city");
+    let city_b = game.city_at(center_b).expect("second city stands");
+    (city_b, center_b)
+}
+
+#[test]
+fn sibling_standing_industrial_zone_pulls_neighbor_city_aqueduct_and_dam() {
+    let (mut game, city_a, center_a) = planning_capital();
+    let (city_b, center_b) = found_second_planning_city(&mut game, center_a, 4);
+    game.cities.get_mut(&city_a).unwrap().pop = 10;
+    game.cities.get_mut(&city_b).unwrap().pop = 10;
+    game.players[0].techs.extend([
+        crate::name!("writing"),
+        crate::name!("apprenticeship"),
+        crate::name!("engineering"),
+        crate::name!("buttress"),
+        crate::name!("currency"),
+    ]);
+
+    // Shared valley hex at distance 2 from both city centers holds city_a's
+    // already-completed Industrial Zone.
+    let iz_a = game
+        .wdisk(center_a, 2)
+        .into_iter()
+        .find(|&pos| game.wdist(center_a, pos) == 2 && game.wdist(center_b, pos) == 2)
+        .expect("shared midpoint between 4-tile cities");
+    for pos in game.wdisk(center_a, 2) {
+        if game.wdist(pos, center_b) > 1 && game.map.tiles[&pos].owner_city.is_none() {
+            game.map.tiles.get_mut(&pos).unwrap().owner_city = Some(city_a);
+            game.cities.get_mut(&city_a).unwrap().owned_tiles.push(pos);
+        }
+    }
+    if !game.cities[&city_a].owned_tiles.contains(&iz_a) {
+        game.map.tiles.get_mut(&iz_a).unwrap().owner_city = Some(city_a);
+        game.cities.get_mut(&city_a).unwrap().owned_tiles.push(iz_a);
+    }
+    for pos in game.wdisk(center_b, 3) {
+        if game.map.tiles[&pos].owner_city.is_none() {
+            game.map.tiles.get_mut(&pos).unwrap().owner_city = Some(city_b);
+            game.cities.get_mut(&city_b).unwrap().owned_tiles.push(pos);
+        }
+    }
+
+    game.map.tiles.get_mut(&iz_a).unwrap().district = Some(crate::name!("industrial_zone"));
+    game.cities
+        .get_mut(&city_a)
+        .unwrap()
+        .districts
+        .insert(crate::name!("industrial_zone"), iz_a);
+
+    // City B already placed its own Industrial Zone on its far flank, so ONLY
+    // City A's border Industrial Zone can justify City B's Aqueduct and Dam.
+    let iz_b_far = game
+        .wdisk(center_b, 2)
+        .into_iter()
+        .find(|&pos| {
+            pos != center_b
+                && game.map.tiles[&pos].owner_city == Some(city_b)
+                && game.wdist(pos, iz_a) >= 3
+        })
+        .expect("far flank tile for city_b's existing IZ");
+    game.map.tiles.get_mut(&iz_b_far).unwrap().district = Some(crate::name!("industrial_zone"));
+    game.cities
+        .get_mut(&city_b)
+        .unwrap()
+        .districts
+        .insert(crate::name!("industrial_zone"), iz_b_far);
+
+    let aqueduct_b = game
+        .nbrs(center_b)
+        .into_iter()
+        .find(|&pos| game.map.tiles[&pos].owner_city == Some(city_b) && game.wdist(pos, iz_a) == 1)
+        .expect("city_b ring-1 tile touching iz_a");
+    let aq_river_src = game
+        .nbrs(aqueduct_b)
+        .into_iter()
+        .find(|&pos| pos != center_b && pos != iz_a)
+        .expect("non-city river edge for aqueduct_b");
+    assert!(game.map.set_river_edge(aqueduct_b, aq_river_src, true));
+
+    let dam_b = game
+        .nbrs(iz_a)
+        .into_iter()
+        .find(|&pos| {
+            pos != aqueduct_b
+                && pos != center_b
+                && game.map.tiles[&pos].owner_city == Some(city_b)
+                && game.wdist(pos, center_b) <= 3
+        })
+        .expect("city_b tile touching iz_a for dam");
+    let dam_nbrs = game.nbrs(dam_b);
+    assert!(game.map.set_river_edge(dam_b, dam_nbrs[0], true));
+    assert!(game.map.set_river_edge(dam_b, dam_nbrs[1], true));
+    game.map.tiles.get_mut(&dam_b).unwrap().feature = Some(crate::name!("floodplains"));
+
+    assert!(game
+        .district_sites(city_b, crate::name!("aqueduct"))
+        .contains(&aqueduct_b));
+    assert!(game
+        .district_sites(city_b, crate::name!("dam"))
+        .contains(&dam_b));
+
+    let ai = AdvancedAi::new();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: game.turn,
+    };
+    let rows_b = ai.city_district_plan(&game, 0, &plan, city_b);
+    let planned_aq = rows_b
+        .iter()
+        .find(|r| r.family == crate::name!("aqueduct"))
+        .expect("city_b stages its Aqueduct to boost sibling city_a's border IZ");
+    let planned_dam = rows_b
+        .iter()
+        .find(|r| r.family == crate::name!("dam"))
+        .expect("city_b stages its Dam to boost sibling city_a's border IZ");
+    assert_eq!(planned_aq.pos, aqueduct_b);
+    assert_eq!(planned_dam.pos, dam_b);
+    assert!(planned_aq.support && planned_dam.support);
+}
+
+#[test]
+fn two_cities_jointly_stage_shared_river_industrial_diamond_over_isolated_flanks() {
+    let (mut game, city_a, center_a) = planning_capital();
+    let (city_b, center_b) = found_second_planning_city(&mut game, center_a, 4);
+    game.cities.get_mut(&city_a).unwrap().pop = 10;
+    game.cities.get_mut(&city_b).unwrap().pop = 10;
+    game.players[0].techs.extend([
+        crate::name!("writing"),
+        crate::name!("apprenticeship"),
+        crate::name!("engineering"),
+        crate::name!("buttress"),
+        crate::name!("currency"),
+    ]);
+
+    // Partition ground cleanly so each city owns its half of the shared valley
+    // as well as its outer flank.
+    for pos in game.wdisk(center_a, 3) {
+        if game.map.tiles[&pos].owner_city.is_none()
+            && game.wdist(pos, center_a) <= game.wdist(pos, center_b)
+        {
+            game.map.tiles.get_mut(&pos).unwrap().owner_city = Some(city_a);
+            game.cities.get_mut(&city_a).unwrap().owned_tiles.push(pos);
+        }
+    }
+    for pos in game.wdisk(center_b, 3) {
+        if game.map.tiles[&pos].owner_city.is_none() {
+            game.map.tiles.get_mut(&pos).unwrap().owner_city = Some(city_b);
+            game.cities.get_mut(&city_b).unwrap().owned_tiles.push(pos);
+        }
+    }
+
+    let mid = game
+        .wdisk(center_a, 2)
+        .into_iter()
+        .find(|&pos| {
+            game.wdist(center_a, pos) == 2
+                && game.wdist(center_b, pos) == 2
+                && game.map.tiles[&pos].owner_city == Some(city_a)
+        })
+        .expect("valley midpoint owned by city_a");
+    let aq_a_inner = game
+        .nbrs(center_a)
+        .into_iter()
+        .find(|&pos| game.wdist(pos, mid) == 1)
+        .expect("city_a inner Aqueduct tile");
+    let aq_b_inner = game
+        .nbrs(center_b)
+        .into_iter()
+        .find(|&pos| game.wdist(pos, mid) == 1)
+        .expect("city_b inner Aqueduct tile");
+
+    // Both cities also have legal outer-flank Aqueduct rivers pointing away
+    // from each other, which an isolated tie-breaker could otherwise pick.
+    let aq_a_outer = game
+        .nbrs(center_a)
+        .into_iter()
+        .find(|&pos| game.wdist(pos, center_b) == 5)
+        .expect("city_a outer Aqueduct tile");
+    let aq_b_outer = game
+        .nbrs(center_b)
+        .into_iter()
+        .find(|&pos| game.wdist(pos, center_a) == 5)
+        .expect("city_b outer Aqueduct tile");
+
+    for (aq, c_pos) in [
+        (aq_a_inner, center_a),
+        (aq_b_inner, center_b),
+        (aq_a_outer, center_a),
+        (aq_b_outer, center_b),
+    ] {
+        let src = game
+            .nbrs(aq)
+            .into_iter()
+            .find(|&nbr| nbr != c_pos && nbr != mid)
+            .expect("non-city river edge");
+        assert!(game.map.set_river_edge(aq, src, true));
+    }
+
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: game.turn,
+    };
+    let ai = AdvancedAi::new();
+    let cluster = ai.cluster_district_plans(&game, 0, &plan, city_a);
+    let rows_a = &cluster[&city_a];
+    let rows_b = &cluster[&city_b];
+
+    let iz_a = rows_a
+        .iter()
+        .find(|r| r.family == crate::name!("industrial_zone"))
+        .expect("city_a plans Industrial Zone");
+    let aq_a = rows_a
+        .iter()
+        .find(|r| r.family == crate::name!("aqueduct"))
+        .expect("city_a plans Aqueduct");
+    let iz_b = rows_b
+        .iter()
+        .find(|r| r.family == crate::name!("industrial_zone"))
+        .expect("city_b plans Industrial Zone");
+    let aq_b = rows_b
+        .iter()
+        .find(|r| r.family == crate::name!("aqueduct"))
+        .expect("city_b plans Aqueduct");
+
+    // Both cities converge into the shared valley instead of dispersing onto
+    // isolated outer flanks, and the combined staged board gives >= +4..+5
+    // Production on the shared valley Industrial cluster.
+    assert!(
+        game.wdist(iz_a.pos, center_b) <= 3 && game.wdist(iz_b.pos, center_a) <= 3,
+        "both Industrial Zones converge into the inter-city valley: iz_a={:?}, iz_b={:?}",
+        iz_a.pos,
+        iz_b.pos
+    );
+    let mut staged = game.speculative_clone();
+    for (cid, row) in [
+        (city_a, aq_a),
+        (city_a, iz_a),
+        (city_b, aq_b),
+        (city_b, iz_b),
+    ] {
+        staged.map.tiles.get_mut(&row.pos).unwrap().owner_city = Some(cid);
+        staged
+            .map
+            .tiles
+            .get_mut(&row.pos)
+            .unwrap()
+            .district_foundation = Some(crate::world::DistrictFoundation {
+            district: row.district,
+            cost: 0.0,
+        });
+    }
+    let prod_a = AdvancedAi::projected_district_yields(&staged, iz_a.district, iz_a.pos).production;
+    let prod_b = AdvancedAi::projected_district_yields(&staged, iz_b.district, iz_b.pos).production;
+    assert!(
+        prod_a + prod_b >= 7.0 - f64::EPSILON,
+        "joint 2-city cluster must beat two isolated +2 zones (4.0 total): got {prod_a} + {prod_b}"
+    );
+}
+
+#[test]
+fn joint_cluster_never_double_claims_shared_unowned_border_purchase_plot() {
+    let (mut game, city_a, center_a) = planning_capital();
+    let (city_b, center_b) = found_second_planning_city(&mut game, center_a, 4);
+
+    // One shared unowned ring-2 border plot between city_a and city_b with
+    // three mountains beside it (+3 Campus), quoted by plot_purchase_cost for BOTH cities.
+    let shared_nest = game
+        .wdisk(center_a, 2)
+        .into_iter()
+        .find(|&pos| {
+            game.wdist(center_a, pos) == 2
+                && game.wdist(center_b, pos) == 2
+                && game.map.tiles[&pos].owner_city.is_none()
+                && game
+                    .nbrs(pos)
+                    .into_iter()
+                    .filter(|&nbr| {
+                        nbr != center_a
+                            && nbr != center_b
+                            && game.map.tiles[&nbr].owner_city.is_none()
+                    })
+                    .count()
+                    >= 3
+        })
+        .expect("unowned shared ring-2 border nest");
+    assert_eq!(
+        raise_mountains_beside(&mut game, shared_nest, 3, |g, pos| {
+            pos != center_a && pos != center_b && g.map.tiles[&pos].owner_city.is_none()
+        }),
+        3
+    );
+    game.players[0].explored.insert(shared_nest);
+    let cost_a = game
+        .plot_purchase_cost(0, city_a, shared_nest)
+        .expect("city_a can buy shared_nest");
+    let cost_b = game
+        .plot_purchase_cost(0, city_b, shared_nest)
+        .expect("city_b can also buy shared_nest");
+
+    let mut ai = AdvancedAi::new();
+    ai.enable_district_planning_3();
+    let plan = district_planning_lane(game.turn);
+    let counts = ai.counts(&game, 0);
+    let mut cache = DistrictPlanCache::default();
+
+    let score_a = ai.district_plan_plot_score(
+        &game,
+        0,
+        &plan,
+        &counts,
+        city_a,
+        shared_nest,
+        cost_a,
+        &mut cache,
+    );
+    assert!(
+        cache.cities.contains_key(&city_a) && cache.cities.contains_key(&city_b),
+        "cluster solve memoizes both connected cities into DistrictPlanCache at once"
+    );
+    let score_b = ai.district_plan_plot_score(
+        &game,
+        0,
+        &plan,
+        &counts,
+        city_b,
+        shared_nest,
+        cost_b,
+        &mut cache,
+    );
+    assert!(
+        score_a.is_some() ^ score_b.is_some(),
+        "exactly one city may claim the shared border purchase plot: a={score_a:?}, b={score_b:?}"
+    );
+    let campus_a = cache.cities[&city_a]
+        .iter()
+        .find(|r| r.family == crate::name!("campus"))
+        .unwrap();
+    let campus_b = cache.cities[&city_b]
+        .iter()
+        .find(|r| r.family == crate::name!("campus"))
+        .unwrap();
+    assert_ne!(
+        campus_a.pos, campus_b.pos,
+        "sibling cities must never double-claim the same Campus plot"
+    );
+}

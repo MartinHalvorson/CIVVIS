@@ -981,3 +981,61 @@ rule prices pays Faith.
 - **Do not shorten the queue's payback.** 40 turns for 80 is the clearest reading of all, and it is worse.
 - **What it could have missed.** One value's wins carry a standard error of about 1.8 points, so a
   gain under about 4 points may be there and not show.
+
+### Do any of the unused rules help it? (2026-12-31)
+
+A dated study; do not update it by hand. **Keep the current list.** Of the 187 unused rules that could
+be tried, none earned a place. [The table](gene_screens/studies/2026-12-31-deity-religion-off-list.json) has
+them all, with the seeds.
+
+The games are `deity-no-diplo` at `da986eb880` with #13435, our seat dealt Religion with its whole list. A
+rule was left out if the list already plays another version of it, or if no simulated game reads it. Each
+stage used new maps, and its bar was written down before its games.
+
+1. **All 187 at once.** 8,000 games, each rule on in 15% of them, 2,863 won. The squares of the z values add
+   up to 215, where chance gives 187 ± 19, and the two halves of the games agree at only 0.08. So the order
+   is mostly luck. The eight best (z 1.6 to 3.2) went on.
+2. **Those eight.** 3,000 games, each rule on in half. One reached z 2:
+   `fog-yields-to-a-stranded-settler-2`, +3.9 ± 1.8 points.
+3. **Against the current list, map by map.** 1,800 maps in two blocks. The bar was z 2.5 with neither block
+   negative. A second arm added the next two of stage 2, `barbarian-bargain` and `denial-keeps-its-rival`.
+
+| Added | Wins before and after, of 1,800 | Maps gained and lost | Points | z |
+| --- | ---: | ---: | ---: | ---: |
+| `fog-yields-to-a-stranded-settler-2` | 637 to 633 | 3, 7 | -0.2 ± 0.2 | -1.3 |
+| it, `barbarian-bargain` and `denial-keeps-its-rival` | 637 to 662 | 115, 90 | +1.4 ± 0.8 | +1.7 |
+
+- **Check first that a rule acts.** Each of the three was also added alone on the same 48 maps.
+  `barbarian-bargain` changed 24 games, `fog-yields-to-a-stranded-settler-2` two and `denial-keeps-its-rival`
+  none. Yet `denial-keeps-its-rival` had read +3.8 (z 2.6) and +2.9 (z 1.7) in the first two stages. The best
+  rule of stage 1, `deity-culture-lane-takes-science` (+4.8, z 3.2), returns at once on a Religion seat. It
+  read -2.1 in stage 2.
+- **`barbarian-bargain` is the one to look at again**, if any. The second arm is nearly that rule alone. If it
+  is worth 1.4 points, about 6,000 new maps would show it.
+
+### When its faith dies at home (2026-12-31)
+
+A dated study; do not update it by hand. **A seat whose faith fails early hardly ever wins, and two
+guards against it did not help.** In the 8,000 games above, by how many cities anywhere follow our faith at turn 80:
+
+| Cities on our faith at turn 80 | Games | Won |
+| --- | ---: | ---: |
+| none | 628 (8%) | 4% |
+| 1 to 5 | 877 (11%) | 4% |
+| 6 or more | 6,495 (81%) | 43% |
+
+In 200 more games at `3117e383da`, with every preacher logged to turn 90, six seats never founded and none
+of them won. The Holy City turned to a rival's faith in 22; two of those won, against 71 of the other 172.
+This goes with losing; it does not show that saving the city would win those games.
+
+- **Own cities before foreign ones.** Preachers worked at home first until two, three or all of the seat's
+  cities followed its faith. On 300 maps that won 112, 110 and 110 against 111, and as many seats as before
+  (20, 20 and 19 against 20) had no city left on their faith at turn 100. `founder-converts-its-own-cities` acting on
+  one lost city instead of two won 105. Dropped.
+- **Count the charges at the gate.** The Holy City's guard acts when a rival holds half of our pressure there,
+  which in 17 of the 22 was at most one turn before the fall. Counting the charges of rival preachers within
+  five tiles instead gives two turns or more in 20 of 21. On the same 200 maps the city still fell 21 times,
+  and wins went from 73 to 75. The bar was a third fewer falls. Dropped.
+- **Why the warning is not enough.** The rival has 3 to 22 charges in reach, and the seat's Faith buys about one
+  Missionary in five turns. The city falls for want of charges. More Faith early, from a Holy Site first in every
+  city, was tried above and did not pass either.

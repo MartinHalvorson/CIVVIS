@@ -977,7 +977,7 @@ impl ChronicleSnapshot {
                 .iter()
                 .map(|player| player.is_major())
                 .collect(),
-            wars: game.at_war.clone(),
+            wars: game.at_war.iter().copied().collect(),
             military_units,
             combat_owners,
         }

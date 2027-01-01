@@ -8,5 +8,6 @@
 pub const COMPILED_IN: &str = env!("CARGO_MANIFEST_DIR");
 
 pub mod parallel;
+pub mod pools;
 pub mod sha256;
 pub mod valuenet;

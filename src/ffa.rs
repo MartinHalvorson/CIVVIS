@@ -36,7 +36,7 @@ const VICTORIES: VictoryConditions = VictoryConditions {
     domination: true,
     score: true,
 };
-const FIELD: &str = "tourist,siege,moonshot,holy,jack,holy,moonshot,siege,tourist";
+const FIELD: &str = "tourist,siege,moonshot,holy,jack,tally,forward,foundry,swing";
 
 #[derive(Clone, Copy)]
 struct Seat {
