@@ -1984,8 +1984,8 @@ fn play_command(args: Vec<String>) {
                     }
                 }
             }
-            let from_value = observed.as_ref().and_then(|v| {
-                serde_json::from_value::<civvis::mirror::StateSnapshot>(v.clone()).ok()
+            let from_value = observed.and_then(|value| {
+                serde_json::from_value::<civvis::mirror::StateSnapshot>(value).ok()
             });
             match from_value.or_else(|| civvis::mirror::state_from_events(&events, None)) {
                 Some(state) => {

@@ -160,6 +160,25 @@ fn a_full_table_of_names_is_begun_anew() {
     assert_eq!(read(&row(1, NAMES + 1)), NAMES);
 }
 
+#[test]
+fn compact_places_keep_the_last_field_distinct_from_unknown_keys() {
+    static FIELDS: [&str; 254] = {
+        let mut fields = ["other"; 254];
+        fields[253] = "last";
+        fields
+    };
+    let mut names = Names::default();
+    let row = names.row_of(&FIELDS).unwrap();
+    assert_eq!(names.places[row + 1], 0);
+    assert_eq!(std::mem::size_of_val(&names.places[..]), NAMES);
+    assert_eq!(place_of("other", "Board", &FIELDS), 1);
+    assert_eq!(place_of("last", "Board", &FIELDS), 254);
+    assert_eq!(place_of("unknown", "Board", &FIELDS), 255);
+    assert!(names.row_of(&["field"; 255]).is_err());
+    assert_eq!(names.row_of(&FIELDS).unwrap(), row);
+    assert_eq!(names.structs, 1);
+}
+
 /// The places of a struct's fields go with the names they were found by.
 #[test]
 fn a_new_table_finds_the_fields_again() {

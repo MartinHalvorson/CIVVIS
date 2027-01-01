@@ -1301,7 +1301,7 @@ fn arena_stats_keep_a_record_of_their_own() {
         "bucket.victories ??= {};",
         "function bumpSimulationVictory(table, victory) {",
         "bumpSimulationVictory(bucket.victories, victoryVerdict(st.victory_type, st.victory_label));",
-        "viewButton(\"victories\") + viewButton(\"strategies\") + viewButton(\"civs\")",
+        "SIM_STATS_VIEW_ORDER.map(viewButton).join(\"\")",
         // Best record first: win rate, then the most wins at that rate.
         ".sort(compareSimulationRecords)",
         "return b.w * aGames - a.w * bGames\n    || b.w - a.w\n",

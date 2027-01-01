@@ -1770,6 +1770,45 @@
     color: var(--track); background: #ffffff03; border-top: 1px solid #ffffff0b;
   }
   .victory-track:first-child { border-top-color: transparent; }
+  /* Play On keeps the result in the path that earned it. Inset edges and
+     the star in the dot gutter leave the measured row sizes unchanged. */
+  .victory-track[data-winner-rank] {
+    position: relative;
+    background: linear-gradient(125deg, color-mix(in srgb, var(--track) 17%, transparent),
+                color-mix(in srgb, var(--track) 4%, transparent));
+    box-shadow: inset 0 0 0 1px var(--track), inset 0 0 12px color-mix(in srgb, var(--track) 12%, transparent);
+  }
+  .victory-track[data-winner-rank]::before {
+    content: "★"; position: absolute; top: 4px; left: 4px; color: var(--track);
+    font-size: calc(.9 * var(--vt-head-type, 11px)); line-height: var(--vt-head, 13px);
+  }
+  .victory-track[data-winner-rank] .victory-heading { padding-left: 4px; }
+  .victory-track[data-play-on] { position: relative; }
+  .victory-track[data-play-on]:not(:only-child) { margin-bottom: 6px; }
+  .victory-track[data-play-on]:not(:only-child)::after {
+    content: ""; position: absolute; inset: auto 2px -5px; height: 1px;
+    background: linear-gradient(90deg, transparent, var(--track) 20% 80%, transparent);
+    opacity: .75;
+  }
+  .domination-shares {
+    display: flex; flex: none; height: 12px; margin: 1px 0 4px;
+    overflow: hidden; border-radius: 4px; background: #050708;
+    box-shadow: 0 0 0 1px #ffffff38, 0 1px 4px #0008;
+  }
+  .domination-shares span {
+    flex-basis: 0; background: linear-gradient(#ffffff26, transparent 50%, #0003), var(--owner);
+    box-shadow: inset 1px 0 #090b0d99, inset 0 1px #ffffff33;
+  }
+  .domination-shares span:hover { filter: brightness(1.25); }
+  .play-on-result { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
+  .play-on-result b {
+    padding: 2px 5px; border-radius: 5px; color: var(--gold-bright);
+    border: 1px solid var(--gold); background: #d7b66a1c;
+  }
+  .play-on-result b:last-child {
+    color: white; border-color: color-mix(in srgb, var(--civ) 68%, white);
+    background: color-mix(in srgb, var(--civ) 32%, #080c11);
+  }
   /* One line per heading: the path on the left, and on the right what the
      figures below it count, directly above them. It used to take two, and every
      path paid that second line whether it said "Techs" or nothing at all. The
@@ -1835,6 +1874,16 @@
   .victory-entry.focus-player .victory-civ-dot {
     box-shadow: 0 0 0 1px var(--gold-bright), 0 0 6px color-mix(in srgb, var(--civ) 70%, transparent);
   }
+  .victory-entry[data-winner] { position: relative; isolation: isolate; padding-inline: 2px; }
+  .victory-entry[data-winner]::before {
+    content: ""; position: absolute; inset: -1px -3px -2px; z-index: -1;
+    border-radius: 5px; pointer-events: none;
+    background: linear-gradient(100deg, color-mix(in srgb, var(--civ) 38%, #080c11),
+                color-mix(in srgb, var(--civ) 12%, #080c11));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--civ) 68%, white);
+  }
+  .victory-entry[data-winner] .victory-civ { font-weight: 800; color: white; text-shadow: 0 1px 2px #000a; }
+  .victory-entry[data-winner] .victory-civ-dot { box-shadow: 0 0 0 1px #ffffff9c; }
   /* The rows are already printed in rank order, so a leading rank number
      spent 13px per line restating the order. In a narrower victory rail that width
      is worth more as civilization name, which is what actually truncates. */
@@ -5894,7 +5943,7 @@
   .sim-stats-summary { min-width: 0; color: #c7d3ce; font-size: var(--type-label); line-height: 1.5; }
   .sim-stats-summary::first-line { line-height: 1.9; }
   .sim-stats-summary > span { white-space: nowrap; }
-  /* Victory types, Strategies, Civs: one line at every width. The row is
+  /* All three Arena Stats views share one line at every width. The row is
      fitted as one piece (app.js) against the section's width: it is as wide
      as its buttons, which are sized in em from it and never shrink, so its
      run is exactly what the three need. */
@@ -6484,6 +6533,16 @@
     border-left: 0; border-top: 1px solid #ffffff0b;
   }
   #maparea #victoryhud[data-type-shape="rail"] .victory-track:first-child { border-top-color: transparent; }
+  #maparea #victoryhud:not([data-type-shape="wide"]) .victory-ribbon:has(> [data-play-on]) {
+    grid-template-rows: calc(var(--vt-band-min, 64px) + var(--play-on-extra));
+    grid-auto-rows: minmax(var(--vt-band-min, 64px), 1fr);
+  }
+  #victoryhud:not([data-type-shape="wide"]) .victory-track[data-play-on] { grid-column: 1 / -1; }
+  #victoryhud[data-type-shape="wide"] .victory-track[data-play-on] { margin: 0 6px 0 0; }
+  #victoryhud[data-type-shape="wide"] .victory-track[data-play-on]::after {
+    inset: 2px -5px 2px auto; width: 1px; height: auto;
+    background: linear-gradient(transparent, var(--track) 20% 80%, transparent);
+  }
   #victoryhud[data-type-size="compact"] > .hud-section-heading { padding-left: 10px; }
 
   /* A dossier's former four-column grid followed the viewport, so a 300px

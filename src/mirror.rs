@@ -1047,9 +1047,12 @@ struct EventsRead {
 
 struct RequestedStateDecode {
     raw_len: usize,
-    turn: u32,
+    turn: Option<u32>,
     range: (usize, usize),
     state: StateSnapshot,
+    // The raw viewer accepts rows the planner can reject. Only share the
+    // location when this row wins even against every unparsed upper bound.
+    wins_raw: bool,
 }
 
 impl EventsRead {
@@ -1092,7 +1095,7 @@ impl EventsRead {
         std::ptr::eq(self.text.as_ptr(), raw.as_ptr()) && self.text.len() == raw.len()
     }
 
-    fn has_requested_state(&self, raw: &str, turn: u32) -> bool {
+    fn has_requested_state(&self, raw: &str, turn: Option<u32>) -> bool {
         self.is_current_text(raw)
             && self
                 .requested_state
@@ -1782,9 +1785,6 @@ pub(crate) fn latest_state_range(
     raw: &str,
     turn: Option<u32>,
 ) -> Option<((usize, usize), (u32, u32))> {
-    let Some(turn) = turn else {
-        return latest_state_range_bounded(raw);
-    };
     if let Some(stamp) = EVENTS_READ.with(|cell| {
         let read = cell.borrow();
         let read = read
@@ -1795,23 +1795,18 @@ pub(crate) fn latest_state_range(
     }) {
         return Some(stamp);
     }
-    let (range, state) = requested_state(raw, turn)?;
-    let stamp = (state.turn, state.frame);
+    let decoded = select_state(raw, turn)?;
+    let stamp = (decoded.range, (decoded.state.turn, decoded.state.frame));
     EVENTS_READ.with(|cell| {
         if let Some(read) = cell
             .borrow_mut()
             .as_mut()
             .filter(|read| read.is_current_text(raw))
         {
-            read.requested_state = Some(RequestedStateDecode {
-                raw_len: raw.len(),
-                turn,
-                range,
-                state,
-            });
+            read.requested_state = Some(decoded);
         }
     });
-    Some((range, stamp))
+    Some(stamp)
 }
 
 /// A growing file usually ends on the board being requested. Read that
@@ -1857,9 +1852,42 @@ fn by_turn_bound_newest_first(order: &mut [(u32, (usize, usize))]) {
     order.sort_unstable_by_shared(|a, b| b.0.cmp(&a.0).then(b.1 .0.cmp(&a.1 .0)));
 }
 
+type LocatedState = ((usize, usize), StateSnapshot);
+
+fn select_state(raw: &str, turn: Option<u32>) -> Option<RequestedStateDecode> {
+    let ((range, state), wins_raw) = match turn {
+        Some(turn) => (requested_state(raw, turn)?, false),
+        None => latest_state_range_bounded(raw)?,
+    };
+    Some(RequestedStateDecode {
+        raw_len: raw.len(),
+        turn,
+        range,
+        state,
+        wins_raw,
+    })
+}
+
+/// A key that spells any letter of "turn" as a Unicode escape can hide a
+/// larger turn than all the literal keys on the line. Try that board even
+/// if it also mentions a smaller, unescaped turn. The value reader needs
+/// its full walk in this case, just as it does for an overflowing integer.
+fn board_turn_bound(line: &str) -> (Option<u32>, bool) {
+    let bytes = line.as_bytes();
+    if memchr::memmem::find_iter(bytes, b"\\u00").any(|i| {
+        matches!(
+            bytes.get(i + 4..i + 6),
+            Some(b"74" | b"75" | b"72" | b"6e" | b"6E")
+        )
+    }) {
+        return (Some(u32::MAX), true);
+    }
+    turn_upper_bound(line)
+}
+
 /// ★★★ THE NEWEST BOARD WITHOUT PARSING EVERY OLDER ONE.
 ///
-/// With no turn requested, [`latest_state_range_scan`] ran the full typed
+/// With no turn requested, [`scan_state`] ran the full typed
 /// parse ([`state_from_json`]: a `Value`, a clone, a struct) of EVERY state
 /// record in the log to keep the last one with the highest turn. The live
 /// mirror's throwaway rebuild (`civvis play --mirror`, started by
@@ -1872,20 +1900,23 @@ fn by_turn_bound_newest_first(order: &mut [(u32, (usize, usize))]) {
 /// The selection is unchanged: the last record of the highest turn. Records
 /// are tried in [`by_turn_bound_newest_first`] order and the walk stops once
 /// no remaining record can beat the best -- a bound below its turn, or the
-/// same bound on an earlier line. A typed state's `turn` is a `u32` the line
-/// spells, so a line that spells none cannot be one.
-fn latest_state_range_bounded(raw: &str) -> Option<((usize, usize), (u32, u32))> {
+/// same bound on an earlier line. Keep the board itself for the state reader.
+fn latest_state_range_bounded(raw: &str) -> Option<(LocatedState, bool)> {
     let mut order = Vec::new();
-    for (start, end) in line_ranges_containing(raw, "\"state\"") {
-        if let (Some(bound), _) = turn_upper_bound(&raw[start..end]) {
+    let mut bounded = true;
+    for &(start, end) in line_ranges_containing_rc(raw, "\"state\"").iter() {
+        let (bound, overflow) = board_turn_bound(&raw[start..end]);
+        bounded &= !overflow && bound.is_some();
+        if let Some(bound) = bound {
             order.push((bound, (start, end)));
         }
     }
     by_turn_bound_newest_first(&mut order);
-    let mut best: Option<(u32, (usize, usize), u32)> = None;
+    let highest = *order.first()?;
+    let mut best: Option<LocatedState> = None;
     for (bound, range) in order {
-        if let Some((turn, at, _)) = best {
-            if bound < turn || (bound == turn && range.0 < at.0) {
+        if let Some((at, state)) = &best {
+            if (bound, range.0) < (state.turn, at.0) {
                 break;
             }
         }
@@ -1893,43 +1924,37 @@ fn latest_state_range_bounded(raw: &str) -> Option<((usize, usize), (u32, u32))>
             continue;
         };
         if state.turn > bound {
-            // The premise above failed (an escaped key?); trust the walk.
-            return latest_state_range_scan(raw, None);
-        }
-        let newer = best.is_none_or(|(turn, at, _)| {
-            state.turn > turn || (state.turn == turn && range.0 > at.0)
-        });
-        if newer {
-            best = Some((state.turn, range, state.frame));
-        }
-    }
-    best.map(|(turn, range, frame)| (range, (turn, frame)))
-}
-
-/// Every state record in turn, in log order: the reference selection, and the
-/// path for a requested turn (whose lexical hints already skip other boards).
-fn latest_state_range_scan(raw: &str, turn: Option<u32>) -> Option<((usize, usize), (u32, u32))> {
-    let mut best: Option<(u32, (usize, usize), u32)> = None;
-    for (start, end) in line_ranges_containing(raw, "\"state\"") {
-        let line = &raw[start..end];
-        if !state_line_can_match_turn_in_log(raw, (start, end), turn) {
-            continue;
-        }
-        let Some(state) = event_board(line) else {
-            continue;
-        };
-        if turn.is_some_and(|want| state.turn != want) {
-            continue;
+            return Some((scan_state(raw, None)?, false));
         }
         if best
             .as_ref()
-            .map(|(best_turn, _, _)| state.turn >= *best_turn)
-            .unwrap_or(true)
+            .is_none_or(|(at, had)| (state.turn, range.0) > (had.turn, at.0))
         {
-            best = Some((state.turn, (start, end), state.frame));
+            best = Some((range, state));
         }
     }
-    best.map(|(turn, range, frame)| (range, (turn, frame)))
+    let (range, state) = best?;
+    let wins_raw = bounded && state.turn > 0 && highest == (state.turn, range);
+    Some(((range, state), wins_raw))
+}
+
+#[cfg(test)]
+fn latest_state_range_scan(raw: &str, turn: Option<u32>) -> Option<((usize, usize), (u32, u32))> {
+    scan_state(raw, turn).map(|(range, state)| (range, (state.turn, state.frame)))
+}
+
+/// Reference selection in file order. The last board wins a tie, even when
+/// a reload wrote an earlier frame number.
+fn scan_state(raw: &str, turn: Option<u32>) -> Option<LocatedState> {
+    line_ranges_containing(raw, "\"state\"")
+        .into_iter()
+        .filter(|&range| state_line_can_match_turn_in_log(raw, range, turn))
+        .filter_map(|(start, end)| {
+            let state = event_board(&raw[start..end])?;
+            turn.is_none_or(|t| t == state.turn)
+                .then_some(((start, end), state))
+        })
+        .max_by_key(|(_, state)| state.turn)
 }
 
 /// What decides on which untouched board a snapshot is laid.
@@ -4182,29 +4207,18 @@ fn event_board(line: &str) -> Option<StateSnapshot> {
 pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<StateSnapshot> {
     let mut log = EventLog::new(path);
     let raw = log.read().ok()?;
-    let ((best_start, _), mut state) = if let Some(want) = turn {
-        EVENTS_READ
-            .with(|cell| {
-                let mut read = cell.borrow_mut();
-                let read = read
-                    .as_mut()
-                    .filter(|read| read.has_requested_state(&raw, want))?;
-                read.requested_state
-                    .take()
-                    .map(|decoded| (decoded.range, decoded.state))
-            })
-            .or_else(|| requested_state(&raw, want))?
-    } else {
-        // Unpinned readers still pick the latest record of the highest
-        // valid turn, including logs that go backwards after a reload.
-        line_ranges_containing_rc(&raw, "\"state\"")
-            .iter()
-            .copied()
-            .filter_map(|(start, end)| {
-                event_board(&raw[start..end]).map(|state| ((start, end), state))
-            })
-            .max_by_key(|(_, state)| state.turn)?
-    };
+    let RequestedStateDecode {
+        range: (best_start, _),
+        mut state,
+        ..
+    } = EVENTS_READ
+        .with_borrow_mut(|slot| {
+            let read = slot
+                .as_mut()
+                .filter(|read| read.has_requested_state(&raw, turn))?;
+            read.requested_state.take()
+        })
+        .or_else(|| select_state(&raw, turn))?;
 
     // Only combat evidence visible at the selected frame belongs to it.
     // In the old dispatch, a line naming both strings was processed for a
@@ -7357,14 +7371,14 @@ pub fn state_value_from_events(
 /// holds a record the walk's own rule reads unusually (a turn past `u32`, or a
 /// state with no integer turn, which it reads as 0 and lets anything replace),
 /// or the newest turn is 0; those logs keep the walk.
-fn latest_state_value_bounded(raw: &str) -> Option<Option<serde_json::Value>> {
+fn search_state_value(raw: &str) -> Option<Option<serde_json::Value>> {
     let kind_is = |value: &serde_json::Value, kind: &str| {
         value.get("kind").and_then(|k| k.as_str()) == Some(kind)
     };
     let mut order = Vec::new();
     for (start, end) in line_ranges_containing(raw, "\"state\"") {
         let line = &raw[start..end];
-        match turn_upper_bound(line) {
+        match board_turn_bound(line) {
             (_, true) => return None,
             (Some(bound), false) => order.push((bound, (start, end))),
             (None, false) => {
@@ -7402,18 +7416,44 @@ fn latest_state_value_bounded(raw: &str) -> Option<Option<serde_json::Value>> {
             best = Some((turn, range, value));
         }
     }
-    let Some((turn, _, mut state)) = best else {
+    let Some((turn, _, state)) = best else {
         return Some(None);
     };
     if turn == 0 {
         return None;
     }
+    Some(Some(state))
+}
+
+/// A board matching the highest bound is also the raw viewer's newest
+/// record. Reopen just that range to retain all fields for dumps and edits.
+fn proven_state_value(raw: &str) -> Option<serde_json::Value> {
+    let (turn, (start, end)) = EVENTS_READ.with_borrow(|slot| {
+        let read = slot
+            .as_ref()
+            .filter(|read| read.has_requested_state(raw, None))?;
+        let decoded = read.requested_state.as_ref()?;
+        decoded
+            .wins_raw
+            .then_some((decoded.state.turn, decoded.range))
+    })?;
+    let value: serde_json::Value = serde_json::from_str(&raw[start..end]).ok()?;
+    (value["kind"] == "state" && value["turn"].as_u64() == Some(turn.into())).then_some(value)
+}
+
+fn latest_state_value_bounded(raw: &str) -> Option<Option<serde_json::Value>> {
+    let Some(mut state) = proven_state_value(raw)
+        .map(Some)
+        .or_else(|| search_state_value(raw))?
+    else {
+        return Some(None);
+    };
     // The newest seat, wherever it sits; the walk keeps the last one too.
     let seat = line_ranges_containing(raw, "\"seat\"")
         .into_iter()
         .rev()
         .filter_map(|(start, end)| serde_json::from_str::<serde_json::Value>(&raw[start..end]).ok())
-        .find(|value| kind_is(value, "seat"));
+        .find(|value| value["kind"] == "seat");
     if let (Some(object), Some(seat)) = (state.as_object_mut(), seat) {
         object.insert("seat".into(), seat);
     }
