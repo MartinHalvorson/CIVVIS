@@ -175,9 +175,9 @@ KINDS = {
 #: (`beta/elo_page.py` TWINS, `civ6_hotseat.AGENT_LANES`); any other lane is
 #: the flagship's.
 LANE_AGENTS = {"science": "moonshot", "culture": "tourist", "religious": "holy", "religion": "holy",
-               "diplomatic": "swing", "diplomacy": "swing", "domination": "siege"}
+               "diplomatic": "swing", "diplomacy": "swing", "domination": "siege", "score": "tally"}
 #: The roster agents a seat in Civilization VI can play (`civ6_hotseat.AGENT_LANES`).
-CLOSERS = ("jack", "holy", "tourist", "moonshot", "siege", "swing")
+CLOSERS = ("jack", "holy", "tourist", "moonshot", "siege", "swing", "tally")
 #: `--difficulty` as `add` takes it, to the game's own name.
 DIFFICULTIES = {"prince": "DIFFICULTY_PRINCE", "king": "DIFFICULTY_KING", "emperor": "DIFFICULTY_EMPEROR",
                 "immortal": "DIFFICULTY_IMMORTAL", "deity": "DIFFICULTY_DEITY"}

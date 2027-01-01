@@ -18,6 +18,24 @@ fn table(seed: u64) -> Session {
     Session::new(params)
 }
 
+/// [`table`] with its two players named. Whom a table deals follows the
+/// published ratings, and a duel this small between two others can be over
+/// before the turn a test plays to.
+fn table_of(seed: u64, players: [&str; 2]) -> Session {
+    let mut session = table(seed);
+    for (seat, name) in players.into_iter().enumerate() {
+        let row = crate::strategies::find(name).expect("an agent of the roster");
+        session.ais[seat] = row.build();
+        session.seat_strategies[seat] = Some(row);
+    }
+    crate::strategies::announce(&session.seat_strategies, &mut session.ais);
+    for ai in &mut session.ais {
+        ai.attach_journal(session.journal.handle());
+    }
+    session.seat_fog();
+    session
+}
+
 /// The whole world as a save would carry it.
 fn world(session: &Session) -> String {
     crate::protocol::save_value(&session.game)
@@ -345,9 +363,13 @@ fn table_top(session: &mut Session) -> (String, Value, crate::reasoning::Delta, 
 
 #[test]
 fn a_turn_played_ahead_is_the_turn_the_table_plays() {
-    for (seed, simultaneous) in [(7, false), (8, false), (7, true)] {
-        let mut page = table(seed);
-        let mut plain = table(seed);
+    for (seed, players, simultaneous) in [
+        (7, ["holy", "siege"], false),
+        (8, ["jack", "holy"], false),
+        (7, ["holy", "siege"], true),
+    ] {
+        let mut page = table_of(seed, players);
+        let mut plain = table_of(seed, players);
         if simultaneous {
             for session in [&mut page, &mut plain] {
                 session.game.turn_structure = crate::setup::TurnStructure::Simultaneous;
