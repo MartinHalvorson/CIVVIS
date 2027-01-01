@@ -9,6 +9,7 @@ do
 -- 334-420 and 2119-2135). It is only for something the game says this city can
 -- start now, at its full cost, on a tile the game offers. Nothing is given away.
 local cityChoices, districtBase
+local heroProjects = {}
 local function cityTypes()
     if cityChoices then return end
     local choices, base = {}, {}
@@ -32,8 +33,16 @@ local function cityTypes()
             base[own.Index] = row.ReplacesDistrictType
         end
     end
+    -- Filled only with Heroes & Legends. It names the Heroes of other mods as well.
+    if GameInfo.HeroClasses then
+        for row in GameInfo.HeroClasses() do heroProjects[row.CreationProjectType] = true end
+    end
     cityChoices, districtBase = choices, base
 end
+
+-- A project that somebody else can win first: a launch, or a Hero, who goes to the first civilization to devote
+-- a Monument to him (Babylon_Heroes_Civilopedia_Text_MODE.xml:43). A city does that once.
+local function isRace(project) return project.SpaceRace or heroProjects[project.ProjectType] or false end
 
 -- What to look for in a city that has nothing under way, by the rival's lane.
 local schools = {"BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS", "BUILDING_RESEARCH_LAB"}
@@ -81,14 +90,14 @@ end
 
 -- Civ VI's AI looks at a city again the turn after one of our orders and often gives it other work. A Campus then took nine turns
 -- more than its own work in our test games. So what a city was told is told again every turn until it is done. Of the projects
--- only those of the space race are: the others fill a gap, and what the AI finds to build in the meantime is as good.
+-- only the space race and a Hero are: the others fill a gap, and what the AI finds to build in the meantime is as good.
 local toldTo = {}
 local function tell(city, order)
     local again = {}
     for key, value in pairs(order) do if key ~= CityOperationTypes.PARAM_X and key ~= CityOperationTypes.PARAM_Y then again[key] = value end end
     local item = order[CityOperationTypes.PARAM_DISTRICT_TYPE] or order[CityOperationTypes.PARAM_BUILDING_TYPE] or order[CityOperationTypes.PARAM_UNIT_TYPE]
     local project = order[CityOperationTypes.PARAM_PROJECT_TYPE]
-    if project and GameInfo.Projects[project].SpaceRace then item = project end
+    if project and isRace(GameInfo.Projects[project]) then item = project end
     toldTo[city:GetOwner() .. "/" .. city:GetID()] = {turn = Game.GetCurrentGameTurn(), item = item, order = again}
     CityManager.RequestOperation(city, CityOperationTypes.BUILD, order)
 end
@@ -271,7 +280,7 @@ end
 
 -- Work that can wait for a school: walls, wonders, Encampments, city projects and,
 -- in peace, soldiers. The game keeps what a city has already put into it. The Statue
--- of Liberty never waits: its four points can win the game.
+-- of Liberty never waits: its four points can win the game. Nor does a launch or a Hero.
 local function canWait(hash, atWar, keepArmy)
     local row = GameInfo.Buildings[hash]
     if row and row.BuildingType == "BUILDING_STATUE_LIBERTY" then return false end
@@ -282,7 +291,7 @@ local function canWait(hash, atWar, keepArmy)
     row = GameInfo.Districts[hash]
     if row then return not keepArmy and row.DistrictType == "DISTRICT_ENCAMPMENT" end
     row = GameInfo.Projects[hash]
-    if row then return not row.SpaceRace end
+    if row then return not isRace(row) end
     row = GameInfo.Units[hash]
     return row ~= nil and not atWar and not keepArmy and (row.Combat or 0) > 0
 end
@@ -1197,14 +1206,14 @@ end
 
 local claimWonder
 do
--- Whether a city works for one of the World Congress competitions, on the Statue of Liberty, or on a launch or its Spaceport.
+-- Whether a city works for one of the World Congress competitions, on the Statue of Liberty, on a Hero, or on a launch or its Spaceport.
 local function goesOn(hash)
     if not hash or hash == 0 then return false end
     local building, district, project = GameInfo.Buildings[hash], GameInfo.Districts[hash], GameInfo.Projects[hash]
     if building then return building.BuildingType == "BUILDING_STATUE_LIBERTY" end
     if district then return district.DistrictType == "DISTRICT_SPACEPORT" end
     for _, name in ipairs(contests) do if project and project.ProjectType == name then return true end end
-    return project ~= nil and project.SpaceRace or false
+    return project ~= nil and isRace(project)
 end
 
 -- Two wonders are worth most to the rival that leads in Science. The Great Library gives its owner a boost whenever another
