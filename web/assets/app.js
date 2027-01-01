@@ -27506,7 +27506,7 @@ function dominationCityBar(contenders) {
   const total = Math.max(held, shares[0]?.total || 0);
   if (total > held) shares.push({name:"Other", cities:total - held});
   const label = share => `${share.name} · ${share.cities} of ${total} cities (${Math.round(100 * share.cities / total)}%)`;
-  return `<div class="domination-shares" role="img" aria-label="Cities controlled. ${escapeAttr(shares.map(label).join(", "))}">` +
+  return `<div class="domination-shares" data-key="city-shares" role="img" aria-label="Cities controlled. ${escapeAttr(shares.map(label).join(", "))}">` +
     shares.map(share => `<span data-key="${share.id ?? "other"}" title="${escapeAttr(label(share))}" ` +
       `style="flex-grow:${share.cities};--owner:${share.id == null ? "#626a72" : pcol(share.id)}"></span>`).join("") + `</div>`;
 }

@@ -2659,11 +2659,13 @@ class TheVictoryTrackerFitsItsRoom(unittest.TestCase):
 class PlayOnVictoryTracker(unittest.TestCase):
     def test_the_result_stays_put_while_the_cities_change_hands(self):
         source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
 
         def cut(start, end):
             return source[source.index(start):source.index(end, source.index(start))]
 
-        script = (cut("const VICTORY_TRACKS = [", "\n];") + "\n];\n"
+        script = (standings[standings.index("const HUD_PART = "):standings.index("function hudUnescaped(")]
+                  + cut("const VICTORY_TRACKS = [", "\n];") + "\n];\n"
                   + cut("function victoryMetric(", "function fitVictoryTracker(")
                   + cut("const VICTORY_METER_READ_FROM", "function spectatorIdentity(")
                   + cut("function victoryVerdict(", "\n}\n") + "\n}\n"
@@ -2692,6 +2694,7 @@ state.turn_limit = null;
 players[0].victories.diplomatic = {points:3, progress:15};
 players[2].victory_eta = [["science",0]];
 const first = playerHudOverview();
+assert.ok(hudParts(first), "city shares and rows need distinct keys for incremental updates");
 assert.deepEqual(paths(first), ["domination", ...paths(result).filter(id => id !== "domination")]);
 const win = section(first, "diplomatic");
 assert.deepEqual(rows(win), rows(section(result,"diplomatic")));
