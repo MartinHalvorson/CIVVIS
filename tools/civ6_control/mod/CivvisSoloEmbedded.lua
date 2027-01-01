@@ -347,6 +347,8 @@ do
 			end
 			return mean, late, count;
 		end
+		-- Three fifths of a draw, but 10 ms at least (60 a second and more) and 24 at most.
+		local function cap(draw) return math.max(0.010, math.min(0.024, draw * 0.6)); end
 		local function allowance(dt, moving)
 			-- A turn opens with a burst of its own.
 			if hush > 0 then hush, seen = hush - dt, {}; return; end
@@ -362,15 +364,21 @@ do
 						if slow then share, held, hold, sure = math.max(share, mean / 6), 0, 4, false; end
 					end
 					calm, rough, stretches, resting = mean, late / count, 0, false;
-					share = math.min(share, slow and math.min(0.024, calm * 0.6) or 0.010);
+					share = math.min(share, cap(calm));
 				end
 				seen = {};
 			elseif not resting and #seen > 4 then
 				local mean, late, count = measure();
 				local most = math.max(calm * (slow and 1.25 or 1.15), 0.0115);
-				-- Draws are quicker now than without work before: measure again, for the
-				-- share that fitted in then can be what they wait for now.
-				if slow and count >= 12 and mean < calm * 0.85 then stretches, seen = 6, {}; return; end
+				-- Draws are quicker now than without work before: the map is another, or the
+				-- processor clocks up once it has work (22 ms a draw without any, 11 with 8 ms
+				-- of it). That is the new pace, and a share that fitted in before can be what
+				-- the draws wait for now.
+				if calm > 1 / 80 and count >= 12 and mean < calm * 0.85 then
+					calm, seen = mean, {};
+					share = math.min(share * 0.7, cap(calm));
+					return moving and math.min(share, 0.004) or share;
+				end
 				-- Four late ones of 48 are as many as a whole stretch may have.
 				if late > (rough + 0.05) * 48 or (count >= 12 and mean > most * (#seen >= 49 and 1 or 1.05)) then
 					share, held, hold, sure = math.max(0.0015, share * 0.85), hold, math.min(64, hold * 2), true;
@@ -381,7 +389,7 @@ do
 						held = held - 1;
 					elseif count >= 12 then
 						sure = sure or mean > calm * 1.08;
-						share = math.min(slow and math.min(0.024, calm * 0.6) or 0.010, share + math.max(0.0005, share / (slow and not sure and 2 or 8)));
+						share = math.min(cap(calm), share + math.max(0.0005, share / (slow and not sure and 2 or 8)));
 					end
 				end
 				resting = stretches >= 6;

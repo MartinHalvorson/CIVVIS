@@ -217,7 +217,9 @@ get slower or come late (`allowance`). Below 45 draws a second a draw mostly wai
 graphics side, which has a thread of its own. On a processor 4.5 times as slow a draw took
 39 ms with 24 ms of work in every one of them, and 36 to 39 with none. So there the planner begins
 with a sixth of a draw and takes half as much again, up to 24 ms and three fifths of a draw,
-until draws first take longer with it. A draw that got quicker by itself is measured again at once.
+until draws first take longer with it. If draws get quicker than without work, that is the
+new pace: some processors clock up once they have work (22 ms a draw without any, 11 with 8 ms).
+A line `CIVVIS_SOLO early` in an automated game's log says what each of your turns was good for.
 The game core's own thread is no help: while a script runs there, the picture waits for the
 lock as well (30 ms of work made a draw of 40). The planner waits half a second after your turn opens,
 works at most 4 ms while the map moves, and does nothing while the game is busy. The

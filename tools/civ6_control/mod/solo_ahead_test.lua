@@ -1170,6 +1170,11 @@ do
 	check("a quicker one is not held back for long", p[2].mean < 0.0165, true)
 	check("nor later", p[3].mean < 0.012 * 1.2 and p[3].share > 0.3, true)
 	check("and a slower one is used again", p[4].share > 0.35, true)
+	-- A processor that clocks up once it has work.
+	p = slow({ 10, function(work) return work > 0.001 and math.max(0.011, 0.004 + work) or 0.023 end },
+		{ 30, function(work) return work > 0.001 and math.max(0.011, 0.004 + work) or 0.023 end })
+	check("one that wakes up with the work is kept at it", p[1].share > 0.35 and p[2].share > 0.45, true)
+	check("and its picture is quicker for it", p[2].mean < 0.0155, true)
 end
 
 -- A game that opened in a later era counts its turns from there.
