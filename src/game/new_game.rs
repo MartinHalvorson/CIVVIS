@@ -129,7 +129,7 @@ impl Game {
         let resources = if trade_profile == Some(DuelTrades::CplFfa) {
             mapgen::ResourceProfile::CplFfa
         } else {
-            mapgen::ResourceProfile::Standard
+            options.resources
         };
         let (map, mut starts) =
             options.generate_the_world(&rules, &majors, &city_states, resources, &mut rng);

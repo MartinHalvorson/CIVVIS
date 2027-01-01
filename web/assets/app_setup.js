@@ -190,14 +190,21 @@ function waitForTurnSeek(ms) {
     TURN_SEEK.wake = wake;
   });
 }
+// Ask for a longer return trip only when the visitor actually goes
+// back. The engine also limits it by how much memory the world uses.
+function seekReturnTurns(device) {
+  if (device?.deviceMemory <= 2) return 0;
+  return device?.deviceMemory >= 8 && device.hardwareConcurrency >= 4 && !device.userAgentData?.mobile ? 100 : 30;
+}
 // Rebuilding an earlier turn can take several requests from a distant
 // mark. Finish just that turn, even on Pause. Never show the rebuild.
 async function seekOneTurn(to, seed, mine) {
+  const retain = to < state.turn ? seekReturnTurns(globalThis.navigator) : 0;
   let at;
   do {
     at = await fetchJSON("/seek", {method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({to, most: SEEK_REPLAY_LIMIT})}, 60000);
+      body: JSON.stringify({to, most: SEEK_REPLAY_LIMIT, retain})}, 60000);
     if (!mine() || state?.seed !== seed) return;
     if (at.error) throw new Error(at.error);
     if (at.seed !== seed) return;
@@ -265,11 +272,28 @@ async function drawSoughtTurn(turn, mine) {
     if (whole) tileStore = null;
     const st = await fetchJSON(`/state${paintedQuery()}&seek=1`);
     if (!mine() || st.seed !== state?.seed) return;
+    TURN_SEEK.paintDue = true;
     await new Promise(requestAnimationFrame);
-    if (!mine() || st.seed !== state?.seed) return;
+    if (!mine()) return;
+    TURN_SEEK.paintDue = false;
+    if (st.seed !== state?.seed) return;
     try { adoptTiles(st); } catch (error) { if (whole) throw error; continue; }
+    // A slow Lightning turn can draw the same two pictures as live
+    // play. Start the next seek while its panels finish. The read above
+    // waits for them, and the last step waits here before handing back.
+    const lightning = specPace() === 0 && window.__civvisBeta &&
+        (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch");
+    const began = performance.now();
+    mapFirst = panelsWithoutMap = lightning && turnCost > TURN_FITS_TWO_MS;
     TURN_SEEK.drawing = true;
-    try { render(st); } finally { TURN_SEEK.drawing = false; }
+    try { render(st); } finally { TURN_SEEK.drawing = mapFirst = false; }
+    if (lightning) turnCost = performance.now() - began;
+    if (panelsOwed && (TURN_SEEK.stop || turnSeekReached(TURN_SEEK.step))) {
+      while (panelsOwed) {
+        await new Promise(requestAnimationFrame);
+        if (!mine()) return;
+      }
+    }
     return true;
   }
 }
@@ -285,6 +309,7 @@ function stopTurnSeek() {
 // Nothing is on its way any more, whatever was asked for.
 function endTurnSeek() {
   TURN_SEEK.run++;
+  TURN_SEEK.paintDue = false;
   TURN_SEEK.wake?.();
   TURN_SEEK.held = TURN_SEEK.step = TURN_SEEK.pressed = null;
   TURN_SEEK.steps = [];
@@ -324,6 +349,8 @@ function forgetLaterTurns(st) {
   const before = seen => new Set([...seen].filter(key => Number(key.split("|")[1]) < st.turn));
   seenServerEvents = before(seenServerEvents);
   seenServerEventsPrev = before(seenServerEventsPrev);
+  reasoningAwaited = null;
+  reasoningLog.rewound = true;
   reasoningLog.thoughts = reasoningLog.thoughts.filter(thought => thought.turn < st.turn);
   chronicleServer(st);
 }
@@ -2432,7 +2459,7 @@ if (responsiveTypeRoots.size && !responsiveTypeFrame) responsiveTypeFrame = requ
 const HUD_TEXT_WIDTH_CACHE = new Map();
 let hudTextWidthFontStatus = "";
 function widestPlayerHudTextCached(cells, typeSize) {
-  const fontStatus = (typeof document !== "undefined" && document.fonts?.status) || "";
+  const fontStatus = typeof document !== "undefined" ? pageFontsStatus() : "";
   if (fontStatus !== hudTextWidthFontStatus) { HUD_TEXT_WIDTH_CACHE.clear(); hudTextWidthFontStatus = fontStatus; }
   const seen = new Set(), read = [];
   let widest = 0;

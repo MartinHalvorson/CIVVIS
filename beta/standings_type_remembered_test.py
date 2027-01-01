@@ -355,9 +355,10 @@ class ARememberedSize(unittest.TestCase):
 class TheVictoryTrackersNames(unittest.TestCase):
     def test_names_that_change_places_on_a_path_are_not_measured_again(self):
         out = node(r"""
-            let widths = 0, victoryTypeGuard = {key: "", type: 0};
+            let widths = 0, victoryTypeGuard = {key: "", stretch: new Map()};
             const DEDICATED_DISPLAY = false, DEDICATED_VICTORY_LEADERS = 2, VICTORY_TYPE_FLOOR = 8, applyVictoryType = () => {};
-            const entry = name => ({hidden: false, dataset: {}, name, querySelector() { const its = this; return {get textContent() { return its.name; },
+            const entry = name => ({dataset: {}, name, figure: "12/50", querySelector(of) { const its = this; return {
+              get textContent() { return of === ".victory-value" ? its.figure : its.name; },
               get scrollWidth() { widths++; return 50; }, clientWidth: 100}; }});
             const paths = [["Rome", "Mali", "Korea"], ["Mali", "Rome", "Korea"]].map(names => names.map(entry));
             const tracks = paths.map(entries => ({querySelectorAll: () => entries}));
@@ -368,8 +369,32 @@ class TheVictoryTrackersNames(unittest.TestCase):
             const first = reads(), still = reads();
             [paths[0][0].name, paths[0][1].name] = ["Mali", "Rome"]; const swapped = reads();
             [paths[0][1].name, paths[0][2].name] = ["Korea", "Rome"]; const another = reads();
-            console.log(JSON.stringify({first, still, swapped, another}));""")
-        self.assertEqual(out, {"first": 4, "still": 0, "swapped": 0, "another": 4})
+            [paths[0][1].name, paths[0][2].name] = ["Rome", "Korea"]; const back = reads();
+            paths[0][0].figure = "34/50"; const figure = reads(); paths[0][0].figure = "134/50"; const wider = reads();
+            hud.dataset.typeShape = "wide"; const shape = reads();
+            console.log(JSON.stringify({first, still, swapped, another, back, figure, wider, shape}));""")
+        # A name new to its path is measured and the others are not; one that
+        # was there before is known. A figure with another digit takes room
+        # from the name beside it, and another arrangement is measured whole.
+        self.assertEqual(out, {"first": 4, "still": 0, "swapped": 0, "another": 1, "back": 0, "figure": 0, "wider": 1, "shape": 4})
+
+    def test_a_row_over_the_count_is_away_and_the_watched_one_stays(self):
+        out = node(r"""
+            let victoryTypeGuard = {key: "", stretch: new Map()};
+            const DEDICATED_DISPLAY = false, DEDICATED_VICTORY_LEADERS = 2, VICTORY_TYPE_FLOOR = 8, applyVictoryType = () => {};
+            const row = focus => ({dataset: {victoryFocus: String(focus)}, querySelector: () => ({textContent: "Rome", scrollWidth: 50, clientWidth: 100})});
+            const entries = [row(false), row(false), row(false), row(true)];
+            let rows = 2;
+            const hud = {dataset: {}, querySelectorAll: () => [{}]}, fitVictoryTracker = () => ({rows, type: 11, focusRank: 3, width: 200, columns: 1, trackEntries: [entries]});
+            """ + function("app.js", "syncVictoryLeaderCapacity") + r"""
+            const away = () => { syncVictoryLeaderCapacity(hud); return entries.map(entry => "away" in entry.dataset); };
+            const two = away(); rows = 3; const three = away();
+            console.log(JSON.stringify({two, three}));""")
+        self.assertEqual(out, {"two": [False, False, True, False], "three": [False, False, False, False]})
+        # Set as `hidden` it cost Safari 0.2 ms a row (docs/VIEWER_SMOOTHNESS.md).
+        page = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        self.assertIn(".victory-entry[data-away] { display: none; }", page)
+        self.assertNotIn(".victory-entry[hidden]", page)
 
 
 if __name__ == "__main__":

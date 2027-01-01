@@ -161,11 +161,93 @@ class TheTrackerAsksNoLayoutOnATurn(unittest.TestCase):
 
     def test_the_type_guard_key_asks_no_layout(self):
         sync = code(function("app.js", "syncVictoryLeaderCapacity"))
-        key = sync[sync.index("const key = "):sync.index("if (key !== victoryTypeGuard.key)")]
+        key = sync[sync.index("const key = "):sync.index("if (key !== victoryTypeGuard.key")]
         self.assertIn("${width}|${columns}", key)
         self.assertNotIn("clientWidth", key)
-        # The names are measured only when the key moves.
-        self.assertLess(sync.index("if (key !== victoryTypeGuard.key)"), sync.index("name.scrollWidth"))
+        # Only a name this arrangement has not shown yet is measured.
+        self.assertLess(sync.index("if (unread.length)"), sync.index("civ.scrollWidth"))
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
+class ATurnOfFiguresAsksTheStandingsNothing(unittest.TestCase):
+    """A turn that changes only figures moves no box, so nothing is asked after the first write (Safari, 2027-01-01)."""
+
+    def test_the_fonts_are_asked_until_they_are_in_and_again_when_more_come(self):
+        said = node(
+            "let asked = 0, status = 'loading'; const told = [];"
+            "const document = {fonts: {get status() { asked++; return status; },"
+            " addEventListener: (kind, tell, how) => told.push([kind, tell, how.once])}};"
+            + statement("app.js", "let pageFontsIn") + function("app.js", "pageFontsStatus") + "\n"
+            "const ask = () => [pageFontsStatus(), asked];"
+            "const waits = [ask(), ask()]; status = 'loaded'; const came = [ask(), ask(), ask()];"
+            "status = 'loading'; told[0][1](); const more = ask(); status = 'loaded'; const again = [ask(), ask()];"
+            "console.log(JSON.stringify({waits, came, more, again, told: told.map(t => [t[0], t[2]])}));")
+        self.assertEqual(said["waits"], [["loading", 1], ["loading", 2]])
+        self.assertEqual(said["came"], [["loaded", 3]] * 3)
+        self.assertEqual(said["more"], ["loading", 4])
+        self.assertEqual(said["again"], [["loaded", 5]] * 2)
+        self.assertEqual(said["told"], [["loading", True]] * 2)
+        for script in ASSETS.glob("*.js"):
+            asks = code(source(script.name)).count("fonts?.status")
+            self.assertEqual(asks, 1 if script.name == "app.js" else 0, script.name)
+
+    def plate(self, steps: str):
+        text = source("app.js")
+        return node(
+            "let asked = 0, wide = 1000, turnPlateWidth = null; const attributes = {}, props = {};"
+            "const TURN_PLATE_MIN_WIDTH = 148, TURN_PLATE_SPLIT_WIDTH = 252, TURN_PLATE_AUTO_WIDE_HUD_WIDTH = 1500, TURN_PLATE_AUTO_WIDE_MAX_WIDTH = 304;"
+            "const setCssProp = (style, name, value) => style.setProperty(name, value);"
+            "const seam = {getAttribute: n => attributes[n] ?? null, setAttribute(n, v) { attributes[n] = v; }};"
+            "const plate = {getBoundingClientRect() { asked++; return {width: wide < 480 ? 148 : 164}; }};"
+            "const hud = {get clientWidth() { asked++; return wide; }, dataset: {typeSize: 'standard'}, className: 'hud',"
+            " style: {getPropertyValue: n => props[n] || '', setProperty(n, v) { props[n] = v; }, removeProperty(n) { delete props[n]; }},"
+            " classList: {contains: () => false, toggle() {}}, querySelector: of => of === '.victory-turn' ? plate : seam};"
+            "const document = {getElementById: () => hud};"
+            + text[text.index("function turnPlateMaxWidth("):text.index("function applyTurnPlateWidth(")]
+            + "const turn = width => { asked = 0; syncTurnPlateWidth(width); return [asked, attributes['aria-valuenow'], attributes['aria-valuemax'], props['--turn-plate-width'] ?? null]; };"
+            + steps)
+
+    def test_the_plates_width_is_read_once_for_a_panel_that_stands(self):
+        said = self.plate(
+            "const first = turn(1000), still = turn(1000); delete attributes['aria-valuenow']; const stripped = turn(1000);"
+            "hud.className = 'hud turnplate-collapsed'; const folded = turn(1000), resized = turn(null);"
+            "const roomy = turn(1600), roomyStill = turn(1600);"
+            "console.log(JSON.stringify({first, still, stripped, folded, resized, roomy, roomyStill}));")
+        self.assertEqual(said["first"], [1, "164", "760", None])
+        # A repaint takes the seam's range with it; it is written again unasked.
+        self.assertEqual((said["still"], said["stripped"]), ([0, "164", "760", None],) * 2)
+        self.assertEqual(said["folded"][0], 1)
+        # Called by the observer: both widths are read.
+        self.assertEqual(said["resized"][0], 2)
+        self.assertEqual((said["roomy"], said["roomyStill"]), ([0, "288", "1360", "288px"],) * 2)
+
+    def test_the_standings_ask_before_they_write_and_leave_when_no_box_moved(self):
+        draw = code(function("app.js", "drawPlayerHud"))
+        asked = draw.index("const refitted = boxes !== null && refitMapAreaToChrome();")
+        self.assertLess(draw.index("const hudWidth = hud.clientWidth"), asked)
+        for write in ("holdNukesColumn();", "drawVictoryTracker();", "pickPlayerHudHeight(mapHeight);", "patchHudMarkup(hud, html);"):
+            self.assertLess(asked, draw.index(write), write)
+        leaves = draw.index("if (steadyTurn && !refitted && !rosterChanged && !needMoved && boxes === playerHudBoxes(hud, mapArea)) return;")
+        self.assertLess(draw.index("patchHudMarkup(hud, html);"), leaves)
+        self.assertLess(leaves, draw.index("if (!fitted) refitMapAreaToChrome();"))
+        self.assertIn("syncTurnPlateWidth(steadyTurn ? hudWidth : null);", draw)
+
+    def test_what_moves_a_box_is_in_the_key(self):
+        said = node(
+            "const props = {'--player-hud-height': '200px'}, hudProps = {}, rows = {'--hud-rows': '6'};"
+            "const style = of => ({getPropertyValue: n => of[n] || ''});"
+            "const tracker = {className: '', dataset: {typeShape: 'rail'}, _vtApplied: '11|3|-1'};"
+            "const hud = {className: 'hud', dataset: {typeSize: 'standard'}, style: style(hudProps), querySelector: () => ({style: style(rows)})};"
+            "const mapArea = {style: style(props)}, document = {getElementById: () => tracker};"
+            + function("app.js", "playerHudBoxes") + "\n"
+            "const seen = [playerHudBoxes(hud, mapArea)], changed = [];"
+            "const after = change => { change(); const now = playerHudBoxes(hud, mapArea); changed.push(now !== seen.at(-1)); seen.push(now); };"
+            "after(() => {}); after(() => { props['--player-hud-height'] = '226px'; }); after(() => { rows['--hud-rows'] = '7'; });"
+            "after(() => { hud.className = 'hud standings-collapsed'; }); after(() => { hud.dataset.typeSize = 'roomy'; });"
+            "after(() => { hudProps['--turn-plate-width'] = '288px'; }); after(() => { tracker._vtApplied = '10|4|-1'; });"
+            "after(() => { tracker.dataset.typeShape = 'wide'; }); after(() => { tracker.className = 'sim-stats-none'; });"
+            "console.log(JSON.stringify(changed));")
+        self.assertEqual(said, [False] + [True] * 8)
 
 
 @unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
@@ -789,6 +871,7 @@ console.log(JSON.stringify(writes));
             "const HUD_PROBE_FACE = ['fontFamily', 'fontWeight'];\n"
             "const HUD_TEXT_WIDTH_CACHE = new Map();\n"
             "let hudTextWidthFontStatus = '';\n"
+            "const pageFontsStatus = () => document.fonts.status;\n"
             "const document = { fonts: { status: 'loaded' }, body: { append() {} },\n"
             "  createElement() { probeCreates++; return { style: {}, textContent: '', getBoundingClientRect() { return { width: this.textContent.length * 7 }; }, remove() {} }; } };\n"
             "const getComputedStyle = () => ({ fontFamily: 'sans', fontWeight: '700', paddingLeft: '4px', paddingRight: '4px', borderLeftWidth: '0', borderRightWidth: '0' });\n"

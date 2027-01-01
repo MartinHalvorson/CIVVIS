@@ -4370,6 +4370,35 @@ and about 43 moves per second both ways. At 4× slowdown the same phone
 layout gave 7.00 → 4.69 s and 14.9 → 21.7 moves per second. All runs used
 the same computer.
 
+### A light globe moves within its share of a refresh (2027-01-01)
+
+Even a light map can move the globe as the turn is drawn. On the watch
+page at Lightning, count that move toward animation if it fits in a quarter
+of the measured refresh interval. This applies only when the globe is moving
+by itself, the turn took over 10 ms and the map cost less than a third of it.
+For a 4 ms map and 16 ms of panels, the turn's 40% share pays for the panels
+in 40 ms at 60 Hz. At 120 Hz a quarter of a refresh is too short for that
+map, so allow 50 ms for the full turn. The hand always gets the full wait.
+
+In Chrome with the GPU on and the CPU slowed fourfold, each run showed
+turns 1 through 101 in order with six majors on a Continents globe at Online
+speed. The table gives medians of eight runs each way in both orders on
+one Mac, changing just `app.js`. Moves count changes of longitude at map draws
+from turn 10 through 100. The phone layout used touch, two pixels per point
+and a report of two threads and 2 GB. These are browser measurements.
+
+| Window | 100 fresh turns | Moves per second | 95th percentile gap | Main thread busy |
+|---|---:|---:|---:|---:|
+| 1440×900, game 7 | 5.36 → 5.04 s | 59.3 → 58.1 | 29.4 → 29.5 ms | 86 → 91% |
+| 1920×1080, game 11 | 6.30 → 5.96 s | 58.0 → 57.3 | 30.2 → 30.6 ms | 85 → 90% |
+| 390×844, game 7 | 3.69 → 3.38 s | 60.0 → 60.0 | 21.4 → 21.2 ms | 69 → 71% |
+
+The page spends more time busy and the globe can lose a move or two a
+second. No task of at least 50 ms began between turns 11 and 101 in these runs.
+At full speed the engine often sets the pace. Without the GPU a map can
+already take more than a quarter of a refresh. Two pairs at full speed and four with software rendering
+showed little change at 1440×900 and 1366×768 respectively.
+
 ### A heavy one in three (2026-12-23)
 
 With two pictures a turn, a slow computer drew exactly two: a turn was ready again as
@@ -6550,7 +6579,7 @@ after the page was opened.
 - It runs as one module, joined of its parts, as in Chrome.
 - **After an update each visit made the new engine of the old one again.** The new one is
   fetched for the next visit once the page is idle, by `<link rel=prefetch>`. Safari does
-  not know that, and says nothing. There the page fetches it itself now, 4.6 MB at low
+  not know that, and says nothing. There the page fetches it itself now, 4.7 MB at low
   priority. Safari does not tell a page that the line asks to save data.
 
 Medians in a `WKWebView` of 1366x768, one browser profile for each series, ms from the
@@ -6566,3 +6595,48 @@ time. An engine that waited for the picture gave back most of what was won: turn
 ms. A first visit, and the first one after an update, are as they were. So is Chrome, where
 none of this runs. Firefox was not measured. Tools: `safari/timeline` and
 `safari/update.sh` of the rig.
+
+## A turn of figures asks the layout nothing after its first write (2027-01-01)
+
+The page gives turns at most 40% of its time (`WATCH_TURN_SHARE`), so while the engine is
+ahead, a millisecond saved in drawing a turn brings the next one 2.5 ms sooner. In Safari
+a turn cost the page 17 ms, and 4 of them went to questions about the layout, each asked
+right after something had been written:
+
+- **Is a font still loading?** Safari styles and lays out the whole page before it answers
+  `document.fonts.status`: 2 ms a turn. It is asked until the fonts are in, and again when
+  the browser says that more are coming (`pageFontsStatus`).
+- **How wide is the panel, and does the map still fit beside it?** Taking only the font
+  question away left the next one to pay the same 2 ms. Both are asked before the first
+  write now, where the answer costs nothing. Afterwards they are asked again only if the
+  drawing changed something that can move a box (`playerHudBoxes`).
+- **How wide are the leaders' names?** All of the tracker's names were read again whenever
+  one leader passed another, 9 names a turn. A name is read once for an arrangement and a
+  figure of its length beside it: 1 a turn.
+- **Which rows are shown?** The rows that do not fit were `hidden`. Over a hundred rules
+  of the page ask what is hidden, and Safari goes through them at each change: 0.2 ms a
+  row, 4 rows a turn. They are marked `data-away` now, which costs nothing.
+
+Visits back in a `WKWebView` of 1366x768, 9 each in turn, medians in ms from the opening
+of the page:
+
+| | turn 2 | turn 10 | turn 20 | turn 50 |
+|---|---:|---:|---:|---:|
+| before | 630 | 1,007 | 1,415 | 2,657 |
+| after | 607 | 946 | 1,253 | 2,426 |
+
+In Chrome the same questions are cheaper. With only the page's thread slowed 4 times,
+turn 50 of a visit back came after 3.7 s in place of 4.4. With the whole browser slowed
+the engine sets the pace, and no difference could be told: 8 times slower, 14 pairs of
+first visits to one world side by side, turn 50 came 0.3 s sooner, give or take 0.4, of
+19.5. Pictures a second were the same at full speed and 4 times slower.
+
+Whether anything is missed was asked in Chrome after each of 750 drawings, at seven sizes
+of the window: everything was measured afresh, and neither the map nor the turn plate had
+another place. The tracker's type was half a pixel off once, as it was before.
+
+Tried in Safari and left: the system font costs the first picture 60 ms that another font
+would not, but it is the page's look. The plates of the unit flags are measured from a
+canvas, 40 ms of waiting for the graphics process right after the first picture. With the
+measures in the script the turns came only 12 ms sooner, for the next drawing waits for
+the same process.

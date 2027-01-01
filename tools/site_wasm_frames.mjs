@@ -7,11 +7,13 @@
 //   curl -o /tmp/civvis.wasm https://www.civvis.ai/test/civvis.wasm
 //   node tools/site_wasm_frames.mjs /tmp/civvis.wasm --turns 100 --seed 7
 //   node tools/site_wasm_frames.mjs /tmp/civvis.wasm --turns 200 --split
-//   node tools/site_wasm_frames.mjs /tmp/civvis.wasm --turns 100 --arrows --paths 5
+//   node tools/site_wasm_frames.mjs /tmp/civvis.wasm --turns 100 --arrows --paths 5 --rewind 100
 //
 // `--arrows` uses tile sight and one turn of unit paths as on the page.
-// `--paths N` chooses a longer preview. Without either, the original
-// workload remains comparable to earlier profiles.
+// `--rewind 30` or `--rewind 100` adds two long round trips on a smaller
+// or larger machine, timing the first rewind and a second pass.
+// `--paths N` chooses a longer preview.
+// With no options the workload stays comparable to earlier profiles.
 //
 // By hand only: it needs a built or downloaded module, and a CI runner's clock
 // is not a laptop's. Compare two modules with the same seed, in both orders,
@@ -46,13 +48,18 @@ const flag = (name, fallback) => {
   return at >= 0 && args[at + 1] !== undefined ? Number(args[at + 1]) : fallback;
 };
 if (!file) {
-  console.error("usage: site_wasm_frames.mjs civvis.wasm [--turns N] [--seed N] [--split] [--warm] [--arrows] [--paths 1..5]");
+  console.error("usage: site_wasm_frames.mjs civvis.wasm [--turns N] [--seed N] [--split] [--warm] [--arrows] [--paths 1..5] [--rewind 30|100]");
   process.exit(2);
 }
 const TURNS = flag("--turns", 100);
 const SEED = flag("--seed", 7);
 const SPLIT = args.includes("--split");
-const ARROWS = args.includes("--arrows");
+const REWIND = flag("--rewind", args.includes("--rewind") ? NaN : 0);
+if (args.includes("--rewind") && ![30, 100].includes(REWIND)) {
+  console.error("--rewind needs 30 or 100");
+  process.exit(2);
+}
+const ARROWS = args.includes("--arrows") || REWIND > 0;
 const PATHS = flag("--paths", args.includes("--paths") ? NaN : 1);
 if (!Number.isInteger(PATHS) || PATHS > 5 || PATHS < 1) {
   console.error("--paths needs a number from 1 to 5");
@@ -69,7 +76,7 @@ function session() {
   const { exports } = new WebAssembly.Instance(module_, {});
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
-  return (method, path, body) => {
+  const ask = (method, path, body) => {
     const request = encoder.encode(JSON.stringify({ method, path, body: body ?? "", seed: SEED }));
     const at = exports.civvis_alloc(request.length);
     new Uint8Array(exports.memory.buffer, at, request.length).set(request);
@@ -79,10 +86,11 @@ function session() {
     exports.civvis_free(answer, length + 4);
     return text;
   };
+  return {ask, memory: exports.memory};
 }
 
 function play(label) {
-  const ask = session();
+  const {ask, memory} = session();
   ask("POST", "/pace", JSON.stringify({ ms: 0, paused: false }));
   let state = JSON.parse(ask("GET", `/state?painted=&viewer=h&think=0${view}`));
   const seed = state.seed;
@@ -132,7 +140,12 @@ function play(label) {
         `, ${per(band.bytes / 1024)} KB, ${per(band.units)} units, ${per(band.cities)} cities, ${band.frames} frames`,
     );
   });
-  if (ARROWS) arrows(ask, state, held, cursor);
+  if (ARROWS) {
+    const mib = () => (memory.buffer.byteLength / 1048576).toFixed(1);
+    const before = mib();
+    arrows(ask, state, held, cursor);
+    if (REWIND) console.log(`  WebAssembly memory including the save checks: ${before} MiB before, ${mib()} MiB after`);
+  }
 }
 
 // Time the steps the buttons send, with a state read for every single
@@ -142,7 +155,8 @@ function arrows(ask, state, held, cursor) {
   if (state.finished || state.turn < 2) throw new Error("--arrows needs an open turn after the first");
   const at = state.turn, paths = JSON.stringify(state.unit_future_paths);
   const save = ask("GET", "/save");
-  for (const steps of [1, 10]) {
+  if (REWIND >= at) throw new Error(`--rewind ${REWIND} needs at least ${REWIND} turns of play`);
+  for (const steps of REWIND ? [1, 10, REWIND, REWIND] : [1, 10]) {
     if (steps >= at) continue;
     const times = [];
     for (const by of [-1, 1]) {
@@ -152,7 +166,7 @@ function arrows(ask, state, held, cursor) {
         let reply;
         do {
           const last = reply?.turn ?? 0;
-          reply = JSON.parse(ask("POST", "/seek", JSON.stringify({ to, most: 4 })));
+          reply = JSON.parse(ask("POST", "/seek", JSON.stringify({ to, most: 4, retain: by < 0 ? REWIND : 0 })));
           if (reply.error || reply.finished || (!reply.done && reply.turn <= last))
             throw new Error(reply.error || `could not reach turn ${to}`);
         } while (!reply.done);
