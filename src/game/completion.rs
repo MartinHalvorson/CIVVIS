@@ -628,7 +628,7 @@ impl Game {
     /// Put a new unit at `pos`, or beside it if somebody is in its way. A ship given to a
     /// coastal or a Harbor city lies where that city launches its own. A preacher given to a
     /// city is of its religion, though he had to stand beside it.
-    pub(super) fn place_new_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> Option<u32> {
+    pub fn place_new_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> Option<u32> {
         let spec = self.rules.units[kind].clone();
         if spec.domain.as_deref() == Some("air") {
             let base = self.new_aircraft_base(owner, pos)?;

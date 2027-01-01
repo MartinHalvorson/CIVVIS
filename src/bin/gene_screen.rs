@@ -157,6 +157,8 @@ mod replay;
 mod rival_lanes;
 #[path = "gene_screen/rival_statue.rs"]
 mod rival_statue;
+#[path = "gene_screen/x_conquest.rs"]
+mod x_conquest;
 use civvis::rival_war_pace::{self, rival_moods};
 #[path = "gene_screen/room.rs"]
 mod room;

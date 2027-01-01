@@ -485,6 +485,16 @@ impl<'a> Table<'a> {
                 |game: &Game| readings.note(game),
             );
             seats
+        } else if x_conquest::wanted() {
+            let seats: Vec<_> = (seats.into_iter().enumerate())
+                .map(|(pid, ai)| {
+                    let measured = seating.measured.contains(&pid)
+                        && self.target(pid).as_str() == "domination";
+                    x_conquest::ConquestSeat::new(ai, pid, measured, self.seed)
+                })
+                .collect();
+            let seats = run_seats(world, seats, host, seating, readings, &mut record, stop_at);
+            seats.into_iter().map(|seat| seat.inner).collect()
         } else {
             run_seats(world, seats, host, seating, readings, &mut record, stop_at)
         };

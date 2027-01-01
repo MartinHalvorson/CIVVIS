@@ -1,0 +1,159 @@
+//! Experiment: one victim at a time. SiegeTheDay names the neighbour it will
+//! conquer, signs nothing with it, arms against it and marches once it has the
+//! edge; everybody else is a friend. Numbers come from `CIVVIS_X_FIRST` while
+//! they are being chosen, such as `edge=1.3,reach=10,army=4,from=20,last=250`.
+
+use super::*;
+use std::sync::OnceLock;
+
+/// The neighbour this seat is conquering.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::ai::advanced) struct Victim {
+    pub(in crate::ai::advanced) rival: usize,
+    /// The turn it was named, its war began or it last lost a city.
+    since: u32,
+    at_war: bool,
+    cities: usize,
+}
+
+/// The numbers under test.
+struct Terms {
+    /// Our power over theirs from which the seat goes to war.
+    edge: f64,
+    /// Tiles between the nearest two cities.
+    reach: i32,
+    /// Soldiers wanted over the ordinary target while arming.
+    army: usize,
+    /// The turns a victim may be named on.
+    from: u32,
+    last: u32,
+    /// Turns without a war, or another city, after which it is let go.
+    patience: u32,
+    /// Cities the seat holds before it arms.
+    cities: usize,
+}
+
+fn terms() -> Option<&'static Terms> {
+    static TERMS: OnceLock<Option<Terms>> = OnceLock::new();
+    TERMS
+        .get_or_init(|| {
+            let text = std::env::var("CIVVIS_X_FIRST").ok()?;
+            let of = |key: &str, otherwise: f64| {
+                text.split(',')
+                    .filter_map(|part| part.split_once('='))
+                    .find(|(name, _)| *name == key)
+                    .map_or(otherwise, |(_, value)| value.parse().unwrap())
+            };
+            Some(Terms {
+                edge: of("edge", 1.3),
+                reach: of("reach", 10.0) as i32,
+                army: of("army", 4.0) as usize,
+                from: of("from", 20.0) as u32,
+                last: of("last", 250.0) as u32,
+                patience: of("patience", 40.0) as u32,
+                cities: of("cities", 2.0) as usize,
+            })
+        })
+        .as_ref()
+}
+
+impl AdvancedAi {
+    fn plays_first_victim(&self, g: &Game) -> Option<&'static Terms> {
+        terms().filter(|_| {
+            self.plans_wars_around_pacts
+                && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+        })
+    }
+
+    /// Runs once a turn, before the plan is made.
+    pub(in crate::ai::advanced) fn name_the_victim(&mut self, g: &Game, pid: usize) {
+        let Some(terms) = self.plays_first_victim(g) else {
+            self.victim = None;
+            return;
+        };
+        if let Some(mut victim) = self.victim.take() {
+            let cities = g.player_city_ids(victim.rival).len();
+            let at_war = g.is_at_war(pid, victim.rival);
+            if cities < victim.cities || at_war != victim.at_war {
+                victim.since = g.turn;
+            }
+            victim.cities = cities;
+            victim.at_war = at_war;
+            let over = !g.players[victim.rival].alive
+                || cities == 0
+                || g.turn.saturating_sub(victim.since) > terms.patience;
+            if !over {
+                self.victim = Some(victim);
+                return;
+            }
+            think!(self.journal(), Strategy, Strategy,
+                   "Done with {}", g.players[victim.rival].civ;
+                   "first-victim: {cities} cities left, {} turns since the last change",
+                   g.turn.saturating_sub(victim.since));
+            self.victim_rests_until = g.turn + 10;
+        }
+        if g.turn < terms.from.max(self.victim_rests_until) || g.turn > terms.last {
+            return;
+        }
+        let attacker = (0..g.players.len()).find(|&id| {
+            id != pid && g.players[id].alive && g.players[id].is_major() && g.is_at_war(pid, id)
+        });
+        let mut best: Option<(f64, usize)> = None;
+        for rival in self.order_of_wars(g, pid) {
+            if attacker.is_some_and(|enemy| enemy != rival) {
+                continue;
+            }
+            let tiles = Self::tiles_between(g, pid, rival);
+            if tiles > terms.reach || !self.rival_reachable_by_land(g, pid, rival) {
+                continue;
+            }
+            let value = f64::from(tiles) + self.steady_rival_power(g, rival) / 25.0;
+            if best.is_none_or(|(least, _)| value < least) {
+                best = Some((value, rival));
+            }
+        }
+        let Some((_, rival)) = best else { return };
+        think!(self.journal(), Strategy, Strategy,
+               "{} is the next to conquer", g.players[rival].civ;
+               "first-victim: {} tiles away, power {:.0} against our {:.0}",
+               Self::tiles_between(g, pid, rival), self.steady_rival_power(g, rival),
+               g.military_power(pid));
+        self.victim = Some(Victim {
+            rival,
+            since: g.turn,
+            at_war: g.is_at_war(pid, rival),
+            cities: g.player_city_ids(rival).len(),
+        });
+    }
+
+    /// Whether `other` is the neighbour it is conquering: it signs nothing with it.
+    pub(super) fn is_the_victim(&self, other: usize) -> bool {
+        self.victim.as_ref().is_some_and(|victim| victim.rival == other)
+    }
+
+    /// The victim, once the army can go: at war with it, or out of every pact
+    /// with the edge in hand.
+    pub(in crate::ai::advanced) fn victim_to_march_on(&self, g: &Game, pid: usize) -> Option<usize> {
+        let terms = self.plays_first_victim(g)?;
+        let rival = self.victim.as_ref()?.rival;
+        let ready = g.is_at_war(pid, rival)
+            || self.campaign_target_legal(g, pid, rival)
+                && g.military_power(pid) >= terms.edge * self.steady_rival_power(g, rival);
+        ready.then_some(rival)
+    }
+
+    /// The soldiers it wants while it arms and fights, over `ordinary`.
+    pub(in crate::ai::advanced) fn army_for_the_victim(
+        &self,
+        g: &Game,
+        pid: usize,
+        ordinary: usize,
+    ) -> usize {
+        match (self.plays_first_victim(g), &self.victim) {
+            (Some(terms), Some(_)) if g.player_city_ids(pid).len() >= terms.cities => {
+                ordinary + terms.army
+            }
+            _ => ordinary,
+        }
+    }
+}

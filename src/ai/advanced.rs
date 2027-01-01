@@ -8197,6 +8197,9 @@ pub struct AdvancedAi {
     /// no gene: no friendship or alliance that outlasts the peace it wants. See
     /// `advanced/friendship_waits_for_the_war.rs`.
     plans_wars_around_pacts: bool,
+    /// The neighbour that plan is conquering: see its `first_victim.rs`.
+    victim: Option<friendship_waits_for_the_war::Victim>,
+    victim_rests_until: u32,
     /// That plan's war is on: the seat plays the Domination army for the points
     /// its captures add.
     points_war_is_on: bool,
@@ -14303,7 +14306,12 @@ impl AdvancedAi {
             self.base.lent_navy_cap = Some(self.planning_desired_navy(g, pid));
         }
         let restore_military = self.base.w.mil_per_city;
-        if let Some(per_city) = self.domination_war_military_per_city(g, pid, plan) {
+        let for_war = self.domination_war_military_per_city(g, pid, plan);
+        let cities = g.player_city_ids(pid).len().max(1);
+        let ordinary = (for_war.unwrap_or(restore_military) * cities as f64).round() as usize;
+        let armed = self.army_for_the_victim(g, pid, ordinary);
+        let for_war = if armed > ordinary { Some(armed as f64 / cities as f64) } else { for_war };
+        if let Some(per_city) = for_war {
             self.base.w.mil_per_city = restore_military.max(per_city);
             self.base.lent_military_floor_base = Some(restore_military);
         }
@@ -21843,6 +21851,7 @@ impl AdvancedAi {
         let desired_military = self.enemy_weighted_army_target(g, pid, desired_military);
         // See `last_civ_standing`: a final war raises the land target.
         let desired_military = self.final_war_army_target(g, pid, city_count, desired_military);
+        let desired_military = self.army_for_the_victim(g, pid, desired_military);
         // ★★★★ EVERY WALKER GETS A GUARD AND EVERY CLAIM A GARRISON. See
         // `land_grab`: the peacetime land army wants one body per city plus
         // one per Settler in flight, so a wider pipeline never marches alone

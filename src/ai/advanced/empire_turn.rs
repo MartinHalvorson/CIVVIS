@@ -265,6 +265,7 @@ impl AdvancedAi {
         // `lane-takes-the-weak-neighbour`: see
         // `advanced/lane_takes_the_weak_neighbour.rs`.
         self.take_the_weak_neighbour(g, pid);
+        self.name_the_victim(g, pid);
         // RunUpTheScore's war for cities: see `advanced/runs_up_the_score.rs`.
         self.go_to_war_for_points(g);
         self.turn_to_a_victory(g, pid);

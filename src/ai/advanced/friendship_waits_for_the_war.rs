@@ -37,6 +37,9 @@
 
 use super::*;
 
+mod first_victim;
+pub(super) use first_victim::Victim;
+
 /// The share of the clock from which its wars take cities: turn 120 of 250.
 /// Before turn 80 only 6 of 137 took one, whatever the odds. Planned for turn 105
 /// instead, it won 14 games where 120 won 18 (the same 75 maps).
@@ -85,6 +88,9 @@ impl AdvancedAi {
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
         {
             return false;
+        }
+        if self.is_the_victim(other) {
+            return true;
         }
         let ends = self.turn_conquest_is_given_up(g, pid);
         self.turn_of_the_war(g, pid, other).is_some_and(|war| {

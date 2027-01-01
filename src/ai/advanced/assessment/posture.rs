@@ -140,6 +140,9 @@ impl AdvancedAi {
         if claims.score_take.is_some() {
             return (Conquest, TAKING_THE_PAYING_CITY);
         }
+        if self.victim_to_march_on(g, pid).is_some() {
+            return (Conquest, "the neighbour it is conquering can be taken");
+        }
         match field.active_victory_target {
             Some(target) => self.lane_strategy(g, pid, field, settling, target),
             None => self.adaptive_strategy(g, pid, field, settling, claims, victory),

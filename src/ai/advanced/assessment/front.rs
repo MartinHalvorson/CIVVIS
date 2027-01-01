@@ -91,6 +91,7 @@ impl AdvancedAi {
                 return Some(prey);
             }
         }
+        let forced = forced.or_else(|| self.victim_to_march_on(g, pid));
         forced.or_else(|| self.next_rival(g, pid, field, claims, strategy, front))
     }
 
