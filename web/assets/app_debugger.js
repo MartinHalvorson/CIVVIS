@@ -528,20 +528,22 @@ const DEBUG_BAR_STYLE = `
      travel, in the open rail beside the marker, calling with a ring (operator
      2026-11-22: "have the initial timeline say click to travel so people
      understand the mechanism. make the click to travel very visible at the
-     start and then not appear once they understand"). It takes no press: a
-     click on it is the rail's, under it. The marker stands over it. */
+     start and then not appear once they understand"). On a new game the
+     whole button goes to one turn, even on a narrow rail. */
   #debugbar .dbg-travel {
     position: absolute; z-index: 3; top: 50%; left: 50%; transform: translate(-50%, -50%);
-    display: flex; align-items: center; gap: 9px; padding: 5px 16px; border-radius: 999px;
-    pointer-events: none; white-space: nowrap; font-size: 15px; font-weight: 800; letter-spacing: .02em;
+    display: flex; height: auto; gap: 9px; margin: 0; padding: 5px 16px; border-radius: 999px;
+    white-space: nowrap; font-size: 15px; font-weight: 800; letter-spacing: .02em;
     color: #10140f; border: 2px solid transparent;
   }
+  /* Elsewhere the label lets the slider underneath take the press. */
+  #debugbar .dbg-travel:disabled { pointer-events: none; opacity: 1; }
   /* The words stand on the pill, and the pill on the ring: a pill of its own
      that grows out from under it and fades. Growing and fading are the
      compositor's to do; a shadow that spread had the page styled, painted and
      laid in layers again for every picture. */
   #debugbar .dbg-travel::before, #debugbar .dbg-travel::after {
-    content: ""; position: absolute; z-index: -1; inset: -2px; border-radius: 999px; background: #ffd23f;
+    content: ""; position: absolute; z-index: -1; inset: -2px; border-radius: 999px; background: #ffd23f; pointer-events: none;
   }
   #debugbar .dbg-travel::after { border: 2px solid #ffffff; box-shadow: 0 2px 10px #0009; }
   #debugbar .dbg-travel::before { z-index: -2; inset: -18px; animation: dbg-travel-call 1.6s ease-out infinite; }
@@ -550,8 +552,8 @@ const DEBUG_BAR_STYLE = `
   #debugbar.dbg-split-on .dbg-travel { z-index: 4; padding: 3px 16px; font-size: 14px; }
   #debugbar .dbg-travel.dbg-no-room { display: none; }
   #debugbar .dbg-travel.dbg-short {
-    width: 90px; padding: 4px 5px; gap: 2px; justify-content: center; white-space: normal; text-align: center;
-    font-size: 12px; line-height: 1.15; letter-spacing: 0;
+    width: 90px; padding: 1px 5px; gap: 2px; white-space: normal; text-align: center;
+    font-size: 12px; line-height: 1; letter-spacing: 0;
   }
   #debugbar .dbg-travel i { font-style: normal; font-size: 10px; animation: dbg-travel-nudge 1.6s ease-in-out infinite; }
   #debugbar .dbg-travel i:first-child { --dbg-nudge: -4px; }
@@ -561,12 +563,22 @@ const DEBUG_BAR_STYLE = `
     to { opacity: 0; transform: none; }
   }
   @keyframes dbg-travel-nudge { 50% { transform: translateX(var(--dbg-nudge)); } }
+  /* A steady outline remains after three gentle pulses, or from the start
+     for a reader who has asked for less motion. */
+  #debugbar .dbg-ask-list button.dbg-suggest { position: relative; border-color: #ffd23f; background: #403419; }
+  #debugbar button.dbg-suggest::after {
+    content: ""; position: absolute; inset: -3px; border: 2px solid #ffd23f; border-radius: inherit;
+    pointer-events: none; animation: dbg-suggest 1.5s ease-in-out 3;
+  }
+  #debugbar button.dbg-branch.dbg-suggest::after { border-color: white; --dbg-pulse: scale(1.12, 1.4); }
+  @keyframes dbg-suggest { 50% { opacity: .2; transform: var(--dbg-pulse, scale(1.04, 1.2)); } }
   /* Used once, it goes, and is not said again. */
   #debugbar .dbg-travel.dbg-travel-gone { animation: dbg-travel-gone .35s ease-in forwards; }
   @keyframes dbg-travel-gone { to { opacity: 0; transform: translate(-50%, -50%) scale(.8); } }
   @media (prefers-reduced-motion: reduce) {
-    #debugbar .dbg-travel, #debugbar .dbg-travel i, #debugbar .dbg-travel::before { animation: none; }
-    #debugbar .dbg-travel::before { display: none; }
+    #debugbar .dbg-travel.dbg-travel-gone, #debugbar .dbg-travel i, #debugbar .dbg-travel::before,
+    #debugbar button.dbg-suggest::after { animation: none; }
+    #debugbar .dbg-travel::before, #debugbar .dbg-travel.dbg-travel-gone { display: none; }
   }
   /* Two halves on one turn of the trunk have one marker, ringed in both
      their colours. */
@@ -842,7 +854,8 @@ const DEBUG_BAR_STYLE = `
     #debugbar .dbg-note button { min-width: 36px; min-height: 36px; height: auto; box-sizing: border-box; }
     #debugbar button.dbg-close, #debugbar button.dbg-lock { width: 36px; height: 36px; min-width: 36px; }
     #debugbar.dbg-split-on .dbg-tie { width: 36px; }
-    #debugbar button.dbg-branch::after { content: ""; position: absolute; inset: -8px -4px; }
+    #debugbar button.dbg-branch::after { content: ""; position: absolute; inset: -8px -4px; pointer-events: auto; }
+    #debugbar:not(.dbg-split-on) .dbg-travel { top: calc(50% - 3px); }
     #debugbar #dbg-turn { min-height: 36px; height: 36px; box-sizing: border-box; }
     #debugbar .dbg-deck select, #debugbar select.dbg-agent,
     #debugbar .dbg-who select.dbg-agent { min-height: 36px; height: 36px; box-sizing: border-box; }
@@ -1557,7 +1570,7 @@ async function debugGoToTurn(text) {
   const timeline = debugTimeline(), turn = parseInt(text, 10);
   if (!timeline || !Number.isFinite(turn) || turn === state.turn) { drawDebugBar(false); return; }
   const first = timeline.first ?? state.turn, last = Math.max(timeline.last ?? state.turn, state.turn);
-  if (turn > last) { debugRun(turn); return; }
+  if (turn > last) return debugRun(turn);
   const next = await debugOp({op: "jump", turn: Math.max(turn, first)});
   if (next && !next.error && next.turn !== turn && turn >= first)
     debugSay(`Turn ${turn} is no longer kept. This is turn ${next.turn}, the nearest before it`);
@@ -1679,7 +1692,7 @@ function debugLaneMarkup(key, id, label) {
           <div class="dbg-sky"></div>
           <div class="dbg-deco"><div class="dbg-ruler"></div><div class="dbg-band"></div><div class="dbg-band dbg-own"></div><div class="dbg-by"></div><div class="dbg-beyond" hidden></div><div class="dbg-kept-turns"></div><div class="dbg-goal"></div></div>${
           key ? `<div class="dbg-arm"><div class="dbg-arm-sky"></div><div class="dbg-bent"></div></div>` : `<div class="dbg-axis"></div>`}${key ? "" : `
-          <div class="dbg-travel" aria-hidden="true" hidden><i>◀</i>Click to travel<i>▶</i></div>`}
+          <button type="button" class="dbg-travel" data-dbg="travel" aria-label="Click to travel to turn ${DEBUG_TRAVEL_TURN}" hidden><i>◀</i>Click to travel<i>▶</i></button>`}
           <div class="dbg-hands"><div class="dbg-ghost" hidden></div>${key ? "" : `<span class="dbg-fork" hidden></span>`}<div class="dbg-cursor"><b></b>${key ? "" : `
             <button class="dbg-branch" data-dbg="split" title="Branch: pick the Civ AI that plays a second timeline from this turn, beside this one. This one keeps its own Civ AI and the turns it holds past here; play both, and close either with its ✕" aria-label="Branch the timeline on this turn" aria-haspopup="dialog"><i>⑂</i>Branch</button>`}</div></div>
           <input type="range" id="${id}" step="1"${key ? ` data-dbg-half="${key}"` : ""} aria-label="${label}">
@@ -1918,7 +1931,8 @@ function debugBuildBar() {
     const timeline = debugTimeline();
     if (!timeline) return;
     const action = button.dataset.dbg;
-    if (action === "back") debugBehind(1);
+    if (action === "travel") debugTravelToBranch();
+    else if (action === "back") debugBehind(1);
     else if (action === "back10") debugBehind(10);
     else if (action === "next") debugAhead(1);
     else if (action === "next10") debugAhead(10);
@@ -1944,6 +1958,7 @@ function debugBuildBar() {
       // The gene view is Branch's question too, and is let go of the same way.
       if (debugAsk && debugAsk.kind === "gene") debugAsk = {kind: "branch"};
       debugAsk = debugAsk && debugAsk.kind === "branch" ? null : {kind: "branch"};
+      if (debugAsk && debugSuggestBranch) debugAsk.suggest = true;
       drawDebugBar(false);
     }
     else if (action === "show") { if (debugNotePos) centerOn(debugNotePos); }
@@ -2040,7 +2055,8 @@ function debugBuildBar() {
   // said under the pointer.
   bar.addEventListener("pointermove", event => {
     const on = event.target instanceof Element ? event.target : null;
-    debugHover(on && !on.closest(".dbg-marks i, .dbg-marks u b, .dbg-branch") ? on.closest(".dbg-rail") : null, event.clientX);
+    debugHover(on && !on.closest(".dbg-marks i, .dbg-marks u b, .dbg-branch") ? on.closest(".dbg-rail") : null,
+      event.clientX, on?.closest(".dbg-travel") ? DEBUG_TRAVEL_TURN : null);
   });
   bar.addEventListener("pointerleave", () => debugHover(null));
   debugMoveWindows(bar);
@@ -2416,10 +2432,27 @@ function debugDrawLane(key, model) {
   const callTravel = !!(lane.travel && !debugTravelKnown && model.travel);
   const travelNoRoom = travel > 0 && travel < 150;
   const travelShort = travel > 0 && travel < 570;
-  if (callTravel && !travelNoRoom && !travelShort && travel > 0) {
-    const from = at(shown ?? model.turn), centre = from <= 60 ? (from + 100) / 2 : from / 2;
-    const mid = Math.max(120, Math.min(travel - 120, centre / 100 * travel));
-    blocks.push([mid - 96, mid + 96]);
+  if (lane.travel) {
+    const call = lane.travel;
+    if (!call.classList.contains("dbg-travel-gone")) call.hidden = !callTravel;
+    call.classList.toggle("dbg-no-room", travelNoRoom);
+    if (callTravel) {
+      // Place the button at turn 50, shifting just enough to clear the marker
+      // and the ends of the rail. A split or a game past that turn keeps the
+      // ordinary slider hint in the longer stretch of open rail.
+      const guide = !tree && DEBUG_PANE === null && model.turn < DEBUG_TRAVEL_TURN && hi >= DEBUG_TRAVEL_TURN;
+      call.disabled = !guide;
+      call.setAttribute("aria-hidden", String(!guide));
+      call.classList.toggle("dbg-short", travelShort);
+      const from = along(shown ?? model.turn), halfWidth = travelShort ? 46 : 96;
+      const ahead = from + halfWidth + 32, behind = from - halfWidth - 32;
+      const target = guide ? along(DEBUG_TRAVEL_TURN) : (from + (from <= travel / 2 ? travel : 0)) / 2;
+      const right = travel - halfWidth + 12, left = halfWidth - 12;
+      const mid = ahead <= right && (target >= from || behind < left)
+        ? Math.min(right, Math.max(ahead, target)) : Math.max(left, Math.min(behind, target));
+      debugPlace(call, `left:${18 + mid}px`);
+      if (!travelShort) blocks.push([mid - halfWidth, mid + halfWidth]);
+    }
   }
   lane.box.classList.toggle("dbg-has-travel-short", callTravel && !travelNoRoom && travelShort);
   debugDrawn(lane.by, debugStretchMarkup(model, at, travel, blocks.sort((one, other) => one[0] - other[0]), model.free !== false));
@@ -2452,27 +2485,6 @@ function debugDrawLane(key, model) {
     // A half's marker keeps to its row, with a pin to the tree where the
     // tree is not there.
     lane.cursor.classList.toggle("dbg-pinned", off(shown) > 0);
-  }
-  // Click to travel, until the timeline has been clicked to travel: in the
-  // open rail ahead of the marker, or behind it once the marker is far
-  // along, and only while a click would travel.
-  if (lane.travel) {
-    const call = !debugTravelKnown && !!model.travel;
-    // A split on a phone leaves the rail a thumb wide: said there, the words
-    // lay over both halves' names.
-    lane.travel.classList.toggle("dbg-no-room", travel > 0 && travel < 150);
-    // One that is going is left to go.
-    if (call || !lane.travel.classList.contains("dbg-travel-gone")) lane.travel.hidden = !call;
-    if (call) {
-      const from = at(shown ?? model.turn), centre = from <= 60 ? (from + 100) / 2 : from / 2;
-      // A phone's rail has no room for them on one line: the marker stood on
-      // them and left "Click" and "vel". There they stand on two, in the
-      // middle of the longer side.
-      const short = travel > 0 && travel < 570;
-      lane.travel.classList.toggle("dbg-short", short);
-      debugPlace(lane.travel, !short ? `left:clamp(120px, ${centre.toFixed(1)}%, calc(100% - 120px))`
-        : `left:calc(${(from / 2 + (from <= 50 ? 50 : 0)).toFixed(1)}% + ${((from <= 50 ? 22 : -3) - from * .19).toFixed(1)}px)`);
-    }
   }
   if (lane.fork) {
     const branches = model.branches ?? null;
@@ -2516,7 +2528,7 @@ function debugDrawLane(key, model) {
       `<i${point.auto ? ' class="auto"' : ""} data-dbg-goto="${point.id}" style="left:${at(point.turn)}%${moved(point.turn, tree ? tree.lean : 0)}"` +
       ` title="${escapeAttr(point.name)}: turn ${point.turn}. Click to go there"></i>`).join(""));
 }
-function debugHover(rail, x = 0) {
+function debugHover(rail, x = 0, target = null) {
   const tag = document.getElementById("dbg-hover");
   if (!tag) return;
   for (const lane of Object.values(debugLanes)) lane.ghost.hidden = true;
@@ -2525,7 +2537,7 @@ function debugHover(rail, x = 0) {
   if (!model) { tag.hidden = true; return; }
   const lane = debugLanes[key], box = lane.input.getBoundingClientRect();
   const along = (x - box.left - DEBUG_THUMB_HALF) / Math.max(1, box.width - 2 * DEBUG_THUMB_HALF);
-  const turn = Math.round(model.lo + Math.max(0, Math.min(1, along)) * (model.hi - model.lo));
+  const turn = target ?? Math.round(model.lo + Math.max(0, Math.min(1, along)) * (model.hi - model.lo));
   lane.ghost.hidden = false;
   debugPlace(lane.ghost, `left:${debugAlong(turn, model.lo, model.hi)}%`);
   tag.textContent = debugTurnWords(model, turn);
@@ -2536,9 +2548,24 @@ function debugHover(rail, x = 0) {
 // Whether the timeline has been clicked to travel in this browser. Until it
 // has, it says Click to travel (`.dbg-travel`); once it has, that goes and
 // is not said again, in this game or the next. A travel by the timeline is a
-// slider let go of on another turn, or a mark on a rail clicked (an era, a
-// breakpoint turn, a save point).
+// click on the invitation, a slider let go of on another turn, or a mark on
+// a rail clicked (an era, a breakpoint turn, a save point).
 const DEBUG_TRAVEL_KEY = "civvis-debug-click-to-travel";
+const DEBUG_TRAVEL_TURN = 50;
+let debugSuggestBranch = false;
+async function debugTravelToBranch() {
+  if (debugTravelKnown || !debugDeckIdle()) return;
+  const seed = state.seed;
+  debugLanes[""].travel.blur();
+  debugTravelLearnt();
+  debugHover(null);
+  debugSay("");
+  await debugGoToTurn(DEBUG_TRAVEL_TURN);
+  // A breakpoint, Stop, or a thinned history can leave the player elsewhere.
+  if (state?.seed !== seed || state.turn !== DEBUG_TRAVEL_TURN || debugSplit || state.finished) return;
+  debugSuggestBranch = true;
+  drawDebugBar(false);
+}
 let debugTravelKnown = (() => {
   try { return localStorage.getItem(DEBUG_TRAVEL_KEY) === "known"; } catch (_) { return false; }
 })();
@@ -2548,6 +2575,8 @@ function debugTravelLearnt() {
   try { localStorage.setItem(DEBUG_TRAVEL_KEY, "known"); } catch (_) {}
   const call = (debugLanes[""] || {}).travel;
   if (!call || call.hidden) return;
+  call.disabled = true;
+  call.setAttribute("aria-hidden", "true");
   call.classList.add("dbg-travel-gone");
   setTimeout(() => {
     call.hidden = true;
@@ -2867,6 +2896,8 @@ function debugDrawAsk(bar) {
   // A question about the one timeline is gone when the timeline has branched.
   if (debugAsk && debugSplit !== null) debugAsk = null;
   const branch = bar.querySelector('[data-dbg="split"]');
+  if (debugAsk || branch.hidden || branch.disabled || state.turn !== DEBUG_TRAVEL_TURN) debugSuggestBranch = false;
+  branch.classList.toggle("dbg-suggest", debugSuggestBranch);
   branch.classList.toggle("on", debugAsk !== null && (debugAsk.kind === "branch" || debugAsk.kind === "gene"));
   branch.setAttribute("aria-expanded", branch.classList.contains("on") ? "true" : "false");
   box.hidden = debugAsk === null;
@@ -2877,11 +2908,13 @@ function debugDrawAsk(bar) {
     // Every Civ AI the page offers, as its picker lists them, the best
     // first. The one this timeline has may play the branch as well.
     const seated = debugStrategy(), busy = branch.disabled;
+    const suggestion = debugAsk.suggest && !busy
+      ? offered.find(option => option.value && option.value !== seated && !option.disabled) : null;
     anchor = branch;
     html = `<h4 id="dbg-ask-title">Branch on turn ${state.turn}: which Civ AI plays it?</h4>` +
       `<p>A second timeline begins on turn ${state.turn}, beside this one, and the Civ AI picked plays it from there. This one keeps ${escapeAttr(debugAgentName(seated))}.</p>` +
       `<div class="dbg-ask-list">${offered.map(option =>
-        `<button data-dbg-ask="seat" value="${escapeAttr(option.value)}"${busy ? " disabled" : ""}>` +
+        `<button data-dbg-ask="seat" value="${escapeAttr(option.value)}"${option === suggestion ? ' class="dbg-suggest"' : ""}${busy ? " disabled" : ""}>` +
         `<span>${escapeAttr(option.textContent)}</span>${option.value === seated ? "<small>plays this timeline</small>" : ""}</button>`).join("")}</div>` +
       `<button class="dbg-ask-genes" data-dbg-ask="genes" title="A branch played by ${escapeAttr(debugAgentName(seated))} with one gene switched the other way"${busy ? " disabled" : ""}>` +
       `⇄ ${escapeAttr(debugAgentName(seated))} with one gene flipped…</button>` +

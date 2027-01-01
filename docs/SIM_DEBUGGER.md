@@ -168,19 +168,19 @@ between the ends are numbered along the top of the rail. On it:
   that was played is put back as it stood, and a turn still ahead is played to
   by the seat's Civ AI from the turn that is open. While it plays, the stretch
   still to go is hatched;
-- until the timeline has been clicked to travel, the words **Click to travel**
-  on it, large, yellow and calling with a ring, in the open rail ahead of the
-  marker (behind it once the marker is past 60% of the rail), and only while a
-  click would travel: not while turns are being played (operator 2026-11-22:
-  "have the initial timeline say click to travel so people understand the
-  mechanism. make the click to travel very visible at the start and then not
-  appear once they understand"). They take no press: a click on them is the
-  timeline's, under them. The first slider let go of on another turn, or mark
-  on the rail clicked (an era, a breakpoint turn, a save point), makes them go,
-  and the browser keeps that (`civvis-debug-click-to-travel` in its local
-  storage), so they are not said again, in that game or any later one. Going
-  to a turn any other way (the turn box, the turn buttons, the Save points
-  panel) leaves them;
+- **Click to travel** appears near turn 50 on the first visit. The whole
+  button goes to turn 50, even when it has to move aside for the current
+  turn on a narrow screen. Stop and breakpoints work as usual. On arrival,
+  **Branch** pulses three times. Open it to see the highest-ranked available
+  Civ AI other than the one playing this timeline highlighted in the list.
+  Both hints use a steady outline with reduced motion. The choice is yours,
+  and closing the list dismisses the suggestion.
+  On a split, in a game shorter than 50 turns or past the target, the label
+  sits over the slider and the click goes to the turn underneath it.
+  Using the button, moving the slider to another turn or clicking a mark on
+  the rail retires the prompt for this browser (`civvis-debug-click-to-travel`
+  in local storage). Using the turn box, turn buttons or Save points panel
+  leaves it available.
 - save points as flags along the top edge, each to click;
 - breakpoints as red lines down through the rail, as a debugger draws them,
   each named at its head and each to click (operator, 2026-11-27: "breakpoints
