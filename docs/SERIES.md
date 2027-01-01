@@ -151,8 +151,10 @@ set.
 
 A simulated table plays the rows that move the map, the Culture Victory and the
 disasters with `gene_screen --lobby
-world-age=new,start=balanced,resources=abundant,culture=earliest,disasters=1`
-(`src/bin/gene_screen/lobby.rs`). No screen before 2027-01-01 did: they played the
+world-age=new,start=balanced,resources=abundant,culture=earliest,disasters=1,ground=league`
+(`src/bin/gene_screen/lobby.rs`). `ground=league` lays Better Balanced Maps' own
+Pangaea (`crates/civvis-mapgen/src/mapgen/league_ground.rs`): more land, a third of
+the mountains, no Desert near a start and its promised tiles. No screen before 2027-01-01 did: they played the
 single-player game's own rows, which make a poorer map and ask for 200 Tourism a
 visitor instead of 150.
 

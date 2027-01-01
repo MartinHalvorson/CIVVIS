@@ -20,6 +20,8 @@ mod earth;
 mod floodplains;
 mod ice;
 mod lakes;
+mod league_ground;
+pub use league_ground::{settle_league_ground, MapGround};
 mod lowlands;
 mod mirror_world;
 mod natural_wonders;
@@ -41,7 +43,7 @@ use lakes::*;
 use natural_wonders::*;
 use rivers::*;
 use rows::Rows;
-use shipped::StockScript;
+use shipped::{PangaeaLayout, StockScript};
 pub use starts::*;
 use stock::*;
 
@@ -2020,6 +2022,8 @@ pub struct MapOptions {
     /// `start_position` puts beside a start.
     pub start_era: usize,
     pub world_age: WorldAge,
+    /// Whose Pangaea is laid. Read on a flat Pangaea alone.
+    pub ground: MapGround,
     /// How many of the majors open at sea ([`crate::rules::CivSpec::starts_at_sea`]).
     /// Their starts are the last of the majors'.
     pub starts_at_sea: usize,
@@ -2186,13 +2190,21 @@ pub fn generate_with_script_and_leader_starts(
     // land, its hills and mountains and its climate arrive together, the way
     // `GeneratePlotTypes` and `GenerateTerrainTypes` hand them over. See
     // `mapgen/stock.rs`.
+    let league = options.ground == MapGround::League
+        && asked_script == MapScript::Pangaea
+        && topology == MapTopology::Flat
+        && draws_by_stock_script(script, width, height).is_some();
     let mut stock_ground = draws_by_stock_script(script, width, height).map(|stock| {
         paint_stock_world(
             &mut wm,
             stock,
             poles,
             options.world_age,
-            asked_script == MapScript::EastWest,
+            match asked_script {
+                MapScript::EastWest => PangaeaLayout::EastWest,
+                _ if league => PangaeaLayout::League,
+                _ => PangaeaLayout::Shipped,
+            },
             rng,
         )
     });
@@ -2280,7 +2292,8 @@ pub fn generate_with_script_and_leader_starts(
         && draws_by_stock_script(script, width, height)
             .is_some_and(shipped::rivers_start_at_the_sea))
     .then(|| mountain_terrain.keys().copied().collect::<BTreeSet<Pos>>());
-    if !script.is_battlefield() {
+    let league_peaks = league.then(|| mountain_terrain.clone());
+    if !script.is_battlefield() && !league {
         let desired_volcanoes = if script.is_fixed_geography() {
             land.len() as f64 / FIXED_GEOGRAPHY_LAND_PER_VOLCANO
         } else {
@@ -2485,6 +2498,16 @@ pub fn generate_with_script_and_leader_starts(
     // the sea ice a cliff gives way to is already on the map.
     if stock_cliffs {
         add_cliffs(&mut wm, &land, table_hills.as_ref());
+    }
+    if let Some(peaks) = &league_peaks {
+        league_ground::break_clumps(&mut wm, &mut mountain_terrain);
+        league_ground::add_volcanoes(
+            &mut wm,
+            &mut mountain_terrain,
+            peaks,
+            land.len() as f64 / land_per_volcano(script, options.world_age),
+            rng,
+        );
     }
 
     // --- natural wonders. See `mapgen/natural_wonders.rs`. Three of them are
