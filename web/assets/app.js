@@ -27060,12 +27060,23 @@ function victoryBandHeight(rows, type) {
   return VICTORY_BAND_CHROME + band.head + band.headGap + rows * band.pitch - band.rowGap;
 }
 
+// How many more rows than the other paths the Domination box prints in Play
+// On, where it lists `leaders` even if they have room for fewer. The watched
+// civilization has a rank of its own there, as that order alone still moves.
+function playOnExtraRows(rows, focusRank, leaders, leadFocus) {
+  const shown = (count, focus) => count + (focus >= count ? 1 : 0);
+  return leaders ? Math.max(0, shown(Math.max(rows, leaders), leadFocus) - shown(rows, focusRank)) : 0;
+}
+
 // `room` is one band's height and `total` the rows it could print. A fixed row
 // count (the dedicated display's two) only chooses the type. A watched
-// civilization ranked below the cut keeps its row, so that row is budgeted too.
-function fitVictoryBands({room, total, ceiling, floorRows, fixedRows = null, focusRank = -1}) {
+// civilization ranked below the cut keeps its row, so that row is budgeted too,
+// as are the further rows of `leaders`, which the `gridRows` bands pay for together.
+function fitVictoryBands({room, total, ceiling, floorRows, fixedRows = null, focusRank = -1,
+                          leaders = 0, leadFocus = -1, gridRows = 1}) {
   const shown = rows => rows + (focusRank >= rows ? 1 : 0);
-  const fits = (rows, type) => victoryBandHeight(shown(rows), type) <= room;
+  const fits = (rows, type) => victoryBandHeight(shown(rows), type) +
+    playOnExtraRows(rows, focusRank, leaders, leadFocus) * victoryBandMetrics(type).pitch / gridRows <= room;
   const largest = (rows, top, bottom) => {
     for (let type = top; type >= bottom; type -= .5) if (fits(rows, type)) return type;
     return null;
@@ -27095,8 +27106,8 @@ function victoryTypeCeiling(bandWidth) {
                              VICTORY_TYPE_COMFORT, VICTORY_TYPE_CEILING);
 }
 
-function applyVictoryType(victoryHud, type, rows, focusRank) {
-  const key = `${type}|${rows}|${focusRank}`;
+function applyVictoryType(victoryHud, type, rows, focusRank, extraRows = 0) {
+  const key = `${type}|${rows}|${focusRank}|${extraRows}`;
   if (victoryHud._vtApplied === key) return;
   victoryHud._vtApplied = key;
   const band = victoryBandMetrics(type);
@@ -27108,6 +27119,7 @@ function applyVictoryType(victoryHud, type, rows, focusRank) {
     "--vt-head-type":`${Math.round(type * 1.72) / 2}px`,
     "--vt-sub-type":`${Math.max(10, Math.round(type * 1.52) / 2)}px`,
     "--vt-band-min":`${victoryBandHeight(rows + (focusRank >= rows ? 1 : 0), type)}px`,
+    "--vt-lead":`${extraRows * band.pitch}px`,
   };
   for (const [name, value] of Object.entries(values))
     if (victoryHud.style.getPropertyValue(name) !== value) victoryHud.style.setProperty(name, value);
@@ -27132,22 +27144,37 @@ const VICTORY_RIBBON_GAP = 2;
 // In Play On the city shares and the divider take 24px. Domination spans
 // the first row, except in the single horizontal strip of paths.
 const PLAY_ON_EXTRA_HEIGHT = 24;
-function chooseVictoryLayout({width, height, count, total, focusRank, fixedRows, playOn = false}) {
+// The race still being run lists four (operator, 2027-01-01: "maybe list top
+// 4 civs too in this mode (play on)"). A short rail scrolls the finished races
+// before it gives one of them up. The strip has one height for every path, so
+// there the box lists as many of the four as that holds.
+const PLAY_ON_LEADERS = 4;
+function chooseVictoryLayout({width, height, count, total, focusRank:watched, fixedRows, playOn = false, leadFocus = -1}) {
+  const listed = playOn && fixedRows === null ? Math.min(PLAY_ON_LEADERS, total) : 0;
   const bandFit = (columns, floorRows) => {
     const bandWidth = (width - VICTORY_RIBBON_GAP * (columns - 1)) / columns;
     const gridRows = playOn && columns < count ? 1 + Math.ceil((count - 1) / columns) : Math.ceil(count / columns);
     const room = (height - (playOn ? PLAY_ON_EXTRA_HEIGHT : 0) - VICTORY_RIBBON_GAP * (gridRows - 1)) / gridRows;
-    return {columns, bandWidth, room, ...fitVictoryBands({
+    const strip = columns > 1 && columns === count;
+    const focusRank = strip ? Math.max(watched, leadFocus) : watched;
+    const fit = fitVictoryBands({
       room, total, fixedRows, focusRank, floorRows, ceiling:victoryTypeCeiling(bandWidth),
-    })};
+      leaders:strip ? 0 : listed, leadFocus, gridRows,
+    });
+    const tall = (rows, focus) => victoryBandHeight(rows + (focus >= rows ? 1 : 0), fit.type);
+    let leaders = listed;
+    while (strip && leaders > fit.rows && tall(leaders, leadFocus) > room) leaders--;
+    const extraRows = strip ? 0 : playOnExtraRows(fit.rows, focusRank, leaders, leadFocus);
+    const whole = tall(fit.rows, focusRank) + extraRows * victoryBandMetrics(fit.type).pitch / gridRows <= room;
+    return {columns, bandWidth, room, focusRank, leaders, extraRows, whole, ...fit};
   };
   if (fixedRows !== null) return bandFit(1, fixedRows);
   let best = null, bestScore = -Infinity;
   for (let columns = 1; columns <= count; columns++) {
     const fit = bandFit(columns, 2);
     if (columns > 1 && fit.bandWidth < VICTORY_BAND_MIN_WIDTH) break;
-    const seen = fit.rows + (focusRank >= fit.rows ? 1 : 0);
-    if (victoryBandHeight(seen, fit.type) > fit.room || seen < Math.min(2, total)) continue;
+    const seen = fit.rows + (fit.focusRank >= fit.rows ? 1 : 0);
+    if (!fit.whole || seen < Math.min(2, total)) continue;
     const legible = Math.min(fit.type, fit.bandWidth / VICTORY_BAND_WIDTH_PER_TYPE, VICTORY_TYPE_COMFORT);
     const score = legible * 1000 + Math.min(fit.rows, DEFAULT_VICTORY_LEADERS) * 100 +
       Math.min(fit.rows, 4) * 10 + fit.type;
@@ -27161,35 +27188,41 @@ function chooseVictoryLayout({width, height, count, total, focusRank, fixedRows,
   return bandFit(row ? count : 1, row ? 1 : 2);
 }
 
-// Returns the arrangement and the rows to show on every path, and the type to
-// draw them at. `type` is null when there is nothing to measure: a world with
-// no contenders yet, or a folded tracker, which keeps the fit it had.
+// Returns the arrangement and the rows to show on every path, those the first
+// one lists in Play On (`leaders`), and the type to draw them at. `type` is
+// null when there is nothing to measure: a world with no contenders yet, or a
+// folded tracker, which keeps the fit it had.
 function fitVictoryTracker(victoryHud, tracks, fixedRows = null) {
   const rail = victoryHud.querySelector(".hud-rail");
   const trackEntries = tracks.map(track => track.querySelectorAll(".victory-entry"));
   const total = trackEntries[0].length;
   if (!total) return {rows:0, type:null, trackEntries};
   const room = rail ? victoryRailBox(rail) : null;
+  const playOn = tracks[0].dataset?.playOn !== undefined;
   if (!room?.height)
-    return {rows:victoryTrackerRows ?? Math.min(DEFAULT_VICTORY_LEADERS, total), type:null, trackEntries};
-  let focusRank = -1;
+    return {rows:victoryTrackerRows ?? Math.min(DEFAULT_VICTORY_LEADERS, total),
+            leaders:playOn && fixedRows === null ? PLAY_ON_LEADERS : 0, type:null, trackEntries};
+  let focusRank = -1, leadFocus = -1;
   if (fixedRows === null) {
     for (let i = 0; i < trackEntries.length; i++) {
       const entries = trackEntries[i];
       for (let j = 0; j < entries.length; j++)
-        if (entries[j].dataset.victoryFocus === "true") { if (j > focusRank) focusRank = j; break; }
+        if (entries[j].dataset.victoryFocus === "true") {
+          if (playOn && !i) leadFocus = j; else if (j > focusRank) focusRank = j;
+          break;
+        }
     }
   }
   const layout = chooseVictoryLayout({
-    width:room.width, height:room.height, count:tracks.length, total, focusRank, fixedRows,
-    playOn:tracks[0].dataset?.playOn !== undefined,
+    width:room.width, height:room.height, count:tracks.length, total, focusRank, fixedRows, playOn, leadFocus,
   });
   const shape = layout.columns === 1 ? "rail" : layout.columns === tracks.length ? "wide" : "grid";
   if (victoryHud.dataset.typeShape !== shape) victoryHud.dataset.typeShape = shape;
   if (victoryHud.style.getPropertyValue("--vt-columns") !== `${layout.columns}`)
     victoryHud.style.setProperty("--vt-columns", `${layout.columns}`);
   victoryTrackerRows = layout.rows;
-  return {rows:layout.rows, type:layout.type, focusRank, width:room.width, columns:layout.columns, trackEntries};
+  return {rows:layout.rows, leaders:layout.leaders, extraRows:layout.extraRows, type:layout.type,
+          focusRank, width:room.width, columns:layout.columns, trackEntries};
 }
 let victoryTrackerRows = null;
 
@@ -27225,11 +27258,12 @@ function victoryRailBox(rail) {
 function syncVictoryLeaderCapacity(victoryHud = document.getElementById("victoryhud")) {
   const tracks = [...(victoryHud?.querySelectorAll(".victory-track") || [])];
   if (!tracks.length) return;
-  const {rows, type, focusRank, width, columns, trackEntries} =
+  const {rows:common, leaders = 0, extraRows = 0, type, focusRank, width, columns, trackEntries} =
     fitVictoryTracker(victoryHud, tracks, DEDICATED_DISPLAY ? DEDICATED_VICTORY_LEADERS : null);
   const names = new Map();
   for (let t = 0; t < tracks.length; t++) {
     const entries = trackEntries ? trackEntries[t] : tracks[t].querySelectorAll(".victory-entry");
+    const rows = t ? common : Math.max(common, leaders);
     // A tied meter or a late join can put the original winner below the
     // cutoff. Give it the last visible place without changing the order.
     const winnerRank = Number(tracks[t].dataset?.winnerRank);
@@ -27253,18 +27287,18 @@ function syncVictoryLeaderCapacity(victoryHud = document.getElementById("victory
     }
   }
   if (type === null) return;
-  const key = `${victoryHud.dataset.typeShape}|${width}|${columns}|${type}|${rows}`;
+  const key = `${victoryHud.dataset.typeShape}|${width}|${columns}|${type}|${common}`;
   if (key !== victoryTypeGuard.key || victoryTypeGuard.stretch.size > 1000)
     victoryTypeGuard = {key, stretch:new Map()};
   const {stretch} = victoryTypeGuard;
   const unread = [...names].filter(([name]) => !stretch.has(name));
   if (unread.length) {
-    applyVictoryType(victoryHud, type, rows, focusRank);
+    applyVictoryType(victoryHud, type, common, focusRank, extraRows);
     for (const [name, civ] of unread) stretch.set(name, civ.scrollWidth / Math.max(1, civ.clientWidth));
   }
   const widest = Math.max(1, ...[...names.keys()].map(name => stretch.get(name)));
   applyVictoryType(victoryHud, Math.min(type,
-    Math.max(VICTORY_TYPE_FLOOR, Math.floor(type / widest * 2) / 2)), rows, focusRank);
+    Math.max(VICTORY_TYPE_FLOOR, Math.floor(type / widest * 2) / 2)), common, focusRank, extraRows);
 }
 
 // The turn plate is the standings' left cell: the world's age and turn first,
@@ -27512,7 +27546,9 @@ function dominationCityBar(contenders) {
 }
 
 // Keep just the order of the finish screen. A spectator arriving during
-// Play On starts with the first frame it sees. The figures stay live.
+// Play On starts with the first frame it sees. The figures stay live, and so
+// does the order in the Domination box: that race is still being run
+// (operator, 2027-01-01: "we should still sort civs by domination progress").
 let victoryFinishOrder = null;
 function playerHudOverview() {
   const contenders = state.players
@@ -27544,7 +27580,7 @@ function playerHudOverview() {
   if (playOn) enabledVictoryTracks.sort((a, b) => (b.id === "domination") - (a.id === "domination"));
   victoryFinishOrder = frozen || (result && {key, paths:enabledVictoryTracks.map(track => track.id), rows:new Map()});
   const rank = (track, contenders) => {
-    const saved = frozen?.rows.get(track.id);
+    const saved = track.id === "domination" ? null : frozen?.rows.get(track.id);
     if (saved) return [...contenders].sort((a, b) => (saved.get(a.id) ?? Infinity) - (saved.get(b.id) ?? Infinity));
     const tieField = {science:"techs", culture:"civics", domination:"cities"}[track.id];
     const ranked = [...contenders]
