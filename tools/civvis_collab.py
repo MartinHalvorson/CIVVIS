@@ -6321,12 +6321,17 @@ def park_interrupted_update(path: Path, origin_main: str) -> Optional[str]:
         missing.discard((name, fields.split()[3]))
     if missing:
         return None
-    git(path, "add", "--all")
-    saved = git(path, "-c", "user.name=civvis", "-c", "user.email=civvis@example.invalid", "commit-tree",
-                git(path, "write-tree"), "-p", "HEAD", "-m", "The main checkout as an interrupted update left it")
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     ref = f"refs/civvis/recovery/main/{stamp}-{secrets.token_hex(2)}-interrupted"
-    git(path, "update-ref", ref, saved)
+    try:
+        git(path, "add", "--all")
+        saved = git(path, "commit-tree", git(path, "write-tree"), "-p", "HEAD",
+                    "-m", "The main checkout as an interrupted update left it")
+        git(path, "update-ref", ref, saved)
+    except CommandError:
+        # Unstaged again, or the next round would take it for somebody's work.
+        git(path, "reset", "--quiet", check=False)
+        raise
     return ref
 
 

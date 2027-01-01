@@ -1565,6 +1565,24 @@ class FreshnessTests(unittest.TestCase):
             self.assertEqual(self.git(root, "ls-tree", "--name-only", done["recovery_ref"]).split(),
                              ["new.txt", "same.txt", "tracked.txt"])
 
+    def test_an_update_that_cannot_be_saved_is_left_to_try_again(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root, before, after = self.half_updated_main(Path(temporary))
+            found = self.git(root, "status", "--porcelain")
+            asked = collab.git
+
+            def refuse(repo, *args, check=True):
+                if args[0] == "commit-tree":
+                    raise collab.CommandError("no name to commit under")
+                return asked(repo, *args, check=check)
+
+            with self.a_day_later():
+                with mock.patch.object(collab, "git", side_effect=refuse), \
+                        self.assertRaisesRegex(collab.CommandError, "no name"):
+                    collab.force_update_main_worktree(root, after)
+                self.assertEqual(self.git(root, "status", "--porcelain"), found)
+                self.assertEqual(collab.force_update_main_worktree(root, after)["after"], after)
+
     def test_anything_main_never_had_keeps_the_checkout_as_it_is(self):
         def edited(root):
             Path(root, "tracked.txt").write_text("somebody's work\n", encoding="utf-8")
