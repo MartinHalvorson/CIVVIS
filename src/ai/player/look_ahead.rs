@@ -575,6 +575,8 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
     let mapped = view.units.keys().map(|id| (*id, i64::from(*id))).collect();
     let (foreign, own) = (units(&view, pid, false), units(&view, pid, true));
     let cities = cities(&view);
+    // `asfound`: what `sooner` chooses is chosen on the board as the plan found it.
+    let fresh = told("asfound").then(|| view.clone());
     let finishing = begin_player_turn(ai, &mut view, pid, &mapped);
     // A volley is fired before the rest is planned: that turn is played live.
     if let Some(memory) = before.as_ref().filter(|_| {
@@ -655,6 +657,25 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
         let mut chosen = orders.iter().filter(|(seat, _)| *seat == pid);
         !chosen.any(|(_, action)| matches!(action, Action::Research { .. }))
     });
+    let mut chosen = (false, false);
+    for (_, action) in orders.iter().filter(|(seat, _)| *seat == pid) {
+        match action {
+            Action::Civic { .. }
+            | Action::Government { .. }
+            | Action::SlotPolicy { .. }
+            | Action::UnslotPolicy { .. } => chosen.0 = true,
+            Action::AppointGovernor { .. }
+            | Action::PromoteGovernor { .. }
+            | Action::AssignGovernor { .. }
+            | Action::ReassignGovernor { .. } => chosen.1 = true,
+            _ => {}
+        }
+    }
+    let late = late && !(fresh.is_some() && rolled.is_some() && chosen.0);
+    let governs = fresh.is_some() && chosen.1;
+    if let Some(fresh) = fresh {
+        view = fresh;
+    }
     let sooner = (late && (rolled.is_some() || studied.is_some())).then(|| {
         let mut mind = ai.clone();
         let civic = rolled.is_some();
@@ -699,7 +720,7 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
                 | Action::SlotPolicy { .. }
                 | Action::UnslotPolicy { .. } => civic,
                 Action::AppointGovernor { .. } | Action::PromoteGovernor { .. } => {
-                    civic && !std::mem::replace(&mut title, true)
+                    civic && !governs && !std::mem::replace(&mut title, true)
                 }
                 _ => false,
             })
