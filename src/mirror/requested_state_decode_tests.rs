@@ -30,7 +30,7 @@ impl Log {
             .unwrap();
     }
 
-    fn cached(&self, turn: u32) -> bool {
+    fn cached(&self, turn: Option<u32>) -> bool {
         EVENTS_READ.with(|cell| {
             let read = cell.borrow();
             read.as_ref().is_some_and(|read| {
@@ -87,15 +87,18 @@ fn the_tile_reader_leaves_the_last_valid_typed_board_for_the_state_reader() {
         "{\"kind\":\"seat\",\"civ\":\"CIVILIZATION_MAYA\"}\n",
     ));
     snapshot_from_events_at(&log.0, Some(7)).unwrap();
-    assert!(log.cached(7));
+    assert!(log.cached(Some(7)));
     let older = state_from_events(&log.0, Some(6)).unwrap();
     assert_eq!((older.turn, older.gold), (6, 6));
     assert!(
-        log.cached(7),
+        log.cached(Some(7)),
         "a different turn does not consume the selection"
     );
     let decoded = state_from_events(&log.0, Some(7)).unwrap();
-    assert!(!log.cached(7), "the full board is moved out, not cloned");
+    assert!(
+        !log.cached(Some(7)),
+        "the full board is moved out, not cloned"
+    );
     assert_eq!((decoded.turn, decoded.frame, decoded.gold), (7, 1, 17));
     assert_eq!(decoded.seat.civ, "CIVILIZATION_MAYA");
     let newest = state_from_events(&log.0, None).unwrap();
@@ -103,21 +106,44 @@ fn the_tile_reader_leaves_the_last_valid_typed_board_for_the_state_reader() {
 }
 
 #[test]
-fn an_append_or_file_replacement_after_tile_read_cannot_reuse_the_old_board() {
-    let log = Log::new("{\"kind\":\"state\",\"turn\":7,\"frame\":0,\"gold\":10}\n");
-    snapshot_from_events_at(&log.0, Some(7)).unwrap();
-    assert!(log.cached(7));
-    log.append("{\"kind\":\"state\",\"turn\":7,\"frame\":1,\"gold\":20}\n");
-    let appended = state_from_events(&log.0, Some(7)).unwrap();
-    assert_eq!((appended.frame, appended.gold), (1, 20));
-    assert!(!log.cached(7));
+fn the_latest_board_is_shared_only_between_matching_requests() {
+    let log = Log::new(concat!(
+        "{\"kind\":\"state\",\"turn\":8,\"gold\":80}\n",
+        "{\"kind\":\"state\",\"turn\":8,\"frame\":1,\"gold\":81}\n",
+        "{\"kind\":\"state\",\"turn\":7,\"gold\":70}\n",
+    ));
+    snapshot_from_events_at(&log.0, None).unwrap();
+    assert!(log.cached(None));
+    assert!(!log.cached(Some(8)));
+    assert_eq!(state_from_events(&log.0, Some(7)).unwrap().gold, 70);
+    assert!(log.cached(None));
+    let latest = state_from_events(&log.0, None).unwrap();
+    assert_eq!((latest.turn, latest.frame, latest.gold), (8, 1, 81));
+    assert!(!log.cached(None));
 
     snapshot_from_events_at(&log.0, Some(7)).unwrap();
-    assert!(log.cached(7));
-    let text = fs::read_to_string(&log.0).unwrap();
-    let replaced = text.replace("\"gold\":20", "\"gold\":90");
-    assert_eq!(replaced.len(), text.len());
-    fs::write(&log.0, replaced).unwrap();
-    let same_size = state_from_events(&log.0, Some(7)).unwrap();
-    assert_eq!((same_size.frame, same_size.gold), (1, 90));
+    assert_eq!(state_from_events(&log.0, None).unwrap().gold, 81);
+    assert!(log.cached(Some(7)));
+}
+
+#[test]
+fn an_append_or_file_replacement_after_tile_read_cannot_reuse_the_old_board() {
+    for turn in [Some(7), None] {
+        let log = Log::new("{\"kind\":\"state\",\"turn\":7,\"frame\":0,\"gold\":10}\n");
+        snapshot_from_events_at(&log.0, turn).unwrap();
+        assert!(log.cached(turn));
+        log.append("{\"kind\":\"state\",\"turn\":7,\"frame\":1,\"gold\":20}\n");
+        let appended = state_from_events(&log.0, turn).unwrap();
+        assert_eq!((appended.frame, appended.gold), (1, 20));
+        assert!(!log.cached(turn));
+
+        snapshot_from_events_at(&log.0, turn).unwrap();
+        assert!(log.cached(turn));
+        let text = fs::read_to_string(&log.0).unwrap();
+        let replaced = text.replace("\"gold\":20", "\"gold\":90");
+        assert_eq!(replaced.len(), text.len());
+        fs::write(&log.0, replaced).unwrap();
+        let same_size = state_from_events(&log.0, turn).unwrap();
+        assert_eq!((same_size.frame, same_size.gold), (1, 90));
+    }
 }

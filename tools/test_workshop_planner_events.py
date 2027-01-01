@@ -17,8 +17,8 @@ SEARCH = re.compile(r"\b(?:line_ranges_containing(?:_rc)?|lines_containing|lines
 CHECKED = {
     # The board asked for, or a log without a turn, which the planner never has.
     "mirror.rs requested_state", "mirror.rs latest_state_range_bounded",
-    "mirror.rs latest_state_range_scan", "mirror.rs latest_state_value_bounded",
-    "mirror.rs state_from_events", "host_log.rs ledger_evidence_and_states",
+    "mirror.rs scan_state", "mirror.rs latest_state_value_bounded",
+    "host_log.rs ledger_evidence_and_states",
     # Only the receipts between the last two boards of this same turn.
     "arrival.rs discarded", "zone_stops.rs check_receipts", "discarded_rebase.rs abandoned",
     # Refusals, which stay in the log. Their kind is handed over, or a reason is looked for.
