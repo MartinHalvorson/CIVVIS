@@ -284,7 +284,7 @@ fn a_view_that_keeps_one_district_of_two() -> (Game, Game, u32) {
 #[test]
 fn a_view_may_keep_some_of_a_citys_districts() {
     let (game, view, home) = a_view_that_keeps_one_district_of_two();
-    let own = [(home, view.city_yields_model(home))];
+    let own = [(home, view.clone().city_yields(home))];
     game.compare_own_yields(&view, 0, &own, true);
 }
 
@@ -292,7 +292,7 @@ fn a_view_may_keep_some_of_a_citys_districts() {
 #[should_panic(expected = "keeps (\"campus\"")]
 fn a_district_kept_with_other_yields_is_found() {
     let (game, view, home) = a_view_that_keeps_one_district_of_two();
-    let own = [(home, view.city_yields_model(home))];
+    let own = [(home, view.clone().city_yields(home))];
     let mut held = view.query_memo.own_yields.borrow_mut();
     held.district_yields.get_mut(&home).unwrap()[0].2.science += 1.0;
     drop(held);
