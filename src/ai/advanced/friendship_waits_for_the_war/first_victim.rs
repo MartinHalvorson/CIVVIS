@@ -54,6 +54,12 @@ struct Terms {
     next: bool,
     /// The turn before which it does not give conquest up.
     stay: u32,
+    /// Whether the wing outlives an empty treasury.
+    pay: bool,
+    /// The share its science grows by in a turn, for when the Bomber lands.
+    grow: f64,
+    /// Airfields it raises before the Bomber is known.
+    fields: usize,
 }
 
 fn terms() -> Option<&'static Terms> {
@@ -92,6 +98,9 @@ fn terms() -> Option<&'static Terms> {
                 rest: of("rest", 10.0) as u32,
                 next: of("next", 0.0) > 0.0,
                 stay: of("stay", 0.0) as u32,
+                pay: of("pay", 0.0) > 0.0,
+                grow: of("grow", 0.0),
+                fields: of("fields", 1.0) as usize,
             })
         })
         .as_ref()
@@ -228,6 +237,73 @@ impl AdvancedAi {
             .map_or(ordinary, |terms| terms.air)
     }
 
+    /// The turns `cost` takes at `science` a turn, where that grows.
+    pub(in crate::ai::advanced) fn turns_to_research(&self, g: &Game, cost: f64, science: f64) -> f64 {
+        let level = cost / science;
+        match self.plays_first_victim(g).map(|terms| terms.grow) {
+            Some(grow) if grow > 0.0 => (1.0 + level * grow).ln() / grow,
+            _ => level,
+        }
+    }
+
+    /// Airfields wanted before the Bomber is known; one is enough after that.
+    pub(in crate::ai::advanced) fn airfields_wanted(&self, g: &Game, pid: usize) -> usize {
+        let fields = self.plays_first_victim(g).map_or(1, |terms| terms.fields.max(1));
+        if Self::air_surge_missing_techs(g, pid) == 0 { 1 } else { fields }
+    }
+
+    /// Queues the surge may claim in one turn.
+    pub(in crate::ai::advanced) fn surge_claims_a_turn(&self, g: &Game) -> usize {
+        self.plays_first_victim(g).map_or(1, |terms| terms.fields.max(1))
+    }
+
+    /// Whether the seat sells and slims down before its treasury is empty.
+    pub(in crate::ai::advanced) fn wing_is_paid_first(&self, g: &Game, pid: usize) -> bool {
+        self.plays_first_victim(g).is_some_and(|terms| terms.pay) && !Self::bombers_of(g, pid).is_empty()
+    }
+
+    fn bombers_of(g: &Game, pid: usize) -> Vec<u32> {
+        (g.player_unit_ids(pid).into_iter())
+            .filter(|uid| Self::air_surge_is_bomber(g, g.units[uid].kind))
+            .collect()
+    }
+
+    /// An empty treasury drops the newest unit, which is the Bomber just
+    /// trained. So the weakest soldiers for their upkeep go before it does.
+    pub(in crate::ai::advanced) fn soldiers_go_before_the_wing(&self, g: &mut Game, pid: usize) {
+        if !self.wing_is_paid_first(g, pid) || !g.host_observed.is_empty() {
+            return;
+        }
+        let mut short = -9.0 - g.players[pid].gold - g.players[pid].gold_per_turn;
+        let discount = g.unit_maintenance_discount(pid);
+        let mut spare: Vec<(f64, u32, f64)> = (g.player_unit_ids(pid).into_iter())
+            .filter_map(|uid| {
+                let unit = &g.units[&uid];
+                let spec = &g.rules.units[unit.kind];
+                let upkeep = Game::upkeep_after(Game::formation_upkeep(spec, unit.formation), discount);
+                let soldier = spec.class == "military" && spec.domain.as_deref() != Some("air");
+                let alone = g.city_at(unit.pos).is_some() && g.unit_ids_at(unit.pos).len() < 2;
+                (soldier && !alone && upkeep > 0.0 && g.unit_can_be_disbanded(uid)).then(|| {
+                    let strength = spec.strength.max(spec.ranged_attack_strength());
+                    (strength / upkeep, uid, upkeep)
+                })
+            })
+            .collect();
+        spare.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        for (_, uid, upkeep) in spare.into_iter().take(4) {
+            if short <= 0.0 {
+                return;
+            }
+            let kind = g.units[&uid].kind;
+            if g.apply(pid, &Action::DisbandUnit { unit: uid }).is_ok() {
+                short -= upkeep;
+                think!(self.journal(), Military, Decision,
+                       "Disbanding a {} so that the Bombers stay", crate::reasoning::plain(kind.as_str());
+                       "first-victim: an empty treasury would drop the newest unit");
+            }
+        }
+    }
+
     /// The wing its bank can train and fly for `bank` turns, when that is
     /// larger than the one its mines sustain.
     pub(in crate::ai::advanced) fn wing_on_the_bank(&self, g: &Game, pid: usize, goal: usize) -> usize {
@@ -261,6 +337,10 @@ impl AdvancedAi {
                 .min_by(|a, b| price(a).total_cmp(&price(b)).then(a.partner.cmp(&b.partner)));
             let Some(deal) = best else { return };
             let (partner, paid) = (deal.partner, price(&deal));
+            let (gold, income) = (g.players[pid].gold, g.players[pid].gold_per_turn);
+            if terms.pay && gold - deal.offer.gold + 10.0 * (income - deal.offer.gold_per_turn) < 0.0 {
+                return;
+            }
             if !self.base.close_quick_deal(g, pid, deal) {
                 return;
             }

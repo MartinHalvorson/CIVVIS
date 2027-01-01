@@ -1163,9 +1163,13 @@ impl AdvancedAi {
     /// Research is `war_remaining_research_cost` over `war_science_per_turn`.
     /// The wing does not march, so there is no march term.
     pub(crate) fn air_surge_launch_estimate(&self, g: &Game, pid: usize) -> (u32, u32) {
-        let research = (Self::war_remaining_research_cost(g, pid, Name::new(AIR_SURGE_GOAL_TECH))
-            / Self::war_science_per_turn(g, pid))
-        .ceil() as u32;
+        let research = self
+            .turns_to_research(
+                g,
+                Self::war_remaining_research_cost(g, pid, Name::new(AIR_SURGE_GOAL_TECH)),
+                Self::war_science_per_turn(g, pid),
+            )
+            .ceil() as u32;
         // `air-surge-2` prices only the package still missing. Version one
         // re-prices the whole wing from scratch every time, which is honest
         // for the first appointment and wrong for every one after it: the
@@ -2921,7 +2925,7 @@ impl AdvancedAi {
         // The airfield first: nothing else in the package can be trained
         // until one city holds it. Commit the two-plane launch wing, then
         // the two land capturers before filling the follow-through wing.
-        let wants_field = status.aerodromes_committed == 0;
+        let wants_field = status.aerodromes_committed < self.airfields_wanted(g, pid);
         let bomber_goal = self.air_wing_bomber_goal(g, pid);
         let wants_bomber = status.bombers_committed < bomber_goal;
         // A metal grab is taken by the ground package alone, so it trains

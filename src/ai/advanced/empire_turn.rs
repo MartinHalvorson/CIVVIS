@@ -833,6 +833,7 @@ impl AdvancedAi {
         // `bankruptcy-exits-the-drain`: after diplomacy's ordinary trade,
         // before production and movement. See `advanced/solvency.rs`.
         self.exit_the_drain(g, pid);
+        self.soldiers_go_before_the_wing(g, pid);
         self.advanced_spies(g, pid, plan);
         self.byzantium_tagma_production(g, pid, plan);
     }
@@ -1119,11 +1120,15 @@ impl AdvancedAi {
         // consults `production_value`, so without this claim the surge
         // would price an Aerodrome nobody ever asked it about. One idle,
         // unthreatened queue per turn; exact no-op while the gene is off.
-        self.air_surge_production_keeping_defense(
-            g,
-            pid,
-            war.confirmed_defense.as_ref().map(|(city, _)| *city),
-        );
+        for _ in 0..self.surge_claims_a_turn(g) {
+            if !self.air_surge_production_keeping_defense(
+                g,
+                pid,
+                war.confirmed_defense.as_ref().map(|(city, _)| *city),
+            ) {
+                break;
+            }
+        }
         self.reserve_adopted_faith_sanctuary(g, pid, plan);
         // Explicit victory-target runs use strategic production directly;
         // otherwise the baseline governor remains the stronger general

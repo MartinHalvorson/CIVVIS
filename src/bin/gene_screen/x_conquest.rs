@@ -20,6 +20,7 @@ pub(super) struct ConquestSeat {
     metal: f64,
     out: Option<std::fs::File>,
     held: BTreeMap<u32, usize>,
+    dawn: Vec<serde_json::Value>,
 }
 
 pub(super) fn wanted() -> bool {
@@ -101,6 +102,7 @@ impl ConquestSeat {
             metal: std::env::var("CIVVIS_X_METAL").map_or(0.0, |units| units.parse().unwrap()),
             out,
             held: BTreeMap::new(),
+            dawn: Vec::new(),
         }
     }
 
@@ -125,6 +127,36 @@ impl ConquestSeat {
                 }
             }
         }
+    }
+
+    /// Each Bomber with its health, its base, and whether that base is pillaged.
+    fn planes(g: &Game, pid: usize) -> Vec<serde_json::Value> {
+        (g.player_unit_ids(pid).into_iter())
+            .map(|uid| (uid, &g.units[&uid]))
+            .filter(|(_, unit)| matches!(unit.kind.as_str(), "bomber" | "jet_bomber"))
+            .map(|(uid, unit)| {
+                let pillaged = g.map.get(unit.pos).is_some_and(|tile| tile.pillaged);
+                serde_json::json!([uid, unit.hp, unit.pos.0, unit.pos.1, pillaged])
+            })
+            .collect()
+    }
+
+    /// Every Aluminum tile within 12 tiles of its cities: tiles out, whose it is
+    /// (-1 nobody, -2 a city-state), whether it is improved, and its position.
+    fn ore(g: &Game, pid: usize) -> Vec<serde_json::Value> {
+        let homes: Vec<Pos> = (g.player_city_ids(pid).iter()).map(|cid| g.cities[cid].pos).collect();
+        let mut ore: Vec<(i32, i64, bool, Pos)> = (g.map.tiles.iter())
+            .filter(|(_, tile)| tile.resource == Some(civvis::name::Name::new("aluminum")))
+            .filter_map(|(pos, tile)| {
+                let out = homes.iter().map(|home| g.wdist(*home, *pos)).min()?;
+                let owner = (tile.owner_city).and_then(|cid| g.cities.get(&cid)).map_or(-1, |city| {
+                    if g.players[city.owner].is_major() { city.owner as i64 } else { -2 }
+                });
+                (out <= 12).then_some((out, owner, tile.improvement.is_some(), *pos))
+            })
+            .collect();
+        ore.sort_unstable();
+        ore.into_iter().take(8).map(|(out, owner, built, pos)| serde_json::json!([out, owner, built, pos.0, pos.1])).collect()
     }
 
     fn write(&mut self, g: &Game, pid: usize) {
@@ -224,6 +256,10 @@ impl ConquestSeat {
             "t": g.turn, "power": g.military_power(pid).round(), "cities": held.len(),
             "soldiers": soldiers.len(), "kinds": kinds, "gold": g.players[pid].gold.round(),
             "techs": g.players[pid].techs.len(),
+            "income": g.players[pid].gold_per_turn.round(), "dawn": self.dawn, "planes": Self::planes(g, pid),
+            "debt": g.players[pid].bankruptcy_amenity_penalty,
+            "ore": if g.turn % 10 == 0 { Self::ore(g, pid) } else { Vec::new() },
+            "metal": g.strategic_stockpile(pid, civvis::name::Name::new("aluminum")).round(),
             "plan": plan.map(|plan| format!("{:?}", plan.strategy)),
             "rival": plan.and_then(|plan| plan.target_player), "target": target,
             "taken": taken, "gone": gone, "rivals": rivals,
@@ -283,6 +319,7 @@ impl Ai for ConquestSeat {
     fn take_turn(&mut self, g: &mut Game, pid: usize) {
         if self.measured {
             self.give(g, pid);
+            self.dawn = Self::planes(g, pid);
         }
         self.inner.take_turn(g, pid);
         if self.measured {

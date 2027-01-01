@@ -261,8 +261,10 @@ impl AdvancedAi {
 
     /// Whether `bankruptcy-exits-the-drain-2` is active: explicitly armed, or
     /// auto-armed on large No-Barbarians planning boards.
-    fn drain_v2_active(&self, g: &Game) -> bool {
-        self.bankruptcy_exits_the_drain_2 || self.large_no_barbarians_planning_game(g)
+    fn drain_v2_active(&self, g: &Game, pid: usize) -> bool {
+        self.bankruptcy_exits_the_drain_2
+            || self.large_no_barbarians_planning_game(g)
+            || self.wing_is_paid_first(g, pid)
     }
 
     /// `bankruptcy-exits-the-drain`: income is negative and the treasury holds
@@ -270,7 +272,7 @@ impl AdvancedAi {
     /// planning boards), less than [`DRAIN_RUNWAY_TURNS`] turns.
     pub(super) fn drained(&self, g: &Game, pid: usize) -> bool {
         let player = &g.players[pid];
-        let v2 = self.drain_v2_active(g);
+        let v2 = self.drain_v2_active(g, pid);
         let runway = if v2 { DRAIN_RUNWAY_TURNS } else { 1.0 };
         (self.bankruptcy_exits_the_drain || v2)
             && player.gold_per_turn < 0.0
@@ -281,7 +283,7 @@ impl AdvancedAi {
     /// visible soldier of an empire at war with `pid` within
     /// [`DRAIN_FRONT_RADIUS`]. Always false under version one.
     pub(super) fn drain_spares_the_front(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        if !self.drain_v2_active(g) {
+        if !self.drain_v2_active(g, pid) {
             return false;
         }
         let at = g.units[&uid].pos;
@@ -467,7 +469,7 @@ impl AdvancedAi {
         if remaining == 0 {
             return;
         }
-        let v2 = self.drain_v2_active(g);
+        let v2 = self.drain_v2_active(g, pid);
         let mut income = g.players[pid].gold_per_turn;
         let mut candidates: Vec<(f64, u32, f64)> = g
             .player_unit_ids(pid)
