@@ -849,7 +849,7 @@ check("a successor that is named leaves the verdict alone", blocked("UNIT_MODE_Z
 -- The board itself.
 check("a Hero who is led has no moves there", source:find("moves = CivvisK.heroes.led[unitId] ~= nil and 0 or unitMoves,", 1, true) ~= nil, true)
 check("the turn opens with them before the board goes out",
-    source:find("CivvisK.openHeroes(player, pid, turn)", 1, true) < source:find("\n\texportTiles(player, pid, turn);\n\tCivvisK.readAhead(player);\n\texportState(player, pid, turn);", 1, true), true)
+    source:find("CivvisK.openHeroes(player, pid, turn)", 1, true) < source:find("\n\tif not foreseen then CivvisTiles.publish(player, pid, turn); end", 1, true), true)
 
 print(string.format("%d checks, %d failures", checks, failures))
 os.exit(failures == 0 and 0 or 1)

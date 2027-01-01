@@ -386,9 +386,10 @@ fn a_turn_played_ahead_is_the_turn_the_table_plays() {
             assert_eq!(shown, preview(&mut plain, 1), "turn {turn}");
         }
         assert_eq!(taken, 38, "every turn after the first shown");
-        // Gone back and on again, it is still that game.
+        // Beyond the recent turns, both tables rebuild from the same
+        // mark, giving the thoughts the same fresh journal ids.
         for session in [&mut page, &mut plain] {
-            go(session, json!({"by": -7}));
+            go(session, json!({"by": -17}));
         }
         // And to its end, which is played by the seats themselves.
         while !plain.game.is_finished() {
@@ -431,11 +432,12 @@ fn a_turn_is_not_taken_from_a_copy_of_another_game() {
     page.step_quietly();
     preview(&mut page, 1);
     assert!(!page.take_turn_ahead());
-    // Nor is the turn after the next one the next.
+    // Of two turns played ahead, only the first one goes on the table.
     let mut far = table(7);
     play_to(&mut far, 10);
     preview(&mut far, 2);
-    assert!(!far.take_turn_ahead());
+    assert!(far.take_turn_ahead());
+    assert_eq!(far.game.turn, 11);
     // Then the seats play, and it is the same game whatever was shown.
     let mut plain = table(7);
     play_to(&mut plain, 30);
@@ -447,5 +449,329 @@ fn a_turn_is_not_taken_from_a_copy_of_another_game() {
             page_turn(session, shown);
         }
         assert_eq!(table_top(session), table_top(&mut plain));
+    }
+}
+
+#[test]
+fn arrows_exchange_recent_rounds_with_their_walks_and_thoughts() {
+    for simultaneous in [false, true] {
+        let mut table = table_of(7, ["holy", "siege"]);
+        if simultaneous {
+            table.game.turn_structure = crate::setup::TurnStructure::Simultaneous;
+        }
+        let mut seen = Vec::new();
+        let read = |table: &mut Session| {
+            let mut thoughts = table.journal.since(0).thoughts;
+            for thought in &mut thoughts {
+                thought.id = 0; // A reader keeps its cursor when a turn is taken back.
+            }
+            (world(table), preview(table, 1), thoughts)
+        };
+        for _ in 1..=22 {
+            seen.push(read(&mut table));
+            assert!(table.take_turn_ahead());
+        }
+        seen.push(read(&mut table));
+        assert_eq!(table.trail.recent.past.len(), 12);
+        for step in 1..=12 {
+            let (out, moved) = table.seek(&json!({"by": -1, "most": 1}));
+            assert!(moved && out["done"] == true);
+            assert_eq!(table.trail.recent.future.len(), step + 1);
+            assert_eq!(read(&mut table), seen[22 - step]);
+            assert!(
+                table.trail.preview.is_none(),
+                "no second simulation for the paths"
+            );
+        }
+        table.set_view_player(Some(0)).unwrap();
+        let paths = preview(&mut table, 1);
+        let own: Vec<_> = seen[10].1["unit_future_paths"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|walk| walk["owner"] == 0)
+            .collect();
+        assert_eq!(paths["unit_future_paths"], json!(own));
+        table.set_view_player(None).unwrap();
+        for (step, expected) in seen.iter().enumerate().skip(11) {
+            if step % 2 == 0 {
+                assert!(table.take_turn_ahead());
+            } else {
+                go(&mut table, json!({"by": 1}));
+            }
+            assert_eq!(table.trail.recent.future.len(), 23 - step);
+            assert_eq!(&read(&mut table), expected);
+        }
+        assert!(table.take_turn_ahead());
+        assert_eq!(table.game.turn, 24);
+    }
+}
+
+#[test]
+fn a_return_to_the_last_picture_does_not_replay_its_paths() {
+    for span in [1, 3, 5] {
+        let mut page = table_of(7, ["holy", "siege"]);
+        let mut plain = table_of(7, ["holy", "siege"]);
+        for _ in 1..20 {
+            preview(&mut page, span);
+            assert!(page.take_turn_ahead());
+        }
+        play_to(&mut plain, 20);
+        let paths = preview(&mut page, span);
+        assert_eq!(paths, preview(&mut plain, span));
+        for by in [1, 10] {
+            go(&mut page, json!({"by": -by}));
+            for _ in 0..by {
+                preview(&mut page, span);
+                assert!(page.take_turn_ahead());
+            }
+            assert_eq!(preview(&mut page, span), paths);
+            assert!(page.trail.preview.is_none(), "all the walks were held");
+            assert_eq!(world(&page), world(&plain));
+        }
+        // When a new walk is needed, start after the last one already
+        // played. The table itself stays where it was.
+        assert_eq!(UnitPreview::new(&page).unwrap().game.turn, 20 + span);
+        for _ in 0..=span {
+            assert!(page.take_turn_ahead());
+            play_to(&mut plain, page.game.turn);
+            assert_eq!(preview(&mut page, span), preview(&mut plain, span));
+            assert_eq!(world(&page), world(&plain));
+        }
+    }
+}
+
+#[test]
+fn a_long_rewind_keeps_the_return_trip_only_when_asked() {
+    for (simultaneous, span) in [(false, 1), (true, 5)] {
+        let mut page = table_of(7, ["holy", "siege"]);
+        if simultaneous {
+            page.game.turn_structure = crate::setup::TurnStructure::Simultaneous;
+        }
+        let read = |page: &mut Session| {
+            let mut thoughts = page.journal.since(0).thoughts;
+            for thought in &mut thoughts {
+                thought.id = 0;
+            }
+            (world(page), preview(page, span), thoughts)
+        };
+        let mut pictures = vec![read(&mut page)];
+        for _ in 1..33 {
+            assert!(page.take_turn_ahead());
+            pictures.push(read(&mut page));
+        }
+        assert_eq!(page.trail.recent.past.len(), RECENT_TURNS);
+        // A gap longer than the ordinary history and several requests
+        // from a single press. Every opening on either side must agree.
+        page.trail
+            .marks
+            .retain(|mark| mark.turn == 1 || mark.turn == 20);
+        for to in (1..33).rev() {
+            let request = json!({"to": to, "most": 2, "retain": 100});
+            for _ in 0..COARSE_STRIDE {
+                let (answer, _) = page.seek(&request);
+                assert!(answer["error"].is_null());
+                if answer["done"] == true {
+                    break;
+                }
+            }
+            assert_eq!(page.game.turn as usize, to);
+            assert_eq!(read(&mut page), pictures[to - 1], "back to {to}");
+            assert_eq!(page.trail.recent.future.len(), 33 - to + span as usize);
+        }
+        for picture in pictures.iter().skip(1) {
+            assert!(page.take_turn_ahead());
+            assert_eq!(&read(&mut page), picture);
+            assert!(page.trail.preview.is_none());
+        }
+        assert!(page.trail.recent.beyond.is_empty());
+        // Turn around once more. None of the 32 steps, either way,
+        // should have to play from a mark or make a new preview.
+        assert_eq!(page.trail.recent.past.len(), 32);
+        assert!(page.rewind_recent(1));
+        assert_eq!(read(&mut page), pictures[0]);
+        for picture in pictures.iter().skip(1) {
+            assert!(page.take_turn_ahead());
+            assert_eq!(&read(&mut page), picture);
+            assert!(page.trail.preview.is_none());
+        }
+        // Fresh play goes straight back to the usual memory allowance,
+        // including when the next opening was in the old unit paths.
+        assert!(page.take_turn_ahead());
+        assert_eq!(page.trail.recent.past.len(), RECENT_TURNS);
+    }
+}
+
+#[test]
+fn an_empty_journal_gets_the_saved_decisions_before_a_rewound_opening() {
+    let mut page = table_of(7, ["holy", "siege"]);
+    for _ in 1..7 {
+        preview(&mut page, 1);
+        assert!(page.take_turn_ahead());
+    }
+    let mut first = page.journal.since(0);
+    first.thoughts.retain(|thought| thought.turn < 5);
+    assert!(!first.thoughts.is_empty());
+    // The last few thousand decisions have fallen out of the ring.
+    page.journal.take();
+    assert!(page.rewind_recent(5));
+    let mut again = page.journal.since(first.cursor);
+    assert!(!again.reset);
+    assert!(again.cursor > first.cursor);
+    for thought in first.thoughts.iter_mut().chain(&mut again.thoughts) {
+        thought.id = 0;
+    }
+    assert_eq!(first.thoughts, again.thoughts);
+    assert!(page.rewind_recent(4));
+    assert!(page.journal.since(again.cursor).thoughts.is_empty());
+}
+
+#[test]
+fn a_change_while_rebuilding_a_gap_discards_the_rounds_beyond_it() {
+    let mut page = table_of(7, ["holy", "siege"]);
+    for _ in 1..23 {
+        preview(&mut page, 1);
+        assert!(page.take_turn_ahead());
+    }
+    preview(&mut page, 1);
+    page.trail.marks.truncate(1);
+    go(&mut page, json!({"by":-12, "retain":100}));
+    let (out, _) = page.seek(&json!({"by":-1, "most":1, "retain":100}));
+    assert_eq!(out["done"], false);
+    assert!(!page.trail.recent.beyond.is_empty());
+    page.set_disaster_frequency(10.0).unwrap();
+    assert!(page.trail.recent.beyond.is_empty());
+    assert!(page.trail.changed > page.trail.marks[0].turn);
+}
+
+#[test]
+fn the_return_trip_fits_the_request_and_the_remaining_memory() {
+    let limit = |turns, mib| Recent::return_limit(&json!({"retain":turns}), mib);
+    assert_eq!(limit(0, 50), 0);
+    assert_eq!(limit(30, 100), 37);
+    assert!(limit(30, 140) < 30);
+    assert_eq!(limit(30, 144), 0);
+    assert_eq!(limit(100, 220), 107);
+    assert_eq!(limit(100, 224), 37);
+    assert!(limit(100, 240) < 100);
+    assert_eq!(limit(100, 250), 0);
+    assert_eq!(limit(1000, 50), 0);
+}
+
+#[test]
+fn a_different_setting_or_one_seat_played_breaks_the_chain() {
+    let mut table = table(7);
+    for _ in 0..5 {
+        preview(&mut table, 1);
+        go(&mut table, json!({"by": 1}));
+    }
+    go(&mut table, json!({"by": -1}));
+    assert_eq!(table.trail.recent.future.len(), 1);
+    table.set_disaster_frequency(10.0).unwrap();
+    assert!(!table.take_turn_ahead());
+    assert!(table.trail.recent.past.is_empty());
+    preview(&mut table, 1);
+    assert!(table.take_turn_ahead());
+    go(&mut table, json!({"by": -1}));
+    table.step_quietly();
+    assert!(!table.take_turn_ahead());
+    assert!(table.trail.recent.past.is_empty());
+    assert!(table.trail.recent.future.is_empty());
+}
+
+#[test]
+fn longer_paths_play_each_round_once_and_keep_the_same_game() {
+    for simultaneous in [false, true] {
+        let mut page = table_of(7, ["holy", "siege"]);
+        let mut plain = table_of(7, ["holy", "siege"]);
+        if simultaneous {
+            for session in [&mut page, &mut plain] {
+                session.game.turn_structure = crate::setup::TurnStructure::Simultaneous;
+            }
+        }
+        for turn in 1..=24 {
+            let span = 2 + turn % 4;
+            plain.trail.preview = None;
+            plain.trail.recent.clear();
+            assert_eq!(preview(&mut page, span), preview(&mut plain, span));
+            assert!(page.trail.recent.future.len() < 5);
+            assert!(page.take_turn_ahead(), "used the next of {span} at {turn}");
+            plain.trail.preview = None;
+            plain.trail.recent.clear();
+            play_to(&mut plain, turn + 1);
+            assert_eq!(table_top(&mut page), table_top(&mut plain), "turn {turn}");
+        }
+    }
+}
+
+#[test]
+fn walking_past_the_recent_turns_keeps_the_rounds_replayed_from_a_mark() {
+    let mut page = table_of(7, ["holy", "siege"]);
+    let mut seen = Vec::new();
+    for _ in 1..=32 {
+        seen.push(world(&page));
+        preview(&mut page, 1);
+        assert!(page.take_turn_ahead());
+    }
+    // Rebuild from an older mark, one round per request. The next back
+    // press should have the round that just played.
+    go(&mut page, json!({"to": 9, "most": 1}));
+    assert_eq!(world(&page), seen[8]);
+    assert!(!page.trail.recent.past.is_empty());
+    go(&mut page, json!({"by": -1}));
+    assert_eq!(page.trail.recent.future.len(), 1);
+    assert_eq!(world(&page), seen[7]);
+    page.step_quietly();
+    go(&mut page, json!({"by": -1}));
+    assert_eq!(world(&page), seen[6]);
+    assert!(page.trail.recent.future.is_empty());
+    page_turn(&mut page, 1);
+    assert_eq!(world(&page), seen[7]);
+}
+
+#[test]
+fn the_last_picture_can_be_taken_back_and_played_to_the_same_result() {
+    let mut params = table(9).params;
+    params.max_turns = 14;
+    let mut page = Session::new(params);
+    let mut seen = Vec::new();
+    preview(&mut page, 1);
+    while !page.game.is_finished() {
+        seen.push(world(&page));
+        page_turn(&mut page, 1);
+    }
+    let result = world(&page);
+    let last = page.game.turn;
+    for turn in (last - 10..last).rev() {
+        assert!(!page.trail.recent.past.is_empty());
+        go(&mut page, json!({"by": -1}));
+        assert_eq!(world(&page), seen[turn as usize - 1]);
+    }
+    while !page.game.is_finished() {
+        page_turn(&mut page, 1);
+    }
+    assert_eq!(world(&page), result);
+}
+
+#[test]
+fn an_arrow_catches_up_with_a_page_two_pictures_behind() {
+    let mut page = table_of(7, ["holy", "siege"]);
+    let mut seen = Vec::new();
+    for _ in 1..=22 {
+        seen.push(world(&page));
+        preview(&mut page, 1);
+        assert!(page.take_turn_ahead());
+    }
+    // The page shows 21 and asks for 20. The engine already has 23.
+    // There is a mark at 20 that would throw away the whole chain.
+    for turn in (11..=20).rev() {
+        let (out, moved) = page.seek(&json!({"to": turn, "most": 4}));
+        assert!(moved && out["done"] == true);
+        assert_eq!(world(&page), seen[turn - 1]);
+        assert_eq!(page.trail.recent.future.len(), 23 - turn);
+    }
+    for expected in &seen[11..] {
+        assert!(page.take_turn_ahead());
+        assert_eq!(&world(&page), expected);
     }
 }

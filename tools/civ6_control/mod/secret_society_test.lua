@@ -238,7 +238,7 @@ check("and the board says so", source:find("governor_points_spent = CivvisK.titl
 -- It is paid as the turn opens, before the board goes out.
 local opening = assert(source:match("\nlocal function beginTurn%(player, pid, turn%)\n(.-)\nend\n"))
 local paid = assert(opening:find("CivvisK.leadSociety(player, pid, turn)", 1, true))
-check("the society is paid before the board", paid < opening:find("exportState(player, pid, turn)", 1, true), true)
+check("the society is paid before the board", paid < opening:find("CivvisTiles.publish(player, pid, turn)", 1, true), true)
 
 print(checks .. " checks, " .. failures .. " failures")
 os.exit(failures == 0 and 0 or 1)

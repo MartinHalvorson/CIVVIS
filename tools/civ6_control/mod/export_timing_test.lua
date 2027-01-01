@@ -334,7 +334,7 @@ for _, needle in ipairs({ "eachCity(player, function(city)", "lap(nil)", 'lap("t
 		'lap("buildings")', 'lap("districts")', 'lap("plots")', 'lap("yields")',
 		"cities[#cities + 1] = {", 'lap("record")', 'CivvisMenus.read(city, "buildable")', 'lap("buildable")',
 		'CivvisMenus.read(city, "purchasable")', 'lap("purchasable")', "CivvisMenus.queue(city)",
-		'lap("queue")', 'lap("record");\n\tend);' }) do
+		'lap("queue")', 'lap("record");\n\tend, 1);' }) do
 	local i = cityBody:find(needle, at + 1, true)
 	check("cities: " .. needle .. " in order", i ~= nil, true)
 	at = i or at

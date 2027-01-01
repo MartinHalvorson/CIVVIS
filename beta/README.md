@@ -355,9 +355,12 @@ A visit back draws its world as soon, since the visit before had it made: eight
 seconds after a world plays, a second engine on a thread of its own is asked for
 the opening of a new seed, and the answers are kept in the browser
 (`makeNextWorld` in `shim.js`; Cache Storage, 3.5 MB, one world). It is drawn
-once, by a page of the same build on the same settings, and the engine makes
-that world too, as it does with one of the bank. A visit that finds none, since
-the one before was shorter than that, waits for its engine.
+once, by a page of the same build on the same settings. In a browser that has no
+compiled code for the engine, the memory of the second engine with that world on
+it is kept as well (19 MB, `nextEngineWakes`), and the visit's own engine goes on
+from there (`woken` in `worker.js`). Any other visit's engine makes that world
+too, as it does with one of the bank. A visit that finds no world, since the one
+before was shorter than that, waits for its engine.
 
 **What a start waits for, and in what order.** The engine is four fifths of
 a first visit's bytes and the first frame needs none of it, so the rest is
@@ -572,7 +575,12 @@ to 2s before the sim starts"):
   joins them to the whole engine again (`joined`, in Chromium), and has that
   fetched once the page is idle, as after a difference: the browser keeps
   compiled code only for a file it was sent, and from the third visit on it is
-  there. Only a visit that opens on a
+  there. Safari passes what a worker fetches through the page's own thread,
+  which is drawing a map just then. So there the page reads the parts before it
+  draws, or the whole engine, or the older one, and hands them to the worker,
+  which joins them too (`ENGINE_FILES` in `shim.js`, `handed` in `worker.js`).
+  It knows no `prefetch` either: after an update the page fetches the next
+  visit's engine itself. Only a visit that opens on a
   baked world starts so, and not CIVVIS: Moneyball, which copies its engine
   before it shows a figure. `engine_halves_test.py` holds the parts,
   `shim_test.py` the page's half, `verify.py` the files.

@@ -187,6 +187,9 @@
   // and a fast one has time for six.
   const PAUSED_POLL_MS = 1000;
   const pausedWaits = new Set();
+  // If Pause asked for no copy of the world, the next read still
+  // owes the viewer that picture. Only the idle polls after it wait.
+  let pausedPictureDue = false;
   // While the world is paused and untouched, every 1 s poll asks for the same
   // unchanged snapshot. Keep a clean copy so idle polls do not wake the worker
   // or serialize, transfer, decode, and JSON.parse ~450 KB every second.
@@ -205,6 +208,7 @@
     });
   }
   function endPausedHolds() {
+    pausedPictureDue = false;
     pausedAnswer = null;
     for (const letGo of [...pausedWaits]) letGo();
   }
@@ -289,6 +293,23 @@
   let worker = PANE === null ? new Worker(ENGINE_SCRIPT) : null;
   // Said before the engine is first asked for anything.
   if (worker && ENGINE_FROM) worker.postMessage({ engineFrom: ENGINE_FROM });
+  // What this browser holds of this engine, or of the one that will be made into
+  // it, read here for the engine's thread and handed over. In Safari what that
+  // thread asks for waits for this one, which is about to draw a map (`handed`
+  // in worker.js). Every browser on an iPhone is Safari in this. One that
+  // cannot be read is said to be missing, and that thread sees for itself.
+  const PAGE_READS = Boolean(worker) && !LOCAL_DESKTOP_HOST && /^Apple/.test(navigator.vendor || "");
+  const ENGINE_FILES = !PAGE_READS ? []
+    : ENGINE_IN_PARTS ? ENGINE_CUT
+    : ENGINE_KEPT ? [WASM_URL]
+    : [(ENGINE_START || { from: ENGINE_FROM && ENGINE_FROM.held }).from || []].flat();
+  if (ENGINE_FILES.length) worker.postMessage({ engineFiles: ENGINE_FILES });
+  for (const url of ENGINE_FILES) {
+    networkFetch(url, { cache: "only-if-cached", mode: "same-origin" })
+      .then((response) => response.ok ? response.arrayBuffer() : null)
+      .catch(() => null)
+      .then((bytes) => worker.postMessage({ engineFile: url, bytes }, bytes ? [bytes] : []));
+  }
   const pending = new Map();
   let nextId = 1;
 
@@ -1370,22 +1391,41 @@
   const NEXT_WORLD_KEY = "civvis-next-world";
   const NEXT_WORLD_AFTER_MS = 8000;
   const NEXT_WORLD_READ_MS = 1000; // how long its file may still take once the engine has answered
-  const nextWorldUrl = (seed) => new URL(`next-world/${seed}.json${new URL(WASM_URL).search}`, here).href;
+  const nextWorldUrl = (seed, what = "json") => new URL(`next-world/${seed}.${what}${new URL(WASM_URL).search}`, here).href;
   const nextWorldNote = (seed) => ({ engine: WASM_URL, settings: JSON.stringify(openingSettings(false)), seed });
+  // The memory of the engine that made it is kept too where the next visit's
+  // engine has use for it: one that is whole from the start and comes without
+  // compiled code. With that, which Chrome has from the third visit on, a world
+  // is made again in the time its memory takes to read. Firefox starts on the
+  // parts each time, and the whole engine is not there to go on.
+  const nextEngineWakes = () => {
+    if (PAGE_READS) return true;
+    try { return Boolean(navigator.userAgentData) && localStorage.getItem(ENGINE_SEEN_KEY) !== WASM_URL; } catch (_) { return false; }
+  };
   function nextWorldNoted() {
     try {
-      const { engine, settings, seed } = JSON.parse(localStorage.getItem(NEXT_WORLD_KEY)) || {};
+      const { engine, settings, seed, kept } = JSON.parse(localStorage.getItem(NEXT_WORLD_KEY)) || {};
       const now = nextWorldNote(seed);
-      return engine === now.engine && settings === now.settings && Number.isSafeInteger(seed) && seed > 0 ? seed : null;
+      return engine === now.engine && settings === now.settings && Number.isSafeInteger(seed) && seed > 0 ? { seed, kept: kept === true } : null;
     } catch (_) {
       return null;
     }
   }
   function worldAhead() {
-    const seed = typeof caches === "object" ? nextWorldNoted() : null;
-    if (seed === null) return null;
+    const noted = typeof caches === "object" ? nextWorldNoted() : null;
+    if (noted === null) return null;
+    const { seed } = noted;
     try { localStorage.removeItem(NEXT_WORLD_KEY); } catch (_) { return null; }
-    const read = caches.open(NEXT_WORLD_KEY).then((kept) => kept.match(nextWorldUrl(seed)))
+    const files = caches.open(NEXT_WORLD_KEY), memory = nextWorldUrl(seed, "memory");
+    // The engine that made it, for this one's thread to go on from
+    // (`worker.js`, "an engine with a world on it").
+    if (noted.kept && PAGE_READS) {
+      worker.postMessage({ engineFiles: [memory] });
+      files.then((kept) => kept.match(memory)).then((file) => file ? file.arrayBuffer() : null).catch(() => null)
+        .then((bytes) => worker.postMessage({ engineFile: memory, bytes }, bytes ? [bytes] : []));
+    }
+    if (noted.kept) worker.postMessage({ kept: memory, cache: NEXT_WORLD_KEY, within: NEXT_WORLD_READ_MS });
+    const read = files.then((kept) => kept.match(nextWorldUrl(seed)))
       .then((file) => file ? file.json() : null)
       .then((opening) => opening && opening.rules && opening.state && opening.state.seed === seed ? opening : null)
       .catch(() => null);
@@ -1404,17 +1444,21 @@
     try {
       const seed = Math.floor(Math.random() * 0xffffffff) + 1, note = nextWorldNote(seed);
       const asks = (method, path, body = "") => tell(maker, { method, path, body, wasmUrl: WASM_URL, seed }, [], path, true);
-      const [, , state, rules] = await Promise.all([
+      await Promise.all([
         tell(maker, { fork: "fresh", module: code.module }, [], "/forks", true),
         asks("POST", "/pace", JSON.stringify({ ...openingSettings(), state: false })),
-        asks("GET", "/state?painted=&viewer=ahead&think=0&planet=1"),
-        asks("GET", "/rules"),
       ]);
       await caches.delete(NEXT_WORLD_KEY);
+      // Its memory with the world on it and nothing else, 19 MB: once it has
+      // written that down for a page it is 31. Without room for it the world is
+      // kept alone, and the next engine makes it once more.
+      const kept = nextEngineWakes() && await tell(maker, { fork: "keep", cache: NEXT_WORLD_KEY, as: nextWorldUrl(seed, "memory"), wasmUrl: WASM_URL }, [], "/forks", true)
+        .then(() => true, () => false);
+      const [state, rules] = await Promise.all([asks("GET", "/state?painted=&viewer=ahead&think=0&planet=1"), asks("GET", "/rules")]);
       const file = new Blob(['{"state":', state, ',"rules":', rules, `,"state_bytes":${state.byteLength}}`], { type: "application/json" });
       await (await caches.open(NEXT_WORLD_KEY)).put(nextWorldUrl(seed), new Response(file));
-      localStorage.setItem(NEXT_WORLD_KEY, JSON.stringify(note));
-      report.nextWorld = { seed, bytes: file.size, ms: Math.round(performance.now() - began) };
+      localStorage.setItem(NEXT_WORLD_KEY, JSON.stringify({ ...note, kept }));
+      report.nextWorld = { seed, kept, bytes: file.size, ms: Math.round(performance.now() - began) };
     } finally {
       meters.delete(maker);
       release(maker, "the next world is made");
@@ -1556,18 +1600,26 @@
   // answered before the engine comes to that. The first turn's own answer
   // brings them.
   const withoutPaths = (target) => target.replace(/&paths=\d+/, "");
-  // The engine's answer or the baked one, whichever comes first. (A world made
-  // ahead is on this computer: its file is waited for, as it is less to read
-  // than the engine's answer, which would still have to be written.) When the
-  // opening file wins, the page has its rules and map. Ask the engine to
-  // remember the tiles for the next turn. The publish check still compares
-  // both worlds whole. The gene program comes separately from the engine.
+  // How long a baked world's file may still take once the engine has answered.
+  // The engine is the slower way to it: it has to write the whole world out,
+  // 0.2 s of a fast computer, and for most of these worlds that takes code of
+  // the parts still on their way (beta/engine_halves.mjs). A file the site's
+  // edge does not have at hand takes 0.2 to 0.6 s where it takes 0.1 s else, and
+  // on a fast line the engine was there first (2027-01-01): turn 10 came at 1.7 s,
+  // and with this wait it comes at 1.0 s.
+  const WORLD_FILE_LATE_MS = 500;
+  // The engine's answer or the baked one, whichever comes first, the file with
+  // that start. (A world made ahead is on this computer, and its file is waited
+  // for longer.) When the opening file wins, the page has its rules and map.
+  // Ask the engine to remember the tiles for the next turn. The publish check
+  // still compares both worlds whole. The gene program comes separately from
+  // the engine.
   function askOpening(method, target, body) {
     const name = bakedAnswerFor(method, target);
     if (name === null) return ask(method, target, body);
     const {read, view, ahead} = baked;
     const check = name === "state" && OPENING_CHECK_WHOLE ? ask(method, withoutPaths(target), body) : null;
-    const ready = check ? check.then(() => null, () => null) : ahead ? engineCame.then(() => sleep(NEXT_WORLD_READ_MS)) : engineCame;
+    const ready = check ? check.then(() => null, () => null) : engineCame.then(() => sleep(ahead ? NEXT_WORLD_READ_MS : WORLD_FILE_LATE_MS));
     return Promise.race([read, ready]).then((opening) => {
       if (!opening) return check || ask(method, target, body);
       if (name !== "state") return opening[name];
@@ -2369,6 +2421,7 @@
       // A page that changed how it watches may ask differently from here on,
       // so a read-ahead that had stopped guessing starts again.
       aheadMispredicted = 0;
+      pausedPictureDue = paused && parsed.state === false;
       return json(withAlwaysPlayOn(await ask("POST", "/pace", body)));
     }
 
@@ -2380,7 +2433,10 @@
     const sought = /[?&]seek=1/.test(target);
     const wantsNextTurn = !sought && path === "/state" && /[?&]have=/.test(target);
     if (wantsNextTurn) report.paints++;
-    if (wantsNextTurn && paused) await pausedHold();
+    if (wantsNextTurn && paused) {
+      if (!pausedPictureDue) await pausedHold();
+      pausedPictureDue = false;
+    }
 
     const started = performance.now();
     const worldRead = method === "GET" && path === "/state";
@@ -2844,18 +2900,31 @@
     const part = ENGINE_START && ENGINE_START.first ? ENGINE_CUT[0] : null;
     const line = navigator.connection;
     if (line && (line.saveData || /2g|3g/.test(line.effectiveType || ""))) return;
+    const kept = () => {
+      if (part) return partsHeld();
+      engineHeld();
+      // The code this visit compiled goes with it (`worker.js`, "compiled code").
+      if (worker) worker.postMessage({ engineHeld: WASM_URL });
+    };
     const fetchAhead = () => {
       const hint = document.createElement("link");
+      // Safari knows no `prefetch`, and nothing said so: until 2026-12-31 each
+      // visit there patched the same old engine again. It is read to its end
+      // and dropped, which leaves it in the cache as well.
+      if (hint.relList && !hint.relList.supports("prefetch")) {
+        networkFetch(part || WASM_URL, { priority: "low" }).then(async (response) => {
+          if (!response.ok) return;
+          const body = response.body.getReader();
+          while (!(await body.read()).done);
+          kept();
+        }).catch(() => {});
+        return;
+      }
       hint.rel = "prefetch";
       hint.as = "fetch";
       hint.crossOrigin = "anonymous";
       hint.href = part || WASM_URL;
-      hint.onload = () => {
-        if (part) return partsHeld();
-        engineHeld();
-        // The code this visit compiled goes with it (`worker.js`, "compiled code").
-        if (worker) worker.postMessage({ engineHeld: WASM_URL });
-      };
+      hint.onload = kept;
       document.head.appendChild(hint);
     };
     if (window.requestIdleCallback) requestIdleCallback(fetchAhead, { timeout: 4000 });
@@ -2868,6 +2937,7 @@
   }
   function engineLoading(loading) {
     if (loading.codeKept) { report.codeKept = true; return; }
+    if (loading.woken) { report.woken = true; return; }
     if (loading.behind) return engineRestLoading(loading);
     engineLoad = loading;
     report.download = loading;
@@ -2876,7 +2946,8 @@
     if (loading.unpatched) report.unpatched = loading.unpatched;
     if (loading.patched || loading.joined) {
       report[loading.patched ? "patched" : "joined"] = true;
-      keepWholeEngine();
+      // (Safari keeps no code of an engine, so its parts do as well.)
+      if (loading.patched || !ENGINE_FILES.length) keepWholeEngine();
     }
     engineSay();
   }

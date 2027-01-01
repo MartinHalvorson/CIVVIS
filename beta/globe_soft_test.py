@@ -202,7 +202,12 @@ const plain = planetSoftFill; planetSoftFill = (...asked) => { script++; plain(.
 for (const chart of [false, true]) for (const radius of [60, 100, 150, 400]) for (let turn = 0; turn < 3; turn++) {
   const frame = Object.assign(frameOf(radius, chart), {scale:1}); soft.stage = null; soft.ids = [];
   planetSoftDraw(gpu, frame); const fast = soft.out.slice(), fill = planetSoftFillFast;
-  marks += soft.kind.filter(kind => kind & 1).length; lens += soft.kind.filter(kind => kind & 2).length;
+  for (const c of soft.colour) if (c) {
+    const flags = ~c >>> 24;
+    if (flags & 1) marks++;
+    if (flags & 2) lens++;
+  }
+  assert.ok(fast.every(c => c >>> 24 === 255), "no mark or tint leaves a transparent pixel");
   planetSoftFillFast = () => false; planetSoftDraw(gpu, frame); planetSoftFillFast = fill;
   soft.out.forEach((c, i) => {
     if (c === 0xff000000 && fast[i] === c) return;
@@ -231,7 +236,7 @@ soft.ids.forEach(ids => ids.fill(0));
 soft.slotX[0] = soft.slotY[0] = 0;
 soft.tinted[0] = 0;
 const draw = kind => {
-  soft.kind[0] = kind;
+  soft.colour[0] = (soft.colour[0] | 0xff000000) & ~(kind << 24);
   room.fill(room.frame.byteOffset);
   return soft.out.slice();
 };

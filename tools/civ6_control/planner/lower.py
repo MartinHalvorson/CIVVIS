@@ -284,6 +284,7 @@ class Block:
     count: int = 0
     loop: bool = False
     depth: int = 0       # how many loops it stands in
+    untold: int = 0      # work that the loop around it has to tell of
     index: int = -1
     reads: int = 0       # the locals it reads before it writes them, as bits
     writes: int = 0

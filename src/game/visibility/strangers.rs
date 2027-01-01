@@ -90,8 +90,9 @@ impl Game {
             && !viewer.is_free_city
             && self.wdisk(pos, radius).into_iter().any(|near| {
                 let land = self.map.get(near).and_then(|tile| tile.owner_city);
-                let owner = land.and_then(|city| self.cities.owner_of(city));
-                owner.is_some_and(stranger)
+                // Not `owner_of`: its table of all owners is drawn up again after each city laid.
+                land.and_then(|city| self.cities.get(&city))
+                    .is_some_and(|city| stranger(city.owner))
                     || (self.unit_ids_at(near).iter())
                         .any(|uid| self.units.get(uid).is_some_and(|unit| stranger(unit.owner)))
             })

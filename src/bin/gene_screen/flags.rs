@@ -66,6 +66,7 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--height", "N", "The height of the map."),
             flag("--map", "ID", "The kind of map."),
             flag("--city-states", "N", "How many city-states there are."),
+            flag("--lobby", "KEY=VALUE,..", "Lobby rows other than the game's own: world-age, start, resources, culture, disasters."),
             flag("--speed", "ID", "The game speed: online, quick, standard, epic or marathon."),
             flag("--turns", "N", "The last turn, in place of the speed's own."),
             flag("--stock-civs", "", "Seat the same civilizations in every game."),

@@ -65,6 +65,105 @@ class Memory(unittest.TestCase):
         assert(M.grow(b,511)==1 and b[word]==0 and b[word+1]==0)
         b[word]=42
         assert(b[word]==42 and a[word]~=42)
+        -- A scheduler hears of it first, each time the array has to double.
+        local c,told=M.new(),0
+        c.yield=function(large) assert(large=="large"); told=told+1; assert(c.size==1 or c.size==264) end
+        assert(M.grow(c,0)==1 and M.grow(c,512)==4294967295 and told==0)
+        assert(M.grow(c,263)==1 and told==9 and M.grow(c,1)==264 and told==9)
+        """
+        subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
+
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
+    def test_the_array_grows_when_the_scheduler_says_so_and_not_on_a_later_write(self):
+        """Lua counts and moves a table on the first write past its array: up to 60 ms."""
+        memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
+        code = """
+        local M,initial,maximum={},92,1024
+        """ + memory.read_text(encoding="utf-8") + """
+        local page=16384
+        function M.step(m,n) assert(n<=4096) if m.yield then m.yield() end end
+        collectgarbage("stop")
+        local function held() return collectgarbage("count") end
+        -- How often writes into the new pages, from the last word back, moved the table.
+        local function moves(m,from)
+            local count,before=0,held()
+            for _,i in ipairs({m.size*page-1,m.size*page-2,from*page+5,from*page}) do
+                m[i]=1
+                if held()-before>1000 then count=count+1 end
+                before=held()
+            end
+            for i=from*page,m.size*page-1 do m[i]=1 end
+            return count+(held()-before>1000 and 1 or 0)
+        end
+        for _,made in ipairs({false,true}) do
+            M.exact=function(words)
+                if not made then return end
+                local m={room=words}
+                for i=0,words-1 do m[i]=0 end
+                return m
+            end
+            local m=M.new()
+            m[92*page-1]=7
+            local large,ticks=0,0
+            local first=made and 164 or 128
+            m.yield=function(big)
+                ticks=ticks+1
+                if big=="large" then large=large+1 assert(m.size<=first or m.size<=256) end
+            end
+            local told=0
+            for _,to in ipairs({120,130,170,200,250,254,270,280,300}) do
+                local old=m.size
+                -- Words without a value in front of the edge are the trap: a copy of
+                -- absent ones leaves them anywhere, and a large growth at its end.
+                for i=20*page,20*page+5000 do m[i]=nil end
+                if to~=200 then assert(M.grow(m,to-old)==old) else M.grow(m,to-old) end
+                local crossed=old<=first and to>first or old<=256 and to>256
+                told=told+(crossed and 1 or 0)
+                assert(large==told, to)
+                if to~=200 and to~=250 then assert(moves(m,old)==0, to) end
+                assert((made or m[to*page]==nil) and m.limit==to*65536 and m[92*page-1]==7)
+            end
+            assert(told==2 and ticks>told)
+            -- Without a scheduler nothing is done ahead, as before.
+            m.yield=nil
+            assert(M.grow(m,212)==300 and M.grow(m,8)==512 and large==2)
+            m=nil
+            collectgarbage("collect") collectgarbage("stop")
+        end
+        """
+        subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
+
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
+    def test_a_long_copy_stops_on_the_way(self):
+        memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
+        code = """
+        local read=unpack
+        for _,bulk in ipairs({true,false}) do
+            local unpack=bulk and read or nil
+            local M,initial,maximum={},8,512
+        """ + memory.read_text(encoding="utf-8") + """
+            M.step=function() end
+            local m=M.new()
+            for _,n in ipairs({4095,8193,32767,32768,32769,40000}) do
+                for _,by in ipairs({{0,60000},{60000,0},{0,3},{3,0},{5,5}}) do
+                    for rest=0,3 do
+                        local d,s=by[1],by[2]
+                        for i=0,100000 do m[i]=(i*2654435761)%4294967296 end
+                        local bytes=4*n+rest
+                        local want,before=M.read(m,4*s,bytes),M.read(m,4*d+bytes,4)
+                        local stops=0
+                        m.yield=function(why) assert(why==true) stops=stops+1 end
+                        M.copy(m,4*d,4*s,bytes)
+                        m.yield=nil
+                        -- Onto its own later bytes, a slice with a rest goes the slow way.
+                        local slow=rest>0 and d>s and d<s+n
+                        assert(stops==(n>32768 and not slow and 1 or 0))
+                        assert(M.read(m,4*d,bytes)==want and M.read(m,4*d+bytes,4)==before)
+                        assert(d==0 or m[d-1]==((d-1)*2654435761)%4294967296)
+                    end
+                end
+            end
+        end
         """
         subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
 
@@ -80,8 +179,8 @@ class Memory(unittest.TestCase):
         function M.step(m,n) assert(m.yield) steps=steps+n end
         -- Standard Lua cannot return so many values at once.
         assert(M.exact(20000)==nil)
-        local ticks=0
-        local function tick() ticks=ticks+1 end
+        local ticks,large=0,0
+        local function tick(big) ticks=ticks+1 if big=="large" then large=large+1 end end
         M.init(131000,"abcdef")
         local plain=M.new(tick)
         assert(plain.room==nil and M.fit(plain,tick)==plain)
@@ -96,12 +195,23 @@ class Memory(unittest.TestCase):
         assert(ticks>0 and #made==1 and a.room==74*page and a.size==2 and a.limit==2*65536)
         assert(M.read(a,130998,10)=="\\0\\0abcdef\\0\\0" and a.yield==nil and a[0]==0)
         a.g0,a.g1=77,1.5
+        a.yield=tick
         assert(M.fit(a,tick)==a and M.grow(a,64)==2 and M.fit(a,tick)==a and #made==1)
+        a.yield=nil
+        assert(large==0)
         M.store32(a,66*65536-4,4242)
         assert(M.grow(a,1)==66)
         steps=0
         local b=M.fit(a,tick)
         assert(b~=a and #made==2 and b.room==91*page and steps==67*page)
+        -- A scheduler hears of the move first, and of growth beyond the room.
+        assert(large==1)
+        b.yield=tick
+        M.grow(b,24)
+        assert(large==1 and b.size==91)
+        M.grow(b,1)
+        assert(large==2)
+        b.size,b.limit,b.yield=67,67*65536,nil
         assert(b.size==67 and b.limit==67*65536 and b.g0==77 and b.g1==1.5 and b.g2==nil)
         assert(b.yield==nil and b.fuel==1024 and M.fit(b,tick)==b)
         assert(M.read(b,130998,10)=="\\0\\0abcdef\\0\\0" and M.load32(b,66*65536-4)==4242)
@@ -135,6 +245,19 @@ class Memory(unittest.TestCase):
         assert(M.load32(e,100*65536-4)==0 and M.load32(d,100*65536-4)==99)
         -- Even a seat that still fits teaches the next one how much to ask for.
         assert(M.fit(d,tick)==d and M.new().room==(116+24)*page)
+        -- Tables made beforehand go to the next seats, whatever their room, and only
+        -- then is another one made.
+        local n=#made
+        assert(M.prepare(2,200)==2 and #made==n+2 and made[#made]==200*page)
+        local p,q=M.new(tick),M.new()
+        assert(#made==n+2 and p~=q and p.room==200*page and q.room==200*page and p.size==2)
+        assert(M.read(p,130998,10)=="\\0\\0abcdef\\0\\0" and p.yield==nil and M.fit(p,tick)==p)
+        assert(M.new().room==(116+24)*page and #made==n+3)
+        assert(M.prepare(1,1)==1 and made[#made]==(2+72)*page)
+        M.new()
+        -- Where the host refuses there are none, and a seat starts as it can.
+        M.exact=function() return nil,true end
+        assert(M.prepare(3,200)==0 and M.new(tick).room==nil)
         """
         subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
 

@@ -350,9 +350,9 @@ class WhereItRuns(unittest.TestCase):
     def test_the_publish_writes_the_copies_this_reads(self):
         publish = (BETA / "publish.sh").read_text(encoding="utf-8")
         self.assertIn('> "$out/civvis.wasm.gz"', publish)
-        allowed = 'case "$file" in *.wasm|*.js|*.json|*.css|*.html) ;; *) continue ;; esac'
+        allowed = 'case "$file" in *.wasm|*.bin|*.js|*.json|*.css|*.html) ;; *) continue ;; esac'
         packing = publish.partition(allowed)[2].partition("pids+=($!)")[0]
-        self.assertIn('"$out"/assets/engine-halves/*.wasm) pack_engine_part "$file" &', packing)
+        self.assertIn('"$out"/assets/engine-halves/*.bin) pack_engine_part "$file" &', packing)
         self.assertIn('*) brotli -q 11 --lgwin=24 -f -o "$file.br" "$file" &', packing)
 
     def test_the_site_is_checked_and_kept_whole_and_then_uploaded_without(self):

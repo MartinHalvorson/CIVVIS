@@ -31,6 +31,12 @@ Object.defineProperty(navigator, "connection", {
   value: { effectiveType: new URL(location.href).searchParams.get("line") || "4g", saveData: false },
   configurable: true,
 });
+// `?safari=1`: a browser that says it is Apple's, and knows no `prefetch`.
+if (new URL(location.href).searchParams.has("safari")) {
+  Object.defineProperty(navigator, "vendor", { value: "Apple Computer, Inc.", configurable: true });
+  const supports = DOMTokenList.prototype.supports;
+  DOMTokenList.prototype.supports = function (token) { return token !== "prefetch" && supports.call(this, token); };
+}
 window.workerCalls = [];
 window.workerBodies = [];
 // Every file the page asks the network for, with the priority it names, and
@@ -84,6 +90,11 @@ window.releaseRuntime = () => {
 window.engineFromTold = [];
 window.engineHeldTold = [];
 window.engineHalvesTold = [];
+// The engine's files the page reads for that thread, and each as it is handed over.
+window.engineFilesTold = [];
+window.engineFilesHanded = [];
+// And of an engine kept with a world on it (`kept` in worker.js).
+window.engineKeptTold = [];
 window.engineSays = new URL(location.href).searchParams.has("patched")
   ? { attempt: 0, done: true, patched: true } : { attempt: 0, done: true, held: true };
 // What an engine still arriving says of its download: the test reports how
@@ -111,6 +122,9 @@ window.Worker = class {
   postMessage(message) {
     if (message.engineFrom) { engineFromTold.push(message.engineFrom); return; }
     if (message.engineHeld) { engineHeldTold.push(message.engineHeld); return; }
+    if (message.engineFiles) { engineFilesTold.push(message.engineFiles); return; }
+    if (message.engineFile) { engineFilesHanded.push([message.engineFile, message.bytes && new TextDecoder().decode(message.bytes)]); return; }
+    if (message.kept) { engineKeptTold.push([message.kept, message.cache]); return; }
     if (message.engineHalves) {
       // What the thread says when a world may play on the first part.
       if (!message.engineHalves.held) window.engineSays = { attempt: 0, done: true };
@@ -127,6 +141,15 @@ window.Worker = class {
     }
     // And that other one, which is asked for a world of its own.
     if (message.fork === "fresh" && message.module) this.made = { module: message.module, asked: [] };
+    // It keeps its memory as it is then (`?full=1`: there is no room).
+    else if (message.fork === "keep") {
+      this.made.asked.push(["keep", message.as]);
+      const full = new URL(location.href).searchParams.has("full");
+      (full ? Promise.reject(new Error("no room")) : caches.open(message.cache).then((kept) => kept.put(message.as, new Response(`its memory at ${this.made.asked.length}`))))
+        .then(() => ({ ok: true, answer: null }), (error) => ({ ok: false, error: error.message }))
+        .then((said) => this.onmessage({ target: this, data: { id: message.id, ...said } }));
+      return;
+    }
     else if (this.made) {
       this.made.asked.push([message.method, message.path, message.body, message.seed]);
       const said = message.path === "/rules" ? { rules_of: message.seed }
@@ -387,6 +410,19 @@ def check_read_ahead(dev) -> None:
     assert let_go["early"] == [] and let_go["paused"] is True, let_go
     assert let_go["asked"] == ["/spectator-status", waiting], let_go
     settle(7)
+
+    # A pause acknowledged without a copy of the world leaves the
+    # picture to the usual turn loop. Only the second read is idle.
+    post("/pace", "{paused:true, state:false}")
+    holds = dev.evaluate(
+        "(async () => { const timer = window.setTimeout; let held = 0;"
+        " window.setTimeout = (fn, ms, ...args) => {"
+        "   if (ms === 1000) { held++; ms = 0; } return timer(fn, ms, ...args); };"
+        f" try {{ const read = () => fetch({waiting!r}).then(r => r.json());"
+        " const first = await read(), waits = held; await read();"
+        " return [first.paused, waits, held]; } finally { window.setTimeout = timer; } })()"
+    )
+    assert holds == [True, 0, 1], holds
 
     # Resumed, the page asks for the next frame and the read-ahead resumes.
     post("/pace", "{paused:false}")
@@ -762,8 +798,11 @@ def check_a_visit_back_draws_the_world_made_ahead(dev, port: int) -> None:
         dev.evaluate("fetch('/rules'), true")
         until("!!window.__civvisBeta.nextWorld", name)
         report = dev.evaluate("window.__civvisBeta.nextWorld")
-        assert report.get("seed") == dev.evaluate(note)["seed"], (name, report)
+        assert report.get("seed") == dev.evaluate(note)["seed"] and report["kept"] is dev.evaluate(note)["kept"] is ("&safari" in more and "&full" not in more), (name, report)
         return report["seed"]
+
+    def memory(seed: int) -> str:
+        return f"http://127.0.0.1:{port}/next-world/{seed}.memory"
 
     # A first visit: the engine is whole at the third time of asking.
     forget_the_visits_before(dev, port)
@@ -784,6 +823,7 @@ def check_a_visit_back_draws_the_world_made_ahead(dev, port: int) -> None:
     assert drawn["ahead"] is True and drawn["seed"] == seed, drawn
     assert dev.evaluate("fetch('/rules').then(r => r.json())") == {"rules_of": seed}
     assert dev.evaluate("window.CIVVIS_WORLD_FILE.then(() => 'in')") == "in"
+    assert dev.evaluate("window.engineKeptTold") == [], "this browser has the engine's compiled code"
     calls = dev.evaluate("window.workerCalls")
     assert calls == ["/runtime", "/pace", f"/state?painted=&viewer=x&think=0&planet=1&baked={seed}:1:0:0"], calls
     assert set(dev.evaluate("window.workerSeeds")) == {seed}, dev.evaluate("window.workerSeeds")
@@ -800,6 +840,7 @@ def check_a_visit_back_draws_the_world_made_ahead(dev, port: int) -> None:
         visit(name, "&cold=1" + more)
         dev.evaluate("fetch('/rules'), true")
         time.sleep(0.2)
+        assert dev.evaluate("window.engineKeptTold") == [], name
         assert dev.evaluate("[window.CIVVIS_WORLD_FILE, window.CIVVIS_ENGINE_AWAITED, window.__civvisBeta.opening].every((one) => one == null)"), name
 
     # Nor is there one for the visit after, which was not given the time.
@@ -822,7 +863,7 @@ def check_a_visit_back_draws_the_world_made_ahead(dev, port: int) -> None:
     from_the_engine("named", "&game=31")
     assert dev.evaluate(note)["seed"] == seed
     # The file is of another world, or gone: the engine answers in its place.
-    for name, change in (("anotherworld", "async (kept) => { const [file] = await kept.keys(), text = await (await kept.match(file)).text(); "
+    for name, change in (("anotherworld", "async (kept) => { const file = (await kept.keys()).find((one) => one.url.includes('.json')), text = await (await kept.match(file)).text(); "
                           "await kept.put(file, new Response(text.replace('\"seed\":', '\"seed\":1'))); }"),
                          ("gone", "async (kept) => { for (const file of await kept.keys()) await kept.delete(file); }")):
         dev.evaluate(f"caches.open('civvis-next-world').then({change}).then(() => true)")
@@ -851,12 +892,35 @@ def check_a_visit_back_draws_the_world_made_ahead(dev, port: int) -> None:
 
     # One world is kept, and none is made while there is one, nor on a page
     # that opens on a world of its own.
+    files = "caches.open('civvis-next-world').then((kept) => kept.keys()).then((all) => all.map((one) => one.url).sort())"
     dev.evaluate("localStorage.removeItem('civvis-next-world'), true")
     made("one")
     dev.evaluate("localStorage.removeItem('civvis-next-world'), true")
-    made("two", "&game=5")
-    assert dev.evaluate("caches.open('civvis-next-world').then((kept) => kept.keys()).then((all) => all.length)") == 1
-    for name, more, page in (("three", "&game=5", "baked"), ("ofitsown", "&mode=play", "mode")):
+    seed = made("two", "&game=5")
+    assert dev.evaluate(files) == [memory(seed).replace(".memory", ".json")], dev.evaluate(files)
+
+    # Safari keeps no compiled code. There the memory of the engine that made the
+    # world is kept too, with the world on it and before it writes that down. The
+    # next visit's page reads it for its engine, which goes on from there.
+    dev.evaluate("localStorage.removeItem('civvis-next-world'), true")
+    seed = made("safarikeeps", "&safari=1")
+    asked = dev.evaluate("window.workers.find((one) => one.made).made.asked")
+    assert [one[:2] for one in asked] == [["POST", "/pace"], ["keep", memory(seed)], ["GET", "/state?painted=&viewer=ahead&think=0&planet=1"], ["GET", "/rules"]], asked
+    assert dev.evaluate(files) == [memory(seed).replace(".memory", ".json"), memory(seed)], dev.evaluate(files)
+    handed = "window.engineFilesHanded.find(([file]) => file.includes('.memory'))"
+    visit("safariwakes", "&cold=1&safari=1")
+    until(f"!!{handed}", "safariwakes")
+    assert dev.evaluate(f"[window.engineFilesTold.at(-1), {handed}, window.engineKeptTold]") == [
+        [memory(seed)], [memory(seed), "its memory at 2"], [[memory(seed), "civvis-next-world"]]], dev.evaluate("window.engineFilesHanded")
+    assert dev.evaluate(opening)["seed"] == seed
+    # Where there is no room for it the world is kept alone, and nobody waits for it.
+    seed = made("noroom", "&safari=1&full=1")
+    assert dev.evaluate(files) == [memory(seed).replace(".memory", ".json")], dev.evaluate(files)
+    visit("withoutit", "&cold=1&safari=1")
+    assert dev.evaluate(opening)["seed"] == seed
+    assert dev.evaluate(f"[window.engineKeptTold, {handed} === undefined]") == [[], True]
+    made("three", "&game=5")
+    for name, more, page in (("four", "&game=5", "baked"), ("ofitsown", "&mode=play", "mode")):
         if page == "mode":
             dev.evaluate("localStorage.removeItem('civvis-next-world'), true")
         visit(name, "&soon=1" + more, page)
@@ -1094,7 +1158,7 @@ def check_a_world_stands_still_until_its_engine_plays_it(dev, port: int, build: 
     order = dev.evaluate("window.askedInOrder")
     assert order.index(f"file {STILL_SEED}.json.gz high") < order.index("engine /runtime"), order
     # The rules are the file's to bring, and the engine is asked for them
-    # once it has answered and the file still is not in.
+    # once it has answered and the file still is not in half a second later.
     dev.evaluate("window.rulesRead = fetch('/rules').then(r => r.json()), true")
     time.sleep(0.1)
     assert "/rules" not in calls(), calls()
@@ -1102,6 +1166,12 @@ def check_a_world_stands_still_until_its_engine_plays_it(dev, port: int, build: 
     assert dev.evaluate("window.rulesRead") == {}, "the rules waited for a file the engine had overtaken"
     assert calls().count("/rules") == 1, calls()
     dev.evaluate("window.releaseFiles(), true")
+
+    # --- a file that is only a little behind the engine is waited for: the
+    # engine would be longer at writing the whole world out.
+    open_page("still", "behind", more=f"&hold={STILL_SEED}.json.gz", world=False)
+    dev.evaluate("window.rulesRead = fetch('/rules').then(r => r.json()), window.releaseRuntime(), setTimeout(window.releaseFiles, 100), true")
+    assert dev.evaluate("window.rulesRead") == {"baked": "rules"} and "/rules" not in calls(), calls()
 
     # --- and a world whose own file failed leaves the engine the world to
     # make, which it was asked for before anybody knew, and the rules.
@@ -1311,9 +1381,9 @@ def check_a_browser_holding_an_older_engine_patches_it(dev, port: int) -> None:
 
 
 #: This build's engine in parts, the first of them in stages.
-PARTS = {"first": "assets/engine-halves/0123456789abcdef.wasm?v=01", "second": "assets/engine-halves/fedcba9876543210.wasm?v=fe",
-         "third": "assets/engine-halves/00112233445566ff.wasm?v=00", "fourth": "assets/engine-halves/ff66554433221100.wasm?v=ff",
-         "fifth": "assets/engine-halves/0f1e2d3c4b5a6978.wasm?v=0f",
+PARTS = {"first": "assets/engine-halves/0123456789abcdef.bin?v=01", "second": "assets/engine-halves/fedcba9876543210.bin?v=fe",
+         "third": "assets/engine-halves/00112233445566ff.bin?v=00", "fourth": "assets/engine-halves/ff66554433221100.bin?v=ff",
+         "fifth": "assets/engine-halves/0f1e2d3c4b5a6978.bin?v=0f",
          "bytes": [[5_000_000, 2_500_000, 1_500_000], 1_000_000, 500_000, 500_000, 4_000_000], "turns": [1, 3, 10, 30, 50, 100], "cut": 4}
 #: And as the difference from the older engine, in three (`engine_delta.mjs`).
 START = {"parts": [f"assets/engine-deltas/{OLDER_ENGINE[:16]}.{part}.bin.gz?v=0123456789abcdef" for part in ("first", "second", "third")],
@@ -1542,6 +1612,101 @@ def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
     assert told() == ([], []), told()
     forget_the_visits_before(dev, port)
     print("a browser holding no engine takes it in parts, plays on the first, and holds the engine when it has them all.")
+
+
+def check_in_safari_the_page_reads_the_engine_it_holds(dev, port: int, engine: pathlib.Path) -> None:
+    """Safari passes what the engine's thread fetches through the page's own,
+    which is busy. So there the page reads what the browser holds of the engine
+    and hands it over, whichever way it is held, and says so of a file that is
+    not there. It fetches the whole engine for the next visit itself, since
+    Safari knows no `prefetch`. Any other browser is told nothing of this."""
+    site = f"http://127.0.0.1:{port}"
+    names = ("first", "second", "third", "fourth", "fifth")
+    noted = {name: f"{site}/{PARTS[name]}" for name in names}
+    older = {name: f"{site}/{name}-older.wasm" for name in names}
+    whole, older_whole = f"{site}/civvis.wasm", f"{site}/test/civvis.wasm?v={OLDER_ENGINE}"
+    seen = "localStorage.getItem('civvis-engine-seen')"
+
+    def until(expression: str, wanted, what: str) -> None:
+        deadline = time.time() + 15
+        got = None
+        while time.time() < deadline:
+            try:
+                got = dev.evaluate(expression)
+                if got == wanted:
+                    return
+            except Exception as error:
+                got = error
+            time.sleep(0.05)
+        raise AssertionError(f"{what}: {got!r}, not {wanted!r}")
+
+    def visit(name: str, page: str, notes: dict, more: str = "&safari=1") -> None:
+        forget_the_visits_before(dev, port)
+        for key, note in notes.items():
+            dev.evaluate(f"localStorage.setItem('civvis-engine-{key}', {json.dumps(note if isinstance(note, str) else json.dumps(note))}), true")
+        dev.call("Page.navigate", {"url": f"{site}/{page}.html?site=1&cold=1&visit={name}{more}"})
+        until(f"location.href.includes('visit={name}') && !!window.__civvisBeta", True, f"the {name} visit has loaded")
+
+    held_in_parts = {"parts": {"whole": whole, **noted}}
+    for name, page, notes, files in (
+            ("saparts", "parts", held_in_parts, list(noted.values())),
+            ("sawhole", "parts", {"seen": whole}, [whole]),
+            ("saolder", "delta", {"seen": older_whole}, [older_whole]),
+            ("sastart", "starts", {"parts": {"whole": older_whole, **older}}, list(older.values())),
+            ("sanone", "parts", {}, [])):
+        visit(name, page, notes)
+        assert dev.evaluate("window.engineFilesTold") == ([files] if files else []), (name, dev.evaluate("window.engineFilesTold"))
+        until("window.engineFilesHanded.length", len(files), f"{name}: each of them is handed over, or said to be missing")
+        assert sorted(dev.evaluate("window.engineFilesHanded")) == sorted([file, None] for file in files), (name, dev.evaluate("window.engineFilesHanded"))
+        visit(f"{name}other", page, notes, "")
+        assert dev.evaluate("[window.engineFilesTold, window.engineFilesHanded]") == [[], []], name
+
+    # One that is in the cache goes over as it is. (No check before this one had
+    # an engine to fetch.)
+    engine.write_text("the engine", encoding="utf-8")
+    visit("safill", "parts", {})
+    assert dev.evaluate("fetch('/civvis.wasm', { cache: 'reload' }).then(r => r.text())") == "the engine"
+    dev.evaluate(f"localStorage.setItem('civvis-engine-seen', {json.dumps(whole)}), true")
+    dev.call("Page.navigate", {"url": f"{site}/parts.html?site=1&cold=1&visit=sacached&safari=1"})
+    until("location.href.includes('visit=sacached') && window.engineFilesHanded", [[whole, "the engine"]], "the engine in the cache is handed over")
+
+    # An engine joined of its parts is not fetched whole: no code is kept for it.
+    hint = "document.querySelector('link[rel=prefetch][as=fetch]')"
+    asked = "window.askedInOrder.filter((one) => one === 'file civvis.wasm low').length"
+    visit("sajoined", "parts", held_in_parts)
+    dev.evaluate("window.engineSays = { attempt: 0, done: true, joined: true }, window.releaseRuntime(), true")
+    until("window.__civvisBeta.joined", True, "the joined engine answers")
+    time.sleep(0.5)
+    assert dev.evaluate(f"[{asked}, {hint} === null, {seen}]") == [0, True, None], dev.evaluate(f"[{asked}, {hint} === null, {seen}]")
+    # One made of an older engine is, and is noted once all of it has come.
+    visit("sapatched", "delta", {"seen": older_whole}, "&safari=1&patched=1")
+    dev.evaluate("window.releaseRuntime(), true")
+    until(seen, whole, "the whole engine is noted once it is in the cache")
+    assert dev.evaluate(f"[{asked}, {hint} === null, window.engineHeldTold]") == [1, True, [whole]], dev.evaluate(f"[{asked}, window.engineHeldTold]")
+    # A line that loses it leaves the note as it was, for the next visit to try.
+    visit("salost", "delta", {"seen": older_whole}, "&safari=1&patched=1&lose=civvis.wasm")
+    dev.evaluate("window.releaseRuntime(), true")
+    until(f"{asked} > 0", True, "the whole engine is asked for")
+    time.sleep(0.3)
+    assert dev.evaluate(f"[{seen}, window.engineHeldTold]") == [older_whole, []], dev.evaluate(seen)
+    engine.unlink()
+
+    # A browser that keeps compiled code has none yet after a first visit, whose
+    # engine came in parts: that one too keeps the memory of the engine which made
+    # the next visit's world, and there the engine's thread reads it.
+    forget_the_visits_before(dev, port)
+    dev.call("Page.navigate", {"url": f"{site}/parts.html?site=1&visit=chromekeeps&soon=1"})
+    until("location.href.includes('visit=chromekeeps') && !!window.__civvisBeta", True, "the visit has loaded")
+    dev.evaluate("fetch('/rules'), true")
+    until("(window.__civvisBeta.nextWorld || {}).kept", True, "the engine's memory is kept")
+    until("localStorage.getItem('civvis-engine-parts') !== null || (window.engineTells({ behind: true, held: true }), false)", True, "the parts are noted as held")
+    memory = dev.evaluate("caches.open('civvis-next-world').then((kept) => kept.keys()).then((all) => all.map((one) => one.url).find((url) => url.includes('.memory')))")
+    dev.call("Page.navigate", {"url": f"{site}/parts.html?site=1&cold=1&visit=chromewakes"})
+    until("location.href.includes('visit=chromewakes') && window.engineKeptTold", [[memory, "civvis-next-world"]], "its engine is told where that is")
+    assert dev.evaluate("window.engineFilesTold") == []
+    forget_the_visits_before(dev, port)
+    dev.evaluate("caches.delete('civvis-next-world').then(() => true)")
+    print("in Safari the page reads the engine the browser holds, hands it over, and fetches the next visit's itself.")
 
 
 def check_no_answer_waits_for_the_build_manifest(dev, port: int, build: pathlib.Path) -> None:
@@ -2079,6 +2244,7 @@ def main() -> int:
         check_a_world_stands_still_until_its_engine_plays_it(dev, port, build)
         check_a_browser_holding_an_older_engine_patches_it(dev, port)
         check_a_browser_holding_no_engine_takes_it_in_parts(dev, port)
+        check_in_safari_the_page_reads_the_engine_it_holds(dev, port, stage / "civvis.wasm")
         check_no_answer_waits_for_the_build_manifest(dev, port, build)
         check_a_split_pane_asks_its_hosts_engine(dev)
         check_a_world_goes_on_past_an_engine_that_stopped(dev, port)

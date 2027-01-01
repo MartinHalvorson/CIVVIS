@@ -15,6 +15,11 @@ Automation = { Log = function() end }
 local say = print
 print = function() end
 assert(loadfile(here .. '/CivvisControlAgent.lua'))()
+-- The seat's part of it, as it stands in CivvisSoloSeat.lua.
+CivvisSolo = {}
+local part = assert(io.open(here .. '/CivvisSoloSeat.lua', 'r'))
+assert(loadstring(assert(part:read('*a'):match('%-%- BEGIN only for the built%-in engine[^\n]*\n(.-)\n\t%-%- ★ THE FIRST LOOK'))))()
+part:close()
 YieldTypes = { FOOD = 0, PRODUCTION = 1, GOLD = 2, SCIENCE = 3, CULTURE = 4, FAITH = 5 }
 
 -- A world of players and cities whose answers depend on the pair alone.
@@ -196,12 +201,95 @@ for seed = 1, 60 do
 end
 assert(compared == 60 and closedMenus > 5, 'the comparison met empty menus: ' .. closedMenus)
 
+-- Without a Trader that could leave, a survey serves this turn's later looks and
+-- the next two turns. With one, or with another city of ours, it is asked anew.
+do
+    wall, broken = 1000, nil
+    local player = world(4, 6, 6)
+    local traders, routes = 0, 0
+    GameInfo = { Units = { [7] = { MakeTradeRoute = true }, [8] = {} } }
+    local plain = player.GetCities
+    player.GetUnits = function()
+        local units = { { GetType = function() return 8 end } }
+        for n = 1, traders do units[n + 1] = { GetType = function() return 7 end } end
+        return { Members = function() return ipairs(units) end }
+    end
+    player.GetTrade = function() return { GetOutgoingRouteCapacity = function() return 3 end,
+        GetInternationalYieldModifier = function() return 1 end } end
+    local running = {}
+    for _, city in player:GetCities():Members() do
+        city.GetTrade = function() return { GetOutgoingRoutes = function() return running end } end
+        break
+    end
+    local turn = 88
+    -- What one look asks and learns.
+    local function look()
+        local open = { seat = 0, turn = turn, panning = false }
+        ExposedMembers = { CivvisSoloOpen = open }
+        local cities, answer = rows(player), nil
+        asked = 0
+        local done = CivvisTiles.openBoard(function()
+            CivvisK.readAhead(player)
+            answer = CivvisK.routeOptions(player, 0, cities, running)
+        end, player, 0, turn)
+        while not done do
+            open.readSlice = nil
+            CivvisTiles.pollBoard()
+            done = CivvisTiles.openBoard(nil, player, 0, turn)
+        end
+        return asked, text(answer, cities)
+    end
+    CivvisSolo.survey = nil
+    local first, told = look()
+    assert(first > 0, 'the first look asks')
+    for later = 0, 2 do
+        turn = 88 + later
+        local again, same = look()
+        assert(again == 0 and same == told, 'turn ' .. turn .. ' asked ' .. again)
+    end
+    turn = 91
+    assert(look() == first and look() == 0, 'the third turn asks again, once')
+    traders = 1
+    assert(look() == first and look() == first, 'a Trader that can leave gets the offers of the moment')
+    running[1] = {}
+    assert(look() == 0, 'one on its route does not')
+    -- Asked from the Trader's city alone, the offers are for that look only. The last
+    -- whole survey stays for the looks after it has left.
+    running[1] = nil
+    local whole = CivvisSolo.survey
+    local home
+    for _, city in plain(player):Members() do home = city; break end
+    player.GetUnits = function() return { Members = function() return ipairs({ { GetType = function() return 7 end,
+        GetX = function() return home:GetX() end, GetY = function() return home:GetY() end } }) end } end
+    local part = look()
+    assert(part > 0 and part < first and CivvisSolo.survey == whole, part .. ' of ' .. first)
+    running[1] = {}
+    assert(look() == 0 and CivvisSolo.survey == whole, 'the whole survey again')
+    turn = whole.turn + 3
+    assert(look() == first, 'too old: every city is asked')
+    turn = turn - 1
+    assert(look() == first, 'an earlier save asks again')
+    local count = 0
+    player.GetCities = function(self)
+        local all, fewer = plain(self), {}
+        for _, city in all:Members() do fewer[#fewer + 1] = city end
+        fewer[#fewer] = nil
+        return { Members = function() return ipairs(fewer) end, FindID = function(_, id) return all:FindID(id) end }
+    end
+    count = look()
+    assert(count > 0 and count < first, 'a lost city asks again')
+    player.GetUnits = function() error('no units') end
+    assert(look() == count and look() == count, 'unknown Traders ask every time')
+end
+
 -- With a Trader that can leave, only the cities where Traders stand are asked. Where
 -- they offer nothing, all are.
 do
     GameInfo = { Units = { [7] = { MakeTradeRoute = true }, [8] = {}, [9] = { MakeTradeRoute = 1 } } }
     broken = nil
     local fewer, whole = 0, 0
+    -- Nothing kept from an earlier look.
+    local function fresh(player) CivvisSolo.survey = nil; return board(player) end
     for seed = 1, 60 do
         wall = 1000
         local player = world(seed, 4 + seed % 7, 3 + seed % 8)
@@ -230,7 +318,7 @@ do
         else
             want = all
         end
-        local got = board(player)
+        local got = fresh(player)
         assert(got == text(#want > 0 and want or nil, cities), 'the routes of the moment, seed ' .. seed)
         if part then
             assert(asked * #towns <= pairsOfAll * (1 + seed % 2), asked .. ' of ' .. pairsOfAll)
@@ -242,11 +330,11 @@ do
         -- Every Trader on its way, none in a city, or units that cannot be read: as before.
         local full = text(#all > 0 and all or nil, (function() local c = rows(player); before(player, 0, c); return c end)())
         units = { unit(7, -5, -5) }
-        assert(board(player) == full and asked == pairsOfAll, 'a Trader between cities')
+        assert(fresh(player) == full and asked == pairsOfAll, 'a Trader between cities')
         units = { unit(8, 1, 1) }
-        assert(board(player) == full and asked == pairsOfAll, 'no Trader')
+        assert(fresh(player) == full and asked == pairsOfAll, 'no Trader')
         player.GetUnits = function() error('gone') end
-        assert(board(player) == full and asked == pairsOfAll, 'unknown Traders')
+        assert(fresh(player) == full and asked == pairsOfAll, 'unknown Traders')
     end
     assert(fewer > 30 and whole > 0, fewer .. ' and ' .. whole)
     assert(CivvisK.departures({ GetUnits = function() return { Members = function() return ipairs({

@@ -309,8 +309,14 @@ async function fileReport(request, env, url, lane) {
 // size the viewer shows — counts those copies;
 // Cloudflare's own on-the-fly compression favours speed and comes out about
 // 30% larger on the engine.
+//
+// The engine's parts are `.bin` since 2027-01-01. Cloudflare's edge keeps a file
+// by the ending of its address: `.js`, `.gz`, `.bin` and pictures are on its list and
+// `.wasm` is not, so each visit's every part was a run of this Worker, 40 to 75 ms
+// where a kept file takes 25, and 424 ms the first time. A lane from before has them
+// as `.wasm`.
 const PRECOMPRESSED =
-  /^(?:\/test)?\/(?:civvis\.wasm|shim\.js|worker\.js|assets\/[^/]+\.(?:js|json|css)|assets\/engine-halves\/[^/]+\.wasm)$/;
+  /^(?:\/test)?\/(?:civvis\.wasm|shim\.js|worker\.js|assets\/[^/]+\.(?:js|json|css)|assets\/engine-halves\/[^/]+\.(?:bin|wasm))$/;
 // And the bank a first visit's world comes from
 // (beta/bake_openings.mjs). Its files are gzip the page decodes itself, so
 // that any static host can serve them, and each has its text again in brotli
@@ -433,8 +439,15 @@ async function precompressedCopy(request, env, url) {
   if (request.method !== "GET" || !path) return null;
   if (!readsBrotli(request)) return null;
   const gatedLane = page ? (page[1] || "") : (sidecar ? (sidecar[1] || "") : null);
-  if (gatedLane !== null && (await laneBuild(env, url, gatedLane))?.page_copies !== true) return null;
-  const copy = await deployedFile(env, url, `${path}.br`);
+  // Both asked for at once: a copy of this Worker that has just started has read
+  // no build.json yet, and a page waited for the one and then for the other.
+  const reading = deployedFile(env, url, `${path}.br`);
+  reading.catch(() => {});
+  if (gatedLane !== null && (await laneBuild(env, url, gatedLane))?.page_copies !== true) {
+    reading.then((file) => file?.body?.cancel()).catch(() => {});
+    return null;
+  }
+  const copy = await reading;
   return copy ? { copy, encoding: "br", page: Boolean(page), sidecar: Boolean(sidecar) } : null;
 }
 
@@ -557,6 +570,32 @@ async function heldVersions(env, url, lane) {
   const held = await readHeld(env, url, lane).catch(() => null);
   if (held) lanes.set(lane, held);
   return held;
+}
+
+// What a first visit to a lane's front page asks for after the page, by address in
+// the lane: its scripts, the engine's parts and the worlds one of which it opens on.
+// A file nobody near a data center has asked for since the deploy takes 0.13 to 0.37 s to
+// come there, and 0.03 to 0.05 s after that (2027-01-01, /test just published: the
+// engine's five parts 374, 343, 206, 230 and 324 ms, five worlds 133 to 254). A first visit waited
+// for that four times, one after the other: the page, its scripts, the engine's
+// first part, its second. On a site with few visitors and a deploy every few hours
+// many a visitor is the first one there. So the first front page a copy of this Worker
+// sends is also the word to read the rest, and they are there when the browser asks.
+const FIRST_VISIT = [/^shim\.js$/, /^assets\/app\.js$/, /^assets\/engine-halves\/[^/]+$/, /^assets\/openings\/\d+\.json\.gz$/, /^assets\/app_[a-z_]+\.js$/];
+const READ_AHEAD = new WeakMap();
+
+async function readFirstVisit(env, url, lane) {
+  let lanes = READ_AHEAD.get(env.ASSETS);
+  if (!lanes) READ_AHEAD.set(env.ASSETS, lanes = new Set());
+  if (lanes.has(lane)) return;
+  lanes.add(lane);
+  const held = await heldVersions(env, url, lane);
+  if (!held) { lanes.delete(lane); return; }
+  const files = FIRST_VISIT.flatMap((kind) => [...held.keys()].filter((name) => kind.test(name)));
+  // To its end: what is given up half way may not be kept.
+  await Promise.allSettled(files.map(async (name) => {
+    await (await deployedFile(env, url, `${precompressedPath(`${lane}/${name}`)}.br`))?.arrayBuffer();
+  }));
 }
 
 /// What this deployment holds of the file a versioned address names:
@@ -883,7 +922,7 @@ const PAGE_LINK = "</>; rel=preconnect";
 
 /// Serve a file, with the headers a `_headers` file would have carried — that
 /// file is ignored once a `_worker.js` exists, so the rules live here instead.
-async function asset(request, env, gated) {
+async function asset(request, env, gated, context) {
   let url = new URL(request.url);
   // One of the simulator's pages is the lane's viewer, at an address of its
   // own (`SIMULATOR_PAGES`), or a forward to or from that address.
@@ -958,6 +997,14 @@ async function asset(request, env, gated) {
       }
     }
   }
+  if (!absent && request.method === "GET" && VIEWER_ADDRESS.test(path) && readsBrotli(request)) {
+    context?.waitUntil(readFirstVisit(env, url, VIEWER_ADDRESS.exec(path)[1] || "").catch(() => {}));
+  }
+  const buildFile = path.endsWith(".js") || path.endsWith(".wasm") || path.includes("/assets/");
+  const versionedBuildFile = url.searchParams.has("v") && buildFile;
+  // What the lane holds is asked for with the file and not after it: a copy of this
+  // Worker that has just started has not read the list yet.
+  const holding = versionedBuildFile ? versionHeld(env, url) : null;
   const encoded = await precompressedCopy(request, env, url) || await engineFromItsGzipCopy(request, env, url);
   const response = encoded ? encoded.copy : await env.ASSETS.fetch(request);
   const copy = Boolean(encoded);
@@ -972,9 +1019,7 @@ async function asset(request, env, gated) {
     // `WebAssembly.instantiateStreaming` refuses anything else.
     headers.set("Content-Type", "application/wasm");
   }
-  const buildFile = path.endsWith(".js") || path.endsWith(".wasm") || path.includes("/assets/");
-  const versionedBuildFile = url.searchParams.has("v") && buildFile;
-  const held = versionedBuildFile && (response.ok || response.status === 304) ? await versionHeld(env, url) : null;
+  const held = response.ok || response.status === 304 ? await holding : null;
   if (held === "asked") {
     // publish.sh derives `v` from these exact bytes. They may therefore live
     // in a browser cache indefinitely: changed content always has a new URL.
@@ -1075,7 +1120,7 @@ async function asset(request, env, gated) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, context) {
     const url = new URL(request.url);
 
     // `/` is the stable simulator. `ROOT_REDIRECT` in the Pages environment
@@ -1131,7 +1176,7 @@ export default {
       });
     }
 
-    if (!url.pathname.startsWith("/test")) return asset(request, env, false);
+    if (!url.pathname.startsWith("/test")) return asset(request, env, false, context);
 
     // The test lane is open.
     //
@@ -1149,12 +1194,12 @@ export default {
     // /test: open to anyone following a link is not the same as wanting an
     // unfinished build to be the first search result for the project's name.
     const password = env.TEST_PASSWORD;
-    if (!password) return asset(request, env, true);
+    if (!password) return asset(request, env, true, context);
 
     const expected = await token(password);
 
     if (sameToken(cookieValue(request, COOKIE), expected)) {
-      return asset(request, env, true);
+      return asset(request, env, true, context);
     }
 
     if (request.method === "POST") {

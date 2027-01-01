@@ -632,6 +632,7 @@
      and the text fitter shrinks the type into the lane instead of wrapping. */
   .tagline span { display: block; white-space: nowrap; }
   .tagline span + span { color: #d6ddd9; }
+  .tagline u, #phone-name u { text-underline-offset: .14em; }
   /* The note under the purpose sits a little lower and 30% smaller
      (operator, 2026-11-27: "change (fan project, open source, free) to a
      newline ... on civvis, make it a little lower, and smaller. mayb 30%
@@ -1788,7 +1789,7 @@
   }
   .victory-list { display: flex; flex-direction: column; gap: var(--vt-row-gap, 3px); }
   .victory-entry { min-width: 0; }
-  .victory-entry[hidden] { display: none; }
+  .victory-entry[data-away] { display: none; }
   /* The civilization whose perspective is on screen — our own seat beside a
      live Civilization VI game — stands out of every path it appears in: a
      gold band with a gold edge behind the row, and its name in bold gold.
@@ -8324,7 +8325,7 @@
     </button>
     <button id="phone-pause" type="button" aria-label="Pause simulation" title="Pause or resume the live AI simulation">⏸&#xFE0E;</button>
   </div>
-  <p id="phone-name"><b>CIVVIS<small>.ai</small></b><span>A <i>Civilization VI</i> Simulator</span><span>for fixing the Civ AI</span><span class="tagline-note">(fan project, open source, free)</span></p>
+  <p id="phone-name"><b>CIVVIS<small>.ai</small></b><span>A <i><u>Civ</u>ilization <u>VI</u></i> <u>S</u>imulator</span><span>for fixing the Civ AI</span><span class="tagline-note">(fan project, open source, free)</span></p>
   <div id="map-controls-dock">
     <!-- Primary row: collapse the deck, set the map area, face north, zoom in,
          zoom out, let the world turn, and dismiss. The spin sits past the zoom
@@ -8595,7 +8596,7 @@
       </div>
       <div class="brand-copy">
         <h1>CIVVIS<span class="brand-suffix">.ai</span></h1>
-        <div class="tagline"><span>A <i>Civilization VI</i> Simulator</span><span>for fixing the Civ AI</span><span class="tagline-note"><small>(fan project, open source, free)</small></span></div>
+        <div class="tagline"><span>A <i><u>Civ</u>ilization <u>VI</u></i> <u>S</u>imulator</span><span>for fixing the Civ AI</span><span class="tagline-note"><small>(fan project, open source, free)</small></span></div>
       </div>
       <!-- The site's pages, in the order every page of the site lists them
            (operator, 2026-12-25: "first lets have battle civvis... then

@@ -187,7 +187,7 @@ impl History {
 
 /// What the boards of a prefix of the kept log said. The Workshop's planner
 /// cuts a board down when its turn is over, and reads it into this first.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Kept {
     pub(super) history: History,
     /// Every board that starts before this byte has been read.

@@ -76,7 +76,7 @@ class Routes(unittest.TestCase):
         pages = [f"/{name}{slash}" for name in ADDRESSES for slash in ("", "/")]
         files = ["/", "/index.html", "/civvis.wasm", "/shim.js", "/worker.js", "/assets/app.js", "/report",
                  "/assets/openings/7.json.gz", "/charts/civ-analytics/tables.json", "/charts/",
-                 "/assets/engine-halves/438acc9783e3b2f2.wasm", "/assets/engine-deltas/21834a7c3e0eebf5.bin.gz",
+                 "/assets/engine-halves/438acc9783e3b2f2.bin", "/assets/engine-deltas/21834a7c3e0eebf5.bin.gz",
                  "/assets/engine-deltas/index.json", "/assets/civ6-unit-flags.webp", "/versions.json",
                  "/home/assets/watch-civ.jpg"]
         for path in [*pages, *files, *(f"/{name}" for name in SIMULATOR)]:

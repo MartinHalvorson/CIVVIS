@@ -3078,6 +3078,20 @@ function widestPlayerHudText(cells, typeSize) {
   return widest;
 }
 
+// `document.fonts.status`. Safari styles and lays out the whole page before it
+// answers that, 2 ms at every turn (2026-12-31). So it is asked until the fonts
+// are in, and again only when more are on their way.
+let pageFontsIn = false;
+function pageFontsStatus() {
+  if (pageFontsIn) return "loaded";
+  const fonts = document.fonts, status = fonts?.status || "";
+  if (status === "loaded" && fonts.addEventListener) {
+    pageFontsIn = true;
+    fonts.addEventListener("loading", () => { pageFontsIn = false; }, {once:true});
+  }
+  return status;
+}
+
 let eloDeltaFloorKey = "", eloDeltaFloorValue = "";
 function syncPlayerHudEloFloor() {
   const hud = document.getElementById("playerhud");
@@ -3087,7 +3101,7 @@ function syncPlayerHudEloFloor() {
   playerHudColumnBias(hud);
   const scores = [...hud.querySelectorAll(".diplomacy-elo-delta-value")];
   if (scores.length) {
-    const key = `${document.fonts?.status}|${scores.map(cell => cell.textContent).sort().join()}`;
+    const key = `${pageFontsStatus()}|${scores.map(cell => cell.textContent).sort().join()}`;
     if (key !== eloDeltaFloorKey) {
       eloDeltaFloorKey = key;
       eloDeltaFloorValue = `${Math.max(HUD_ELO_MIN_FLOOR, widestPlayerHudText(scores, HUD_ELO_MAX_TYPE_SIZE))}px`;
@@ -3150,7 +3164,7 @@ function syncRatedPlayerFloors(hud) {
   // order, 18 repaints of 28 measured both columns again for a table that
   // had only been re-sorted (civvis.ai on a 4 GB laptop, 2026-12-06).
   const texts = cells => cells.map(cell => cell.textContent).sort().join();
-  const key = `${document.fonts?.status}|${texts(names)}|${texts(ratings)}`;
+  const key = `${pageFontsStatus()}|${texts(names)}|${texts(ratings)}`;
   if (key === ratedPlayerFloorKey || (!names.length && !ratings.length)) return false;
   ratedPlayerFloorKey = key;
   let moved = false;
@@ -5934,9 +5948,8 @@ let turnPlateSeamGesture = null;
 // The standings keep a readable stretch beside the plate. They scroll
 // sideways inside their own frame, so the table survives any division — this
 // floor only keeps the plate from swallowing the whole masthead.
-function turnPlateMaxWidth() {
-  const hud = document.getElementById("playerhud");
-  return Math.max(TURN_PLATE_MIN_WIDTH, (hud?.clientWidth || 0) - 240);
+function turnPlateMaxWidth(hudWidth = document.getElementById("playerhud")?.clientWidth) {
+  return Math.max(TURN_PLATE_MIN_WIDTH, (hudWidth || 0) - 240);
 }
 
 // The automatic track follows the overlay's own live width rather than the
@@ -5944,21 +5957,25 @@ function turnPlateMaxWidth() {
 // manually resized standings window with the same rule. The lower bound stays
 // comfortably beyond the split threshold; from there the plate grows gently
 // until each settings column has all the room it can use.
-function automaticTurnPlateWidth() {
-  const hud = document.getElementById("playerhud");
-  if (!hud || hud.clientWidth < TURN_PLATE_AUTO_WIDE_HUD_WIDTH) return null;
+function automaticTurnPlateWidth(hudWidth) {
+  if (hudWidth < TURN_PLATE_AUTO_WIDE_HUD_WIDTH) return null;
   return Math.round(Math.min(TURN_PLATE_AUTO_WIDE_MAX_WIDTH,
-    Math.max(TURN_PLATE_SPLIT_WIDTH + 12, hud.clientWidth * .18)));
+    Math.max(TURN_PLATE_SPLIT_WIDTH + 12, hudWidth * .18)));
 }
 
 // Re-resolve a preferred or automatic width against the room available now.
 // Crucially this does not overwrite turnPlateWidth: a wide preference clamped
-// by a temporary split-screen window returns when that room returns.
-function syncTurnPlateWidth() {
+// by a temporary split-screen window returns when that room returns. A turn's
+// drawing names the panel's width as it was before the first write, and the
+// plate's own is read again only when something it follows has changed.
+let turnPlateDrawn = {at:"", width:0};
+function syncTurnPlateWidth(hudWidth = null) {
   const hud = document.getElementById("playerhud");
   if (!hud) return;
-  const maxWidth = turnPlateMaxWidth();
-  const desired = turnPlateWidth ?? automaticTurnPlateWidth();
+  const moved = hudWidth === null;
+  if (moved) hudWidth = hud.clientWidth;
+  const maxWidth = turnPlateMaxWidth(hudWidth);
+  const desired = turnPlateWidth ?? automaticTurnPlateWidth(hudWidth);
   const effective = Number.isFinite(desired)
     ? Math.round(Math.max(TURN_PLATE_MIN_WIDTH, Math.min(maxWidth, desired)))
     : null;
@@ -5969,7 +5986,10 @@ function syncTurnPlateWidth() {
   const seam = hud.querySelector("[data-turn-plate-seam]");
   if (seam) {
     const minStr = `${TURN_PLATE_MIN_WIDTH}`, maxStr = `${Math.round(maxWidth)}`;
-    const nowStr = `${effective ?? Math.round(hud.querySelector(".victory-turn")?.getBoundingClientRect().width || TURN_PLATE_MIN_WIDTH)}`;
+    const at = `${hudWidth}|${hud.dataset.typeSize}|${hud.className}`;
+    if (effective === null && (moved || turnPlateDrawn.at !== at))
+      turnPlateDrawn = {at, width:hud.querySelector(".victory-turn")?.getBoundingClientRect().width || 0};
+    const nowStr = `${effective ?? Math.round(turnPlateDrawn.width || TURN_PLATE_MIN_WIDTH)}`;
     if (seam.getAttribute("aria-valuemin") !== minStr) seam.setAttribute("aria-valuemin", minStr);
     if (seam.getAttribute("aria-valuemax") !== maxStr) seam.setAttribute("aria-valuemax", maxStr);
     if (seam.getAttribute("aria-valuenow") !== nowStr) seam.setAttribute("aria-valuenow", nowStr);
@@ -6061,7 +6081,7 @@ function finishTurnPlateSeamGesture(event) {
   // plate immediately. Its inner track cannot resize the observed outer box,
   // so this observer has no feedback loop.
   const turnPlateSizeObserver = typeof ResizeObserver === "function"
-    ? new ResizeObserver(syncTurnPlateWidth) : null;
+    ? new ResizeObserver(() => syncTurnPlateWidth()) : null;
   turnPlateSizeObserver?.observe(hud);
   syncTurnPlateWidth();
 }
@@ -8348,7 +8368,7 @@ let lastSpecFrameAt = Date.now();
 let specRestUntil = 0; // a finished world is asked about at a rest (`heldFinishedWorld`)
 // The turn buttons' presses, and the one being carried out (app_setup.js). The
 // loop below asks for nothing while there is one: it would play on past it.
-const TURN_SEEK = {step: null, steps: [], pressed: null, held: null, wake: null, stop: false, run: 0, drawing: false};
+const TURN_SEEK = {step: null, steps: [], pressed: null, held: null, wake: null, stop: false, run: 0, drawing: false, paintDue: false};
 function specFetch() {
   if (!SPEC || specFetching || specPending || TURN_SEEK.step || worldTransitionPending()) return;
   if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
@@ -8400,10 +8420,14 @@ addEventListener("pointermove", event => { if (event.buttons) handDragAt = perfo
 const TURN_FITS_MS = 10; // the browser's own share of a sixtieth of a second is left over
 const TURN_FITS_TWO_MS = 22; // past this, two pictures are longer than two refreshes each
 // In a browser the simulation runs on this computer too. At maximum speed
-// budget 40% of the main thread for complete turns, including their panels.
+// start with 40% of the main thread for complete turns, including their panels.
 // The wait overlaps the next turn's computation and never discards a frame.
 const WATCH_TURN_SHARE = .4;
-let lastTurnBegan = -Infinity;
+// An 8 ms turn earns another slot 20 ms later. On a 60 Hz screen that
+// slot opens between refreshes. Charge the next turn from the slot it
+// used, carrying at most one 60 Hz refresh of spare time across a stall.
+const WATCH_SPARE_MS = 1000 / 60;
+let watchBudgetFrom = -Infinity, panelsWithoutMap = false;
 // The first world is drawn before it is shown (`exhibition-boot`, app_setup.js), and a
 // turn drawn in between would keep it out of sight for as long as that takes.
 let stageHeld = false;
@@ -8420,8 +8444,9 @@ function completeTurn() {
     // A world let go of in between has nothing to complete.
     if (sides) paintTurnSides(); else if (st === state) paintTurnPanels(st);
   } catch (e) { tileStore = null; panelsOwed = null; }
-  // `animTick`, next in this same picture, moves the globe whatever its clock says.
-  lastIdleDraw = -Infinity;
+  // Normally the panels get a new angle too. When the map itself is the
+  // expensive part, leave its next paint to the ordinary animation clock.
+  if (!panelsWithoutMap) lastIdleDraw = -Infinity;
   turnCost += performance.now() - began;
   if (panelsOwed) return; // the standings are still to come
   turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * turnCost);
@@ -8439,9 +8464,23 @@ function completeTurn() {
   if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }
   if (stageHeld) return;
   const began = performance.now();
-  if (st.trail && window.__civvisBeta && st.pace === 0 && !st.paused && !st.finished &&
-      st.seed === state?.seed && st.turn > state.turn &&
-      began - lastTurnBegan < Math.min(250, turnCost / WATCH_TURN_SHARE)) return;
+  const lightning = st.trail && window.__civvisBeta && st.pace === 0 && !st.paused && !st.finished &&
+      st.seed === state?.seed && st.turn > state.turn;
+  const spinning = lightning && worldTurnsAlone && spinRunning() && !handOnCamera(began);
+  // If the globe alone costs at least a third of a slow turn, let the
+  // turn do the animation's work too. It uses the two existing shares
+  // together and restarts the animation clock with its own map.
+  const slowSpin = spinning && turnCost > TURN_FITS_MS &&
+      (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch");
+  const shared = slowSpin && turnCost <= 3 * drawCost;
+  // When the map fits in the animation's share of a refresh, it would
+  // move between turns anyway. The turn already painted that angle.
+  // Charge only the rest to its own share. Hand input keeps the full cost.
+  const movingMap = slowSpin && !shared && drawCost <= WATCH_ANIMATION_SHARE * animationRefreshMs
+      ? drawCost : 0;
+  const nextTurnAt = lightning ? watchBudgetFrom + Math.min(250,
+      (turnCost - movingMap) / (WATCH_TURN_SHARE + (shared ? WATCH_ANIMATION_SHARE : 0))) : began;
+  if (began < nextTurnAt) return;
   if (began < turnGivesWayUntil && (handOnCamera(began) || began - handDragAt < HAND_ON_CAMERA_MS)) return;   // this frame is the hand's
   specPending = null;
   try {
@@ -8454,14 +8493,19 @@ function completeTurn() {
     // The ground it changes is painted beside the page: the globe goes on with the
     // turn before until that is there, and `st` is the next one to be drawn again.
     if (typeof workerGroundBakeHold === "function" && workerGroundBakeHold(st)) return;
-    lastTurnBegan = began;
-    mapFirst = turnTakesTwoPictures();
+    watchBudgetFrom = Number.isFinite(nextTurnAt)
+      ? Math.max(nextTurnAt, began - WATCH_SPARE_MS) : began;
+    // This refresh is already painting the map. Show the globe at this
+    // refresh's angle, even when the previous refresh drew it too.
+    if (spinning) advanceUserCameraMotion(now);
+    panelsWithoutMap = shared && turnCost > TURN_FITS_TWO_MS;
+    mapFirst = panelsWithoutMap || turnTakesTwoPictures();
     try { render(st); } finally { mapFirst = false; if (typeof workerGroundBakeDropReady === "function") workerGroundBakeDropReady(); }
     turnCost = performance.now() - began;
     if (panelsOwed) return;
     // The globe's clock starts at this picture's start, as `animTick` reads it, and
     // not when the painting ended: from there the next picture is always too soon.
-    if (turnCost > 3 * drawCost) lastIdleDraw = now;
+    if (shared || turnCost > 3 * drawCost) lastIdleDraw = now;
     turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * turnCost);
     if (fresh) { sel = null; selCity = null; } // new game
     specFetch(); // acknowledge this complete frame, then ask for the next turn
@@ -8886,9 +8930,15 @@ function updateBetweenGameCountdownControl(st) {
 async function setPace(opts) {
   const change = typeof opts.paused === "boolean" ? ++pauseSent : 0;
   try {
+    // The watched browser already asks for the next picture, including
+    // while paused. A second, whole map here can overtake a turn between
+    // its map and its panels, or land in the middle of an arrow press.
+    const watching = SPEC && state?.trail && window.__civvisBeta && !gameFinished(state) &&
+      (change || opts.ms !== undefined);
     const frame = await fetchJSON("/pace", { method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify(opts) });
+      body: JSON.stringify(watching ? {...opts, state:false} : opts) });
+    if (watching) return;
     if (change) pauseAtRead.set(frame, change);
     // A pace reply has no preview. Keep the one for this exact frame,
     // including when the page sets its countdown on the opening turn.
@@ -9782,8 +9832,13 @@ function finishTurnPicture(st, newWorld) {
 }
 function paintTurnMapFirst(st) {
   renderOwesMapPaint = false;
-  sidesOwed = turnCost > TURN_FITS_TWO_MS; sidesDrawn = false;
-  draw(); if (!sidesOwed) drawMini();
+  sidesOwed = !panelsWithoutMap && turnCost > TURN_FITS_TWO_MS; sidesDrawn = false;
+  // With no extra globe paint next frame, measure this one. Otherwise
+  // the estimate can stay high even after the map becomes cheap again.
+  const began = performance.now();
+  draw();
+  if (panelsWithoutMap) noteDrawCost(performance.now() - began);
+  if (!sidesOwed) drawMini();
   lastMiniDraw = lastIdleDraw = performance.now();
   dragOwesPaint = false;
   panelsOwed = st;
@@ -25180,60 +25235,37 @@ function strokeUnitTrail(points, color, trim, alpha) {
   const tint = trailRamp(points, color, "00", "e0");
   const edge = trailRamp(points, trim, "00", "e0");
   cx.save();
+  cx.translate(0, 7);
   cx.globalAlpha = alpha;
   cx.lineCap = "round"; cx.lineJoin = "round";
-  cx.strokeStyle = edge; cx.lineWidth = 5.4;   // the jersey trim, proud of the fill
   cx.beginPath();
-  points.forEach(([px, py], index) => index ? cx.lineTo(px, py + 7) : cx.moveTo(px, py + 7));
-  cx.stroke();
-  cx.strokeStyle = tint; cx.lineWidth = 3;
-  cx.beginPath();
-  points.forEach(([px, py], index) => index ? cx.lineTo(px, py + 7) : cx.moveTo(px, py + 7));
-  cx.stroke();
+  traceUnitRoute(cx, points, flatRouteScale(), false, false);
+  cx.strokeStyle = edge; cx.lineWidth = 5.4; cx.stroke();
+  cx.strokeStyle = tint; cx.lineWidth = 3; cx.stroke();
   cx.restore();
 }
-// Both spans use the owner's colors. The dashed preview fades away
-// from the token, and the solid tail fades toward its oldest tile.
-function strokeUnitTailRoute(points, color, trim, alpha, future = false) {
+// Put the gradient and the path in the same coordinate system, including
+// the drop to the ground on the flat map.
+function strokeUnitTailRoute(points, color, trim, alpha, future = false, tip = true) {
   if (points.length < 2 || alpha <= 0) return;
+  cx.save();
+  cx.translate(0, 7);
+  strokeRouteGradient(points, color, trim, alpha, future, tip, flatRouteScale());
+  cx.restore();
+}
+function strokePlanetTailRoute(points, color, trim, alpha, future = false, tip = true) {
+  if (points.length < 2 || alpha <= 0) return;
+  cx.save();
+  strokeRouteGradient(points, color, trim, alpha, future, tip, 1);
+  cx.restore();
+}
+function strokeRouteGradient(points, color, trim, alpha, future, tip, scale) {
   const from = future ? "e6" : "66", to = future ? "66" : "e6";
   const tint = trailRamp(points, color, from, to);
   const edge = trailRamp(points, trim, from, to);
-  cx.save();
-  const scale = Math.max(1, .55 / cam.scale);
-  if (future) cx.setLineDash([4 * scale, 5 * scale]);
-  cx.globalAlpha = alpha;
-  cx.lineCap = "round";
-  cx.lineJoin = "round";
-  cx.strokeStyle = edge; cx.lineWidth = 2.8 * scale;  // the jersey trim, proud of the fill
   cx.beginPath();
-  points.forEach(([px, py], index) => index ? cx.lineTo(px, py + 7) : cx.moveTo(px, py + 7));
-  cx.stroke();
-  cx.strokeStyle = tint; cx.lineWidth = 1.4 * scale;
-  cx.stroke();
-  cx.restore();
-}
-
-// The globe's own tail stroke. Planet points are screen-space cell centers
-// under a pixel transform, so the widths are literal pixels rather than the
-// flat map's zoom-scaled world units, and there is no ground drop to apply.
-function strokePlanetTailRoute(points, color, trim, alpha, future = false) {
-  if (points.length < 2 || alpha <= 0) return;
-  const from = future ? "e6" : "66", to = future ? "66" : "e6";
-  const tint = trailRamp(points, color, from, to);
-  const edge = trailRamp(points, trim, from, to);
-  cx.save();
-  if (future) cx.setLineDash([4, 5]);
-  cx.globalAlpha = alpha;
-  cx.lineCap = "round";
-  cx.lineJoin = "round";
-  cx.strokeStyle = edge; cx.lineWidth = 2.6;  // the jersey trim, proud of the fill
-  cx.beginPath();
-  points.forEach((p, index) => index ? cx.lineTo(p.x, p.y) : cx.moveTo(p.x, p.y));
-  cx.stroke();
-  cx.strokeStyle = tint; cx.lineWidth = 1.3;
-  cx.stroke();
-  cx.restore();
+  traceUnitRoute(cx, points, scale, future, tip);
+  strokeRouteInk(tint, edge, alpha, scale, future);
 }
 
 // The globe has no in-flight unit animation, but the walked-route ledger is
@@ -25246,16 +25278,16 @@ function drawPlanetUnitMovementTails(cellByKey, onSheet, unitAlpha) {
     const alpha = unitAlpha * trail.alpha;
     const color = pcol(trail.owner), trim = pcol2(trail.owner);
     let run = [];
-    const flush = () => {
-      if (run.length > 1) strokePlanetTailRoute(run, color, trim, alpha, trail.future);
+    const flush = tip => {
+      if (run.length > 1) strokePlanetTailRoute(run, color, trim, alpha, trail.future, tip);
       run = [];
     };
     for (const pos of trail.path) {
       const cell = cellByKey.center ? cellByKey.center(key(pos)) : cellByKey.get(key(pos));
-      if (!cell || cell.center.z < (onSheet ?? .025)) { flush(); continue; }
+      if (!cell || cell.center.z < (onSheet ?? .025)) { flush(false); continue; }
       run.push(cell.center);
     }
-    flush();
+    flush(true);
   }
 }
 
@@ -27243,9 +27275,11 @@ function applyVictoryType(victoryHud, type, rows, focusRank) {
     if (victoryHud.style.getPropertyValue(name) !== value) victoryHud.style.setProperty(name, value);
 }
 
-// What the width guard last settled, so a repaint that changed only numbers
-// does not lay the tracker out a second time.
-let victoryTypeGuard = {key:"", type:0};
+// How far each name is too wide for its column at the type the room allows, for
+// this arrangement. A name is measured the first time a path shows it. Reading
+// every name again each time two leaders changed places had the page laid out
+// once more in most early turns.
+let victoryTypeGuard = {key:"", stretch:new Map()};
 
 // The arrangement is part of the fit. A tall box stands its paths in one rail,
 // a short wide one lays them out in a row, and a box dragged out to something
@@ -27351,31 +27385,38 @@ function syncVictoryLeaderCapacity(victoryHud = document.getElementById("victory
   if (!tracks.length) return;
   const {rows, type, focusRank, width, columns, trackEntries} =
     fitVictoryTracker(victoryHud, tracks, DEDICATED_DISPLAY ? DEDICATED_VICTORY_LEADERS : null);
-  const names = [], shown = [];
+  const names = new Map();
   for (let t = 0; t < tracks.length; t++) {
     const entries = trackEntries ? trackEntries[t] : tracks[t].querySelectorAll(".victory-entry");
-    const from = names.length;
     for (let index = 0; index < entries.length; index++) {
       const entry = entries[index];
       const hidden = index >= rows &&
         (DEDICATED_DISPLAY || entry.dataset.victoryFocus !== "true");
-      if (entry.hidden !== hidden) entry.hidden = hidden;
-      if (!hidden && type !== null) {
-        const civ = entry.querySelector(".victory-civ");
-        if (civ) names.push(civ);
+      // Not the attribute `hidden`: a hundred of the page's rules ask for it,
+      // and Safari goes through them each time it changes.
+      if (("away" in entry.dataset) !== hidden) {
+        if (hidden) entry.dataset.away = ""; else delete entry.dataset.away;
       }
+      if (hidden || type === null) continue;
+      const civ = entry.querySelector(".victory-civ");
+      // The figure beside a name takes its room from it, by its digits.
+      if (civ) names.set(`${t}|${entry.dataset.victoryFocus}|${civ.textContent}|${
+        entry.querySelector(".victory-value")?.textContent.replace(/\d/g, "0")}`, civ);
     }
-    // Two names of one path that change places are as wide as they were.
-    shown.push(names.slice(from).map(name => name.textContent).sort().join());
   }
   if (type === null) return;
-  const key = `${victoryHud.dataset.typeShape}|${width}|${columns}|${type}|${rows}|` + shown.join("|");
-  if (key !== victoryTypeGuard.key) {
+  const key = `${victoryHud.dataset.typeShape}|${width}|${columns}|${type}|${rows}`;
+  if (key !== victoryTypeGuard.key || victoryTypeGuard.stretch.size > 1000)
+    victoryTypeGuard = {key, stretch:new Map()};
+  const {stretch} = victoryTypeGuard;
+  const unread = [...names].filter(([name]) => !stretch.has(name));
+  if (unread.length) {
     applyVictoryType(victoryHud, type, rows, focusRank);
-    const stretch = Math.max(1, ...names.map(name => name.scrollWidth / Math.max(1, name.clientWidth)));
-    victoryTypeGuard = {key, type:Math.max(VICTORY_TYPE_FLOOR, Math.floor(type / stretch * 2) / 2)};
+    for (const [name, civ] of unread) stretch.set(name, civ.scrollWidth / Math.max(1, civ.clientWidth));
   }
-  applyVictoryType(victoryHud, Math.min(type, victoryTypeGuard.type), rows, focusRank);
+  const widest = Math.max(1, ...[...names.keys()].map(name => stretch.get(name)));
+  applyVictoryType(victoryHud, Math.min(type,
+    Math.max(VICTORY_TYPE_FLOOR, Math.floor(type / widest * 2) / 2)), rows, focusRank);
 }
 
 // The turn plate is the standings' left cell: the world's age and turn first,
@@ -27938,9 +27979,9 @@ let hudHtml = "", victoryHudHtml = "";
 // changes.
 //
 // What the markup does not name is left alone: the leader-capacity pass writes
-// `hidden`, the type fitter writes a font size and its clipped mark, and both
+// `data-away`, the type fitter writes a font size and its clipped mark, and both
 // run again straight after every repaint.
-const HUD_PATCH_KEEPS = new Set(["hidden", "style", "data-fit-clipped"]);
+const HUD_PATCH_KEEPS = new Set(["hidden", "style", "data-fit-clipped", "data-away"]);
 const hudPatchKey = node => node.getAttribute?.("data-key") ?? null;
 
 // The standings run this over every node they hold on every turn, so it asks
@@ -28037,6 +28078,17 @@ function playerHudStandings() {
   return {scoreRankedMajors, majors, rankById, statsByPlayer};
 }
 
+// What a drawing of the standings and the victory tracker can move a box by:
+// the panel's height, the rows it holds, what its classes and its band lay out
+// differently, and the tracker's own fit.
+function playerHudBoxes(hud, mapArea) {
+  const tracker = document.getElementById("victoryhud");
+  return `${mapArea.style.getPropertyValue("--player-hud-height")}|${hud.className}|${hud.dataset.typeSize}|` +
+    `${hud.style.getPropertyValue("--turn-plate-width")}|` +
+    `${hud.querySelector(".diplomacy-ribbon")?.style.getPropertyValue("--hud-rows")}|` +
+    `${tracker?.className}|${tracker?.dataset.typeShape}|${tracker?._vtApplied}`;
+}
+
 function drawPlayerHud() {
   if (window.CIVVIS_PHONE_STAGE) {
     drawPhoneBar();
@@ -28058,6 +28110,12 @@ function drawPlayerHud() {
   const playerScroll = hud.querySelector(".diplomacy-ribbon")?.scrollTop || 0;
   const playerScrollLeft = hud.querySelector(".player-standings")?.scrollLeft || 0;
   const standingsExisted = Boolean(hud.querySelector(".player-standings"));
+  // In most turns only figures change, and no box moves for them: how wide the
+  // panel is and whether the map still fits beside the panels is asked here,
+  // where the page stands as the last picture left it. Below, after the first
+  // write, each such question lays the whole page out.
+  const hudWidth = hud.clientWidth, boxes = standingsExisted && !fitted ? playerHudBoxes(hud, mapArea) : null;
+  const refitted = boxes !== null && refitMapAreaToChrome();
   holdNukesColumn();
   // Asked with the reads above: after a write below, the table's width costs a
   // layout of the whole page.
@@ -28451,14 +28509,14 @@ function drawPlayerHud() {
   // tracks those cells stand on are written from the same model. Left to the
   // bars alone the new cell would land in an implicit track outside the list.
   // This is a string comparison on every other frame.
-  playerHudSteadyTurn = standingsExisted && !headingChanged && !eloFloorMoved;
+  const steadyTurn = playerHudSteadyTurn = standingsExisted && !headingChanged && !eloFloorMoved;
   syncPlayerHudColumns();
   const rosterChanged = syncHudColumnRoster();
   const playerStandings = hud.querySelector(".player-standings");
   if (playerStandings && playerScrollLeft) playerStandings.scrollLeft = playerScrollLeft;
   // The patch strips what the markup does not name, the plate seam's range
   // among it; restamp its live automatic or preferred width and that range.
-  syncTurnPlateWidth();
+  syncTurnPlateWidth(steadyTurn ? hudWidth : null);
   // The very first paint had no table to measure, and nothing else would ask
   // again until the panel changed size.
   // A column that arrives or leaves with the world (a table of rated agents
@@ -28467,13 +28525,16 @@ function drawPlayerHud() {
   if (!standingsExisted || rosterChanged) refreshPlayerHudShedColumns();
   const plateNeed = measureTurnPlateNeed(hud);
   const chrome = measurePlayerHudChrome(hud);
+  let needMoved = false;
   if (plateNeed !== turnPlateNeed || chrome !== playerHudChrome) {
+    needMoved = true;
     turnPlateNeed = plateNeed;
     playerHudChrome = chrome;
     if (!HUD_LAYOUT.players) pickPlayerHudHeight();
   }
   // The masthead is as tall as the table it holds, so a civilization met or
   // destroyed moves the map area's top edge as surely as dragging it does.
+  if (steadyTurn && !refitted && !rosterChanged && !needMoved && boxes === playerHudBoxes(hud, mapArea)) return;
   if (!fitted) refitMapAreaToChrome();
   reframeIfMapFocusBoundsChanged(priorBounds, priorFocus);
 }
@@ -32977,6 +33038,16 @@ function absorbReasoning(st) {
   reasoningLog.cursor = delta.cursor;
   reasoningLog.dropped = delta.dropped || 0;
   reasoningLog.truncatedTurns = delta.truncated_turns || 0;
+  // Replaying from an earlier mark or refilling an empty journal can
+  // bring back whole turns the panel still has, under fresh ids. This
+  // can be the first read after the panel has been folded for a while.
+  if (reasoningLog.rewound) {
+    const first = delta.thoughts.find(thought => thought.id > held);
+    if (first) {
+      while (reasoningLog.thoughts.at(-1)?.turn >= first.turn) reasoningLog.thoughts.pop();
+      reasoningLog.rewound = false;
+    }
+  }
   for (const thought of delta.thoughts) if (!(thought.id <= held)) reasoningLog.thoughts.push(thought);
   if (reasoningLog.thoughts.length > REASON_KEEP) {
     reasoningLog.thoughts.splice(0, reasoningLog.thoughts.length - REASON_KEEP);
@@ -36356,6 +36427,8 @@ function zoomsOutToEveryZone(scale) {
 // Whether the last step moved the camera only because the world turns by itself.
 let worldTurnsAlone = false;
 function advanceUserCameraMotion(now = performance.now()) {
+  // A turn may have moved the unattended globe earlier in this refresh.
+  if (worldTurnsAlone && now === cameraMotionLast) return true;
   worldTurnsAlone = false;
   const dt = Math.max(1, Math.min(50, now - (cameraMotionLast || now - 16)));
   const spinDt = worldSpinStep(now - (cameraMotionLast || now - 16));
@@ -39813,6 +39886,9 @@ function animTick(now) {
     drawAnimationFrame(true); paintMiniWithCamera(now, true);
     return;
   }
+  // A turn fetched by an arrow is about to paint at this same refresh.
+  // Move the camera above, but leave the old turn off the canvas.
+  if (state.trail && TURN_SEEK.paintDue && !userCameraMoving && !followCameraMoving && !handOnCamera(now)) return;
   const spinning = spinRunning();
   const active = cameraMoving || anim.moves.size > 0 || anim.slotMoves.size > 0 || anim.floats.length > 0 ||
     anim.sparks.length > 0 || anim.deaths.length > 0 || anim.strike ||

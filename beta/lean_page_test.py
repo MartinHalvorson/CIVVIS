@@ -1003,7 +1003,9 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
         between = render[owed:cleared]
         self.assertEqual(between.count("{ paintTurnMapFirst(st); return; }"), 1)
         self.assertIsNone(re.search(r"\breturn\b", between.replace("{ paintTurnMapFirst(st); return; }", "")))
-        self.assertRegex(function("app.js", "paintTurnMapFirst"), r"\{\n  renderOwesMapPaint = false;\n  sidesOwed = .*\n  draw\(\);")
+        first = function("app.js", "paintTurnMapFirst")
+        self.assertRegex(first, r"\{\n  renderOwesMapPaint = false;\n  sidesOwed = ")
+        self.assertNotIn("return", first[:first.index("  draw();")])
         # A render that threw on the way leaves nothing owed to the next one.
         opening = render[:render.index("if (!acceptingSupervisedSuccessor")]
         self.assertIn("renderOwesMapPaint = false;", opening)

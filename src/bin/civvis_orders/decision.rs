@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use civvis::ai::finishing::WarFinishingVolley;
-use civvis::ai::{AdvancedAi, GunResourceWant, HostFrameMovement, PlanReport};
+use civvis::ai::{AdvancedAi, GunResourceWant, HostFrameMovement, Learned, PlanReport};
 use civvis::game::{Action, Game};
 use civvis::hex;
 use civvis::mirror::{self, LiveMirror, Snapshot, StateSnapshot};
@@ -18,6 +18,9 @@ use super::*;
 
 #[path = "decision/incoming_peace.rs"]
 mod incoming_peace;
+#[cfg(any(target_arch = "wasm32", test))]
+#[path = "decision/learned.rs"]
+pub(super) mod learned;
 #[path = "decision/plot_upkeep.rs"]
 mod plot_upkeep;
 #[path = "decision/production_focus.rs"]
@@ -38,7 +41,7 @@ pub(super) struct DecisionArm<'a> {
 }
 
 /// What the decider carries from one turn of a game to the next.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct DecisionMemory {
     pub(super) ledger: civvis::ai::gene_ledger::LiveLedger,
     /// What each city was last asked to build, by the host's id. It tells our own plan
@@ -68,7 +71,8 @@ pub(super) fn decide(
 /// The in-game dispatcher needs only the ordered actions. Avoid allocating,
 /// serializing and parsing a diagnostic trace just to recover those actions,
 /// and do not list every legal action twice for a note that nobody reads.
-#[cfg(target_arch = "wasm32")]
+/// With them comes the board as the plan leaves it.
+#[cfg(any(target_arch = "wasm32", test))]
 pub(super) fn order_rows(
     mirror_state: &mut LiveMirror,
     ai: &mut AdvancedAi,
@@ -76,8 +80,9 @@ pub(super) fn order_rows(
     state: &StateSnapshot,
     arm: DecisionArm<'_>,
     memory: &mut DecisionMemory,
-) -> Vec<Order> {
-    play_turn(mirror_state, ai, snapshot, state, arm, memory, false).orders
+) -> (Vec<Order>, Game) {
+    let turn = play_turn(mirror_state, ai, snapshot, state, arm, memory, false);
+    (turn.orders, turn.planned)
 }
 
 /// Without `told`, the figures that only the reply's note shows are not worked out.
@@ -90,26 +95,7 @@ fn play_turn<'a>(
     memory: &'a mut DecisionMemory,
     told: bool,
 ) -> Turn<'a> {
-    // Every live-bridge adapter and repair, in one place, so that the headless
-    // measurement arms play the controller the bridge deploys. The names were
-    // checked before the first board was read; a registry that has drifted since must
-    // not turn a treatment arm into the deployment arm in the middle of a game.
-    if !arm.roster_plan {
-        ai.enable_live_bridge_universe();
-        memory.ledger.apply(ai, arm.forced_on);
-        if let Err(why) = withhold_live_treatments(ai, arm.withheld) {
-            eprintln!("civvis-orders: {why}");
-            std::process::exit(2);
-        }
-    }
-    ai.observe_native_duel_aluminum_offer(state);
-    ai.observe_native_embrasure(state);
-    ai.observe_native_space_chop(&mirror_state.game, 0);
-    // `unseen-capital-is-unseen`: the city memory was taken before the host's facts
-    // about capitals reached the board, and still crowns each rival's first city.
-    if ai.unseen_capital_is_unseen() {
-        mirror::refresh_city_memory(&mut mirror_state.game);
-    }
+    ready_the_agent(mirror_state, ai, state, arm, &mut memory.ledger);
 
     // A Workshop rival looks at a turn up to three times. Like a simulated seat, it
     // keeps what the look before chose for the same cities, while none stands idle.
@@ -123,15 +109,12 @@ fn play_turn<'a>(
     ai.expect_standing_production(rival && memory.last_look == look);
     memory.last_look = look;
 
-    let mut turn = Turn::plan(
-        mirror_state,
-        ai,
-        snapshot,
-        state,
-        memory,
+    let scope = Scope {
         told,
-        arm.roster_plan,
-    );
+        roster_plan: arm.roster_plan,
+        learned: None,
+    };
+    let mut turn = Turn::plan(mirror_state, ai, snapshot, state, memory, scope);
     let work = turn.cross_the_plan(arm.withheld);
     // Decide which Generals are leading before pricing a possible rush.
     // Still issue the orders in their usual place, after the deals.
@@ -191,6 +174,47 @@ fn play_turn<'a>(
     }
     turn.close();
     turn
+}
+
+/// Give the agent its switches and what it reads off the host before any plan.
+fn ready_the_agent(
+    mirror_state: &mut LiveMirror,
+    ai: &mut AdvancedAi,
+    state: &StateSnapshot,
+    arm: DecisionArm<'_>,
+    ledger: &mut civvis::ai::gene_ledger::LiveLedger,
+) {
+    // Every live-bridge adapter and repair, in one place, so that the headless
+    // measurement arms play the controller the bridge deploys. The names were
+    // checked before the first board was read; a registry that has drifted since must
+    // not turn a treatment arm into the deployment arm in the middle of a game.
+    if !arm.roster_plan {
+        ai.enable_live_bridge_universe();
+        ledger.apply(ai, arm.forced_on);
+        if let Err(why) = withhold_live_treatments(ai, arm.withheld) {
+            eprintln!("civvis-orders: {why}");
+            std::process::exit(2);
+        }
+    }
+    ai.observe_native_duel_aluminum_offer(state);
+    ai.observe_native_embrasure(state);
+    ai.observe_native_space_chop(&mirror_state.game, 0);
+    // `unseen-capital-is-unseen`: the city memory was taken before the host's facts
+    // about capitals reached the board, and still crowns each rival's first city.
+    if ai.unseen_capital_is_unseen() {
+        mirror::refresh_city_memory(&mut mirror_state.game);
+    }
+}
+
+/// How much of a turn is planned, and for whom.
+#[derive(Clone, Copy)]
+struct Scope {
+    /// Work out the figures that only the reply's note shows.
+    told: bool,
+    /// A named roster plays, which keeps back what its plots cost.
+    roster_plan: bool,
+    /// Only what a civic, a technology or a Governor title has brought: [`learned`].
+    learned: Option<Learned>,
 }
 
 /// A turn on its way to the host.
@@ -276,8 +300,7 @@ impl<'a> Turn<'a> {
         snapshot: &'a Snapshot,
         state: &'a StateSnapshot,
         memory: &'a mut DecisionMemory,
-        told: bool,
-        roster_plan: bool,
+        scope: Scope,
     ) -> Self {
         let game = &mirror.game;
         let ours = &mut memory.ours;
@@ -302,7 +325,7 @@ impl<'a> Turn<'a> {
             });
 
         let mut planned = game.clone_for_live_orders();
-        if roster_plan {
+        if scope.roster_plan {
             plot_upkeep::reserve(&mut planned, state);
         }
         // Of the `EndTurn` a plan closes with only whose turn comes next is read.
@@ -339,12 +362,17 @@ impl<'a> Turn<'a> {
         // as for a seat of the simulator. See `Game::keep_rival_yields`.
         planned.keep_rival_yields(true);
         planned.keep_own_yields(true);
-        let (finishers, planned_from, air_assault_resumed) = memory
-            .air_assault_continuation
-            .plan_frame(ai, &mut planned, state, &mirror.civ6_of);
+        let (finishers, planned_from, air_assault_resumed) = if let Some(learned) = scope.learned {
+            let planned_from = planned.log.len();
+            ai.plan_what_was_learned(&mut planned, 0, learned);
+            (WarFinishingVolley::default(), planned_from, false)
+        } else {
+            let assault = &mut memory.air_assault_continuation;
+            assault.plan_frame(ai, &mut planned, state, &mirror.civ6_of)
+        };
         planned.keep_own_yields(false);
         planned.keep_rival_yields(false);
-        let (before, traders) = if told {
+        let (before, traders) = if scope.told {
             board_before_the_turn(mirror, logged)
         } else {
             (BeforeTurn::uncounted(logged), Vec::new())
@@ -628,10 +656,26 @@ impl Turn<'_> {
         let (mirror, state) = (self.mirror, self.state);
         let ours = &mut self.memory.ours;
         let orders = &mut self.orders;
-        let hints = if can_wait_for_production(state, orders, people) {
-            0
-        } else {
-            append_next_production_hints(self.ai, &self.planned, mirror, state, orders, ours)
+        let hints = match rushed_cities(state, orders, people) {
+            Rushed::Cities(rushed) if rushed.is_empty() => 0,
+            Rushed::Cities(rushed) => append_next_production_hints(
+                self.ai,
+                &self.planned,
+                mirror,
+                state,
+                orders,
+                ours,
+                Some(&rushed),
+            ),
+            Rushed::Any => append_next_production_hints(
+                self.ai,
+                &self.planned,
+                mirror,
+                state,
+                orders,
+                ours,
+                None,
+            ),
         };
         let repairs = native_industrial_repair::prioritize(mirror, state, orders, ours);
         let lijia = native_yongle_lijia::prioritize(mirror, state, orders, ours);
@@ -659,22 +703,31 @@ impl Turn<'_> {
     }
 }
 
+/// Which cities can finish their build before this turn is over (`rushed_cities`).
+#[derive(Debug, PartialEq)]
+pub(super) enum Rushed {
+    Any,
+    Cities(BTreeSet<i64>),
+}
+
+/// A city's land ends five tiles from its center.
+const CITY_LAND: i32 = 5;
+
 /// Normal turn yields arrive after Single Player has handed the seat back,
 /// when the controller has discarded its hints. A same-turn rush can finish
-/// earlier. Keep its fallback, and the fallback on every repair board.
-pub(super) fn can_wait_for_production(
-    state: &StateSnapshot,
-    orders: &[Order],
-    people: &[Order],
-) -> bool {
+/// earlier. Keep the fallback of each city that one can reach, and that of
+/// every city on a repair board. Previews for every finishing city were 43% of
+/// the two late looks in eight that made any (recorded games, turn 145).
+pub(super) fn rushed_cities(state: &StateSnapshot, orders: &[Order], people: &[Order]) -> Rushed {
     if !state.seat.computer || !state.production_recheck {
-        return false;
+        return Rushed::Any;
     }
+    let mut spots: Vec<(i32, i32)> = Vec::new();
     // The host can offer retirement even while this General leads the
     // army. CivvisComandante.ledByCivvis reserves exactly these two orders.
-    if state.units.iter().any(|unit| {
+    for unit in &state.units {
         let Some(person) = unit.great_person.as_ref().filter(|p| p.can_activate) else {
-            return false;
+            continue;
         };
         // A mod can change the class. Match the controller's actual test,
         // and keep the fallback if the class could not be read.
@@ -683,29 +736,57 @@ pub(super) fn can_wait_for_production(
                 person.class.as_deref(),
                 Some("GREAT_PERSON_CLASS_GENERAL" | "GREAT_PERSON_CLASS_COMANDANTE_GENERAL")
             );
-        !general
-            || !people.iter().any(|order| {
-                order.kind == "unit"
-                    && order.subject == Some(unit.id)
-                    && matches!(order.verb.as_deref(), Some("MOVE_TO" | "KEEP_GREAT_PERSON"))
-            })
-    }) {
-        return false;
+        let leads = people.iter().any(|order| {
+            order.kind == "unit"
+                && order.subject == Some(unit.id)
+                && matches!(order.verb.as_deref(), Some("MOVE_TO" | "KEEP_GREAT_PERSON"))
+        });
+        if !general || !leads {
+            spots.push((unit.x, unit.y));
+        }
     }
-    !orders
-        .iter()
-        .any(|order| match (order.kind, order.verb.as_deref()) {
-            ("unit", Some(verb)) => {
-                matches!(
+    let mut cities = BTreeSet::new();
+    for order in orders {
+        match (order.kind, order.verb.as_deref()) {
+            ("unit", Some(verb))
+                if matches!(
                     verb,
                     "REMOVE_FEATURE" | "HARVEST_RESOURCE" | "ACTIVATE_GREAT_PERSON"
-                ) || verb.starts_with("CONTRIBUTE_")
+                ) || verb.starts_with("CONTRIBUTE_") =>
+            {
+                // Where the unit stands, and wherever this batch sends it first.
+                let Some(unit) = state
+                    .units
+                    .iter()
+                    .find(|unit| Some(unit.id) == order.subject)
+                else {
+                    return Rushed::Any;
+                };
+                spots.push((unit.x, unit.y));
+                spots.extend(
+                    (orders.iter().chain(people))
+                        .filter(|other| other.kind == "unit" && other.subject == order.subject)
+                        .filter_map(|other| other.pos),
+                );
             }
-            ("purchase" | "purchase_faith", Some(item)) => state.cities.iter().any(|city| {
-                Some(city.id) == order.subject && city.producing.as_deref() == Some(item)
-            }),
-            _ => false,
-        })
+            ("purchase" | "purchase_faith", Some(item)) => cities.extend(
+                (state.cities.iter())
+                    .filter(|city| {
+                        Some(city.id) == order.subject && city.producing.as_deref() == Some(item)
+                    })
+                    .map(|city| city.id),
+            ),
+            _ => {}
+        }
+    }
+    cities.extend(
+        (state.cities.iter())
+            .filter(|city| {
+                (spots.iter()).any(|spot| offset_distance(*spot, (city.x, city.y)) <= CITY_LAND)
+            })
+            .map(|city| city.id),
+    );
+    Rushed::Cities(cities)
 }
 
 // ---- deals, people and peace --------------------------------------------------
@@ -1699,6 +1780,12 @@ mod tests {
     use civvis::mirror::TilesChunk;
     use serde_json::json;
 
+    const WHOLE: Scope = Scope {
+        told: false,
+        roster_plan: false,
+        learned: None,
+    };
+
     #[test]
     fn only_sellers_left_in_the_reply_compete_for_a_luxury() {
         let chunk: TilesChunk = serde_json::from_value(json!({
@@ -1734,15 +1821,7 @@ mod tests {
         state.frame = 1;
         let mut ai = AdvancedAi::new();
         ai.enable_live_bridge();
-        let mut turn = Turn::plan(
-            &mirror,
-            &mut ai,
-            &snapshot,
-            &state,
-            &mut memory,
-            false,
-            false,
-        );
+        let mut turn = Turn::plan(&mirror, &mut ai, &snapshot, &state, &mut memory, WHOLE);
         turn.orders = vec![ask(3), ask(5), ask(1), ask(2)];
         turn.drop_replays();
         turn.close();
@@ -1780,15 +1859,7 @@ mod tests {
         let mut ai = AdvancedAi::new();
         ai.enable_live_bridge();
         let mut memory = DecisionMemory::default();
-        let turn = Turn::plan(
-            &mirror,
-            &mut ai,
-            &snapshot,
-            &state,
-            &mut memory,
-            false,
-            false,
-        );
+        let turn = Turn::plan(&mirror, &mut ai, &snapshot, &state, &mut memory, WHOLE);
 
         let rival = |game: &Game| {
             let city = game.cities.values().find(|city| city.owner == 1).unwrap();
@@ -1841,15 +1912,7 @@ mod tests {
         state.frame = 1;
         let mut ai = AdvancedAi::new();
         ai.enable_live_bridge();
-        let mut turn = Turn::plan(
-            &mirror,
-            &mut ai,
-            &snapshot,
-            &state,
-            &mut memory,
-            false,
-            false,
-        );
+        let mut turn = Turn::plan(&mirror, &mut ai, &snapshot, &state, &mut memory, WHOLE);
         turn.orders = vec![
             order(10, "MOVE_TO", (5, 4)),
             order(10, "RANGE_ATTACK", (5, 5)),

@@ -102,6 +102,13 @@ planner also checks SQLite's clock every 32 checkpoints. It aims to give
 control back after 18 ms of work on fast displays and normally allows up
 to 36 ms when drawing is slow.
 
+When a quiet draw takes more than 20 ms and the camera is still, the planner
+works for as long as two of those draws, at most 60 ms. On a Windows PC with
+4 GB of memory, drawing had taken almost half of the time a rival spent
+thinking. Rounds with nine rivals on a Large map became about 13% shorter.
+Scrolling the map brings the shorter pauses back at once. This also needs a
+working wall clock.
+
 A large attack can run out of time waiting for the map to draw. After
 24 seconds of planning, the planner can use up to 45 ms while the camera
 is still. This requires a working wall clock. The average frame time and
@@ -127,6 +134,90 @@ returns control of all opponents to Civ VI. **CIVVIS stopped** reports the
 reason. Reload to try again.
 A live companion present at load takes precedence. Closing it during play
 does not transfer its private decision history into the built-in planner.
+
+## Planning while you play
+
+Most of what a rival decides rests on nothing that happens during your turn. So
+the built-in planner makes a rival's first plan for the turn before that turn
+opens: in small pieces while you play, and while another rival's orders are
+carried out (`ahead` in `CivvisSoloEmbedded.lua`).
+
+1. The rival's agent reads its own board (`CivvisSolo.look`). It sees only what the
+   rival may see, and orders nothing. The planner fills in rested units and the
+   income of the turn, takes a build with one turn to go for finished and a
+   technology that is done by then for known (`foresee` in `session/ahead.rs`), and
+   thinks. Civ VI's own count of turns says which (`due` in `CivvisSoloSeat.lua`): it
+   knows what the last technology or civic left over. A city's next build is so chosen before any unit
+   moves, as in a turn of its own; chosen afterwards, rivals trained too many
+   Builders and soldiers. Orders that rest on something not finished after all are
+   dropped (`premature`). The plan does not rest on a civic being done: that cost rivals
+   1.5% of their score. From turn 75 on the planner adds what it would do next if one is
+   (`next` in `decision/learned.rs`): the next civic, the government, the cards and a
+   Governor title, and the next technology in case a Eureka completes the one under
+   study, all on the board that the plan leaves. These orders have names of their own (`then_civic`, `then_research`) and are
+   carried out only if the civic or technology is done when the turn opens.
+2. When the rival's turn opens, the agent compares what the plan rests on
+   (`CivvisSolo.foresaw`): war and peace, its units and cities and their health,
+   and every enemy within four tiles of them. From turn 75 on, of the enemies only
+   your units count: a rival still answers what you do near it. A blow at a plot its
+   enemy has left is dropped, since Civ VI would walk the unit there.
+3. If that stands, the orders go out at once. Something finished, learned, met or
+   offered in between then asks for a normal later look at the true board.
+4. If not, the planner takes the plan back (`undo`) and answers as if it had never
+   made one. A plan that was not ready in time is dropped the same way.
+
+Every later look costs a board to read and a plan to wait for. From turn 75 on a
+rival that planned ahead looks again only for what cannot wait: an offer, a belief, a
+Governor title, a city that stands idle, no technology or civic under way. All else
+has its orders a turn later. After an attack in any late turn it looks again only for
+an idle city, as one it took, or where no technology or civic is under way (`waits`,
+`leftOpen` and `standsOpen` in `CivvisSoloSeat.lua`). Where only a technology, a civic
+or a Governor title is new, that look settles research, civics, government, cards,
+Governors and Envoys and plans nothing else (`onlyLearned`, `decision/learned.rs`),
+which takes about half the time.
+
+From that turn on a unit that stays where it is gets no order to skip its turn or
+stand guard either. The end of a rival's turn uses up all moves at once, and in a real
+late game each order took Civ VI about 10 ms on a fast Mac.
+
+While the city-states and barbarians play after the last rival, the first rivals
+already plan the next turn, on a board read for it (`BETWEEN`). A rival with an enemy or
+barbarian within 8 tiles does not: those move first, and in simulated late turns half of
+such plans were broken, of the others one in seven. Nor does any if the World Congress
+meets in between.
+
+When every rival left in a round has its plan, the scheduler looks at the plans again
+while another rival's orders are carried out (`renew`). One that somebody's moves have
+broken by then is taken back and made again on a new board, so that nobody waits for it
+in its own turn. Each rival is checked at most twice in the turn of another.
+
+The work must not show in your own turn. The scheduler first measures how long a
+draw takes without it, then works 1.5 to 10 ms in a draw and less as soon as draws
+get slower or come late (`allowance`). Below 45 draws a second it may use up to half
+of a draw, as long as the draws do not get longer. It waits half a second after your turn opens,
+works at most 4 ms while the map moves, and does nothing while the game is busy. The
+planner's memory grows only in a rival's turn, since that takes up to 45 ms at once. A
+rival whose planner fails at this three times plans only in its own turn again.
+
+After loading a save all rivals plan ahead from your first turn on. Their planners'
+memory is made for it as the loading screen goes (`foresee` in
+`CivvisSoloEmbedded.lua`), which takes 0.4 to 0.7 s for nine rivals on a fast Mac and
+would show as a jerk later. A rival's first plan tells its planner who it is and the whole
+map. Taken back, it leaves both there. In the first 20 turns of a game, and if Civ VI
+refuses the memory, a rival's first plan is made in its own turn.
+
+Nine planners hold about 1.3 GB in Civ VI's script memory, which every clearing of that
+memory reads. In one go that stops a draw for 0.13 s on a fast Mac and several times as
+long on an old PC, and it used to happen once or twice a round. The draws of the rivals'
+turns now share the work, in larger bites the more there is to clear (`bite` in
+`CivvisSolo.lua`). A whole clearing at once is the last resort, at 512 MB.
+
+A rival with fewer than four cities plans in its own turn only, until turn 60 at Online
+speed and turn 120 at Standard. Its turns are short, and planned ahead it founded its
+second city half a turn later, which it never made up.
+
+Whether a plan is ready depends on how long you take, so two plays of the same save
+can differ. Hot Seat, the desktop app and the Workshop priorities do none of this.
 
 ## Civilizations from other mods
 
@@ -375,6 +466,12 @@ integers, no bit operators and no `goto`. These rules keep the result fast:
   8,000 results. There a seat keeps an ordinary table, whose pages beyond 192
   read as zero without being filled. A missing word outside that seat's
   memory still reads as `nil`.
+* When a table needs a larger array, Lua counts and moves all of it on a write:
+  5 to 60 ms on a fast Mac, in one go. It takes a larger one only when every word in
+  front of its end has a value; until then it counts again and again. So `M.grow`
+  gives each of them one, step by step, waits for a rival's turn (`yield("large")`) and
+  has Lua do it there. A copy of more than 128 KB asks the clock after each 128 KB
+  whether the draw is over (`yield(true)`).
 * A byte or half word promises nothing about the alignment of the record it is
   in. Fields 16 bytes or more from their pointer, and half words 4 or more, are
   read as if the record were aligned: `m[a/4+4]%256` instead of a remainder, a

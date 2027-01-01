@@ -271,6 +271,7 @@ function ask(method, path, body, raw = false) {
 }
 """ + answered_src + ahead_src + """
 let baked = { read: null, left: new Set(["state", "rules"]) };
+const waited = [], sleep = async (ms) => { waited.push(ms); };
 function bakedAnswerFor(method, target) {
   if (target === "/rules" && baked.left.delete("rules")) return "rules";
   if (target.startsWith("/state?") && baked.left.delete("state")) return "state";
@@ -330,6 +331,7 @@ function bakedAnswerFor(method, target) {
     assert.equal(own('{"own":"rules"}'), false);
     assert.deepEqual(await rules, { own: "rules" });
   }
+  assert.ok(waited.includes(WORLD_FILE_LATE_MS), "the file has a little longer than the engine");
 
   // 3. Dropped in-flight readAhead marks pending raw -> skips JSON.parse and report.patchFrames.
   const ans = { seed: 7, turn: 1, frame_sequence: 0, ai_reasoning: { cursor: 2 }, spectate: true, pace: 0 };

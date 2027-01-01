@@ -1936,7 +1936,7 @@ class TheDedicatedDisplayShowsTheHud(unittest.TestCase):
         overview = overview[:overview.index("\n}\n")]
         self.assertIn('class="victory-track" data-key="${track.id}"', overview)
         self.assertIn('data-key="${player.id}" data-victory-focus=', overview)
-        self.assertIn('new Set(["hidden", "style", "data-fit-clipped"])', source)
+        self.assertIn('new Set(["hidden", "style", "data-fit-clipped", "data-away"])', source)
         # The planner's clock orders the paths everywhere but the dedicated
         # display, which keeps its own meter ranking.
         self.assertIn("rankVictoryTracksBySoonest(enabledVictoryTracks, contenders);", overview)

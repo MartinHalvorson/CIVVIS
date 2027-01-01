@@ -125,7 +125,7 @@ check("and gives no order", #(world.requests or {}), 0)
 local opening = assert(source:match("\nlocal function beginTurn%(player, pid, turn%)\n(.-)\nend\n"))
 local cancel = assert(opening:find("CivvisBoard.cancelQueuedPaths(player, pid, turn)", 1, true))
 local clear = assert(opening:find("CivvisK.disperseClan(unit, turn)", 1, true))
-local tiles = assert(opening:find("exportTiles(player, pid, turn);", 1, true))
+local tiles = assert(opening:find("CivvisTiles.publish(player, pid, turn);", 1, true))
 check("walks are called off, clans dispersed, then the board goes out", cancel < clear and clear < tiles, true)
 local arrival = assert(source:match("\n\t\tUnitMoveComplete = function%(player, unitId%)\n(.-)\n\t\tend,"))
 check("a unit that has arrived is asked before its next order",

@@ -897,12 +897,12 @@ fn browser_does_not_shade_tiles_based_on_unit_presence() {
 fn browser_paints_every_movement_trail_in_its_owners_jersey() {
     for contract in [
         "function strokeUnitTrail(points, color, trim, alpha) {",
-        "function strokeUnitTailRoute(points, color, trim, alpha, future = false) {",
-        "function strokePlanetTailRoute(points, color, trim, alpha, future = false) {",
+        "function strokeUnitTailRoute(points, color, trim, alpha, future = false, tip = true) {",
+        "function strokePlanetTailRoute(points, color, trim, alpha, future = false, tip = true) {",
         "strokeUnitTrail(trailPoints, pcol(u.owner), pcol2(u.owner),",
         "strokeUnitTailRoute(points, pcol(trail.owner), pcol2(trail.owner),",
         "const color = pcol(trail.owner), trim = pcol2(trail.owner);",
-        "if (run.length > 1) strokePlanetTailRoute(run, color, trim, alpha, trail.future);",
+        "if (run.length > 1) strokePlanetTailRoute(run, color, trim, alpha, trail.future, tip);",
         // Both layers ride the same head-to-tail ramp, so a fading route
         // stays two jersey colours instead of collapsing to its outline.
         "function trailRamp(points, hex, from, to) {",
@@ -7534,13 +7534,13 @@ fn browser_lets_the_turn_plate_widen_into_two_columns() {
         "const TURN_PLATE_SPLIT_WIDTH = 252;",
         "const TURN_PLATE_AUTO_WIDE_HUD_WIDTH = 1500;",
         "const TURN_PLATE_AUTO_WIDE_MAX_WIDTH = 304;",
-        "function automaticTurnPlateWidth() {",
-        "function syncTurnPlateWidth() {",
-        "const desired = turnPlateWidth ?? automaticTurnPlateWidth();",
+        "function automaticTurnPlateWidth(hudWidth) {",
+        "function syncTurnPlateWidth(hudWidth = null) {",
+        "const desired = turnPlateWidth ?? automaticTurnPlateWidth(hudWidth);",
         "const turnPlateSizeObserver = typeof ResizeObserver === \"function\"",
         "turnPlateSizeObserver?.observe(hud);",
         "function applyTurnPlateWidth(width, persist = true) {",
-        "function turnPlateMaxWidth() {",
+        "function turnPlateMaxWidth(hudWidth = ",
         "data-turn-plate-seam role=\"separator\"",
         "beginTurnPlateSeamGesture(event);",
         "syncTurnPlateWidth();",
@@ -15948,15 +15948,16 @@ fn the_map_area_is_a_rectangle_the_viewer_can_set() {
     // Every place a panel or an overlay moves refits a fitted area.
     assert_eq!(
         EMBEDDED_INDEX.matches("refitMapAreaToChrome();").count(),
-        10,
-        "a fitted map area follows the standings, the overlay switches, \
+        11,
+        "a fitted map area follows the standings (asked before their first \
+             write, and after it if a box moved), the overlay switches, \
              both HUD layout paths, a HUD section fold, the two the Civ 6 \
              arrangement adds — taking that arrangement up or putting it \
              down, and opening or closing the rankings report behind it — \
              the build tag lifting the minimap it stands under, and a live \
              game opening its standings and victory tracker \
-             (`showLiveStandings`): ten call sites; an eleventh means a new \
-             one belongs in this count, a ninth means one was dropped"
+             (`showLiveStandings`): eleven call sites; a twelfth means a new \
+             one belongs in this count, a tenth means one was dropped"
     );
 }
 
