@@ -177,15 +177,23 @@ impl Ground {
                 }
             })
         };
+        // `tough`: from the turn on that `stop` names, a unit that is gone or hurt breaks
+        // no plan. Its own orders fall away with it.
+        let tough = told("tough") && stop().is_some_and(|end| view.turn >= end);
         if (!lenient && self.own != now.own) || (lenient && gone()) {
-            return Some("units");
-        }
-        if self
+            if !tough {
+                return Some("units");
+            }
+            count_ground("tough: units", view.turn);
+        } else if self
             .hurt
             .iter()
             .any(|(id, hp)| now.hurt.get(id).is_some_and(|is| is + 10 < *hp))
         {
-            return Some("hurt");
+            if !tough {
+                return Some("hurt");
+            }
+            count_ground("tough: hurt", view.turn);
         }
         if self.cities.len() != now.cities.len()
             || self
@@ -200,6 +208,10 @@ impl Ground {
         }
         if !lenient && self.open != now.open {
             return Some("open");
+        }
+        // `latenear`: from that turn on no enemy breaks a plan either.
+        if told("latenear") && stop().is_some_and(|end| view.turn >= end) {
+            return None;
         }
         let near = near();
         let close = |spot: Pos| {
