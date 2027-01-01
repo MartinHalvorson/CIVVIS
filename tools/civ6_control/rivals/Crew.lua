@@ -96,7 +96,13 @@ local function enemyNear(player, plot)
             if at and sight and sight:IsVisible(at:GetX(), at:GetY()) then
                 for _, unit in ipairs(Units.GetUnitsInPlotLayerID(at:GetX(), at:GetY(), MapLayers.ANY) or {}) do
                     local owner, kind = unit:GetOwner(), GameInfo.Units[unit:GetType()]
-                    if owner ~= id and sight:IsUnitVisible(unit) and kind and ((kind.Combat or 0) > 0 or (kind.RangedCombat or 0) > 0)
+                    local dyn = unit.GetCombat and (unit:GetCombat() or 0) or 0
+                    local rdyn = unit.GetRangedCombat and (unit:GetRangedCombat() or 0) or 0
+                    local fc = kind and kind.FormationClass
+                    local combat = kind and ((kind.Combat or 0) > 0 or (kind.RangedCombat or 0) > 0
+                        or dyn > 0 or rdyn > 0
+                        or fc == "FORMATION_CLASS_LAND_COMBAT" or fc == "FORMATION_CLASS_NAVAL")
+                    if owner ~= id and sight:IsUnitVisible(unit) and combat
                         and (Players[owner]:IsBarbarian() or diplo:IsAtWarWith(owner)) then return true end
                 end
             end
@@ -150,6 +156,17 @@ local function mayStrike(diplo, owner)
     return other:IsMajor() and other:IsHuman() and not civvisSeat(owner) and diplo:CanDeclareWarOn(owner)
 end
 
+local function meleeCombat(unit, kind)
+    if not kind then return false end
+    if (kind.Combat or 0) > 0 or (unit.GetCombat and (unit:GetCombat() or 0) > 0) then return true end
+    return kind.FormationClass == "FORMATION_CLASS_LAND_COMBAT" or kind.FormationClass == "FORMATION_CLASS_NAVAL"
+end
+
+local function anyCombat(unit, kind)
+    return meleeCombat(unit, kind) or kind ~= nil and ((kind.RangedCombat or 0) > 0
+        or (unit.GetRangedCombat and (unit:GetRangedCombat() or 0) > 0))
+end
+
 local watch = {}
 local function look(id, own, at, sight, diplo)
     local x, y = at:GetX(), at:GetY()
@@ -158,7 +175,7 @@ local function look(id, own, at, sight, diplo)
     if not units or not units[1] then return end
     for _, unit in ipairs(units) do
         local owner, kind = unit:GetOwner(), GameInfo.Units[unit:GetType()]
-        if owner ~= id and kind and ((kind.Combat or 0) > 0 or (kind.RangedCombat or 0) > 0) and sight:IsUnitVisible(unit) then
+        if owner ~= id and anyCombat(unit, kind) and sight:IsUnitVisible(unit) then
             local foe = Players[owner]:IsBarbarian() and kind.PromotionClass ~= "PROMOTION_CLASS_RECON" or diplo:IsAtWarWith(owner)
             local calm = not foe and mayStrike(diplo, owner)
             if foe or calm then own.last[owner .. "," .. unit:GetID()] = {x = x, y = y, field = kind.Domain, turn = own.turn, calm = calm} end
@@ -170,7 +187,7 @@ end
 function holds(player, plot)
     for _, unit in ipairs(Units.GetUnitsInPlotLayerID(plot:GetX(), plot:GetY(), MapLayers.ANY) or {}) do
         local kind = GameInfo.Units[unit:GetType()]
-        if unit:GetOwner() == player:GetID() and kind and (kind.Combat or 0) > 0 and unit:GetDamage() < 50 then return true end
+        if unit:GetOwner() == player:GetID() and meleeCombat(unit, kind) and unit:GetDamage() < 50 then return true end
     end
     return false
 end
@@ -262,16 +279,48 @@ end
 
 -- What the unit panel offers a Builder where it stands (UnitPanel.lua:548-570), and the best of
 -- it: what the resource needs, or else a Mine, a Lumber Mill, the game's own advice or a Farm.
+-- Skip Monopolies Industries/Corporations (KublaiKhan_Vietnam_Monopolies_MODE.xml:818-853),
+-- Zombie Defense zero-yield traps/barricades (GranColombia_Maya_ZombieDefense_MODE.xml),
+-- Vampire Castles, and engineer forts/silos so Builders never waste charges on non-yield tiles.
+local offeredSkip
+local function skipOfferedImprovement(row)
+    if not row then return true end
+    if not offeredSkip then
+        offeredSkip = {
+            IMPROVEMENT_INDUSTRY = true,
+            IMPROVEMENT_CORPORATION = true,
+            IMPROVEMENT_TRAP = true,
+            IMPROVEMENT_BARRICADE = true,
+            IMPROVEMENT_MAKESHIFT_TRAP = true,
+            IMPROVEMENT_MODERN_TRAP = true,
+            IMPROVEMENT_VAMPIRE_CASTLE = true,
+            IMPROVEMENT_FORT = true,
+            IMPROVEMENT_AIRSTRIP = true,
+            IMPROVEMENT_MISSILE_SILO = true,
+            IMPROVEMENT_MOUNTAIN_TUNNEL = true,
+        }
+        if GameInfo.Improvements_MODE then
+            for modeRow in GameInfo.Improvements_MODE() do
+                if modeRow.Industry or modeRow.Corporation then
+                    offeredSkip[modeRow.ImprovementType] = true
+                end
+            end
+        end
+    end
+    return offeredSkip[row.ImprovementType] == true
+end
+
 local function offered(unit)
     local ask = {[UnitOperationTypes.PARAM_X] = unit:GetX(), [UnitOperationTypes.PARAM_Y] = unit:GetY()}
     local can, found = UnitManager.CanStartOperation(unit, UnitOperationTypes.BUILD_IMPROVEMENT, nil, ask, true)
     local names, first = {}, nil
     for _, kind in ipairs(can and found and found[UnitOperationResults.IMPROVEMENTS] or {}) do
         local row = GameInfo.Improvements[kind]
-        if row then names[row.ImprovementType], first = row, first or row end
+        if row and not skipOfferedImprovement(row) then names[row.ImprovementType], first = row, first or row end
     end
     -- For "none" the game gives a number that is no improvement.
-    local best = first and GameInfo.Improvements[found[UnitOperationResults.BEST_IMPROVEMENT] or -1]
+    local advised = first and GameInfo.Improvements[found[UnitOperationResults.BEST_IMPROVEMENT] or -1]
+    local best = advised and not skipOfferedImprovement(advised) and advised or nil
     if Map.GetPlot(unit:GetX(), unit:GetY()):GetResourceType() < 0 then
         best = names.IMPROVEMENT_MINE or names.IMPROVEMENT_LUMBER_MILL or best or names.IMPROVEMENT_FARM
     end
