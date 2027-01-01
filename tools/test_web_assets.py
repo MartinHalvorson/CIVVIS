@@ -5398,10 +5398,18 @@ for (let month = 0; month < 12; month++) {
     `month ${month} reads ${day.short} / ${day.full}`);
 }
 expect(simulationStatsStart(new Date(2026, 11, 4, 12).getTime()).short === "Dec 4", "December 4");
-// Victory types, Strategies, Civs: the three views in that order.
+// The first view opens by default. Switching views still saves the choice.
 const views = [...summary().markup.matchAll(/data-sim-stats-view="([a-z]+)"/g)].map(match => match[1]);
-expect(views.join() === "victories,strategies,civs", `the views stand as ${views}`);
-expect(Object.keys(SIM_STATS_VIEWS).join() === "victories,strategies,civs", "the table's order");
+expect(views.join() === "strategies,victories,civs", `the views stand as ${views}`);
+const pressedView = () => [...summary().markup.matchAll(/data-sim-stats-view="([a-z]+)" aria-pressed="true"/g)]
+  .map(match => match[1]).join();
+expect(pressedView() === "strategies", "Strategies should open by default");
+for (const view of ["victories", "civs"]) {
+  rememberSimStatsView(view);
+  expect(pressedView() === view && stored[SIM_STATS_VIEW_KEY] === view, `did not select and save ${view}`);
+}
+rememberSimStatsView("unknown");
+expect(pressedView() === "strategies", "an unknown view should fall back to Strategies");
 console.log("arena stats checks passed");
 """
 
@@ -5413,8 +5421,8 @@ class ArenaStatsNameTheProductAndTheDayTheRecordBegan(unittest.TestCase):
     format. so it doesn't look like a record": "12-04 start" read as a 12–4
     record beside the ledger's own records. Later that day: "drop Dec 6 starts
     from the arena stats. lets just reclaim the space": the day leaves the
-    summary's line and is its tooltip only. Also that day: "have victory types,
-    strategies, civs all on the same line in that order", and "lest put arena
+    summary's line and is its tooltip only. The views share one line, with
+    Strategies first by default. The panel sits below the tracker: "lest put arena
     stats below victory tracker. bottom third for arena stats. top two thirds
     for victory tracker".
 
@@ -6947,7 +6955,6 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
             '  players: [{id: 0, civ: "Rome", ai_username: "LeapOfFaith"}, {id: 1, civ: "Greece"}] };\n'
             + arena
             + '\nrecordSimulationResult(state, "g1", [0]);\n'
-            + 'rememberSimStatsView("strategies");\n'
             + 'const html = simulationStatsSection();\n'
             + 'assert.ok(html.includes("LeapOfFaith (Elo 1680) — 1 win, 0 losses · Races for a Great Prophet and sends Apostles."), html);\n'
         )
