@@ -9,6 +9,15 @@
 
 use super::*;
 
+/// Trial only, set once by `clock_export --price`: 1 and 3 keep a computer player from
+/// selling a person a Great Work that the person asks for, 2 and 3 its Open Borders, and
+/// with 4 it waits for no gap between its offers to a person.
+pub static TRIAL_PRICE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub(in crate::game) fn trial_price() -> u8 {
+    TRIAL_PRICE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// `AI_TURNS_BETWEEN_FRIENDSHIP_OFFERS`
 const BETWEEN_FRIENDSHIP_OFFERS: u32 = 5;
 /// `AI_TURNS_BETWEEN_PEACE_OFFERS`
@@ -53,6 +62,9 @@ impl Game {
 
     /// Whether `action` is an offer to a person that `pid` makes too soon after its last.
     pub(in crate::game) fn offers_too_soon(&self, pid: usize, action: &Action) -> bool {
+        if trial_price() == 4 {
+            return false;
+        }
         let Some((last_offer, gap)) = self.offer_to_a_person(pid, action) else {
             return false;
         };

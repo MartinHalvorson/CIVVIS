@@ -6502,6 +6502,15 @@ impl Game {
         if offer.is_empty() || (to < self.players.len() && self.is_at_war(from, to)) {
             return Err("invalid trade terms".into());
         }
+        // Trial only (`TRIAL_PRICE`): what a person asks a computer player for.
+        if self.is_human_seat(from) && !self.is_human_seat(to) {
+            let price = super::gaps_between_offers::trial_price();
+            if (matches!(price, 1 | 3) && !request.great_works.is_empty())
+                || (matches!(price, 2 | 3) && request.open_borders)
+            {
+                return Err("they do not sell that to you".into());
+            }
+        }
         let bears_damage = |city: &u32| self.city_bears_damage(&self.cities[city]);
         self.goods_can_change_hands(from, to, offer, request)?;
         // "Not offered": only a peace moves a damaged city, or one whose loser gets it back.
@@ -6840,6 +6849,23 @@ impl Game {
         request: &DealItems,
     ) {
         self.drop_spent_deal_quotes(from, to, offer, request);
+        // Trial only: what each side got, and who asked for it.
+        for (taker, asked, goods) in [(from, "asked", request), (to, "offered", offer)] {
+            let works: i64 = goods.great_works.values().map(|n| i64::from(*n)).sum();
+            let goods = [
+                ("works", works),
+                ("borders", i64::from(goods.open_borders)),
+                ("favor", goods.diplomatic_favor as i64),
+                ("gold", goods.gold as i64),
+                ("resources", goods.resources.len() as i64),
+            ];
+            for (good, amount) in goods.into_iter().filter(|(_, amount)| *amount != 0) {
+                *self.players[taker]
+                    .counters
+                    .entry(format!("trial:{asked}:{good}"))
+                    .or_insert(0) += amount;
+            }
+        }
 
         self.transfer_gold(from, to, offer.gold);
         self.transfer_gold(to, from, request.gold);

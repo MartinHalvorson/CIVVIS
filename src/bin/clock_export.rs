@@ -518,6 +518,7 @@ fn main() {
         "--games",
         "--jobs",
         "--start-seed",
+        "--price",
         "--every",
         "--field",
         "--roster",
@@ -549,6 +550,9 @@ fn main() {
     let jobs: usize = number(&args, "--jobs", "1");
     let first_seed: u64 = number(&args, "--start-seed", "20261222000000");
     let every: u32 = number(&args, "--every", "5");
+    // Trial only: see `TRIAL_PRICE`.
+    let price: u8 = number(&args, "--price", "0");
+    civvis::game::TRIAL_PRICE.store(price, std::sync::atomic::Ordering::Relaxed);
     let field = option(&args, "--field", "site");
     let speed_id = option(&args, "--speed", "online");
     let difficulty = option(&args, "--difficulty", "prince");
@@ -928,6 +932,10 @@ fn main() {
             "victory": game.victory_type,
             "alive": majors.iter().map(|&pid| game.players[pid].alive).collect::<Vec<_>>(),
             "pulse": pulse, "samples": samples, "holdouts": faith_trace,
+            "trades": majors.iter().map(|&pid| game.players[pid].counters.iter()
+                .filter(|(name, _)| name.starts_with("trial:"))
+                .map(|(name, n)| (name.to_string(), json!(*n)))
+                .collect::<serde_json::Map<String, Value>>()).collect::<Vec<_>>(),
             "condemned": majors.iter().map(|&pid| game.players[pid].counters.iter()
                 .filter(|(name, _)| name.starts_with("condemned:"))
                 .map(|(_, n)| *n).sum::<i64>()).collect::<Vec<_>>(),

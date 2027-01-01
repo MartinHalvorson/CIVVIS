@@ -808,6 +808,7 @@ use fair_trade::{LEAST_SHARE, SPARE_LUXURY};
 /// How long a rival waits between its offers to a person. See
 /// `game/gaps_between_offers.rs`.
 mod gaps_between_offers;
+pub use gaps_between_offers::TRIAL_PRICE;
 /// The extra units a computer player opens with. See `game/start_units.rs`.
 mod start_era;
 mod start_units;
