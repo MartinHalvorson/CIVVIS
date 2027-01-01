@@ -89,6 +89,23 @@
 //! to [`RUNAWAY`] times its Tourism, on top of the field and not at its neighbours'
 //! cost, and the field of a game without one goes down to [`NO_RUNAWAY`] of its
 //! Tourism, which keeps the median game where it was read.
+//!
+//! **A table of ten makes its whole Science, and no rival runs away with it
+//! (2027-01-01).** Eleven filmed games against 720 simulated ones. The chairs
+//! held a quarter fewer citizens than the filmed rivals (77 against 102 at turn
+//! 100), so at the filmed yields a citizen the field made 14 to 26% less Science
+//! to turn 100. The marks of a table of ten ([`RHAI_AMONG_TEN`]) are therefore
+//! what a chair's citizen has to make for the field to make the filmed total. And
+//! the five filmed rivals stay about as far apart in Science from turn 60 to 110
+//! (log spread .32 to .35), where the chairs went from .32 to .64: at turn 140 the
+//! leader made 2.4 times the mean, on film 1.6. So from turn 60 on each rival's
+//! Science is drawn towards the field's mean ([`SCIENCE_APART`]): who leads still
+//! leads, and the field makes the same. Their Culture and Tourism follow the
+//! films in the same way ([`CULTURE_APART`], [`TOURISM_APART`]): the chairs' best
+//! made 2.7 times the mean Tourism on turn 80 and the filmed best 1.6 times, so
+//! at the series' own 150 Tourism a visitor a chair won by Culture ten turns and
+//! more before any filmed rival had. The marks are read on the lobby the series
+//! plays (`gene_screen --lobby`), on the ground its map script lays.
 use super::Game;
 use crate::rules::Yields;
 use serde::{Deserialize, Serialize};
@@ -133,7 +150,15 @@ pub struct RivalYieldCurve {
     /// field has gone down to [`NO_RUNAWAY`].
     #[serde(default, skip_serializing_if = "is_none_of_it")]
     pub run: f64,
+    /// What each of the first seats' Science, Culture and Tourism are of the
+    /// field's, at a table of ten whose rivals have begun to part; see
+    /// [`SCIENCE_APART`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shares: Option<[[f64; SEATS]; 3]>,
 }
+
+/// The seats [`RivalYieldCurve::shares`] has room for.
+const SEATS: usize = 16;
 
 fn is_none_of_it(parted: &f64) -> bool {
     *parted == 0.0
@@ -162,6 +187,7 @@ impl Default for RivalYieldCurve {
             runaway_from: None,
             runaway: None,
             run: 0.0,
+            shares: None,
         }
     }
 }
@@ -190,14 +216,26 @@ impl RivalYieldCurve {
         }
     }
 
+    /// What seat `pid`'s Science, Culture and Tourism are of the field's.
+    fn shares_of(&self, pid: usize) -> [f64; 3] {
+        self.shares.map_or([1.0; 3], |shares| {
+            shares.map(|of| of.get(pid).copied().unwrap_or(1.0))
+        })
+    }
+
     /// What this game's field makes of the live median in Science, Culture and
-    /// Tourism.
-    fn field_levels(&self) -> [f64; 3] {
+    /// Tourism, at a table of `ten` or another.
+    fn field_levels(&self, ten: bool) -> [f64; 3] {
         let [science, culture] = self.levels;
+        let spread = if ten {
+            FIELD_SPREAD_AMONG_TEN
+        } else {
+            FIELD_SPREAD
+        };
         [
-            science * FIELD_SPREAD[0],
-            culture * FIELD_SPREAD[1],
-            culture * FIELD_SPREAD[2],
+            science * spread[0],
+            culture * spread[1],
+            culture * spread[2],
         ]
         .map(crate::math::exp)
     }
@@ -223,6 +261,42 @@ pub(super) fn level(draw: u64) -> f64 {
 /// The log spread of a live Deity field's Science, Culture and Tourism a citizen
 /// from game to game (39 games on turn 100, 33 on turns 80 and 125).
 const FIELD_SPREAD: [f64; 3] = [0.19, 0.26, 0.35];
+/// The same of the filmed field at a table of ten (10 games, turns 80 to 125).
+const FIELD_SPREAD_AMONG_TEN: [f64; 3] = [0.11, 0.31, 0.35];
+
+/// How far apart the filmed rivals of a table of ten lie in Science, over how
+/// far the chairs do left alone (10 films and 960 simulated games): the power a
+/// chair's Science over the field's mean is raised to, by Online turn. At it the
+/// best of the five makes as many times their mean as on film.
+const SCIENCE_APART: [(f64, f64); 5] = [
+    (60.0, 0.95),
+    (80.0, 0.78),
+    (100.0, 0.62),
+    (125.0, 0.59),
+    (150.0, 0.42),
+];
+
+/// The same for their Culture, on top of [`CULTURE_SHARES`]: the filmed rivals
+/// part later and then go further.
+const CULTURE_APART: [(f64, f64); 5] = [
+    (60.0, 1.0),
+    (80.0, 0.78),
+    (100.0, 0.88),
+    (125.0, 1.12),
+    (150.0, 0.95),
+];
+
+/// The same for their Tourism. The best filmed rival makes 1.6 times the mean to
+/// turn 90 and 2.8 times on turn 125. The chairs' best made 2.6 times from turn
+/// 50 on, and won by Culture from turn 117.
+const TOURISM_APART: [(f64, f64); 6] = [
+    (40.0, 1.0),
+    (60.0, 0.30),
+    (80.0, 0.30),
+    (100.0, 0.43),
+    (125.0, 0.87),
+    (150.0, 0.75),
+];
 
 /// The Culture a citizen of the five rivals of a live Deity game makes, over what
 /// they make alike: the middle of each fifth of the spread the chairs lack.
@@ -356,34 +430,38 @@ const RHAI_TOURISM: [(f64, f64); 8] = [
     (175.0, 3.41),
 ];
 
-/// The yields a citizen of a live RHAI v5.224 rival at a filmed table of ten ("Series 4" and "Series 5": Large Pangaea, Emperor,
-/// Online speed, no Barbarians, five CIVVIS seats): six games of 2026-12-28 and
-/// 12-29, 30 rivals to turn 100, 22 at turn 130 and 10 at turn 150, where it
-/// stays flat.
+/// What a chair's citizen makes at a table of ten (Large Pangaea, Emperor,
+/// Online speed, no Barbarians, five CIVVIS seats) where the field makes what
+/// RHAI v5 does on film: eleven "Series 5" games of 2026-12-29 to 2027-01-01,
+/// ten of them played to turn 125, six to turn 140 and three to turn 150, where
+/// it stays flat. A filmed citizen makes less, and there are more of them: 1.3
+/// times the chairs' to turn 110 and 1.2 times at turn 150. Production was last
+/// public in the films of 12-28 and 12-29.
 const RHAI_AMONG_TEN: Marks = [
-    (30.0, [4.17, 1.21, 0.87]),
-    (40.0, [4.40, 1.25, 0.85]),
-    (50.0, [4.46, 1.42, 0.81]),
-    (60.0, [4.65, 1.45, 0.92]),
-    (80.0, [5.48, 1.62, 1.09]),
-    (100.0, [7.39, 1.63, 1.49]),
-    (125.0, [9.45, 2.28, 2.30]),
-    (150.0, [10.65, 3.24, 3.01]),
-    (175.0, [10.65, 3.24, 3.01]),
-    (225.0, [10.65, 3.24, 3.01]),
+    (30.0, [5.10, 1.80, 0.89]),
+    (40.0, [5.80, 1.62, 1.00]),
+    (50.0, [6.00, 1.71, 1.01]),
+    (60.0, [6.00, 1.62, 1.05]),
+    (80.0, [7.00, 1.63, 1.01]),
+    (100.0, [8.60, 1.51, 1.16]),
+    (125.0, [10.30, 2.02, 1.68]),
+    (150.0, [11.30, 2.42, 2.16]),
+    (175.0, [11.30, 2.42, 2.16]),
+    (225.0, [11.30, 2.42, 2.16]),
 ];
 
-/// Their Tourism, the same six games, at what [`RHAI_TOURISM`] reads.
-const RHAI_TOURISM_AMONG_TEN: [(f64, f64); 9] = [
-    (40.0, 0.30),
-    (50.0, 0.32),
-    (60.0, 0.40),
-    (80.0, 0.50),
-    (100.0, 0.93),
-    (110.0, 1.28),
-    (120.0, 1.81),
-    (130.0, 2.82),
-    (140.0, 4.90),
+/// Their Tourism, the same games, read the same way.
+const RHAI_TOURISM_AMONG_TEN: [(f64, f64); 10] = [
+    (40.0, 0.45),
+    (50.0, 0.37),
+    (60.0, 0.47),
+    (80.0, 0.49),
+    (100.0, 0.70),
+    (110.0, 0.94),
+    (120.0, 1.16),
+    (130.0, 2.02),
+    (140.0, 3.37),
+    (150.0, 4.50),
 ];
 
 /// What the yields a citizen of RHAI v5 in a two-player game are of the curve
@@ -502,14 +580,43 @@ fn on_marks(marks: &[(f64, f64)], turn: f64) -> Option<f64> {
     Some(low + (high - low) * (turn - from) / (to - from))
 }
 
+/// What each seat's Science is to be of the field's, so that the rivals who make
+/// `made` at the shares `now` lie `apart` of their distance from each other
+/// and make the same together. One for a seat that makes none.
+fn evened(made: &[f64], now: [f64; SEATS], apart: f64) -> [f64; SEATS] {
+    let mut own = [0.0; SEATS];
+    for (own, (made, share)) in own.iter_mut().zip(made.iter().zip(now)) {
+        *own = made / share;
+    }
+    let drawn = own.map(|own| {
+        if own > 0.0 {
+            crate::math::powf(own, apart)
+        } else {
+            0.0
+        }
+    });
+    let (all, all_drawn) = (own.iter().sum::<f64>(), drawn.iter().sum::<f64>());
+    std::array::from_fn(|seat| {
+        if own[seat] > 0.0 {
+            (drawn[seat] / own[seat] * all / all_drawn).clamp(BOUNDS.0, BOUNDS.1)
+        } else {
+            1.0
+        }
+    })
+}
+
 impl Game {
     /// `pct`, the rung's bonus, with the field's factor on top.
     pub(super) fn on_the_live_curve(&self, pid: usize, mut pct: Yields) -> Yields {
         if let Some(curve) = self.ai_yield_curve {
             let scale = |bonus: f64, factor: f64| (100.0 + bonus) * factor - 100.0;
             pct.production = scale(pct.production, curve.production);
-            pct.science = scale(pct.science, curve.science);
-            pct.culture = scale(pct.culture, curve.culture * self.culture_share(pid));
+            let [science, culture, _] = curve.shares_of(pid);
+            pct.science = scale(pct.science, curve.science * science);
+            pct.culture = scale(
+                pct.culture,
+                curve.culture * culture * self.culture_share(pid),
+            );
         }
         pct
     }
@@ -550,7 +657,7 @@ impl Game {
         match self.ai_yield_curve {
             Some(curve) if self.calibrated_rival_seat(pid) => {
                 let share = self.culture_share(pid);
-                curve.tourism * share * share * self.runaway_factor(pid)
+                curve.tourism * curve.shares_of(pid)[2] * share * share * self.runaway_factor(pid)
             }
             _ => 1.0,
         }
@@ -575,7 +682,7 @@ impl Game {
         if curve.rhai && majors >= 4 && (order >= 7 || ten) {
             let along = (online_turn - PARTING.0) / (PARTING.1 - PARTING.0);
             curve.parted = along.clamp(0.0, 1.0);
-            let [science, culture, tourism] = curve.field_levels();
+            let [science, culture, tourism] = curve.field_levels(ten);
             live[1] *= science;
             live[2] *= culture;
             tourism_level = tourism;
@@ -588,6 +695,7 @@ impl Game {
             }
         }
         let mut culture_of = vec![0.0; self.players.len()];
+        let mut science_of = vec![0.0; self.players.len()];
         let (mut citizens, mut made) = (0.0, [0.0; 3]);
         {
             // One reading of the board for the whole pass: what a city reads of
@@ -601,6 +709,7 @@ impl Game {
                     made[1] += yields.science;
                     made[2] += yields.culture;
                     culture_of[city.owner] += yields.culture;
+                    science_of[city.owner] += yields.science;
                 }
             }
         }
@@ -609,6 +718,29 @@ impl Game {
                 .filter(|&pid| culture_of[pid] > 0.0)
                 .max_by(|&a, &b| culture_of[a].total_cmp(&culture_of[b]))
                 .map(|pid| pid as u8);
+        }
+        if ten {
+            let tourism_of: Vec<f64> = (0..self.players.len())
+                .map(|pid| {
+                    if self.calibrated_rival_seat(pid) && self.players[pid].alive {
+                        self.tourism_per_turn(pid)
+                    } else {
+                        0.0
+                    }
+                })
+                .collect();
+            let apart = [
+                on_marks(&SCIENCE_APART, online_turn),
+                on_marks(&CULTURE_APART, online_turn),
+                on_marks(&TOURISM_APART, online_turn),
+            ];
+            let made = [&science_of, &culture_of, &tourism_of];
+            if apart.iter().any(Option::is_some) {
+                let now = curve.shares.unwrap_or([[1.0; SEATS]; 3]);
+                curve.shares = Some(std::array::from_fn(|i| {
+                    apart[i].map_or(now[i], |apart| evened(made[i], now[i], apart))
+                }));
+            }
         }
         let factors = [
             &mut curve.production,
