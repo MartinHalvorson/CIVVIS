@@ -50,7 +50,8 @@
 //! there a seat with no assigned lane opens on a race on turn 1 and keeps it, so
 //! industry is only how it gets there. ProdMaxxer opens on no race: it builds
 //! until the opening closes and names its victory then: on turn 120 Online, or on
-//! turn 75 above Prince among several rivals. With two, three, four or six
+//! turn 75 above Prince among several rivals (a live seat at a large table
+//! without Barbarians alone). With two, three, four or six
 //! civilizations it may name one at turn 75 and play for it beside the industry:
 //! the one that decides a duel, Diplomacy among three, four or six with every
 //! victory open, or Culture among four at Prince
@@ -152,10 +153,14 @@ impl AdvancedAi {
     /// ([`Self::industry_feeds`]). From King to Deity it won 175 of 1,200 games so
     /// and 96 on the same maps at turn 120. With Science named on turn 75 and the
     /// citizens still on Production it won 143 (`docs/PRODUCTION_FIRST.md`).
+    ///
+    /// A live seat does so at a large table without Barbarians alone, the filmed
+    /// one of ten: 49 of 1,444 seats won so and 30 of 1,436 at turn 120, with
+    /// every seat bound by the live rules.
     fn production_first_share(&self, g: &Game, pid: usize) -> f64 {
         let sooner = self.plays_industry_first
             && !Self::on_level_terms(g)
-            && !self.plays_as_a_live_seat(g, pid)
+            && (!self.plays_as_a_live_seat(g, pid) || self.large_no_barbarians_planning_game(g))
             && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
             && self.industry_feeds(g, pid).is_none();
         if sooner {
