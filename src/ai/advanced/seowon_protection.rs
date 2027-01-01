@@ -12,6 +12,7 @@ use crate::game::adjacency::PlanAssumption;
 use crate::game::{Game, Item};
 use crate::name::Name;
 use crate::rules::Yields;
+use crate::world::Tile;
 use crate::Pos;
 use std::collections::BTreeSet;
 
@@ -44,8 +45,7 @@ impl AdvancedAi {
         if tile.district.is_some() || tile.district_foundation.is_some() {
             return 0.0;
         }
-        let mut placed = tile.clone();
-        placed.district = Some(district);
+        let mut placed: Option<Tile> = None;
         let assume = PlanAssumption {
             city_center: None,
             foundations: true,
@@ -84,12 +84,16 @@ impl AdvancedAi {
                 Some(&assume),
                 track_threshold.then_some(&mut before_sources),
             );
+            let placed = placed.get_or_insert_with(|| Tile {
+                district: Some(district),
+                ..tile.clone()
+            });
             let after = g.district_adjacency_beside(
                 crate::name!("seowon"),
                 seowon_pos,
                 assume,
                 track_threshold.then_some(&mut after_sources),
-                &placed,
+                placed,
             );
             loss += (self.yield_value(before, lane) - self.yield_value(after, lane)).max(0.0);
             if track_threshold {
