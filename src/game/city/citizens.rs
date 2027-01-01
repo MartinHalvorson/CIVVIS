@@ -872,7 +872,23 @@ impl Game {
             }
         }
 
+        let was_kept = self.memo.housing.get(&city.id).is_some();
         let housing_headroom = self.city_housing(city) - city.pop as f64;
+        if self.turn >= 110 {
+            let (fresh, coastal) = self.city_water(city);
+            let parts = self.city_housing_sources(city);
+            let h = housing_headroom;
+            eprintln!(
+                "HSG {} {} {} w{} b{} d{} i{} c{} o{} pop{} own{} reads{} acting{}",
+                u8::from(was_kept),
+                if h >= 5.0 { 2 } else if h > 1.0 { 1 } else { 0 },
+                h,
+                Game::city_housing_floor(fresh, coastal, false),
+                parts.buildings, parts.districts, parts.improvements, parts.civics, parts.other,
+                city.pop, city.owned_tiles.len(), u8::from(self.query_memo.policy_reads_on.get()),
+                u8::from(self.current == city.owner)
+            );
+        }
         let room_to_grow = housing_headroom > 1.0;
         // The policy deck also consumes the record of the cards read by
         // this stage. Keep that record even when Housing settles the choice.
