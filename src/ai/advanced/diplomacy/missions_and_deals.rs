@@ -179,6 +179,7 @@ impl AdvancedAi {
         let denied_trade = denied.filter(|rival| g.peace_treaty_until(pid, *rival).is_none());
         // `foreign-site-buys-the-open-border` reads what the trade slot did.
         let log_before_trade = g.log.len();
+        self.buy_the_wing_its_metal(g, pid);
         self.strategic_bilateral_trade(g, pid, denied_trade, plan.strategy);
         // `science-threat-denial`: a science threat is denounced, on the
         // same primitive. See `advanced/science_threat_denial.rs`.

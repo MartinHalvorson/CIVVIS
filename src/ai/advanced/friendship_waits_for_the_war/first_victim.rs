@@ -40,6 +40,10 @@ struct Terms {
     /// it, and the first turn it may.
     air: usize,
     air_from: u32,
+    /// Aluminum it buys from players at peace until this much is banked.
+    buy: f64,
+    /// Turns of fuel a banked Bomber must have for the wing to count on it.
+    bank: f64,
 }
 
 fn terms() -> Option<&'static Terms> {
@@ -71,6 +75,8 @@ fn terms() -> Option<&'static Terms> {
                 tech: of("tech", 1.0) > 0.0,
                 air: of("air", 0.0) as usize,
                 air_from: of("airfrom", 50.0) as u32,
+                buy: of("buy", 0.0),
+                bank: of("bank", 0.0),
             })
         })
         .as_ref()
@@ -190,6 +196,48 @@ impl AdvancedAi {
         self.plays_first_victim(g)
             .filter(|terms| terms.air > 0 && g.turn >= terms.air_from)
             .map_or(ordinary, |terms| terms.air)
+    }
+
+    /// The wing its bank can train and fly for `bank` turns, when that is
+    /// larger than the one its mines sustain.
+    pub(in crate::ai::advanced) fn wing_on_the_bank(&self, g: &Game, pid: usize, goal: usize) -> usize {
+        let Some(terms) = self.plays_first_victim(g).filter(|terms| terms.bank > 0.0) else { return goal };
+        let Some(spec) = Self::air_surge_bomber(g, pid).map(|bomber| &g.rules.units[bomber]) else { return goal };
+        let Some(metal) = spec.requires_resource else { return goal };
+        let flying = (g.player_unit_ids(pid).into_iter())
+            .filter(|uid| Self::air_surge_is_bomber(g, g.units[uid].kind))
+            .count();
+        let fuel = spec.resource_maintenance * terms.bank;
+        let spare = g.strategic_stockpile(pid, metal) - flying as f64 * fuel;
+        let more = (spare / (spec.resource_cost + fuel)).floor().max(0.0) as usize;
+        goal.max((flying + more).min(8))
+    }
+
+    /// Buys Aluminum for the wing from whoever sells it at peace, from the
+    /// turn the Bomber is at most two technologies away.
+    pub(in crate::ai::advanced) fn buy_the_wing_its_metal(&mut self, g: &mut Game, pid: usize) {
+        let Some(terms) = self.plays_first_victim(g).filter(|terms| terms.buy > 0.0) else { return };
+        if !g.host_observed.is_empty() || Self::air_surge_missing_techs(g, pid) > 2 {
+            return;
+        }
+        let metal = crate::name!("aluminum");
+        for _ in 0..3 {
+            if g.strategic_stockpile(pid, metal) >= terms.buy {
+                return;
+            }
+            let price = |deal: &crate::game::QuickDeal| deal.offer.gold + 25.0 * deal.offer.gold_per_turn;
+            let best = (g.quick_deals(pid).into_iter())
+                .filter(|deal| deal.direction == "buy" && deal.category == "strategic" && deal.item == "aluminum")
+                .min_by(|a, b| price(a).total_cmp(&price(b)).then(a.partner.cmp(&b.partner)));
+            let Some(deal) = best else { return };
+            let (partner, paid) = (deal.partner, price(&deal));
+            if !self.base.close_quick_deal(g, pid, deal) {
+                return;
+            }
+            think!(self.journal(), Economy, Decision,
+                   "Buying Aluminum from {}", g.players[partner].civ;
+                   "first-victim: {paid:.0} Gold; {:.0} banked for the wing", g.strategic_stockpile(pid, metal));
+        }
     }
 
     /// The next weapon the army lacks, in the order it pays.

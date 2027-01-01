@@ -658,6 +658,10 @@ impl AdvancedAi {
     /// The bomber goal the seat plays: [`Self::air_surge_bomber_goal`], read
     /// with `bombers-fly-on-a-small-stock` when that gene is on.
     pub(crate) fn air_wing_bomber_goal(&self, g: &Game, pid: usize) -> usize {
+        self.wing_on_the_bank(g, pid, self.air_wing_mined_goal(g, pid))
+    }
+
+    fn air_wing_mined_goal(&self, g: &Game, pid: usize) -> usize {
         // `air-wing-grows-with-the-aluminum`: the same reading under the
         // grown ceiling.
         if self.air_wing_grows_with_the_aluminum {
