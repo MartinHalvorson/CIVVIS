@@ -151,6 +151,15 @@ fn strategic(name: &str, amount: i64) -> BoardItem {
     }
 }
 
+/// One copy, lent for the deal's turns as a luxury is: what a strategic
+/// resource is outside Gathering Storm ([`Position::strategics_are_copies`]).
+fn strategic_copy(name: &str) -> BoardItem {
+    BoardItem {
+        duration: i64::from(DEAL_TURNS),
+        ..strategic(name, 1)
+    }
+}
+
 /// Gold worth about `price` to the payer: lump when `lump_cap` carries it,
 /// else the fewest Gold a turn (within `income_cap`) with the rest in lump;
 /// `None` when the payer cannot carry it.
@@ -370,7 +379,8 @@ fn candidates_at(prices: &Prices<'_>, partner: &StateRival, history: &History) -
         if fuel.iter().any(|(lot, _)| lot.name.as_ref() == Some(name)) {
             continue;
         }
-        let amount = (*offered).min(STRATEGIC_LOT);
+        let copies = prices.position().strategics_are_copies;
+        let amount = (*offered).min(if copies { 1 } else { STRATEGIC_LOT });
         if amount <= 0 {
             continue;
         }
@@ -378,7 +388,11 @@ fn candidates_at(prices: &Prices<'_>, partner: &StateRival, history: &History) -
         if let Some(pay) = payment(worth * history.share(name), annuity, our_gold, our_income) {
             out.push(Terms {
                 give: pay,
-                get: vec![strategic(name, amount)],
+                get: vec![if copies {
+                    strategic_copy(name)
+                } else {
+                    strategic(name, amount)
+                }],
             });
         }
     }
