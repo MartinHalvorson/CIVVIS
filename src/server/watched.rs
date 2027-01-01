@@ -89,6 +89,9 @@ struct Recent {
 /// The world and agents at one end of a round, with the walks and decisions
 /// between its ends. In the past this holds the beginning, in the future the end.
 struct Round {
+    // A backwards step has already paid for this opening. Moving it
+    // back into the past uses no more worlds, even on a long return.
+    retraced: bool,
     game: Game,
     seats: Vec<Box<dyn Ai + Send>>,
     census: SimultaneousCensus,
@@ -122,6 +125,9 @@ impl Recent {
     /// heap fills, let go of the far end before the usual limits kick in.
     fn return_limit(asked: &Value, mib: usize) -> usize {
         let (turns, ceiling): (usize, usize) = match asked["retain"].as_u64() {
+            // A replay between marks can grow the heap by another
+            // 30 MiB. Ease back before even a ten-turn trip stops fitting.
+            Some(100) if mib >= 224 => (30, 250),
             Some(100) => (100, 250),
             Some(30) => (30, 144),
             _ => return 0,
@@ -229,6 +235,7 @@ impl UnitPreview {
             .flat_map(|(_, thoughts, _)| thoughts.iter().cloned())
             .collect();
         Some(Box::new(Round {
+            retraced: false,
             game,
             seats: seated(&self.seats, journal)?,
             census: self.census.clone(),
@@ -347,13 +354,14 @@ impl Session {
             && !self.trail.recent.partial
         {
             self.preview_until((now.0 + 1, 0));
-            if let Some(next) = self
+            if let Some(mut next) = self
                 .trail
                 .preview
                 .as_ref()
                 .and_then(|p| p.round(&self.game, &self.journal))
             {
                 self.trail.preview = None;
+                next.retraced = true;
                 self.trail.recent.future.push_back(next);
                 self.trail.recent.future.extend(beyond);
             }
@@ -467,6 +475,7 @@ impl Session {
         // Across a gap one replay covers the whole interval between
         // marks, even when the page asks for it in several pieces.
         let limit = match Recent::limit() {
+            RECENT_TURNS if round.retraced => recent.past.len() + 1,
             RECENT_TURNS if !recent.beyond.is_empty() => COARSE_STRIDE as usize,
             normal => normal,
         };
@@ -768,10 +777,24 @@ impl Session {
             // Keep the opening behind it, never a partial round as the
             // way forward.
             if !std::mem::take(&mut self.trail.recent.partial) {
+                round.retraced = true;
                 self.trail.recent.future.push_front(round);
             }
         }
         self.journal.forget_from(to);
+        // The journal can run out before the saved rounds do. Restore
+        // the decisions up to this opening from those rounds, in order,
+        // one interval at a time. A cut was already counted on the way up.
+        let past = &self.trail.recent.past;
+        if let Some(last) = past.back().filter(|_| self.journal.is_empty()) {
+            let rounds = past.iter().rev().take(COARSE_STRIDE as usize).rev();
+            let thoughts = rounds.flat_map(|round| &round.thoughts);
+            self.journal.join(
+                &last.journal,
+                thoughts.filter(|thought| thought.turn < to).cloned(),
+                0,
+            );
+        }
         self.chronicle = ChronicleState::from_game(&self.game);
         true
     }

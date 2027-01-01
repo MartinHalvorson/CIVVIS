@@ -585,7 +585,45 @@ fn a_long_rewind_keeps_the_return_trip_only_when_asked() {
             assert!(page.trail.preview.is_none());
         }
         assert!(page.trail.recent.beyond.is_empty());
+        // Turn around once more. None of the 32 steps, either way,
+        // should have to play from a mark or make a new preview.
+        assert_eq!(page.trail.recent.past.len(), 32);
+        assert!(page.rewind_recent(1));
+        assert_eq!(read(&mut page), pictures[0]);
+        for picture in pictures.iter().skip(1) {
+            assert!(page.take_turn_ahead());
+            assert_eq!(&read(&mut page), picture);
+            assert!(page.trail.preview.is_none());
+        }
+        // Fresh play goes straight back to the usual memory allowance,
+        // including when the next opening was in the old unit paths.
+        assert!(page.take_turn_ahead());
+        assert_eq!(page.trail.recent.past.len(), RECENT_TURNS);
     }
+}
+
+#[test]
+fn an_empty_journal_gets_the_saved_decisions_before_a_rewound_opening() {
+    let mut page = table_of(7, ["holy", "siege"]);
+    for _ in 1..7 {
+        preview(&mut page, 1);
+        assert!(page.take_turn_ahead());
+    }
+    let mut first = page.journal.since(0);
+    first.thoughts.retain(|thought| thought.turn < 5);
+    assert!(!first.thoughts.is_empty());
+    // The last few thousand decisions have fallen out of the ring.
+    page.journal.take();
+    assert!(page.rewind_recent(5));
+    let mut again = page.journal.since(first.cursor);
+    assert!(!again.reset);
+    assert!(again.cursor > first.cursor);
+    for thought in first.thoughts.iter_mut().chain(&mut again.thoughts) {
+        thought.id = 0;
+    }
+    assert_eq!(first.thoughts, again.thoughts);
+    assert!(page.rewind_recent(4));
+    assert!(page.journal.since(again.cursor).thoughts.is_empty());
 }
 
 #[test]
@@ -614,6 +652,7 @@ fn the_return_trip_fits_the_request_and_the_remaining_memory() {
     assert!(limit(30, 140) < 30);
     assert_eq!(limit(30, 144), 0);
     assert_eq!(limit(100, 220), 107);
+    assert_eq!(limit(100, 224), 37);
     assert!(limit(100, 240) < 100);
     assert_eq!(limit(100, 250), 0);
     assert_eq!(limit(1000, 50), 0);
