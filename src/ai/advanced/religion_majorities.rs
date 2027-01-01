@@ -322,7 +322,8 @@ impl AdvancedAi {
     /// eligible whenever no peaceful living major rival still has a known
     /// unconverted city that the campaign needs. This keeps peaceful fronts
     /// first while preventing a stubborn wartime holdout from freezing the
-    /// Apostle corps indefinitely.
+    /// Apostle corps indefinitely. At a large table the corps does not wait for
+    /// that: see [`Self::corps_converts_an_enemy`].
     pub(super) fn religion_target_war_allowed(
         &self,
         g: &Game,
@@ -369,8 +370,20 @@ impl AdvancedAi {
         }
     }
 
+    /// Whether the corps of a Religion seat goes on converting a rival that is at war with
+    /// it while peaceful ones are left too. It keeps out of reach of the soldiers it sees,
+    /// as in any war (`condemners_near`).
+    ///
+    /// At a ten-player table our Religion seat is attacked about five times a game, and each
+    /// war lasts ten turns at least. Under the older rule the corps walked away from a
+    /// civilization it had half converted as soon as that civilization declared.
+    pub(super) fn corps_converts_an_enemy(&self, g: &Game) -> bool {
+        self.large_no_barbarians_planning_game(g)
+            && self.active_victory_target(g) == Some(VictoryTarget::Religion)
+    }
+
     /// Whether the corps may turn to the rivals it is at war with: no peaceful one is left
-    /// to convert.
+    /// to convert, or [`Self::corps_converts_an_enemy`].
     fn religion_wars_are_open(&self, g: &Game, pid: usize, religion: &str) -> bool {
         if !self.corps_comes_home_alive
             || !self.religion_finishes_majorities
@@ -379,6 +392,9 @@ impl AdvancedAi {
             || g.players[pid].religion.as_deref() != Some(religion)
         {
             return false;
+        }
+        if self.corps_converts_an_enemy(g) {
+            return true;
         }
         !g.cities.values().any(|city| {
             let rival = &g.players[city.owner];

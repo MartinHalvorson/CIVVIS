@@ -337,3 +337,53 @@ fn war_holdout_spreader_still_evades_visible_condemner_and_prefers_unguarded_cit
     g.remove_unit(warrior);
     assert!(!ai.city_guarded_by_war_enemy(&g, 0, g.cities[&guarded_city].pos));
 }
+
+/// Our founder of six on a large board, at war with player 1 and at peace with player 2,
+/// each with one city that follows nobody.
+fn large_table(barbarians: bool) -> (Game, AdvancedAi) {
+    let mut options = crate::game::GameOptions::new(6, 76, 48, 132_953, 250, 0);
+    options.barbarians = barbarians;
+    let mut g = Game::new_with(options);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for (owner, pos) in [(0, (10, 10)), (1, (24, 10)), (2, (38, 10))] {
+        g.found_city_for(owner, pos, None);
+    }
+    g.players[0].religion = Some("Taoism".into());
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.enable_religion_finishes_majorities();
+    ai.enable_corps_comes_home_alive();
+    (g, ai)
+}
+
+#[test]
+fn the_corps_goes_on_converting_an_enemy_at_a_large_table_only() {
+    let (g, ai) = large_table(false);
+    assert!(ai.religion_target_war_allowed(&g, 0, 1, "Taoism"));
+    assert!(ai.religion_target_war_allowed(&g, 0, 2, "Taoism"));
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        !frozen.religion_target_war_allowed(&g, 0, 1, "Taoism"),
+        "a rival on frozen rules"
+    );
+    let mut unprotected = ai.clone();
+    unprotected.disable_corps_comes_home_alive();
+    assert!(
+        !unprotected.religion_target_war_allowed(&g, 0, 1, "Taoism"),
+        "a corps that does not keep out of the soldiers' reach"
+    );
+    assert!(
+        !ai.religion_target_war_allowed(&g, 0, 1, "Hinduism"),
+        "another faith"
+    );
+    let (barbarians, ai) = large_table(true);
+    assert!(
+        !ai.religion_target_war_allowed(&barbarians, 0, 1, "Taoism"),
+        "the older rule waits for the peaceful rival"
+    );
+}

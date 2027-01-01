@@ -627,7 +627,7 @@ impl AdvancedAi {
                     && g.city_religion(city) != Some(religion.as_str())
             })
             .count();
-        let foreign_targets = if peaceful_foreign_targets == 0
+        let foreign_targets = if (peaceful_foreign_targets == 0 || self.corps_converts_an_enemy(g))
             && self.active_victory_target(g) == Some(VictoryTarget::Religion)
         {
             g.cities
