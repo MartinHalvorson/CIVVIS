@@ -69,6 +69,10 @@ const WHOLE: u32 = 256;
 pub struct RouteWay {
     pub origin: u32,
     pub dest: u32,
+    /// The unit that departed, for its movement trail while it is off the
+    /// unit list. Older saves kept only the way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trader: Option<u32>,
     /// What it adds to the Gold of the destination's districts, in 256ths. It
     /// grows as Railroads are laid under the Trader.
     pub share: u16,
@@ -347,7 +351,7 @@ impl Game {
     }
 
     /// Fix the way of the route `pid`'s Trader takes from `origin` to `dest`.
-    pub(super) fn keep_route_way(&mut self, pid: usize, origin: u32, dest: u32) {
+    pub(super) fn keep_route_way(&mut self, pid: usize, trader: u32, origin: u32, dest: u32) {
         let (from, to) = (&self.cities[&origin], &self.cities[&dest]);
         let abroad = to.owner != pid;
         let way = self.trade_route_way(pid, from.pos, to.pos);
@@ -358,6 +362,7 @@ impl Game {
             self.route_ways.push(RouteWay {
                 origin,
                 dest,
+                trader: Some(trader),
                 share: if abroad { way.share } else { 0 },
                 tiles: way.tiles.to_vec(),
             });

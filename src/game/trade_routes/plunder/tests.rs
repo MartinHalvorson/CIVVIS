@@ -49,13 +49,35 @@ fn a_trader_walks_a_tile_a_turn_out_and_home_again() {
     for turn in 60..76 {
         when(&mut game, turn, 0);
         let before = game.trader_position(&route).unwrap();
+        game.traders_step(0);
         when(&mut game, turn, 1);
         let after = game.trader_position(&route).unwrap();
         assert_eq!(game.wdist(before, after), 1, "one step as its owner ends");
+        let trail = game.chronicle.unit_move_trails.last().unwrap();
+        assert_eq!((trail.unit, trail.owner, trail.turn), (trader, 0, turn));
+        assert_eq!(trail.path, [before, after]);
         seen.push(game.wdist((6, 10), after));
     }
     let trip = [1, 2, 3, 4, 3, 2, 1, 0];
     assert_eq!(seen, [trip, trip].concat());
+}
+
+#[test]
+fn the_trader_keeps_its_trail_across_a_save_and_out_of_enemy_fog() {
+    let (mut game, cities, trader) = road();
+    game.do_trade_route(0, trader, cities[1]).unwrap();
+    game.traders_step(0);
+    when(&mut game, 61, 0);
+    let saved = serde_json::to_string(&game).unwrap();
+    let mut loaded: Game = serde_json::from_str(&saved).unwrap();
+    loaded.traders_step(0);
+    let own = crate::obs::observation_player_view(&loaded, 0);
+    let enemy = crate::obs::observation_player_view(&loaded, 1);
+    let trails = own["unit_move_trails"].as_array().unwrap();
+    assert_eq!(trails.len(), 2);
+    assert!(trails.iter().all(|trail| trail["unit"] == trader));
+    assert_eq!(trails[0]["path"][1], trails[1]["path"][0]);
+    assert_eq!(enemy["unit_move_trails"], serde_json::json!([]));
 }
 
 #[test]
