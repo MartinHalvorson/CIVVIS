@@ -1705,7 +1705,8 @@ fn build_solid(solid: Solid, frequency: i32) -> Sphere {
         near: Vec::new(),
         ring_indices: Vec::new(),
     };
-    sphere.turns = Turns::of(&sphere);
+    let (turns, carriers) = Turns::of(&sphere);
+    sphere.turns = turns;
     let mut corner_rows: Vec<Box<[u16]>> = Vec::new();
     for corner in (0..sphere.len()).filter(|index| sphere.degree[*index] != 6) {
         let row = sphere.search_all(corner as u32);
@@ -1721,96 +1722,99 @@ fn build_solid(solid: Solid, frequency: i32) -> Sphere {
     sphere.bearings = (0..sphere.len())
         .map(|cell| std::array::from_fn(|at| corner_rows.get(at).map_or(0, |row| row[cell])))
         .collect();
-    // One flood per tile, each over the same scratch: `seen` is blank again
-    // when a flood hands it back, so the table is cleared once for the globe
-    // and not once a tile. `marks` is the same.
-    let mut seen = vec![u8::MAX; sphere.len()];
-    let mut marks = vec![0_u64; sphere.len().div_ceil(u64::BITS as usize)];
-    let mut reached = Vec::new();
-    sphere.ring_indices = (0..sphere.len())
-        .map(|index| sphere.ring_of(index as u32, &mut seen, &mut marks, &mut reached))
-        .collect();
-    // Storage order is ascending position order, so a ring sorted by storage
-    // index is the same ring sorted by position.
-    sphere.rings = sphere
-        .ring_indices
-        .iter()
-        .map(|ring| {
-            ring.iter()
-                .map(|(cell, distance)| (sphere.pos[*cell as usize], *distance))
-                .collect()
-        })
-        .collect();
-    sphere.near = sphere
-        .rings
-        .iter()
-        .map(|ring| {
-            ring.iter()
-                .copied()
-                .filter(|(_, distance)| *distance as i32 <= NEAR_RADIUS)
-                .collect()
-        })
-        .collect();
+    sphere.lay_rings(&carriers);
     sphere
 }
 
 impl Sphere {
-    /// Exact distances from one tile out to [`RING_RADIUS`], the tile itself
-    /// included, as `(storage index, distance)` in ascending index order.
+    /// Fills `ring_indices`, `rings` and `near`: every tile's surroundings out
+    /// to [`RING_RADIUS`], ascending by storage index, which is ascending by
+    /// position too.
     ///
-    /// `seen` holds `u8::MAX` for every tile of the globe, on the way in and
-    /// again on the way out; `reached` is scratch. A globe is built by one of
-    /// these floods per tile, and each reaches at most 127 tiles: keeping
-    /// what it has seen in a hash map of its own cost some seven hundred
-    /// SipHash rounds and a sort by position per tile, which was a quarter of
-    /// the first new game an engine makes (`docs/SIMULATOR_PERFORMANCE.md`).
-    /// A table indexed by tile answers the same question with an array read.
-    /// Nor are the tiles reached sorted: `marks` holds a bit for each, all
-    /// clear on the way in and out, and reading the bits gives them in order.
-    fn ring_of(
-        &self,
-        from: u32,
-        seen: &mut [u8],
-        marks: &mut [u64],
-        reached: &mut Vec<u32>,
-    ) -> Box<[(u32, u8)]> {
-        reached.clear();
-        seen[from as usize] = 0;
-        reached.push(from);
-        // `reached` is the flood's queue as well as its answer: everything
-        // before `at` has been stepped out of, and a step's tiles end where
-        // the queue ended when the step began.
-        let mut at = 0;
-        for step in 1..=RING_RADIUS as u8 {
-            let end = reached.len();
-            while at < end {
-                let cell = reached[at] as usize;
-                at += 1;
-                for neighbor in &self.adjacent[cell][..self.degree[cell] as usize] {
-                    if seen[*neighbor as usize] == u8::MAX {
-                        seen[*neighbor as usize] = step;
-                        reached.push(*neighbor);
+    /// Only the first tile of each kind is flooded from: a turn of the globe
+    /// takes its surroundings to those of every other tile of the kind
+    /// (`carriers`, from [`Turns::of`]), 56 floods for the 3,242 tiles of the
+    /// site's globe. A flood asks six neighbours of each of 127 tiles, and one
+    /// from every tile was half of what a globe took to build, which the first
+    /// turn of every world waits for. What a turn hands over is not sorted:
+    /// `marks` holds a bit for each tile, and reading the bits gives them in
+    /// order.
+    fn lay_rings(&mut self, carriers: &[u32]) {
+        let mut seen = vec![u8::MAX; self.len()];
+        let floods: Vec<(Vec<(u32, u8)>, usize)> = (self.turns.firsts())
+            .map(|first| {
+                let ring = self.flood(first, &mut seen);
+                let near = ring.partition_point(|(_, steps)| *steps as i32 <= NEAR_RADIUS);
+                (ring, near)
+            })
+            .collect();
+        let tiles = self.len();
+        let (mut ring_indices, mut rings, mut nears) = (
+            Vec::with_capacity(tiles),
+            Vec::with_capacity(tiles),
+            Vec::with_capacity(tiles),
+        );
+        let mut marks = vec![0_u64; tiles.div_ceil(u64::BITS as usize)];
+        for (tile, carrier) in carriers.iter().enumerate() {
+            let (row, moved) = self.turns.carried(tile, *carrier);
+            let (flood, close) = &floods[row];
+            let (mut first, mut last) = (marks.len(), 0);
+            for (cell, steps) in flood {
+                let cell = moved[*cell as usize];
+                let word = (cell / u64::BITS) as usize;
+                seen[cell as usize] = *steps;
+                marks[word] |= 1 << (cell % u64::BITS);
+                first = first.min(word);
+                last = last.max(word);
+            }
+            let mut indices = Vec::with_capacity(flood.len());
+            let mut ring = Vec::with_capacity(flood.len());
+            let mut near = Vec::with_capacity(*close);
+            for (word, bits) in (first as u32..).zip(&mut marks[first..=last]) {
+                let mut left = std::mem::take(bits);
+                while left != 0 {
+                    let cell = word * u64::BITS + left.trailing_zeros();
+                    let (pos, steps) = (self.pos[cell as usize], seen[cell as usize]);
+                    indices.push((cell, steps));
+                    ring.push((pos, steps));
+                    if steps as i32 <= NEAR_RADIUS {
+                        near.push((pos, steps));
                     }
+                    left &= left - 1;
+                }
+            }
+            ring_indices.push(indices.into_boxed_slice());
+            rings.push(ring.into_boxed_slice());
+            nears.push(near.into_boxed_slice());
+        }
+        (self.ring_indices, self.rings, self.near) = (ring_indices, rings, nears);
+    }
+
+    /// The tiles within [`RING_RADIUS`] of one, itself included, nearest
+    /// first, each with its distance. `seen` holds `u8::MAX` for every tile,
+    /// on the way in and again on the way out.
+    fn flood(&self, from: u32, seen: &mut [u8]) -> Vec<(u32, u8)> {
+        seen[from as usize] = 0;
+        // The flood's queue as well as its answer: everything before `at` has
+        // been stepped out of.
+        let mut reached = vec![(from, 0)];
+        let mut at = 0;
+        while let Some(&(cell, steps)) = reached.get(at) {
+            at += 1;
+            if steps as i32 == RING_RADIUS {
+                break;
+            }
+            for neighbor in &self.adjacent[cell as usize][..self.degree[cell as usize] as usize] {
+                if seen[*neighbor as usize] == u8::MAX {
+                    seen[*neighbor as usize] = steps + 1;
+                    reached.push((*neighbor, steps + 1));
                 }
             }
         }
-        let (mut first, mut last) = (marks.len(), 0);
-        for cell in reached.iter() {
-            let word = (*cell / u64::BITS) as usize;
-            marks[word] |= 1 << (*cell % u64::BITS);
-            first = first.min(word);
-            last = last.max(word);
+        for (cell, _) in &reached {
+            seen[*cell as usize] = u8::MAX;
         }
-        let mut ring = Vec::with_capacity(reached.len());
-        for (word, bits) in (first as u32..).zip(&mut marks[first..=last]) {
-            let mut left = std::mem::take(bits);
-            while left != 0 {
-                let cell = word * u64::BITS + left.trailing_zeros();
-                ring.push((cell, std::mem::replace(&mut seen[cell as usize], u8::MAX)));
-                left &= left - 1;
-            }
-        }
-        ring.into_boxed_slice()
+        reached
     }
 }
 
@@ -2115,13 +2119,17 @@ mod tests {
         }
     }
 
-    /// The rings a globe is built with, flooded the way they were before the
-    /// flood kept what it had seen in a table: a hash map of its own for each
-    /// tile, and the tiles it reached sorted by position.
+    /// The rings a globe is built with, most of them another tile's turned,
+    /// against a flood from each tile with a hash map of its own, and the
+    /// tiles it reached sorted by position.
     #[test]
-    fn a_ring_flooded_over_the_table_is_the_ring_flooded_into_a_map() {
-        for frequency in [1, 2, 3, 7, 11] {
-            let globe = sphere(frequency);
+    fn a_ring_turned_from_another_tiles_is_the_ring_flooded_into_a_map() {
+        for (solid, frequency) in [1, 2, 3, 7, 11]
+            .map(|frequency| (Solid::Icosahedron, frequency))
+            .into_iter()
+            .chain([2, 3, 7, 12].map(|frequency| (Solid::Tetrahedron, frequency)))
+        {
+            let globe = build_solid(solid, frequency);
             assert!(
                 globe.pos.windows(2).all(|pair| pair[0] < pair[1]),
                 "storage order is position order, which the rings are sorted by"
@@ -2150,13 +2158,13 @@ mod tests {
                 assert_eq!(
                     globe.rings[from].as_ref(),
                     ring.as_slice(),
-                    "frequency {frequency}, tile {from}"
+                    "{solid:?} {frequency}, tile {from}"
                 );
                 let indexed: Vec<(Pos, u8)> = globe.ring_indices[from]
                     .iter()
                     .map(|(cell, distance)| (globe.pos[*cell as usize], *distance))
                     .collect();
-                assert_eq!(indexed, ring, "frequency {frequency}, tile {from}");
+                assert_eq!(indexed, ring, "{solid:?} {frequency}, tile {from}");
             }
         }
     }

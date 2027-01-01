@@ -47,6 +47,36 @@ impl Drop for Log {
 }
 
 #[test]
+fn a_deal_session_cannot_replace_the_earlier_board() {
+    // In a completed recording, turn 76 of civvis-t12-20261221T010720Z
+    // ends with a withdrawal check after the second replan.
+    let log = Log::new(concat!(
+        "{\"kind\":\"state\",\"turn\":76,\"frame\":2,\"gold\":81}\n",
+        "{\"kind\":\"deal_session\",\"turn\":76,\"state\":{\"incoming\":2}}\n",
+        "{\"kind\":\"note\",\"turn\":77,\"nested\":{\"kind\":\"state\"}}\n",
+        "{\"turn\":78,\"why\":\"state\"}\n",
+    ));
+    for turn in [Some(76), None] {
+        let raw = read_events(&log.0).unwrap();
+        assert_eq!(latest_state_range(&raw, turn).unwrap().1, (76, 2));
+        assert_eq!(latest_state_range_scan(&raw, turn).unwrap().1, (76, 2));
+        let board = state_from_events(&log.0, turn).unwrap();
+        assert_eq!((board.turn, board.frame, board.gold), (76, 2, 81));
+        assert_eq!(state_value_from_events(&log.0, turn).unwrap()["gold"], 81);
+    }
+    for turn in [77, 78] {
+        assert!(state_from_events(&log.0, Some(turn)).is_none());
+    }
+    // The top-level key follows the decoder's last-key-wins rule.
+    log.append(concat!(
+        "{\"kind\":\"note\",\"kind\":\"state\",\"turn\":79,\"gold\":44}\n",
+        "{\"kind\":\"state\",\"kind\":\"note\",\"turn\":79,\"gold\":45}\n",
+    ));
+    assert_eq!(state_from_events(&log.0, Some(79)).unwrap().gold, 44);
+    assert_eq!(state_from_events(&log.0, None).unwrap().gold, 44);
+}
+
+#[test]
 fn the_tile_reader_leaves_the_last_valid_typed_board_for_the_state_reader() {
     let log = Log::new(concat!(
         "{\"kind\":\"state\",\"turn\":6,\"gold\":6}\n",

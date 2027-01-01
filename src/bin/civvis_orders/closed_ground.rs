@@ -56,43 +56,14 @@ impl Ledger {
     /// Read the whole lines the log has gained since the last call. A shorter
     /// file is a new run and starts the ledger over.
     pub(super) fn refresh(&mut self, events: &Path) {
-        #[cfg(target_arch = "wasm32")]
-        if super::host_log::indexed_events(
+        super::host_log::refresh_events(
             self,
             events,
-            &["_refused"],
+            ["_refused"],
+            super::host_log::MissingLength::Reset,
             |ledger| &mut ledger.offset,
             Self::read,
-        ) {
-            return;
-        }
-        use std::io::{BufRead, Seek, SeekFrom};
-        let Ok((mut file, length)) = super::host_log::open_events(events) else {
-            return;
-        };
-        if length.unwrap_or(0) < self.offset {
-            *self = Self::default();
-        }
-        if file.seek(SeekFrom::Start(self.offset)).is_err() {
-            return;
-        }
-        let mut reader = std::io::BufReader::new(file);
-        let mut line = Vec::new();
-        loop {
-            line.clear();
-            let Ok(read) = reader.read_until(b'\n', &mut line) else {
-                return;
-            };
-            if read == 0 || line.last() != Some(&b'\n') {
-                return;
-            }
-            self.offset += read as u64;
-            // Most lines are large exports. Scan each of those just once.
-            if !line.windows(8).any(|w| w == b"_refused") {
-                continue;
-            }
-            self.read(&line);
-        }
+        );
     }
 
     fn read(&mut self, line: &[u8]) {

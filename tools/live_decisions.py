@@ -109,18 +109,24 @@ def why_it_ended(said: str) -> str:
     return " ".join(lines[panics[0]:panics[0] + 2] if panics else lines[-1:])
 
 
-def answer_error(answer: Any, turn: int, frame: int) -> str:
+def answer_error(answer: Any, turn: int, frame: int, *, require_trace: bool = False) -> str:
     """Check the worker's board before attributing its orders to the request."""
     if not isinstance(answer, dict):
         return f"invalid reply on turn {turn}"
     if str(answer.get("note")).startswith(NO_BOARD):
         return f"no board on turn {turn}"
-    # As in the live worker, older servers may omit the decision trace.
-    if answer.get("turn", turn) != turn:
+    # Older order-only servers may omit the trace. A full replay needs
+    # integer identities on both levels (JSON false and 0 compare equal).
+    if require_trace and ("turn" not in answer or "decision" not in answer):
+        return f"missing decision trace on board {turn}.{frame}"
+    reported = answer.get("turn", turn)
+    if type(reported) is not int or reported != turn:
         return f"wrong turn for board {turn}.{frame}"
     if "decision" in answer:
         board = answer["decision"]
-        if not isinstance(board, dict) or board.get("turn") != turn or board.get("frame") != frame:
+        if (not isinstance(board, dict)
+                or type(board.get("turn")) is not int or board["turn"] != turn
+                or type(board.get("frame")) is not int or board["frame"] != frame):
             return f"reply did not identify board {turn}.{frame}"
     orders = answer.get("orders")
     if not isinstance(orders, list) or not all(isinstance(order, dict) for order in orders):
@@ -164,13 +170,10 @@ def play(command: list[str], frames: Iterable[tuple[int, int]], said: TextIO,
             except (BrokenPipeError, ValueError):
                 trouble = f"no answer on turn {turn}"
                 break
-            trouble = answer_error(answer, turn, frame)
+            trouble = answer_error(answer, turn, frame, require_trace=full_replies)
             if trouble:
                 break
             if full_replies:
-                if "turn" not in answer or "decision" not in answer:
-                    trouble = f"missing decision trace on board {turn}.{frame}"
-                    break
                 decisions.append(line)
             else:
                 decisions.append([turn, frame, orders_of(answer)])

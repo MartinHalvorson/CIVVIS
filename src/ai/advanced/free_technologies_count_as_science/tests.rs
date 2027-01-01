@@ -129,8 +129,10 @@ fn a_board_without_a_named_offer_reads_its_own_roster() {
     assert_eq!(admirals(&mut g, VictoryTarget::Science, true), 0);
 }
 
+/// The paired test of the gene is played on large tables without Barbarians. A
+/// rule armed there in code would make its two sides the same game (#13549).
 #[test]
-fn large_nobarb_planning_auto_arms_free_technology_patronage() {
+fn on_a_large_table_without_barbarians_the_gene_alone_decides() {
     let mut options = crate::game::GameOptions::new(6, 74, 46, 7_119, 250, 0);
     options.base_ruleset = crate::setup::BaseRuleset::Bbg;
     options.barbarians = false;
@@ -153,25 +155,8 @@ fn large_nobarb_planning_auto_arms_free_technology_patronage() {
     g.players[0]
         .live_great_person_offer_individuals
         .insert("admiral".into(), "grace_hopper".into());
+    assert!(AdvancedAi::targeting(VictoryTarget::Science).large_no_barbarians_planning_game(&g));
 
-    // Frozen rival chair and Barbarian-enabled board stay opt-in only.
-    let mut frozen_g = g.clone();
-    let mut frozen = AdvancedAi::targeting(VictoryTarget::Science);
-    frozen.set_rival_rules_frozen();
-    frozen.advanced_great_people(&mut frozen_g, 0, GrandStrategy::Science);
-    assert_eq!(
-        frozen_g.players[0]
-            .gp_claimed
-            .get("admiral")
-            .copied()
-            .unwrap_or(0),
-        0
-    );
-
-    let mut barbs_g = g.clone();
-    barbs_g.barb_pid = Some(6);
-    assert_eq!(admirals(&mut barbs_g, VictoryTarget::Science, false), 0);
-
-    // Planning Science seat on a large No-Barbarians board buys Grace Hopper.
-    assert_eq!(admirals(&mut g, VictoryTarget::Science, false), 1);
+    assert_eq!(admirals(&mut g.clone(), VictoryTarget::Science, false), 0);
+    assert_eq!(admirals(&mut g, VictoryTarget::Science, true), 1);
 }

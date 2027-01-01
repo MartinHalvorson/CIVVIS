@@ -6812,7 +6812,11 @@ def _run_maintenance_locked(
         "-c", "core.bigFileThreshold=1m",
         "-c", "pack.threads=4",
         "-c", "pack.windowMemory=1g",
-        "repack", "-a", "-d",
+        # `-a -d` alone drops a packed object the moment no branch or reflog
+        # names it. On 2026-12-31 it took three commits that were eight days
+        # old. A cruft pack holds such objects for the two weeks `prune` gives
+        # the loose ones.
+        "repack", "-a", "-d", "--cruft", "--cruft-expiration=2.weeks.ago",
     )
     git(root, "prune", "--expire=2.weeks.ago")
     git(root, "rerere", "gc", check=False)
