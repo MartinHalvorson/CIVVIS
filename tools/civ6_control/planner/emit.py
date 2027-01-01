@@ -126,7 +126,7 @@ def reached(blocks: list[Block]) -> list[Block]:
     return [c for b in blocks if b in seen for c in own.get(b) or [b]]
 
 
-SHARE = 128             # of the 1024 steps between two chances for the game to draw
+SHARE = 96              # of the 1024 steps between two chances for the game to draw
 
 
 def weight(b: Block) -> int:
