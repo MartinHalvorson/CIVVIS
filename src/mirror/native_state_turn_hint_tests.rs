@@ -32,6 +32,64 @@ fn check(raw: &str) {
 }
 
 #[test]
+fn exact_requests_and_improvement_lookback_keep_their_own_number_rules() {
+    // The two readers share the search, but compare the numbers differently.
+    // Each row gives the exact match for 7, retention since 5 and upper bound.
+    let cases = [
+        (r#"{"turn":7}"#, true, true, (Some(7), false)),
+        (r#"{"turn":007}"#, false, true, (Some(7), false)),
+        (r#"{"turn":0}"#, false, false, (Some(0), false)),
+        (r#"{"turn":4,"turn":7}"#, true, true, (Some(7), false)),
+        (
+            r#"{"turn":4,"nested":{"turn":12}}"#,
+            false,
+            true,
+            (Some(12), false),
+        ),
+        (
+            r#"{"turn":4,"nested":{"turn":7.0}}"#,
+            false,
+            false,
+            (Some(4), false),
+        ),
+        (r#"{"turn":7e1}"#, true, true, (None, false)),
+        (r#"{"turn":"7"}"#, true, true, (None, false)),
+        (r#"{"tu\u0072n":3}"#, true, true, (None, false)),
+        (
+            r#"{"turn":4294967295}"#,
+            false,
+            true,
+            (Some(u32::MAX), false),
+        ),
+        (r#"{"turn":4294967299}"#, false, false, (None, true)),
+        (r#"{"turn":4294967303}"#, false, true, (None, true)),
+        (
+            r#"{"turn":18446744073709551616}"#,
+            false,
+            true,
+            (None, true),
+        ),
+    ];
+    let file = path("numbers");
+    let text: String = cases.iter().map(|row| format!("{}\r\n", row.0)).collect();
+    std::fs::write(&file, text).unwrap();
+    let raw = read_events(&file).unwrap();
+    let rows = line_ranges_containing(&raw, "");
+    assert_eq!(rows.len(), cases.len());
+    for (range, (line, exact, recent, bound)) in rows.into_iter().zip(cases) {
+        assert_eq!(turn_may_be_any(line, &[7]), exact, "{line}");
+        assert_eq!(turn_upper_bound(line), bound, "{line}");
+        let mut requested = vec![range];
+        retain_possible_turns(&raw, &mut requested, &[7]);
+        assert_eq!(!requested.is_empty(), exact, "{line}");
+        let mut later = vec![range];
+        drop_rows_before(&raw, &mut later, 5);
+        assert_eq!(!later.is_empty(), recent, "{line}");
+    }
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
 fn turn_hints_preserve_ambiguous_nested_duplicate_and_numeric_headers() {
     let file = path("headers");
     let lines = [

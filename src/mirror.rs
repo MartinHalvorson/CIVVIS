@@ -114,8 +114,11 @@ mod stand_ins;
 mod state;
 pub use state::*;
 mod strategic_income;
+mod turn_hints;
 pub use host_deaths::HostUnitDeath;
 pub use spy_posting::{StateSpyCity, StateSpyTarget};
+pub use turn_hints::turn_may_be_any;
+use turn_hints::turn_upper_bound;
 mod world;
 use world::*;
 
@@ -928,7 +931,7 @@ fn cached_turn_hint(raw: &str, range: (usize, usize), want: u32) -> Option<bool>
     EVENTS_READ.with(|cell| {
         let mut slot = cell.borrow_mut();
         let read = slot.as_mut().filter(|r| r.is_current_text(raw))?;
-        Some(read.possible_turn(range, &[want.to_string()]))
+        Some(read.possible_turn(range, &[want]))
     })
 }
 
@@ -947,17 +950,14 @@ fn state_line_can_match_turn_in_log(raw: &str, range: (usize, usize), turn: Opti
 
 /// Apply [`turn_may_be_any`] to ranges from [`line_ranges_containing`].
 /// The order verifier revisits the same state and receipt lines on each
-/// turn. Reuse the digit offsets already found in this log, including by
+/// turn. Reuse the numbers already read in this log, including by
 /// the board reader. A different or older buffer gets the ordinary scan.
 /// The caller still checks the parsed top-level turn.
 pub fn retain_possible_turns(raw: &str, lines: &mut Vec<(usize, usize)>, turns: &[u32]) {
     EVENTS_READ.with(|cell| {
         let mut slot = cell.borrow_mut();
         if let Some(read) = slot.as_mut().filter(|r| r.is_current_text(raw)) {
-            let mut wanted: Vec<_> = turns.iter().map(u32::to_string).collect();
-            wanted.sort_unstable();
-            wanted.dedup();
-            lines.retain(|&range| read.possible_turn(range, &wanted));
+            lines.retain(|&range| read.possible_turn(range, turns));
         } else {
             lines.retain(|&(start, end)| turn_may_be_any(&raw[start..end], turns));
         }
@@ -968,65 +968,12 @@ pub fn retain_possible_turns(raw: &str, lines: &mut Vec<(usize, usize)>, turns: 
 /// [`retain_possible_turns`] does: a row that may be later stays, and the
 /// caller still checks the turn it parses.
 fn drop_rows_before(raw: &str, lines: &mut Vec<(usize, usize)>, oldest: u32) {
-    // The turn of a row is the integer it spells, or 0 if that is none.
-    let late = |turn: &str| {
-        turn.parse::<u64>()
-            .map_or(true, |turn| turn as u32 >= oldest)
-    };
     EVENTS_READ.with(|cell| {
         let mut slot = cell.borrow_mut();
         if let Some(read) = slot.as_mut().filter(|r| r.is_current_text(raw)) {
-            lines.retain(|&range| read.turn_may_be(range, late));
+            lines.retain(|&range| read.turn_may_be(range, |hint| hint.at_least(oldest)));
         }
     });
-}
-
-const TURN: &str = "\"turn\"";
-
-/// The digit ranges the existing turn_may_be_any scan treats as integer
-/// members. Keep its lexical rules exactly: nesting/duplicate keys are not
-/// interpreted, and ambiguous input still reaches the original parser.
-/// `places` is where the word begins in the line, if that is known already.
-fn integer_turn_ranges(line: &str, base: usize, places: Option<Vec<usize>>) -> Vec<(usize, usize)> {
-    let bytes = line.as_bytes();
-    let key = TURN;
-    let places = places.unwrap_or_else(|| {
-        let finder = memchr::memmem::Finder::new(key.as_bytes());
-        let mut from = 0;
-        std::iter::from_fn(|| {
-            let found = from + finder.find(&bytes[from..])?;
-            from = found + 1;
-            Some(found)
-        })
-        .collect()
-    });
-    let mut out = Vec::new();
-    for found in places {
-        let mut at = found + key.len();
-        while at < bytes.len() && matches!(bytes[at], b' ' | b'\t' | b'\n' | b'\r') {
-            at += 1;
-        }
-        if at >= bytes.len() || bytes[at] != b':' {
-            continue;
-        }
-        at += 1;
-        while at < bytes.len() && matches!(bytes[at], b' ' | b'\t' | b'\n' | b'\r') {
-            at += 1;
-        }
-        let digits = bytes[at..]
-            .iter()
-            .take_while(|b| b.is_ascii_digit())
-            .count();
-        if digits == 0 {
-            continue;
-        }
-        let after = bytes.get(at + digits).copied();
-        if after.is_some_and(|b| matches!(b, b'.' | b'e' | b'E')) {
-            continue;
-        }
-        out.push((base + at, base + at + digits));
-    }
-    out
 }
 
 /// False only when `line` spells at least one integer `"turn"` member and none
@@ -1035,56 +982,6 @@ fn integer_turn_ranges(line: &str, base: usize, places: Option<Vec<usize>>) -> V
 /// owns missing, null, string, escaped and duplicate keys. Nesting is ignored.
 fn turn_may_match(line: &str, want: u32) -> bool {
     turn_may_be_any(line, &[want])
-}
-
-/// [`turn_may_match`] for a set of turns: false only when `line` spells at
-/// least one integer `"turn"` member and none of them is in `turns`. A record
-/// whose top-level `turn` reads as one of `turns` (`as_u64`, or a `u32` field)
-/// must spell it, so a reader that keeps only such records may skip the parse
-/// of everything this rejects.
-pub fn turn_may_be_any(line: &str, turns: &[u32]) -> bool {
-    let bytes = line.as_bytes();
-    let key = "\"turn\"";
-    let wanted: Vec<String> = turns.iter().map(|turn| turn.to_string()).collect();
-    let mut saw_integer = false;
-    // Every occurrence, overlapping included, as the `str::find` walk it
-    // replaces found them; memmem is the SIMD searcher (std's is scalar here).
-    let finder = memchr::memmem::Finder::new(key.as_bytes());
-    let mut from = 0;
-    while let Some(offset) = finder.find(&bytes[from..]) {
-        let found = from + offset;
-        from = found + 1;
-        let mut at = found + key.len();
-        while at < bytes.len() && matches!(bytes[at], b' ' | b'\t' | b'\n' | b'\r') {
-            at += 1;
-        }
-        if at >= bytes.len() || bytes[at] != b':' {
-            continue;
-        }
-        at += 1;
-        while at < bytes.len() && matches!(bytes[at], b' ' | b'\t' | b'\n' | b'\r') {
-            at += 1;
-        }
-        let digits = bytes[at..]
-            .iter()
-            .take_while(|b| b.is_ascii_digit())
-            .count();
-        if digits == 0 {
-            continue;
-        }
-        let after = bytes.get(at + digits).copied();
-        if after.is_some_and(|b| matches!(b, b'.' | b'e' | b'E')) {
-            continue;
-        }
-        if wanted
-            .iter()
-            .any(|want| &bytes[at..at + digits] == want.as_bytes())
-        {
-            return true;
-        }
-        saw_integer = true;
-    }
-    !saw_integer
 }
 
 // ★★★★ ONE READ PER CHANGE OF THE LOG, AND NO LINE-BY-LINE WALK FOR A RARE EVENT.
@@ -1116,9 +1013,8 @@ struct EventsRead {
     recent: embedded_search::Recent,
     #[cfg(any(target_arch = "wasm32", test))]
     history: embedded_history::History,
-    /// Lexical digit offsets, keyed by the enclosing event's line range.
-    /// Prefix offsets survive append-only growth; a full read discards them.
-    turn_hints: crate::fast_map::FastMap<(usize, usize), Vec<(usize, usize)>>,
+    /// Turn numbers already read in each row of this log.
+    turn_hints: crate::fast_map::FastMap<(usize, usize), Box<[turn_hints::Hint]>>,
     /// Exact combat-kind predicate per line; follows the same retained prefix.
     combat_hints: crate::fast_map::FastMap<(usize, usize), bool>,
     tile_boards: TileBoards,
@@ -1145,22 +1041,26 @@ struct RequestedStateDecode {
 }
 
 impl EventsRead {
-    fn possible_turn(&mut self, range: (usize, usize), wanted: &[String]) -> bool {
-        self.turn_may_be(range, |turn| wanted.iter().any(|want| turn == want))
+    fn possible_turn(&mut self, range: (usize, usize), wanted: &[u32]) -> bool {
+        self.turn_may_be(range, |hint| hint.matches(wanted))
     }
 
     /// Whether one of the integer turns the row spells is `wanted`, or it spells none.
-    fn turn_may_be(&mut self, range: (usize, usize), wanted: impl Fn(&str) -> bool) -> bool {
+    fn turn_may_be(
+        &mut self,
+        range: (usize, usize),
+        wanted: impl Fn(turn_hints::Hint) -> bool,
+    ) -> bool {
         let raw = &self.text;
         #[cfg(any(target_arch = "wasm32", test))]
-        let places = || self.recent.places(raw, range, TURN);
+        let places = || self.recent.places(raw, range, turn_hints::TURN);
         #[cfg(not(any(target_arch = "wasm32", test)))]
         let places = || None;
         let hints = self
             .turn_hints
             .entry(range)
-            .or_insert_with(|| integer_turn_ranges(&raw[range.0..range.1], range.0, places()));
-        hints.is_empty() || hints.iter().any(|&(start, end)| wanted(&raw[start..end]))
+            .or_insert_with(|| turn_hints::hints(&raw[range.0..range.1], places()));
+        hints.is_empty() || hints.iter().copied().any(wanted)
     }
 
     /// The lines of the kept text that contain `needle`.
@@ -1885,28 +1785,6 @@ fn requested_state(raw: &str, turn: u32) -> Option<((usize, usize), StateSnapsho
                 .filter(|s| s.turn == turn)?;
             Some(((start, end), state))
         })
-}
-
-/// The largest integer `"turn"` member `line` spells that fits a `u32`, read
-/// with [`integer_turn_ranges`]' lexical rules, and whether any spelled member
-/// was larger than that.
-///
-/// A record's top-level `turn`, whenever a parse reads it as an integer, is one
-/// of these members -- the same premise [`state_line_can_match_turn`] already
-/// rejects other turns' boards on (keys are written by `json.dumps`, never
-/// escaped). So the first value is an upper bound on the turn a parse of the
-/// line can return.
-fn turn_upper_bound(line: &str) -> (Option<u32>, bool) {
-    let mut bound: Option<u32> = None;
-    let mut overflow = false;
-    for (start, end) in integer_turn_ranges(line, 0, None) {
-        match line[start..end].parse::<u32>() {
-            Ok(value) => bound = Some(bound.map_or(value, |had| had.max(value))),
-            // All digits, so the only failure is a value past `u32`.
-            Err(_) => overflow = true,
-        }
-    }
-    (bound, overflow)
 }
 
 /// Candidate state lines, most promising first: the highest turn bound, and on
