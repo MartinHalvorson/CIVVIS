@@ -6700,13 +6700,15 @@ of every panel, notice and city list. Counted on the eight openings, 0.63 MB of 
 - What is in, in KB of the file, where it was three stages and now: a world is made at 819, 516; turn 2 at 1,516, 1,212;
   turns to 10 at 1,824, 1,536; all of the first part at 1,824, 1,850. The whole engine in its parts is 17 KB more, 5,517.
   A browser with an engine of a day or two before waits for 770 KB where it was 827, and 606 where it was 647.
-- First visits in Chrome, side by side in pairs, each turn in ms from the opening of the page, before and now:
+- First visits, each turn in ms from the opening of the page, before and now (Chrome side by side in pairs, Safari in
+  turn):
 
-  | line, computer | pairs | turn 2 | turn 5 | turn 10 | turn 20 |
+  | line, computer | visits to each | turn 2 | turn 5 | turn 10 | turn 20 |
   |---|---:|---:|---:|---:|---:|
   | 20 Mbit/s, 40 ms | 6 | 1,398, 1,205 | 1,582, 1,416 | 1,782, 1,750 | 2,215, 2,199 |
   | 8 Mbit/s, 80 ms | 6 | 3,152, 2,703 | 3,586, 3,225 | 4,180, 4,114 | 5,090, 5,036 |
   | 20 Mbit/s, the whole browser 4 times slower | 5 | 1,962, 1,808 | 2,408, 2,308 | 2,829, 2,756 | 4,528, 4,201 |
+  | 20 Mbit/s, 40 ms, Safari | 4 | 1,518, 1,332 | 1,732, 1,538 | 1,967, 1,788 | 2,443, 2,380 |
 
   Turn 10 is where a world waits for the second part, which comes when it did.
 - Code that is not there stops the engine, and the request is asked again of all of it. Data that is not there stops
