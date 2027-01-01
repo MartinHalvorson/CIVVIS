@@ -1,0 +1,81 @@
+name: exp-mod-pgo
+# TEMPORARY, on this branch only: the Workshop planner compiled from a record of played turns,
+# against today's, in Lua instructions over the repository's own recordings.
+on:
+  push:
+    branches: ['agent/*/claude-late-speed/exact-late-call-counts-*']
+    paths: ['.github/lab/modpgo.py', '.github/lab/modpgo-ref.txt']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      ref: ${{ steps.base.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/lab
+      - id: base
+        run: |
+          cp .github/lab/modpgo.py "$RUNNER_TEMP/modpgo.py"
+          echo "ref=$(cat .github/lab/modpgo-ref.txt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.base.outputs.ref }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: llvm-tools
+      - run: bash .github/scripts/install-apt-packages.sh lua5.1
+      - run: python3 -u "$RUNNER_TEMP/modpgo.py" record "$RUNNER_TEMP/rec"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mod-base
+          path: ${{ runner.temp }}/rec
+          retention-days: 7
+  variant:
+    needs: record
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [s, two, calls]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/lab
+      - run: cp .github/lab/modpgo.py "$RUNNER_TEMP/modpgo.py"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.record.outputs.ref }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: llvm-tools
+      - run: bash .github/scripts/install-apt-packages.sh lua5.1
+      - uses: actions/download-artifact@v4
+        with:
+          name: mod-base
+          path: ${{ runner.temp }}/rec
+      - run: python3 -u "$RUNNER_TEMP/modpgo.py" variant ${{ matrix.name }} "$RUNNER_TEMP/rec" "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mod-${{ matrix.name }}
+          path: ${{ runner.temp }}/out
+          retention-days: 7
