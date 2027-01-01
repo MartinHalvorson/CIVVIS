@@ -318,6 +318,67 @@ fn unit_paths_are_the_next_walks_without_advancing_the_table_or_its_journal() {
 }
 
 #[test]
+fn a_traders_future_becomes_its_tail_out_and_back() {
+    let mut session = table(7);
+    let game = &mut session.game;
+    // A four-tile route, one round trip left.
+    for pos in (4..=8).map(|x| (x, 6)) {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.wonder = None;
+        tile.river_edges = [false; 6];
+    }
+    game.place_city(0, (4, 6), None);
+    let city = game.place_city(0, (8, 6), None);
+    game.players[0].civics.insert(crate::name!("foreign_trade"));
+    let unit = game.spawn_test_unit("trader", 0, (4, 6));
+    game.apply(0, &crate::game::Action::TradeRoute { unit, city })
+        .unwrap();
+    assert!(!game.units.contains_key(&unit));
+    let start = game.turn;
+    game.routes[0].ends = start + 8;
+    let steps = |state: &Value, key: &str| {
+        state[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|walk| walk["unit"] == unit)
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let future = |session: &mut Session, span| steps(&preview(session, span), "unit_future_paths");
+    let tail = |session: &Session| steps(&session.state(), "unit_move_trails");
+    let first = future(&mut session, 1);
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0]["path"], json!([[4, 6], [5, 6]]));
+    assert!(tail(&session).is_empty());
+    session.step_quietly();
+    assert_eq!(session.game.turn, start);
+    assert_eq!(tail(&session), first);
+    let at = session.state()["road_traders"][0]["pos"].clone();
+    assert_eq!(at, first[0]["path"][1]);
+    let next = future(&mut session, 5);
+    assert_eq!(next.len(), 5);
+    assert_eq!(next[0]["path"][0], at);
+    assert_eq!(next[0]["turn"], start + 1);
+    assert_eq!(next[2]["path"], json!([[7, 6], [8, 6]]));
+    assert_eq!(next[3]["path"], json!([[8, 6], [7, 6]]));
+    session.set_view_player(Some(1)).unwrap();
+    assert!(future(&mut session, 5).is_empty());
+    session.set_view_player(Some(0)).unwrap();
+    assert_eq!(future(&mut session, 5), next);
+    play_to(&mut session, start + 6);
+    assert_eq!(tail(&session)[1..], next);
+    let last = future(&mut session, 5);
+    assert_eq!(last.len(), 2);
+    assert_eq!(last[1]["path"], json!([[5, 6], [4, 6]]));
+    assert!(session.take_turn_ahead());
+    assert_eq!(tail(&session).last(), last.first());
+}
+
+#[test]
 fn unit_paths_follow_the_view_and_are_discarded_on_rewind_or_off() {
     let mut session = table(7);
     play_to(&mut session, 10);

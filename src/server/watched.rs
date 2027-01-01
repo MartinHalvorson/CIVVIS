@@ -18,7 +18,7 @@
 //! again, so going on again takes them. They are let go of when something is
 //! changed that a mark does not know of ([`Session::trail_parts`]).
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{btree_map::Entry, BTreeMap, VecDeque};
 
 use serde_json::{json, Value};
 
@@ -425,6 +425,13 @@ impl Session {
         out: &mut Value,
     ) {
         let mut positions = BTreeMap::new();
+        // A Trader leaves the unit list when its route starts. Anchor its
+        // preview on the same tile the map shows, even halfway through a round.
+        for route in &self.game.routes {
+            if let Some((Some(id), pos)) = self.game.trader_on_route(route) {
+                positions.insert(id, (route.owner, pos));
+            }
+        }
         let mut paths = Vec::new();
         for &(at, ref trail) in walks {
             if at >= end {
@@ -433,11 +440,16 @@ impl Session {
             if self.view_player.is_some_and(|pid| pid != trail.owner) {
                 continue;
             }
-            let Some(unit) = self.game.units.get(&trail.unit) else {
-                continue;
+            let (owner, pos) = match positions.entry(trail.unit) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => {
+                    let Some(unit) = self.game.units.get(&trail.unit) else {
+                        continue;
+                    };
+                    entry.insert((unit.owner, unit.pos))
+                }
             };
-            let pos = positions.entry(trail.unit).or_insert(unit.pos);
-            if unit.owner != trail.owner || trail.path.first() != Some(pos) {
+            if *owner != trail.owner || trail.path.first() != Some(pos) {
                 continue;
             }
             *pos = *trail.path.last().unwrap();
