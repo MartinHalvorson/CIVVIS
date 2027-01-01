@@ -565,6 +565,7 @@
   @media (min-width: 900px) {
     .series th:first-child { padding-left: var(--inset); }
     .series .series-watch { padding-right: var(--inset); }
+    .series-results .series-score, .series-results .series-settings small { white-space: nowrap; }
   }
   .series thead th {
     color: #b6c6d9; background: #131c28; font-size: 11px; white-space: nowrap;
@@ -574,6 +575,9 @@
   .series tbody tr:hover, .series tbody tr:focus-within { background: var(--panel-raised); }
   .series small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
   .series thead small { font-size: 10px; }
+  .series-settings small { text-wrap: balance; }
+  .series-settings .series-rules { color: #b6c6d9; }
+  .series-rules strong, .series-key strong { color: var(--accent); }
   .series-prefix { display: none; }
   .series-results th b { font-size: 23px; line-height: 1; color: #fff; }
   .series-active { font-size: 11px; color: #66e0bd; }
@@ -602,6 +606,7 @@
   @media (min-width: 900px) and (max-width: 1059px) {
     .series table { font-size: 13px; }
     .series th, .series td { padding-inline: 5px; }
+    .series small { font-size: 11px; }
     .series-rate { width: auto; }
     .series-rate i, .series-play span { display: none; }
     .series-play { min-width: 44px; justify-content: end; }
@@ -1096,7 +1101,7 @@ CIVVIS AI fix</a>
           <td class="series-opponent">RHAI<small></small></td>
           <td class="series-level"></td>
           <td class="series-bonus"></td>
-          <td class="series-settings"><span></span><small></small></td>
+          <td class="series-settings"><span></span><small class="series-map"></small><small class="series-rules"></small></td>
           <td class="series-score"></td>
           <td class="series-rate"><span></span><i aria-hidden="true"></i></td>
           <td class="series-watch"><a class="series-play" target="_blank" rel="noreferrer"><span>Playlist</span></a></td>
@@ -1104,6 +1109,7 @@ CIVVIS AI fix</a>
       </template>
       <div class="series-key">
         <div>
+          <p><strong>No Diplo</strong> turns off Diplomatic Victory. The World Congress still meets. These CPL FFA games require 25% less Tourism per visitor.</p>
           <p>CIVVIS versions show the base releases for the first and latest builds in each series.</p>
           <p>Each ★ marks one level above Prince. RomanHoliday’s AI Rework (RHAI) adds one ★ for AI-only discounts.</p>
         </div>
@@ -1420,7 +1426,11 @@ CIVVIS AI fix</a>
       row.querySelector(".series-opponent small").textContent = r.opponentVersion;
       row.querySelector(".series-opponent").title = r.release;
       row.querySelector(".series-settings span").textContent = r.settings;
-      row.querySelector(".series-settings small").textContent = r.players + "P · " + r.map;
+      row.querySelector(".series-map").textContent = r.players + "P · " + r.map + " · " + r.speed;
+      const rules = row.querySelector(".series-rules");
+      const victories = document.createElement(r.victories === "No Diplo" ? "strong" : "span");
+      victories.textContent = r.victories;
+      rules.append(victories, " · " + r.barbarians);
       row.querySelector(".series-level").textContent = "Lv " + r.level + " " + r.difficulty;
       const bonus = row.querySelector(".series-bonus");
       bonus.textContent = "★".repeat(r.stars);
