@@ -679,6 +679,13 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual({r["series"]: r["settings"] for r in records}, {
             2: "Firaxis Defaults", 3: "Firaxis Defaults", 4: "CPL FFA", 5: "CPL FFA", 6: "CPL FFA",
         })
+        self.assertEqual({r["series"]: (r["speed"], r["victories"], r["barbarians"]) for r in records}, {
+            2: ("Online", "All victories", "Barbs on"),
+            3: ("Quick", "All victories", "Barbs on"),
+            4: ("Online", "No Diplo", "No barbs"),
+            5: ("Online", "No Diplo", "No barbs"),
+            6: ("Online", "No Diplo", "No barbs"),
+        })
         self.assertEqual([(r["version"], r["dates"], r["opponentVersion"]) for r in records if not r["ongoing"]], [
             ("v0.7.16–v0.7.17", "Dec 28, 2026", "v5.224 Beta"),
             ("v0.7.15–v0.7.16", "Dec 26–28, 2026", "v5.222 Beta"),
@@ -692,12 +699,14 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual([(r["wins"], r["losses"]) for r in records if not r["ongoing"]],
                          [(0, 3), (9, 1), (3, 0), (11, 0)])
         log = (ROOT / "docs/SERIES.md").read_text(encoding="utf-8")
+        self.assertIn("| Culture | Earliest: a quarter less Tourism needed", log)
         # The introduction describes every series in the comparison table.
         for key, pattern in (("Players", r"^(\d+) CIVVIS, \1 RHAI$"), ("CIVVIS level", r"^4, Prince$")):
             line = next(line for line in log.splitlines() if line.startswith(f"| {key} |"))
             for cell in line.strip("| ").split("|")[1:]:
                 self.assertRegex(cell.strip(), pattern)
         series = log.split("### Series 5\n")[1].split("### Series 6\n")[0]
+        self.assertIn("Congress", series)
         winners = re.findall(r"^\| \d+ .*?\| (CIVVIS|RHAI)\b", series, re.M)
         self.assertEqual((records[1]["wins"], records[1]["losses"]), (winners.count("CIVVIS"), winners.count("RHAI")))
 
@@ -705,6 +714,10 @@ class HomeRankings(unittest.TestCase):
             tree = pathlib.Path(scratch)
             path = tree / "docs" / "SERIES.md"
             path.parent.mkdir()
+            # The victory switch is independent of the league preset and barbarians.
+            path.write_text(log.replace("| Diplomatic | Diplomatic | Diplomatic |",
+                                        "| Diplomatic | none | Diplomatic |"), encoding="utf-8")
+            self.assertEqual(home_rankings.series_records(tree)[1], {**records[1], "victories": "All victories"})
             game = f"| {len(winners) + 1} | build | seed | seats | CIVVIS, Culture, turn 120 (no film) |\n"
             path.write_text(log.replace(series, series.rstrip() + "\n" + game + "\n"), encoding="utf-8")
             records[1]["wins"] += 1
@@ -733,6 +746,8 @@ class HomeRankings(unittest.TestCase):
                     title: s.querySelector('h2').innerText,
                     columns: [...s.querySelectorAll('thead th')].map(th => th.innerText.split('\n').join(' ')),
                     description: s.querySelector('.series-head .series-description').innerText,
+                    note: s.querySelector('.series-key p').innerText,
+                    noDiplo: [...s.querySelectorAll('.series-rules strong')].map(el => el.closest('tr').querySelector('b').innerText),
                     records: [...s.querySelectorAll('.series-results tr')].map(tr => [
                       tr.querySelector('b').innerText, tr.querySelector('.series-active').offsetHeight > 0,
                       ...[...tr.cells].slice(1, -1).map(cell => cell.offsetHeight && cell.innerText)]),
@@ -750,9 +765,13 @@ class HomeRankings(unittest.TestCase):
                     "CHEAT RATING", "SETTINGS", "CIVVIS W–L", "WIN RATE", "YOUTUBE"])
                 self.assertEqual(shown["description"], "CIVVIS plays all series at Lv 4 Prince with no AI bonuses. "
                                  "Half the seats are CIVVIS AI players and half the seats are RHAI players.")
+                self.assertEqual(shown["noDiplo"], ["4", "5", "6"])
+                self.assertIn("No Diplo turns off Diplomatic Victory. The World Congress still meets.", shown["note"])
+                self.assertIn("25% less Tourism per visitor", shown["note"])
                 self.assertEqual(shown["records"], [
                     [str(r["series"]), r["ongoing"], f"{r['version']}\n{r['dates']}", f"RHAI\n{r['opponentVersion']}",
-                     f"Lv {r['level']} {r['difficulty']}", "★" * r["stars"], f"{r['settings']}\n{r['players']}P · {r['map']}",
+                     f"Lv {r['level']} {r['difficulty']}", "★" * r["stars"],
+                     f"{r['settings']}\n{r['players']}P · {r['map']} · {r['speed']}\n{r['victories']} · {r['barbarians']}",
                      f"{r['wins']}–{r['losses']}", f"{int(100 * r['wins'] / (r['wins'] + r['losses']) + .5)}%"]
                     for r in rows])
                 self.assertEqual(shown["archives"], [

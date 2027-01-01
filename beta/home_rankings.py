@@ -812,6 +812,9 @@ def series_records(source: pathlib.Path) -> list[dict] | None:
             "stars": elo_page.mod_cheat("rhai-5", level),
             "players": players, "map": settings["Map"][number].split()[-1],
             "settings": SERIES_SETTINGS[settings["League mods"][number]],
+            "speed": settings["Speed, last turn"][number].split(",")[0],
+            "victories": {"none": "All victories", "Diplomatic": "No Diplo"}[settings["Victories off"][number]],
+            "barbarians": {"yes": "Barbs on", "no": "No barbs"}[settings["Barbarians"][number]],
         })
     return rows
 
