@@ -323,6 +323,26 @@ do
         for i=a,a+n-1 do store8(m,i,v) end
     end
 
+    -- One value in n words or halfwords, as a loop of stores would do it.
+    function M.fill32(m,a,v,n)
+        local i = a/4
+        repeat
+            local size = n<1024 and n or 1024
+            for j=i,i+size-1 do m[j]=v end
+            i,n = i+size,n-size
+            M.step(m,size)
+        until n==0
+    end
+    function M.fill16(m,a,v,n)
+        if a%4~=0 then
+            store16(m,a,v)
+            a,n = a+2,n-1
+        end
+        local rest = n%2
+        if n>1 then M.fill32(m,a,v%65536*65537,(n-rest)/2) end
+        if rest==1 then store16(m,a+2*(n-1),v) end
+    end
+
     -- Keep the registers for unpack outside the common short copies.
     -- Read a block before storing any of it. A sparse word read by
     -- Lua 5.1 unpack is nil, still an implicit zero in this memory.
