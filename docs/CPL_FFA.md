@@ -28,7 +28,7 @@ conclusions.
   This replays each game after play and costs additional time.
 * `--seat` counts from zero through nine. Seat zero is the default. The
   default opponents, in order skipping that seat, are
-  `tourist,siege,moonshot,holy,jack,holy,moonshot,siege,tourist`.
+  `tourist,siege,moonshot,holy,jack,tally,forward,foundry,swing`.
   Pass nine comma-separated names to `--opponents` to change the mix.
 * `--leaders` takes ten comma-separated Firaxis leader IDs in seat order,
   **including** the measured seat. For this drill, choose distinct

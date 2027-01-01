@@ -95,7 +95,7 @@ if (!isMainThread) {
   const seed = Number(flag("seed", 7));
   const from = Number(flag("from", 60));
   const turns = Number(flag("turns", 10));
-  const agents = flag("agents", "jack,siege,moonshot,tourist,holy,swing,forward,stock").split(",");
+  const agents = flag("agents", "jack,siege,moonshot,tourist,holy,swing,tally,forward,foundry,stock").split(",");
   const rivals = flag("rivals", "");
 
   const module = new WebAssembly.Module(readFileSync(wasm));

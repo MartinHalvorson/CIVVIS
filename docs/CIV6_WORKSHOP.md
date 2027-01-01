@@ -201,6 +201,7 @@ deployment strategies natively. Start a new game to change your lineup.
 | **Strongest** | Rivals aim for Science and Culture when both are available. In Single Player with three, five, seven or nine computer opponents and all five specialist victories enabled, one eligible rival pursues Religion. |
 | **JackOfAllTrades** or **ForwardSettle** | Both names use the same adaptive plan, including expansion when another city can pay for itself. |
 | **HammerTime** | Build industry before choosing a victory. |
+| **RunUpTheScore** | Collect early points from districts and wonders, then turn to an open victory. |
 | **A named specialist** | Pursue the selected victory while it remains possible. |
 
 ### Choosing an AI difficulty
@@ -417,15 +418,15 @@ each person sees their own figures. Switching players hides the report.
 
 **CIVVIS - civvis.ai lineup** uses the ranking packaged with this
 version. For one opponent you face the highest-rated available plan.
-For two through seven, all but one place go to the highest-rated distinct
-plans. One goes to a randomly selected remaining rated plan. The mod then
-shuffles the assignments with the game seed, leaving Civ VI's random
-numbers alone. On larger maps the rotation starts over. Disabled victories
-remove their specialists. A rival who cannot recruit a Prophet can swap
-with an eligible rival.
+With two to four opponents one seat rotates. With five through nine, two
+seats rotate. The highest-rated available strategies take the other seats.
+The game seed selects the remaining names without replacement and shuffles
+the seats. Larger tables start over after all nine. Disabled victories remove
+their specialists. A rival who cannot recruit a Prophet can swap with an
+eligible rival.
 
-JackOfAllTrades and ForwardSettle share one place because they use the
-same planner. In Single Player it hears which strategies the other rivals
+JackOfAllTrades and ForwardSettle have separate entries and share a planner.
+In Single Player it hears which strategies the other rivals
 drew. It leaves Religion to LeapOfFaith and then plays for Culture, and no
 rival but LeapOfFaith founds a religion
 ([details](#the-full-engine-in-single-player)). The priority scripts,

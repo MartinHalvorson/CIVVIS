@@ -25,9 +25,7 @@ def lanes(source: str) -> dict[str, str]:
         if key in result or (plan == "IndustryFirst" and target):
             raise ValueError(f"ambiguous Workshop strategy {key}")
         lane = {"Religion": "religious", "Diplomacy": "diplomatic"}.get(target, (target or "civvis").lower())
-        # The mod has no opening for the points plan, so an agent on it that the
-        # mod came to offer would fail here.
-        result[key] = {"IndustryFirst": "production", "Points": "points"}.get(plan, lane)
+        result[key] = {"IndustryFirst": "production", "Points": "score"}.get(plan, lane)
     if not result or len(result) != roster.count("Chassis::Deployment"):
         raise ValueError("deployment roster could not be read completely")
     return result

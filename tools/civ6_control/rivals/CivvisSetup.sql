@@ -75,6 +75,7 @@ INSERT INTO DomainValues (Domain, Value, Name, Description, SortIndex) VALUES
   ('CivvisLineups', 'jack',     'JackOfAllTrades', 'Balanced / Adaptive: weighs its position and pivots toward whichever victory path is most open.', 20),
   ('CivvisLineups', 'forward',  'ForwardSettle', 'Expansion: adaptive planner that founds new cities wherever another city pays back its cost.', 21),
   ('CivvisLineups', 'foundry',  'HammerTime', 'Industry (formerly ProdMaxxer): builds Mines, Workshops and Factories first, then channels high Production into an open victory.', 22),
+  ('CivvisLineups', 'tally',    'RunUpTheScore', 'Score: collects points from districts and wonders, then turns to Science or another open victory.', 23),
   ('CivvisLineups', 'holy',     'LeapOfFaith', 'Religion (formerly HolyRoller): races for a Great Prophet, builds Holy Sites and sends Apostle waves for a Religious victory.', 30),
   ('CivvisLineups', 'tourist',  'CultureShock', 'Culture (formerly TouristTrap): builds Theater Squares and Great Works to push Tourism for a Culture victory.', 40),
   ('CivvisLineups', 'moonshot', 'MoonshotFactory', 'Science (formerly MoonshotMaven): prioritizes Campuses, industry and Spaceports to race through space projects for a Science victory.', 50),

@@ -219,10 +219,11 @@ placed as a person is, so listing them moves no other figure.
 have testable strategies in the elo rankings"). An official game seats the
 live decider on a victory lane or on none, and that seat is rated as the
 roster agent that plays it (`TWINS`, `ADAPTIVE`): MoonshotFactory, CultureShock,
-LeapOfFaith, SwingVote, SiegeTheDay, RunUpTheScore and JackOfAllTrades. Those are the
+LeapOfFaith, SwingVote, SiegeTheDay, RunUpTheScore, ForwardSettle, HammerTime
+and JackOfAllTrades. Those are the
 strategies the site ranks (`TESTABLE`, `listed`), in the one Elo table
 (`beta/scoreboard/`, on Home, Tournaments and ELO Rankings) and on the graph. The roster's
-others (ForwardSettle, HammerTime, ByTheBook, OldGuard, TrainingWheels) are genomes of
+others (ByTheBook, OldGuard, TrainingWheels) are genomes of
 the simulator alone. No game in Civilization VI seats one, so nothing can
 rate it against the Firaxis AI, and it has no row and no line, in Firaxis
 play or in self-play; the record names them under `unlisted`. `strategy_elo` still rates all of them in the simulator
@@ -313,6 +314,8 @@ TWINS = {
     "diplomacy": "swing",
     "domination": "siege",
     "score": "tally",
+    "production": "foundry",
+    "expansion": "forward",
 }
 #: The twin of a seat with no lane, or a lane no agent plays.
 ADAPTIVE = "jack"

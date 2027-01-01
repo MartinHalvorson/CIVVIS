@@ -902,6 +902,224 @@ class TrainDecisionRankerTests(unittest.TestCase):
             self.assertGreater(artifact["weights"][18], 0.25)
             self.assertLess(artifact["weights"][7], -0.20)
 
+    def test_dagger_dedup_round_weights_and_oof_margin_tuning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            r0 = root / "round0.jsonl"
+            r1 = root / "round1.jsonl"
+            val = root / "val.jsonl"
+            out_tuned = root / "tuned_ranker.json"
+
+            _synthetic_city_corpus(r0, seeds=range(40000, 40030), signal=True, rng_seed=41)
+            # Round 1 replays the same seeds: Turn-1 rows are identical pre-override
+            # states while Turn-25 rows diverge after a DAgger intervention.
+            r0_lines = r0.read_text(encoding="utf-8").splitlines()
+            r1_lines: list[str] = []
+            for line in r0_lines:
+                row = json.loads(line)
+                if row["turn"] == 25:
+                    row["candidates"][1]["features"][1] += 0.25
+                    row["candidates"][1]["payoff"] += 0.08
+                r1_lines.append(json.dumps(row))
+            r1.write_text("\n".join(r1_lines) + "\n", encoding="utf-8")
+            _synthetic_city_corpus(val, seeds=range(41000, 41016), signal=True, rng_seed=42)
+
+            raw_loaded = tdr.load_corpus([r0, r1], domain="city-site")
+            dedup_loaded = tdr.load_corpus(
+                [r0, r1],
+                domain="city-site",
+                round_weights=(0.6, 1.0),
+                dedup_dagger=True,
+            )
+            # 30 seeds * 2 turns = 60 per file (120 raw); Turn-1 duplicates (30) collapse -> 90.
+            self.assertEqual(len(raw_loaded), 120)
+            self.assertEqual(len(dedup_loaded), 90)
+            turn1_rows = [d for d in dedup_loaded if d.turn == 1]
+            self.assertEqual(len(turn1_rows), 30)
+            # Latest round's sample_weight (1.0) wins on identical repeats.
+            self.assertTrue(all(d.sample_weight == 1.0 and d.round_index == 1 for d in turn1_rows))
+            round0_turn25 = [d for d in dedup_loaded if d.turn == 25 and d.round_index == 0]
+            round1_turn25 = [d for d in dedup_loaded if d.turn == 25 and d.round_index == 1]
+            self.assertEqual(len(round0_turn25), 30)
+            self.assertEqual(len(round1_turn25), 30)
+            self.assertTrue(all(abs(d.sample_weight - 0.6) < 1e-12 for d in round0_turn25))
+
+            rc = tdr.main(
+                [
+                    "--domain",
+                    "city-site",
+                    "--train-data",
+                    str(r0),
+                    str(r1),
+                    "--val-data",
+                    str(val),
+                    "--round-weights",
+                    "0.6,1.0",
+                    "--dedup-dagger",
+                    "--tune-margin",
+                    "--out",
+                    str(out_tuned),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            artifact = json.loads(out_tuned.read_text(encoding="utf-8"))
+            self.assertTrue(artifact["training"]["gate_pass"])
+            self.assertTrue(artifact["training"]["tune_margin"])
+            self.assertIn("margin_oof_grid", artifact["training"])
+            self.assertIn(artifact["min_margin"], tdr.DEFAULT_MARGIN_GRID)
+
+    def test_diagnostic_round_and_missing_or_stale_evaluation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            dest = work / "ranker.json"
+            report = work / "unseen_eval.json"
+            opts = dict(corpus_bin="decision_corpus", work_dir=work, out_path=dest,
+                        domain="city-site", profile="rhai-5-live", train_span=(100, 8),
+                        val_span=(200, 4), dagger_betas=(1.0,), allow_nonimproving=True,
+                        min_coverage=1.0, tune_margin=False, l2_grid=(0.05,))
+
+            def run(cmd, check=False):
+                if cmd[1] == "collect":
+                    first = int(cmd[cmd.index("--start-seed") + 1])
+                    n = int(cmd[cmd.index("--games") + 1])
+                    _synthetic_city_corpus(Path(cmd[cmd.index("--out") + 1]), seeds=range(first, first + n))
+                # A process can accept an unknown option and write no report.
+                return type("Result", (), {"returncode": 0})()
+
+            summary = tdr.run_dagger_rounds(**opts, runner=run)
+            self.assertFalse(summary["rounds"][0]["gate_pass"])
+            self.assertIsNone(summary["promoted_round"])
+            self.assertEqual(summary["diagnostic_round"], 0)
+            self.assertIsNone(summary["best_val_gated_lift"])
+            json.dumps(summary, allow_nan=False)
+            report.write_text('{"start_seed": 300, "games": 2}')
+            dest.write_text("previous export")
+            with self.assertRaisesRegex(tdr.RankerTrainError, "eval"):
+                tdr.run_dagger_rounds(**opts, runner=run, eval_span=(300, 2))
+            self.assertEqual(dest.read_text(), "previous export")
+
+            def mismatched(cmd, check=False):
+                if cmd[1] == "eval":
+                    Path(cmd[cmd.index("--json") + 1]).write_text('{"start_seed": 100, "games": 2}')
+                return run(cmd, check=check)
+
+            with self.assertRaisesRegex(tdr.RankerTrainError, "seeds"):
+                tdr.run_dagger_rounds(**opts, runner=mismatched, eval_span=(300, 2))
+            self.assertEqual(dest.read_text(), "previous export")
+
+    def test_run_dagger_rounds_orchestrates_multi_round_rollouts_and_blocks_seed_leakage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / "dagger_work"
+            out = root / "best_dagger.json"
+            fake_bin = root / "fake_decision_corpus"
+
+            # Seed overlap between train, val, or eval must fail closed before running any command.
+            calls: list[list[str]] = []
+
+            def never_called(cmd, check=False):
+                calls.append(list(cmd))
+                raise AssertionError("runner must not be called when seed spans overlap")
+
+            with self.assertRaises(tdr.RankerTrainError):
+                tdr.run_dagger_rounds(
+                    corpus_bin=fake_bin,
+                    work_dir=work,
+                    out_path=out,
+                    domain="city-site",
+                    profile="rhai-5-live",
+                    train_span=(100, 20),
+                    val_span=(115, 10),
+                    runner=never_called,
+                )
+            with self.assertRaises(tdr.RankerTrainError):
+                tdr.run_dagger_rounds(
+                    corpus_bin=fake_bin,
+                    work_dir=work,
+                    out_path=out,
+                    domain="city-site",
+                    profile="rhai-5-live",
+                    train_span=(100, 20),
+                    val_span=(200, 10),
+                    eval_span=(205, 10),
+                    runner=never_called,
+                )
+            self.assertEqual(calls, [])
+
+            class FakeResult:
+                returncode = 0
+
+            def fake_runner(cmd, check=False):
+                argv = list(cmd)
+                calls.append(argv)
+                sub = argv[1]
+                out_idx = argv.index("--json" if sub == "eval" else "--out") + 1
+                dest = Path(argv[out_idx])
+                if sub == "collect":
+                    start = int(argv[argv.index("--start-seed") + 1])
+                    games = int(argv[argv.index("--games") + 1])
+                    has_ranker = "--city-ranker" in argv
+                    _synthetic_city_corpus(
+                        dest,
+                        seeds=range(start, start + games),
+                        signal=True,
+                        rng_seed=91 if not has_ranker else 92 + len(calls),
+                    )
+                    if has_ranker:
+                        # Keep Turn 1 identical to test cross-round DAgger deduplication.
+                        r0_path = work / "train_round_0.jsonl"
+                        t1_by_seed = {
+                            row["seed"]: row
+                            for row in (
+                                json.loads(l)
+                                for l in r0_path.read_text(encoding="utf-8").splitlines()
+                            )
+                            if row["turn"] == 1
+                        }
+                        merged_lines: list[str] = []
+                        for line in dest.read_text(encoding="utf-8").splitlines():
+                            row = json.loads(line)
+                            if row["turn"] == 1 and row["seed"] in t1_by_seed:
+                                merged_lines.append(json.dumps(t1_by_seed[row["seed"]]))
+                            else:
+                                merged_lines.append(line)
+                        dest.write_text("\n".join(merged_lines) + "\n", encoding="utf-8")
+                elif sub == "eval":
+                    dest.write_text(json.dumps({"games": 12, "start_seed": 52000, "paired_score_lift": 0.04}) + "\n", encoding="utf-8")
+                return FakeResult()
+
+            summary = tdr.run_dagger_rounds(
+                corpus_bin=fake_bin,
+                work_dir=work,
+                out_path=out,
+                domain="city-site",
+                profile="rhai-5-live",
+                train_span=(50000, 32),
+                val_span=(51000, 16),
+                eval_span=(52000, 12),
+                dagger_betas=(1.0, 0.5, 0.25),
+                round_decay=0.75,
+                jobs=6,
+                tune_margin=True,
+                runner=fake_runner,
+            )
+            # 1 val collect + 3 DAgger train collects + 1 unseen eval = 5 invocations.
+            self.assertEqual(len(calls), 5)
+            self.assertNotIn("--city-ranker", calls[0])  # val collect is pure expert
+            self.assertNotIn("--city-ranker", calls[1])  # round 0 beta=1.0 is pure expert
+            self.assertIn("--city-ranker", calls[2])     # round 1 beta=0.5 attaches round 0 ranker
+            self.assertIn("0.5", calls[2])
+            self.assertIn("--city-ranker", calls[3])     # round 2 beta=0.25 attaches promoted ranker
+            self.assertEqual(calls[4][1], "eval")
+            self.assertNotIn("--out", calls[4])
+            self.assertEqual(json.loads(Path(summary["unseen_eval_report"]).read_text())["games"], 12)
+            self.assertTrue(out.is_file())
+            self.assertTrue((work / "dagger_summary.json").is_file())
+            self.assertEqual(len(summary["rounds"]), 3)
+            # Round 1 deduplicated all 32 identical Turn-1 states.
+            self.assertEqual(summary["rounds"][1]["raw_decisions"] - summary["rounds"][1]["deduped_decisions"], 32)
+            self.assertIsNotNone(summary["promoted_round"])
+
 
 if __name__ == "__main__":
     unittest.main()

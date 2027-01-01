@@ -156,6 +156,14 @@ fn options(request: &Request) -> Result<Options, String> {
     Options::read(args)
 }
 
+/// Whether a request is proper UTF-8. The Workshop package has this one written by
+/// hand, in `Natives.lua`, under this name: the request is still there as the string
+/// it was sent as, and Lua searches strings much faster than this memory.
+#[inline(never)]
+fn is_utf8(request: &[u8]) -> bool {
+    std::str::from_utf8(request).is_ok()
+}
+
 struct Worker {
     first: Request,
     session: Session,
@@ -164,12 +172,14 @@ struct Worker {
 
 impl Worker {
     fn ask(slot: &mut Option<Box<Self>>, bytes: Vec<u8>) -> Result<String, String> {
-        // Most of a board is ASCII JSON. The standard validator checks runs
-        // of it by whole words. Only take the byte-wise, repairing path when
-        // a localized name or another mod actually supplied broken UTF-8.
-        let text = std::str::from_utf8(&bytes)
-            .map(std::borrow::Cow::Borrowed)
-            .unwrap_or_else(|_| String::from_utf8_lossy(&bytes));
+        // Only take the byte-wise, repairing path when a localized name or
+        // another mod actually supplied broken UTF-8.
+        let text = if is_utf8(&bytes) {
+            // SAFETY: that is what was just asked.
+            std::borrow::Cow::Borrowed(unsafe { std::str::from_utf8_unchecked(&bytes) })
+        } else {
+            String::from_utf8_lossy(&bytes)
+        };
         let (header, lines) = text.split_once('\n').unwrap_or((&text, ""));
         let request: Request = serde_json::from_str(header).map_err(|err| err.to_string())?;
         let stamp = (request.turn, request.frame);

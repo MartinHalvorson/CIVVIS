@@ -41,7 +41,7 @@ local function strategyLabel(id, title)
         cfg:GetLeaderName(), cfg:GetCivilizationDescription())
     if title ~= expected and title:sub(1, #expected + 9) ~= expected .. "[NEWLINE]" then return end
     local key = strategy(player)
-    if not victories[key] and key ~= "jack" and key ~= "forward" and key ~= "foundry" then return end
+    if not victories[key] and key ~= "jack" and key ~= "forward" and key ~= "foundry" and key ~= "tally" then return end
     local label = "CIVVIS " .. lineups[key]
     local level, fair = opponentLevel(player)
     if bonusNames[level] then

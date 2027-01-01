@@ -67,6 +67,7 @@ HOTSEAT_PATHS = (
     "tools/civ6_hotseat.py",
     "tools/civ6_hotseat_update.py",
     "tools/hotseat_options.py",
+    "tools/strategy_roster.py",
     "tools/civvis_play_app.py",
     "tools/civvis_hotseat_app.py",
     "tools/package_hotseat.py",

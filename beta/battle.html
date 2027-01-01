@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
 <title>Steam Mod: CIVVIS AI fix · CIVVIS.ai</title>
-<meta name="description" content="Free offline Civilization VI AI mod on Steam Workshop. Normal Civ VI rules, no hidden cheats, proven beating Deity — 8 strategies for Single Player.">
+<meta name="description" content="Free offline Civilization VI AI mod on Steam Workshop. Normal Civ VI rules, no hidden cheats, proven beating Deity — 9 strategies for Single Player.">
 <link rel="canonical" href="https://civvis.ai/steam-mod-civvis-ai-fix/">
 <meta property="og:site_name" content="CIVVIS.ai">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://civvis.ai/steam-mod-civvis-ai-fix/">
 <meta property="og:title" content="Steam Mod: CIVVIS AI fix · CIVVIS.ai">
-<meta property="og:description" content="Free offline Civilization VI AI mod on Steam Workshop. Normal Civ VI rules, no hidden cheats, proven beating Deity — 8 strategies for Single Player.">
+<meta property="og:description" content="Free offline Civilization VI AI mod on Steam Workshop. Normal Civ VI rules, no hidden cheats, proven beating Deity — 9 strategies for Single Player.">
 <meta property="og:image" content="https://civvis.ai/home/assets/battle-civ6-card.jpg">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="720">
@@ -36,7 +36,7 @@
       "softwareHelp": "https://civvis.ai/steam-mod-civvis-ai-fix/#faq",
       "image": "https://civvis.ai/home/assets/battle-civ6-card.jpg",
       "license": "https://opensource.org/licenses/MIT",
-      "description": "Free open-source Civilization VI Steam Workshop AI mod (normal Civ VI rules, not an LLM) with eight deterministic, no-cheat strategies running offline inside Single Player."
+      "description": "Free open-source Civilization VI Steam Workshop AI mod (normal Civ VI rules, not an LLM) with nine deterministic, no-cheat strategies running offline inside Single Player."
     },
     {
       "@type": "FAQPage",
@@ -696,7 +696,7 @@
   .bt-mini-elo b { color: #f6e1a2; font-weight: 800; }
   .bt-mini-elo span { color: #84ddd0; font-weight: 700; }
   .bt-roster {
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
     margin: 0 0 8px; padding: 0; list-style: none;
   }
   .bt-roster li {
@@ -718,6 +718,7 @@
     color: #c7d9e8; font-size: 12px; line-height: 1.45;
   }
   .bt-counter b { color: var(--gold); font-size: 11.5px; letter-spacing: 0.03em; text-transform: uppercase; }
+  @media (max-width: 859px) { .bt-roster { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 639px) { .bt-proof, .bt-roster { grid-template-columns: minmax(0, 1fr); } }
   .bt-workshop .bt-check { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 12px 0 0; color: #afc6d8; font-size: 13px; line-height: 1.55; }
   .bt-workshop .bt-check a { display: inline-block; color: #91d8ff; line-height: 24px; text-underline-offset: 3px; font-weight: 600; }
@@ -1209,7 +1210,7 @@ CIVVIS AI fix</a>
                 <span class="bt-mock-tab">Resources</span>
                 <span class="bt-mock-tab is-active">CIVVIS active</span>
               </div>
-              <div class="bt-mock-sub">Click for <b>Your Elo</b>, <b>Victory pace</b> and all 8 playbooks.</div>
+              <div class="bt-mock-sub">Click for <b>Your Elo</b>, <b>Victory pace</b> and all 9 playbooks.</div>
             </div>
             <div class="bt-screen-cap">On turn 1 the button reads CIVVIS ready.</div>
           </div>
@@ -1235,7 +1236,7 @@ CIVVIS AI fix</a>
           <li><b>Do I need to stay online?</b> After Steam downloads the mod, Single Player runs 100% offline. CIVVIS uses a fast deterministic game engine (not an LLM) and needs no API keys, account or separate app.</li>
           <li><b>Why are turns slow?</b> Try <b>Faster CIVVIS turns</b> in Advanced Setup. On large maps, the first 11 CIVVIS opponents use the full planner. Extra opponents use simpler strategies.</li>
           <li><b>What does the website do?</b> <a href="../">civvis.ai</a> is the open-source simulator used to test the strategies. You can play the Steam mod without opening the site.</li>
-          <li><b>Older mod?</b> Check <b>Additional Content → Mods</b>. Version 13 or later runs all eight CIVVIS strategies and unit tactics in the game. On version 12, Civ VI moves the units unless you use the <a href="#desktop-app">desktop app</a> in Gathering Storm.</li>
+          <li><b>Older mod?</b> Check <b>Additional Content → Mods</b>. Version 13 or later runs unit tactics in the game. Look for RunUpTheScore under Choose AI to confirm your build includes all nine strategies. On version 12, Civ VI moves the units unless you use the <a href="#desktop-app">desktop app</a> in Gathering Storm.</li>
           <li><b>Found a bug or questionable AI move?</b> Use <a href="../home/#report">Suggest Feature / Report Issue</a> (no GitHub account needed) or post in Steam Workshop Discussions so any mistake, bug or rule leak can be investigated and fixed.</li>
           <li><a href="https://civvis.ai/github/blob/main/docs/CIV6_WORKSHOP.md" target="_blank" rel="noopener">Full Workshop guide</a></li>
         </ul>
@@ -1244,7 +1245,7 @@ CIVVIS AI fix</a>
         <summary>AI choices and multiplayer</summary>
         <ul class="bt-list">
           <li><b>CIVVIS - civvis.ai lineup</b> favors highly rated strategies. Each opponent keeps its strategy when you reload a save.</li>
-          <li><b>Mixed AI Strategies</b> gives you all five specialists in Gathering Storm with at least five Computer opponents and all victory types enabled.</li>
+          <li><b>Mixed AI Strategies</b> rotates specialists with five Computer opponents and can seat all six with six opponents and all victory types enabled.</li>
           <li><b>Strongest</b> favors Science and Culture. With all victories enabled and three, five, seven, or nine opponents in Single Player, one may pursue Religion.</li>
           <li><b>CIVVIS + Firaxis</b> alternates opponents starting with CIVVIS. Use at least two Computer slots. Pick <b>Firaxis (original AI)</b> to turn CIVVIS off for a game.</li>
           <li>In <b>Local Hot Seat</b>, leave at least one Computer slot. In multiplayer, CIVVIS sets priorities and leaves combat to the game. The <a href="#desktop-app">optional desktop app</a> can play full turns in Hot Seat.</li>
@@ -1252,11 +1253,12 @@ CIVVIS AI fix</a>
         </ul>
       </details>
       <details class="bt-ai-help" id="strategies">
-        <summary>Meet the 8 strategies</summary>
+        <summary>Meet the 9 strategies</summary>
         <p class="bt-roster-lead">Hover over a leader you&#8217;ve met to see their strategy and bonuses. <a href="../charts/elo-rankings/">Compare Elo ratings →</a></p>
         <ul class="bt-roster">
           <li><b>JackOfAllTrades</b> <em>Adaptive</em> <span>Reads the table and pivots toward whichever victory path is most open.</span> <small class="bt-counter"><b>Counterplay:</b> Watch which districts it stacks first to spot its pivot early, and keep pace in cities and Science.</small></li>
           <li><b>ForwardSettle</b> <em>Expansion</em> <span>Same adaptive planner, founding new cities wherever another city pays back its cost.</span> <small class="bt-counter"><b>Counterplay:</b> Match its city count early, watch which districts it stacks to spot its pivot, and keep pace in Science.</small></li>
+          <li><b>RunUpTheScore</b> <em>Score</em> <span>Builds districts and wonders for early points, then pursues Science or another open victory.</span> <small class="bt-counter"><b>Counterplay:</b> Contest early wonders and watch its Spaceports.</small></li>
           <li><b>HammerTime</b> <em>Industry</em> <span>Builds Mines, Workshops, and Factories first, then channels that production into an open victory.</span> <small class="bt-counter"><b>Counterplay:</b> Contest Great Engineers, keep your Production up, and pillage Industrial Zones if war breaks out.</small></li>
           <li><b>MoonshotFactory</b> <em>Science</em> <span>Prioritizes Campuses, industry, and Spaceports to race straight through space projects.</span> <small class="bt-counter"><b>Counterplay:</b> Train spies before Rocketry, watch Science rankings for launches, and disrupt the leading Spaceport.</small></li>
           <li><b>CultureShock</b> <em>Culture</em> <span>Builds a cultural core, Theater Squares, and Great Works to push Tourism.</span> <small class="bt-counter"><b>Counterplay:</b> Build domestic tourists with Culture, contest early Great Writers, and watch Open Borders.</small></li>
@@ -1264,7 +1266,7 @@ CIVVIS AI fix</a>
           <li><b>SwingVote</b> <em>Diplomacy</em> <span>Courts city-states, banks Diplomatic Favor, and contests World Congress votes and Statue of Liberty.</span> <small class="bt-counter"><b>Counterplay:</b> Check diplomatic standings before voting — Statue of Liberty is worth four points in Gathering Storm.</small></li>
           <li><b>SiegeTheDay</b> <em>Domination</em> <span>Assembles a combined field army (and late air power) and pushes directly for capitals.</span> <small class="bt-counter"><b>Counterplay:</b> Scout capital approaches, protect ranged defenders behind walls, and deny safe airbases late.</small></li>
         </ul>
-        <p class="bt-bonus-note">Older names: <b>LeapOfFaith</b> (formerly HolyRoller), <b>CultureShock</b> (TouristTrap), <b>HammerTime</b> (ProdMaxxer), and <b>MoonshotFactory</b> (MoonshotMaven).</p>
+        <p class="bt-bonus-note">Older names: <b>LeapOfFaith</b> (formerly HolyRoller), <b>CultureShock</b> (TouristTrap), <b>HammerTime</b> (ProdMaxxer), <b>MoonshotFactory</b> (MoonshotMaven), and <b>RunUpTheScore</b> (ScoreToSettle).</p>
       </details>
       <details class="bt-ai-help" id="bonus-levels">
         <summary>Difficulty and AI bonuses</summary>
@@ -1407,7 +1409,7 @@ CIVVIS AI fix</a>
                 <th scope="row">Strategy design</th>
                 <td data-col="Stock Firaxis AI">Generic defaults</td>
                 <td data-col="AI priority mods">Hand-tuned priority weights</td>
-                <td class="is-civvis" data-col="CIVVIS AI fix"><b>8 strategies</b> tested across millions of simulator games</td>
+                <td class="is-civvis" data-col="CIVVIS AI fix"><b>9 strategies</b> tested across millions of simulator games</td>
               </tr>
               <tr>
                 <th scope="row">In-game tools &amp; alerts</th>
