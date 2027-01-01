@@ -32,6 +32,28 @@ fn check(raw: &str) {
 }
 
 #[test]
+fn old_congress_results_do_not_send_every_later_board_to_the_decoder() {
+    let file = path("congress");
+    let mut text = String::from("{\"kind\":\"state\",\"turn\":37,\"gold\":6}\n");
+    for turn in 38..90 {
+        text.push_str(&format!(
+            "{{\"congress_dvp\":{{\"turn\":37}},\"kind\":\"state\",\"turn\":{turn}}}\n"
+        ));
+    }
+    std::fs::write(&file, text).unwrap();
+    let raw = read_events(&file).unwrap();
+    let rows = line_ranges_containing_rc(&raw, "\"state\"");
+    assert_eq!(rows.len(), 53);
+    let candidates: Vec<_> = state_candidates(&raw, &rows, 37).collect();
+    // Try the newest board directly. Only the real turn 37 gets past
+    // the header checks on the remaining records.
+    assert_eq!(candidates, [rows[52], rows[0]]);
+    assert_eq!(requested_state(&raw, 37).unwrap().1.gold, 6);
+    assert_eq!(requested_state(&raw, 89).unwrap().0, rows[52]);
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
 fn exact_requests_and_improvement_lookback_keep_their_own_number_rules() {
     // The two readers share the search, but compare the numbers differently.
     // Each row gives the exact match for 7, retention since 5 and upper bound.

@@ -917,9 +917,10 @@ fn state_line_can_match_turn(line: &str, turn: Option<u32>) -> bool {
     // is another turn's board and is rejected without the walk. Anything the
     // scan cannot settle — no integer `turn` at all, as in the ambiguous
     // headers below — still goes through the exact parse, as before.
-    if !turn_may_match(line, want) {
-        return false;
-    }
+    turn_may_match(line, want) && header_allows_turn(line, want)
+}
+
+fn header_allows_turn(line: &str, want: u32) -> bool {
     #[derive(Deserialize)]
     struct TurnHeader {
         turn: Option<u32>,
@@ -946,10 +947,11 @@ fn state_line_can_match_turn_in_log(raw: &str, range: (usize, usize), turn: Opti
     let Some(want) = turn else {
         return true;
     };
-    if cached_turn_hint(raw, range, want) == Some(false) {
-        return false;
+    let line = &raw[range.0..range.1];
+    match cached_turn_hint(raw, range, want) {
+        Some(possible) => possible && header_allows_turn(line, want),
+        None => state_line_can_match_turn(line, turn),
     }
-    state_line_can_match_turn(&raw[range.0..range.1], turn)
 }
 
 /// Apply [`turn_may_be_any`] to ranges from [`line_ranges_containing`].
@@ -1760,28 +1762,41 @@ pub(crate) fn latest_state_range(
     Some((range, stamp))
 }
 
+/// A growing file usually ends on the board being requested. Read that
+/// board directly, as the Workshop does. When looking back, later boards
+/// can all name the requested turn in a nested Congress result. Check the
+/// root turn before paying for a full decode of each one.
+fn state_candidates<'a>(
+    raw: &'a str,
+    rows: &'a [(usize, usize)],
+    turn: u32,
+) -> impl Iterator<Item = (usize, usize)> + 'a {
+    rows.iter().rev().copied().filter(move |&range| {
+        if Some(&range) == rows.last()
+            || cfg!(all(target_arch = "wasm32", feature = "embedded-orders"))
+        {
+            if let Some(possible) = cached_turn_hint(raw, range, turn) {
+                return possible;
+            }
+        }
+        state_line_can_match_turn_in_log(raw, range, Some(turn))
+    })
+}
+
 /// A requested turn selects its last valid full board, not the highest frame
 /// number. Walk the retained line index backwards instead of building every
 /// earlier frame that the forward reader was about to replace.
 fn requested_state(raw: &str, turn: u32) -> Option<((usize, usize), StateSnapshot)> {
-    line_ranges_containing_rc(raw, "\"state\"")
-        .iter()
-        .rev()
-        .copied()
-        .filter(|&range| {
-            // Both readers check the required top-level turn when decoding
-            // the board below. A cached hint saves a second walk for a header.
-            cached_turn_hint(raw, range, turn)
-                .unwrap_or_else(|| state_line_can_match_turn(&raw[range.0..range.1], Some(turn)))
-        })
-        .find_map(|(start, end)| {
-            #[cfg(target_arch = "wasm32")]
-            let state = embedded_history::read_requested(raw, (start, end), turn)?;
-            #[cfg(not(target_arch = "wasm32"))]
-            let state = receipt_states::read_requested(raw, (start, end), turn)
-                .filter(|s| s.is_state_event)?;
-            Some(((start, end), state))
-        })
+    let rows = line_ranges_containing_rc(raw, "\"state\"");
+    let mut candidates = state_candidates(raw, &rows, turn);
+    candidates.find_map(|(start, end)| {
+        #[cfg(target_arch = "wasm32")]
+        let state = embedded_history::read_requested(raw, (start, end), turn)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let state =
+            receipt_states::read_requested(raw, (start, end), turn).filter(|s| s.is_state_event)?;
+        Some(((start, end), state))
+    })
 }
 
 /// Candidate state lines, most promising first: the highest turn bound, and on
