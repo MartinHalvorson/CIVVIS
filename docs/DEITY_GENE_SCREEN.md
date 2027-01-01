@@ -84,6 +84,22 @@ against 32 live games of 2026-12-06 to 12-28:
 is Production with that in mind. The Science lane wins less than live, and at 2
 wins in 96 games its win column shows only large effects: read `turn_margin`.
 
+**Turn-100 Production source decomposition & live-scale calibration
+(`production_curve --field deity-no-diplo --agents live-religion,live-science --games 48 --start-seed 991000000 --until 100`):**
+
+| Turn-100 yield source (`deity-no-diplo`, 24 paired maps/lane) | `live-religion` | `live-science` | Pooled (`Both`) | Share of total |
+|---|---:|---:|---:|---:|
+| **Total city Production / turn** | **108.1 ± 6.4** | **147.1 ± 9.9** | **127.6** (live **91.7**) | **100.0%** |
+| Worked tiles + city centers (`from_tiles`) | 85.5 ± 4.5 | 106.0 ± 6.5 | 95.8 | 75.0% |
+| District base + adjacency (`from_districts`) | 4.6 ± 1.3 | 11.0 ± 1.8 | 7.8 | 6.1% |
+| Buildings base (`from_buildings_base`: Workshops/Factories) | 3.6 ± 0.6 | 9.0 ± 1.1 | 6.3 | 4.9% |
+| Domestic & international trade routes (`route_yields.production`) | 2.9 ± 0.4 | 6.5 ± 0.7 | 4.7 | 3.7% |
+| Specialists (`from_specialists`) | 0.1 ± 0.1 | 0.1 ± 0.1 | 0.1 | 0.1% |
+| Envoys, Amenity multipliers & policy/governor modifiers | 11.4 | 14.5 | 12.9 | 10.1% |
+| Builders trained / charges worked / improved owned plots | 14.2 / 35.8 / 30.5 | 17.4 / 43.6 / 38.6 | 15.8 / 39.7 / 34.6 | — |
+
+Three-quarters of Turn-100 Production (`95.8` of `127.6/turn`) comes from worked tiles (`30.5–38.6` improved plots, leaving only `2.7–3.2` bare worked hills and `0.6–0.7` bare worked woods across `7.0–7.6` cities) under uninterrupted native Builder waves and lower early war disruption than `rhai-5-live` (where `2.23` wars by Turn 100 hold baseline `t100_production` to `81.4/turn`). Whenever a profile's `live_reference` carries `production_100` (`deity-no-diplo`), `tools/deity_gene_screen.py` computes `production_calibration` (`sim_to_live_scale = live_mean / field_mean`, `~0.69x–0.72x`) and attaches `t100_production_calibrated` (`t100 Prod Δ (live-cal)`) alongside raw `t100_production` deltas.
+
 ⚠ **On 2026-12-30 the Firaxis chairs of every profile fought our Religion seat as a
 table.** #12926 (10:40 UTC) taught our own seats to answer any founder together: they
 hunt its spreaders, refuse it pacts and go to war as it comes close. Real players of
