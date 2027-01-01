@@ -2,6 +2,17 @@
 
 use super::*;
 
+/// The tiles from `stood` back to the first step, the last one first.
+fn way_back(trail: &[(u32, u32)], stood: u32) -> Vec<u32> {
+    let mut steps = Vec::new();
+    let (mut at, mut from) = trail[stood as usize];
+    while from != NOWHERE {
+        steps.push(at);
+        (at, from) = trail[from as usize];
+    }
+    steps
+}
+
 /// Every Trader takes every step open to it, the best of all those on the road
 /// first, and those that come to a tile with less left than another before them
 /// stop there.
@@ -216,4 +227,63 @@ fn trips_follow_the_shore_beside_a_tunnel() {
             assert_ne!(reaches.trips, before, "{terrain}, one write: {one_write}");
         }
     }
+}
+
+#[test]
+fn several_writes_invalidate_a_copy_once_and_only_for_what_changed() {
+    let mut game = Game::new_full(2, 24, 16, 742_204, 250, 0, false);
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.district = None;
+        tile.wonder = None;
+        tile.hills = false;
+        tile.road = 0;
+    }
+    let at = |col| crate::hex::offset_to_axial(col, 8);
+    game.place_city(0, at(4), None);
+    game.place_city(1, at(16), None);
+    let range = TraderRange {
+        water: None,
+        posts: Vec::new(),
+    };
+    let first = game.trade_ways(0, at(4), range.clone());
+    let earlier = game.query_memo.trade_reaches.borrow().clone();
+    assert!(first.contains_key(&at(16)));
+    assert_eq!(earlier.searches_kept(), 1);
+
+    // A tile write need not change the ground a Trader sees.
+    let mut copy = earlier.clone();
+    game.map.tiles.get_mut(&at(6)).unwrap().resource = None;
+    game.read_trade_ground(&mut copy);
+    assert!(Arc::ptr_eq(&copy.kept.0, &earlier.kept.0));
+    assert_eq!(copy.least, earlier.least);
+
+    // Equal changes on two tiles must not cancel. Roads change the price,
+    // not the distance to the nearest city.
+    for x in [6, 8] {
+        game.map.tiles.get_mut(&at(x)).unwrap().road = RAILROAD_LEVEL;
+    }
+    game.read_trade_ground(&mut copy);
+    assert_eq!(copy.to_a_city, earlier.to_a_city);
+    assert!(!copy.to_a_city.is_empty());
+    assert!(copy.least.is_empty());
+    assert_eq!(copy.searches_kept(), 0);
+    assert_eq!(earlier.searches_kept(), 1);
+    let now = game.trade_ways(0, at(4), range.clone());
+    assert!(now[&at(16)].share > first[&at(16)].share);
+
+    // A full read must drop both bounds, leaving the previous copy intact.
+    let before = game.query_memo.trade_reaches.borrow().clone();
+    let mut reread = before.clone();
+    for tile in game.map.tiles.values_mut() {
+        tile.road = 0;
+    }
+    game.read_trade_ground(&mut reread);
+    assert_eq!(reread.ground, earlier.ground);
+    assert!(reread.to_a_city.is_empty());
+    assert!(reread.least.is_empty());
+    assert_eq!(reread.searches_kept(), 0);
+    assert_eq!(before.searches_kept(), 1);
+    assert_eq!(game.trade_ways(0, at(4), range), first);
 }
