@@ -529,6 +529,17 @@ fn format_continent_key(buf: &mut [u8; 48], continent: usize) -> &str {
     std::str::from_utf8(&buf[..PREFIX.len() + dlen]).expect("ascii key")
 }
 
+/// What an ordered list holds for `id`, asked by someone whose ids only go up: the list is
+/// walked beside theirs, where a search for each would start again from its root.
+fn beside<'a, T: 'a>(
+    list: &mut std::iter::Peekable<impl Iterator<Item = (&'a u32, &'a T)>>,
+    id: u32,
+) -> Option<&'a T> {
+    while list.next_if(|&(&at, _)| at < id).is_some() {}
+    list.peek()
+        .and_then(|&(&at, held)| (at == id).then_some(held))
+}
+
 impl Game {
     /// Introduce two seats to each other, permanently and in both directions.
     ///
@@ -4369,8 +4380,9 @@ impl Game {
             let mut city_seen_turns: Vec<u32> = Vec::new();
             let skip_cities = skip_cities_prev_sight.is_some_and(|prev_sight| {
                 let prev_words = prev_sight.words();
+                let mut standing = self.cities.iter().peekable();
                 remembered_cities.iter().all(|(cid, memory)| {
-                    self.cities.contains_key(cid)
+                    beside(&mut standing, *cid).is_some()
                         && memory.defending_districts.iter().all(|d| {
                             pos_to_idx(d.pos).is_none_or(|idx| {
                                 let w = idx >> 6;
@@ -4388,6 +4400,7 @@ impl Game {
                 let track_owners =
                     self.players.len() <= 64 && self.observed_city_max_wall_hp.is_empty();
                 let mut owners_mask = if track_owners { 0u64 } else { u64::MAX };
+                let mut memories = remembered_cities.iter().peekable();
                 for city in self.cities.values() {
                     let in_sight = sees_pos(city.pos);
                     if in_sight && track_owners && city.owner < 64 {
@@ -4396,7 +4409,7 @@ impl Game {
                     if !in_sight && !explored.contains(&city.pos) {
                         continue;
                     }
-                    let previous = remembered_cities.get(&city.id);
+                    let previous = beside(&mut memories, city.id);
                     if !in_sight && previous.is_some() {
                         continue;
                     }
@@ -4415,20 +4428,20 @@ impl Game {
                     }
                 }
                 let mut removed = false;
+                let mut standing = self.cities.iter().peekable();
                 for (cid, previous) in remembered_cities.iter() {
+                    debug_assert_eq!(*cid, previous.id);
                     if sees_pos(previous.pos) {
                         if track_owners && previous.owner < 64 {
                             owners_mask |= 1u64 << previous.owner;
                         }
-                        if !removed && !self.cities.contains_key(cid) {
+                        if !removed && beside(&mut standing, *cid).is_none() {
                             removed = true;
                         }
                         continue;
                     }
-                    let Some(city) = self
-                        .cities
-                        .get(&previous.id)
-                        .filter(|city| city.owner == previous.owner)
+                    let Some(city) =
+                        beside(&mut standing, *cid).filter(|city| city.owner == previous.owner)
                     else {
                         continue;
                     };
@@ -5319,6 +5332,8 @@ impl SightSet for GridSight<'_> {
     }
 }
 
+#[cfg(test)]
+mod beside_tests;
 #[cfg(test)]
 mod kept_yields_meeting_tests;
 #[cfg(test)]
