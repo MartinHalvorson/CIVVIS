@@ -289,6 +289,22 @@
   let worker = PANE === null ? new Worker(ENGINE_SCRIPT) : null;
   // Said before the engine is first asked for anything.
   if (worker && ENGINE_FROM) worker.postMessage({ engineFrom: ENGINE_FROM });
+  // What this browser holds of this engine, or of the one that will be made into
+  // it, read here for the engine's thread and handed over. In Safari what that
+  // thread asks for waits for this one, which is about to draw a map (`handed`
+  // in worker.js). Every browser on an iPhone is Safari in this. One that
+  // cannot be read is said to be missing, and that thread sees for itself.
+  const ENGINE_FILES = !worker || LOCAL_DESKTOP_HOST || !/^Apple/.test(navigator.vendor || "") ? []
+    : ENGINE_IN_PARTS ? ENGINE_CUT
+    : ENGINE_KEPT ? [WASM_URL]
+    : [(ENGINE_START || { from: ENGINE_FROM && ENGINE_FROM.held }).from || []].flat();
+  if (ENGINE_FILES.length) worker.postMessage({ engineFiles: ENGINE_FILES });
+  for (const url of ENGINE_FILES) {
+    networkFetch(url, { cache: "only-if-cached", mode: "same-origin" })
+      .then((response) => response.ok ? response.arrayBuffer() : null)
+      .catch(() => null)
+      .then((bytes) => worker.postMessage({ engineFile: url, bytes }, bytes ? [bytes] : []));
+  }
   const pending = new Map();
   let nextId = 1;
 
@@ -2844,18 +2860,31 @@
     const part = ENGINE_START && ENGINE_START.first ? ENGINE_CUT[0] : null;
     const line = navigator.connection;
     if (line && (line.saveData || /2g|3g/.test(line.effectiveType || ""))) return;
+    const kept = () => {
+      if (part) return partsHeld();
+      engineHeld();
+      // The code this visit compiled goes with it (`worker.js`, "compiled code").
+      if (worker) worker.postMessage({ engineHeld: WASM_URL });
+    };
     const fetchAhead = () => {
       const hint = document.createElement("link");
+      // Safari knows no `prefetch`, and nothing said so: until 2026-12-31 each
+      // visit there patched the same old engine again. It is read to its end
+      // and dropped, which leaves it in the cache as well.
+      if (hint.relList && !hint.relList.supports("prefetch")) {
+        networkFetch(part || WASM_URL, { priority: "low" }).then(async (response) => {
+          if (!response.ok) return;
+          const body = response.body.getReader();
+          while (!(await body.read()).done);
+          kept();
+        }).catch(() => {});
+        return;
+      }
       hint.rel = "prefetch";
       hint.as = "fetch";
       hint.crossOrigin = "anonymous";
       hint.href = part || WASM_URL;
-      hint.onload = () => {
-        if (part) return partsHeld();
-        engineHeld();
-        // The code this visit compiled goes with it (`worker.js`, "compiled code").
-        if (worker) worker.postMessage({ engineHeld: WASM_URL });
-      };
+      hint.onload = kept;
       document.head.appendChild(hint);
     };
     if (window.requestIdleCallback) requestIdleCallback(fetchAhead, { timeout: 4000 });
@@ -2876,7 +2905,8 @@
     if (loading.unpatched) report.unpatched = loading.unpatched;
     if (loading.patched || loading.joined) {
       report[loading.patched ? "patched" : "joined"] = true;
-      keepWholeEngine();
+      // (Safari keeps no code of an engine, so its parts do as well.)
+      if (loading.patched || !ENGINE_FILES.length) keepWholeEngine();
     }
     engineSay();
   }

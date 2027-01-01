@@ -29,21 +29,28 @@ const ONE_MOVE: u32 = 4;
 /// No tile comes before the first.
 const NONE: u32 = u32::MAX;
 
-/// The best way found to one tile: what it spends, the tile before it, and how many tiles.
-#[derive(Clone, Copy)]
-struct Reached {
-    /// Counted from [`Roads::zero`], and each search counts from so far below the last that all
-    /// it spends is less than anything found before it. A tile no search came to spends the most.
-    spent: u32,
-    before: u32,
-    steps: u32,
+/// Compare movement spent first and the number of steps on a tie. Keeping
+/// both full-width counts in one word lets every neighbour use one comparison.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct RoadCost(u64);
+
+impl RoadCost {
+    const fn new(spent: u32, steps: u32) -> Self {
+        Self(((spent as u64) << 32) | steps as u64)
+    }
+
+    /// Counted from [`Roads::zero`]. A new search spends less than anything
+    /// the previous search found, and an unreached tile spends the most.
+    fn spent(self) -> u32 {
+        (self.0 >> 32) as u32
+    }
+
+    fn steps(self) -> u32 {
+        self.0 as u32
+    }
 }
 
-const NOT_REACHED: Reached = Reached {
-    spent: u32::MAX,
-    before: NONE,
-    steps: 0,
-};
+const NOT_REACHED: RoadCost = RoadCost::new(u32::MAX, 0);
 
 /// How many kinds of unit keep what is known of their steps across a turn.
 const KEPT_PAYERS: usize = 16;
@@ -95,7 +102,10 @@ pub(super) struct Roads {
     /// What the last search counted from, and what none of its roads spends.
     zero: u32,
     beyond: u32,
-    reached: Vec<Reached>,
+    reached: Vec<RoadCost>,
+    /// Predecessors are read only when tracing a road back. Keeping them
+    /// separate avoids padding every tile to two words.
+    before: Vec<u32>,
     queue: RoadQueue,
     /// A first step leads off the ground this unit's roads keep to.
     pub(super) first_step_off_ground: bool,
@@ -194,6 +204,7 @@ impl Roads {
         let span = day.saturating_mul(tiles as u32 + 1);
         if self.reached.len() < tiles {
             self.reached.resize(tiles, NOT_REACHED);
+            self.before.resize(tiles, NONE);
         }
         if self.zero < span {
             self.reached.fill(NOT_REACHED);
@@ -248,13 +259,14 @@ impl Roads {
 
     /// Whether the last search came to this tile.
     pub(super) fn came_to(&self, index: usize) -> bool {
-        self.reached[index].spent < self.beyond
+        self.reached[index].spent() < self.beyond
     }
 
     fn road_to(&self, mut at: usize, tiles: &[Tile]) -> Vec<Pos> {
-        let mut road = vec![tiles[at].pos];
-        while self.reached[at].before != NONE {
-            at = self.reached[at].before as usize;
+        let mut road = Vec::with_capacity(self.reached[at].steps() as usize + 1);
+        road.push(tiles[at].pos);
+        while self.before[at] != NONE {
+            at = self.before[at] as usize;
             road.push(tiles[at].pos);
         }
         road.reverse();
@@ -542,25 +554,22 @@ impl Game {
         let least = zero + day - quarters(unit.moves_left).min(day - 1);
         let reached = roads.reached.as_mut_slice();
         let known_from = known.from.as_mut_slice();
-        reached[start] = Reached {
-            spent: least,
-            before: NONE,
-            steps: 0,
-        };
+        reached[start] = RoadCost::new(least, 0);
+        roads.before[start] = NONE;
         let kind = ahead.of(start, here.pos) as usize;
         roads.queue.held = (kind, kind);
         roads.queue.wait(kind, least, start as u32);
         let mut end = None;
         while let Some((kind, spent, at)) = roads.queue.next() {
             let at = at as usize;
-            if reached[at].spent != spent {
+            if reached[at].spent() != spent {
                 continue;
             }
             if kind as u32 + least == spent {
                 end = Some(at);
                 break;
             }
-            let steps = reached[at].steps + 1;
+            let steps = reached[at].steps() + 1;
             let first = at == start;
             let from = &tiles[at];
             let mut uncached;
@@ -605,6 +614,7 @@ impl Game {
             let used = if since < day { since } else { since % day };
             let left = if used == 0 { 0 } else { day - used };
             let night = spent + left;
+            let cheapest = RoadCost::new(spent + least_step, steps);
             for (number, &index) in ways.iter().enumerate() {
                 let index = index as usize;
                 let code = known % WAYS;
@@ -613,11 +623,9 @@ impl Game {
                 if code == CLOSED && !first {
                     continue;
                 }
-                let there = &reached[index];
-                let no_better =
-                    |after| after > there.spent || (after == there.spent && steps >= there.steps);
                 // The way back to a tile already reached sooner is not looked at.
-                if no_better(spent + least_step) {
+                let there = reached[index];
+                if cheapest >= there {
                     continue;
                 }
                 let (cost, shore) = if code == 0 || code == CLOSED {
@@ -666,14 +674,15 @@ impl Game {
                     (left - cost).min(whole)
                 } else {
                     // Where each tile may give another Movement, that is dear to ask.
-                    if no_better(night - (left - cost)) {
+                    if RoadCost::new(night - (left - cost), steps) >= there {
                         continue;
                     }
                     (left - cost).min(rooms.on(aboard != shore, || ask_room(index)))
                 };
                 let after = night - left;
                 debug_assert!(after >= spent + least_step && (left > 0 || after > least));
-                if no_better(after) {
+                let arrival = RoadCost::new(after, steps);
+                if arrival >= there {
                     continue;
                 }
                 if first {
@@ -682,11 +691,8 @@ impl Game {
                     }
                     roads.first_step_off_ground |= !ground.open(self, index);
                 }
-                reached[index] = Reached {
-                    spent: after,
-                    before: at as u32,
-                    steps,
-                };
+                reached[index] = arrival;
+                roads.before[index] = at as u32;
                 let kind = after + ahead.of(index, tiles[index].pos) - least;
                 roads.queue.wait(kind as usize, after, index as u32);
             }

@@ -142,9 +142,14 @@ impl AdvancedAi {
         pid: usize,
         kind: &str,
     ) -> Option<&'a str> {
-        if !(self.space_person_is_worth_the_wait || self.large_no_barbarians_planning_game(g))
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        let races_space = self.raced_target() == Some(VictoryTarget::Science)
+            || (large_nobarb
+                && self.victory_target.is_none()
+                && (self.science_endgame_lane_committed(g, pid) || self.science_drive_active()));
+        if !(self.space_person_is_worth_the_wait || large_nobarb)
             || !matches!(kind, "engineer" | "scientist")
-            || self.raced_target() != Some(VictoryTarget::Science)
+            || !races_space
         {
             return None;
         }

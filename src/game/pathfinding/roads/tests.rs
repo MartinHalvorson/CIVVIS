@@ -610,6 +610,22 @@ fn what_is_known_of_a_way_holds_for_its_own_ground_alone() {
     forget_boards();
 }
 
+#[test]
+fn road_cost_orders_both_full_counts_like_the_pair() {
+    let counts = [0, 1, 65_535, 65_536, 1 << 31, u32::MAX - 1, u32::MAX];
+    let pairs = counts.into_iter().flat_map(|a| counts.map(|b| (a, b)));
+    for (spent, steps) in pairs.clone() {
+        let cost = RoadCost::new(spent, steps);
+        assert_eq!((cost.spent(), cost.steps()), (spent, steps));
+        for (other, length) in pairs.clone() {
+            assert_eq!(
+                cost.cmp(&RoadCost::new(other, length)),
+                (spent, steps).cmp(&(other, length)),
+            );
+        }
+    }
+}
+
 /// Searches count down from the top of a number's range, and begin there again in time.
 #[test]
 fn a_search_after_the_last_number_begins_again() {

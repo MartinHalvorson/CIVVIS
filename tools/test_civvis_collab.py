@@ -588,6 +588,33 @@ class ShipResumeTests(unittest.TestCase):
         (asked,) = calls["keepable_gate"].call_args_list
         self.assertEqual(asked.args[2], "local-head")
 
+    def test_the_run_a_ready_transition_starts_is_told_by_github_s_clock(self):
+        # Whatever this computer's says. The run that began two seconds after
+        # the transition counts; the draft's, a minute before it, does not.
+        for date, wanted in (("Date: Fri, 01 Jan 2027 06:44:16 GMT\r\n", "2027-01-01T06:44:11Z"),
+                             ("", None), ("date: soon\n", None)):
+            with self.subTest(date=date):
+                answer = subprocess.CompletedProcess((), 0, stdout=f"HTTP/2.0 200 OK\n{date}\n{{}}", stderr="")
+                real = collab.github_now
+                with mock.patch.object(collab, "github_now", lambda root: self.with_answer(real, root, answer)):
+                    calls = self.run_ship(draft=True, gate_state="pending", keepable=self.KEPT)
+                after = calls["required_check_state"].call_args.kwargs["minimum_started"]["collaboration-policy"]
+                if wanted is None:      # GitHub does not say: this computer's own.
+                    self.assertLess(abs(dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(
+                        after.replace("Z", "+00:00"))), dt.timedelta(minutes=5))
+                    continue
+                self.assertEqual(after, wanted)
+                row = {"name": "collaboration-policy", "status": "COMPLETED", "conclusion": "SUCCESS"}
+                for began, state in (("2027-01-01T06:43:16Z", "pending"), ("2027-01-01T06:44:18Z", "success")):
+                    self.assertEqual(collab.required_check_state(
+                        [{**row, "startedAt": began}], required=["collaboration-policy"],
+                        minimum_started={"collaboration-policy": after})[0], state)
+
+    @staticmethod
+    def with_answer(real, root, answer):
+        with mock.patch.object(collab, "run", return_value=answer):
+            return real(root)
+
     def test_a_draft_whose_gate_is_not_worth_keeping_takes_the_old_path(self):
         calls = self.run_ship(draft=True, gate_state="pending", keepable="")
         calls["keepable_gate"].assert_called_once()
@@ -10063,6 +10090,30 @@ class FleetDiskHygieneTests(unittest.TestCase):
                 cooled = collab.maintain_repository(repo, force=False, dry_run=False)
             self.assertFalse(cooled["ran"])
             self.assertIn("cooldown window", cooled["skipped"])
+
+    def test_maintenance_keeps_a_commit_that_lost_its_branch_for_two_weeks(self):
+        for days, kept in ((0, True), (15, False)):
+            with self.subTest(days=days), tempfile.TemporaryDirectory() as tmp:
+                repo = Path(tmp) / "repo"
+                subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+
+                def git(*args):
+                    return subprocess.run(
+                        ["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=t@example.invalid",
+                         "-c", "core.logAllRefUpdates=false", *args], capture_output=True, text=True)
+
+                git("commit", "-q", "--allow-empty", "-m", "init")
+                git("checkout", "-q", "-b", "task")
+                git("commit", "-q", "--allow-empty", "-m", "work")
+                lost = git("rev-parse", "HEAD").stdout.strip()
+                git("repack", "-a", "-d", "-q")
+                git("checkout", "-q", "main")
+                git("branch", "-D", "task")
+                then = time.time() - days * 24 * 3600
+                for path in (repo / ".git" / "objects" / "pack").iterdir():
+                    os.utime(path, (then, then))
+                self.assertTrue(collab.maintain_repository(repo, force=True)["ran"])
+                self.assertEqual(git("cat-file", "-t", lost).stdout.strip(), "commit" if kept else "")
 
     def test_scheduled_refresh_heals_the_cache_pruner_and_the_memory_guard_on_macos(self):
         with tempfile.TemporaryDirectory() as tmp:

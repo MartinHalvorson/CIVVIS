@@ -4292,6 +4292,29 @@ The machine was busy and its load moves these by a fifth from run to run. Compar
   or five presses a page had said 30% slower once and no slower the next time. Leaving
   the globe still in the picture after a press gained nothing and was dropped.
 
+### Keeping the globe moving at Lightning (2027-01-01)
+
+An 8 ms turn earns another turn 20 ms later at the page's 40% share.
+On a 60 Hz screen, starting every wait from the actual paint stretched
+every 20 ms to 33. The next wait now starts from the time the turn was due.
+After a stall it can use at most 16.7 ms of spare time. A turn also advances
+the unattended globe before drawing. The animation callback sees the same
+timestamp and leaves that angle alone.
+
+In headless Chrome at 1440×900, seed 7 with six majors, two runs each way
+showed turns 1 through 101 in order. Counting changes of longitude at map draws
+from turn 10 through 100 gives these means of the two runs.
+
+| Browser | Changes per second | 95th percentile gap | Time for 100 turns |
+|---|---:|---:|---:|
+| Full speed | 34 → 59 | 46 → 21 ms | 3.31 → 3.14 s |
+| 4× CPU throttle | 26 → 32 | 70 → 46 ms | 9.46 → 9.37 s |
+
+Turn time varied between runs. The repeatable gain was in movement between
+turns. The throttle simulates a slower browser and the counts measure page
+draws, before display compositing. `beta/turn_in_two_pictures_test.py` checks
+the 8 ms case, recovery from a stall and the single step of the globe.
+
 ### A heavy one in three (2026-12-23)
 
 With two pictures a turn, a slow computer drew exactly two: a turn was ready again as
@@ -6414,3 +6437,77 @@ what the agent that opened the game for the test remembers of the person's own
 seat. Copying the memory kept the engine from other requests for 8 ms at turn
 40 and 27 ms at turn 125.
 `beta/turn_ahead_test.py` holds the page's half, over a toy engine.
+
+## A new world's globe is laid out in less time (2026-12-31)
+
+Before its first turn can be played a world has to be made. In Node, on the engine of
+`c52db6313`, what a page asks for a new world takes 264 ms in a fresh engine and 95 once
+its code is warm. The globe itself was 17.5 of the one and 8.6 of the other: which tile
+touches which, and for every tile a list of all within six steps. Each of its 3,242 tiles
+was searched from, though the globe looks the same from 60 sides.
+
+Now 56 tiles are searched from, and the turns that take the globe onto itself
+(`crates/civvis-foundation/src/sphere/turns.rs`) carry what was found to the others. All
+60 turns are made of two that are walked over the globe, not of 13.
+
+The crate by itself, the site's globe, middle of three:
+
+| | before | after |
+|---|---|---|
+| a fresh engine, Node | 17.7 ms | 12.3 ms |
+| warm code, Node | 9.1 ms | 7.2 ms |
+| compiled for the computer itself | 5.1 ms | 3.0 ms |
+| the same, 57,762 tiles | 84.7 ms | 65.4 ms |
+
+Every tile's place, outline, neighbours and surroundings, and a sample of the distances,
+were the same bit for bit in both, for the round globe and the four-cornered one at 1 to
+34, 41, 60 and 76 steps an edge. What is left is mostly writing the lists down, 412,000
+entries three times over.
+
+## Safari, measured again (2026-12-31)
+
+A note of 2026-12-12 had Safari's engine play three times slower than Chrome's. It no
+longer does. The same opening of the same engine, in macOS 26.6's own `jsc` and in Node
+24, two runs each, with the same checksum of the answers:
+
+| | world made | turn 50 | turn 100 |
+|---|---|---|---|
+| Node | 112 ms | 1.5 s | 4.4 s |
+| Safari's `jsc` | 140 ms | 1.5-1.7 s | 3.9-4.1 s |
+
+In a `WKWebView` of 1366x768 at two pixels to a point, `/test` had turn 2 on the page 0.93
+s after it was opened on a first visit, turn 10 after 1.3 and turn 50 after 3.0. Visits
+after that had turn 2 after 0.80 to 0.93 s, where Chrome, which keeps the code it
+compiled, needs about 0.4. Part of it is a new world made by code that runs for the first
+time. The rest was waiting, see the next section.
+
+## In Safari the page hands the engine its files (2026-12-31)
+
+Safari passes what a worker fetches through the page's own thread. On a visit back that
+thread is drawing the stored world just when the engine's thread reads the engine out of
+the cache. So each `fetch` stood still, and then each answer: the engine could run 575 ms
+after the page was opened.
+
+- The page now reads those files itself before it has anything to draw, and hands them
+  over (`ENGINE_FILES` in `beta/shim.js`, `handed` in `beta/worker.js`): the parts, the
+  whole engine, or the older one an update is made from. The engine can run at 180 ms. A
+  file the page cannot read the engine's thread asks for as before.
+- It runs as one module, joined of its parts, as in Chrome.
+- **After an update each visit made the new engine of the old one again.** The new one is
+  fetched for the next visit once the page is idle, by `<link rel=prefetch>`. Safari does
+  not know that, and says nothing. There the page fetches it itself now, 4.6 MB at low
+  priority. Safari does not tell a page that the line asks to save data.
+
+Medians in a `WKWebView` of 1366x768, one browser profile for each series, ms from the
+opening of the page, before and after:
+
+| | visits | stored world drawn | turn 2 | turn 10 | turn 20 | turn 50 |
+|---|---:|---:|---:|---:|---:|---:|
+| back to the same build | 10 and 10 | 330 → 408 | 830 → 612 | 1,203 → 967 | 1,637 → 1,392 | 2,870 → 2,656 |
+| second and third after an update | 12 and 14 | 316 → 426 | 791 → 593 | 1,272 → 942 | 1,692 → 1,370 | 2,935 → 2,638 |
+
+The stored picture comes 0.1 s later, for the page and the engine now work at the same
+time. An engine that waited for the picture gave back most of what was won: turn 2 at 784
+ms. A first visit, and the first one after an update, are as they were. So is Chrome, where
+none of this runs. Firefox was not measured. Tools: `safari/timeline` and
+`safari/update.sh` of the rig.
