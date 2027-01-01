@@ -367,6 +367,7 @@ local function buildEnv()
     end
     load_piece(assert(source:match("(function CivvisK%.treatWithClans.-\nend)\n")))
     load_piece(assert(source:match("(function CivvisK%.leadSocietyUnit.-\nfunction CivvisK%.modeOnArrival.-\nend)\n")))
+    load_piece(assert(source:match("(CivvisPolicy%.goldenOrder = function%(%).-\nend;)\n")))
     local fillSrc = assert(source:match("(local function fillPolicies%(player%).-\nend)\n"))
     load_piece(fillSrc .. "\nCivvisK._fillPolicies = fillPolicies\n")
 end
