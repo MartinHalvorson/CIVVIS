@@ -162,8 +162,12 @@ class TheCount(unittest.TestCase):
             self.assertEqual((0, 0), (result["decisions"], result["changed"]))
             self.assertIn("2.0", live.report(result))
 
-    def test_a_game_needs_a_frame_even_on_the_first_run(self):
-        self.assertTrue(live.compare({"commit": "", "games": []}, made("new"))["trouble"])
+    def test_an_empty_first_record_preserves_the_reason_for_failure(self):
+        for why in ("", "worker exited before the opening"):
+            result = live.compare({"commit": "", "games": []}, made("new", trouble=why))
+            self.assertEqual([("g", why or "no decisions")], result["trouble"])
+            self.assertIn("failed", live.line_of(result))
+            self.assertIn(why or "no decisions", live.report(result))
 
     def test_a_decision_with_no_orders_still_counts(self):
         result = live.compare(made("old", []), made("new", []))
