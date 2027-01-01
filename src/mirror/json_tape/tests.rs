@@ -236,6 +236,7 @@ fn silent_fields<T: DeserializeOwned + Debug>(needed: &[(&str, &str)]) -> Vec<&'
         "true",
         "false",
         "\"NAME\"",
+        "\"state\"", // The only kind that marks a StateSnapshot as a board event.
         "[3,4]",
         "[[3,4]]",
         "[5]",

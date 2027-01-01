@@ -1892,7 +1892,8 @@ fn requested_state(raw: &str, turn: u32) -> Option<((usize, usize), StateSnapsho
             #[cfg(target_arch = "wasm32")]
             let state = embedded_history::read_requested(raw, (start, end), turn)?;
             #[cfg(not(target_arch = "wasm32"))]
-            let state = receipt_states::read_requested(raw, (start, end), turn)?;
+            let state = receipt_states::read_requested(raw, (start, end), turn)
+                .filter(|s| s.is_state_event)?;
             Some(((start, end), state))
         })
 }
@@ -1957,7 +1958,7 @@ fn latest_state_range_bounded(raw: &str) -> Option<((usize, usize), (u32, u32))>
                 break;
             }
         }
-        let Ok(state) = state_from_json(&raw[range.0..range.1]) else {
+        let Some(state) = event_board(&raw[range.0..range.1]) else {
             continue;
         };
         if state.turn > bound {
@@ -1983,7 +1984,7 @@ fn latest_state_range_scan(raw: &str, turn: Option<u32>) -> Option<((usize, usiz
         if !state_line_can_match_turn_in_log(raw, (start, end), turn) {
             continue;
         }
-        let Ok(state) = state_from_json(line) else {
+        let Some(state) = event_board(line) else {
             continue;
         };
         if turn.is_some_and(|want| state.turn != want) {
@@ -4232,6 +4233,12 @@ fn state_from_value(
     Ok(state)
 }
 
+/// A line containing the word "state" is only a candidate. Check the
+/// parsed kind in the same pass that reads the board, including replans.
+fn event_board(line: &str) -> Option<StateSnapshot> {
+    state_from_json(line).ok().filter(|s| s.is_state_event)
+}
+
 pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<StateSnapshot> {
     let raw = read_events(path).ok()?;
     let ((best_start, _), mut state) = if let Some(want) = turn {
@@ -4253,9 +4260,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
             .iter()
             .copied()
             .filter_map(|(start, end)| {
-                state_from_json(&raw[start..end])
-                    .ok()
-                    .map(|state| ((start, end), state))
+                event_board(&raw[start..end]).map(|state| ((start, end), state))
             })
             .max_by_key(|(_, state)| state.turn)?
     };
