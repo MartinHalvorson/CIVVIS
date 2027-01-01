@@ -10064,6 +10064,30 @@ class FleetDiskHygieneTests(unittest.TestCase):
             self.assertFalse(cooled["ran"])
             self.assertIn("cooldown window", cooled["skipped"])
 
+    def test_maintenance_keeps_a_commit_that_lost_its_branch_for_two_weeks(self):
+        for days, kept in ((0, True), (15, False)):
+            with self.subTest(days=days), tempfile.TemporaryDirectory() as tmp:
+                repo = Path(tmp) / "repo"
+                subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+
+                def git(*args):
+                    return subprocess.run(
+                        ["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=t@example.invalid",
+                         "-c", "core.logAllRefUpdates=false", *args], capture_output=True, text=True)
+
+                git("commit", "-q", "--allow-empty", "-m", "init")
+                git("checkout", "-q", "-b", "task")
+                git("commit", "-q", "--allow-empty", "-m", "work")
+                lost = git("rev-parse", "HEAD").stdout.strip()
+                git("repack", "-a", "-d", "-q")
+                git("checkout", "-q", "main")
+                git("branch", "-D", "task")
+                then = time.time() - days * 24 * 3600
+                for path in (repo / ".git" / "objects" / "pack").iterdir():
+                    os.utime(path, (then, then))
+                self.assertTrue(collab.maintain_repository(repo, force=True)["ran"])
+                self.assertEqual(git("cat-file", "-t", lost).stdout.strip(), "commit" if kept else "")
+
     def test_scheduled_refresh_heals_the_cache_pruner_and_the_memory_guard_on_macos(self):
         with tempfile.TemporaryDirectory() as tmp:
             clone = service_clone(Path(tmp), "ops/civvis_cache_prune.py", "ops/memguard.py")
