@@ -1525,7 +1525,7 @@ def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
     # way the older engine is held, and the whole engine is fetched for the
     # next visit: what was made of the older one lies nowhere.
     start = {**START, "parts": [f"{site}/{part}" for part in START["parts"]], "turns": STARTS["turns"], "cut": 4, "versions": STARTS["versions"],
-             "opens": True, "held": False}
+             "delta": f"{site}/{OLDER_DELTA}", "opens": True, "held": False}
     visit("startsparts", page="starts")
     assert told()[0][0]["start"] == {**start, "from": [older[part] for part in names]}, told()
     forget_the_visits_before(dev, port)
