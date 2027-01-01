@@ -6265,22 +6265,90 @@ class DirtyMainError(CommandError):
         self.files = files
 
 
+#: How long the main checkout must have lain still before what a killed Git left
+#: in it is cleared. A commit whose editor is open holds its lock for a while too.
+INTERRUPTED_UPDATE_SECONDS = 24 * 3600
+
+
+def clear_dead_index_lock(worktree: Path) -> bool:
+    """Remove the index lock a killed Git left behind, a day old and open nowhere.
+
+    Every later update stops at it. On 2026-12-24 one was left in a computer's main
+    checkout, which then stood still for eight days."""
+    lock = Path(git(worktree, "rev-parse", "--path-format=absolute", "--git-path", "index.lock", check=False))
+    try:
+        info = lock.lstat()
+        if (not lock.is_absolute() or not stat.S_ISREG(info.st_mode)
+                or time.time() - info.st_mtime < INTERRUPTED_UPDATE_SECONDS or not pack_is_closed(lock)):
+            return False
+        lock.unlink()
+    except OSError:
+        return False
+    return True
+
+
+def park_interrupted_update(path: Path, origin_main: str) -> Optional[str]:
+    """Save the files of a half-finished update to a ref, and name it.
+
+    None when anything uncommitted could be somebody's work: a version main never
+    had, something staged, a file touched within the day, or deletions alone.
+
+    An update that is killed has written part of the newer files and not moved the
+    commit, so the checkout looks dirty and is never updated again. Of the 1,006
+    files found that way on 2027-01-01, one was not a version main had had."""
+    status = run(("git", "-C", str(path), "status", "--porcelain=v1", "-z", "--no-renames",
+                  "--untracked-files=all")).stdout
+    rows = [(row[:2], row[3:]) for row in status.split("\0") if row]
+    present = [name for state, name in rows if state != " D"]
+    if not present or any(state not in {" M", " D", "??"} or "\n" in name for state, name in rows):
+        return None
+    try:
+        infos = [(path / name).lstat() for name in present]
+    except OSError:
+        return None
+    newest = max(max(info.st_mtime, info.st_ctime) for info in infos)
+    if time.time() - newest < INTERRUPTED_UPDATE_SECONDS or not all(stat.S_ISREG(i.st_mode) for i in infos):
+        return None
+    hashed = subprocess.run(["git", "-C", str(path), "hash-object", "--stdin-paths"], cwd=str(path),
+                            input="\n".join(present) + "\n", text=True, capture_output=True)
+    versions = hashed.stdout.split()
+    if hashed.returncode or len(versions) != len(present):
+        return None
+    missing = set(zip(present, versions))
+    for line in git(path, "-c", "core.quotePath=false", "log", "--first-parent", "-m", "--raw", "--no-renames",
+                    "--no-abbrev", "--format=", origin_main).splitlines():
+        fields, _, name = line.partition("\t")
+        missing.discard((name, fields.split()[3]))
+    if missing:
+        return None
+    git(path, "add", "--all")
+    saved = git(path, "-c", "user.name=civvis", "-c", "user.email=civvis@example.invalid", "commit-tree",
+                git(path, "write-tree"), "-p", "HEAD", "-m", "The main checkout as an interrupted update left it")
+    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    ref = f"refs/civvis/recovery/main/{stamp}-{secrets.token_hex(2)}-interrupted"
+    git(path, "update-ref", ref, saved)
+    return ref
+
+
 def force_update_main_worktree(repo: Path, origin_main: str) -> Dict[str, str]:
     """Align the clean management worktree to the exact fetched main revision.
 
     Task worktrees are never candidates for this update. A dirty management
-    worktree is preserved verbatim and reported as an error. If a clean local
+    worktree is preserved verbatim and reported as an error, unless all that is in
+    it is an earlier update that was stopped half-way. If a clean local
     main has commits that are not ancestors of GitHub main, keep an immutable
     recovery ref before resetting it so the scheduled repair loses no history.
     """
     path = main_worktree(repo)
+    clear_dead_index_lock(path)
     dirty = git(
         path,
         "status",
         "--porcelain=v1",
         "--untracked-files=all",
     )
-    if dirty:
+    parked = park_interrupted_update(path, origin_main) if dirty else None
+    if dirty and not parked:
         raise DirtyMainError(path, len(dirty.splitlines()))
 
     before = git(path, "rev-parse", "HEAD")
@@ -6290,6 +6358,9 @@ def force_update_main_worktree(repo: Path, origin_main: str) -> Dict[str, str]:
         "after": origin_main,
         "mode": "current",
     }
+    if parked:
+        result["recovery_ref"] = parked
+        git(path, "reset", "--hard", before)
     if before == origin_main:
         return result
 
@@ -6775,6 +6846,13 @@ def needs_pack_maintenance_quick(common: Path) -> bool:
     return False
 
 
+def civ6_is_running() -> bool:
+    """Whether Civilization VI is open on this Mac."""
+    if sys.platform != "darwin" or not shutil.which("pgrep"):
+        return False
+    return not run(("pgrep", "-x", "Civ6_Exe_Child"), check=False).returncode
+
+
 def _run_maintenance_locked(
     root: Path,
     common: Path,
@@ -6824,17 +6902,21 @@ def _run_maintenance_locked(
     if dry_run:
         return report
 
-    git(
-        root,
+    # Beside a game that is being played or filmed this is the heaviest thing a
+    # timer starts: four threads held up a game's build on 2026-12-31. One thread
+    # at the lowest priority cost the film no picture.
+    gentle = ("nice", "-n", "19") if shutil.which("nice") else ()
+    run((
+        *gentle, "git", "-C", str(root),
         "-c", "core.bigFileThreshold=1m",
-        "-c", "pack.threads=4",
+        "-c", f"pack.threads={1 if civ6_is_running() else 4}",
         "-c", "pack.windowMemory=1g",
         # `-a -d` alone drops a packed object the moment no branch or reflog
         # names it. On 2026-12-31 it took three commits that were eight days
         # old. A cruft pack holds such objects for the two weeks `prune` gives
         # the loose ones.
         "repack", "-a", "-d", "--cruft", "--cruft-expiration=2.weeks.ago",
-    )
+    ))
     git(root, "prune", "--expire=2.weeks.ago")
     git(root, "rerere", "gc", check=False)
 

@@ -1517,6 +1517,95 @@ class FreshnessTests(unittest.TestCase):
             self.assertFalse(Path(clone, "local.txt").exists())
             self.assertTrue(Path(clone, "upstream.txt").is_file())
 
+    def half_updated_main(self, base):
+        """A main checkout whose update was killed after some of the files were written."""
+        root = base / "repo"
+        self.committed_repo(root)
+        for name, text in (("gone.txt", "old\n"), ("same.txt", "same\n")):
+            Path(root, name).write_text(text, encoding="utf-8")
+        self.git(root, "add", "--all")
+        self.git(root, "commit", "-m", "before")
+        before = self.git(root, "rev-parse", "HEAD")
+        Path(root, "tracked.txt").write_text("two\n", encoding="utf-8")
+        Path(root, "gone.txt").unlink()
+        Path(root, "new.txt").write_text("new\n", encoding="utf-8")
+        self.git(root, "add", "--all")
+        self.git(root, "commit", "-m", "half way")
+        Path(root, "new.txt").unlink()
+        Path(root, "tracked.txt").write_text("three\n", encoding="utf-8")
+        self.git(root, "commit", "-a", "-m", "after")
+        after = self.git(root, "rev-parse", "HEAD")
+        self.git(root, "reset", "--hard", before)
+        Path(root, "tracked.txt").write_text("two\n", encoding="utf-8")
+        Path(root, "gone.txt").unlink()
+        Path(root, "new.txt").write_text("new\n", encoding="utf-8")
+        return root, before, after
+
+    def a_day_later(self):
+        later = time.time() + collab.INTERRUPTED_UPDATE_SECONDS + 60
+        return mock.patch.object(collab.time, "time", return_value=later)
+
+    def test_an_update_that_was_killed_half_way_is_finished_a_day_later(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root, before, after = self.half_updated_main(Path(temporary))
+            lock = root / ".git" / "index.lock"
+            lock.touch()
+            # The same day it could be somebody at work.
+            with self.assertRaises(collab.CommandError):
+                collab.force_update_main_worktree(root, after)
+            self.assertTrue(lock.exists())
+            with self.a_day_later(), mock.patch.object(collab, "pack_is_closed", return_value=True):
+                done = collab.force_update_main_worktree(root, after)
+            self.assertEqual((done["before"], done["after"], done["mode"]), (before, after, "fast-forward"))
+            self.assertEqual(self.git(root, "status", "--porcelain"), "")
+            self.assertEqual(Path(root, "tracked.txt").read_text(encoding="utf-8"), "three\n")
+            self.assertFalse(Path(root, "new.txt").exists() or Path(root, "gone.txt").exists())
+            # What was there is kept, whole.
+            self.assertEqual(self.git(root, "show", done["recovery_ref"] + ":tracked.txt"), "two")
+            self.assertEqual(self.git(root, "ls-tree", "--name-only", done["recovery_ref"]).split(),
+                             ["new.txt", "same.txt", "tracked.txt"])
+
+    def test_anything_main_never_had_keeps_the_checkout_as_it_is(self):
+        def edited(root):
+            Path(root, "tracked.txt").write_text("somebody's work\n", encoding="utf-8")
+
+        def added(root):
+            Path(root, "note.txt").write_text("somebody's note\n", encoding="utf-8")
+
+        def staged(root):
+            self.git(root, "add", "tracked.txt")
+
+        def only_deleted(root):
+            self.git(root, "checkout", "--", "tracked.txt")
+            Path(root, "new.txt").unlink()
+
+        for change in (edited, added, staged, only_deleted):
+            with self.subTest(change=change.__name__), tempfile.TemporaryDirectory() as temporary:
+                root, before, after = self.half_updated_main(Path(temporary))
+                change(root)
+                found = self.git(root, "status", "--porcelain")
+                with self.a_day_later(), self.assertRaises(collab.DirtyMainError):
+                    collab.force_update_main_worktree(root, after)
+                self.assertEqual(self.git(root, "status", "--porcelain"), found)
+                self.assertEqual(self.git(root, "rev-parse", "HEAD"), before)
+
+    def test_an_index_lock_goes_only_when_it_is_old_and_open_nowhere(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            self.committed_repo(root)
+            lock = root / ".git" / "index.lock"
+            self.assertFalse(collab.clear_dead_index_lock(root))
+            lock.touch()
+            with mock.patch.object(collab, "pack_is_closed", return_value=True):
+                self.assertFalse(collab.clear_dead_index_lock(root))
+            with self.a_day_later():
+                with mock.patch.object(collab, "pack_is_closed", return_value=False):
+                    self.assertFalse(collab.clear_dead_index_lock(root))
+                self.assertTrue(lock.exists())
+                with mock.patch.object(collab, "pack_is_closed", return_value=True):
+                    self.assertTrue(collab.clear_dead_index_lock(root))
+            self.assertFalse(lock.exists())
+
     def test_refresh_refuses_to_overwrite_dirty_main(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
@@ -10090,6 +10179,18 @@ class FleetDiskHygieneTests(unittest.TestCase):
                 cooled = collab.maintain_repository(repo, force=False, dry_run=False)
             self.assertFalse(cooled["ran"])
             self.assertIn("cooldown window", cooled["skipped"])
+
+    def test_maintenance_takes_one_thread_beside_a_game(self):
+        for playing, threads in ((True, 1), (False, 4)):
+            with self.subTest(playing=playing), tempfile.TemporaryDirectory() as tmp:
+                repo = Path(tmp) / "repo"
+                subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+                with mock.patch.object(collab, "civ6_is_running", return_value=playing), \
+                        mock.patch.object(collab, "run", wraps=collab.run) as ran:
+                    self.assertTrue(collab.maintain_repository(repo, force=True)["ran"])
+                repack = [call.args[0] for call in ran.call_args_list if "repack" in call.args[0]]
+                self.assertEqual(len(repack), 1)
+                self.assertIn(f"pack.threads={threads}", repack[0])
 
     def test_maintenance_keeps_a_commit_that_lost_its_branch_for_two_weeks(self):
         for days, kept in ((0, True), (15, False)):
