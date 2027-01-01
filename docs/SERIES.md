@@ -151,18 +151,32 @@ set.
 
 - **The victory values are BBG's own defaults**, except that Diplomatic is off.
 - **Trade limits bind people.** The computer's own deals may still move Gold.
-  A CIVVIS seat plays as a person, so they bind it too. It keeps them since #13474.
+  A CIVVIS seat plays as a person, so they bind it too. This applies to ordinary
+  trades (#13474) and to the terms added to a peace treaty (#13494). CIVVIS
+  can accept a computer's offer as it stands. If it makes a new offer, even
+  on the same terms, the lobby limits apply.
   Before that, in the ten games of Series 5 recorded on the first computer, the
   CIVVIS seats closed 22 to 58 deals a game with one another in Gold or strategic
   resources. They also sold RHAI Diplomatic Favor eleven times in all, eight of them
   in Games 11 and 12, for 33 to 89 Gold a turn over thirty turns. Civ VI does not
-  stop a deal made by script.
+  stop a deal made by script. In Games 1–6 and 9–12 CIVVIS also included Gold
+  in 237 of its 289 original peace proposals to major rivals. Separately, it
+  offered the computer's terms back 29 times, 24 with Gold. A proposal alone
+  does not tell us whether the rival accepted it.
 - **The preset allows a civilization twice.** Series 4 Game 1 had two Chinas and
   Series 5 Game 4 two Ottomans. From Series 5 Game 6 on the ten civilizations are
   all different, because the draft is drawn again until they are. A table that
   leaves the leaders to the game has to switch *No Duplicate Civilizations* on.
 
-**The draft of Series 4 and 5.** Fifty of the 76 leaders are drawn, five for each
+**New games with the nine-strategy rotation.** The ten-player launcher reads
+the general Elo ratings in the game build's `data/strategy_elo.json` and leaves
+out SwingVote because Diplomatic victory is off. It always seats the top three
+eligible strategies. Two more cycle through the other five in rating order,
+wrapping at the end. Each gets two games in five when the ranking holds.
+Run `python3 tools/strategy_roster.py GAME_NUMBER` on the recorded build for
+the five names in seat order. A resumed game uses the saved lineup.
+
+**The original draft of Series 4 and 5.** Fifty of the 76 leaders are drawn, five for each
 seat, and each seat plays one of its five at random. The five CIVVIS seats and who
 sits in which are drawn too. Each of the five strategies plays once: JackOfAllTrades,
 HolyRoller (now LeapOfFaith), TouristTrap (now CultureShock), MoonshotMaven (now MoonshotFactory) and SiegeTheDay. SwingVote sits out, because

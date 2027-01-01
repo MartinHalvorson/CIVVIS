@@ -149,7 +149,7 @@ end
 -- The embedded planner gets the saved Workshop assignment by name. It
 -- cannot select a person, a Firaxis slot, or a disabled victory.
 do
-    for _, mode in ipairs({"jack","forward","foundry","moonshot","tourist","holy","siege","swing"}) do
+    for _, mode in ipairs({"jack","forward","foundry","tally","moonshot","tourist","holy","siege","swing"}) do
         local row = world(mode)
         local pick = row.env.ExposedMembers.CivvisRivalsAgent
         assert(pick(1) == mode and not pick(0), mode)
@@ -310,7 +310,7 @@ end
 -- so a new Elo file can change the order without changing the shuffle.
 do
     local row = world("site")
-    local config = {enabled={moonshot=true, holy=true, siege=true, swing=true, tourist=true}}
+    local config = {enabled={moonshot=true, holy=true, siege=true, swing=true, tourist=true, tally=true}}
     local function check(seed, positions)
         config.seed = seed
         local order = {}
@@ -319,9 +319,9 @@ do
         for i,index in ipairs(positions) do assert(dealt[i] == row.siteRanks[index], seed .. "/" .. i) end
     end
     check(0, {1})
-    check(1, {1,7})
-    check(7, {3,2,1,4,6})
-    check(4294967295, {2,6,4,3,1,7,5})
+    check(1, {1,9})
+    check(7, {9,8,3,1,2})
+    check(4294967295, {3,1,9,4,2,7,5})
     local get = row.env.ExposedMembers.CivvisRivalsSite
     local saved = get()
     assert(saved:match("^1=%a+,2=%a+,3=%a+,4=%a+,5=%a+$"), saved)
@@ -345,7 +345,7 @@ do
     for _, id in ipairs(order) do assert(hand[id], "missing a large table rival") end
     config.enabled = {}
     local fallback = row.siteTable(config, order, constant(true), deal)
-    for _, id in ipairs(order) do assert(fallback[id] == "jack" or fallback[id] == "foundry") end
+    for _, id in ipairs(order) do assert(fallback[id] == "jack" or fallback[id] == "forward" or fallback[id] == "foundry") end
     assert(not world("firaxis").env.ExposedMembers.CivvisRivalsSite)
     assert(not world("site",true,false,1).env.ExposedMembers.CivvisRivalsSite)
 end
@@ -655,7 +655,10 @@ local function checkMixedOpenings()
                 assert(not dealt[opening], "duplicate "..opening.." with a restricted leader")
                 dealt[opening]=true
             end
-            assert(dealt.holy and dealt.tourist and dealt.moonshot and dealt.swing and dealt.siege)
+            assert(dealt.tally == (seed % 2 == 1 and true or nil))
+            if not dealt.tally then
+                assert(dealt.holy and dealt.tourist and dealt.moonshot and dealt.swing and dealt.siege)
+            end
         end
     end
 end
@@ -1380,7 +1383,7 @@ for lane,suffix in pairs(solo) do
     assert(h.reference(true,{[lane]=true}):find("^pangaea2"),"keep duels separate")
 end
 assert(h.reference(false,{tourist=true,moonshot=true})=="continents6_no_diplo_religion")
-local choices = {"site","mixed","firaxis","split","strong","jack","forward","foundry","holy","tourist","moonshot","swing","siege"}
+local choices = {"site","mixed","firaxis","split","strong","jack","forward","foundry","tally","holy","tourist","moonshot","swing","siege"}
 for mask=0,31 do
     for _, mode in ipairs(choices) do
         local row=world(mode)
@@ -1399,8 +1402,12 @@ for mask=0,31 do
                 local deal = row.env.ExposedMembers.CivvisRivalsSite()
                 agent = assert(deal:match(seat .. "=(%a+)"))
             end
-            assert(total==(plays and agent~="foundry" and mask~=0 and 1 or 0))
-            assert(row:active(seat,"SCORE")== (plays and agent~="foundry" and mask==0))
+            if plays and (mode=="mixed" or mode=="split") then
+                row:start(seat)
+                agent=row.players[seat].properties.CivvisRivalsMemory1:match("^(%a+)|")
+            end
+            assert(total==(plays and agent~="foundry" and agent~="tally" and mask~=0 and 1 or 0))
+            assert(row:active(seat,"SCORE")== (plays and agent~="foundry" and (mask==0 or agent=="tally")))
             assert(row:active(seat,"INDUSTRY")== (agent=="foundry"))
             if mode=="forward" then
                 row:start(seat)
@@ -1408,6 +1415,32 @@ for mask=0,31 do
             end
         end
     end
+end
+
+-- The points opening survives a load and switches with the game clock.
+do
+    for _, speed in ipairs({50, 100, 150}) do
+        for _, cap in ipairs({200, 500, 600}) do
+            local row = world("tally")
+            row.info.GameSpeeds[1].CostMultiplier = speed
+            row.env.GameConfiguration.GetMaxTurns = constant(cap * speed / 100)
+            row.turn = math.min(cap,500) * speed * 32 / 10000
+            row:start(1)
+            assert(row:active(1,"SCORE"))
+            row:load()
+            row:next()
+            assert(row:active(1,"CAMPUS") and row.p.properties.CivvisRivalsMemory1:match("^tally|moonshot|"))
+        end
+    end
+    local row = world("tally")
+    row.off.VICTORY_SCORE = true
+    assert(row.env.ExposedMembers.CivvisRivalsAgent(1) == "jack")
+    local late = {mode="tally",age=200,turnLimit=500,enabled={tally=true,swing=true,tourist=true}}
+    assert(h.choose(late,{}) == "swing")
+    late.enabled.swing = false
+    assert(h.choose(late,{}) == "tourist")
+    late.enabled.tourist = false
+    assert(h.choose(late,{}) == "score")
 end
 
 -- A save loaded at the end of the industrial opening chooses the first
@@ -2245,7 +2278,7 @@ secondGame()
 for _, mode in ipairs({1161765858, 20463770, -413661464, 3881305832, 285185446}) do
     assert(not world(nil,true,false,mode):active(1,"WORKS"))
     assert(not world("firaxis",true,false,mode):active(1,"WORKS"))
-    for _, choice in ipairs({"site","mixed","strong","jack","forward","foundry","holy","tourist","moonshot","swing","siege"}) do
+    for _, choice in ipairs({"site","mixed","strong","jack","forward","foundry","tally","holy","tourist","moonshot","swing","siege"}) do
         local rival = world(choice,true,false,mode)
         rival:start(1)
         assert(rival:active(1,"WORKS"), choice)
@@ -2339,7 +2372,7 @@ local function screen()
     row:start(1)
     buttons.RivalsButton()
     assert(not ctx.hidden and not controls.Report.hidden, "report and add-in context must both be visible")
-    assert(controls.Page.text=="1  /  9" and controls.Title.text=="Victory pace","no spoilers by default")
+    assert(controls.Page.text=="1  /  10" and controls.Title.text=="Victory pace","no spoilers by default")
     assert(controls.Connection.text=="CultureShock   /   Waiting", "planning alone is not a game query")
     -- Bonuses past the difficulty's own are said on every page, and only where there are any.
     assert(controls.Bonuses.text=="", "an ordinary game says nothing of bonuses")
@@ -2441,7 +2474,7 @@ local function screen()
     assert(controls.Title.tip:find("formerly ProdMaxxer", 1, true) and controls.Title.tip:find("Choose AI", 1, true))
     -- The Mac report font draws a box for a right arrow. Use its existing divider.
     assert(controls.Caption.text == "Playbook guide   /   Create Game   /   Choose AI")
-    local expectedBooks = {"ForwardSettle", "JackOfAllTrades", "SiegeTheDay", "SwingVote", "MoonshotFactory", "CultureShock", "LeapOfFaith"}
+    local expectedBooks = {"RunUpTheScore", "ForwardSettle", "JackOfAllTrades", "SiegeTheDay", "SwingVote", "MoonshotFactory", "CultureShock", "LeapOfFaith"}
     for _, name in ipairs(expectedBooks) do
         buttons.Previous()
         assert(controls.Title.text == name and controls.HistoryLabel.text == "COUNTERPLAY" and #controls.History.text > 0, name)
@@ -2467,7 +2500,7 @@ local function screen()
     assert(ctx.hidden and controls.Report.hidden)
     row.players[0].met[1]=false
     buttons.RivalsButton()
-    assert(controls.Page.text=="1  /  9")
+    assert(controls.Page.text=="1  /  10")
     assert(ctx.input({GetMessageType=constant(1),GetKey=constant(27)}))
     assert(ctx.hidden and controls.Report.hidden)
     buttons.RivalsButton()
@@ -2509,7 +2542,7 @@ local function splitReport()
     for key in pairs(ids) do row:active(1,key) end
     buttons.RivalsButton()
     assert(controls.Connection.text=="CIVVIS + Firaxis   /   Connected")
-    assert(controls.Title.text=="Known empire 1" and controls.Page.text=="1  /  10")
+    assert(controls.Title.text=="Known empire 1" and controls.Page.text=="1  /  11")
     buttons.Close()
     for _,id in ipairs({1,3,5}) do row.players[id].IsAlive=constant(false) end
     buttons.RivalsButton()
@@ -2542,7 +2575,7 @@ local function appReport(mode, prefix)
         assert(controls.RivalsButton.tip == controls.Connection.tip)
         assert(controls.Connection.tip:find("close") and controls.Connection.tip:find("AI fix"))
         assert(controls.Connection.tip:find("separately") and controls.Connection.tip:find("reload"))
-        assert(controls.Page.text == "1  /  9", "no old decisions for a rival the app plays")
+        assert(controls.Page.text == "1  /  10", "no old decisions for a rival the app plays")
     end
     for _, state in ipairs({"ready", "active"}) do
         shared.CivvisRivalsEngine = state
@@ -2585,7 +2618,7 @@ local function appReport(mode, prefix)
     shared.CivvisRivalsEngine = nil
     hooks.PartialScreenHooks_OpenReportsList()
     assert(controls.RivalsButton.text == "CIVVIS AI fix"
-        and controls.RivalsButton.tip == "Open CIVVIS AI fix status, offline Your Elo, Victory pace, and all 8 strategy playbooks.")
+        and controls.RivalsButton.tip == "Open CIVVIS AI fix status, offline Your Elo, Victory pace, and all 9 strategy playbooks.")
     shared.CivvisAiFixRest = rest
     hooks.PartialScreenHooks_OpenReportsList()
     assert(controls.RivalsButton.text == "CIVVIS app" and not controls.RivalsButton.tip:find("named strategies",1,true))
@@ -2621,7 +2654,7 @@ do
     local buttons, controls, _, _, _, hooks = reportUI(row)
     hooks.PartialScreenHooks_OpenReportsList()
     assert(controls.RivalsButton.text == "CIVVIS AI fix"
-        and controls.RivalsButton.tip == "Open CIVVIS AI fix status, offline Your Elo, Victory pace, and all 8 strategy playbooks.")
+        and controls.RivalsButton.tip == "Open CIVVIS AI fix status, offline Your Elo, Victory pace, and all 9 strategy playbooks.")
     buttons.RivalsButton()
     assert(not controls.Connection.text:find("CIVVIS app") and not controls.Connection.text:find("CIVVIS active"))
 end
@@ -2657,7 +2690,7 @@ local function handoff()
         assert(controls.Previous.tip=="Previous: HammerTime (Industry)")
         assert(controls.History.text:find(id==0 and "Accelerate the expedition" or "Reinforce defenses"))
         buttons.Next()
-        assert(controls.Title.text=="Victory pace" and controls.Page.text=="2  /  10")
+        assert(controls.Title.text=="Victory pace" and controls.Page.text=="2  /  11")
         assert(controls.Previous.tip=="Previous: "..(id==0 and "Known empire 1 (Leader 1)" or "Known empire 3 (Leader 3)"))
         assert(controls.Next.tip=="Next: LeapOfFaith (Religion)")
         events.LocalPlayerTurnEnd()
@@ -2665,12 +2698,12 @@ local function handoff()
         seat=-1
         events.LocalPlayerChanged()
         buttons.RivalsButton()
-        assert(controls.Guide.hidden and controls.Page.text=="1  /  9")
+        assert(controls.Guide.hidden and controls.Page.text=="1  /  10")
     end
     seat,row.open=4,false
     events.LocalPlayerChanged()
     buttons.RivalsButton()
-    assert(controls.Guide.hidden and controls.Page.text=="1  /  9")
+    assert(controls.Guide.hidden and controls.Page.text=="1  /  10")
     assert(reads==3)
 end
 handoff()
@@ -2843,7 +2876,7 @@ local function playerElo()
     assert(c.Title.text:find("Your Elo") and c.Status.text:find("Provisional"))
     assert(c.Summary.text=="Closest to Prince. You have met nobody to compare with yet. All three measures are in line.")
     assert(c.EloYou.text==c.EloPrince.text and c.EloYou.text=="339[NEWLINE]57[NEWLINE]47")
-    assert(c.EloDeity.text=="606[NEWLINE]145[NEWLINE]153" and c.Page.text=="1  /  10")
+    assert(c.EloDeity.text=="606[NEWLINE]145[NEWLINE]153" and c.Page.text=="1  /  11")
     assert(c.Caption.text:find("1,512 recorded games", 1, true))
     buttons.Next()
     assert(c.EloTable.hidden and c.Title.text=="Victory pace" and not c.ClockRows.hidden)

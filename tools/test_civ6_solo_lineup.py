@@ -31,6 +31,19 @@ class ChooseAI(unittest.TestCase):
         start.assert_called_once_with()
         return {seat: table.brains.lane(seat) for seat in seats}
 
+    def test_score_opens_on_its_own_and_in_short_and_full_deals(self):
+        full = list(solo.RACES)
+        self.assertEqual(self.goals("tally", [1], open=full), {1: "score"})
+        self.assertEqual(self.goals("tally", [1], open=["technology"]), {1: "civvis"})
+        for mode in ("mixed", "split"):
+            seats = [1, 2, 3, 4, 5] if mode == "mixed" else [1, 3, 5]
+            for seed in (0, 1):
+                goals = self.goals(mode, seats, open=full, seed=seed)
+                self.assertEqual(list(goals.values()).count("score"), seed)
+                disabled = self.goals(mode, seats, open=full[:-1], seed=seed)
+                self.assertNotIn("score", disabled.values())
+        self.assertCountEqual(self.goals("mixed", range(1, 7), open=full).values(), solo.RACES.values())
+
     def test_saved_goals_follow_the_seat_across_the_app_boundary(self):
         saved = {"1": "siege", "2": "swing", "3": "moonshot", "4": "tourist", "5": "holy"}
         for mode in ("mixed", "strong", "split"):
@@ -242,7 +255,7 @@ class ChooseAI(unittest.TestCase):
             brain.connect(root / "db").close()
             table = solo.Table(root, "t", root / "db", root / "bin", ["live-only"],
                                {"science": ["lane-only"]}, mock.Mock(), named=True)
-            for key in (*solo.hotseat_options.AGENT_LANES, "forward", "foundry"):
+            for key in solo.hotseat_options.AGENT_LANES:
                 with mock.patch.object(solo.hotseat.Brains, "start_all"):
                     table.seat(dict(lineup=key, seats=[1, 3], no_religion=[3]), mock.Mock())
                 workers = table.brains

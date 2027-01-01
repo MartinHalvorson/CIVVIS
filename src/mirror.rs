@@ -473,6 +473,63 @@ struct TilesBoardStamp {
     frame: u32,
 }
 
+/// During replay each board can have hundreds of later terrain exports.
+/// Read their stamps once, retaining only row numbers and frames in log order.
+#[derive(Default)]
+struct TileBoards {
+    /// Indices in the journal's list of lines containing "tiles".
+    covered: std::ops::Range<usize>,
+    by_turn: crate::fast_map::FastMap<u32, Vec<(usize, u32)>>,
+}
+
+fn post_state_tiles(
+    raw: &str,
+    ranges: &[(usize, usize)],
+    split: usize,
+    board: Option<(u32, u32)>,
+) -> Vec<(usize, usize)> {
+    let Some((turn, frame)) = board.filter(|_| split < ranges.len()) else {
+        return Vec::new();
+    };
+    EVENTS_READ.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let mut local = TileBoards::default();
+        let index = slot
+            .as_mut()
+            .filter(|read| read.is_current_text(raw))
+            .map_or(&mut local, |read| &mut read.tile_boards);
+        // A live log past the last row can forget the previous board. On
+        // a rewind include the whole prefix so stepping backwards stays linear.
+        if !index.covered.contains(&split) {
+            let first = if split < index.covered.start {
+                0
+            } else {
+                split
+            };
+            index.by_turn.clear();
+            index.covered = first..first;
+        }
+        for (row, &(start, end)) in ranges.iter().enumerate().skip(index.covered.end) {
+            if let Ok(stamp) = serde_json::from_str::<TilesBoardStamp>(&raw[start..end]) {
+                index
+                    .by_turn
+                    .entry(stamp.turn)
+                    .or_default()
+                    .push((row, stamp.frame));
+            }
+        }
+        index.covered.end = ranges.len();
+        index
+            .by_turn
+            .get(&turn)
+            .into_iter()
+            .flatten()
+            .filter(|&&(row, at)| row >= split && at <= frame)
+            .map(|&(row, _)| ranges[row])
+            .collect()
+    })
+}
+
 /// The seat's view of the world at one turn, assembled from its `tiles` chunks.
 ///
 /// Deliberately not a `Game`: the holes have to survive into whatever consumes
@@ -711,7 +768,7 @@ pub fn snapshot_from_events_at(
     // what is new. Chunks merge in stream order either way.
     let split =
         ranges.partition_point(|(start, _)| state_start.is_none_or(|limit| *start <= limit));
-    let (head, tail) = ranges.split_at(split);
+    let head = &ranges[..split];
     let generation = events_generation(path, &raw);
     let mut snapshot = Snapshot::default();
     let mut done = 0;
@@ -765,15 +822,8 @@ pub fn snapshot_from_events_at(
             });
         }
     }
-    for &(start, end) in tail {
+    for (start, end) in post_state_tiles(&raw, &ranges, split, board) {
         let line = &raw[start..end];
-        let same_board = board.is_some_and(|(board_turn, board_frame)| {
-            serde_json::from_str::<TilesBoardStamp>(line)
-                .is_ok_and(|stamp| stamp.turn == board_turn && stamp.frame <= board_frame)
-        });
-        if !same_board {
-            continue;
-        }
         if let Some(chunk) = tiles_chunk(line) {
             if !chunk.plots.is_empty() && turn.is_none_or(|limit| chunk.turn <= limit) {
                 merge_chunk(&mut snapshot, line, &chunk);
@@ -787,12 +837,12 @@ pub fn snapshot_from_events_at(
         snapshot.confirm_transfers(&raw, start, board_turn, frame);
         snapshot.retirements = military_retirements::read(&raw, start, end, board_turn);
         let board = &raw.as_bytes()[start..end];
-        if memchr::memmem::find(board, b"\"BUILDING_GOV_SCIENCE\"").is_some()
-            || memchr::memmem::find(board, b"\"BUILDING_ROYAL_SOCIETY\"").is_some()
+        if place_in_row(board, "\"BUILDING_GOV_SCIENCE\"").is_some()
+            || place_in_row(board, "\"BUILDING_ROYAL_SOCIETY\"").is_some()
         {
             snapshot.contributions = royal_society::read(&raw, start, end, board_turn);
         }
-        if memchr::memmem::find(board, b"\"UNIT_ROCK_BAND\"").is_some() {
+        if place_in_row(board, "\"UNIT_ROCK_BAND\"").is_some() {
             snapshot.band_concerts = band_concert_history::read(&raw, start, board_turn);
         }
     }
@@ -914,18 +964,44 @@ pub fn retain_possible_turns(raw: &str, lines: &mut Vec<(usize, usize)>, turns: 
     });
 }
 
+/// Drop the rows that are of a turn before `oldest` and of no other, as
+/// [`retain_possible_turns`] does: a row that may be later stays, and the
+/// caller still checks the turn it parses.
+fn drop_rows_before(raw: &str, lines: &mut Vec<(usize, usize)>, oldest: u32) {
+    // The turn of a row is the integer it spells, or 0 if that is none.
+    let late = |turn: &str| {
+        turn.parse::<u64>()
+            .map_or(true, |turn| turn as u32 >= oldest)
+    };
+    EVENTS_READ.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if let Some(read) = slot.as_mut().filter(|r| r.is_current_text(raw)) {
+            lines.retain(|&range| read.turn_may_be(range, late));
+        }
+    });
+}
+
+const TURN: &str = "\"turn\"";
+
 /// The digit ranges the existing turn_may_be_any scan treats as integer
 /// members. Keep its lexical rules exactly: nesting/duplicate keys are not
 /// interpreted, and ambiguous input still reaches the original parser.
-fn integer_turn_ranges(line: &str, base: usize) -> Vec<(usize, usize)> {
+/// `places` is where the word begins in the line, if that is known already.
+fn integer_turn_ranges(line: &str, base: usize, places: Option<Vec<usize>>) -> Vec<(usize, usize)> {
     let bytes = line.as_bytes();
-    let key = "\"turn\"";
-    let finder = memchr::memmem::Finder::new(key.as_bytes());
-    let mut from = 0;
+    let key = TURN;
+    let places = places.unwrap_or_else(|| {
+        let finder = memchr::memmem::Finder::new(key.as_bytes());
+        let mut from = 0;
+        std::iter::from_fn(|| {
+            let found = from + finder.find(&bytes[from..])?;
+            from = found + 1;
+            Some(found)
+        })
+        .collect()
+    });
     let mut out = Vec::new();
-    while let Some(offset) = finder.find(&bytes[from..]) {
-        let found = from + offset;
-        from = found + 1;
+    for found in places {
         let mut at = found + key.len();
         while at < bytes.len() && matches!(bytes[at], b' ' | b'\t' | b'\n' | b'\r') {
             at += 1;
@@ -1045,6 +1121,7 @@ struct EventsRead {
     turn_hints: crate::fast_map::FastMap<(usize, usize), Vec<(usize, usize)>>,
     /// Exact combat-kind predicate per line; follows the same retained prefix.
     combat_hints: crate::fast_map::FastMap<(usize, usize), bool>,
+    tile_boards: TileBoards,
     /// What the boards and blows of a prefix of the text already said, so the
     /// next board reads only what is new.
     deaths: host_deaths::Kept,
@@ -1069,15 +1146,21 @@ struct RequestedStateDecode {
 
 impl EventsRead {
     fn possible_turn(&mut self, range: (usize, usize), wanted: &[String]) -> bool {
+        self.turn_may_be(range, |turn| wanted.iter().any(|want| turn == want))
+    }
+
+    /// Whether one of the integer turns the row spells is `wanted`, or it spells none.
+    fn turn_may_be(&mut self, range: (usize, usize), wanted: impl Fn(&str) -> bool) -> bool {
         let raw = &self.text;
+        #[cfg(any(target_arch = "wasm32", test))]
+        let places = || self.recent.places(raw, range, TURN);
+        #[cfg(not(any(target_arch = "wasm32", test)))]
+        let places = || None;
         let hints = self
             .turn_hints
             .entry(range)
-            .or_insert_with(|| integer_turn_ranges(&raw[range.0..range.1], range.0));
-        hints.is_empty()
-            || hints
-                .iter()
-                .any(|&(start, end)| wanted.iter().any(|want| &raw[start..end] == want))
+            .or_insert_with(|| integer_turn_ranges(&raw[range.0..range.1], range.0, places()));
+        hints.is_empty() || hints.iter().any(|&(start, end)| wanted(&raw[start..end]))
     }
 
     /// The lines of the kept text that contain `needle`.
@@ -1112,6 +1195,23 @@ impl EventsRead {
                 .as_ref()
                 .is_some_and(|decoded| decoded.raw_len == raw.len() && decoded.turn == turn)
     }
+}
+
+/// Where `word` first begins in `row`. A board is long and is asked for one word
+/// after another, so if it is a row of the kept log its index is asked instead.
+pub fn place_in_row(row: &[u8], word: &str) -> Option<usize> {
+    #[cfg(any(target_arch = "wasm32", test))]
+    if let Some(places) = EVENTS_READ.with(|cell| {
+        let read = cell.try_borrow().ok()?;
+        let read = read.as_ref()?;
+        let start = (row.as_ptr() as usize).checked_sub(read.text.as_ptr() as usize)?;
+        let range = (start, start + row.len());
+        // Inside the text by its address, so it is a part of it.
+        (range.1 <= read.text.len()).then(|| read.recent.places(&read.text, range, word))?
+    }) {
+        return places.first().copied();
+    }
+    memchr::memmem::find(row, word.as_bytes())
 }
 
 struct NeedleHits {
@@ -1161,6 +1261,7 @@ pub fn append_embedded_board(path: &std::path::Path, lines: &str, reset: bool, t
                 history: Default::default(),
                 turn_hints: Default::default(),
                 combat_hints: Default::default(),
+                tile_boards: Default::default(),
                 deaths: Default::default(),
                 people: None,
                 climate: Default::default(),
@@ -1278,6 +1379,7 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             history: Default::default(),
             turn_hints: Default::default(),
             combat_hints: Default::default(),
+            tile_boards: Default::default(),
             deaths: Default::default(),
             people: None,
             climate: Default::default(),
@@ -1797,7 +1899,7 @@ fn requested_state(raw: &str, turn: u32) -> Option<((usize, usize), StateSnapsho
 fn turn_upper_bound(line: &str) -> (Option<u32>, bool) {
     let mut bound: Option<u32> = None;
     let mut overflow = false;
-    for (start, end) in integer_turn_ranges(line, 0) {
+    for (start, end) in integer_turn_ranges(line, 0, None) {
         match line[start..end].parse::<u32>() {
             Ok(value) => bound = Some(bound.map_or(value, |had| had.max(value))),
             // All digits, so the only failure is a value past `u32`.
@@ -5301,11 +5403,13 @@ fn refused_strikes_on(
         return refused;
     };
     // Both streams feed a set, so a line naming both needles is harmless.
-    // Reuse the log's indexes instead of scanning every past board again.
-    for line in
-        lines_containing(&raw, "range_attack_refused").chain(lines_containing(&raw, "war_refused"))
-    {
-        let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
+    // Reuse the log's indexes instead of scanning every past board again,
+    // and read this turn's refusals only.
+    let mut lines = line_ranges_containing(&raw, "range_attack_refused");
+    lines.extend(line_ranges_containing(&raw, "war_refused"));
+    retain_possible_turns(&raw, &mut lines, &[turn]);
+    for (start, end) in lines {
+        let Ok(event) = serde_json::from_str::<serde_json::Value>(&raw[start..end]) else {
             continue;
         };
         if !matches!(
@@ -8900,24 +9004,35 @@ fn step_host_climate(ctx: &mut HostStepCtx<'_>) {
     // Apply observations LAST, on both rebuild and sync, before yield calibration.
     // Missing fields retain the legacy phase-derived fallback.
     for plot in ctx.snapshot.revealed.values() {
-        if let Some(tile) = ctx
-            .game
-            .map
-            .tiles
-            .get_mut(&crate::hex::offset_to_axial(plot.x, plot.y))
-        {
-            if let Some(flooded) = plot.flooded {
-                tile.flooded = flooded;
-            }
-            if let Some(submerged) = plot.submerged {
-                tile.submerged = submerged;
-                // The host does not say whether it has changed hands since.
-                tile.still_walked = submerged;
-            }
-            tile.fallout_until = plot.fo.unwrap_or(0);
-            tile.second_growth = plot.fa;
-        }
+        apply_plot_climate(ctx.game, plot);
     }
+}
+
+fn apply_plot_climate(game: &mut crate::game::Game, plot: &Plot) {
+    let pos = crate::hex::offset_to_axial(plot.x, plot.y);
+    let Some(tile) = game.map.tiles.get(&pos) else {
+        return;
+    };
+    // Opening a tile for writing logs a map change even on dry ground.
+    let flooded = plot.flooded.unwrap_or(tile.flooded);
+    let submerged = plot.submerged.unwrap_or(tile.submerged);
+    // The host does not say whether submerged land has changed hands since.
+    let still_walked = plot.submerged.unwrap_or(tile.still_walked);
+    let fallout_until = plot.fo.unwrap_or(0);
+    if tile.flooded == flooded
+        && tile.submerged == submerged
+        && tile.still_walked == still_walked
+        && tile.fallout_until == fallout_until
+        && tile.second_growth == plot.fa
+    {
+        return;
+    }
+    let tile = game.map.tiles.get_mut(&pos).unwrap();
+    tile.flooded = flooded;
+    tile.submerged = submerged;
+    tile.still_walked = still_walked;
+    tile.fallout_until = fallout_until;
+    tile.second_growth = plot.fa;
 }
 
 fn step_record_host_observed(ctx: &mut HostStepCtx<'_>) {
@@ -11661,6 +11776,22 @@ mod native_strike_scan_tests;
 #[cfg(test)]
 mod native_state_turn_hint_tests;
 
+const KIND: &str = "\"kind\"";
+
+/// Whether what follows `text` is the value of the member `key`: what
+/// [`json_may_have_value`] tests, seen from the value.
+#[cfg(any(target_arch = "wasm32", test))]
+fn is_value_of(text: &[u8], key: &str) -> bool {
+    fn trimmed(mut text: &[u8]) -> &[u8] {
+        while let [rest @ .., b' ' | b'\t' | b'\n' | b'\r'] = text {
+            text = rest;
+        }
+        text
+    }
+    let key_and_colon = trimmed(text).strip_suffix(b":");
+    key_and_colon.is_some_and(|text| trimmed(text).ends_with(key.as_bytes()))
+}
+
 /// Reuse the exact combat-kind prefilter only for an immutable line in the
 /// current retained log. The observer still decides and records every death.
 fn combat_line_may_match_in_log(raw: &str, range: (usize, usize)) -> bool {
@@ -11670,11 +11801,18 @@ fn combat_line_may_match_in_log(raw: &str, range: (usize, usize)) -> bool {
         if !std::ptr::eq(read.text.as_ptr(), raw.as_ptr()) || read.text.len() != raw.len() {
             return None;
         }
+        let row = &raw[range.0..range.1];
         Some(*read.combat_hints.entry(range).or_insert_with(|| {
-            json_may_have_value(&raw[range.0..range.1], "\"kind\"", "\"combat\"")
+            // Every unit on a board has a `"combat"`, so its row comes here too.
+            #[cfg(any(target_arch = "wasm32", test))]
+            if let Some(places) = read.recent.places(raw, range, "\"combat\"") {
+                let row = row.as_bytes();
+                return places.iter().any(|&at| is_value_of(&row[..at], KIND));
+            }
+            json_may_have_value(row, KIND, "\"combat\"")
         }))
     });
-    cached.unwrap_or_else(|| json_may_have_value(&raw[range.0..range.1], "\"kind\"", "\"combat\""))
+    cached.unwrap_or_else(|| json_may_have_value(&raw[range.0..range.1], KIND, "\"combat\""))
 }
 
 #[cfg(test)]
@@ -11688,6 +11826,9 @@ mod latest_state_selection_tests;
 
 #[cfg(test)]
 mod requested_state_decode_tests;
+
+#[cfg(test)]
+mod tile_board_tests;
 
 #[cfg(test)]
 mod mongolia_combat_tests;

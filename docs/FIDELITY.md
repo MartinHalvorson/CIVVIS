@@ -15906,3 +15906,37 @@ copies all count now. The same count tells who controls no copy, for the Tourism
   one to trade, and that may be what was seen.
 - 🟡 The land an Industry and a Corporation ask for is still counted worked, a city-state's
   too (`controlled_resource_count`). The library's check of it has not been read.
+
+## An upgrade goes to the newest unlocked unit (2026-12-31)
+
+An owner asked why old units were still on the map at the end of a game. One cause was a
+wrong rule: CIVVIS moved a unit one place up its chain per upgrade, so a Warrior had to
+become a Swordsman first, and an empire without Iron kept its Warriors for good. The
+game upgrades it once, to the newest unit it may have.
+
+| Rule | In 44 logged games | CIVVIS did |
+| --- | --- | --- |
+| The upgrade goes to the last of an unbroken run of unlocked units | 2,780 of 2,781 quotes with two or more unlocked | the next one only |
+| It stops at the first locked unit, whatever is unlocked past it | 223 of 223 | the same |
+| A resource the owner lacks does not turn it to a nearer unit: a Warrior is quoted Musketman, "12 more Niter" | 356 of 356 | the next one only |
+| One bill, from the first unit's Production cost to the last one's | 2,799 of 2,806 at the full price or half of it, with a discount card | a bill for each step |
+| The last unit's resource alone, and none if the first unit uses the same | 2,806 of 2,806 | each step's |
+
+The commonest jumps were Warrior to Musketman (482 quotes), Warrior to Man-at-Arms (341)
+and Galley to Ironclad (261). `Game::unit_upgrade_target` holds the rule. Queues,
+production menus and a custom arena's era pool still move one unit at a time
+(`Game::next_unit_in_line`).
+
+The live game was not affected: there the AI reads the game's own offer.
+
+**City-states left their soldiers outside.** An upgrade needs friendly land, and a
+city-state's guard stood two tiles from its city, often past the border. In sixteen worlds
+of the site, sampled every fifth turn, 2,020 of the 4,133 times a city-state's soldier had
+an upgrade open it stood away from home with the Gold in hand. It now comes home first
+(`BasicAi::peacetime_step`), and a city-state saves no Gold from its upgrades: 735 of 2,449.
+What is left is mostly city-states with no Gold at all.
+
+**Some old units are right.** In the same 44 logged games, 16% of the rival soldiers in
+sight at turn 150 were Medieval or older and 7% at turn 175; of city-states' 22% and 5%. In
+those sixteen worlds it is 10% and 4%, and 27% and 14%. The logged rivals have a high
+difficulty's bonuses, so their armies should be the newer ones.

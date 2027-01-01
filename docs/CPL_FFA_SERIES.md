@@ -56,7 +56,7 @@ With an older CLI, run the control above before committing to a series.
 
 | Option at preparation | Exercise |
 | --- | --- |
-| `--field mixed` | Rotate among three mixes of general and specialist players. This is the default. |
+| `--field mixed` | Rotate among three mixes, including all nine deployment strategies in the first. This is the default. |
 | `--field industry` | Alternate four or five production specialists with science specialists. |
 | `--field pressure` | Face two independent raiders and seven regular rivals. |
 | `--field practice` | Face nine copies of the FFA practice player. |

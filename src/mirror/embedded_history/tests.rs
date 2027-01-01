@@ -585,6 +585,62 @@ fn a_map_row_leaves_the_log_its_pillaged_plots() {
     assert_eq!(serde_json::from_str::<Value>(&kept).unwrap(), told);
 }
 
+#[test]
+fn a_cut_moves_long_rows_by_whole_words_and_says_the_same() {
+    let long = |n: usize| format!("{{\"row\":\"{}\"}}\n", "x".repeat(LONG + n));
+    let mut moved = 0;
+    for gone in 0..9 {
+        for shorter in 0..9 {
+            let rows = [
+                "o".repeat(gone) + "\n",
+                long(gone),
+                format!(
+                    "{{\"kind\":\"state\",\"cities\":{}}}\n",
+                    "7".repeat(shorter + 1)
+                ),
+                long(shorter),
+                "\"short\"\n".to_string(),
+                "oo\n".to_string(),
+                "\"last\"\n".to_string(),
+            ];
+            let mut text = rows.concat();
+            let start = |row: usize| rows[..row].iter().map(String::len).sum::<usize>();
+            let edit = |row: usize, end: usize, said: &str| Edit {
+                start: start(row),
+                end,
+                text: said.to_string(),
+            };
+            let board = "{\"kind\":\"state\"}";
+            let cut = Cut::new(
+                vec![
+                    edit(5, start(6), ""),
+                    edit(0, start(1), ""),
+                    edit(2, start(3) - 1, board),
+                ],
+                text.len(),
+            );
+            cut.apply(&mut text);
+            for row in [1, 3, 4, 6] {
+                let at = cut.moved(start(row));
+                assert!(
+                    text[at..].starts_with(&rows[row]),
+                    "{gone} {shorter}: {row}"
+                );
+                if rows[row].len() > LONG {
+                    assert!((start(row) - at).is_multiple_of(4) || start(row) - at < 4);
+                    moved += usize::from((start(row) - at).is_multiple_of(4));
+                }
+            }
+            let (at, end) = cut.row((start(2), start(3) - 1), "\"state\"").unwrap();
+            assert_eq!(text[at..end].replace(' ', ""), board);
+            assert_eq!(cut.row((0, gone), "o"), None);
+            assert_eq!(text.lines().filter(|row| !row.is_empty()).count(), 5);
+            assert!(text.len() <= rows.concat().len());
+        }
+    }
+    assert!(moved > 120, "{moved}");
+}
+
 /// The newest row that is a board.
 fn newest_board(raw: &str) -> (usize, usize) {
     *line_ranges_containing(raw, "\"state\"").last().unwrap()
@@ -620,6 +676,8 @@ fn tell_every_board(decoded: bool) {
             let rows = look(turn, frame);
             // The game names the turn, and the log then leaves out the map's sweeps.
             let known = if decoded { turn } else { 0 };
+            // The Workshop leaves empty rows between them, as the request happens to lie.
+            BLANKS.set(Some((turn + frame) as usize % 4));
             append_embedded_board(seat, &rows, turn == 1 && frame == 0, known);
             if frame == 1 && [20, 32].contains(&turn) {
                 let raw = log();
@@ -697,6 +755,7 @@ fn tell_every_board(decoded: bool) {
             last = Some(state);
         }
     }
+    BLANKS.set(None);
     let last = last.unwrap();
     // The log has something for every reader.
     assert!(cards.contains(&0) && cards.contains(&1), "{cards:?}");

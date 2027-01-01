@@ -33,9 +33,11 @@ do
         local len = #request
         local ptr = F[exports.input](m,len)
         M.write(m,ptr,request)
+        -- X.is_utf8 asks this of the string itself, once, before anything else.
+        m.sent, m.sent_at = request, ptr
         local output = F[exports.decide](m,len)
         local result = M.read(m,output,F[exports.output_len](m))
-        m.yield = nil
+        m.yield, m.sent = nil, nil
         return result
     end
     function image.new(seat,tick)

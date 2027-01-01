@@ -1692,15 +1692,21 @@ impl AdvancedAi {
 
     /// Fill the atlas for the supplied positions.
     pub(super) fn settlement_atlas_values(&self, g: &Game, pid: usize, positions: &[Pos]) {
+        self.fill_settlement_atlas(g, pid, positions, None);
+    }
+
+    /// `stands` is a revision of the atlas that was found to match this very
+    /// board already: it is not compared with it again.
+    fn fill_settlement_atlas(&self, g: &Game, pid: usize, positions: &[Pos], stands: Option<u64>) {
         if !self.settlement_atlas_active() || positions.is_empty() {
             return;
         }
         let explored = self.settlement_explored(g, pid);
         // Spending gold or gaining a suzerainty need not write a tile.
         let inputs = self.settlement_inputs(g, pid);
-        let misses = {
+        let (misses, stands) = {
             let mut atlas = self.settlement_atlas.borrow_mut();
-            if !atlas.matches(g, inputs, explored) {
+            if !atlas.stands_at(g, stands) && !atlas.matches(g, inputs, explored) {
                 atlas.restart(g, inputs, explored);
                 if settlement_atlas_audit() {
                     let mut whole = atlas.values.iter_entries(&g.map.tiles);
@@ -1714,18 +1720,19 @@ impl AdvancedAi {
                     atlas = self.settlement_atlas.borrow_mut();
                 }
             }
-            positions
+            let misses = positions
                 .iter()
                 .filter(|&&pos| atlas.values.get(&g.map.tiles, pos).is_none())
                 .map(|&pos| (pos, atlas.growth.get(&g.map.tiles, pos)))
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            (misses, Some(atlas.revision))
         };
         if misses.is_empty() {
             return;
         }
         let values = self.settlement_static_values_uncached(g, pid, &misses);
         let mut atlas = self.settlement_atlas.borrow_mut();
-        if !atlas.matches(g, inputs, explored) {
+        if !atlas.stands_at(g, stands) && !atlas.matches(g, inputs, explored) {
             atlas.restart(g, inputs, explored);
         }
         for (pos, value) in values {
@@ -1942,10 +1949,21 @@ impl AdvancedAi {
     }
 
     pub(super) fn settlement_atlas_value(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
+        self.settlement_atlas_value_at(g, pid, pos, None)
+    }
+
+    /// `stands` as for [`Self::fill_settlement_atlas`].
+    fn settlement_atlas_value_at(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        stands: Option<u64>,
+    ) -> f64 {
         if !self.settlement_atlas_active() {
             return self.settlement_static_value_uncached(g, pid, pos);
         }
-        self.settlement_atlas_values(g, pid, &[pos]);
+        self.fill_settlement_atlas(g, pid, &[pos], stands);
         self.settlement_atlas
             .borrow()
             .values
@@ -2215,21 +2233,18 @@ impl AdvancedAi {
         };
         let distance = threats.support.iter().map(|city| city.to(pos)).min();
         // A different scan may have used the same controller between
-        // calls. Verify the first site after each such change as well
-        // as every miss. Never hold a RefCell borrow across a fill.
-        let hit = checked.get().and_then(|revision| {
+        // calls. Verify the first site after each such change. Never hold a
+        // RefCell borrow across a fill.
+        let hit = {
             let atlas = self.settlement_atlas.borrow();
-            if atlas.revision == revision && atlas.turn == Some(g.turn) {
-                match pos_idx {
-                    Some(idx) => atlas.values.get_slot(&g.map.tiles, idx, pos),
-                    None => atlas.values.get(&g.map.tiles, pos),
-                }
-            } else {
-                None
+            match pos_idx {
+                _ if !atlas.stands_at(g, checked.get()) => None,
+                Some(idx) => atlas.values.get_slot(&g.map.tiles, idx, pos),
+                None => atlas.values.get(&g.map.tiles, pos),
             }
-        });
+        };
         let base = hit.unwrap_or_else(|| {
-            let value = self.settlement_atlas_value(g, pid, pos);
+            let value = self.settlement_atlas_value_at(g, pid, pos, checked.get());
             if self.settlement_atlas_active() {
                 checked.set(Some(self.settlement_atlas.borrow().revision));
             }

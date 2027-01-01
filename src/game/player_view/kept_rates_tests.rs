@@ -328,8 +328,9 @@ fn told(g: &Game, pid: usize) -> ((f64, f64), OwnerRatesStamp) {
 fn give(g: &mut Game, from: usize, to: usize, luxury: &str) {
     let mut offer = DealItems::default();
     offer.resources.insert(luxury.into(), 1);
+    let id = g.active_trade_deals.len() as u32;
     g.active_trade_deals.push(ActiveTradeDeal {
-        id: g.active_trade_deals.len() as u32,
+        id,
         from,
         to,
         offer,

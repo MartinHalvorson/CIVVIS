@@ -350,3 +350,55 @@ fn a_robot_does_not_jump_out_of_an_enemy_zone_of_control() {
     game.at_war.insert(pair(0, 1));
     assert!(game.jump_destinations(0, unit).is_empty());
 }
+
+#[test]
+fn enemy_occupied_contaminated_or_ruined_airfields_block_airlifts_and_long_paradrops() {
+    let (mut game, home, away) = world();
+    grow_borders(&mut game, home, 2);
+    build_airport(&mut game, home, FIELD);
+    build_airport(&mut game, away, AWAY_FIELD);
+    game.players[0]
+        .civics
+        .insert(crate::name!("rapid_deployment"));
+    game.at_war.insert(pair(0, 1));
+
+    let launch = game
+        .nbrs(FIELD)
+        .into_iter()
+        .find(|&p| game.wdist(p, HOME) > 1)
+        .unwrap();
+    let soldier = game.spawn_unit("infantry", 0, launch);
+    assert!(!game.airlift_destinations(0, soldier).is_empty());
+
+    // An enemy civilian Builder on the destination Airport does not hold it,
+    // whereas an enemy combat unit disables airlifts into its ring (`aed6ec`).
+    let enemy_builder = game.spawn_unit("builder", 1, AWAY_FIELD);
+    assert!(!game.airlift_destinations(0, soldier).is_empty());
+    game.remove_unit(enemy_builder);
+
+    let enemy_tank = game.spawn_unit("warrior", 1, AWAY_FIELD);
+    assert!(game.airlift_destinations(0, soldier).is_empty());
+    game.remove_unit(enemy_tank);
+    assert!(!game.airlift_destinations(0, soldier).is_empty());
+
+    // Nuclear fallout on the origin Airport likewise disables airlifts (`2acecc`).
+    game.map.tiles.get_mut(&FIELD).unwrap().fallout_until = game.turn + 5;
+    assert!(game.airlift_destinations(0, soldier).is_empty());
+    game.map.tiles.get_mut(&FIELD).unwrap().fallout_until = 0;
+
+    // A nuclear-ruined City Center loses its aircraft slot (`bd5ab8`), dropping
+    // an adjacent Spec Ops back from 12-tile airfield range to 7-tile range.
+    watch(
+        &mut game,
+        &[(6, 14), (12, 9), (13, 8), (15, 8), (17, 8), (19, 8)],
+    );
+    let beside_home = game
+        .nbrs(HOME)
+        .into_iter()
+        .find(|&p| game.wdist(p, FIELD) > 1)
+        .unwrap();
+    let ops = jumper(&mut game, beside_home);
+    assert!(reach(&game, ops) > PARADROP_RANGE);
+    game.cities.get_mut(&home).unwrap().center_pillaged = true;
+    assert_eq!(reach(&game, ops), PARADROP_RANGE);
+}

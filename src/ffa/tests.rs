@@ -43,6 +43,19 @@ fn just_one_known_agent_per_seat_and_no_lobby_overrides() {
 }
 
 #[test]
+fn the_default_field_seats_every_deployment_strategy_once() {
+    let practice = parse("--candidate siege").unwrap();
+    let opponents: BTreeSet<_> = practice.opponents.iter().map(|seat| seat.id).collect();
+    let deployed: BTreeSet<_> = strategies::ROSTER
+        .iter()
+        .filter(|row| row.chassis == strategies::Chassis::Deployment)
+        .map(|row| row.id)
+        .collect();
+    assert_eq!(opponents.len(), N - 1);
+    assert_eq!(opponents, deployed);
+}
+
+#[test]
 fn read_back_every_bonus_team_and_draft() {
     let p = parse(&format!(
         "--candidate siege --seat 7 --map highlands --leaders {DRAFT}"

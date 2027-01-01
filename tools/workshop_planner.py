@@ -35,7 +35,7 @@ def recordings(opening: Path) -> tuple[Path, ...]:
     """Include new recordings automatically. A partial checkout must fail closed."""
     found = set(opening.parent.glob("live_mirror*events.jsonl"))
     required = {opening.with_name(f"live_mirror_{case}_events.jsonl")
-                for case in ("midgame", "war", "assault", "rise_and_fall", "standard_rules", "rival")}
+                for case in ("midgame", "points", "war", "assault", "rise_and_fall", "standard_rules", "rival")}
     if missing := (required | {opening}) - found:
         raise FileNotFoundError("missing Workshop recording: " + ", ".join(sorted(p.name for p in missing)))
     return (opening, *sorted(found - {opening}))
@@ -77,7 +77,7 @@ def source_id() -> str:
     files = [ROOT / name for name in worker.inputs()]
     files.extend([Path(__file__).resolve(), Path(workshop_sources.__file__).resolve(), *EVENTS, rivals.SOURCE / "CivvisSetup.sql",
                   ROOT / "tools/civ6_brain.py", ROOT / "tools/civ6_hotseat.py", ROOT / "tools/civ6_tactics_ledger.py",
-                  ROOT / "tools/civ6_solo.py", ROOT / "tools/hotseat_options.py",
+                  ROOT / "tools/civ6_solo.py", ROOT / "tools/hotseat_options.py", ROOT / "tools/strategy_roster.py",
                   # The native reference resolves lane overrides and their switch in Python.
                   ROOT / "tools/lane_force.py", ROOT / "tools/verification_policy.py",
                   ROOT / "tools/civ6_control/solo.py", ROOT / "tools/civ6_control/mod/CivvisSoloEmbedded.lua"])
@@ -419,7 +419,7 @@ def validate_replay(report: dict, agents: list[str], *, require_live: bool = Tru
         orders = {name: tuple(report[key][e.name][name]["orders_sha256"] for e in EVENTS) for name in names}
         for left, right in combinations(names, 2):
             same = orders[left] == orders[right]
-            # The ranked deal skips ForwardSettle because it plays Jack's plan.
+            # ForwardSettle and Jack have separate ratings for the same plan.
             if {left, right} == {"workshop:jack", "workshop:forward"}:
                 if not same:
                     raise ValueError("ForwardSettle differs from JackOfAllTrades. Review the ranked lineup.")

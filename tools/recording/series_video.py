@@ -1414,10 +1414,12 @@ def films_of(folder: Path) -> list[tuple[float, float, Path]]:
     return found
 
 
-# Old and current handles in docs/SERIES.md refer to the same strategies.
+# Old and current handles in docs/SERIES.md refer to the same strategies. An export
+# copies this file alone, so the roster of tools/strategy_roster.py is repeated here.
 STRATEGIES = {"moonshot": ("MoonshotMaven", "MoonshotFactory"), "jack": ("JackOfAllTrades",),
               "tourist": ("TouristTrap", "CultureShock"), "siege": ("SiegeTheDay",),
-              "holy": ("HolyRoller", "LeapOfFaith"), "swing": ("SwingVote",)}
+              "holy": ("HolyRoller", "LeapOfFaith"), "swing": ("SwingVote",),
+              "tally": ("RunUpTheScore",), "forward": ("ForwardSettle",), "foundry": ("HammerTime",)}
 CARD_SECONDS = {"before": 6, "settings": 8, "lineup": 12, "recap": 12, "after": 10}
 
 

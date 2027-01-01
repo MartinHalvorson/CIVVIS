@@ -597,9 +597,14 @@ if context == "qd_offerautomator" then
         end,
         -- The trade screen asks Civ VI's AI once more, and that may now refuse what it has just offered for a luxury.
         -- Both sides have agreed to these terms, so they stand until a deal with the rival is made.
+        -- When C++ DealManager rejects on the second ask without populating INCOMING, fall back to OUTGOING.
         hasAgreed = function(pid, other)
-            return opened ~= nil and opened.pid == pid and opened.other == other and opened.turn == Game.GetCurrentGameTurn()
-                and termsKey(DealManager.GetWorkingDeal(DealDirection.INCOMING, pid, other)) == opened.key
+            if opened == nil or opened.pid ~= pid or opened.other ~= other or opened.turn ~= Game.GetCurrentGameTurn() then
+                return false
+            end
+            local incKey = termsKey(DealManager.GetWorkingDeal(DealDirection.INCOMING, pid, other))
+            if incKey ~= nil then return incKey == opened.key end
+            return termsKey(outgoing(pid, other)) == opened.key
         end,
         verifyForDetails = function(pid, other, expectedKey, expectedTurn, expectedToken)
             return verifyAndConsume(pid, other, expectedKey, expectedTurn, expectedToken, true)
@@ -850,6 +855,7 @@ if context == "qd_offerautomator" then
             converted = offer
         else
             local restored = restore(job)
+            if restored and isCurrent(job) then takes(job, other) end
             offer = restored and GetPlayerOfferInDeal(restored, pid, other, isAISelling) or nil
         end
         told = false
@@ -1042,7 +1048,9 @@ OnEndMultiTurnGoldUpdate = function(offers, controlInstance, ...)
     end
     local row = controlInstance and rowOf[controlInstance]
     if row and state and offers and offers[1] then
-        offers[1].CivvisRow = state.changedRow(row)
+        local updated = state.changedRow(row)
+        offers[1].CivvisRow = updated
+        rowOf[controlInstance] = updated
         for _, item in ipairs(offers[1].OfferedItems or {}) do
             item.Name = row.name
             if (item.Amount or 0) < 1 then item.Amount = 1 end
@@ -1094,17 +1102,24 @@ end
 -- price is out of reach, for the person to offer something else.
 local function showRow(offer, row, controls)
     local state = ExposedMembers and ExposedMembers.CivvisRivalsQDState
+    local function currentRow()
+        return (controls and rowOf[controls]) or row
+    end
     local function view()
-        if not state or not state.layRow(row) then return end
-        if row.short then return showDetails(row.other) end
-        reviewable[row.other] = {key = row.key, turn = row.turn, token = row.token}
-        return OnShowDealDetails(row.other)
+        local active = currentRow()
+        if not state or not state.layRow(active) then return end
+        if active.short then return showDetails(active.other) end
+        reviewable[active.other] = {key = active.key, turn = active.turn, token = active.token}
+        return OnShowDealDetails(active.other)
     end
     local settles = row.settles and not row.short and not offer.HasNonGoldItem
     if controls.AcceptDeal then
         controls.AcceptDeal:SetHide(not settles)
         controls.AcceptDeal:RegisterCallback(Mouse.eLClick, function()
-            if state and state.layRow(row) and DealManager.AreWorkingDealsEqual(row.pid, row.other) then return OnAcceptDeal(row.other) end
+            local active = currentRow()
+            if state and state.layRow(active) and DealManager.AreWorkingDealsEqual(active.pid, active.other) then
+                return OnAcceptDeal(active.other)
+            end
             return view()
         end)
     end

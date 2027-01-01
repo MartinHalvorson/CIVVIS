@@ -1679,10 +1679,14 @@ mod tests {
         let before = read(&options);
         assert!(before["boosted"].is_null());
         // Bonus tables, three in four won by a seat with the higher step.
+        let mut appearances = BTreeMap::new();
         let bonus: String = BONUS_STEPS
             .flat_map(|step| (0..48).map(move |index| (step, index)))
             .map(|(step, index)| {
                 let plan = bonus_plan(&options, step, index);
+                for (id, bonus) in plan.seats.iter().zip(&plan.bonuses) {
+                    *appearances.entry((id.clone(), *bonus)).or_insert(0) += 1;
+                }
                 let wanted = step - usize::from(index % 4 == 0);
                 let mut able = (0..options.players).filter(|seat| plan.bonuses[*seat] == wanted);
                 line(&plan, able.nth(index / 4 % 3).unwrap(), "c")
@@ -1698,18 +1702,20 @@ mod tests {
             let steps = boosted["ratings"][id].as_object().unwrap();
             assert_eq!(steps.keys().collect::<Vec<_>>(), ["1", "2", "3", "4"]);
             assert!(steps["4"]["margin95"].as_f64().unwrap() > 0.0);
-            // The top step sits at its own tables, the others at two steps'.
-            assert_eq!(
-                (&steps["4"]["games"], &steps["1"]["games"]),
-                (&json!(24), &json!(48))
-            );
+            // Six seats cannot hold all nine. Check the actual hands at
+            // each step, including the lower side of the next step up.
+            for step in 2..=5 {
+                let expected = appearances[&(id.to_owned(), step)];
+                assert_eq!(steps[&(step - 1).to_string()]["games"], expected);
+            }
             assert_eq!(steps["4"]["bound"], "");
         }
         // Three wins to one a step, so 191 Elo a step. A strategy has few
-        // tables of its own here, so all six together.
+        // tables of its own here, so all together.
         let mean = |step: &str| {
             let elo = |id: &str| boosted["ratings"][id][step]["elo"].as_f64().unwrap();
-            strategies::RATED_WITH_BONUSES.map(elo).iter().sum::<f64>() / 6.0
+            strategies::RATED_WITH_BONUSES.map(elo).iter().sum::<f64>()
+                / strategies::RATED_WITH_BONUSES.len() as f64
         };
         for (step, above) in [("1", "2"), ("2", "3"), ("3", "4")] {
             let gap = mean(above) - mean(step);

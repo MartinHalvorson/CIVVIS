@@ -7429,14 +7429,53 @@ impl Game {
         replacements.iter().find(is_theirs).copied().unwrap_or(unit)
     }
 
-    /// Direct, currently unlocked successor for one unit kind. Upgrade
-    /// actions deliberately advance one link per turn, matching Civ VI and
-    /// preserving the production-cost basis of every intermediate step.
-    pub fn unit_upgrade_target(&self, pid: usize, unit: impl AsName) -> Option<Name> {
+    /// The next unit up the chain, once it is unlocked: one rung. A queue, a
+    /// production menu and an era pool move a rung at a time. What a unit on
+    /// the map upgrades to is [`Self::unit_upgrade_target`].
+    pub fn next_unit_in_line(&self, pid: usize, unit: impl AsName) -> Option<Name> {
         let base = self.rules.units[unit.as_name()].upgrade_to?;
         let target = self.player_unit_replacement(pid, base);
         let spec = self.rules.units.get(&target)?;
         (spec.buildable && self.unlocked(pid, &spec.tech, &spec.civic)).then_some(target)
+    }
+
+    /// What one unit kind upgrades to now: the newest successor of an unbroken
+    /// run of unlocked ones, in a single upgrade. A Warrior whose owner knows
+    /// Gunpowder becomes a Musketman, and never needs the Iron of the Swordsman
+    /// between them. The game stops at the first locked rung and does not step
+    /// back for a resource its owner lacks (`docs/FIDELITY.md`, "An upgrade goes
+    /// to the newest unlocked unit").
+    pub fn unit_upgrade_target(&self, pid: usize, unit: impl AsName) -> Option<Name> {
+        let mut target = self.next_unit_in_line(pid, unit)?;
+        // Bounded, for a mod whose chain closes on itself.
+        for _ in 0..self.rules.units.len() {
+            let Some(next) = self.next_unit_in_line(pid, target) else {
+                break;
+            };
+            target = next;
+        }
+        Some(target)
+    }
+
+    /// Whether `target` stands anywhere up the chain from `unit` for this
+    /// player, unlocked or not.
+    pub(super) fn unit_leads_to(&self, pid: usize, unit: Name, target: Name) -> bool {
+        let mut rung = unit;
+        for _ in 0..self.rules.units.len() {
+            let Some(next) = self
+                .rules
+                .units
+                .get_interned(rung)
+                .and_then(|u| u.upgrade_to)
+            else {
+                return false;
+            };
+            rung = self.player_unit_replacement(pid, next);
+            if rung == target {
+                return true;
+            }
+        }
+        false
     }
 
     /// Whether a game *opening* in `era` fields this unit: the knowledge

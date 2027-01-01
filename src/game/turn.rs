@@ -627,7 +627,7 @@ impl Game {
             if !self.unit_is_obsolete(pid, source_name) {
                 return;
             }
-            let Some(target) = self.unit_upgrade_target(pid, source_name) else {
+            let Some(target) = self.next_unit_in_line(pid, source_name) else {
                 return;
             };
             let source = source_name.as_str();

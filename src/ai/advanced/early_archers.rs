@@ -347,7 +347,7 @@ mod tests {
         assert!(!AdvancedAi::early_archers_shooter(spec(&g, "quadrireme")));
         let mut counts = EmpireCounts::default();
         for unit in ["archer", "slinger", "warrior", "scout", "catapult"] {
-            counts.add_unit(&g, unit);
+            counts.add_unit(&g, Name::new(unit));
         }
         assert_eq!(counts.archers, 1, "the census counts the Archer alone");
         assert_eq!(counts.ranged, 3, "the shipped tally is untouched");

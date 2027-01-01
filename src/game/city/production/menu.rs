@@ -664,7 +664,7 @@ impl<'a> Menu<'a> {
     /// Whether the city could train what this unit upgrades to, which then takes its
     /// place on the list.
     fn successor_is_open(&self, unit: &Unit) -> bool {
-        let successor = self.game.unit_upgrade_target(self.pid, unit.name);
+        let successor = self.game.next_unit_in_line(self.pid, unit.name);
         successor.is_some_and(|next| {
             (self.rules.units[next].requires_resource)
                 .is_none_or(|resource| self.game.city_affords_unit(self.cid, next, resource))

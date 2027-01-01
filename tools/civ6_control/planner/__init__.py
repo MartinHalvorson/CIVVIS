@@ -172,15 +172,17 @@ NATIVE = {
     "line_break": (re.compile(r"6mirror15embedded_search10line_break$"), (I * 3, b"")),
     "memcmp": (re.compile(r"^memcmp$"), (I * 3, I)),
     "same_bytes": (re.compile(r"17civvis_foundation7specmap10same_bytes$"), (I * 4, I)),
+    "planner_wdistance": (re.compile(r"17civvis_foundation3hex17planner_wdistance$"), (I * 5, I)),
     "roundf": (re.compile(r"^roundf$"), (b"\x7d", b"\x7d")),
     # Without its second argument when every caller passes the same one.
     "skip_to_escape": (re.compile(r"9SliceRead14skip_to_escape$"), (I * 2, b""), (I, b"")),
     "ignore_value": (re.compile(r"10serde_json2deINt\w*_12DeserializerNtNt\w*_4read7StrReadE12ignore_value"),
                      (I, I)),
+    "is_utf8": (re.compile(r"13civvis_orders8embedded7is_utf8$"), (I * 2, I)),
     "json_tape": (re.compile(r"6mirror9json_tape3lay$"), (I * 6, I)),
 }
 # These hand what they do not expect to the compiled original.
-WRAPPED = {"ignore_value"}
+WRAPPED = {"ignore_value", "is_utf8"}
 
 
 def natives(m: Module) -> dict[int, str]:
@@ -238,7 +240,9 @@ def _shorten(code: str) -> str:
     # Positive zero and small integers have a zero low word. Lua's zero
     # is true, so it too wins the lookup. All other bit patterns go through
     # the ordinary decoder, including negative zero and subnormals.
-    code = _DOUBLE.sub(r"(\1==0 and hL[\3] or \g<0>)", code)
+    # Match the exact keys in Numbers.lua. A missing high word must
+    # miss the table and reach the decoder's bounds check.
+    code = _DOUBLE.sub(r"(\1==0 and hL[(\3 or -1)/8192] or \g<0>)", code)
     code = _EITHER_ZERO.sub(r"(\2==0 and \1 or \1==0 and \2 or N.bor(\1,\2))", code)
     # Split once for both counting and writing. The capturing group returns
     # the names, helper calls and powers in the odd slots.

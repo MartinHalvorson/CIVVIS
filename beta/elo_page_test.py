@@ -101,8 +101,15 @@ class Twins(unittest.TestCase):
         self.assertEqual(elo_page.twin("culture"), "tourist")
         self.assertEqual(elo_page.twin("diplomatic"), "swing")
         self.assertEqual(elo_page.twin("domination"), "siege")
-        for adaptive in (None, "", "civvis", "score"):
+        self.assertEqual(elo_page.twin("score"), "tally")
+        self.assertEqual(elo_page.twin("production"), "foundry")
+        self.assertEqual(elo_page.twin("expansion"), "forward")
+        for adaptive in (None, "", "civvis"):
             self.assertEqual(elo_page.twin(adaptive), "jack")
+        # A Score game from before the live lane had the plan was the adaptive seat's.
+        self.assertEqual(elo_page.twin("score", at("2026-11-16T00:00:00Z")), "jack")
+        self.assertEqual(elo_page.twin("score", at("2027-01-01T00:00:00Z")), "tally")
+        self.assertEqual(elo_page.twin("science", at("2026-11-16T00:00:00Z")), "moonshot")
         # Every twin is an agent of the roster.
         roster = re.findall(r'id: "([a-z]+)",\s*handle:', (ROOT / "src" / "strategies.rs").read_text(encoding="utf-8"))
         for agent in {*elo_page.TWINS.values(), elo_page.ADAPTIVE}:
@@ -1455,13 +1462,8 @@ class Testable(unittest.TestCase):
     victory lane's twin, or the seat with no lane. The roster's others play
     in the simulator alone, and no Elo table lists one."""
 
-    #: The roster on 2026-12-23: the six a Civilization VI seat is rated as,
-    #: and the six of the simulator alone. RunUpTheScore joined after the last
-    #: rating run, so the published fits do not have to know it yet.
-    SEATED = {"moonshot", "tourist", "holy", "swing", "siege", "jack"}
-    SIMULATOR = {"forward": "ForwardSettle", "stock": "ByTheBook", "oldguard": "OldGuard", "wheels": "TrainingWheels",
-                 "foundry": "HammerTime", "tally": "RunUpTheScore"}
-    UNRATED = {"tally"}
+    SEATED = {"moonshot", "tourist", "holy", "swing", "siege", "jack", "tally", "foundry", "forward"}
+    SIMULATOR = {"stock": "ByTheBook", "oldguard": "OldGuard", "wheels": "TrainingWheels"}
 
     def test_the_testable_strategies_are_the_ones_a_civilization_vi_seat_is_rated_as(self):
         self.assertEqual(elo_page.TESTABLE, {*elo_page.TWINS.values(), elo_page.ADAPTIVE})
@@ -1499,7 +1501,8 @@ class Testable(unittest.TestCase):
         agents = {r["id"]: r for r in board["rows"] if r["kind"] == "agent"}
         # The testable ones, rated yet or not; the simulator's own nowhere,
         # whatever self-play says of them.
-        self.assertEqual(set(agents), {"holy", "siege", "tourist", "jack"})
+        self.assertEqual(set(agents), {"holy", "siege", "tourist", "jack", "forward"})
+        self.assertEqual(agents["forward"]["self"]["continents6"]["elo"], 1400.0)
         self.assertEqual(agents["holy"]["self"]["continents6"]["elo"], 1900.0)
         self.assertEqual(agents["jack"]["elo"], dict.fromkeys(elo_page.SCOREBOARD))
         self.assertEqual(agents["jack"]["self"], dict.fromkeys(elo_page.SCOREBOARD))
@@ -1514,9 +1517,12 @@ class Testable(unittest.TestCase):
         for view in readings:
             ranked = [r["id"] for r in view["strategies"]["rows"] if r["kind"] == "agent"]
             self.assertTrue(ranked)
-            self.assertLessEqual(set(ranked), self.SEATED)
+            self.assertEqual(set(ranked), self.SEATED)
+            if view.get("boosted"):
+                levels = {(r["id"], r["cheat"]) for r in view["boosted"]["rows"]}
+                self.assertEqual(levels, {(key, step) for key in self.SEATED for step in range(1, 5)})
             # The graph's lines: the same agents.
-            self.assertLessEqual({a["id"] for a in view["agents"]}, self.SEATED)
+            self.assertEqual({a["id"] for a in view["agents"]}, self.SEATED)
         self.assertEqual({a["id"] for a in record["agents"]}, self.SEATED)
         # The rungs, the scale's landmarks, stay, and the agents kept are as the fit ranks them.
         whole = ranks.strategies(ROOT)["rows"]
@@ -1524,11 +1530,11 @@ class Testable(unittest.TestCase):
         self.assertTrue(any(r["kind"] == "rung" for r in record["strategies"]["rows"]))
         rated = {r["id"] for r in whole if r["kind"] == "agent"} - self.SEATED
         self.assertLessEqual(rated, set(self.SIMULATOR))
-        self.assertLessEqual(set(self.SIMULATOR) - self.UNRATED, rated)
+        self.assertLessEqual(set(self.SIMULATOR), rated)
         self.assertEqual(sorted(record["unlisted"]), sorted(self.SIMULATOR.values()))
         # `strategy_elo` still rates all of them: only the site's rankings leave them out.
         published = json.loads((ROOT / elo_page.PUBLISHED).read_text(encoding="utf-8"))["ratings"]
-        self.assertLessEqual(set(self.SIMULATOR) - self.UNRATED, set(published))
+        self.assertLessEqual(set(self.SIMULATOR), set(published))
 
     def test_the_pages_say_which_strategies_are_listed(self):
         # The one table says it in self-play, on every page that shows it;
@@ -1727,7 +1733,7 @@ class Readings(unittest.TestCase):
         boosted = {"tables": 480, "runs": [{"run": "2026-12-28-aaaaaaa", "tables": 240}, {"run": "2026-12-30-bbbbbbb", "tables": 240}],
                    "ratings": {"jack": {"1": rating(1500.0, 20), "4": rating(2100.0, 60)},
                                # No row of the table, with bonuses or without.
-                               "forward": {"4": rating(2200.0, 70)}}}
+                               "stock": {"4": rating(2200.0, 70)}}}
         (root / "data/strategy_elo_continents6.json").write_text(json.dumps({
             "tables": 60, "players": 6, "setup": "continents6", "runs": [{"run": "2026-12-29-ccccccc", "tables": 60}], "boosted": boosted,
             "ratings": {"jack": {"elo": 1400.0, "sd": 10.0, "margin95": 20.0, "games": 60, "wins": 10}}}), encoding="utf-8")
@@ -1745,7 +1751,7 @@ class Readings(unittest.TestCase):
         self.assertEqual([key for key, figure in deity["self"].items() if figure], ["continents6"])
         self.assertEqual((rows["Lv 4 (Prince) CIVVIS jack"]["self"]["continents6"]["elo"],
                           rows["Lv 4 (Prince) CIVVIS jack"]["version"]["self"]), (1400.0, "20261229"))
-        self.assertFalse([row for row in board["rows"] if row.get("id") == "forward"])
+        self.assertFalse([row for row in board["rows"] if row.get("id") == "stock"])
         self.assertEqual([(column["self"] or {}).get("boosted") for column in board["columns"]], [480, None, None, None])
 
     def test_each_published_setup_is_a_reading_of_its_own(self):

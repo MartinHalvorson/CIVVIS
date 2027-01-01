@@ -306,11 +306,16 @@ impl Shop<'_, '_> {
     /// Whether Faith may buy this soldier in some city, or a host's own menu has to say
     /// so. Few pass this.
     fn may_enlist_with_faith(&self, unit: Name, spec: &crate::rules::UnitSpec) -> bool {
-        spec.class == "military"
-            && (FaithOnly::of(unit, spec).is_some()
-                || self.takes_faith_for_unit(unit, spec)
-                || unit == crate::name!("nihang")
-                || !self.buyer.game.host_purchasable.is_empty())
+        spec.class == "military" && self.may_take_faith(unit, spec)
+    }
+
+    /// Whether any city may sell the unit for Faith, or a host's own menu has to say so.
+    /// Where this says no, [`Self::unit_price`] has no Faith price.
+    fn may_take_faith(&self, unit: Name, spec: &crate::rules::UnitSpec) -> bool {
+        FaithOnly::of(unit, spec).is_some()
+            || self.takes_faith_for_unit(unit, spec)
+            || unit == crate::name!("nihang")
+            || !self.buyer.game.host_purchasable.is_empty()
     }
 
     /// The soldiers of [`Self::add_units`] that Faith buys.
@@ -364,8 +369,12 @@ impl Shop<'_, '_> {
             let Some(largest) = self.largest_for_sale(unit) else {
                 continue;
             };
+            let takes_faith = self.may_take_faith(unit, spec);
             for formation in 0..=largest {
                 for &currency in currencies {
+                    if currency == Currency::Faith && !takes_faith {
+                        continue;
+                    }
                     purchases.extend(self.unit_purchase(unit, formation, currency, keep));
                 }
             }

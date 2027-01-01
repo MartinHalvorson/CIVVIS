@@ -44,11 +44,12 @@ end
 local function getSettings()
     if settings then return settings end
     local enabled = enabledVictories()
+    enabled.tally = GameInfo.Victories.VICTORY_SCORE ~= nil and Game.IsVictoryEnabled("VICTORY_SCORE")
     local mode = siteLineup() and "site" or lineup
     -- ForwardSettle and JackOfAllTrades have the same deployment plan.
-    if mode == "forward" then mode = "jack" end
+    if mode == "forward" or (mode == "tally" and not enabled.tally) then mode = "jack" end
     if not victories[mode] and mode ~= "jack" and mode ~= "strong" and mode ~= "split"
-        and mode ~= "foundry" and mode ~= "site" then mode = "mixed" end
+        and mode ~= "foundry" and mode ~= "tally" and mode ~= "site" then mode = "mixed" end
     local speed = GameInfo.GameSpeeds and GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
     local speedMult = speed and tonumber(speed.CostMultiplier)
     local size = GameInfo.Maps[Map.GetMapSize()]
@@ -86,7 +87,7 @@ local function getSettings()
     local config = {
         originalMajors = #originalMajors(),
         difficulty = row and (high[row.DifficultyType] or (idx and idx >= 5 and math.min(7, math.floor(idx)) or 0)) or 0,
-        scoreEnabled = GameInfo.Victories.VICTORY_SCORE ~= nil and Game.IsVictoryEnabled("VICTORY_SCORE"),
+        scoreEnabled = enabled.tally,
         enabled = enabled, mode = mode, limit = limit, seat = seat, seats = math.max(1, seats),
         duel = duel, seed = tonumber((GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED"))) or 0,
         speed = speedMult and speedMult > 0 and speedMult or 100,
@@ -313,7 +314,14 @@ local function engineGoals(config, seats)
         -- Leave the only eligible founder available for the second race.
         if not another then order[1], order[2] = order[2], order[1] end
     end
-    for _, key in ipairs({"tourist", "holy", "moonshot", "swing", "siege"}) do
+    -- Alternate the last specialty with Score when the table is short.
+    local races = {"tourist", "holy", "moonshot", "swing", "siege"}
+    if enabled.tally then
+        local split = config.mode == "split"
+        local slot = math.min(#races + 1, n + (split and 1 or 0))
+        table.insert(races, config.seed % 2 == 1 and slot or #races + 1, "tally")
+    end
+    for _, key in ipairs(races) do
         if enabled[key] and (key ~= "holy" or religion) then
             for i, id in ipairs(order) do
                 if key ~= "holy" or not excluded(id) then
@@ -337,7 +345,8 @@ local function workshopAgent(id, seats)
     local config = getSettings()
     local key = config.agents and config.agents[id] or config.mode
     if key == "mixed" or key == "split" or key == "strong" then
-        local saved = read(Players[id], "GetProperty", "", memoryKey):match("^%a+|(%a+)|%d+|%d+$")
+        local opening, saved = read(Players[id], "GetProperty", "", memoryKey):match("^(%a+)|(%a+)|%d+|%d+$")
+        if opening == "tally" and config.enabled.tally then return "tally", true end
         if saved and config.enabled[saved] and (saved ~= "holy" or not excluded(id)) then
             return saved, true
         end
@@ -429,7 +438,7 @@ if civvisGame then
             order(player, turn, "choose cards", ui.CivvisRivalsCards or function() end, id, choice.job, turn)
         end
         order(player, turn, "direct cities", ui.CivvisRivalsCities or function() end, id, choice.lane, choice.job, choice.support,
-            choice.mode == choice.lane or choice.mode == "foundry", choice.settlerLimit)
+            choice.mode == choice.lane or choice.mode == "foundry" or choice.mode == "tally", choice.settlerLimit)
         order(player, turn, "found a pantheon", foundPantheon, player, choice.lane)
         order(player, turn, "lead Settlers", leadSettlers, player)
         order(player, turn, "put Builders to work", putToWork, player)

@@ -41,7 +41,7 @@ Quick start: Subscribe to CIVVIS AI fix, launch Civ VI, and open Single Player �
 
 Control AI bonuses separately in Advanced Setup → CIVVIS bonuses: keep Match game difficulty (default), pick Lv 4 (Prince) - No bonuses for pure fair strategy with zero AI cheats (great for your first game, even if you usually beat Emperor–Deity), or scale up independently through Lv 8 (Deity) and Lv 9–10.
 
-Choose AI options: CIVVIS - civvis.ai lineup (default top-rated mix), CIVVIS - Mixed AI Strategies (different victory goals), CIVVIS + Firaxis (compare CIVVIS and stock AI head-to-head), Firaxis (original AI) to turn CIVVIS off for a game, or lock every opponent to one strategy: MoonshotFactory (Science), CultureShock (Culture), LeapOfFaith (Religion), SiegeTheDay (Domination), SwingVote (Diplomacy), HammerTime (Industry first), JackOfAllTrades or ForwardSettle (Adaptive).
+Choose AI options: CIVVIS - civvis.ai lineup (default top-rated mix), CIVVIS - Mixed AI Strategies (different victory goals), CIVVIS + Firaxis (compare CIVVIS and stock AI head-to-head), Firaxis (original AI) to turn CIVVIS off for a game, or lock every opponent to one strategy: MoonshotFactory (Science), CultureShock (Culture), LeapOfFaith (Religion), SiegeTheDay (Domination), SwingVote (Diplomacy), HammerTime (Industry first), RunUpTheScore (Score), JackOfAllTrades or ForwardSettle (Adaptive).
 
 In-game tools & what to expect: Hover any met leader's portrait to see their strategy and bonus tier (Show CIVVIS strategies is on by default), or press Escape / open Reports → Global → CIVVIS active for victory pace and Your Elo (an offline estimate of how strongly you are playing). Built-in victory warnings also alert you when an opponent nears a Religious, Science, or Diplomatic victory — click an alert to jump straight to the decisive city or seen capital. Opponents almost always finish turns without map flicker or opponent unit sounds while you pan or zoom around your empire, inspect a city, or select a unit. On large maps or for an even quieter wait, try Faster CIVVIS turns and/or Hide HUD between turns in Advanced Setup. CIVVIS competition tactics is on by default for competitive Civ VI economic and military rules (uncheck for baseline civvis.ai simulator settings).
 
@@ -80,14 +80,11 @@ def build_id(payload: dict[str, str]) -> str:
 
 
 def site_ranks() -> list[str]:
-    """The site's published order with one entry per deployment planner.
+    """Every deployed handle, in the same order as the watched table."""
+    from strategy_roster import ranked
 
-    ForwardSettle has the same plan and genes as Jack. Break ties by
-    roster order. Leave the three calibration agents out of large games.
-    """
     ratings = json.loads((DATA / "strategy_elo.json").read_text(encoding="utf-8"))["ratings"]
-    keys = ("jack", "siege", "moonshot", "tourist", "holy", "swing", "foundry")
-    return sorted(keys, key=lambda key: -ratings[key]["elo"])
+    return ranked(ratings)
 
 
 def own_ai(version: str = "") -> dict[str, str]:

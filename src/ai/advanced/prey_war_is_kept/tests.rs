@@ -83,3 +83,37 @@ fn a_faith_war_on_prey_stays_a_front() {
     }
     assert_eq!(ai.no_front_rivals(&game, 0), vec![1], "not prey");
 }
+
+#[test]
+fn adaptive_conquest_campaign_keeps_war_on_routed_prey_with_frozen_parity() {
+    use super::super::{GrandStrategy, StrategicPlan};
+
+    let game = prey_at_war();
+    let mut ai = AdvancedAi::new();
+    ai.enable_prey_war_is_kept();
+    ai.plan = Some(StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: Some(game.player_city_ids(1)[0]),
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: game.turn,
+    });
+    assert!(
+        ai.prey_war_is_kept_with(&game, 0, 1),
+        "adaptive seat actively executing Conquest on routed prey keeps the war"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        !frozen.prey_war_is_kept_with(&game, 0, 1),
+        "frozen rival keeps pre-fix Domination-only check"
+    );
+
+    ai.plan.as_mut().unwrap().strategy = GrandStrategy::Science;
+    assert!(
+        !ai.prey_war_is_kept_with(&game, 0, 1),
+        "adaptive seat outside Conquest posture does not lock in prey war"
+    );
+}

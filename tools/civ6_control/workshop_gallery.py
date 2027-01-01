@@ -27,6 +27,8 @@ STRATEGIES: tuple[tuple[str, str, str, str], ...] = (
      "Reads the map and pivots toward whichever victory path is most open."),
     ("ForwardSettle", "Expansion", "#56d39c",
      "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost."),
+    ("RunUpTheScore", "Score", "#b594ff",
+     "Builds districts and wonders for early points, then pursues Science or another open victory."),
     ("HammerTime", "Industry", "#f0b756",
      "Builds Mines, Workshops, and Factories first, then channels high Production into an open victory."),
     ("MoonshotFactory", "Science", "#5fa8ff",
@@ -102,7 +104,8 @@ def card_how_it_works() -> str:
     css = """
   .frame { padding: 28px 44px 24px; }
   .sub {
-    margin-top: 6px; color: #c9ddf0; font-size: 16.5px; font-weight: 500; line-height: 1.32;
+    margin-top: 6px; color: #c9ddf0; font-size: 14.4px; font-weight: 500; line-height: 1.32;
+    letter-spacing: -0.005em;
   }
   .sub b { color: #ffffff; font-weight: 800; }
   .badges { display: flex; gap: 12px; margin-top: 10px; }
@@ -177,7 +180,7 @@ def card_how_it_works() -> str:
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
     </div>
-    <p class="sub">Normal Civ VI rules (<b>no modded units or balance changes</b>) — replaces the AI brain itself, proven <b>beating Lv 8 Deity with zero AI bonuses</b>.</p>
+    <p class="sub">Normal Civ VI rules (<b>no modded units or balance changes</b>) — replaces the AI brain itself, proven <b>beating Firaxis Lv 8 Deity &amp; all known Civ AI mods with zero AI bonuses</b>.</p>
     <div class="badges">
       <div class="badge is-gold">✓ Fast game AI (not an LLM)</div>
       <div class="badge">✓ 100% offline · No external app or API key</div>
@@ -219,13 +222,13 @@ def card_how_it_works() -> str:
           <td>Fair play &amp; handicaps</td>
           <td>Leans on huge Deity cheats (fixed to difficulty)</td>
           <td>Tied to game difficulty (some add extra AI-only bonuses)</td>
-          <td class="is-ours"><b>Zero hidden cheats</b> — beats Lv 8 Deity with no bonuses, or scale Prince to Deity+2</td>
+          <td class="is-ours"><b>Zero hidden cheats</b> — beats Lv 8 Deity &amp; AI mods with no bonuses, or scale Prince to Deity+2</td>
         </tr>
         <tr>
           <td>Strategy depth</td>
           <td>Generic defaults</td>
           <td>Hand-tuned modifier weights</td>
-          <td class="is-ours"><b>8 distinct victory strategies</b> tested across millions of simulator games</td>
+          <td class="is-ours"><b>9 distinct victory strategies</b> tested across millions of simulator games</td>
         </tr>
         <tr>
           <td>In-game tools &amp; alerts</td>
@@ -386,7 +389,7 @@ def card_three_step_setup() -> str:
           <div class="pills">
             <span class="pill">Offline Your Elo</span>
             <span class="pill">Victory pace</span>
-            <span class="pill">8 Playbooks</span>
+            <span class="pill">9 Playbooks</span>
             <span class="pill">Victory threat alerts</span>
           </div>
         </div>
@@ -407,39 +410,41 @@ def card_three_step_setup() -> str:
 
 def card_eight_strategies() -> str:
     css = """
-  .sub { margin-top: 6px; color: #bdd2e6; font-size: 17px; font-weight: 500; }
+  .frame { padding: 28px 42px 24px; }
+  .sub { margin-top: 5px; color: #bdd2e6; font-size: 16.5px; font-weight: 500; }
   .grid {
-    display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 14px;
-    margin-top: 14px;
+    flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+    gap: 11px 13px; margin-top: 13px;
   }
   .strat {
-    display: flex; flex-direction: column; gap: 4px;
-    padding: 11px 16px; border-radius: 10px;
+    display: flex; flex-direction: column; justify-content: center; gap: 6px;
+    padding: 12px 15px; border-radius: 10px;
     border: 1px solid rgba(102, 192, 244, 0.24);
     background: linear-gradient(180deg, rgba(24, 38, 54, 0.94), rgba(15, 24, 35, 0.94));
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
   }
-  .strat-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .strat-name-wrap { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
-  .strat-name { color: #ffffff; font-size: 19px; font-weight: 800; letter-spacing: -0.01em; }
-  .strat-was { color: #8da9c2; font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .strat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .strat-name-wrap { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .strat-name { color: #ffffff; font-size: 18px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.15; }
+  .strat-was { color: #8da9c2; font-size: 12px; font-weight: 600; white-space: nowrap; }
   .strat-tag {
-    padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 800;
+    flex: none; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 800;
     letter-spacing: 0.05em; text-transform: uppercase;
     background: rgba(16, 26, 38, 0.9); border: 1.5px solid var(--c); color: var(--c);
   }
-  .strat-desc { color: #cbdced; font-size: 14.5px; line-height: 1.34; }
+  .strat-desc { color: #cbdced; font-size: 14px; line-height: 1.38; }
   .modes {
-    margin: 12px 0 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;
+    margin: 13px 0 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 13px;
   }
   .mode {
-    padding: 9px 13px; border-radius: 9px;
+    padding: 11px 14px; border-radius: 9px;
     border: 1px solid rgba(215, 182, 106, 0.32);
-    background: rgba(24, 34, 48, 0.86); color: #cde0f2; font-size: 13.5px; line-height: 1.32;
+    background: rgba(24, 34, 48, 0.86); color: #cde0f2; font-size: 13.8px; line-height: 1.36;
   }
-  .mode b { color: #f6e1a2; display: block; font-size: 14px; margin-bottom: 2px; }
+  .mode b { color: #f6e1a2; display: block; font-size: 14.5px; margin-bottom: 3px; }
 """
     former_names = {
+        "RunUpTheScore": "ScoreToSettle",
         "HammerTime": "ProdMaxxer",
         "CultureShock": "TouristTrap",
         "LeapOfFaith": "HolyRoller",
@@ -460,7 +465,7 @@ def card_eight_strategies() -> str:
   <div style="display:flex; flex-direction:column; flex:1;">
     <div class="top">
       <div>
-        <div class="eyebrow">CIVVIS AI fix · 8 Built-In AI Strategies</div>
+        <div class="eyebrow">CIVVIS AI fix · 9 Built-In AI Strategies</div>
         <h1>Every Opponent Follows a Real Victory Plan</h1>
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
@@ -471,7 +476,7 @@ def card_eight_strategies() -> str:
     </div>
     <div class="modes">
       <div class="mode"><b>CIVVIS - civvis.ai lineup (default)</b>Mixes top-rated strategies proven beating Lv 8 Deity with zero AI bonuses.</div>
-      <div class="mode"><b>CIVVIS - Mixed AI Strategies</b>Different victory goals: Science, Culture, Religion, Diplomacy, and Domination.</div>
+      <div class="mode"><b>CIVVIS - Mixed AI Strategies</b>Different victory goals: Science, Culture, Religion, Diplomacy, Domination, and Score.</div>
       <div class="mode"><b>CIVVIS + Firaxis</b>Alternates CIVVIS and stock Firaxis AI on one map to compare head-to-head.</div>
     </div>
   </div>
@@ -480,7 +485,7 @@ def card_eight_strategies() -> str:
     <span class="url">Live Elo Leaderboard &amp; Win Analytics → civvis.ai/charts/elo-rankings</span>
   </div>
 """
-    return _wrap("CIVVIS AI fix — 8 distinct strategies", css, body)
+    return _wrap("CIVVIS AI fix — 9 distinct strategies", css, body)
 
 
 def _data_uri(rel_path: str) -> str:
@@ -549,7 +554,7 @@ def card_real_and_simulator() -> str:
           <span class="panel-tag">Beats Lv 8 Deity (0% Bonuses)</span>
         </div>
         <div class="shot-wrap"><img src="{civ6_img}" alt="Civilization VI match"></div>
-        <div class="panel-cap"><b>Zero-bonus CIVVIS beats Lv 8 Deity Firaxis AI</b> &amp; plays vs. AI mods (RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+). Live ratings at <b>civvis.ai/charts/elo-rankings</b>.</div>
+        <div class="panel-cap"><b>Zero-bonus CIVVIS beats Firaxis Lv 8 Deity &amp; all known Civ AI mods</b> (RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+). Live ratings at <b>civvis.ai/charts/elo-rankings</b>.</div>
       </div>
       <div class="panel is-sim">
         <div class="panel-head">

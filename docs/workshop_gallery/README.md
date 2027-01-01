@@ -5,7 +5,7 @@ Ready-to-upload `1280×720` (16:9) visual explainer cards for the
 so newcomers browsing the Workshop media carousel understand in seconds that
 Civ VI keeps normal rules (no modded units or balance changes), how CIVVIS
 replaces the Single Player AI brain offline (not an LLM), how to start in 3
-steps, and all 8 zero-cheat strategies at a glance.
+steps, and all 9 zero-cheat strategies at a glance.
 
 > Note: regenerating these cards also syncs `01-how-civvis-works.jpg`
 > byte-for-byte to `beta/assets/battle-civ6-card.jpg` (the OpenGraph social
@@ -19,9 +19,9 @@ steps, and all 8 zero-cheat strategies at a glance.
 
 ![Start your first game in 3 steps](02-three-step-setup.jpg)
 
-## 3. Eight zero-cheat victory strategies & Choose AI lineups
+## 3. Nine zero-cheat victory strategies & Choose AI lineups
 
-![Eight distinct strategies](03-eight-strategies.jpg)
+![Nine distinct strategies](03-eight-strategies.jpg)
 
 ## 4. Tested in the CIVVIS simulator, proven beating Lv 8 Deity in real Civ VI
 
