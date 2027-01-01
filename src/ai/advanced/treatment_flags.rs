@@ -468,6 +468,11 @@ impl AdvancedAi {
         /// with another person is asked for a friendship every few turns; see
         /// `advanced/friendship_asks_the_embattled.rs`.
         friendship_asks_the_embattled => enable_friendship_asks_the_embattled, disable_friendship_asks_the_embattled;
+        /// Opt-in gene `free-technologies-count-as-science`: a Science seat
+        /// buys a Great Person who gives free technologies as it buys a space
+        /// person, whatever their class; see
+        /// `advanced/free_technologies_count_as_science.rs`.
+        free_technologies_count_as_science => enable_free_technologies_count_as_science, disable_free_technologies_count_as_science;
         /// Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry
         /// is the second Plaza building on every lane while the Diplomatic
         /// victory is open. See `advanced/plaza_serves_the_scientist_2.rs`.

@@ -1116,6 +1116,12 @@ for (const over of [true, false]) {
         self.assertEqual(leader({"distance": 10, "speed": 2}, {}), ("P0", "10 ly  +2 ly/t"))
         trip = {"distance": 2, "goal": 25, "speed": 0}
         self.assertEqual(leader(trip, {}), ("P0", "2/25 ly  0 ly/t  Stalled"))
+        moving = {"launched": True, "distance": 0, "goal": 25, "speed": 1}
+        self.assertEqual(leader(trip, moving), ("P1", "0/25 ly  +1 ly/t"))
+        self.assertEqual(leader(trip | {"distance": 25}, moving)[0], "P0")
+        self.assertEqual(leader(trip, moving | {"speed": None})[0], "P0")
+        self.assertEqual(leader(trip, {"launches": 3, "techs": 77})[0], "P0")
+        self.assertEqual(leader(trip | {"speed": 1}, moving | {"speed": 5})[0], "P0")
         for update in ({"speed": None}, {"distance": 0, "launched": True}, {"distance": 25},
                        {"goal": None}, {"speed": 1}):
             self.assertNotIn("Stalled", leader(trip | update, {})[1])
@@ -1360,6 +1366,14 @@ for (const diplomatic of [false, true]) {
   assert.ok(html.includes('12/25 ly') && html.includes('+7 ly/t') && html.includes('~2t'));
 }
 const single = (data, over = null) => tracker({...s, rows: [{...rows[0], ...data}], over});
+// Game 12 turn 168. Three stopped ships previously pushed Australia off screen.
+const ships = rows.map((r,i) => ({...r, distance:[6,2,1,1,0][i], speed:[0,0,0,2,1][i]}));
+const ranking = (data) => tracker({...s, rows:data}).split('CULTURE')[0].match(/Player [0-9]/g);
+assert.deepEqual(ranking(ships), ['Player 3','Player 4','Player 0','Player 1']);
+assert.deepEqual(ranking([{...ships[0], distance:25}, ...ships.slice(1)]),
+                 ['Player 0','Player 3','Player 4','Player 1']);
+assert.deepEqual(ranking([...ships.slice(0,4), {...ships[4],speed:null}]),
+                 ['Player 3','Player 0','Player 1','Player 2']);
 assert.ok(single({distance: 0, speed: 1}).includes('~25t'));
 const paused = single({distance: 2, speed: 0});
 for (const word of ['2/25 ly', '0 ly/t', 'Stalled', 'width:8%']) assert.ok(paused.includes(word), word);

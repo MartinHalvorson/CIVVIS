@@ -4,7 +4,15 @@ use super::*;
 
 /// Two majors with a city each, in contact, and a city-state with one.
 fn board() -> (Game, u32, u32, usize) {
-    let mut g = Game::new_full(2, 40, 26, 379_302, 500, 1, false);
+    board_under(BaseRuleset::Civ6)
+}
+
+fn board_under(base_ruleset: BaseRuleset) -> (Game, u32, u32, usize) {
+    let mut g = Game::new_with(GameOptions {
+        base_ruleset,
+        barbarians: false,
+        ..GameOptions::new(2, 40, 26, 379_302, 500, 1)
+    });
     let minor = g.players.iter().find(|p| p.is_city_state()).unwrap().id;
     let found = |g: &mut Game, pid: usize| {
         let settler = g
@@ -408,6 +416,178 @@ fn an_allys_cards_reach_a_city_along_its_trade_routes_alone() {
     assert_eq!(own(&g), paid);
 }
 
+/// `home` of player 0 sends a route to `away` of player 1, on a way that is known.
+fn send(g: &mut Game, home: u32, away: u32) {
+    let (origin, dest, ends) = (home, away, g.turn + 30);
+    g.routes.push(TradeRoute {
+        origin,
+        dest,
+        owner: 0,
+        ends,
+    });
+    let mut tiles = g.cities[&away].owned_tiles.clone();
+    tiles.truncate(1);
+    g.route_ways.push(RouteWay {
+        origin,
+        dest,
+        share: 0,
+        tiles,
+    });
+}
+
+/// Most tiles that are written pay as before: a Trader lays a road, a storm passes, or the
+/// tile was only opened. And what is not beside a city's land pays the city nothing.
+#[test]
+fn a_city_keeps_its_rates_until_its_land_pays_something_else() {
+    let (mut g, home, away, _) = board();
+    let center = g.cities[&away].pos;
+    let plots = g.cities[&away].owned_tiles.clone();
+    let plot = plots.iter().copied().find(|&at| at != center).unwrap();
+    let is_near = |g: &Game, at: Pos| plots.iter().any(|&own| g.wdist(own, at) <= 1);
+    let at_home = g.cities[&home].pos;
+    let far: Vec<Pos> = (g.wring(center, 4).into_iter())
+        .filter(|&at| !is_near(&g, at) && g.wdist(at_home, at) > 3)
+        .collect();
+    let [far, dry, ..] = far[..] else {
+        panic!("fixture: two plots off its land")
+    };
+    // The ground is taken with the second look.
+    told(&g, 1);
+    g.map.tiles.get_mut(&plot);
+    let (_, mut kept) = told(&g, 1);
+    let mut stays = |g: &Game, what: &str| {
+        let (_, now) = told(g, 1);
+        assert_eq!(now.cities_stamp, kept.cities_stamp, "{what}");
+        kept = now;
+    };
+    g.map.tiles.get_mut(&plot);
+    stays(&g, "opened");
+    g.map.tiles.get_mut(&plot).unwrap().build_road(2);
+    stays(&g, "a road");
+    g.map.tiles.get_mut(&plot).unwrap().storm = Some(crate::name!("tornado"));
+    stays(&g, "a storm");
+    g.map.tiles.get_mut(&far).unwrap().terrain = crate::name!("snow");
+    stays(&g, "far off");
+    let tile = g.map.tiles.get_mut(&far).unwrap();
+    (tile.terrain, tile.submerged) = (crate::name!("coast"), true);
+    stays(&g, "drowned far off");
+    send(&mut g, home, away);
+    let (_, mut routed) = told(&g, 0);
+    let grown = g.cities.get_mut(&away).unwrap();
+    grown.owned_tiles.push(dry);
+    g.map.tiles.get_mut(&dry).unwrap().owner_city = Some(away);
+    let (_, now) = told(&g, 0);
+    assert_eq!(now.stamp, routed.stamp, "the land of a city abroad");
+    routed = now;
+    let cards: Vec<Name> = (g.rules.policies.iter().map(|(card, _)| *card))
+        .take(3)
+        .collect();
+    told(&g, 1);
+    let (_, before) = told(&g, 1);
+    for card in cards {
+        g.players[0].policies.insert(card);
+    }
+    let (_, now) = told(&g, 1);
+    assert_eq!(now.stamp, before.stamp, "the cards of a stranger");
+    assert_ne!(told(&g, 0).1.stamp, routed.stamp, "its own cards");
+}
+
+/// Whatever is written on the land of two neighbours and around it, both are told what they
+/// make.
+#[test]
+fn kept_rates_follow_every_change_of_the_ground() {
+    let (mut g, _, away, _) = board();
+    let center = g.cities[&away].pos;
+    let near = (g.wring(center, 5).into_iter()).find(|&at| {
+        let tile = &g.map.tiles[&at];
+        g.city_at(at).is_none() && !g.rules.is_water(tile) && g.rules.is_passable(tile)
+    });
+    let sister = g.place_city(1, near.expect("fixture: a place for a sister"), None);
+    for city in [away, sister] {
+        g.cities.get_mut(&city).unwrap().pop = 14;
+    }
+    let sites: Vec<Pos> = (1..=5).flat_map(|ring| g.wring(center, ring)).collect();
+    let mut rng = crate::rng::Rng::new(20_261_231);
+    let (mut changed, mut before) = (0, (0.0, 0.0));
+    for _ in 0..800 {
+        let at = sites[rng.below(sites.len())];
+        if g.city_at(at).is_some() {
+            continue;
+        }
+        let pick =
+            |rng: &mut crate::rng::Rng, names: &[&str]| Name::new(names[rng.below(names.len())]);
+        match rng.below(10) {
+            0 => {
+                let kind = pick(
+                    &mut rng,
+                    &["plains", "grassland", "desert", "tundra", "mountain"],
+                );
+                g.map.tiles.get_mut(&at).unwrap().terrain = kind;
+            }
+            1 => {
+                let kind = pick(
+                    &mut rng,
+                    &["forest", "jungle", "marsh", "geothermal_fissure"],
+                );
+                let grows = rng.below(2) == 0;
+                g.map.tiles.get_mut(&at).unwrap().feature = grows.then_some(kind);
+            }
+            2 => {
+                let kind = pick(&mut rng, &["tea", "coffee", "aluminum", "wheat", "silk"]);
+                g.map.tiles.get_mut(&at).unwrap().resource = Some(kind);
+            }
+            3 => {
+                let kind = pick(&mut rng, &["mine", "farm", "plantation", "seaside_resort"]);
+                g.map.tiles.get_mut(&at).unwrap().improvement = Some(kind);
+            }
+            4 => g.map.tiles.get_mut(&at).unwrap().pillaged ^= true,
+            5 => g.map.tiles.get_mut(&at).unwrap().disaster_science += 1,
+            6 => g.map.tiles.get_mut(&at).unwrap().build_road(1),
+            8 if rng.below(6) == 0 => {
+                let tile = g.map.tiles.get_mut(&at).unwrap();
+                tile.terrain = crate::name!("coast");
+                (tile.submerged, tile.hills, tile.pillaged) = (true, false, false);
+                (tile.feature, tile.resource, tile.improvement) = (None, None, None);
+            }
+            7 => {
+                // The one sister gives the other a plot and gets another for it.
+                let given = |g: &Game, city: u32| {
+                    let plots = g.cities[&city].owned_tiles.iter().copied();
+                    let mut plots = plots.filter(|&at| g.city_at(at).is_none());
+                    plots.find(|at| g.map.tiles[at].district.is_none())
+                };
+                if let (Some(one), Some(other)) = (given(&g, away), given(&g, sister)) {
+                    for (plot, from, to) in [(one, away, sister), (other, sister, away)] {
+                        let giver = g.cities.get_mut(&from).unwrap();
+                        giver.owned_tiles.retain(|&own| own != plot);
+                        g.cities.get_mut(&to).unwrap().owned_tiles.push(plot);
+                        let tile = g.map.tiles.get_mut(&plot).unwrap();
+                        tile.change_hands(Some(to));
+                    }
+                }
+            }
+            _ => {
+                let owner = g.map.tiles[&at].owner_city;
+                let campus = crate::name!("campus");
+                if let Some(owner) =
+                    owner.filter(|owner| !g.cities[owner].districts.contains_key(campus))
+                {
+                    g.map.tiles.get_mut(&at).unwrap().district = Some(campus);
+                    g.cities
+                        .get_mut(&owner)
+                        .unwrap()
+                        .districts
+                        .insert(campus, at);
+                }
+            }
+        }
+        let (now, _) = told(&g, 1);
+        changed += usize::from(now != before);
+        before = now;
+    }
+    assert!(changed > 40, "fixture: {changed} changes");
+}
+
 #[test]
 fn a_route_pays_the_same_whatever_its_city_abroad_believes() {
     let (mut g, home, away, _) = board();
@@ -451,4 +631,27 @@ fn a_route_pays_for_what_the_owner_of_its_city_abroad_learns_to_see() {
     assert!(now.gold > before.gold, "{} {}", now.gold, before.gold);
     told(&g, 0);
     assert_eq!(own(&g), now);
+}
+
+#[test]
+fn a_route_pays_for_the_bank_its_city_abroad_builds_in_the_league() {
+    for base in [BaseRuleset::Civ6, BaseRuleset::Bbg] {
+        let (mut g, home, away, _) = board_under(base);
+        let site = g.nbrs(g.cities[&away].pos)[0];
+        g.map.tiles.get_mut(&site).unwrap().district = Some(crate::name!("commercial_hub"));
+        let abroad = g.cities.get_mut(&away).unwrap();
+        abroad
+            .districts
+            .insert(crate::name!("commercial_hub"), site);
+        send(&mut g, home, away);
+        let (_, kept) = told(&g, 0);
+        let before = fresh(&g, home).gold;
+
+        let abroad = g.cities.get_mut(&away).unwrap();
+        abroad.buildings.push(crate::name!("bank"));
+        let more = fresh(&g, home).gold - before;
+        let (_, now) = told(&g, 0);
+        assert_eq!(more > 0.5, base.uses_bbg(), "{base:?}: {more} Gold more");
+        assert_eq!(now.stamp != kept.stamp, base.uses_bbg(), "{base:?}");
+    }
 }

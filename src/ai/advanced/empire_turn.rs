@@ -123,6 +123,7 @@ impl AdvancedAi {
         // (`heritage_tourism`, `satellite_broadcasts`, `sports_media`) are
         // not on an expansion deck.
         self.strategic_policies(g, pid, self.policy_lane(plan));
+        self.slot_raid_card_for_active_pillage(g, pid, plan);
         let war = self.hold_the_war_queues(g, pid, plan, &observed_frontier_queues);
         self.deal_with_the_world(g, pid, plan);
 
@@ -657,8 +658,10 @@ impl AdvancedAi {
         // unspent stays unspent: the ancillary fallback must not place it.
         let banked_by_base = self.base.bank_envoys;
         self.base.bank_envoys |= self.envoy_order_budget.is_some();
+        self.base.keeps_religious_orders = self.religion_seat_keeps_the_orders(g, pid);
         self.base
             .research_without_government_with_pool(g, pid, self.work_pool.as_deref());
+        self.base.keeps_religious_orders = false;
         self.base.bank_envoys = banked_by_base;
         self.strategic_government(g, pid, plan.strategy);
         self.advanced_products(g, pid, plan.strategy);
@@ -677,10 +680,10 @@ impl AdvancedAi {
         // `war-faith-buys-the-army`: at war, the army's faith purchase comes
         // before patronage and the religious spenders. See
         // `advanced/war_faith.rs`.
-        if self.war_faith_buys_the_army_now(g, pid, plan) {
+        let war_unit = self.war_faith_buys_the_army_now(g, pid, plan) && {
             let reserve = self.war_faith_reserve(g, pid);
-            self.military_faith_spending_above(g, pid, plan, reserve);
-        }
+            self.military_faith_spending_above(g, pid, plan, reserve)
+        };
         // `score-seat-sprints-to-the-tally`: inside the tally window the Gold
         // and Faith above a small reserve buy the fewest coins a point,
         // after the defence purchases above and before patronage and the
@@ -739,9 +742,8 @@ impl AdvancedAi {
         // Missionaries unless a home city is actually under threat; a distant
         // war on a Recovery plan must not drain the Apostle war chest on land
         // units through Grand Master's Chapel.
-        if !religion_campaign_keeps_faith {
-            self.military_faith_spending(g, pid, plan);
-        }
+        let army_unit =
+            !religion_campaign_keeps_faith && self.military_faith_spending(g, pid, plan);
         // Live spectator majors choose an adaptive plan instead of carrying
         // an explicit `victory_target`. Give both modes the same strategic
         // purchase pass; otherwise the adaptive agents are limited to the
@@ -770,6 +772,11 @@ impl AdvancedAi {
         }
         if self.victory_planning && defense == DefensePurchase::None && !fresh_war_chest {
             self.advanced_gold_spending(g, pid, plan);
+        }
+        // An exposed home city can use the Faith left after a spreader.
+        // Keep every earlier purchase and leave a filled defense slot alone.
+        if defense == DefensePurchase::None && !war_unit && !army_unit {
+            self.native_frontier_faith_defender(g, pid);
         }
     }
 

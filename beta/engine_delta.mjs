@@ -53,7 +53,8 @@
 // one's first part, on which the world plays, then into each other that is cut
 // to a world's first turns, and last into the engine that goes on from there.
 // Together they are a sixth more than the whole difference, which stays what a
-// page takes that opens on no baked world.
+// page takes that opens on no baked world. The first part is in stages, one file
+// of several, and so is the difference to it: one to each, end to end.
 //
 // An engine of some days ago has only the first of those, 0.9 to 1.1 MB where
 // the first part is 1.7 (2026-12-31, engines 17 to 72 hours old), and a page
@@ -77,7 +78,7 @@ import { promisify } from "node:util";
 import vm from "node:vm";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { FOLDER as IN_PARTS, PARTS, STRETCHES, comesBack, engineOf } from "./engine_halves.mjs";
+import { FOLDER as IN_PARTS, PARTS, STAGES, STRETCHES, comesBack, engineOf, staged } from "./engine_halves.mjs";
 
 export const MAGIC = "CVD1";
 export const FOLDER = "assets/engine-deltas";
@@ -497,6 +498,8 @@ export async function publish(lanePath, site, options = {}) {
   const start = fs.existsSync(kept) && shim.includes(STARTS)
     ? comesBack(engineOf(engine), new Uint8Array(fs.readFileSync(kept))) : null;
   fs.rmSync(kept, { force: true });
+  // Its first part may be in stages, which make one file of differences too.
+  const stages = start && start.parts.length > STAGES + 1 ? STAGES : 1;
 
   const lanes = (await Promise.all(LANES.map((lane) => live(site, lane)))).filter(Boolean);
   // An old engine's bytes: the live engine itself, or its own file, or the
@@ -594,16 +597,18 @@ export async function publish(lanePath, site, options = {}) {
   };
   // A start is worth its files while it is clearly less than the first part as
   // it is, which a visit takes that holds nothing.
-  const mostToFirst = start ? (ceiling ?? zlib.gzipSync(start.parts[0], { level: 6 }).length * 0.9) : 0;
+  const mostToFirst = start ? (ceiling ?? zlib.gzipSync(start.parts[stages - 1], { level: 6 }).length * 0.9) : 0;
   const startFrom = async (from, old, lies, whole) => {
-    const files = start.from(old, lies).slice(0, whole ? undefined : 1);
+    const made = start.from(old, lies).slice(0, whole ? undefined : stages);
     let held = old;
-    files.forEach((delta, at) => {
+    made.forEach((delta, at) => {
       if (Buffer.compare(apply(held, delta), start.parts[at]) !== 0) {
         throw new Error(`worker.js does not make this engine's parts from ${from.slice(0, 16)} and their differences`);
       }
       held = Buffer.concat([held, start.parts[at]]);
     });
+    const files = stages > 1 ? [staged(made.slice(0, stages)), ...made.slice(stages)] : made;
+    const bytes = files.map((file, at) => at || stages === 1 ? file.length : made.slice(0, stages).map((delta) => delta.length));
     const sent = await Promise.all(files.map((delta) => gzipAsync(delta, { level: 9 })));
     if (sent[0].length > mostToFirst) return;
     fs.mkdirSync(folder, { recursive: true });
@@ -613,9 +618,9 @@ export async function publish(lanePath, site, options = {}) {
     if (whole) {
       starts[from] = {
         parts: names.map((name, at) => `${FOLDER}/${name}.bin.gz?v=${versions[at]}`),
-        bytes: files.map((delta) => delta.length),
+        bytes,
       };
-    } else firsts[from.slice(0, 16)] = [versions[0], files[0].length];
+    } else firsts[from.slice(0, 16)] = [versions[0], bytes[0]];
     copies.push(Promise.all(files.map((delta, at) => brotliBeside(delta, names[at], sent[at])))
       .then((said) => `   ${from.slice(0, 16)}, ${whole ? "in parts" : "the first part alone"}: ${said.join(", then ")}`));
   };
@@ -668,7 +673,7 @@ export async function publish(lanePath, site, options = {}) {
   fs.writeFileSync(shimPath, shim.replace(PLACEHOLDER, () => `const ENGINE_DELTAS = ${JSON.stringify(table)};`)
     .replace(STARTS, () => `const ENGINE_STARTS = ${begun};`)
     .replace(FIRSTS, () => `const ENGINE_FIRSTS = ${Object.keys(firsts).length
-      ? JSON.stringify({ version: sha256(start.parts[0]), from: firsts }) : "null"};`));
+      ? JSON.stringify({ ...(stages > 1 ? { versions: start.parts.slice(0, stages).map(sha256) } : { version: sha256(start.parts[0]) }), from: firsts }) : "null"};`));
   return { version, deltas, starts, firsts, engines, history, bytes: spent };
 }
 

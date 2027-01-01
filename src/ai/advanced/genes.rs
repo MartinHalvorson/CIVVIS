@@ -4201,6 +4201,12 @@ pub const GENES: &[Gene] = &[
     // otherwise, and were asked about once in 20 turns. Live only. Opt-in; see
     // `advanced/friendship_asks_the_embattled.rs`.
     Gene { tag: "friendship-asks-the-embattled", field: "friendship_asks_the_embattled", kind: Kind::OptIn, enable: AdvancedAi::enable_friendship_asks_the_embattled, disable: AdvancedAi::disable_friendship_asks_the_embattled },
+    // Series 5 Game 12 (2026-12-31): Grace Hopper (two free technologies) was
+    // on offer from turn 145 to 158 and within one Science seat's Faith from
+    // turn 147. An Admiral is no Science person, so no seat asked, and a rival
+    // took her on the way to its launch. Opt-in; see
+    // `advanced/free_technologies_count_as_science.rs`.
+    Gene { tag: "free-technologies-count-as-science", field: "free_technologies_count_as_science", kind: Kind::OptIn, enable: AdvancedAi::enable_free_technologies_count_as_science, disable: AdvancedAi::disable_free_technologies_count_as_science },
     // `every-plaza-seats-the-ministry`: the Foreign Ministry (3 Diplomatic
     // Favor a turn) is the second Plaza building on every lane while the
     // Diplomatic victory is open, and a Domination seat builds a Plaza too.

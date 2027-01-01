@@ -840,12 +840,7 @@ impl Game {
             turn: self.turn,
             path: vec![from, to],
         });
-        // A client draws the last few turns of this list; the whole walking
-        // history of a long game is not worth carrying in every frame.
-        const TRAILS_KEPT: usize = 512;
-        while trails.len() > TRAILS_KEPT {
-            trails.pop_front();
-        }
+        trails.trim();
     }
 
     pub(crate) fn tile_defense_bonus(&self, pos: Pos) -> f64 {

@@ -149,6 +149,7 @@ fn counters_stop_after_two_and_refused_terms_are_not_sent_again() {
     let refused = Exchange {
         counters_sent: 0,
         refused: BTreeSet::from(["give=RESOURCE_HORSES=10;get=GOLD=1@30".to_string()]),
+        ..Exchange::default()
     };
     let again = answer(&canada(), &deal, Some(&ottomans), &none(), &refused);
     assert_ne!(
@@ -350,4 +351,26 @@ fn the_exchange_history_is_read_from_the_board() {
             get: vec![super::super::Item::Favor(10)],
         })
     );
+}
+
+#[test]
+fn a_counter_never_names_what_the_lobby_bars() {
+    // Sumeria asks for Canada's only Furs for nothing. Canada names a price in
+    // Gold; where the lobby bars Gold it has none to name.
+    let deal = offer(0, vec![luxury("RESOURCE_FURS")], vec![]);
+    let sumeria = seen(CANADA_T32, 0);
+    let priced = |limits| {
+        let exchange = Exchange {
+            limits,
+            ..Exchange::default()
+        };
+        answer(&canada(), &deal, Some(&sumeria), &none(), &exchange)
+    };
+    let open = priced(TradeLimits::default());
+    assert!(matches!(open, Some(Answer::Counter(_))), "{open:?}");
+    let barred = TradeLimits {
+        gold: true,
+        ..TradeLimits::default()
+    };
+    assert_eq!(priced(barred), Some(Answer::Reject("no_terms_worth_it")));
 }

@@ -16,6 +16,12 @@ use crate::Pos;
 use std::collections::BTreeSet;
 
 impl AdvancedAi {
+    fn seowon_protection_active(&self, g: &Game, pid: usize) -> bool {
+        self.districts_protect_seowon_science
+            || (self.plays_planning_rules()
+                && (self.large_no_barbarians_planning_game(g) || self.plays_as_a_live_seat(g, pid)))
+    }
+
     /// Lane-weighted lost yield, before the production scorer's 60x value
     /// and build-time normalization. Count only our own Seowons; captured
     /// Korean districts qualify even when this player is another civilization.
@@ -27,7 +33,7 @@ impl AdvancedAi {
         pos: Pos,
         lane: GrandStrategy,
     ) -> f64 {
-        if !self.districts_protect_seowon_science {
+        if !self.seowon_protection_active(g, pid) {
             return 0.0;
         }
         let Some(tile) = g.map.get(pos) else {
@@ -184,7 +190,7 @@ impl AdvancedAi {
         item: &Item,
         lane: GrandStrategy,
     ) -> f64 {
-        if !self.districts_protect_seowon_science {
+        if !self.seowon_protection_active(g, pid) {
             return 0.0;
         }
         let Item::District { district, pos } = item else {
@@ -208,7 +214,7 @@ impl AdvancedAi {
         cid: u32,
         items: &mut Vec<Item>,
     ) {
-        if !self.districts_protect_seowon_science {
+        if !self.seowon_protection_active(g, pid) {
             return;
         }
         let families: BTreeSet<_> = items

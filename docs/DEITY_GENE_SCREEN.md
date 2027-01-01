@@ -959,7 +959,9 @@ one of Culture changed no game to turn 100; those of Faith and the lower one of 
 say that the number does not matter to this seat, not that its value is right. Almost nothing the
 rule prices pays Faith.
 
-- **The best of 30 values reads z 1.9**, about what the best of 30 reads by luck. It was not tried further.
+- **The best of 30 values reads z 1.9**, about what the best of 30 reads by luck, and luck it was. No
+  lean on Production, +4.5 points here, was played once more on 1,800 maps nobody had used: 675 wins
+  against 699 with the lean (165 maps gained, 189 lost, z -1.3).
 - **Do not shorten the queue's payback.** 40 turns for 80 is the clearest reading of all, and it is worse.
 - **What it could have missed.** One value's wins carry a standard error of about 1.8 points, so a
   gain under about 4 points may be there and not show.

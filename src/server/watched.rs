@@ -25,6 +25,7 @@ use serde_json::{json, Value};
 use super::{debugger::memory_in_use, ChronicleState, Session};
 use crate::ai::Ai;
 use crate::game::{Game, UnitMoveTrail};
+use crate::reasoning::{Journal, Thought};
 use crate::simultaneous::SimultaneousCensus;
 
 /// A mark is taken on every turn this divides, counted from the first.
@@ -66,36 +67,69 @@ pub(super) struct Trail {
     preview: Option<Box<UnitPreview>>,
 }
 
+/// The turn and the seat that is up in it.
+type Cursor = (u32, usize);
+
 /// One rolling copy of the watched game. Only the newly requested seats at
-/// the far end need playing as the viewer advances. The copy has no marks
-/// or live reasoning journal, and never replaces the game on the table.
+/// the far end need playing as the viewer advances. The copy has no marks.
+///
+/// It is the same game by the same agents, so the turn it has played is the
+/// turn the table plays next, and [`Session::take_turn_ahead`] puts it there
+/// instead of playing it twice. For that it keeps what the agents thought.
 struct UnitPreview {
     game: Game,
     seats: Vec<Box<dyn Ai + Send>>,
     census: SimultaneousCensus,
-    // A step can cover the entire round in a simultaneous game.
-    paths: VecDeque<((u32, usize), UnitMoveTrail)>,
+    journal: Journal,
+    /// What each step did, under where it began. A step can cover the entire
+    /// round in a simultaneous game.
+    paths: VecDeque<(Cursor, UnitMoveTrail)>,
+    said: VecDeque<(Cursor, Vec<Thought>, u64)>,
+    /// The copy stands where a turn opens, and nobody has played in it.
+    opened: bool,
 }
 
 impl UnitPreview {
     fn new(session: &Session) -> Option<Self> {
         let mut game = session.game.clone();
         game.chronicle.unit_move_trails = Default::default();
+        let journal = session.journal.branch();
         Some(Self {
             game,
-            seats: session
-                .ais
-                .iter()
-                .map(|ai| ai.fork())
-                .collect::<Option<_>>()?,
+            seats: seated(&session.ais, &journal)?,
             census: session.simultaneous_census.clone(),
+            journal,
             paths: VecDeque::new(),
+            said: VecDeque::new(),
+            opened: false,
         })
     }
 
-    fn cursor(&self) -> (u32, usize) {
+    fn cursor(&self) -> Cursor {
         (self.game.turn, self.game.current)
     }
+
+    /// Let go of what was done before the table's `now`.
+    fn forget_before(&mut self, now: Cursor) {
+        while self.paths.front().is_some_and(|(at, _)| *at < now) {
+            self.paths.pop_front();
+        }
+        while self.said.front().is_some_and(|(at, ..)| *at < now) {
+            self.said.pop_front();
+        }
+    }
+}
+
+/// The same agents at another table, thinking into its journal. `None` when
+/// one of them cannot be copied.
+fn seated(ais: &[Box<dyn Ai + Send>], journal: &Journal) -> Option<Vec<Box<dyn Ai + Send>>> {
+    ais.iter()
+        .map(|ai| {
+            let mut ai = ai.fork()?;
+            ai.attach_journal(journal.handle());
+            Some(ai)
+        })
+        .collect()
 }
 
 impl Trail {
@@ -179,9 +213,7 @@ impl Session {
         let Some(preview) = &mut self.trail.preview else {
             return;
         };
-        while preview.paths.front().is_some_and(|(at, _)| *at < now) {
-            preview.paths.pop_front();
-        }
+        preview.forget_before(now);
         while preview.cursor() < end && !preview.game.is_finished() {
             let at = preview.cursor();
             Self::play_seat(
@@ -196,6 +228,9 @@ impl Session {
             preview
                 .paths
                 .extend(trails.drain(..).map(|path| (at, path)));
+            let (thoughts, cut) = preview.journal.take();
+            preview.said.push_back((at, thoughts, cut));
+            preview.opened = preview.game.turn != at.0;
             if preview.cursor() <= at {
                 break;
             }
@@ -221,6 +256,50 @@ impl Session {
         }
         out["unit_future_turns"] = json!(span);
         out["unit_future_paths"] = json!(paths);
+    }
+
+    /// Go on to the opening of the next turn without playing it, where the
+    /// copy that shows the units' next turn ([`Session::add_unit_paths`]) has
+    /// played it already and stands right there. `false` leaves everything as
+    /// it was, for the seats to play.
+    ///
+    /// Whatever changes the world or its agents from outside lets go of the
+    /// copy, as it does of the marks ahead ([`Session::trail_parts`]).
+    pub fn take_turn_ahead(&mut self) -> bool {
+        let now = (self.game.turn, self.game.current);
+        let Some(preview) = &mut self.trail.preview else {
+            return false;
+        };
+        if !preview.opened
+            || preview.game.turn != now.0 + 1
+            || preview.game.is_finished()
+            || self.game.is_finished()
+        {
+            return false;
+        }
+        let Some(seats) = seated(&preview.seats, &self.journal) else {
+            return false;
+        };
+        self.trail_begins();
+        let Some(preview) = &mut self.trail.preview else {
+            return false;
+        };
+        preview.forget_before(now);
+        // The copy plays on, with what it has worked out for itself, and the
+        // table has a copy of it.
+        let mut game = preview.game.clone();
+        game.chronicle.unit_move_trails = std::mem::take(&mut self.game.chronicle.unit_move_trails);
+        let trails = game.chronicle.unit_move_trails_mut();
+        trails.extend(preview.paths.drain(..).map(|(_, path)| path));
+        trails.trim();
+        self.game = game;
+        self.ais = seats;
+        self.simultaneous_census = preview.census.clone();
+        let cut = preview.said.iter().map(|(.., cut)| cut).sum();
+        let thoughts = preview.said.drain(..).flat_map(|(_, thoughts, _)| thoughts);
+        self.journal.join(&preview.journal, thoughts, cut);
+        self.trail_turn_opened();
+        true
     }
 
     /// The world is about to be played on. The first time, it is marked as it

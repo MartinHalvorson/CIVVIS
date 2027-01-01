@@ -27,7 +27,7 @@ pub(super) struct EmpireAmenities<'g> {
 }
 
 /// What stands on a city's own plots, as far as its Amenities go.
-#[derive(Default)]
+#[derive(Debug, Default, PartialEq)]
 struct Grounds {
     wonder: Option<FeatureAmenities>,
     improvements: f64,
@@ -49,7 +49,7 @@ impl Game {
     pub(in crate::game) fn city_local_amenities_uncached(&self, city: &City) -> i64 {
         let empire = EmpireAmenities::of(self, city.owner);
         let parks = self.established_national_parks(city.owner);
-        let supply = empire.supply(city, &empire.grounds(city), &parks);
+        let supply = empire.supply(city, &empire.all_grounds(city), &parks);
         supply - self.war_weariness_city_loss(city)
     }
 
@@ -58,7 +58,7 @@ impl Game {
     pub(in crate::game) fn city_amenity_sources(&self, city: &City) -> Vec<(PaidBy, f64)> {
         let empire = EmpireAmenities::of(self, city.owner);
         let parks = self.established_national_parks(city.owner);
-        let supply = empire.supply_by_source(city, &empire.grounds(city), &parks);
+        let supply = empire.supply_by_source(city, &empire.all_grounds(city), &parks);
         let mut lines = supply.to_vec();
         let host = self.observed_city_amenity_adjustments.get(&city.id);
         lines.extend([
@@ -92,7 +92,15 @@ impl Game {
             return known;
         }
         let empire = EmpireAmenities::of(self, pid);
-        let grounds: Vec<Grounds> = cities.iter().map(|city| empire.grounds(city)).collect();
+        let plots = self.plots_that_may_pay(pid);
+        let tiles = self.map.tiles.values().as_slice();
+        let grounds = cities.iter().map(|city| {
+            let plots = plots.iter().filter(|(owner, _)| *owner == city.id);
+            let grounds = empire.grounds(city, plots.map(|&(_, at)| &tiles[at]));
+            debug_assert_eq!(grounds, empire.all_grounds(city), "city {}", city.id);
+            grounds
+        });
+        let grounds: Vec<Grounds> = grounds.collect();
         // A park pays its neighbours too, so one anywhere matters to them all.
         let parks = if grounds.iter().any(|grounds| grounds.park) {
             self.established_national_parks(pid)
@@ -344,14 +352,17 @@ impl<'g> EmpireAmenities<'g> {
         paid.sum()
     }
 
-    fn grounds(&self, city: &City) -> Grounds {
+    fn all_grounds(&self, city: &City) -> Grounds {
+        let plots = city.owned_tiles.iter();
+        self.grounds(city, plots.filter_map(|&at| self.game.map.get(at)))
+    }
+
+    /// `plots` are the city's, at least those of [`AmenityRuleTables::may_pay`].
+    fn grounds<'t>(&self, city: &City, plots: impl Iterator<Item = &'t Tile>) -> Grounds {
         let map = &self.game.map;
         let mut grounds = Grounds::default();
-        for &at in &city.owned_tiles {
-            let Some(tile) = map.get(at) else {
-                continue;
-            };
-            let feature = tile.feature;
+        for tile in plots {
+            let (at, feature) = (tile.pos, tile.feature);
             if let Some(row) = feature.and_then(|it| self.tables.features.get_interned(it)) {
                 // Pamukkale covers two tiles and pays the city that has it once.
                 grounds.wonder = Some(*row);

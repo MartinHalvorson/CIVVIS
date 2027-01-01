@@ -52,6 +52,7 @@ use civvis::ai::Ai;
 use civvis::ai::UnwantedPerson;
 use civvis::game::Action;
 use civvis::mirror;
+use civvis::trade_decider::limits::TradeLimits;
 use civvis_foundation::fast_map::FastMap;
 use decision::*;
 use host_ledgers::*;
@@ -180,6 +181,8 @@ mod hotseat_spares;
 mod joint_war;
 #[path = "civvis_orders/kristina_fills_to_theme.rs"]
 mod kristina_fills_to_theme;
+#[path = "civvis_orders/lobby_trade_limits.rs"]
+mod lobby_trade_limits;
 #[path = "civvis_orders/native_aluminum_barter.rs"]
 mod native_aluminum_barter;
 #[path = "civvis_orders/native_band_passage.rs"]
@@ -3710,6 +3713,10 @@ fn append_favor_sale_order(
     // stood here is gone with it — it could never be reached past this line.
     if plan.is_none() {
         return Some("favor_hold:no_plan");
+    }
+    let limits = TradeLimits::of(&state.seat);
+    if limits.favor || limits.gold {
+        return Some("favor_hold:lobby");
     }
     // See `diplomatic_victory_off`: with the victory unchecked in the lobby
     // the bank is never votes, whatever the plan or the rivals' points read.
