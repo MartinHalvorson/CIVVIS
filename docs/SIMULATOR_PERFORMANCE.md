@@ -6503,6 +6503,7 @@ flat maps and on the globe, line for line.
 | a raider's reach on a globe, an army's strength, Faith's list, units in sight (#13375) | -1.06% |
 | a Trader is bought in the cheapest safe city, a route shows its own way (#13363) | -1.01% |
 | which cities a regional building reaches is measured once (#13289) | -0.61% |
+| the ground that cities rule out for another is drawn once, a search checks its kept values once (#13499) | -0.60% |
 | a Settler near home and a soldier after a civilian ask the cheap question first (#13238) | -0.56% |
 | whether a land road exists is asked of the kept land areas first (#13245) | -0.54% |
 | ground without a way out is searched once, a unit's two strengths come from one question (#13433) | -0.53% |
