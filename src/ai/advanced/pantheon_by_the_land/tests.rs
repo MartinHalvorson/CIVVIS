@@ -144,3 +144,29 @@ fn only_the_large_table_without_barbarians_asks_the_land() {
     assert!(!asks(6, true), "Barbarians");
     assert!(!asks(2, false), "a duel");
 }
+
+#[test]
+fn russia_mali_and_brazil_choose_their_holy_site_biome_pantheons() {
+    for (civ, terrain, feature, expected) in [
+        ("Russia", "tundra", None, "dance_of_the_aurora"),
+        ("Mali", "desert", None, "desert_folklore"),
+        ("Brazil", "plains", Some("jungle"), "sacred_path"),
+    ] {
+        let mut g = board(BaseRuleset::Bbg, 6, false);
+        g.players[0].civ = civ.to_string();
+        let home = g.cities[&g.player_city_ids(0)[0]].pos;
+        for pos in g.wdisk(home, 3) {
+            if pos == home {
+                continue;
+            }
+            let tile = g.map.tiles.get_mut(&pos).unwrap();
+            tile.terrain = Name::new(terrain);
+            tile.feature = feature.map(Name::new);
+        }
+        assert_eq!(
+            founded(&mut g, true).as_deref(),
+            Some(expected),
+            "{civ} surrounded by {terrain}/{feature:?} should claim {expected}"
+        );
+    }
+}

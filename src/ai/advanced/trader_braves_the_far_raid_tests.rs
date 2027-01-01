@@ -291,3 +291,72 @@ fn the_gene_is_an_opt_in() {
     ai.disable_trader_braves_the_far_raid();
     assert!(!ai.trader_braves_the_far_raid);
 }
+
+#[test]
+fn visible_war_army_at_frontline_gates_redirects_idle_trader_origin_to_safe_rear_city() {
+    let mut g = Game::new_full(2, 32, 20, 936_225, 200, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.hills = true;
+    }
+    let rear = g.found_city_for(0, (6, 10), None);
+    let front = g.found_city_for(0, (14, 10), None);
+    for cid in [rear, front] {
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.pop = 1;
+        city.queue.clear();
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            cid,
+            crate::rules::Yields {
+                production: 20.0,
+                ..Default::default()
+            },
+        );
+    }
+    g.found_city_for(1, (26, 10), None);
+    g.players[0].civics.insert(crate::name!("foreign_trade"));
+    g.players[0].gold = 600.0;
+    g.current = 0;
+    g.turn = 60;
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+
+    // Place a visible rival Swordsman 2 tiles from `front` (and >8 from `rear`).
+    let enemy_pos = (16, 10);
+    let enemy = g.spawn_test_unit("swordsman", 1, enemy_pos);
+    g.spawn_test_unit("warrior", 0, (15, 10));
+    assert!(g.unit_visible_to(enemy, 0));
+
+    let mut ai = braver();
+    ai.enable_trader_fills_the_idle_route();
+    assert!(
+        !ai.idle_route_origin_safe(&g, 0, front),
+        "besieged frontline city must not buy/train an idle-slot Trader into an active war army"
+    );
+    assert!(
+        ai.idle_route_origin_safe(&g, 0, rear),
+        "unthreatened rear city remains eligible"
+    );
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        frozen.idle_route_origin_safe(&g, 0, front),
+        "frozen rival baseline stays unchanged"
+    );
+
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 2,
+        assessed_turn: g.turn,
+    };
+    ai.claim_trader_for_idle_route(&mut g, 0, &plan);
+    assert_eq!(g.cities[&rear].queue.first(), Some(&trader()));
+    assert_ne!(g.cities[&front].queue.first(), Some(&trader()));
+}

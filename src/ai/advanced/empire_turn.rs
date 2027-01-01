@@ -123,6 +123,7 @@ impl AdvancedAi {
         // (`heritage_tourism`, `satellite_broadcasts`, `sports_media`) are
         // not on an expansion deck.
         self.strategic_policies(g, pid, self.policy_lane(plan));
+        self.slot_raid_card_for_active_pillage(g, pid, plan);
         let war = self.hold_the_war_queues(g, pid, plan, &observed_frontier_queues);
         self.deal_with_the_world(g, pid, plan);
 

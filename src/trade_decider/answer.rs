@@ -12,6 +12,7 @@
 //! terms twice.
 
 use super::board::{IncomingDeal, Terms};
+use super::limits::TradeLimits;
 use super::value::{Position, Prices};
 use super::Deal;
 use crate::mirror::StateRival;
@@ -66,6 +67,8 @@ pub struct Exchange {
     /// Terms (by [`Terms::key`]) the other side refused from us within
     /// [`REFUSED_TERMS_TURNS`].
     pub refused: BTreeSet<String>,
+    /// What the lobby bars from a counter of ours.
+    pub limits: TradeLimits,
 }
 
 /// Round a Gold amount up to [`COUNTER_GOLD_STEP`].
@@ -141,7 +144,7 @@ fn counter_terms(
     }
     candidates
         .into_iter()
-        .filter(|candidate| candidate != terms)
+        .filter(|candidate| candidate != terms && !exchange.limits.bar(candidate))
         // Gold for Gold is a transfer, never a trade both sides gain from.
         .filter(|candidate| {
             candidate

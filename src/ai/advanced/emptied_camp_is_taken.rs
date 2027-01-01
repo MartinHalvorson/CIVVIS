@@ -137,7 +137,7 @@ impl AdvancedAi {
             if distance == 0 || distance > 6 {
                 continue;
             }
-            if !g.reachable(*uid).contains(&camp) {
+            if !g.reachable_as_seen(*uid).contains(&camp) {
                 continue;
             }
             let danger = field.upper_danger(camp, *uid);

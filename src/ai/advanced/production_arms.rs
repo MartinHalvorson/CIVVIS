@@ -1024,9 +1024,191 @@ impl AdvancedAi {
             + research_coverage
             + self.culture_floor_district_bonus(g, pid, family)
             + self.science_drive_production_bonus(g, pid, cid, item)
+            + self.asymmetric_civ_district_bonus(
+                g,
+                pid,
+                cid,
+                *district,
+                family,
+                *pos,
+                pricing_lane,
+            )
             // `encampment-seals-the-pass`: 0.0 with the gene off and
             // for every other family. See `advanced/chokepoints.rs`.
             + self.encampment_seal_bonus(g, pid, family.as_str(), *pos)
+    }
+
+    /// Asymmetric civilization-unique district value and site-ring synergy:
+    /// - **Babylon (`enuma_anu_enlil` / `Ninu Ilu Sirum`):** first specialty
+    ///   district of each family grants its cheapest Tier-1 building for free,
+    ///   and first non-specialty district grants a free Envoy.
+    /// - **Korea (`three_kingdoms` / `seowon`):** adjacent Hills/Mines gain
+    ///   `+1 Science` and adjacent flat Farms gain `+1 Food`.
+    /// - **Maya (`mayab` / `observatory`):** adjacent Farms gain `+1 Production`
+    ///   and `+1 Gold`.
+    /// - **Gaul (`hallstatt_culture`):** specialty districts receive `+0.5`
+    ///   adjacency from each adjacent Hill once mined (and `0` from districts).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn asymmetric_civ_district_bonus(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        district: Name,
+        family: Name,
+        pos: Pos,
+        pricing_lane: GrandStrategy,
+    ) -> f64 {
+        if !self.plays_planning_rules() {
+            return 0.0;
+        }
+        let mut bonus = 0.0;
+
+        // 1. Babylon Ninu Ilu Sirum: first district of each family grants a
+        //    free Tier-1 building (specialty) or +1 Envoy (non-specialty).
+        if g.has_ability(pid, "enuma_anu_enlil") {
+            let family_exists_or_queued = g.player_city_ids(pid).into_iter().any(|other_cid| {
+                let c = &g.cities[&other_cid];
+                c.districts
+                    .keys()
+                    .any(|built| g.district_family(*built) == family)
+                    || (other_cid != cid
+                        && c.queue.iter().any(|q| {
+                            matches!(q, Item::District { district: qd, .. }
+                                if g.district_family(*qd) == family)
+                        }))
+            });
+            if !family_exists_or_queued {
+                bonus += if g.rules.districts[district].specialty {
+                    match family.as_str() {
+                        "industrial_zone" | "commercial_hub" | "harbor" => 125.0,
+                        _ => 90.0,
+                    }
+                } else {
+                    45.0
+                };
+            }
+        }
+
+        // 2. Korea Three Kingdoms: Seowon grants +1 Science to adjacent Mines
+        //    and +1 Food to adjacent Farms.
+        if district == crate::name!("seowon") && g.has_ability(pid, "three_kingdoms") {
+            let mut mine_sci = 0.0;
+            let mut farm_food = 0.0;
+            for adj in g.nbrs(pos) {
+                let Some(tile) = g.map.get(adj) else {
+                    continue;
+                };
+                if g.rules.is_water(tile)
+                    || !g.rules.is_passable(tile)
+                    || tile.district.is_some()
+                    || tile.district_foundation.is_some()
+                    || tile.wonder.is_some()
+                    || (tile.owner_city.is_some()
+                        && tile
+                            .owner_city
+                            .and_then(|oc| g.cities.get(&oc))
+                            .is_some_and(|c| c.owner != pid))
+                {
+                    continue;
+                }
+                if tile.improvement == Some(crate::name!("mine")) || tile.hills {
+                    mine_sci += 1.0;
+                } else if tile.improvement == Some(crate::name!("farm"))
+                    || (matches!(tile.terrain.as_str(), "grassland" | "plains")
+                        && tile.resource.is_none())
+                {
+                    farm_food += 1.0;
+                }
+            }
+            bonus += self.yield_value(
+                Yields {
+                    science: mine_sci,
+                    food: farm_food,
+                    ..Yields::default()
+                },
+                pricing_lane,
+            ) * 30.0;
+        }
+
+        // 3. Maya Mayab: Observatory grants +1 Production & +1 Gold to adjacent Farms.
+        if district == crate::name!("observatory") && g.has_ability(pid, "mayab") {
+            let mut farms = 0.0;
+            for adj in g.nbrs(pos) {
+                let Some(tile) = g.map.get(adj) else {
+                    continue;
+                };
+                if g.rules.is_water(tile)
+                    || !g.rules.is_passable(tile)
+                    || tile.district.is_some()
+                    || tile.district_foundation.is_some()
+                    || tile.wonder.is_some()
+                {
+                    continue;
+                }
+                if tile.improvement == Some(crate::name!("farm"))
+                    || (!tile.hills
+                        && matches!(tile.terrain.as_str(), "grassland" | "plains")
+                        && tile.resource.is_none())
+                {
+                    farms += 1.0;
+                }
+            }
+            bonus += self.yield_value(
+                Yields {
+                    production: farms,
+                    gold: farms,
+                    ..Yields::default()
+                },
+                pricing_lane,
+            ) * 28.0;
+        }
+
+        // 4. Gaul Hallstatt Culture: unimproved adjacent Hills become Mines (+0.5 adjacency).
+        if g.has_ability(pid, "hallstatt_culture") && g.rules.districts[district].specialty {
+            let unmined_hills = g
+                .nbrs(pos)
+                .into_iter()
+                .filter(|&adj| {
+                    g.map.get(adj).is_some_and(|tile| {
+                        tile.hills
+                            && tile.improvement.is_none()
+                            && tile.district.is_none()
+                            && tile.district_foundation.is_none()
+                            && tile.wonder.is_none()
+                    })
+                })
+                .count() as f64;
+            if unmined_hills > 0.0 {
+                let adj_gain = 0.5 * unmined_hills;
+                let yields = match family.as_str() {
+                    "campus" => Yields {
+                        science: adj_gain,
+                        ..Yields::default()
+                    },
+                    "industrial_zone" => Yields {
+                        production: adj_gain,
+                        ..Yields::default()
+                    },
+                    "theater_square" => Yields {
+                        culture: adj_gain,
+                        ..Yields::default()
+                    },
+                    "commercial_hub" | "harbor" => Yields {
+                        gold: adj_gain,
+                        ..Yields::default()
+                    },
+                    "holy_site" => Yields {
+                        faith: adj_gain,
+                        ..Yields::default()
+                    },
+                    _ => Yields::default(),
+                };
+                bonus += self.yield_value(yields, pricing_lane) * 28.0;
+            }
+        }
+
+        bonus
     }
 
     /// The `Item::Wonder` arm: what `wonder` is worth to this city.

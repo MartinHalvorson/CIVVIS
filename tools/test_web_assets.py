@@ -4256,7 +4256,7 @@ class MaxSpeedReadsInTurnsOrSeconds(unittest.TestCase):
                    + cut(shim, "  const WATCH_PACES_MS", "\n") + cut(shim, "  const PUBLISHED_SITE_PACE_MS", "\n")
                    + cut(shim, "  const FINALE_KEY", "\n") + cut(shim, "  const DEFAULT_FINALE_MS", "\n")
                    + cut(shim, "  const ALWAYS_PLAY_ON_KEY", "\n")
-                   + cut(shim, "  function openingSettings() {", "\n  }\n"))
+                   + cut(shim, "  function openingSettings(", "\n  }\n"))
         script = r"""
 const offered = JSON.parse(process.argv[1]);
 let kept = null;

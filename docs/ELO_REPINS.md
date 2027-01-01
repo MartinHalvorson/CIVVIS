@@ -4282,3 +4282,18 @@ The engine before this change measures **17,460 decisions /
 `0xf117_d1dd_9446_f686`**. The legacy planning
 configuration and the five anchor profiles are unchanged. This re-pin records a rules
 boundary and does not establish stronger play.
+
+## v169 (2026-12-31) — a city-state's guard comes home to upgrade
+
+A city-state's soldier two tiles from its city stood guard there for good. That tile is
+often past the border, where the game offers no upgrade, so its Warriors stayed Warriors
+with Swordsmen unlocked. It now walks home for an upgrade it can pay for, and its owner no
+longer keeps 120 Gold back from a 15 Gold bill. An upgrade also goes straight to the newest
+unlocked unit, which alone moves none of the five games. The rules are in `FIDELITY.md`, "An
+upgrade goes to the newest unlocked unit".
+
+The engine before this change measures **17,445 decisions /
+`0xf117_d1dd_9446_f686`**. The corrected engine measures **17,465 decisions /
+`0x25de_b7c1_d25d_7e46`**. The legacy planning
+configuration and the five anchor profiles are unchanged. This re-pin records a rules
+boundary and does not establish stronger play.

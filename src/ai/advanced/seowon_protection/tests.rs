@@ -289,3 +289,138 @@ fn rationalism_population_half_and_doubled_subthreshold_adjacency_are_not_lost()
         "raw3->2 is doubled6->4; the adjacency half is absent and population's half remains"
     );
 }
+
+#[test]
+fn seowon_protection_auto_arms_on_live_seats_and_keeps_frozen_rival_parity() {
+    let (mut g, _, _, site) = fixture();
+    let mut live = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(!live.districts_protect_seowon_science);
+    assert_eq!(loss(&live, &g, site, "theater_square"), 0.0);
+
+    live.set_keeps_its_assignment();
+    assert!(
+        loss(&live, &g, site, "theater_square") > 0.0,
+        "live assigned planning seat auto-protects Seowon adjacency without opt-in flag"
+    );
+    let mut frozen = live.clone();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        loss(&frozen, &g, site, "theater_square"),
+        0.0,
+        "frozen rival baseline stays unchanged"
+    );
+
+    // Host-observed mirror seat also auto-protects Seowon adjacency.
+    std::sync::Arc::make_mut(&mut g.host_observed).insert(site);
+    let plain = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(loss(&plain, &g, site, "theater_square") > 0.0);
+}
+
+#[test]
+fn asymmetric_civ_district_bonuses_reward_babylon_korea_maya_and_gaul_kits() {
+    let (mut g, cid, _, site) = fixture();
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+
+    // 1. Korea Three Kingdoms: Seowon surrounded by Hills/flat Plains scores positive bonus.
+    for adj in g.nbrs(site) {
+        let tile = g.map.tiles.get_mut(&adj).unwrap();
+        tile.district = None;
+        tile.hills = true;
+    }
+    let korea_bonus = ai.asymmetric_civ_district_bonus(
+        &g,
+        0,
+        cid,
+        crate::name!("seowon"),
+        crate::name!("campus"),
+        site,
+        GrandStrategy::Science,
+    );
+    assert!(korea_bonus > 0.0, "Korea Seowon ring bonus: {korea_bonus}");
+    assert_eq!(
+        frozen.asymmetric_civ_district_bonus(
+            &g,
+            0,
+            cid,
+            crate::name!("seowon"),
+            crate::name!("campus"),
+            site,
+            GrandStrategy::Science,
+        ),
+        0.0
+    );
+
+    // 2. Babylon Ninu Ilu Sirum: first Industrial Zone family earns +125, zero once built.
+    g.players[0].civ = "Babylon".to_string();
+    assert_eq!(
+        ai.asymmetric_civ_district_bonus(
+            &g,
+            0,
+            cid,
+            crate::name!("industrial_zone"),
+            crate::name!("industrial_zone"),
+            site,
+            GrandStrategy::Science,
+        ),
+        125.0
+    );
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .districts
+        .insert(crate::name!("industrial_zone"), (9, 8));
+    assert_eq!(
+        ai.asymmetric_civ_district_bonus(
+            &g,
+            0,
+            cid,
+            crate::name!("industrial_zone"),
+            crate::name!("industrial_zone"),
+            site,
+            GrandStrategy::Science,
+        ),
+        0.0
+    );
+
+    // 3. Maya Mayab: Observatory surrounded by flat farmable tiles earns farm synergy.
+    g.players[0].civ = "Maya".to_string();
+    for adj in g.nbrs(site) {
+        let tile = g.map.tiles.get_mut(&adj).unwrap();
+        tile.hills = false;
+        tile.terrain = crate::name!("grassland");
+        tile.improvement = Some(crate::name!("farm"));
+    }
+    let maya_bonus = ai.asymmetric_civ_district_bonus(
+        &g,
+        0,
+        cid,
+        crate::name!("observatory"),
+        crate::name!("campus"),
+        site,
+        GrandStrategy::Science,
+    );
+    assert!(
+        maya_bonus > 0.0,
+        "Maya Observatory farm bonus: {maya_bonus}"
+    );
+
+    // 4. Gaul Hallstatt Culture: unmined adjacent Hills reward future Mine adjacency.
+    g.players[0].civ = "Gaul".to_string();
+    for adj in g.nbrs(site) {
+        let tile = g.map.tiles.get_mut(&adj).unwrap();
+        tile.hills = true;
+        tile.improvement = None;
+    }
+    let gaul_bonus = ai.asymmetric_civ_district_bonus(
+        &g,
+        0,
+        cid,
+        crate::name!("campus"),
+        crate::name!("campus"),
+        site,
+        GrandStrategy::Science,
+    );
+    assert!(gaul_bonus > 0.0, "Gaul unmined Hill bonus: {gaul_bonus}");
+}

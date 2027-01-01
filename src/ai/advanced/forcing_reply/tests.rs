@@ -48,8 +48,7 @@ fn every_discarded_step_has_no_followup_on_the_moved_board() {
         for id in [melee, archer, wide, spent] {
             g.units.get_mut(&id).unwrap().moves_left = 100.0;
         }
-        let none = BTreeSet::new();
-        let kept = AdvancedAi::forcing_approaches(&g, 0, target, &none).collect::<Vec<_>>();
+        let kept = AdvancedAi::forcing_approaches(&g, 0, target, &[]).collect::<Vec<_>>();
         let mut useful = Vec::new();
         let mut skipped = 0;
         for unit in g.units.values().filter(|u| u.owner == 0) {
@@ -74,8 +73,7 @@ fn every_discarded_step_has_no_followup_on_the_moved_board() {
         assert!(useful.iter().any(|&(id, _)| id == melee));
         assert!(useful.iter().any(|&(id, _)| id == archer));
         assert_eq!(kept, useful);
-        let direct = BTreeSet::from([archer]);
-        assert!(AdvancedAi::forcing_approaches(&g, 0, target, &direct).all(|(id, _)| id == melee));
+        assert!(AdvancedAi::forcing_approaches(&g, 0, target, &[archer]).all(|(id, _)| id == melee));
     }
 }
 
@@ -89,10 +87,7 @@ fn a_move_can_bring_siege_support_into_range() {
     g.units.get_mut(&id).unwrap().moves_left = 100.0;
     assert_eq!(g.unit_attack_range(id), 2);
     assert_eq!(g.wdist(to, target), 3);
-    assert!(
-        AdvancedAi::forcing_approaches(&g, 0, target, &BTreeSet::new())
-            .any(|step| step == (id, to))
-    );
+    assert!(AdvancedAi::forcing_approaches(&g, 0, target, &[]).any(|step| step == (id, to)));
     g.apply(0, &Action::Move { unit: id, to }).unwrap();
     assert_eq!(g.unit_attack_range(id), 3);
     assert!(!AdvancedAi::forcing_attacks_to(&g, 0, target, Some(id)).is_empty());
@@ -111,7 +106,7 @@ fn expanded(position: &Game, victim: u32, depth: usize) -> f64 {
         _ => None,
     };
     let mut branches = Vec::new();
-    let mut ids = BTreeSet::new();
+    let mut ids = Vec::new();
     for attack in AdvancedAi::forcing_attacks_to(position, 0, target.pos, None) {
         let unit = attacker(&attack);
         ids.extend(unit);
@@ -202,5 +197,67 @@ fn the_streamed_max_matches_full_ordering_with_ties_approaches_and_kills() {
                 assert_eq!(g.units[&victim].hp, hp);
             }
         }
+    }
+}
+
+#[test]
+fn prefilters_reject_only_doomed_replies_and_preserve_exact_line_scores() {
+    let mut g = board(false);
+    let target = (10, 8);
+    let victim = g.spawn_test_unit("warrior", 1, target);
+    // Mountains between (8, 8) and (10, 8) block direct range-2 archer fire.
+    for blocker in [(9, 7), (9, 8), (9, 9)] {
+        g.map.tiles.get_mut(&blocker).unwrap().terrain = crate::name!("mountain");
+    }
+    let blocked_archer = g.spawn_test_unit("archer", 0, (8, 8));
+    // Setup-required catapult without Expert Crew cannot step and fire, while
+    // an Expert Crew catapult can.
+    let raw_catapult = g.spawn_test_unit("catapult", 0, (7, 7));
+    let crew_catapult = g.spawn_test_unit("catapult", 0, (10, 11));
+    g.units
+        .get_mut(&crew_catapult)
+        .unwrap()
+        .promotions
+        .insert(crate::name!("expert_crew"));
+    // Sea galley adjacent to inland victim cannot melee onto land.
+    g.map.tiles.get_mut(&(10, 7)).unwrap().terrain = crate::name!("coast");
+    let galley = g.spawn_test_unit("galley", 0, (10, 7));
+    for uid in [blocked_archer, raw_catapult, crew_catapult, galley] {
+        g.units.get_mut(&uid).unwrap().moves_left = 100.0;
+    }
+
+    assert!(AdvancedAi::forcing_reply_cannot_apply(
+        &g,
+        0,
+        &Action::Ranged {
+            unit: blocked_archer,
+            target,
+        },
+    ));
+    assert!(AdvancedAi::forcing_reply_cannot_apply(
+        &g,
+        0,
+        &Action::Attack {
+            unit: galley,
+            target,
+        },
+    ));
+    assert!(AdvancedAi::forcing_approach_cannot_followup(
+        &g,
+        raw_catapult,
+        (8, 7),
+        target,
+    ));
+    assert!(!AdvancedAi::forcing_approach_cannot_followup(
+        &g,
+        crew_catapult,
+        (10, 10),
+        target,
+    ));
+
+    for depth in [1, 2] {
+        let expected = expanded(&g, victim, depth);
+        let actual = AdvancedAi::forcing_reply_line(None, &g, 0, victim, depth);
+        assert_eq!(actual.to_bits(), expected.to_bits(), "depth={depth}");
     }
 }

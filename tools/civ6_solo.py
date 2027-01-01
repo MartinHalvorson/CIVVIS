@@ -84,7 +84,8 @@ RACES = {"diplomatic": "diplomatic", "religious": "religious", "culture": "cultu
          "technology": "science", "conquest": "domination"}
 #: The Workshop modes that assign victory goals rather than strategy IDs.
 GOAL_LINEUPS = ("mixed", "split", "strong")
-AGENT_FOR_GOAL = {lane: name for name, lane in hotseat_options.AGENT_LANES.items()}
+MOD_LANES = solo.specialist_lanes()
+AGENT_FOR_GOAL = {lane: name for name, lane in MOD_LANES.items()}
 
 
 def share_out(seats: list[int], event: dict) -> dict[int, str]:
@@ -510,7 +511,7 @@ class Table:
         agents = {}
         for seat in seats:
             key = dealt.get(str(seat))
-            lane = hotseat_options.AGENT_LANES.get(key) if isinstance(key, str) else None
+            lane = MOD_LANES.get(key) if isinstance(key, str) else None
             if key in ("jack", "forward", "foundry"):
                 agents[seat] = key
             elif lane in enabled and not (lane == "religious" and seat in event.get("no_religion", ())):
@@ -529,9 +530,9 @@ class Table:
             # Reject partial, extra or ineligible names before starting a worker.
             agents = self.site_agents(seats, {**event, "site_agents": saved})
             if (saved != {str(seat): name for seat, name in agents.items()}
-                    or any(name not in hotseat_options.AGENT_LANES for name in agents.values())):
+                    or any(name not in MOD_LANES for name in agents.values())):
                 raise ValueError("inconsistent Workshop opponent assignments")
-            return {seat: hotseat_options.AGENT_LANES[name] for seat, name in agents.items()}
+            return {seat: MOD_LANES[name] for seat, name in agents.items()}
         dealt = self.openings(seats, event)
         if (not isinstance(saved, dict) or self.victory != "civvis"
                 or event.get("lineup") not in GOAL_LINEUPS):
@@ -542,7 +543,7 @@ class Table:
         plans = dict(dealt) if isinstance(dealt, dict) else dict.fromkeys(seats, dealt)
         for seat in seats:
             key = saved.get(str(seat))
-            lane = hotseat_options.AGENT_LANES.get(key) if isinstance(key, str) else None
+            lane = MOD_LANES.get(key) if isinstance(key, str) else None
             if lane in enabled and not (lane == "religious" and seat in event.get("no_religion", ())):
                 plans[seat] = lane
         return plans
@@ -557,7 +558,7 @@ class Table:
             return self.victory
 
         enabled = {RACES[name] for name in event.get("open", RACES) if name in RACES}
-        lane = hotseat_options.AGENT_LANES.get(choice)
+        lane = MOD_LANES.get(choice)
         if lane:
             if lane not in enabled:
                 return "civvis"
@@ -619,7 +620,7 @@ class Table:
         choice = event.get("lineup")
         agents = self.site_agents(seats, event) if self.named and choice == "site" else {}
         if agents:
-            lanes = {**hotseat_options.AGENT_LANES, "forward": "civvis", "foundry": "production"}
+            lanes = {**MOD_LANES, "forward": "civvis", "foundry": "production"}
             goals = {seat: lanes[key] for seat, key in agents.items()}
         else:
             goals = self.goals(seats, event)
@@ -629,7 +630,7 @@ class Table:
             # Version 9 sends no load_id, so resolve these before the
             # optional acknowledgement used by newer Workshop builds.
             agents = {seat: AGENT_FOR_GOAL[goal] for seat, goal in plans.items()}
-        elif self.named and choice in (*hotseat_options.AGENT_LANES, "forward", "foundry"):
+        elif self.named and choice in (*MOD_LANES, "forward", "foundry"):
             # A disabled victory or an excluded Prophet seat goes adaptive.
             agents = {seat: "jack" if goal == "civvis" and choice != "forward" else choice
                       for seat, goal in plans.items()}

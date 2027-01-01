@@ -50,19 +50,19 @@ class DealTest(unittest.TestCase):
         keys = Counter((d.test.name, d.victories_off, d.second) for d in deals)
         # VICTORY_MIX names Diplomatic off twice: half the games.
         self.assertEqual(set(keys.values()) | {1}, {1, 2})
-        self.assertEqual(sum(keys.values()), 84)
+        self.assertEqual(sum(keys.values()), 112)
 
     def test_the_mix_is_a_quarter_a_half_and_a_quarter(self) -> None:
         mix = Counter(d.victories_off for d in t13.cycle())
-        self.assertEqual(mix[()], 21)
-        self.assertEqual(mix[("VICTORY_DIPLOMATIC",)], 42)
-        self.assertEqual(mix[("VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS")], 21)
+        self.assertEqual(mix[()], 28)
+        self.assertEqual(mix[("VICTORY_DIPLOMATIC",)], 56)
+        self.assertEqual(mix[("VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS")], 28)
 
     def test_the_test_rotates_every_game_and_each_test_meets_every_second(self) -> None:
         deals = t13.cycle()
         self.assertEqual([d.test.name for d in deals[:7]],
                          ["stock", "real-strategy", "rhai", "ai-plus", "rhai-5", "rhai-fair", "rhai-5-fair"])
-        self.assertEqual(len({d.second for d in deals[:3]}), 3, "the #2 rotates game by game")
+        self.assertEqual(len({d.second for d in deals[:4]}), 4, "the #2 rotates game by game")
         pairs = Counter((d.test.name, d.second) for d in deals)
         self.assertEqual(set(pairs.values()), {4})
 
