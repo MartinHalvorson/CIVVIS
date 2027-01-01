@@ -572,6 +572,32 @@ async function heldVersions(env, url, lane) {
   return held;
 }
 
+// What a first visit to a lane's front page asks for after the page, by address in
+// the lane: its scripts, the engine's parts and the worlds one of which it opens on.
+// A file nobody near a data center has asked for since the deploy takes 0.13 to 0.37 s to
+// come there, and 0.03 to 0.05 s after that (2027-01-01, /test just published: the
+// engine's five parts 374, 343, 206, 230 and 324 ms, five worlds 133 to 254). A first visit waited
+// for that four times, one after the other: the page, its scripts, the engine's
+// first part, its second. On a site with few visitors and a deploy every few hours
+// many a visitor is the first one there. So the first front page a copy of this Worker
+// sends is also the word to read the rest, and they are there when the browser asks.
+const FIRST_VISIT = [/^shim\.js$/, /^assets\/app\.js$/, /^assets\/engine-halves\/[^/]+$/, /^assets\/openings\/\d+\.json\.gz$/, /^assets\/app_[a-z_]+\.js$/];
+const READ_AHEAD = new WeakMap();
+
+async function readFirstVisit(env, url, lane) {
+  let lanes = READ_AHEAD.get(env.ASSETS);
+  if (!lanes) READ_AHEAD.set(env.ASSETS, lanes = new Set());
+  if (lanes.has(lane)) return;
+  lanes.add(lane);
+  const held = await heldVersions(env, url, lane);
+  if (!held) { lanes.delete(lane); return; }
+  const files = FIRST_VISIT.flatMap((kind) => [...held.keys()].filter((name) => kind.test(name)));
+  // To its end: what is given up half way may not be kept.
+  await Promise.allSettled(files.map(async (name) => {
+    await (await deployedFile(env, url, `${precompressedPath(`${lane}/${name}`)}.br`))?.arrayBuffer();
+  }));
+}
+
 /// What this deployment holds of the file a versioned address names:
 /// "asked" when it is the version asked for, "other" when the lane holds
 /// the file at another, and null when it cannot say.
@@ -896,7 +922,7 @@ const PAGE_LINK = "</>; rel=preconnect";
 
 /// Serve a file, with the headers a `_headers` file would have carried — that
 /// file is ignored once a `_worker.js` exists, so the rules live here instead.
-async function asset(request, env, gated) {
+async function asset(request, env, gated, context) {
   let url = new URL(request.url);
   // One of the simulator's pages is the lane's viewer, at an address of its
   // own (`SIMULATOR_PAGES`), or a forward to or from that address.
@@ -970,6 +996,9 @@ async function asset(request, env, gated) {
         return new Response(null, { status: 304, headers });
       }
     }
+  }
+  if (!absent && request.method === "GET" && VIEWER_ADDRESS.test(path) && readsBrotli(request)) {
+    context?.waitUntil(readFirstVisit(env, url, VIEWER_ADDRESS.exec(path)[1] || "").catch(() => {}));
   }
   const buildFile = path.endsWith(".js") || path.endsWith(".wasm") || path.includes("/assets/");
   const versionedBuildFile = url.searchParams.has("v") && buildFile;
@@ -1091,7 +1120,7 @@ async function asset(request, env, gated) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, context) {
     const url = new URL(request.url);
 
     // `/` is the stable simulator. `ROOT_REDIRECT` in the Pages environment
@@ -1147,7 +1176,7 @@ export default {
       });
     }
 
-    if (!url.pathname.startsWith("/test")) return asset(request, env, false);
+    if (!url.pathname.startsWith("/test")) return asset(request, env, false, context);
 
     // The test lane is open.
     //
@@ -1165,12 +1194,12 @@ export default {
     // /test: open to anyone following a link is not the same as wanting an
     // unfinished build to be the first search result for the project's name.
     const password = env.TEST_PASSWORD;
-    if (!password) return asset(request, env, true);
+    if (!password) return asset(request, env, true, context);
 
     const expected = await token(password);
 
     if (sameToken(cookieValue(request, COOKIE), expected)) {
-      return asset(request, env, true);
+      return asset(request, env, true, context);
     }
 
     if (request.method === "POST") {

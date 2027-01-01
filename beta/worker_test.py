@@ -322,7 +322,9 @@ const sayingWhatItHolds = (chosen, held, count) => {
 // what comes back is the last answer, with `lists`, how many times the
 // deployment was asked for a list of what it holds, and `waits`, how many
 // times in all a request went on to ask for a file only when it had another.
-window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, accepts, compressed, packed, listed, simulator, ask, linked, deployed, bare, retained, held, again = 0, then }) => {
+// `read` is every file the deployment was asked for, those too that are read
+// once the answer is on its way (`alone`: there are none).
+window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, accepts, compressed, packed, listed, simulator, ask, linked, deployed, bare, retained, held, again = 0, then, alone }) => {
   const init = { method, redirect: "manual" };
   if (body) init.body = new URLSearchParams(body);
   if (json !== undefined) init.body = JSON.stringify(json);
@@ -341,6 +343,7 @@ window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, 
   };
   const count = { lists: 0 };
   let asked = 0, waits = 0;
+  const read = [], later = [], context = alone ? undefined : { waitUntil: (work) => { later.push(work); } };
   const told = sayingWhatItHolds(
     { ...env, ...(compressed ? compressedEnv : {}), ...(packed ? packedEnv(packed) : {}), ...(listed ? listingEnv(listed, simulator) : {}),
       ...(linked ? linkedEnv : {}), ...(deployed ? deployedEnv(deployed, bare, retained || []) : {}), ...(overrides || {}) },
@@ -348,24 +351,27 @@ window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, 
   );
   // Each of the deployment's files takes as long as the others, a few ms.
   const deployment = { ...told, ASSETS: { fetch: async (request) => {
+    read.push(new URL(request.url).pathname);
     if (!asked) waits += 1;
     asked += 1;
     await new Promise((resolve) => setTimeout(resolve, 5));
     asked -= 1;
     return told.ASSETS.fetch(request);
   } } };
-  let response = await worker.fetch(asking(path), deployment);
+  let response = await worker.fetch(asking(path), deployment, context);
   for (let more = 0; more < again; more += 1) {
     await response.body?.cancel();
-    response = await worker.fetch(asking(path), deployment);
+    response = await worker.fetch(asking(path), deployment, context);
   }
   for (const next of [].concat(then || [])) {
     await response.body?.cancel();
-    response = await worker.fetch(asking(next), deployment);
+    response = await worker.fetch(asking(next), deployment, context);
   }
+  await Promise.all(later);
   return {
     lists: count.lists,
     waits,
+    read,
     status: response.status,
     location: response.headers.get("Location"),
     setCookie: response.headers.get("Set-Cookie") || "",
@@ -732,9 +738,32 @@ def what_is_read_at_once(hit: Hit, check) -> None:
         check(f"{path} and the list of what its lane holds", got["waits"] == 1 and got["lists"] == 1 and kept_for_ever(got),
               f"waited {got['waits']} times, {got['lists']} lists, {got['cacheControl']!r}")
     for path in ("/", "/test/"):
-        got = hit(path=path, accepts="gzip, br", packed={"": True, "/test": True})
+        got = hit(path=path, accepts="gzip, br", packed={"": True, "/test": True}, alone=True)
         check(f"the page {path} and its lane's build", got["waits"] == 1 and got["contentEncoding"] == "br",
               f"waited {got['waits']} times, {got['contentEncoding']!r}")
+
+
+@topic
+def what_a_first_visit_asks_for_next(hit: Hit, check) -> None:
+    """the first front page a Worker sends has it read what that visit asks for next"""
+    next_asked = ["shim.js", "assets/app.js", "assets/engine-halves/0123456789abcdef.bin", "assets/openings/123.json", "assets/app_setup.js"]
+    both = {"": True, "/test": True}
+    page = lambda **more: hit(**{"accepts": "gzip, br", "packed": both, **more})
+    for lane in ("", "/test"):
+        wanted = [f"{lane}/{name}.br" for name in next_asked]
+        got = page(path=f"{lane}/")
+        ahead = [name for name in got["read"] if name.endswith(".br") and not name.endswith("index.html.br")]
+        check(f"{lane}/ and then, in the order they matter, its files", ahead == wanted and got["contentEncoding"] == "br", f"read {ahead}")
+        got = page(path=f"{lane}/", again=3)
+        check(f"and once only of {lane or 'the stable lane'}", [got["read"].count(name) for name in wanted] == [1] * len(wanted), f"read {got['read']}")
+    got = page(path="/", then=["/test/"])
+    check("each lane's its own", all(got["read"].count(f"{lane}/shim.js.br") == 1 for lane in both), f"read {got['read']}")
+    for name, got in (("another page", page(path="/charts/general/")), ("a file", page(path="/shim.js" + V)),
+                      ("a browser that reads no brotli", page(path="/", accepts="gzip")), ("a question about the page", page(path="/", method="HEAD")),
+                      ("a deployment with no list", page(path="/", held=None))):
+        check(f"nothing for {name}", "/assets/app.js.br" not in got["read"], f"read {got['read']}")
+    got = page(path="/", held={"": "down"})
+    check("a list that cannot be read stops no page", got["status"] == 200 and got["contentEncoding"] == "br", f"got {got['status']}")
 
 
 @topic

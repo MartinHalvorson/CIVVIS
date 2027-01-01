@@ -6763,3 +6763,15 @@ requests counted against its day's 100,000.
   answers a `.wasm` part, for a lane from before.
 - A copy of the Worker that has just started has read neither the lane's `build.json` nor the list of what it holds. It
   read a file and then the list, and for a page its build and then the page. Now it asks for both at once.
+- And the first front page it sends is the word to read what that visit asks for next: the scripts, the engine's
+  parts and the worlds (`readFirstVisit`). A file that nobody near a data center has asked for since the deploy comes from
+  far. `/test`, asked for from one place ten seconds after a publish, each file once and then again, ms to the first byte:
+
+  | file | first | again |
+  |---|---:|---:|
+  | the page | 179 | 50 |
+  | the engine's parts, in order | 374, 343, 206, 230, 324 | 44, 35, 47, 36, 45 |
+  | five worlds | 158, 133, 225, 215, 254 | 25 to 27 |
+
+  A first visit waited for that one after the other: the page, its scripts, the world and the engine's first part, its
+  second. Once for each lane and each copy of the Worker; a page that is only asked about is not one.
