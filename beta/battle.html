@@ -696,7 +696,7 @@
   .bt-mini-elo b { color: #f6e1a2; font-weight: 800; }
   .bt-mini-elo span { color: #84ddd0; font-weight: 700; }
   .bt-roster {
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
     margin: 0 0 8px; padding: 0; list-style: none;
   }
   .bt-roster li {
@@ -718,6 +718,7 @@
     color: #c7d9e8; font-size: 12px; line-height: 1.45;
   }
   .bt-counter b { color: var(--gold); font-size: 11.5px; letter-spacing: 0.03em; text-transform: uppercase; }
+  @media (max-width: 859px) { .bt-roster { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 639px) { .bt-proof, .bt-roster { grid-template-columns: minmax(0, 1fr); } }
   .bt-workshop .bt-check { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 12px 0 0; color: #afc6d8; font-size: 13px; line-height: 1.55; }
   .bt-workshop .bt-check a { display: inline-block; color: #91d8ff; line-height: 24px; text-underline-offset: 3px; font-weight: 600; }
@@ -1265,7 +1266,7 @@ CIVVIS AI fix</a>
           <li><b>SwingVote</b> <em>Diplomacy</em> <span>Courts city-states, banks Diplomatic Favor, and contests World Congress votes and Statue of Liberty.</span> <small class="bt-counter"><b>Counterplay:</b> Check diplomatic standings before voting — Statue of Liberty is worth four points in Gathering Storm.</small></li>
           <li><b>SiegeTheDay</b> <em>Domination</em> <span>Assembles a combined field army (and late air power) and pushes directly for capitals.</span> <small class="bt-counter"><b>Counterplay:</b> Scout capital approaches, protect ranged defenders behind walls, and deny safe airbases late.</small></li>
         </ul>
-        <p class="bt-bonus-note">Older names: <b>LeapOfFaith</b> (formerly HolyRoller), <b>CultureShock</b> (TouristTrap), <b>HammerTime</b> (ProdMaxxer), and <b>MoonshotFactory</b> (MoonshotMaven).</p>
+        <p class="bt-bonus-note">Older names: <b>LeapOfFaith</b> (formerly HolyRoller), <b>CultureShock</b> (TouristTrap), <b>HammerTime</b> (ProdMaxxer), <b>MoonshotFactory</b> (MoonshotMaven), and <b>RunUpTheScore</b> (ScoreToSettle).</p>
       </details>
       <details class="bt-ai-help" id="bonus-levels">
         <summary>Difficulty and AI bonuses</summary>
