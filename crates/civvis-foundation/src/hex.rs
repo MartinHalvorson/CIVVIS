@@ -203,11 +203,12 @@ pub fn wdistance(a: Pos, b: Pos, width: i32) -> i32 {
     // All three shifted values share parity with `dr`, so the sum is even.
     let dq = i64::from(a.0) - i64::from(b.0);
     let dr = i64::from(a.1) - i64::from(b.1);
-    let dr_abs = dr.abs();
-    let t = (dq << 1) + dr;
-    let w2 = i64::from(width) << 1;
-    let min_t = t.abs().min((t - w2).abs()).min((t + w2).abs());
-    ((dr_abs + dr_abs.max(min_t)) >> 1) as i32
+    let rows = dr.abs();
+    let across = ((dq << 1) + dr).abs();
+    // Of the two shifted images, only the shift toward zero can be closer.
+    let other = (across - (i64::from(width).abs() << 1)).abs();
+    let nearest = across.min(other);
+    ((rows + rows.max(nearest)) >> 1) as i32
 }
 
 #[inline]
@@ -253,7 +254,7 @@ mod ring_tests {
 
     #[test]
     fn wdistance_matches_three_shift_reference() {
-        for width in [0, 1, 7, 16, 74] {
+        for width in [-74, -7, -1, 0, 1, 7, 16, 74] {
             for aq in -12..=12 {
                 for ar in -6..=6 {
                     for bq in [-15, -3, 0, 5, 19] {
@@ -280,6 +281,19 @@ mod ring_tests {
 
     #[test]
     fn planner_distances_keep_the_low_word_even_at_coordinate_limits() {
+        // Walk all three images in wide coordinates, independently of both
+        // planners' shortcut. Even negating the width may overflow an i32.
+        fn reference(a: Pos, b: Pos, width: i32) -> i32 {
+            let dq = i64::from(a.0) - i64::from(b.0);
+            let dr = i64::from(a.1) - i64::from(b.1);
+            let w = i64::from(width);
+            [dq - w, dq, dq + w]
+                .into_iter()
+                .map(|q| q.abs().max(dr.abs()).max((q + dr).abs()))
+                .min()
+                .unwrap() as i32
+        }
+
         let edges = [i32::MIN, i32::MIN + 1, -1, 0, 1, i32::MAX - 1, i32::MAX];
         for width in edges {
             for aq in edges {
@@ -288,10 +302,9 @@ mod ring_tests {
                         for br in edges {
                             let a = (aq, ar);
                             let b = (bq, br);
-                            assert_eq!(
-                                planner_wdistance(aq, ar, bq, br, width),
-                                wdistance(a, b, width)
-                            );
+                            let expected = reference(a, b, width);
+                            assert_eq!(planner_wdistance(aq, ar, bq, br, width), expected);
+                            assert_eq!(wdistance(a, b, width), expected);
                         }
                     }
                 }
