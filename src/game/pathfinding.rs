@@ -853,6 +853,7 @@ impl MovementFloodOutput<f64> for IndexedReach {
     }
 }
 
+mod areas;
 mod hidden_routes;
 mod roads;
 pub(crate) mod route_lengths;
@@ -5337,7 +5338,8 @@ impl Game {
     /// labels (0 for impassable, nonzero equal iff connected). Uses a two-pass
     /// scanline Hoshen-Kopelman union-find on dense flat cylinder/rectangle
     /// maps to avoid random reads over the 95 KB neighbor table and BFS queue
-    /// traffic, falling back to map-order flood on sparse/sphere/Möbius maps.
+    /// traffic. Other maps take one pass over that table ([`areas`]), and a flood in map
+    /// order where a board has none.
     pub(super) fn label_routing_zones(&self, traversable: &[u8]) -> Vec<u32> {
         let len = self.map.tiles.len();
         let traversable = &traversable[..len];
@@ -5374,7 +5376,12 @@ impl Game {
                 );
             }
         }
-        self.label_routing_zones_bfs(traversable)
+        let Some(beside) = self.map.cached_neighbor_indices() else {
+            return self.label_routing_zones_bfs(traversable);
+        };
+        let zones = areas::numbered(traversable, beside);
+        debug_assert_eq!(zones, self.label_routing_zones_bfs(traversable));
+        zones
     }
 
     fn label_routing_zones_bfs(&self, traversable: &[u8]) -> Vec<u32> {
@@ -5386,49 +5393,27 @@ impl Game {
         let traversable = &traversable[..len];
         let mut zones = vec![0u32; len];
         let mut label = 0u32;
-        let adj = self.map.cached_neighbor_indices();
         ZONE_QUEUE.with(|cell| {
             let mut queue = cell.borrow_mut();
             queue.clear();
             if queue.capacity() < len {
                 queue.reserve(len);
             }
-            if let Some(adj) = adj {
-                for index in 0..len {
-                    if zones[index] != 0 || traversable[index] == 0 {
-                        continue;
-                    }
-                    label += 1;
-                    zones[index] = label;
-                    queue.clear();
-                    queue.push(index as u32);
-                    while let Some(cur_u32) = queue.pop() {
-                        for &neighbor_index in adj[cur_u32 as usize].as_slice() {
-                            let slot = neighbor_index as usize;
-                            if traversable[slot] != 0 && zones[slot] == 0 {
-                                zones[slot] = label;
-                                queue.push(neighbor_index);
-                            }
-                        }
-                    }
+            for index in 0..len {
+                if zones[index] != 0 || traversable[index] == 0 {
+                    continue;
                 }
-            } else {
-                for index in 0..len {
-                    if zones[index] != 0 || traversable[index] == 0 {
-                        continue;
-                    }
-                    label += 1;
-                    zones[index] = label;
-                    queue.clear();
-                    queue.push(index as u32);
-                    while let Some(cur_u32) = queue.pop() {
-                        let neighbors = self.map.neighbor_indices(cur_u32 as usize);
-                        for &neighbor_index in neighbors.as_slice() {
-                            let slot = neighbor_index as usize;
-                            if zones[slot] == 0 && traversable[slot] != 0 {
-                                zones[slot] = label;
-                                queue.push(neighbor_index);
-                            }
+                label += 1;
+                zones[index] = label;
+                queue.clear();
+                queue.push(index as u32);
+                while let Some(cur_u32) = queue.pop() {
+                    let neighbors = self.map.neighbor_indices(cur_u32 as usize);
+                    for &neighbor_index in neighbors.as_slice() {
+                        let slot = neighbor_index as usize;
+                        if zones[slot] == 0 && traversable[slot] != 0 {
+                            zones[slot] = label;
+                            queue.push(neighbor_index);
                         }
                     }
                 }
