@@ -25,6 +25,7 @@ use crate::shared_sort::SharedSort;
 use std::rc::Rc;
 
 mod settler_turn;
+mod walk;
 
 #[cfg(test)]
 mod scan_tests;
@@ -191,6 +192,30 @@ impl WalkMoveTable {
             terrain_step,
             feature_step,
         }
+    }
+
+    /// The cost to enter this tile before crossing a river. Both creating a
+    /// table and refreshing changed tiles must agree on blocked or unknown
+    /// ground. Unknown rules require the general search.
+    #[inline]
+    fn step(
+        &self,
+        g: &Game,
+        tables: &crate::game::MovementTables,
+        class: crate::game::TraversalClass,
+        index: usize,
+        tile: &crate::world::Tile,
+    ) -> Option<u8> {
+        if !g.class_can_enter_index(tables, class, index, tile) {
+            return Some(walk::CLOSED);
+        }
+        let mut price = *self.terrain_step.get(tile.terrain.id() as usize)? + u16::from(tile.hills);
+        if let Some(feature) = tile.feature {
+            price += self.feature_step.get(feature.id() as usize)?;
+        }
+        // The integer rules reserve two of the 15 points for a river.
+        debug_assert!(self.all_int && price <= 13);
+        Some(price as u8)
     }
 
     fn with_rules<R>(rules: &Arc<crate::rules::Rules>, f: impl FnOnce(&Self) -> R) -> R {
@@ -687,43 +712,18 @@ impl BoardSettlingCache {
                         ok = false;
                         return;
                     }
-                    let terrain_step = move_table.terrain_step.as_slice();
-                    let feature_step = move_table.feature_step.as_slice();
                     self.walk_step_tables.retain_mut(|(class, cs, steps_arc)| {
                         if *cs != cur_city_stamp {
                             return false;
                         }
                         let steps = Arc::make_mut(steps_arc);
                         for &idx in &changes.walk[..changes.walk_len] {
-                            let tile = &tiles[idx];
-                            if !g.class_can_enter_index(tables, *class, idx, tile) {
-                                steps[idx] = u8::MAX;
-                                continue;
-                            }
-                            let tid = tile.terrain.id() as usize;
-                            let mut step = if tid < terrain_step.len() {
-                                terrain_step[tid]
-                            } else {
+                            let Some(step) = move_table.step(g, tables, *class, idx, &tiles[idx])
+                            else {
                                 ok = false;
                                 return false;
                             };
-                            if tile.hills {
-                                step += 1;
-                            }
-                            if let Some(f) = tile.feature {
-                                let fid = f.id() as usize;
-                                if fid < feature_step.len() {
-                                    step += feature_step[fid];
-                                } else {
-                                    ok = false;
-                                    return false;
-                                }
-                            }
-                            if step >= u16::from(u8::MAX) {
-                                ok = false;
-                                return false;
-                            }
-                            steps[idx] = step as u8;
+                            steps[idx] = step;
                         }
                         true
                     });
@@ -3121,7 +3121,6 @@ impl AdvancedAi {
                 let tiles = g.map.tiles.values().as_slice();
                 let n = tiles.len();
                 let tables = g.movement_tables();
-                let ruler = g.map.ruler(start);
                 let adj = g.map.cached_neighbor_indices();
                 enum WalkFloodLookup {
                     Hit(Arc<[u16]>),
@@ -3156,34 +3155,9 @@ impl AdvancedAi {
                     }
                     let built: Option<Arc<Vec<u8>>> =
                         WalkMoveTable::with_rules(&g.rules, |move_table| {
-                            let terrain_step = move_table.terrain_step.as_slice();
-                            let feature_step = move_table.feature_step.as_slice();
-                            let mut steps = vec![u8::MAX; n];
-                            for (idx, tile) in tiles.iter().enumerate() {
-                                if !g.class_can_enter_index(tables, class, idx, tile) {
-                                    continue;
-                                }
-                                let tid = tile.terrain.id() as usize;
-                                let mut step = if tid < terrain_step.len() {
-                                    terrain_step[tid]
-                                } else {
-                                    return None;
-                                };
-                                if tile.hills {
-                                    step += 1;
-                                }
-                                if let Some(f) = tile.feature {
-                                    let fid = f.id() as usize;
-                                    if fid < feature_step.len() {
-                                        step += feature_step[fid];
-                                    } else {
-                                        return None;
-                                    }
-                                }
-                                if step >= u16::from(u8::MAX) {
-                                    return None;
-                                }
-                                steps[idx] = step as u8;
+                            let mut steps = Vec::with_capacity(n);
+                            for (index, tile) in tiles.iter().enumerate() {
+                                steps.push(move_table.step(g, tables, class, index, tile)?);
                             }
                             Some(Arc::new(steps))
                         });
@@ -3201,134 +3175,25 @@ impl AdvancedAi {
                     WalkFloodLookup::Hit(slots) => return WalkCosts::from_int(slots),
                     WalkFloodLookup::Tables(r, s) => (r, s),
                 };
-                let coords_opt = if unbounded_radius {
-                    None
-                } else {
-                    BoardSettlingCache::coords(g)
-                };
-
-                struct DialFloodScratch {
-                    dist: Vec<u16>,
-                    buckets: [Vec<u32>; 16],
-                    rejected: Vec<u32>,
-                    gen: u32,
-                }
-                thread_local! {
-                    static DIAL_FLOOD_SCRATCH: std::cell::RefCell<DialFloodScratch> =
-                        const {
-                            std::cell::RefCell::new(DialFloodScratch {
-                                dist: Vec::new(),
-                                buckets: [
-                                    Vec::new(), Vec::new(), Vec::new(), Vec::new(),
-                                    Vec::new(), Vec::new(), Vec::new(), Vec::new(),
-                                    Vec::new(), Vec::new(), Vec::new(), Vec::new(),
-                                    Vec::new(), Vec::new(), Vec::new(), Vec::new(),
-                                ],
-                                rejected: Vec::new(),
-                                gen: 0,
-                            })
-                        };
-                }
-                let result: Option<Arc<[u16]>> = step_table_opt.and_then(|step_table| {
-                    let step_slice = step_table.as_slice();
-                    let river_slice = river_mask.as_slice();
-                    let coords_slice = coords_opt.as_deref();
-                    DIAL_FLOOD_SCRATCH.with(|scell| {
-                        let mut scratch = scell.borrow_mut();
-                        if scratch.dist.len() != n {
-                            scratch.dist.resize(n, u16::MAX);
+                let result = step_table_opt.and_then(|steps| {
+                    let ruler = g.map.ruler(start);
+                    let coords = if unbounded_radius {
+                        None
+                    } else {
+                        BoardSettlingCache::coords(g)
+                    };
+                    walk::costs(&g.map, start_idx, &steps, &river_mask, |index| {
+                        if unbounded_radius {
+                            return true;
                         }
-                        scratch.dist.fill(u16::MAX);
-                        for b in &mut scratch.buckets {
-                            b.clear();
-                        }
-                        scratch.gen = scratch.gen.wrapping_add(1);
-                        if scratch.gen == 0 {
-                            scratch.rejected.fill(0);
-                            scratch.gen = 1;
-                        }
-                        if scratch.rejected.len() < n {
-                            scratch.rejected.resize(n, 0);
-                        }
-                        let gen = scratch.gen;
-                        scratch.dist[start_idx] = 0;
-                        scratch.buckets[0].push(start_idx as u32);
-                        let mut non_empty_mask: u16 = 1;
-                        let mut cur_d: u16 = 0;
-                        let mut overflow = false;
-                        'dial: while non_empty_mask != 0 {
-                            let shift = non_empty_mask
-                                .rotate_right(u32::from(cur_d & 15))
-                                .trailing_zeros() as u16;
-                            cur_d = cur_d.wrapping_add(shift);
-                            let slot = (cur_d & 15) as usize;
-                            non_empty_mask &= !(1u16 << slot);
-                            while let Some(cur_idx_u32) = scratch.buckets[slot].pop() {
-                                let cur_idx = cur_idx_u32 as usize;
-                                if scratch.dist[cur_idx] < cur_d {
-                                    continue;
-                                }
-                                let cur_river = river_slice[cur_idx];
-                                let fallback_nbs;
-                                let nb_slice = match adj {
-                                    Some(a) => a[cur_idx].as_slice(),
-                                    None => {
-                                        fallback_nbs = g.map.neighbor_indices(cur_idx);
-                                        fallback_nbs.as_slice()
-                                    }
-                                };
-                                for (slot_k, &next_idx) in nb_slice.iter().enumerate() {
-                                    let next_idx_u = next_idx as usize;
-                                    let known = scratch.dist[next_idx_u];
-                                    if known <= cur_d {
-                                        continue;
-                                    }
-                                    let base_step = step_slice[next_idx_u];
-                                    if base_step == u8::MAX {
-                                        continue;
-                                    }
-                                    if !unbounded_radius && known == u16::MAX {
-                                        if scratch.rejected[next_idx_u] == gen {
-                                            continue;
-                                        }
-                                        let next_pos = match coords_slice {
-                                            Some(c) => {
-                                                let (q, r) = c[next_idx_u];
-                                                (i32::from(q), i32::from(r))
-                                            }
-                                            None => tiles[next_idx_u].pos,
-                                        };
-                                        if ruler.to(next_pos) > radius {
-                                            scratch.rejected[next_idx_u] = gen;
-                                            continue;
-                                        }
-                                    }
-                                    let mut step = u16::from(base_step);
-                                    if cur_river != 0
-                                        && slot_k < 8
-                                        && (cur_river & (1u8 << slot_k)) != 0
-                                    {
-                                        step += 2;
-                                    }
-                                    let total = cur_d.saturating_add(step);
-                                    if total >= u16::MAX - 16 {
-                                        overflow = true;
-                                        break 'dial;
-                                    }
-                                    if total < known {
-                                        scratch.dist[next_idx_u] = total;
-                                        let bslot = (total & 15) as usize;
-                                        scratch.buckets[bslot].push(next_idx);
-                                        non_empty_mask |= 1u16 << bslot;
-                                    }
-                                }
+                        let pos = match coords.as_deref() {
+                            Some(coords) => {
+                                let (q, r) = coords[index];
+                                (i32::from(q), i32::from(r))
                             }
-                        }
-                        if overflow {
-                            None
-                        } else {
-                            Some(Arc::<[u16]>::from(scratch.dist.as_slice()))
-                        }
+                            None => tiles[index].pos,
+                        };
+                        ruler.to_in_loop(pos) <= radius
                     })
                 });
                 if let Some(slots) = result {
