@@ -36,9 +36,16 @@ before this have "RHAI V5" there.
 the latest version always"). Name it in the game's row and in the video's title. A
 game under way keeps the release it started with.
 
+**CIVVIS base releases** give the nearest release tags for the first and latest
+builds in each series. For the exact development revisions, see each game's
+Build column. When adding a game, check its base with
+`git describe --tags --match 'v[0-9]*' --abbrev=0 BUILD` and update the range
+if it changed. The dates are when the games were played.
+
 | | [Series 1](#series-1) | [Series 2](#series-2) | [Series 3](#series-3) | [Series 4](#series-4) | [Series 5](#series-5) | [Series 6](#series-6) |
 |---|---|---|---|---|---|---|
-| Dates (2026) | Dec 16 to 22 | Dec 23 to 26 | Dec 26 to 28 | Dec 28 | since Dec 28 | Dec 30 to 31 |
+| Dates | Dec 16–22, 2026 | Dec 23–26, 2026 | Dec 26–28, 2026 | Dec 28, 2026 | since Dec 28, 2026 | Dec 30–31, 2026 |
+| CIVVIS base releases | v0.7.4–v0.7.10 | v0.7.10–v0.7.14 | v0.7.15–v0.7.16 | v0.7.16–v0.7.17 | v0.7.17–v0.7.21 | v0.7.19–v0.7.20 |
 | Players | 3 CIVVIS, 3 RHAI | 3 CIVVIS, 3 RHAI | 3 CIVVIS, 3 RHAI | 5 CIVVIS, 5 RHAI | 5 CIVVIS, 5 RHAI | 5 CIVVIS, 5 RHAI |
 | Sides | CIVVIS seats play as a team from Game 5 | each for itself | each for itself | each for itself | each for itself | each for itself |
 | CIVVIS level | 4, Prince | 4, Prince | 4, Prince | 4, Prince | 4, Prince | 4, Prince |
