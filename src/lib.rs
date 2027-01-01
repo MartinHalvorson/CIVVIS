@@ -56,6 +56,8 @@ pub use civvis_rules::{
     city_states, civ6, great_person_words, historical_scenarios, leader_roster, leaders, mods,
     pedia, rules, setup, shown_names, validate,
 };
+#[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
+use civvis_runtime::pools;
 pub use civvis_runtime::{parallel, sha256, valuenet};
 pub use civvis_world::world;
 
@@ -147,8 +149,6 @@ pub mod rival_war_pace;
 pub mod routes;
 #[rustfmt::skip]
 pub mod obs_tensor;
-#[cfg(any(test, target_arch = "wasm32"))]
-mod pools;
 pub mod server;
 pub mod simultaneous;
 pub mod skirmish;
