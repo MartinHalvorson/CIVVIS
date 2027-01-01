@@ -661,7 +661,8 @@ impl Game {
         {
             return;
         }
-        let spec = self.rules.units[unit].clone();
+        let rules = Arc::clone(&self.rules);
+        let spec = &rules.units[unit];
         if spec
             .unique_to
             .as_deref()

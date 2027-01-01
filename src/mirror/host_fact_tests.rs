@@ -3725,30 +3725,38 @@ fn foreign_modded_district_and_improvement_block_builder_sites_but_goody_hut_sta
     custom_im.im = Some("IMPROVEMENT_CITY_LIGHTS_ESTATE".into());
     let mut hut = host_grass(4, 2);
     hut.im = Some("IMPROVEMENT_GOODY_HUT".into());
+    // Others of the same kinds further on.
+    let mut plots = vec![borough, custom_im, hut];
+    for (x, like) in [(5, 0), (6, 1), (7, 2)] {
+        let mut plot = host_grass(x, 2);
+        plot.d = plots[like].d.clone();
+        plot.im = plots[like].im.clone();
+        plots.push(plot);
+    }
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
         turn: 1,
         width: 12,
         height: 8,
         chunk: 1,
-        plots: vec![borough, custom_im, hut],
+        plots,
     }]);
     let state = StateSnapshot {
         turn: 1,
         ..StateSnapshot::default()
     };
     let built = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
-    assert!(built
-        .game
-        .blocked_improvement_sites
-        .contains(&crate::hex::offset_to_axial(2, 2)));
-    assert!(built
-        .game
-        .blocked_improvement_sites
-        .contains(&crate::hex::offset_to_axial(3, 2)));
-    assert!(!built
-        .game
-        .blocked_improvement_sites
-        .contains(&crate::hex::offset_to_axial(4, 2)));
+    for (x, blocked) in [
+        (2, true),
+        (3, true),
+        (4, false),
+        (5, true),
+        (6, true),
+        (7, false),
+    ] {
+        let site = crate::hex::offset_to_axial(x, 2);
+        let blocks = built.game.blocked_improvement_sites.contains(&site);
+        assert_eq!(blocks, blocked, "the plot in column {x}");
+    }
 }
 
 #[test]
