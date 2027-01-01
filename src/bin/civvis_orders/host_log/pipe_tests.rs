@@ -1,3 +1,5 @@
+//! Read the same movement refusals from a live journal and an ordered replay.
+
 use crate::closed_ground::Ledger;
 use civvis::mirror::{input_capture::InputCapture, read_events};
 use std::fs;

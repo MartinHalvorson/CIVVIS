@@ -161,6 +161,7 @@ pub(super) fn indexed_events<L>(
 mod indexed_tests;
 
 #[cfg(all(test, unix))]
+#[path = "host_log/pipe_tests.rs"]
 mod pipe_tests;
 
 /// The events that [`Readback`] reads as proof, or as the reason why there is none.
