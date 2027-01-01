@@ -25,8 +25,10 @@
 //!
 //! ```text
 //! production_curve --agents jack,foundry --games 60 --jobs 6 --start-seed 1 --out rows.jsonl
-//!                  [--until 125] [--victories science,culture,domination,score]
-//!                  [--players 2]
+//!                  [--field prince|deity-no-diplo] [--until 100]
+//!                  [--victories science,culture,domination,score] [--players 2]
+//! production_curve --agents live-religion,live-science --field deity-no-diplo
+//!                  --games 48 --until 100 --jobs 6 --out deity_t100.jsonl
 //! production_curve --read rows.jsonl [--against jack]
 //! ```
 //!
@@ -34,9 +36,11 @@
 //! difference from `--against` (the first agent by default) with the standard
 //! error taken over tables, not seats: the seats of one table share a map and
 //! a winner.
-use civvis::ai::{run_game_observed, Ai, BasicAi};
+use civvis::ai::{run_game_observed, run_game_until, AdvancedAi, Ai, BasicAi, VictoryTarget};
 use civvis::game::{Game, GameOptions, Item, VictoryConditions};
+use civvis::host_tactics::{HostTactics, HostTacticsSeat, FIRAXIS_RATES};
 use civvis::parallel;
+use civvis::rival_war_pace::{Pace, PacedSeat};
 use civvis::setup::{MapScript, MapSize};
 use civvis::strategies;
 use serde_json::{json, Value};
@@ -186,7 +190,8 @@ impl Crew {
 fn sample(g: &Game, pid: usize, ledger: &Ledger, crew: &Crew) -> Value {
     let cities = g.player_city_ids(pid);
     let mut yields = g.player_yield_extras(pid);
-    let (mut tiles, mut districts, mut pop, mut worked) = (0.0, 0.0, 0i64, 0usize);
+    let (mut tiles, mut districts, mut specialists, mut buildings_base, mut pop, mut worked) =
+        (0.0, 0.0, 0.0, 0.0, 0i64, 0usize);
     let mut built: BTreeMap<String, usize> = BTreeMap::new();
     let mut improved: BTreeMap<String, usize> = BTreeMap::new();
     let (mut bare_hills, mut bare_woods) = (0usize, 0usize);
@@ -202,6 +207,17 @@ fn sample(g: &Game, pid: usize, ledger: &Ledger, crew: &Crew) -> Value {
             .districts
             .iter()
             .map(|(_, _, y)| y.production)
+            .sum::<f64>();
+        specialists += split
+            .specialists
+            .iter()
+            .map(|(_, y)| y.production)
+            .sum::<f64>();
+        buildings_base += city
+            .buildings
+            .iter()
+            .filter_map(|b| g.rules.buildings.get(b.as_str()))
+            .map(|spec| spec.yields.production)
             .sum::<f64>();
         for (name, _, _) in &split.districts {
             *built.entry(name.clone()).or_default() += 1;
@@ -260,6 +276,8 @@ fn sample(g: &Game, pid: usize, ledger: &Ledger, crew: &Crew) -> Value {
         "production_total": ledger.total,
         "from_tiles": tiles,
         "from_districts": districts,
+        "from_specialists": specialists,
+        "from_buildings_base": buildings_base,
         "from_rest": yields.production - tiles - districts,
         "spent": ledger.spent,
         "food": yields.food,
@@ -307,13 +325,275 @@ impl Ai for Scripted {
     }
 }
 
+/// Which benchmark field each table plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Field {
+    /// Six-seat Prince self-play (`continents6` or 2P Pangaea).
+    Prince,
+    /// Calibrated 6-seat Deity Continents with Diplomatic off (`deity-no-diplo`):
+    /// one unhandicapped measured seat rotating across chairs vs five calibrated
+    /// Firaxis Science rivals on real yields.
+    DeityNoDiplo,
+}
+
+impl Field {
+    fn parse(raw: Option<&str>) -> Result<Self, String> {
+        match raw.unwrap_or("prince") {
+            "prince" => Ok(Self::Prince),
+            "deity-no-diplo" => Ok(Self::DeityNoDiplo),
+            other => Err(format!(
+                "unknown --field {other:?}; expected prince or deity-no-diplo"
+            )),
+        }
+    }
+}
+
+fn parse_force_tags(text: &str) -> Vec<&str> {
+    text.lines()
+        .flat_map(|line| {
+            line.split('#')
+                .next()
+                .unwrap_or_default()
+                .split(|c: char| c == ',' || c.is_ascii_whitespace())
+        })
+        .filter(|tag| !tag.is_empty())
+        .collect()
+}
+
+/// Build either a live deployment genome (`live`, `live-science`, `live-religion`,
+/// `live-culture`, `live-diplomatic`, `live-domination`, with optional `+gene` /
+/// `!gene` switches) or a named strategy from `strategies::build_named`.
+fn parse_agent(spec: &str) -> Result<(Box<dyn Ai + Send>, String), String> {
+    let sign = |c: char| c == '+' || c == '!';
+    let cut = spec.find(sign).unwrap_or(spec.len());
+    let head = spec[..cut].trim();
+    let live_lane = match head {
+        "live" => Some((
+            "live",
+            None,
+            "",
+        )),
+        "live-science" => Some((
+            "live-science",
+            Some(VictoryTarget::Science),
+            include_str!("../../deploy/lane-force-on/science.txt"),
+        )),
+        "live-religion" | "live-religious" => Some((
+            "live-religion",
+            Some(VictoryTarget::Religion),
+            include_str!("../../deploy/lane-force-on/religious.txt"),
+        )),
+        "live-culture" => Some((
+            "live-culture",
+            Some(VictoryTarget::Culture),
+            include_str!("../../deploy/lane-force-on/culture.txt"),
+        )),
+        "live-diplomatic" => Some((
+            "live-diplomatic",
+            Some(VictoryTarget::Diplomacy),
+            include_str!("../../deploy/lane-force-on/diplomatic.txt"),
+        )),
+        "live-domination" => Some((
+            "live-domination",
+            Some(VictoryTarget::Domination),
+            include_str!("../../deploy/lane-force-on/domination.txt"),
+        )),
+        _ => None,
+    };
+    let Some((canonical_head, target, lane_text)) = live_lane else {
+        return strategies::build_named(spec);
+    };
+
+    let mut ai = AdvancedAi::new();
+    ai.enable_native_deployment();
+    for tag in parse_force_tags(include_str!("../../deploy/live-force-on.txt")) {
+        if let Some(gene) = civvis::ai::gene(tag) {
+            (gene.enable)(&mut ai);
+        }
+    }
+    for tag in parse_force_tags(lane_text) {
+        if let Some(gene) = civvis::ai::gene(tag) {
+            (gene.enable)(&mut ai);
+        }
+    }
+    if let Some(target) = target {
+        ai.retarget(target);
+        ai.set_keeps_its_assignment();
+    }
+    ai.enable_tournament_ballots();
+
+    let mut written = canonical_head.to_string();
+    let mut rest = &spec[cut..];
+    while let Some(on) = rest.chars().next().map(|c| c == '+') {
+        let body = &rest[1..];
+        let end = body.find(sign).unwrap_or(body.len());
+        let tag = body[..end].trim();
+        rest = &body[end..];
+        if tag.is_empty() {
+            continue;
+        }
+        let gene = civvis::ai::gene(tag).ok_or_else(|| format!("unknown gene {tag:?}"))?;
+        if on {
+            (gene.enable)(&mut ai);
+            written.push('+');
+        } else {
+            (gene.disable)(&mut ai);
+            written.push('!');
+        }
+        written.push_str(gene.tag);
+    }
+    Ok((Box::new(ai), written))
+}
+
+fn build_deity_no_diplo_rival(seed: u64, offset: usize) -> AdvancedAi {
+    let mut ai = AdvancedAi::new();
+    ai.enable_native_deployment();
+    ai.retarget(VictoryTarget::Science);
+    ai.enable_tournament_ballots();
+    ai.set_rival_leaves_the_statue();
+    ai.set_rival_votes_host_world_leader(seed);
+    ai.set_rival_races_for_the_prophet(seed, offset);
+    ai.set_rival_knows_the_drawn_tree();
+    ai.set_rival_leaves_fertility_rites();
+    ai.set_rival_guards_no_faith();
+    ai.set_rival_scouts();
+    ai.set_rival_city_pace(if offset == 0 { 2 } else { 0 });
+    ai
+}
+
+struct BoxSeat(Box<dyn Ai + Send>);
+
+impl Ai for BoxSeat {
+    fn take_turn(&mut self, g: &mut Game, pid: usize) {
+        self.0.take_turn(g, pid);
+    }
+    fn uses_player_observation(&self) -> bool {
+        self.0.uses_player_observation()
+    }
+}
+
 /// What every table of a run shares.
 struct Tables {
     agents: Vec<String>,
+    field: Field,
     players: usize,
     turns: u32,
     until: u32,
     victories: VictoryConditions,
+}
+
+fn play_deity_no_diplo(tables: &Tables, seed: u64, index: usize) -> Vec<Value> {
+    let players = 6usize;
+    let map_step = index / tables.agents.len();
+    let measured = map_step % players;
+    let agent_name = &tables.agents[index % tables.agents.len()];
+    let size = MapSize::for_players(players);
+
+    let mut setup = GameOptions::new(
+        players,
+        size.width,
+        size.height,
+        seed,
+        tables.turns,
+        size.default_city_states,
+    );
+    setup.speed = "online".to_string();
+    setup.difficulty = "deity".to_string();
+    setup.barbarian_difficulty = "deity".to_string();
+    setup.fixed_barbarian_level = true;
+    setup.map_script = MapScript::Continents;
+    setup.victory_conditions = tables.victories;
+    setup.handicap_exempt = BTreeSet::from([measured]);
+    setup.ai_yield_rung = Some("emperor".to_string());
+    setup.ai_space_project_cost_pct = Some(700);
+    setup.ai_yield_curve = Some(Default::default());
+    setup.ai_space_tech_floor = Some(57);
+    setup.ai_leaves_the_statue = true;
+
+    let mut game = Game::new_with(setup);
+    game.congress_host_joiners = BTreeSet::from([measured]);
+
+    let host = HostTactics {
+        seed,
+        victims: vec![measured],
+        gate: true,
+        rates: FIRAXIS_RATES,
+    };
+    let pace = Pace {
+        pct: 100,
+        walls_pct: None,
+        seed,
+        targets: vec![measured],
+        opening: true,
+        own_wars: false,
+        live_army: false,
+        moods: false,
+        peace_rate: None,
+    };
+
+    let mut fleet: Vec<HostTacticsSeat<BoxSeat>> = game
+        .players
+        .iter()
+        .map(|player| {
+            if !player.is_major() {
+                HostTacticsSeat::new(BoxSeat(Box::new(BasicAi::new())), None)
+            } else if player.id == measured {
+                let seat = parse_agent(agent_name)
+                    .expect("checked before the first table")
+                    .0;
+                HostTacticsSeat::new(BoxSeat(seat), None)
+            } else {
+                let offset = (player.id + players - measured - 1) % players;
+                let rival = build_deity_no_diplo_rival(seed, offset);
+                let paced = PacedSeat::new(rival, Some(pace.clone()));
+                HostTacticsSeat::new(BoxSeat(Box::new(paced)), Some(host.clone()))
+            }
+        })
+        .collect();
+
+    let mut ledger = Ledger::default();
+    let mut crew = Crew::default();
+    let mut marks: Vec<Value> = Vec::new();
+    let mut learned: BTreeMap<&str, u32> = BTreeMap::new();
+    let stop_at = (tables.until < u32::MAX).then_some(tables.until);
+    run_game_until(&mut game, &mut fleet, stop_at, |g| {
+        for cid in g.player_city_ids(measured) {
+            let made = g.city_yields(cid).production;
+            ledger.total += made;
+            let waiting = ledger.unplaced.entry(cid).or_default();
+            *waiting += made;
+            if let Some(item) = g.cities[&cid].queue.first() {
+                let made = std::mem::take(waiting);
+                *ledger.spent.entry(kind(g, item)).or_default() += made;
+            }
+        }
+        for step in STEPS {
+            let known = g.players[measured].techs.iter().any(|name| name == step)
+                || g.players[measured].civics.iter().any(|name| name == step);
+            if known && !learned.contains_key(step) {
+                learned.insert(step, g.turn);
+            }
+        }
+        crew.watch(g, measured);
+        if MARKS.contains(&g.turn) {
+            marks.push(sample(g, measured, &ledger, &crew));
+        }
+    });
+    let total: i64 = (0..players).map(|pid| game.score(pid).max(0)).sum();
+    vec![json!({
+        "seed": seed,
+        "seat": measured,
+        "field": "deity-no-diplo",
+        "agent": agent_name,
+        "civ": game.players[measured].civ,
+        "won": game.winner == Some(measured),
+        "victory": game.victory_type,
+        "end_turn": game.turn,
+        "alive": game.players[measured].alive,
+        "score_share": game.score(measured).max(0) as f64 / total.max(1) as f64,
+        "learned": learned,
+        "marks": marks,
+    })]
 }
 
 fn play(tables: &Tables, seed: u64, index: usize) -> Vec<Value> {
@@ -554,10 +834,17 @@ fn main() {
     if let Some(path) = text(&args, "--read") {
         return read(&path, text(&args, "--against"));
     }
+    let field = Field::parse(text(&args, "--field").as_deref()).unwrap_or_else(|why| {
+        eprintln!("{why}");
+        std::process::exit(2);
+    });
     let agents: Vec<String> = text(&args, "--agents")
-        .unwrap_or_else(|| "jack".to_string())
+        .unwrap_or_else(|| match field {
+            Field::Prince => "jack".to_string(),
+            Field::DeityNoDiplo => "live-religion,live-science".to_string(),
+        })
         .split(',')
-        .map(|name| match strategies::build_named(name) {
+        .map(|name| match parse_agent(name) {
             Ok((_, written)) => written,
             Err(why) => {
                 eprintln!("{name}: {why}");
@@ -567,7 +854,14 @@ fn main() {
         .collect();
     let games = number(&args, "--games", 12) as usize;
     let seed = number(&args, "--start-seed", 1);
-    let victories = text(&args, "--victories").map_or_else(VictoryConditions::default, |list| {
+    let default_victories = || match field {
+        Field::Prince => VictoryConditions::default(),
+        Field::DeityNoDiplo => {
+            VictoryConditions::parse("domination,science,culture,religious,score")
+                .expect("deity-no-diplo victories")
+        }
+    };
+    let victories = text(&args, "--victories").map_or_else(default_victories, |list| {
         VictoryConditions::parse(&list).unwrap_or_else(|why| {
             eprintln!("--victories: {why}");
             std::process::exit(2);
@@ -575,6 +869,7 @@ fn main() {
     });
     let tables = Tables {
         agents,
+        field,
         players: number(&args, "--players", 6) as usize,
         turns: number(&args, "--turns", u64::from(TURNS)) as u32,
         until: number(&args, "--until", u64::from(u32::MAX)) as u32,
@@ -588,10 +883,50 @@ fn main() {
     let file = std::sync::Mutex::new(std::fs::File::create(&out).expect("--out opens"));
     parallel::map(games, jobs, |index| {
         let map = seed + (index / tables.agents.len()) as u64;
-        let rows = play(&tables, map, index);
+        let rows = match tables.field {
+            Field::Prince => play(&tables, map, index),
+            Field::DeityNoDiplo => play_deity_no_diplo(&tables, map, index),
+        };
         let mut file = file.lock().expect("no table panicked");
         for row in rows {
             writeln!(file, "{row}").expect("the row is written");
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_agent, parse_force_tags, Field};
+
+    #[test]
+    fn field_parser_accepts_prince_and_deity_no_diplo() {
+        assert_eq!(Field::parse(None).unwrap(), Field::Prince);
+        assert_eq!(Field::parse(Some("prince")).unwrap(), Field::Prince);
+        assert_eq!(
+            Field::parse(Some("deity-no-diplo")).unwrap(),
+            Field::DeityNoDiplo
+        );
+        assert!(Field::parse(Some("unknown")).is_err());
+    }
+
+    #[test]
+    fn parse_force_tags_splits_commas_newlines_and_comments() {
+        let parsed = parse_force_tags("alpha, beta # note\ngamma\n# full comment\ndelta");
+        assert_eq!(parsed, vec!["alpha", "beta", "gamma", "delta"]);
+    }
+
+    #[test]
+    fn parse_agent_builds_live_lanes_switches_and_named_strategies() {
+        let (_, sci) = parse_agent("live-science").expect("live-science");
+        assert_eq!(sci, "live-science");
+
+        let (_, rel) =
+            parse_agent("live-religious!builder-before-the-army-2").expect("live-religion switch");
+        assert_eq!(rel, "live-religion!builder-before-the-army-2");
+
+        let (_, jack) = parse_agent("jack").expect("jack");
+        assert_eq!(jack, "jack");
+
+        assert!(parse_agent("live-science+not-a-real-gene-tag").is_err());
+    }
 }
