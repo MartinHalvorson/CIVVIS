@@ -25,6 +25,10 @@
 //! brings no launch nearer after that, and the Faith is better kept. City
 //! projects are not steered at the class: only the buyer reads this.
 //! Off, nothing changes. Grep the journal for `Buying out the admiral race`.
+//!
+//! The gene alone switches it, on large tables without Barbarians too: its
+//! paired test is played there, and arming the rule in code would leave that
+//! test no side without it. `deploy/large-table-force-on.txt` can arm it live.
 
 use super::*;
 
@@ -41,7 +45,7 @@ impl AdvancedAi {
         pid: usize,
         kind: &str,
     ) -> bool {
-        (self.free_technologies_count_as_science || self.large_no_barbarians_planning_game(g))
+        self.free_technologies_count_as_science
             && Self::gives_free_technologies(g, pid, kind)
             && Self::space_race_asks_for_a_technology(g, pid)
     }
