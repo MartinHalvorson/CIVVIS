@@ -493,3 +493,42 @@ fn religion_founder_protects_simultaneum_and_scripture_from_builder_cards_orders
         "frozen rival preserves legacy Builder-ahead-of-Simultaneum ordering"
     );
 }
+
+#[test]
+fn republican_legacy_spares_raid_card_during_imminent_major_pillage() {
+    let mut g = one_amenity_short("raid");
+    let enemy_cid = g.found_city_for(1, (14, 8), None);
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    g.at_war.insert((0, 1));
+    g.players[0]
+        .civics
+        .insert(crate::name!("military_training"));
+    let mine_pos = g
+        .nbrs((14, 8))
+        .into_iter()
+        .find(|p| g.map.get(*p).is_some_and(|t| !g.rules.is_water(t)))
+        .unwrap();
+    {
+        let tile = g.map.tiles.get_mut(&mine_pos).unwrap();
+        tile.owner_city = Some(enemy_cid);
+        tile.terrain = crate::name!("grassland");
+        tile.improvement = Some(crate::name!("mine"));
+        tile.pillaged = false;
+    }
+    g.players[0].explored.insert(mine_pos);
+    g.players[0].turn_visible.insert(mine_pos);
+    g.spawn_unit("knight", 0, mine_pos);
+    g.board_written();
+
+    let mut ai = science_seat(true);
+    let now = ai.policy_outlook(&g, 0, GrandStrategy::Science);
+    let mut deck = ai.wanted_cards(&g, &now);
+    deck.cards.insert(0, "raid");
+    ai.measure_the_legacy(&mut g, &now, &mut deck);
+    assert_eq!(
+        AdvancedAi::legacy_takes_the_seat(&deck, "raid"),
+        Some(false),
+        "Republican Legacy must not evict Raid while a unit stands ready to harvest enemy plunder"
+    );
+}

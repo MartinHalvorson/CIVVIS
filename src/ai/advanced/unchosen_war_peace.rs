@@ -285,6 +285,9 @@ impl AdvancedAi {
             _ if !host_frame && g.peace_available_at(pid, rival).is_some() => {
                 Some("host minimum war duration has not passed")
             }
+            _ if self.imminent_counter_city_capture(g, pid, rival, plan) => {
+                Some("an imminent counter-capture breach is in reach")
+            }
             _ if !peaceful_lane
                 && !(self.plays_planning_rules()
                     && outgunned
@@ -345,6 +348,59 @@ impl AdvancedAi {
         } else {
             None
         }
+    }
+
+    /// True when a non-Religion planning seat has already repelled `rival`'s
+    /// unchosen invasion (`!outgunned`, no home threat) and stands within 2
+    /// tiles of a visible breached, damaged city of `rival` with local melee
+    /// superiority to finish the capture before offering white peace.
+    fn imminent_counter_city_capture(
+        &self,
+        g: &Game,
+        pid: usize,
+        rival: usize,
+        plan: &StrategicPlan,
+    ) -> bool {
+        if !self.plays_planning_rules()
+            || self.active_victory_target(g) == Some(VictoryTarget::Religion)
+            || plan.strategy == GrandStrategy::Recovery
+            || plan.threatened_city.is_some()
+            || Self::our_cities_falling(g, pid)
+            || g.military_power(pid) < g.military_power(rival) * UNCHOSEN_SIEGE_KEEP_RATIO
+        {
+            return false;
+        }
+        g.player_city_ids(rival).into_iter().any(|cid| {
+            let city = &g.cities[&cid];
+            if city.wall_hp > 0 || city.hp > 120 || !g.player_can_see(pid, city.pos) {
+                return false;
+            }
+            let mut has_melee_taker = false;
+            let mut our_local_strength = 0.0;
+            let mut their_local_strength = 0.0;
+            for u in g.units.values() {
+                let spec = &g.rules.units[u.kind];
+                if spec.class != "military" || spec.domain.as_deref() == Some("air") {
+                    continue;
+                }
+                if u.owner == pid {
+                    let dist = g.wdist_capped(u.pos, city.pos, 3);
+                    if dist <= 3 {
+                        our_local_strength +=
+                            g.unit_strength(u, false) * f64::from(u.hp.clamp(0, 100)) / 100.0;
+                        if dist <= 2 && u.hp >= 45 && spec.is_melee_capable() && !g.is_embarked(u) {
+                            has_melee_taker = true;
+                        }
+                    }
+                } else if u.owner == rival && g.unit_visible_to(u.id, pid) {
+                    if g.wdist_capped(u.pos, city.pos, 2) <= 2 {
+                        their_local_strength +=
+                            g.unit_strength(u, false) * f64::from(u.hp.clamp(0, 100)) / 100.0;
+                    }
+                }
+            }
+            has_melee_taker && our_local_strength > their_local_strength
+        })
     }
 
     /// `peace-waits-for-the-host-minimum`: the observed age of the war

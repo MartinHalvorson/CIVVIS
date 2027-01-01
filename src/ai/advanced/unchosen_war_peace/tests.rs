@@ -612,3 +612,54 @@ fn outgunned_planning_science_seat_at_city_cap_still_offers_early_peace_with_fro
         "frozen rival preserves legacy city-count block"
     );
 }
+
+#[test]
+fn counter_attacking_science_seat_finishes_breached_rival_city_before_offering_peace() {
+    let (mut g, mut plan) = two_majors();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_unchosen_war_takes_the_first_peace();
+    ai.observe_unchosen_wars(&g, 0);
+    g.turn += 1;
+    g.at_war.insert((0, 1));
+    let declared = g.turn;
+    watch(&mut ai, &mut g, UNCHOSEN_WAR_PEACE_AGE);
+
+    let rival_cid = g.player_city_ids(1)[0];
+    let rival_pos = g.cities[&rival_cid].pos;
+    g.players[0].explored.insert(rival_pos);
+    g.players[0].turn_visible.insert(rival_pos);
+    g.cities.get_mut(&rival_cid).unwrap().wall_hp = 0;
+    g.cities.get_mut(&rival_cid).unwrap().hp = 55;
+    let stand = g
+        .nbrs(rival_pos)
+        .into_iter()
+        .find(|p| g.map.get(*p).is_some_and(|t| !g.rules.is_water(t)))
+        .unwrap();
+    for _ in 0..3 {
+        g.spawn_test_unit("knight", 0, stand);
+    }
+    plan.desired_cities = g.player_city_ids(0).len();
+    plan.strategy = GrandStrategy::Science;
+
+    assert_eq!(
+        ai.unchosen_war_peace_since(&g, 0, 1, &plan),
+        None,
+        "planning Science seat holds white peace to finish capturing a breached 55-HP rival city"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.unchosen_war_peace_since(&g, 0, 1, &plan),
+        None,
+        "frozen rival also blocks via legacy city-count / feasibility"
+    );
+
+    // Once the rival city still has standing walls, white peace resumes immediately.
+    g.cities.get_mut(&rival_cid).unwrap().wall_hp = 80;
+    assert_eq!(
+        ai.unchosen_war_peace_since(&g, 0, 1, &plan),
+        Some(declared),
+        "walled rival city does not block Science seat white peace"
+    );
+}

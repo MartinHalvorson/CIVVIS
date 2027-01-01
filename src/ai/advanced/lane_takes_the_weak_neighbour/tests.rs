@@ -312,3 +312,40 @@ fn it_leaves_from_one_and_a_half_times_the_neighbours_army() {
         }
     }
 }
+
+#[test]
+fn trailing_or_no_diplo_science_seat_opens_early_snowball_window_with_frozen_parity() {
+    let (mut g, mut ai) = board(VictoryTarget::Science);
+    g.turn = g.standard_duration(EARLY_SCIENCE_SNOWBALL_MIN_TURN);
+    power(&mut g, [170.0, 100.0, 400.0]);
+
+    // With Diplomatic Victory enabled and 0 tech deficit, waits for WEAK_NEIGHBOUR_MIN_TURN.
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(aim(&ai), (Some(VictoryTarget::Science), None));
+
+    // With Diplomatic Victory closed, opens the early Turn-67 Online snowball window.
+    g.victory_conditions.diplomatic = false;
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    frozen.take_the_weak_neighbour(&g, 0);
+    assert_eq!(
+        aim(&frozen),
+        (Some(VictoryTarget::Science), None),
+        "frozen rival waits for standard turn 150"
+    );
+
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(
+        aim(&ai),
+        CAMPAIGN,
+        "no-Diplo planning Science seat absorbs 1.7x weaker neighbor at early window"
+    );
+
+    // Culture seat still waits for standard turn 150 even when Diplomatic Victory is closed.
+    let (mut c_g, mut c_ai) = board(VictoryTarget::Culture);
+    c_g.turn = c_g.standard_duration(EARLY_SCIENCE_SNOWBALL_MIN_TURN);
+    c_g.victory_conditions.diplomatic = false;
+    power(&mut c_g, [170.0, 100.0, 400.0]);
+    c_ai.take_the_weak_neighbour(&c_g, 0);
+    assert_eq!(aim(&c_ai), (Some(VictoryTarget::Culture), None));
+}
