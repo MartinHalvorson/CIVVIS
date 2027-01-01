@@ -325,6 +325,25 @@ assert(h:offer({{RIVAL, C, 0, 0, 7}, {ME, G, 9}}):match("^ACCEPTED"))
 -- A Corporation's Product neither.
 assert(h:offer({{RIVAL, W, 0, 0, 1}, {ME, G, 1}}):match("^REJECTED"))
 assert(h:offer({{RIVAL, W, 0, 0, 1}, {ME, G, 9}}):match("^ACCEPTED"))
+-- And when the rival is the one to get a Product or its captured Spy, Civ VI's AI decides as well. It was refused at any sum.
+local S = kinds.CAPTIVE
+for _, mine in ipairs({{ME, W, 0, 0, 1}, {ME, S, 0, 0, 1}}) do
+    for _, deal in ipairs({{{RIVAL, G, 1}}, {{RIVAL, G, 200}}, {{RIVAL, G, 5, 30}}, {{RIVAL, S, 0, 0, 2}}, {{RIVAL, W, 0, 0, 1}}, {{RIVAL, C, 0, 0, 7}}}) do
+        deal[#deal+1] = mine
+        assert(h:offer(deal):match("^ACCEPTED"), "the game's word stands")
+        h:offer(deal)
+        local ours = h:terms()
+        h.ours = false
+        h:offer(deal)
+        same(ours, h:terms())
+        h.ours = true
+    end
+    -- With goods of ours that have a price the deal has to be fair, and a stranger still borrows no more than it may.
+    for _, goods in ipairs({{RIVAL, F, 20}, {RIVAL, R, 1, 30, FURS}, {RIVAL, R, 10, 0, IRON}, {RIVAL, W, 0, 0, 2}, {RIVAL, A, 0, 30, pacts.OPEN_BORDERS}}) do
+        assert(h:offer({goods, mine, {ME, G, 1}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"), "no cover for underpriced goods")
+    end
+    assert(h:offer({{RIVAL, G, 300}, mine, {ME, G, 20, 30}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"), "nor for a loan")
+end
 
 -- A Great Work costs most on the way to a Culture victory. The mod remembers the plan of a rival it plays itself.
 local book = {{RIVAL, W, 0, 0, 2}, {ME, G, 1}}
