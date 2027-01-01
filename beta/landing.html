@@ -413,14 +413,14 @@
   @media (min-width: 760px) {
     .site-nav { flex: 1 1 auto; gap: 8px; }
   }
-  @media (max-width: 1059px) {
+  @media (max-width: 1139px) {
     .utility-link.is-github small { display: none; }
     .utility-link { padding-inline: 8px; }
   }
-  @media (max-width: 929px) {
+  @media (max-width: 1023px) {
     .site-header, .site-nav, .utility-nav { gap: 6px; }
     .site-nav > .site-link, .site-folder > .site-link { padding-inline: 5px; letter-spacing: normal; }
-    #report-open { max-width: 148px; white-space: normal; text-wrap: balance; }
+    #report-open { max-width: 148px; font-size: 11.5px; white-space: normal; text-wrap: balance; }
   }
   @media (max-width: 759px) {
     .site-header { padding-block: 12px; }
@@ -431,13 +431,16 @@
     .site-lockup { display: block; }
     .site-tagline { text-wrap: balance; }
   }
-  @media (max-width: 559px) {
+  @media (max-width: 559px), (min-width: 760px) and (max-width: 859px) {
     .site-nav > .site-link, .site-folder > .site-link { padding-inline: 3px; font-size: 10px; }
     .site-header .utility-link { font-size: 12px; gap: 4px; padding-inline: 5px; }
     .site-header .utility-link svg { width: 15px; height: 15px; }
-    #report-open { flex-basis: 108px; font-size: 11px; }
+    #report-open { font-size: 11px; }
   }
-  @media (max-width: 359px) {
+  @media (max-width: 559px) {
+    #report-open { flex-basis: 108px; }
+  }
+  @media (max-width: 379px) {
     .site-header { padding-inline: 8px; }
     .site-nav { gap: 4px; }
     .site-nav > .site-link, .site-folder > .site-link { padding-inline: 1px; }

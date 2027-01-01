@@ -1315,10 +1315,15 @@ class Drawn(unittest.TestCase):
             fits: boxes.every(box => box.bottom <= brand.top && box.left >= 0 && box.right <= document.documentElement.clientWidth)
               && buttons.every(button => button.scrollWidth <= button.clientWidth + 1),
           }; })()"""
-        for width in (390, 760, 960, 1024, 1060, 1280):
+        for width in (390, 760, 860, 960, 1024, 1060, 1140, 1280):
             seen = self.opened("home", width, probe)
             self.assertEqual(seen, {"count": 8, "rows": 2 if width == 390 else 1,
                                     "heights": 1, "fits": True}, width)
+            if width == 760:
+                # Overlay scrollbars on a Mac leave more room than a desktop
+                # scrollbar. Check the same row with that space reserved.
+                self.dev.evaluate('document.querySelector(".site-header").style.maxWidth = "calc(100vw - 16px)"')
+                self.assertEqual(self.dev.evaluate(probe), seen)
 
     def test_daily_table_headers_have_tooltips(self):
         for col in ("Day (UTC)", "Games that day", "Games in the 7 days to it"):
