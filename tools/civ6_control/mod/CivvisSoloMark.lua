@@ -153,17 +153,6 @@ function gaze.selected()
 	local unit = UI.GetHeadSelectedUnit and UI.GetHeadSelectedUnit();
 	return city and city:GetID() or false, unit and unit:GetID() or false;
 end
--- Whether the map moves in the person's own turn, or did a quarter of a second ago: a pan
--- or a zoom shows a late draw more than anything else.
-function gaze.drift(dt)
-	local wx, wy = UI.GetMapLookAtWorldTarget();
-	local zoom = UI.GetMapZoom and UI.GetMapZoom();
-	local was = gaze.own or {};
-	gaze.own = { wx = wx, wy = wy, zoom = zoom, left = math.max(0, (was.left or 0) - dt) };
-	if was.wx and wx and math.abs(wx - was.wx) + math.abs(wy - was.wy) > 0.01
-			or was.zoom and zoom and math.abs(zoom - was.zoom) > 0.0001 then gaze.own.left = 0.25; end
-	return gaze.own.left > 0;
-end
 function gaze.watch(open, dt)
 	gaze.left = math.max(0, gaze.left - dt);
 	if gaze.battle and open and gaze.battle.open ~= open then
@@ -2012,10 +2001,7 @@ ContextPtr:SetUpdate(function(dt)
 	end
 	if told ~= nil and told ~= open then told = nil; Controls.Notice:SetHide(true); end
 	if type(open) ~= "table" then
-		if cfg.SoloEmbedded == true then
-			local ok, moved = pcall(gaze.drift, dt);
-			CivvisEmbedded.advance(nil, dt, ok and moved);
-		end
+		if cfg.SoloEmbedded == true then CivvisEmbedded.advance(nil, dt); end
 		since, seat = nil, nil;
 		if home() == nil then return; end
 		pcall(handedBack, dt);

@@ -367,12 +367,11 @@ do
 			calm = mean;
 			share = math.min(share, cap());
 		end
-		local function allowance(dt, moving)
+		-- A moving map makes no difference: the draws measured for all this were those of a map
+		-- that was panned all through the person's turn.
+		local function allowance(dt)
 			-- A turn opens with a burst of its own.
 			if hush > 0 then hush, doubt = hush - dt, nil; anew(); return; end
-			-- Draws of a moving map have a length of their own, and but little work in them. It
-			-- can move from a turn's first draw to its last, so the pace of an earlier turn will do.
-			if moving then return (calm or learned) and math.min(share, 0.004); end
 			seen[#seen + 1] = dt;
 			local slow = calm ~= nil and calm > SLOW;
 			if calm == nil or stretches >= 6 then
@@ -687,7 +686,7 @@ do
 			if ok and busy and not (open and open.quiet == "closed") then
 				return slow and 0.018 or open and hasty(open) and 0.010 or 0.004;
 			end
-			return slow and not moving and math.max(0.018, math.min(slowSlice, 0.9 * beat)) or 0.018;
+			return slow and open and not moving and math.max(0.018, math.min(slowSlice, 0.9 * beat)) or 0.018;
 		end
 		-- What the person's turn was good for, in the log of an automated game: its draws, how
 		-- long one took without work, the share at the end, and the seconds worked in all.
@@ -726,18 +725,18 @@ do
 						if (workers[id].turn or turn) < turn and not resting(id) and Players[id]:IsAlive() then return; end
 					end
 					local from = seconds();
-					ahead(turn + 1, gap(nil, moving), nil, true);
+					ahead(turn + 1, gap(), nil, true);
 					spent = from and (seconds() or from) - from;
 					return;
 				end
-				local time = allowance(dt, moving);
+				local time = allowance(dt);
 				early = early or { turn = turn, draws = 0, worked = 0 };
 				early.draws = early.draws + 1;
 				if time then
 					local from = seconds();
 					ahead(turn, time);
 					spent = from and (seconds() or from) - from;
-					if not moving then used, given = used + (spent or 0), given + time; end
+					used, given = used + (spent or 0), given + time;
 					early.worked = early.worked + (spent or 0);
 				end
 			end

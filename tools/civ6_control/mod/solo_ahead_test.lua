@@ -1178,10 +1178,6 @@ do
 	most, still = held(313)
 	check("more where the display does not mind", most > 0.009 and most < 0.0112, true)
 	check("a stretch of every seven is left alone", still, 25)
-	h.moving = true
-	most = held(300)
-	check("less while the map moves", most < 0.0052, true)
-	h.moving = false
 	-- A display that shows a draw a beat late once its work passes four milliseconds.
 	local late
 	most, still, late = held(3600, function(work) return work > 0.0045 and 1 / 30 or 1 / 60 end)
@@ -1224,8 +1220,7 @@ do
 				local seat = h.active
 				h.active = 1; h.draws_(3); h.active = seat
 			end
-			h.moving = part[4]
-			h.work, h.enough = 10 ^ 9, part[5]
+			h.work, h.enough = 10 ^ 9, part[4]
 			local draws, work, time, worst, long, much, since = 0, 0, 0, 0, 0, 0, h.now
 			while h.now - since < seconds_ do
 				local at, dt = h.now, last or took(0)
@@ -1252,14 +1247,9 @@ do
 	check("there as well it gets on", p[2].share > 0.1, true)
 	p = slow({ 120, chip(0.039) }, { 12, chip(0.039), true }, { 12, card(0.039), true })
 	check("what was learned holds in the next turn", p[2].mean < 0.039 * 1.26 and p[2].long <= 1, true)
-	-- Nothing is learned while the map moves, or while there is nothing to plan: the share
-	-- that was never tried is not there when the work comes back.
-	p = slow({ 40, chip(0.039) }, { 30, chip(0.039), false, true }, { 30, chip(0.039) })
-	check("a long pan: little work in its draws", p[2].mean < 0.039 + 0.0055, true)
-	check("and but one draw much longer after it, where a plan begins", p[3].much <= 1, true)
-	p = slow({ 40, chip(0.039) }, { 20, chip(0.039), true, true })
-	check("a map that moves all turn long leaves a little", p[2].share > 0.07 and p[2].share < 0.12, true)
-	p = slow({ 40, chip(0.039) }, { 90, chip(0.039), false, false, true }, { 30, chip(0.039), "new" })
+	-- Nothing is learned while there is nothing to plan: a share that was never tried is not
+	-- there when the work comes back.
+	p = slow({ 40, chip(0.039) }, { 90, chip(0.039), false, true }, { 30, chip(0.039), "new" })
 	check("a long turn without work", p[2].share < 0.02, true)
 	check("and but three after that, the parts of a board", p[3].much, 3)
 	-- The same computer with a fan that keeps up again, and then a hot one.

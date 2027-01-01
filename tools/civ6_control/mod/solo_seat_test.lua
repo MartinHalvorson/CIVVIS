@@ -3362,26 +3362,6 @@ do
 	assert(count == 4)
 end
 
--- The planner works less in a draw while the map moves, in the person's own turn as well.
-do
-	local h = game(0, {embedded=true, lineup="site"})
-	fire(h.hooks.loaded)
-	local x, zoom, told = 100, .7, nil
-	h.shared.UI.GetMapLookAtWorldTarget = function() return x, 50 end
-	h.shared.UI.GetMapZoom = function() return zoom end
-	local advance = h.scheduler.advance
-	h.scheduler.advance = function(open, dt, moving)
-		assert(open == nil); told = moving
-		return advance(open, dt, moving)
-	end
-	local function draw(count) for _ = 1, count or 1 do h.frame(1 / 60) end return told end
-	draw(30); assert(not draw(), "the map stands still")
-	x = 101; assert(draw(), "a pan"); assert(draw(5), "its next draws"); assert(not draw(20), "and it rests")
-	zoom = .71; assert(draw(), "a zoom"); assert(not draw(30))
-	h.shared.UI.GetMapLookAtWorldTarget = function() error("no camera") end
-	assert(not draw(), "no camera, no harm")
-end
-
 -- An older named app still owns its earlier handoff protocol.
 do
 	local h = game(0, {app=true, legacy=true, age=1, lineup="mixed"})
