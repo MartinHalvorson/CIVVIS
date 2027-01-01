@@ -768,15 +768,18 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- plans were made again while the person waited, and as many while others moved.
 	do
 		local NEAR, HURT, REACH = 4, 10, 8;
-		local reading, plan = nil, nil;
+		local reading, plan, checking = nil, nil, nil;
 		local function each(player, list, visit)
 			local held = player[list](player);
 			if held ~= nil then for _, thing in held:Members() do visit(thing); end end
 		end
 		-- What a plan rests on, as this seat sees it. An error here means no plan.
-		local function ground(player, pid)
+		-- `pause` is asked between any two things.
+		local function ground(player, pid, pause)
 			local g = { own = {}, cities = {}, wars = {}, foes = {}, crises = {} };
+			pause = pause or function() end;
 			each(player, "GetUnits", function(unit)
+				pause();
 				local row = GameInfo.Units[unit:GetUnitType()];
 				local kind = row and row.UnitType or "?";
 				-- A Trader walks its route by itself, and a Spy its mission.
@@ -796,6 +799,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				if other and other:IsAlive() and (other:IsBarbarian() or diplomacy:IsAtWarWith(id)) then
 					g.wars[id] = true;
 					each(other, "GetUnits", function(unit)
+						pause();
 						local seen, x, y = CivvisUnitVisible(pid, unit);
 						if seen then g.foes[id .. ":" .. unit:GetID()] = { x = x, y = y, hurt = unit:GetDamage() }; end
 					end);
@@ -1149,13 +1153,29 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			return plan ~= nil and "done";
 		end
 		-- Whether the plan for the coming turn is broken already. Called by the scheduler
-		-- while another rival's orders are carried out (`renew`).
-		function CivvisSolo.stale()
+		-- while another rival's orders are carried out (`renew`), and with a `limit` of so
+		-- many seconds a draw while the person plays (`recheck`): "more" until it is known.
+		-- What changes in between is seen by the next check, or by `foresaw`.
+		function CivvisSolo.stale(limit)
 			local early, pid = plan, CivvisSolo.seat;
-			if early == nil or reading ~= nil then return false; end
+			if early == nil or reading ~= nil then checking = nil; return false; end
+			if not limit or not checking or checking.plan ~= early then
+				local read = { plan = early };
+				read.thread = coroutine.create(function()
+					return broken(early.ground, ground(Players[pid], pid, limit and function()
+						local now = CivvisK.wallSeconds();
+						if not now or not read.slice or now - read.slice >= read.limit then coroutine.yield(); end
+					end), early.turn);
+				end);
+				checking = read;
+			end
+			local read = checking;
+			read.limit, read.slice = limit, limit and CivvisK.wallSeconds();
 			CivvisSolo.looking = true;
-			local ok, why = pcall(function() return broken(early.ground, ground(Players[pid], pid), early.turn); end);
+			local ok, why = coroutine.resume(read.thread);
 			CivvisSolo.looking = nil;
+			if ok and coroutine.status(read.thread) == "suspended" then return "more"; end
+			checking = nil;
 			return ok and why ~= nil;
 		end
 		-- This seat's turn has opened (`beginTurn`, in the thread that reads its board).

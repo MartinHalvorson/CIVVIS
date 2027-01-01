@@ -380,6 +380,19 @@ do
 			w.skipped = turn;
 			if scout == w then scout = nil; end
 		end
+		-- Whether somebody has broken a plan since it was made. Then it is made again.
+		-- `limit`: in stretches of so many seconds, "more" until it is known.
+		local function check(w, turn, limit)
+			local ok, stale = pcall(w.stale, limit);
+			if ok and stale == "more" then return stale; end
+			if not ok or not stale then return false; end
+			local id = w.ahead.seat;
+			w.ahead.round = nil; -- `ahead` reads its board next
+			pcall(function()
+				Automation.Log(string.format("CIVVIS_SOLO ahead seat=%d turn=%d renewed\n", id, turn));
+			end);
+			return true;
+		end
 		-- Nobody is left to plan for this round. A plan that somebody's moves have broken
 		-- since is made again now, while another rival's orders are carried out, and not in
 		-- its own turn with everybody waiting. One seat a draw, each once while those orders
@@ -393,16 +406,89 @@ do
 				if id > current and w.stale and a and a.rows and a.round == turn and a.checked ~= at
 						and w.skipped ~= turn and not resting(id) and Players[id]:IsAlive() then
 					a.checked = at;
-					local ok, stale = pcall(w.stale);
-					if ok and stale then
-						a.round = nil; -- `ahead` reads its board next
-						pcall(function()
-							Automation.Log(string.format("CIVVIS_SOLO ahead seat=%d turn=%d renewed\n", id, turn));
-						end);
-					end
+					check(w, turn);
 					return true;
 				end
 			end
+		end
+		-- The rival whose turn comes next. What the one before it did can break its plan at
+		-- the last moment, and from there on the core is at work until its turn opens: its
+		-- board could not be read, and it began to think with everybody waiting (about 1 s,
+		-- three times a round on turns 146 to 149 with nine rivals). So its plan is looked at
+		-- as soon as the orders of the one before are done, ahead of all others, and a new
+		-- board is read before that turn is given back (`holds`). True for a draw's work.
+		local function following(open, turn)
+			open.looked = true;
+			for _, id in ipairs(order) do
+				if id > open.seat and Players[id]:IsAlive() then
+					local w = workers[id];
+					if resting(id) or not w.look or w.whole or not (w.engine or w.room) or w.skipped == turn
+							or (w.turn or turn) >= turn or (scout and scout ~= w) then return; end
+					local a = w.ahead;
+					if a and a.round == turn then
+						if not a.rows or not w.stale then return; end
+						a.checked = open.seat + 100;
+						if not check(w, turn) then return true; end
+					end
+					-- A plan under way for a later one waits (`ahead` takes it up again).
+					foresight, scout, w.chosen, w.early, open.awaits = nil, w, turn, nil, w;
+					return true;
+				end
+			end
+		end
+		-- Whether the turn of `open` is kept for the board of the next rival. A core that does
+		-- not come to rest (a message can stay pending until End Turn) is not waited for.
+		local function holds(open, dt)
+			if open.awaits == nil or scout ~= open.awaits then return false; end
+			dt = math.min(dt, 0.1);
+			if UI.IsGameCoreBusy() or UI.IsProcessingMessages() then open.stalled = (open.stalled or 0) + dt; end
+			open.held = (open.held or 0) + dt;
+			if open.held < 2 and (open.stalled or 0) < 0.3 then return true; end
+			-- It reads that board in its own turn, and the others plan on beside the core.
+			shelve(open.awaits, open.turn);
+			open.awaits = nil;
+			return false;
+		end
+		-- In the person's turn a plan that was made before it opened is looked at once, before
+		-- anybody else's is made: an emergency begins as a turn does. When all are made, each is
+		-- looked at again and again, for what the person does breaks plans as well: one every
+		-- half second, in the stretches that the person does not notice, and after each new
+		-- plan twice as long after it. A person at war breaks some with every attack.
+		local REST, due, asking = 5, 0, nil;
+		local function unsure(turn)
+			for _, id in ipairs(order) do
+				local w = workers[id];
+				local a = w.ahead;
+				if w.stale and a and a.early and a.rows and a.round == turn then a.early = nil; return w; end
+			end
+		end
+		local function again(turn)
+			local now, best = seconds(), nil;
+			if not now or (now < due and due - now < 1) then return; end
+			for _, id in ipairs(order) do
+				local w = workers[id];
+				local a = w.ahead;
+				if w.stale and a and a.rows and a.round == turn and w.skipped ~= turn and not resting(id) and Players[id]:IsAlive() then
+					if not w.remade or w.remade.turn ~= turn then w.remade = { turn = turn, rest = REST, at = now + REST }; end
+					if now >= w.remade.at and (not best or w.remade.at < best.remade.at) then best = w; end
+				end
+			end
+			due = now + 0.5;
+			if best then best.remade.at = now + best.remade.rest; end
+			return best;
+		end
+		local function recheck(turn, limit)
+			local w = asking;
+			asking = nil;
+			if not (w.ahead and w.ahead.rows and w.ahead.round == turn) then return; end
+			local found = check(w, turn, limit);
+			if found == "more" then
+				asking = w;
+			elseif found and w.remade and w.remade.turn == turn then
+				w.remade.rest = w.remade.rest * 2;
+				w.remade.at = (seconds() or 0) + w.remade.rest;
+			end
+			return true;
 		end
 		-- One draw of work for a turn that has not opened yet.
 		-- `current`: the seat whose turn it is, while its orders are carried out.
@@ -410,6 +496,10 @@ do
 		local function ahead(turn, seconds_, current, between)
 			if foresight == nil then
 				if scout and ((scout.turn or turn) >= turn or scout.chosen ~= turn) then scout = nil; end
+				if not scout and not current and not between then
+					asking = asking or unsure(turn);
+					if asking and recheck(turn, seconds_) then return true; end
+				end
 				if not scout then
 					for _, id in ipairs(order) do
 						local w = workers[id];
@@ -426,12 +516,16 @@ do
 								and w.skipped ~= turn and (w.turn or turn) < turn and not (w.ahead and w.ahead.round == turn)
 								and not (between and w.waited == turn)
 								and not resting(id) and Players[id]:IsAlive() then
-							scout, w.chosen = w, turn;
+							scout, w.chosen, w.early = w, turn, between;
 							break;
 						end
 					end
 				end
-				if not scout then return current and renew(turn, current); end
+				if not scout then
+					if current then return renew(turn, current); end
+					if not between then asking = again(turn); end
+					return asking ~= nil;
+				end
 				-- The core may be at work on what the person just asked for.
 				local busy = false;
 				pcall(function() busy = UI.IsGameCoreBusy() or UI.IsProcessingMessages(); end);
@@ -477,17 +571,52 @@ do
 			diagnostic(string.format("plan ahead failed seat=%d turn=%d", job.seat, turn), X.CivvisRivalsEngine);
 			return true;
 		end
-		-- How long planning for later may take of a draw when the person waits anyway. The
-		-- core takes one request a draw, so as long as it is at work a longer draw makes
-		-- every order of the rival whose turn it is wait: with 18 ms for the planner nine
-		-- rivals' orders took 2.5 s a round longer than with none (turns 146 to 149, this
-		-- Mac at 120 draws a second). A few milliseconds fit in what a draw has to spare.
-		-- Once its turn is given back no order waits, and the core opens the next one as
-		-- quickly beside 18 ms as beside 4 (475 and 505 ms).
-		local function gap(open)
-			if open and open.quiet == "closed" then return 0.018; end
+		-- How long a draw takes here without our work in it: the second shortest of the last
+		-- eight, each less what we took of it (`spent`).
+		local beats, beat, spent = {}, 0, nil;
+		local function pace(dt)
+			table.insert(beats, 1, math.max(0, dt - (spent or 0)));
+			beats[9], spent = nil, nil;
+			local low, second = math.huge, math.huge;
+			for _, one in ipairs(beats) do
+				if one < low then low, second = one, low; elseif one < second then second = one; end
+			end
+			beat = second < math.huge and second or low;
+		end
+		-- Whether the rival whose turn comes next still waits for its plan.
+		local function hasty(open)
+			for _, id in ipairs(order) do
+				if id > open.seat and Players[id]:IsAlive() then
+					local w = workers[id];
+					local a = w.ahead;
+					return not resting(id) and w.look ~= nil and w.skipped ~= open.turn and not (a and a.rows and a.round == open.turn);
+				end
+			end
+			return false;
+		end
+		-- How long planning for later may take of a draw when the person waits anyway. Scripts
+		-- of the interface and the core share one lock, and the core needs it for every order:
+		-- beside 0, 6, 12, 20 and 30 ms of ours in each draw an order took it 12, 17, 23, 31
+		-- and 46 ms, while the length of a draw alone made no difference (turns 145 to 149,
+		-- nine rivals, this Mac). Opening the next turn took it 0.46, 0.52, 0.58, 0.69 and
+		-- 0.71 s. So orders get short stretches beside them, longer ones if the next rival has
+		-- no plan yet and everybody would wait for it, and the next turn's opening long ones.
+		--
+		-- On a slow computer an order takes the core 50 ms and a plan 7 s, so a stretch costs
+		-- little and saves much: with 4 ms a draw 25 of 32 plans were unfinished as their turn
+		-- opened (the same game with a processor 4.5 times slower). There it is as long as a
+		-- draw without it, and twice that, as in a rival's own turn (`window`), while nothing
+		-- waits and the map stands still.
+		local function gap(open, moving)
+			local opening = not open or open.quiet == "closed";
+			if beat > 0.020 and query and (foresight or scout) then
+				if opening and not moving then return math.min(stillSlice, 2 * beat); end
+				return math.min(slowSlice, beat);
+			end
+			if open and opening then return 0.018; end
 			local ok, busy = pcall(UI.IsGameCoreBusy);
-			return ok and busy and 0.004 or 0.018;
+			if not (ok and busy) then return 0.018; end
+			return open and hasty(open) and 0.010 or 0.004;
 		end
 		local function idly(open, dt, moving)
 			if not order[1] then return; end
@@ -497,7 +626,10 @@ do
 				-- No more of a draw than a rival's own planning takes on a fast display
 				-- (`window`): here orders and the next turn's start wait for the draws. A
 				-- person whose turns take ten seconds leaves most plans to this part.
-				ahead(open.turn, gap(open), open.seat);
+				if open.close and not open.looked and following(open, open.turn) then return; end
+				local from = seconds();
+				ahead(open.turn, gap(open, moving), open.seat);
+				spent = from and (seconds() or from) - from;
 			else
 				local turn, me = Game.GetCurrentGameTurn(), Game.GetLocalPlayer();
 				local known = type(turn) == "number" and me and me >= 0 and not workers[me];
@@ -511,7 +643,9 @@ do
 					for _, id in ipairs(order) do
 						if (workers[id].turn or turn) < turn and not resting(id) and Players[id]:IsAlive() then return; end
 					end
-					ahead(turn + 1, gap(), nil, true);
+					local from = seconds();
+					ahead(turn + 1, gap(nil, moving), nil, true);
+					spent = from and (seconds() or from) - from;
 					return;
 				end
 				local time = allowance(dt, moving);
@@ -522,6 +656,7 @@ do
 		end
 		local function advance(open, dt, moving)
 			if not live() then return; end
+			pace(dt);
 			if pending and (pending.open ~= open or open.close
 					or (open.turn ~= pending.turn + late() and not pending.spoilt)) then
 				fail(pending.open.seat, "turn changed while deciding");
@@ -590,7 +725,7 @@ do
 			end
 			if open.close then
 				stage = "closing";
-				idly(open, dt);
+				idly(open, dt, moving);
 				return;
 			end
 			frames = frames + 1;
@@ -695,7 +830,7 @@ do
 			if working > 120 and not dispatched then stop("time limit"); return; end
 			if working > 120 or idle > 40 or executing > 300 or frames > 15000 then fail(open.seat, "time limit", true); return; end
 			if not request then
-				if times.looks > 0 then stage = "last"; idly(open, dt); end
+				if times.looks > 0 then stage = "last"; idly(open, dt, moving); end
 				if progressed then progressed, open.embeddedProgressed = false, nil; return true; end
 				return;
 			end
@@ -771,6 +906,7 @@ do
 			decisionBudget = request.owner.engine and limit;
 			local resumed, result = co.resume(request.thread, request);
 			if not resumed then fail(open.seat, "invalid decision"); return; end
+			spent = wall and (seconds() or wall) - wall;
 			if decisionBudget then
 				request.owner.spent = request.owner.spent + decisionBudget - budget;
 			end
@@ -932,7 +1068,7 @@ do
 					w.events[0] = string.format('{"seat":%d,"turn":%d,"frame":0,"plan":"%s","format":"tsv","table":"%s","ahead":true%s}',
 						seat, payload.turn, w.plan, w.table, before and ',"undo":true' or "");
 					w.events[#w.events + 1] = "";
-					w.ahead = { owner = w, seat = seat, turn = payload.turn, frame = 0, round = turn,
+					w.ahead = { owner = w, seat = seat, turn = payload.turn, frame = 0, round = turn, early = w.early,
 						thread = co.create(run), lines = w.events, before = before };
 					w.events, w.bytes = {}, 0;
 					government(payload);
@@ -1070,6 +1206,7 @@ do
 				if not ok then stop("update error"); return; end
 				return progressed;
 			end,
+			holds = holds,
 			finishFrame = function()
 				if pending then pending.fresh = nil; end
 			end,

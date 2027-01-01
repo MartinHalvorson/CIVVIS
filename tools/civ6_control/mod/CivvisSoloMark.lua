@@ -1811,6 +1811,8 @@ local function finish(open, dt)
 	if open.marked == nil then
 		-- Marking the next seat looks up what it has open with the person.
 		if open.ending < 0.5 then return; end
+		-- The next rival's board is read first if its plan has to be made again.
+		if cfg.SoloEmbedded == true and CivvisEmbedded.holds(open, dt) then return; end
 		if working(open, 0.5) then
 			-- `quietly` waits for the same: this is a part of its time, not more of it.
 			local wait = UI.IsGameCoreBusy() and "rest" or "pending";

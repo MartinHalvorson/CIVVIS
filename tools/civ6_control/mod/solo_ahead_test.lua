@@ -25,7 +25,7 @@ local function members(list)
 	end }
 end
 
--- Seat 0 is the person, 1 and 2 are the engine's, 3 is an enemy of 1.
+-- Seat 0 is the person, 1 and 2 are the engine's, 3 is an enemy of 1 (with `set.ours` = 3 one of the engine's as well).
 local function world(set)
 	set = set or {}
 	local g = { turn = set.turn or 10, active = 0, now = 0, busy = false, asked = {}, log = {}, told = {}, starts = {}, work = 0, wars = { ["1>3"] = true },
@@ -129,9 +129,10 @@ local function world(set)
 	run("CivvisSoloEmbedded.lua", mark)
 	local s = mark.CivvisEmbedded
 	g.seats = {}
-	for id = 1, 2 do
+	local ours = set.ours == 3 and { 1, 2, 3 } or { 1, 2 }
+	for _, id in ipairs(ours) do
 		local hear = setmetatable({}, { __index = function() return { Add = function() end } end })
-		local a = context({ CivvisControlConfig = { SoloSeat = true, HotseatSeat = id, HotseatSeats = { 1, 2 } }, Events = hear, LuaEvents = hear,
+		local a = context({ CivvisControlConfig = { SoloSeat = true, HotseatSeat = id, HotseatSeats = ours }, Events = hear, LuaEvents = hear,
 			DiplomacyManager = {}, DealManager = { HasPendingDeal = function() return g.offer == id end } })
 		run("CivvisSoloSeat.lua", a)
 		local seat = { env = a, id = id, reads = 0 }
@@ -141,7 +142,7 @@ local function world(set)
 			assert(a.Game.GetLocalPlayer() == id)
 			if not seat.arrived then seat.arrived = a.CivvisSolo.looking and "early" or "in its turn"; a.CivvisSolo.channel.emit("seat", { local_player = id }, "who " .. id) end
 		end
-		a.CivvisK = { arrive = arrive, noteError = function(why) g.error = why end, wallSeconds = function() g.now = g.now + 0.0001; return 1000 + g.now end,
+		a.CivvisK = { arrive = arrive, noteError = function(why) g.error = why end, wallSeconds = function() g.now = g.now + (g.slow or 0.0001); return 1000 + g.now end,
 			speedMultiplier = function() return g.speed or 5 end }
 		a.CivvisTiles = { settledOrders = function() return not g.unsettled end }
 		function a.CivvisTiles.publish(player, pid, turn, read)
@@ -167,7 +168,8 @@ local function world(set)
 		port.loaded(not set.blind and a.CivvisSolo.look or nil, a.CivvisSolo.stale)
 		g.seats[id] = seat
 	end
-	assert(s.start({ 1, 2 }))
+	assert(s.start(ours))
+	g.holds = s.holds
 	-- One draw: the scheduler, then the open seat's agent as its poll runs it.
 	function g.draw(dt)
 		g.draws = g.draws + 1
@@ -206,7 +208,7 @@ local function world(set)
 		error("no answer")
 	end
 	function g.close(id) X.CivvisSoloOpen = nil; g.seats[id].env.CivvisSolo.played = false; g.active = nil; g.draw() end
-	function g.round() for id = 1, 2 do g.play(id); g.close(id) end; g.turn, g.active = g.turn + 1, 0 end
+	function g.round() for _, id in ipairs(ours) do g.play(id); g.close(id) end; g.turn, g.active = g.turn + 1, 0 end
 	return g
 end
 local function heads(g, from)
@@ -774,11 +776,58 @@ local asks = took()
 X.CivvisSoloOpen.quiet = "closed"
 local opens = took()
 check("a core at rest leaves most of a draw", rests > 0.015 and rests < 0.022, true)
-check("orders want short draws", works > 0.002 and works < 0.007, true)
-check("the last ones too", ends < 0.007 and asks < 0.007, true)
+check("orders want short draws, but the next rival has no plan", works > 0.009 and works < 0.012, true)
+check("the last ones too", ends > 0.009 and ends < 0.012 and asks > 0.009 and asks < 0.012, true)
 check("the next turn opens beside a long one", opens > 0.015 and opens < 0.022, true)
 g.busy, g.work = false, 0
 g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0
+
+-- The same by the computer's pace, and with a later rival's plan under way only.
+do
+	local function shares(dt, moved, moving)
+		local h = world({ ours = 3 })
+		h.unit(1, 11, 1, 5, 5); h.unit(3, 31, 1, 30, 30)
+		local two, three = h.unit(2, 41, 1, 60, 60), h.unit(3, 32, 1, 90, 90)
+		h.round()
+		h.draws_(300)
+		h.play(1)
+		h.moving = moving
+		local late = moved == 3 and three or two
+		h.work, late.x = 10 ^ 7, late.x + 1
+		while #h.asked == 6 do h.draw(dt) end
+		-- `took` of a draw, whose length is that of the one before with our work in it.
+		local function took()
+			local sum, last = 0, h.took or 0
+			for n = 1, 12 do
+				local from = h.now
+				h.draw(dt + last)
+				last = h.now - from - dt - last
+				if n > 2 then sum = sum + last end
+			end
+			h.took = last
+			return sum / 10
+		end
+		local open, at = h.X.CivvisSoloOpen, {}
+		took()
+		at.rest = took(); h.busy = true
+		at.orders = took(); open.close, open.quiet = "agent", "closed"
+		at.opening = took()
+		-- The city-states' turns: nobody of ours has one.
+		return at
+	end
+	local function near(got, want) return math.abs(got - want) < 0.0025 end
+	local fast = shares(1 / 120, 3)
+	check("a fast computer, a later rival without a plan", near(fast.rest, 0.018) and near(fast.orders, 0.004) and near(fast.opening, 0.018), true)
+	fast = shares(1 / 60, 2)
+	check("the next one", near(fast.rest, 0.018) and near(fast.orders, 0.010) and near(fast.opening, 0.018), true)
+	local slow = shares(0.030, 3)
+	check("a slow one takes as long as a draw", near(slow.rest, 0.030) and near(slow.orders, 0.030), true)
+	check("and twice that as the next turn opens", near(slow.opening, 0.060), true)
+	slow = shares(0.030, 3, true)
+	check("but not with the map in motion", near(slow.opening, 0.030), true)
+	slow = shares(0.200, 2)
+	check("never more than this", near(slow.orders, 0.036) and near(slow.opening, 0.060), true)
+end
 
 -- The turn opens after the plan was found broken and before its new board was read.
 g.draws_(200)
@@ -794,6 +843,173 @@ rows = g.play(2)
 check("it is taken back", heads(g, n + 1), "2@" .. g.turn .. " undo")
 check("and answered", rows and rows[1].verb, "NR_" .. n + 1)
 g.close(2); g.turn, g.active = g.turn + 1, 0
+
+-- The last orders of one rival break the plan of the next: its turn is not given back until
+-- the other's board is read, and the new plan is under way or ready when that turn opens.
+g.draws_(200)
+n = #g.asked
+check("nothing to wait for with no turn done", g.holds({ seat = 1, turn = g.turn }, 1 / 60), false)
+g.play(1)
+g.draws_(20)
+second.x = second.x + 1
+local function handOver(open)
+	open.close = "agent"
+	local held = 0
+	for _ = 1, 400 do
+		g.draw()
+		if not g.holds(open, 1 / 60) then return held end
+		held = held + 1
+	end
+end
+local open = X.CivvisSoloOpen
+local reads, held = g.seats[2].reads, handOver(open)
+check("its turn is kept for a board", held > 1 and held < 30 and g.seats[2].reads == reads + 1, true)
+check("which is with the engine", g.asked[#g.asked].head:find('"ahead":true', 1, true) ~= nil or g.seats[2].env.CivvisSolo.channel.foreseen(g.turn), true)
+g.busy = true
+g.draws_(20)
+check("that plans beside the busy core", heads(g, n + 1), "2@" .. g.turn .. " ahead undo")
+g.busy = false
+g.close(1)
+rows = g.play(2)
+check("and has the answer", rows and rows[1].verb == "NR_" .. n + 1 and g.seats[2].waited <= 2, true)
+check("the log says kept", table.concat(g.log):find("ahead seat=2 turn=" .. g.turn .. " kept", 1, true) ~= nil, true)
+g.close(2); g.turn, g.active = g.turn + 1, 0
+-- Not for a plan that stands, nor behind the last rival, and not long for a core that never rests.
+g.draws_(200)
+n = #g.asked
+g.play(1)
+check("a plan that stands", handOver(X.CivvisSoloOpen), 0)
+g.close(1); g.play(2)
+check("nobody follows", handOver(X.CivvisSoloOpen), 0)
+g.close(2); g.turn, g.active = g.turn + 1, 0
+g.draws_(200)
+g.play(1)
+second.x, g.busy = second.x + 1, true
+held = handOver(X.CivvisSoloOpen)
+check("a core that never rests", held > 10 and held < 30, true)
+g.busy = false
+check("nor asked again", handOver(X.CivvisSoloOpen), 0)
+g.draws_(20)
+n = #g.asked
+g.close(1)
+rows = g.play(2)
+check("it is read in its own turn", heads(g, n + 1), "2@" .. g.turn .. " undo")
+check("and answers", rows and rows[1].verb, "NR_" .. n + 1)
+g.close(2); g.turn, g.active = g.turn + 1, 0
+-- A rival that could not plan at all so far is read there as well.
+g.draws_(200)
+g.play(1); g.close(1); g.play(2)
+g.crises = { [2] = {} }
+g.close(2); g.turn, g.active = g.turn + 1, 0
+n = #g.asked
+while #g.asked == n do g.draw() end
+check("only the first has a plan", heads(g, n + 1), "1@" .. g.turn .. " ahead")
+g.busy = true
+g.play(1)
+g.busy = false
+check("the second is read before its turn", handOver(X.CivvisSoloOpen) > 1, true)
+g.close(1)
+rows = g.play(2)
+check("and planned once", heads(g, n + 1), "1@" .. g.turn .. " ahead, 2@" .. g.turn .. " ahead")
+g.close(2); g.turn, g.active = g.turn + 1, 0
+do
+	-- The plan of a later rival is under way: it waits for the next one's and goes on then.
+	local h = world({ ours = 3 })
+	h.unit(1, 11, 1, 5, 5); h.unit(3, 31, 1, 30, 30)
+	local two, three = h.unit(2, 41, 1, 60, 60), h.unit(3, 32, 1, 90, 90)
+	h.round()
+	h.draws_(300)
+	check("three plan ahead", heads(h, 4), "1@11 ahead, 2@11 ahead, 3@11 ahead")
+	h.play(1)
+	h.work, three.x = 3000, three.x + 1
+	while #h.asked == 6 do h.draw() end
+	check("the third again", heads(h, 7), "3@11 ahead undo")
+	check("not done", h.asked[7].done, nil)
+	two.x = two.x + 1
+	local open = h.X.CivvisSoloOpen
+	open.close = "agent"
+	local held = 0
+	h.draw()
+	while h.holds(open, 1 / 60) do held = held + 1; h.draw() end
+	check("the second's board first", held > 1 and h.asked[7].done, nil)
+	h.draws_(2)
+	check("and its plan", heads(h, 8), "2@11 ahead undo")
+	h.draws_(40)
+	check("then the third goes on", h.asked[7].done and h.asked[8].done and #h.asked, 8)
+	h.close(1)
+	local rows = h.play(2)
+	check("the second answers", rows and rows[1].verb == "NR_8" and h.seats[2].waited <= 2, true)
+	h.close(2)
+	rows = h.play(3)
+	check("so does the third", rows and rows[1].verb == "NR_7" and h.seats[3].waited <= 2, true)
+	check("without another question", #h.asked, 8)
+	h.close(3); h.turn, h.active = h.turn + 1, 0
+	-- Nor does a wait that was given up keep the third from planning.
+	h.work = 0
+	h.draws_(300)
+	check("three again", heads(h, 9), "1@12 ahead, 2@12 ahead, 3@12 ahead")
+	h.play(1)
+	h.work, three.x = 3000, three.x + 1
+	while #h.asked == 11 do h.draw() end
+	two.x, h.busy = two.x + 1, true
+	open = h.X.CivvisSoloOpen
+	open.close = "agent"
+	h.draw()
+	while h.holds(open, 1 / 60) do h.draw() end
+	h.draws_(60)
+	check("the third plans beside the busy core", heads(h, 12) == "3@12 ahead undo" and h.asked[12].done, true)
+	h.busy, h.work = false, 0
+	h.close(1)
+	rows = h.play(2)
+	check("the second in its turn", heads(h, 13) == "2@12 undo" and rows and rows[1].verb, "NR_13")
+end
+
+-- What the person's turn opens with, an emergency, breaks plans made while the city-states
+-- moved. They are made again while the person plays, ahead of those that have none yet.
+g.draws_(200)
+g.play(1); g.close(1); g.play(2)
+n = #g.asked
+g.close(2)
+for _ = 1, 200 do if not (g.asked[n + 1] and g.asked[n + 1].done) then g.draw() end end
+g.turn, g.active, g.crises = g.turn + 1, 0, { [1] = { { EmergencyType = 7, TargetID = 5, TurnsLeft = 9, HasBegun = true } } }
+check("made in between", heads(g, n + 1), "1@" .. g.turn .. " ahead")
+g.draws_(100)
+check("made again in time, before the second's first", heads(g, n + 1), "1@" .. g.turn .. " ahead, 1@" .. g.turn .. " ahead undo, 2@" .. g.turn .. " ahead")
+g.draws_(200)
+check("and no more", #g.asked, n + 3)
+rows = g.play(1)
+check("which stands", rows and rows[1].verb == "NR_" .. n + 2 and g.seats[1].waited <= 2, true)
+g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0
+
+-- What the person does breaks plans as well: looked at five seconds after it was made, and
+-- after a new one ten seconds later, then twenty.
+g.draws_(200)
+n = #g.asked
+local function untilAsked()
+	own.hurt = own.hurt + 20
+	local count, from = 0, #g.asked
+	while #g.asked == from and count < 3000 do g.draw(); count = count + 1 end
+	return count
+end
+local first, second_, third = untilAsked(), untilAsked(), untilAsked()
+check("made again", heads(g, n + 1), ("1@" .. g.turn .. " ahead undo, "):rep(3):sub(1, -3))
+check("five seconds after the turn's first plans", first > 60 and first <= 200, true)
+check("then ten after that", second_ > 580 and second_ < 660, true)
+check("then twenty", third > 1180 and third < 1260, true)
+rows = g.play(1)
+check("the last one stands", rows and rows[1].verb == "NR_" .. n + 3 and g.seats[1].waited <= 2, true)
+g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0
+-- The turn ends in the middle of such a look: nothing of it is left.
+g.draws_(200)
+n = #g.asked
+g.slow = 0.004
+g.draws_(330)
+own.hurt = own.hurt + 20
+g.draws_(3)
+rows = g.play(1)
+check("taken back or made again", rows and rows[1].verb, "NR_" .. #g.asked)
+g.slow = nil
+g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0
 
 -- The engine's memory has to grow, which takes longer than a draw: not while the person
 -- plays. The plan waits for the turn of another, or for its own, and the next seat goes on.
