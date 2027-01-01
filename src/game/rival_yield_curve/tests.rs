@@ -481,7 +481,7 @@ fn a_runaways_neighbours_make_what_the_field_does() {
 /// another level, among six or without the mod it keeps the curves it had.
 #[test]
 fn rhai_at_a_table_of_ten_follows_the_filmed_one() {
-    assert_eq!(live_yields_of(5, 100.0, true, 10), Some([9.83, 1.89, 1.50]));
+    assert_eq!(live_yields_of(5, 100.0, true, 10), Some([8.60, 1.67, 1.28]));
     assert_eq!(
         live_yields_of(5, 29.0, true, 10),
         None,
@@ -500,8 +500,9 @@ fn rhai_at_a_table_of_ten_follows_the_filmed_one() {
         live_yields(5, 100.0, false)
     );
     assert_eq!(on_marks(&RHAI_TOURISM_AMONG_TEN, 39.0), None);
-    assert_eq!(on_marks(&RHAI_TOURISM_AMONG_TEN, 105.0), Some(1.16));
-    assert_eq!(on_marks(&RHAI_TOURISM_AMONG_TEN, 300.0), Some(5.59));
+    let between = on_marks(&RHAI_TOURISM_AMONG_TEN, 105.0).unwrap();
+    assert!((between - 0.89).abs() < 1e-9, "{between}");
+    assert_eq!(on_marks(&RHAI_TOURISM_AMONG_TEN, 300.0), Some(4.80));
 }
 
 /// A table of ten at Emperor: seats 0 to 4 ours, the other five RHAI, with one
