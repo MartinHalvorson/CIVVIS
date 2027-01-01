@@ -473,6 +473,63 @@ struct TilesBoardStamp {
     frame: u32,
 }
 
+/// During replay each board can have hundreds of later terrain exports.
+/// Read their stamps once, retaining only row numbers and frames in log order.
+#[derive(Default)]
+struct TileBoards {
+    /// Indices in the journal's list of lines containing "tiles".
+    covered: std::ops::Range<usize>,
+    by_turn: crate::fast_map::FastMap<u32, Vec<(usize, u32)>>,
+}
+
+fn post_state_tiles(
+    raw: &str,
+    ranges: &[(usize, usize)],
+    split: usize,
+    board: Option<(u32, u32)>,
+) -> Vec<(usize, usize)> {
+    let Some((turn, frame)) = board.filter(|_| split < ranges.len()) else {
+        return Vec::new();
+    };
+    EVENTS_READ.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let mut local = TileBoards::default();
+        let index = slot
+            .as_mut()
+            .filter(|read| read.is_current_text(raw))
+            .map_or(&mut local, |read| &mut read.tile_boards);
+        // A live log past the last row can forget the previous board. On
+        // a rewind include the whole prefix so stepping backwards stays linear.
+        if !index.covered.contains(&split) {
+            let first = if split < index.covered.start {
+                0
+            } else {
+                split
+            };
+            index.by_turn.clear();
+            index.covered = first..first;
+        }
+        for (row, &(start, end)) in ranges.iter().enumerate().skip(index.covered.end) {
+            if let Ok(stamp) = serde_json::from_str::<TilesBoardStamp>(&raw[start..end]) {
+                index
+                    .by_turn
+                    .entry(stamp.turn)
+                    .or_default()
+                    .push((row, stamp.frame));
+            }
+        }
+        index.covered.end = ranges.len();
+        index
+            .by_turn
+            .get(&turn)
+            .into_iter()
+            .flatten()
+            .filter(|&&(row, at)| row >= split && at <= frame)
+            .map(|&(row, _)| ranges[row])
+            .collect()
+    })
+}
+
 /// The seat's view of the world at one turn, assembled from its `tiles` chunks.
 ///
 /// Deliberately not a `Game`: the holes have to survive into whatever consumes
@@ -711,7 +768,7 @@ pub fn snapshot_from_events_at(
     // what is new. Chunks merge in stream order either way.
     let split =
         ranges.partition_point(|(start, _)| state_start.is_none_or(|limit| *start <= limit));
-    let (head, tail) = ranges.split_at(split);
+    let head = &ranges[..split];
     let generation = events_generation(path, &raw);
     let mut snapshot = Snapshot::default();
     let mut done = 0;
@@ -765,15 +822,8 @@ pub fn snapshot_from_events_at(
             });
         }
     }
-    for &(start, end) in tail {
+    for (start, end) in post_state_tiles(&raw, &ranges, split, board) {
         let line = &raw[start..end];
-        let same_board = board.is_some_and(|(board_turn, board_frame)| {
-            serde_json::from_str::<TilesBoardStamp>(line)
-                .is_ok_and(|stamp| stamp.turn == board_turn && stamp.frame <= board_frame)
-        });
-        if !same_board {
-            continue;
-        }
         if let Some(chunk) = tiles_chunk(line) {
             if !chunk.plots.is_empty() && turn.is_none_or(|limit| chunk.turn <= limit) {
                 merge_chunk(&mut snapshot, line, &chunk);
@@ -1071,6 +1121,7 @@ struct EventsRead {
     turn_hints: crate::fast_map::FastMap<(usize, usize), Vec<(usize, usize)>>,
     /// Exact combat-kind predicate per line; follows the same retained prefix.
     combat_hints: crate::fast_map::FastMap<(usize, usize), bool>,
+    tile_boards: TileBoards,
     /// What the boards and blows of a prefix of the text already said, so the
     /// next board reads only what is new.
     deaths: host_deaths::Kept,
@@ -1210,6 +1261,7 @@ pub fn append_embedded_board(path: &std::path::Path, lines: &str, reset: bool, t
                 history: Default::default(),
                 turn_hints: Default::default(),
                 combat_hints: Default::default(),
+                tile_boards: Default::default(),
                 deaths: Default::default(),
                 people: None,
                 climate: Default::default(),
@@ -1327,6 +1379,7 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             history: Default::default(),
             turn_hints: Default::default(),
             combat_hints: Default::default(),
+            tile_boards: Default::default(),
             deaths: Default::default(),
             people: None,
             climate: Default::default(),
@@ -11773,6 +11826,9 @@ mod latest_state_selection_tests;
 
 #[cfg(test)]
 mod requested_state_decode_tests;
+
+#[cfg(test)]
+mod tile_board_tests;
 
 #[cfg(test)]
 mod mongolia_combat_tests;
