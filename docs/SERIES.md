@@ -335,6 +335,13 @@ without a reload. On turns 119–121 another full-screen app hid the game for
 about eight minutes, and the camera received six pictures a second instead
 of 28.
 
+Poland won Game 14 by Religion on turn 137, tying the series 7–7. Norway,
+also CIVVIS, had landed three space projects and started the last one. Mali
+had 160 of the 258 visiting tourists it needed to win by Culture, and took
+six Dutch cities between turns 129 and 134. The game ran without a reload.
+Another full-screen app hid it throughout, so the camera received about
+seven pictures a second until about turn 117 and 18 after that, instead of 28.
+
 | Game | Build | Map seed | Seats (0 first) | Winner |
 |---:|---|---:|---|---|
 | 1 | `828725c25b` | 699629185 | 0 PERICLES · 1 TOKUGAWA **Holy** · 2 RAMSES **Tourist** · 3 MVEMBA **Jack** · 4 POUNDMAKER · 5 MATTHIAS_CORVINUS **Moonshot** · 6 SEJONG **Siege** · 7 LUDWIG · 8 TRAJAN · 9 AMBIORIX | RHAI, Greece, Culture, turn 132 |
@@ -350,6 +357,7 @@ of 28.
 | 11 | `ce18221321` | -649836415 | 0 TOMYRIS **Jack** · 1 JADWIGA · 2 PEDRO · 3 LAURIER **Holy** · 4 T_ROOSEVELT_ROUGHRIDER · 5 HOJO · 6 ELEANOR_FRANCE **Moonshot** · 7 GANDHI · 8 NADER_SHAH **Tourist** · 9 JAYAVARMAN **Siege** | RHAI v5.227, Brazil, Culture, turn 135 |
 | 12 | `cf8996dfa3` | 411471745 | 0 GILGAMESH **Siege** · 1 ROBERT_THE_BRUCE **Moonshot** · 2 HOJO **Jack** · 3 ALEXANDER · 4 PACHACUTI **Holy** · 5 TRAJAN **Tourist** · 6 SHAKA · 7 JADWIGA · 8 JOHN_CURTIN · 9 LADY_TRIEU | RHAI v5.227, Macedon, Science, turn 173 |
 | 13 | `235ab9c2b7` | -584734591 | 0 GITARJA **Siege** · 1 KRISTINA **Forward** · 2 JADWIGA · 3 LAURIER · 4 QIN **Jack** · 5 SHAKA · 6 GILGAMESH **Foundry** · 7 LADY_TRIEU · 8 WILHELMINA · 9 MATTHIAS_CORVINUS **Holy** | CIVVIS LeapOfFaith, Religious, turn 130 (vs RHAI v5.227) |
+| 14 | `bf9cd3a256` | -1373295615 | 0 MVEMBA **Tourist** · 1 SUNDIATA_KEITA · 2 HARALD_ALT **Jack** · 3 JOAO_III · 4 WILHELMINA **Tally** · 5 TAMAR · 6 LADY_TRIEU **Forward** · 7 GILGAMESH · 8 JADWIGA **Holy** · 9 GENGHIS_KHAN | CIVVIS LeapOfFaith, Religious, turn 137 (vs RHAI v5.227) |
 
 ### Series 6
 
