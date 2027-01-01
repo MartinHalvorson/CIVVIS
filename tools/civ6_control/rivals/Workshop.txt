@@ -1,6 +1,6 @@
-[b]CIVVIS replaces Civ VI’s built-in AI in Single Player with a full custom strategy engine[/b] — not just priority-weight tweaks.
+[b]CIVVIS replaces the Single Player AI in Civ VI.[/b] Play by the usual rules against opponents with a new strategy engine.
 [list]
-[*][b]Real victory plans, zero hidden cheats[/b] — Every computer opponent commits to a real path (Science, Culture, Religion, Domination, Diplomacy or Industry) and plans its own cities, research, fair trades and unit moves under full fog of war.
+[*][b]Real victory plans, zero hidden cheats[/b] — Each opponent chooses a strategy and plans cities, research, trades and unit moves under fog of war.
 [*][b]100% offline inside Civ VI (not an LLM)[/b] — Fast, deterministic game AI, open-source, built and tested across millions of simulated games and benchmarked live with zero AI bonuses against Firaxis AI (Prince–Deity) and popular AI mods at [url=https://civvis.ai/]civvis.ai[/url]. [b]No external app, account or API key required.[/b]
 [*][b]Choose your exact challenge[/b] — Set opponent bonuses independently from your difficulty, from zero-cheat [b]Lv 4 (Prince) - No bonuses[/b] up to [b]Lv 10 (Deity+2)[/b].
 [/list]
@@ -8,8 +8,8 @@
 [h2]Start your first game[/h2]
 [olist]
 [*]Close Civ VI, click [b]Subscribe[/b] and wait for the download.
-[*]Open [b]Single Player → Create Game[/b]. Leave [b]Choose AI[/b] on [b]CIVVIS - civvis.ai lineup[/b] and opponents on [b]Computer[/b]. Pick a difficulty and start — for a fair, zero-cheat first match, open [b]Advanced Setup → CIVVIS bonuses[/b] and select [b]Lv 4 (Prince) - No bonuses[/b].
-[*]After the first computer turn, open [b]Reports → Global[/b]. Click [b]CIVVIS active[/b] (shows [b]CIVVIS ready[/b] on turn 1 before the AI moves) for victory pace, strategy guides and [b]Your Elo[/b] (offline rating with live win/loss stakes, also shown on Escape pause and Victory/Defeat screens).
+[*]Open [b]Single Player → Create Game[/b]. Keep [b]Choose AI[/b] on [b]CIVVIS - civvis.ai lineup[/b] and opponents on [b]Computer[/b]. For a first match, select [b]Lv 4 (Prince) - No bonuses[/b] under [b]Advanced Setup → CIVVIS bonuses[/b], then start.
+[*]Open [b]Reports → Global[/b] in the top-right toolbar. [b]CIVVIS ready[/b] changes to [b]CIVVIS active[/b] after the first computer turn. Click it for victory pace, strategy guides and [b]Your Elo[/b]. Your offline rating and live win/loss stakes also appear on the pause and Victory/Defeat screens.
 [/olist]
 [b]Missing Choose AI?[/b] Enable CIVVIS AI fix under [b]Additional Content → Mods[/b]. In Advanced Setup, look above Game Difficulty.
 
@@ -29,7 +29,7 @@ In Single Player and Hot Seat, hover over the portrait of a CIVVIS leader you’
 
 [h2]Advanced Setup[/h2]
 [list]
-[*][b]CIVVIS bonuses[/b] — Defaults to [b]Match game difficulty[/b]. Switch to [b]Lv 4 (Prince) - No bonuses[/b] for a fair, zero-cheat match even on Deity (removes Civ VI’s built-in Prince AI yields too), or raise bonuses up to [b]Lv 10 (Deity+2)[/b] ([url=https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels]compare every bonus tier[/url]). [b]First-game tip:[/b] Because CIVVIS commits to real victory plans instead of relying on handicaps, try [b]Lv 4 (Prince) - No bonuses[/b] first (even if you usually beat Emperor–Deity), then step up toward King–Deity+2.
+[*][b]CIVVIS bonuses[/b] — Defaults to [b]Match game difficulty[/b]. [b]Lv 4 (Prince) - No bonuses[/b] removes even the built-in Prince AI yields, whatever your difficulty. [url=https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels]Compare tiers up to Lv 10 (Deity+2)[/url]. [b]First-game tip:[/b] Even if you usually beat Deity, try Lv 4 first, then step up toward King–Deity+2.
 [*][b]Faster CIVVIS turns[/b] — Skip extra exploration re-checks to shorten late-game turns on large maps (combat still re-plans).
 [*][b]CIVVIS competition tactics[/b] — On by default. Adds competitive economic and military rules (the AI may attack sooner with a stronger army). Switch off for baseline simulator settings.
 [*][b]CIVVIS open playbooks[/b] — In Reports, see recent decisions by leaders you’ve met.
