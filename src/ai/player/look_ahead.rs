@@ -49,6 +49,8 @@ struct Plan {
     left: Left,
     /// Whether the plan holds a civic for known that the board did not.
     learned: bool,
+    /// `sooner`: the orders for what a civic brings that will be done by then.
+    sooner: Option<Vec<(usize, Action)>>,
 }
 
 /// What a plan leaves an empire with, to compare with the board it was carried out on.
@@ -479,6 +481,7 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
         return;
     };
     let civics = view.players[pid].civics.len();
+    let mut rolled = None;
     if !told("fresh") {
         view.current = pid;
         view.turn = turn + 1;
@@ -487,6 +490,13 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
             // `untree`: builds that finish are foreseen, techs and civics are not.
             let was = view.players[pid].clone();
             view.open_a_look_ahead(pid);
+            let opened = &view.players[pid];
+            if told("sooner") && opened.civics.len() > civics && opened.civic.is_none() {
+                rolled = Some((
+                    opened.clone(),
+                    opened.envoys_free as i64 - was.envoys_free as i64,
+                ));
+            }
             // `uncivic`: only the civic, with its Envoys, is left to a later look.
             if told("uncivic") {
                 let to = &mut view.players[pid];
@@ -636,6 +646,44 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
     let posts = ai.snapshot_planned_post_positions(&view);
     let left = Left::of(&view, pid);
     let learned = view.players[pid].civics.len() > civics;
+    // `sooner`: from the turn on that `stop` names, what a civic brings that will be done
+    // by then is chosen now, by a copy of the seat's mind on the board as the plan leaves it.
+    let sooner = rolled
+        .filter(|_| stop().is_some_and(|end| turn + 1 >= end) && !view.is_finished())
+        .map(|(opened, envoys)| {
+            let mut mind = ai.clone();
+            let to = &mut view.players[pid];
+            to.civics = opened.civics.clone();
+            to.civic = None;
+            to.civic_progress = opened.civic_progress;
+            to.civic_overflow = opened.civic_overflow;
+            to.envoys_free = (to.envoys_free as i64 + envoys).max(0) as _;
+            view.board_written();
+            view.current = pid;
+            view.turn = turn + 1;
+            mind.policy_window.open(&mut view, pid);
+            mind.expect_standing_production(true);
+            (mind.look_ahead.light, mind.look_ahead.tiny) = (true, true);
+            let mapped = view.units.keys().map(|id| (*id, i64::from(*id))).collect();
+            begin_player_turn(&mut mind, &mut view, pid, &mapped);
+            let begin = plan_ordinary(&mut mind, &mut view, pid);
+            count_ground("sooner: planned", game.turn);
+            view.log
+                .since(begin)
+                .filter(|(seat, _)| *seat == pid)
+                // Its Envoys, and a new Governor title, are left to the turn.
+                .filter(|(_, action)| {
+                    matches!(
+                        action,
+                        Action::Civic { .. }
+                            | Action::Government { .. }
+                            | Action::SlotPolicy { .. }
+                            | Action::UnslotPolicy { .. }
+                    )
+                })
+                .cloned()
+                .collect()
+        });
     drop(view);
     let mut kept_notes = None;
     if let Some(memory) = memory {
@@ -661,6 +709,7 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
         early,
         left,
         learned,
+        sooner,
     });
 }
 
@@ -947,7 +996,7 @@ pub(super) fn play(
             count_ground("refusal", game.turn);
         }
         // `quiet`: only what the plan's own orders have left open asks for a look.
-        let left = quiet(game.turn).then(|| {
+        let open = |game: &Game| {
             let me = &game.players[pid];
             if me.research.is_none() || me.civic.is_none() {
                 Some("open: research, civic")
@@ -961,8 +1010,40 @@ pub(super) fn play(
             } else {
                 None
             }
-        });
-        let left = left.flatten();
+        };
+        let mut left = quiet(game.turn).then(|| open(game)).flatten();
+        if left == Some("open: research, civic") && stop().is_some_and(|end| game.turn >= end) {
+            let learns = game.players[pid].civic.is_none();
+            match &plan.sooner {
+                Some(orders) if learns => {
+                    let deck = game.players[pid].policies.clone();
+                    let (_, stepped) = execute_past_refusals(
+                        game,
+                        pid,
+                        orders.iter().collect(),
+                        false,
+                        &mut Vec::new(),
+                        refused,
+                        &mut ai.refused_city_sites,
+                    );
+                    ai.policy_window.note(game, pid, &deck);
+                    left = open(game);
+                    count_ground(
+                        match (left.is_some(), stepped.is_empty()) {
+                            (true, _) => "sooner: something is open yet",
+                            (false, true) => "sooner: stood",
+                            (false, false) => "sooner: stood, with a refusal",
+                        },
+                        game.turn,
+                    );
+                }
+                Some(_) => count_ground("sooner: not done yet", game.turn),
+                None if learns => count_ground("sooner: not foreseen", game.turn),
+                None => {}
+            }
+        } else if plan.sooner.is_some() {
+            count_ground("sooner: dropped", game.turn);
+        }
         for (why, is) in [
             ("why: struck", changed),
             ("why: ghost", strangers),
