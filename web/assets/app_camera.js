@@ -87,7 +87,7 @@ function advanceCameraFollow(now = performance.now()) {
 // Pangaea overview, and the watched civilization's territory or war front.
 // The renderer owns the camera and its manual inputs.
 
-// ---- The needle and the remembered bearing follow a moving map from a distance
+// ---- The compass needle follows a moving map from a distance
 //
 // A picture in which only the map has moved costs the browser the map. One style
 // changed on the page beside it, and the page is styled, painted and put into
@@ -95,10 +95,9 @@ function advanceCameraFollow(now = performance.now()) {
 // hair in every picture, and so the needle did that to nearly all of them
 // (docs/VIEWER_SMOOTHNESS.md, 2026-12-25). It is moved by the picture when it has
 // a turn to show: two degrees are a third of a pixel at its tip. Less than that is
-// shown when a quarter of a second has gone by, and the bearing is stored then
-// too, which was done twice a picture.
+// shown when a quarter of a second has gone by.
 const NEEDLE_STEP = Math.PI / 90, BEARING_SETTLES_MS = 250;
-let needleShown = null, bearingOwed = null, bearingTimer = 0;
+let needleShown = null, bearingTimer = 0;
 function turnCompassNeedle(r) {
   if (!compassNeedle || r === needleShown) return;
   if (needleShown !== null && Math.abs(r - needleShown) < NEEDLE_STEP) {
@@ -108,27 +107,13 @@ function turnCompassNeedle(r) {
   needleShown = r;
   compassNeedle.style.transform = `rotate(${r}rad)`;
 }
-// Stored against the world it belongs to. A remembered bearing is the one
-// you left this map at, not one inherited from the last map you watched.
-function rememberCameraBearing(r) {
-  bearingOwed = {r, world:HOME_ROT_WORLD};
-  bearingTimer ||= setTimeout(settleBearing, BEARING_SETTLES_MS);
-}
 function settleBearing() {
   clearTimeout(bearingTimer); bearingTimer = 0;
   if (compassNeedle && needleShown !== null && needleShown !== cam.rot) {
     needleShown = cam.rot;
     compassNeedle.style.transform = `rotate(${cam.rot}rad)`;
   }
-  const owed = bearingOwed;
-  if (!owed) return;
-  bearingOwed = null;
-  try {
-    localStorage.setItem("civvis-rot", String(owed.r));
-    if (owed.world !== null) localStorage.setItem("civvis-rot-world", String(owed.world));
-  } catch (_) {}
 }
-addEventListener("pagehide", settleBearing);
 
 const EMPIRE_RECON_UNITS = new Set(["scout", "skirmisher", "ranger", "spec_ops"]);
 const EMPIRE_STRATEGIC_UNITS = new Set(["settler", "aircraft_carrier"]);
@@ -546,13 +531,13 @@ function planetOpeningColumn() {
 
 function setFullWorldView() {
   takeCameraControl();
-  setRot(restingRot());
+  setRot(0);
   return fitFullWorldView(false);
 }
 function fitFullWorldView(preservePresentation = false) {
   if (preservePresentation) {
     cameraFlight = null; cameraZoom = null; clearCameraInertia(); stopCameraFollow();
-    setRot(restingRot(), false);
+    setRot(0);
   }
   if (!state?.map?.tiles?.length) return;
 

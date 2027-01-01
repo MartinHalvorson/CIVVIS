@@ -40,18 +40,16 @@ def node(script: str):
 
 
 NEEDLE = ("app_camera.js", "const NEEDLE_STEP = ", "\nconst EMPIRE_RECON_UNITS = ")
-# The page's compass, storage and timers, all run by hand.
+# The page's compass and timers, all run by hand.
 PAGE = """
-let writes = 0, stored = [], timers = [], left = null, broken = false;
+let writes = 0, timers = [];
 const SUN = Math.PI * 1.25, YS = 0.7, cam = {rot: 0};
-let LITF = 1, SHX = 0, SHY = 0, COSR = 1, SINR = 0, HOME_ROT_WORLD = 5150;
+let LITF = 1, SHX = 0, SHY = 0, COSR = 1, SINR = 0;
 let compassNeedle = {style: {set transform(v) { writes++; this.shown = v; }}};
-const localStorage = {setItem(k, v) { if (broken) throw new Error("no storage"); stored.push([k, v]); }};
 const setTimeout = (run, ms) => { timers.push({run, ms}); return timers.length; };
 const clearTimeout = id => { if (id) timers[id - 1].run = null; };
 const waiting = () => timers.filter(timer => timer.run).length;
 const pass = () => { for (const timer of timers) { const run = timer.run; timer.run = null; run?.(); } };
-const addEventListener = (kind, act) => { if (kind === "pagehide") left = act; };
 const degrees = d => d * Math.PI / 180;
 """
 
@@ -63,11 +61,11 @@ class TheNeedle(unittest.TestCase):
 
     def test_hairs_wait_and_a_turn_is_shown_with_its_picture(self):
         said = self.page("""
-setRot(0, false); setRot(0, false); const first = writes, idle = timers.length;
-for (let i = 1; i <= 15; i++) setRot(degrees(i / 10), false);
+setRot(0); setRot(0); const first = writes, idle = timers.length;
+for (let i = 1; i <= 15; i++) setRot(degrees(i / 10));
 const hairs = writes - first, timersThen = waiting(), wait = timers[0].ms;
 pass(); const rested = compassNeedle.style.shown, afterRest = writes - first;
-const from = writes; for (let i = 0; i < 20; i++) setRot(degrees(10 + 3 * i), false);
+const from = writes; for (let i = 0; i < 20; i++) setRot(degrees(10 + 3 * i));
 console.log(JSON.stringify({first, idle, hairs, timersThen, wait, rested, afterRest, turned: writes - from,
                             shown: compassNeedle.style.shown, last: `rotate(${degrees(67)}rad)`, want: `rotate(${degrees(1.5)}rad)`}));
 """)
@@ -78,40 +76,32 @@ console.log(JSON.stringify({first, idle, hairs, timersThen, wait, rested, afterR
 
     def test_hairs_add_up_to_a_turn(self):
         said = self.page("""
-setRot(0, false); const at = [];
-for (let i = 1; i <= 50; i++) { const before = writes; setRot(degrees(i / 10), false); if (writes > before) at.push(i / 10); }
+setRot(0); const at = [];
+for (let i = 1; i <= 50; i++) { const before = writes; setRot(degrees(i / 10)); if (writes > before) at.push(i / 10); }
 console.log(JSON.stringify(at));
 """)
         self.assertEqual(len(said), 2)
         for got, want in zip(said, (2, 4)):
             self.assertAlmostEqual(got, want, delta=.11)
 
-    def test_the_bearing_is_stored_once_it_rests_and_with_its_own_world(self):
-        said = self.page("""
-for (let i = 1; i <= 30; i++) setRot(degrees(5 * i));
-const during = stored.length; HOME_ROT_WORLD = 77; pass(); const rested = stored.splice(0);
-settleBearing(); setRot(degrees(1), false); pass(); const passing = stored.length;
-HOME_ROT_WORLD = 5150; setRot(degrees(9)); left(); const leaving = stored.splice(0), then = waiting();
-HOME_ROT_WORLD = null; setRot(degrees(12)); pass(); const nameless = stored.splice(0);
-broken = true; setRot(degrees(40)); pass();
-console.log(JSON.stringify({during, rested, passing, leaving, then, nameless}));
+    def test_the_first_paint_and_compass_face_north_and_manual_turns_still_work(self):
+        opening = cut("app.js", "if (newWorld) setRot(", "\n")
+        said = self.page(function("resetMapFacing") + """
+const mobiusMainIsStrip = () => false, orbitCamera = delta => setRot(cam.rot + delta);
+function renderFacing(newWorld) { """ + opening + """ }
+setRot(degrees(120)); renderFacing(true); const start = [cam.rot, compassNeedle.style.shown];
+setRot(degrees(60)); renderFacing(false); const turned = cam.rot;
+resetMapFacing();
+console.log(JSON.stringify([start, turned, cam.rot, compassNeedle.style.shown]));
 """)
-        self.assertEqual((said["during"], said["passing"], said["then"]), (0, 0, 0))
-        self.assertEqual([key for key, _ in said["rested"]], ["civvis-rot", "civvis-rot-world"])
-        self.assertAlmostEqual(float(said["rested"][0][1]), 150 * 3.141592653589793 / 180)
-        self.assertEqual(said["rested"][1][1], "5150", "the world it was turned on, not the one that came since")
-        self.assertEqual(said["leaving"][1][1], "5150")
-        self.assertEqual([key for key, _ in said["nameless"]], ["civvis-rot"])
+        self.assertEqual(said[0], [0, "rotate(0rad)"])
+        self.assertAlmostEqual(said[1], 3.141592653589793 / 3)
+        self.assertEqual(said[2:], [0, "rotate(0rad)"])
 
     def test_a_page_without_a_compass_still_turns(self):
         self.assertEqual(self.page("""
-compassNeedle = null; setRot(degrees(30)); pass(); console.log(JSON.stringify([writes, stored.length, cam.rot > .5]));
-"""), [0, 2, True])
-
-    def test_a_new_world_asks_for_its_bearing_after_the_last_is_stored(self):
-        adopts = function("adoptWorldFacing")
-        self.assertLess(adopts.index("settleBearing();"), adopts.index("HOME_ROT_WORLD = "))
-        self.assertLess(adopts.index("settleBearing();"), adopts.index("localStorage.getItem("))
+compassNeedle = null; setRot(degrees(30)); pass(); console.log(JSON.stringify([writes, cam.rot > .5]));
+"""), [0, True])
 
 
 @unittest.skipUnless(NODE, "needs node to run the page's code")

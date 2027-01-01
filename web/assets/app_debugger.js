@@ -10751,22 +10751,6 @@ if (STRANGE_PANE) {
       cam.x = goal.x; cam.y = goal.y; cam.scale = goal.scale;
     };
   }
-  // A world that finds north, or has been all the way round, turns its map to
-  // it (`syncFoundNorth`) by the way a hand turns one, which is taken for
-  // somebody having moved it: every world but the youngest had stopped framing
-  // its ground (2026-12-24). It is nobody's hand, and the map is turned at once,
-  // for this turn's frame to be about the ground as it now lies.
-  if (typeof syncFoundNorth === "function") {
-    const turnNorth = syncFoundNorth;
-    syncFoundNorth = function (st) {
-      const framed = watchedEmpireAutoFrame;
-      turnNorth(st);
-      if (!framed || watchedEmpireAutoFrame) return;
-      if (cameraFlight && cameraFlight.rot !== undefined) setRot(cameraFlight.rot);
-      cameraFlight = null;
-      watchedEmpireAutoFrame = true;
-    };
-  }
   // Given a box again, a headless world frames its ground and draws at once.
   window.strangePaneShown = () => {
     if (!state) return;
