@@ -6512,6 +6512,7 @@ flat maps and on the globe, line for line.
 | what a city's citizens can work is kept until its ground changes (#13412) | -0.44% |
 | a gun's way to its post is searched toward the post (#13224) | -0.43% |
 | war first, saved work, kept tables: three small questions (#13300) | -0.40% |
+| a step asks for a unit's full Movement only where it could matter (#13490) | -0.30% |
 | what a turn has seen is written down from new ground alone (#13404) | -0.30% |
 
 A shared sort that compares through one indirect call instead of three (#13298) shows
