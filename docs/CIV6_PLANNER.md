@@ -213,8 +213,13 @@ nothing waits and the map stands still, up to 36 and 60 ms.
 
 The work must not show in your own turn. The scheduler first measures how long a
 draw takes without it, then works 1.5 to 10 ms in a draw and less as soon as draws
-get slower or come late (`allowance`). Below 45 draws a second it may use up to half
-of a draw, as long as the draws do not get longer. It waits half a second after your turn opens,
+get slower or come late (`allowance`). Below 45 draws a second a draw mostly waits for the
+graphics side, which has a thread of its own. On a processor 4.5 times as slow a draw took
+39 ms with 24 ms of work in every one of them, and 36 to 39 with none. So there the planner begins
+with a sixth of a draw and takes half as much again, up to 24 ms and three fifths of a draw,
+until draws first take longer with it. A draw that got quicker by itself is measured again at once.
+The game core's own thread is no help: while a script runs there, the picture waits for the
+lock as well (30 ms of work made a draw of 40). The planner waits half a second after your turn opens,
 works at most 4 ms while the map moves, and does nothing while the game is busy. The
 planner's memory grows only in a rival's turn, since that takes up to 45 ms at once. A
 rival whose planner fails at this three times plans only in its own turn again.
