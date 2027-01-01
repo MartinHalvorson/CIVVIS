@@ -52,6 +52,16 @@ impl RoadCost {
 
 const NOT_REACHED: RoadCost = RoadCost::new(u32::MAX, 0);
 
+/// The end of the day a unit can next move and how much movement it has.
+/// On a day boundary every way out starts tomorrow, even a free step.
+#[inline]
+fn departure(spent: u32, zero: u32, day: u32, whole: u32) -> (u32, u32) {
+    let since = spent - zero;
+    let used = if since < day { since } else { since % day };
+    let remaining = day - used;
+    (spent + remaining, if used == 0 { whole } else { remaining })
+}
+
 /// How many kinds of unit keep what is known of their steps across a turn.
 const KEPT_PAYERS: usize = 16;
 
@@ -350,11 +360,7 @@ impl<'a, P: Fn(&'a Tile) -> movement::StepPosition<'a>> Walker<'a, P> {
     /// Twice the price in quarters of a way, and one more if it leads aboard or ashore; or
     /// [`NO_WAY`]. It is noted in `known`, by the `number` of the neighbour. The first step of a
     /// road goes by who stands there instead, so neither borders nor cliffs close it here.
-    ///
-    /// This is out of the search's way: most ways it comes to are known. Where they are not it
-    /// is asked thousands of times a turn, so what the search has in hand comes with the way,
-    /// and a closed one is not priced.
-    #[inline(never)]
+    #[inline(always)]
     fn first_look(&self, known: &mut u32, number: usize, way: Way) -> u32 {
         if way.through {
             // No cliff stops a trip through the mountains, but a border does.
@@ -536,10 +542,11 @@ impl Game {
             tiles,
             cities: self.city_by_pos.slots().as_slice(),
             tables,
-            terms: self.step_terms(unit),
+            // The search has just matched these terms against the kept prices.
+            terms: known.payer.terms,
             ground,
-            climbs_cliffs: self.climbs_cliffs(unit),
-            position: self.step_on_tile(unit),
+            climbs_cliffs: known.payer.climbs_cliffs,
+            position: &position,
         };
         let pays_for_shores = walker.terms.amphibious <= 0.0 && !walker.terms.ignores_shores;
 
@@ -566,12 +573,13 @@ impl Game {
             let steps = reached[at].steps() + 1;
             let first = at == start;
             let from = &tiles[at];
-            let mut uncached;
+            let uncached;
+            let with_exits;
             let mut beside = usize::MAX;
             let mut ways = match adjacent {
                 Some(table) => table[at].as_slice(),
                 None => {
-                    uncached = self.map.neighbor_indices(at).as_slice().to_vec();
+                    uncached = self.map.neighbor_indices(at);
                     uncached.as_slice()
                 }
             };
@@ -589,8 +597,8 @@ impl Game {
                     let exits = exits.as_deref().unwrap_or_default().iter();
                     let ends = exits.map(|&end| end as u32);
                     beside = ways.len();
-                    uncached = ways.iter().copied().chain(ends).collect();
-                    ways = uncached.as_slice();
+                    with_exits = ways.iter().copied().chain(ends).collect::<Vec<_>>();
+                    ways = with_exits.as_slice();
                 } else if from.road == 0 {
                     known_from[at] |= stands * BARE;
                 }
@@ -604,25 +612,28 @@ impl Game {
             } else {
                 1
             };
-            let since = spent - zero;
-            let used = if since < day { since } else { since % day };
-            let left = if used == 0 { 0 } else { day - used };
-            let night = spent + left;
+            let (night, left) = departure(spent, zero, day, whole);
             let cheapest = RoadCost::new(spent + least_step, steps);
             for (number, &index) in ways.iter().enumerate() {
                 let index = index as usize;
                 let code = known % WAYS;
                 known /= WAYS;
                 debug_assert!(code == 0 || (code == CLOSED) == walker.closed(at, index));
-                if code == CLOSED && !first {
-                    continue;
-                }
                 // The way back to a tile already reached sooner is not looked at.
                 let there = reached[index];
                 if cheapest >= there {
                     continue;
                 }
-                let (cost, shore) = if code == 0 || code == CLOSED {
+                // A known ordinary step needs just its price. A crossing also changes
+                // the allowance. Only a new way or a closed first step needs the map.
+                let (cost, shore) = if (1..CLOSED).contains(&code) {
+                    (code, false)
+                } else if code > CLOSED {
+                    ((code - CLOSED) * ONE_MOVE, true)
+                } else {
+                    if code == CLOSED && !first {
+                        continue;
+                    }
                     let way = Way {
                         at,
                         index,
@@ -635,10 +646,6 @@ impl Game {
                         continue;
                     }
                     (read / 2, read % 2 != 0)
-                } else if code > CLOSED {
-                    ((code - CLOSED) * ONE_MOVE, true)
-                } else {
-                    (code, false)
                 };
                 debug_assert!(
                     code == 0
@@ -651,7 +658,7 @@ impl Game {
                                 first,
                             })
                 );
-                let (night, left) = if left == 0 || (left < cost && left < whole) {
+                let (night, left) = if left < cost && left < whole {
                     // Tomorrow, with all of its movement.
                     (night + day, whole)
                 } else {
@@ -662,7 +669,8 @@ impl Game {
                 let left = if shore && pays_for_shores {
                     let room = rooms.on(!aboard, || ask_room(index));
                     left.min(room).saturating_sub(cost)
-                } else if left <= cost + ONE_MOVE {
+                } else if (one_on_all_ground && !shore && left <= whole) || left <= cost + ONE_MOVE
+                {
                     left.saturating_sub(cost)
                 } else if one_on_all_ground && !shore {
                     (left - cost).min(whole)
