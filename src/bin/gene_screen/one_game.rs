@@ -461,7 +461,16 @@ impl<'a> Table<'a> {
             tables::run_cpl(world, ais, |game: &Game| readings.note(game));
             return record;
         }
-        let seats = std::mem::take(ais);
+        let mut seats = std::mem::take(ais);
+        // The chairs' war pace has a wrapper of its own, which leaves no room
+        // for the campaign log: there the seat only gets SiegeTheDay's plan.
+        if x_conquest::plans() {
+            for &pid in &seating.measured {
+                if self.target(pid).as_str() == "domination" {
+                    seats[pid].plan_wars_around_pacts();
+                }
+            }
+        }
         *ais = if profile.rival_war_pace.is_some() || profile.rival_walls.is_some() {
             let paced: Vec<rival_war_pace::PacedSeat> = seats
                 .into_iter()

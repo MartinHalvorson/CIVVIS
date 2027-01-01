@@ -27,6 +27,11 @@ pub(super) fn wanted() -> bool {
     std::env::var_os("CIVVIS_X_LOG").is_some() || std::env::var_os("CIVVIS_X_CAMPAIGN").is_some()
 }
 
+/// Whether the Domination seats play SiegeTheDay's own plan.
+pub(super) fn plans() -> bool {
+    std::env::var_os("CIVVIS_X_PLAN").is_some()
+}
+
 /// GitHub's runners pass flags on, not environment variables.
 pub(super) fn from_flags(args: &[String]) {
     let value = |flag: &str| args.iter().position(|arg| arg == flag).and_then(|at| args.get(at + 1));
