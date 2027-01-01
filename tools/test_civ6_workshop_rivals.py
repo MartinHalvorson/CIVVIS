@@ -1304,6 +1304,28 @@ class NativeLists(unittest.TestCase):
                               ("PerWarOperationTypes", "CITY_ASSAULT")})
             self.assertTrue(all(value < 0 for *_, value in left), left)
 
+    def test_civ_vi_moves_only_the_spies_of_players_it_plays_itself(self):
+        """`CivvisSolo.sql`: the step goes from every leader's list to a strategy no engine seat follows."""
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(self.TABLES)
+            db.executescript("""
+                INSERT INTO AiLists VALUES ('DefaultTriggeredTrees','TriggeredTrees','TRAIT_LEADER_MAJOR_CIV');
+                INSERT INTO AiFavoredItems(ListType, Item) VALUES ('DefaultTriggeredTrees','TRIGGER_AVAILABLE_SPY'),
+                    ('DefaultTriggeredTrees','TRIGGER_CITY_CAPTURED');""")
+            db.executescript(priorities.sql())
+            sql = rivals.files()["CivvisSolo.sql"]
+            db.executescript(sql)
+            db.executescript(sql)  # the app's copy loads after the Workshop item's
+            self.assertEqual(db.execute("SELECT Item FROM AiFavoredItems WHERE ListType = 'DefaultTriggeredTrees'"
+                                        ).fetchall(), [("TRIGGER_CITY_CAPTURED",)])
+            self.assertEqual(db.execute("""
+                SELECT StringValue, NumConditionsNeeded, System, Favored, Kind FROM AiFavoredItems
+                JOIN AiListTypes USING(ListType) JOIN AiLists USING(ListType) JOIN Strategy_Priorities USING(ListType)
+                JOIN Strategies USING(StrategyType) JOIN StrategyConditions USING(StrategyType)
+                JOIN Types ON Type = StrategyType
+                WHERE Item = 'TRIGGER_AVAILABLE_SPY' AND ConditionFunction = 'Call Lua Function'""").fetchall(),
+                [("CivvisSoloSpares", 1, "TriggeredTrees", 1, "KIND_VICTORY_STRATEGY")])
+
     def test_ruleset_filter_and_special_replacements(self):
         shipped = set(json.loads((rivals.DATA / "civ6_type_names.json").read_text(encoding="utf-8")))
         available = set()
