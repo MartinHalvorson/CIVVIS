@@ -1235,6 +1235,12 @@ def reap(repo: str, findings: list[dict], idle_minutes: int, apply: bool,
             # `--force` because a task worktree legitimately holds build output
             # git does not track; the clean check above is the real gate.
             git("worktree", "remove", "--force", path, repo=repo)
+            if os.path.isdir(path):
+                # Git refuses a locked worktree, and somebody locked it to
+                # keep it. On 2026-12-31 two such trees were reported removed.
+                row["why"] = "git would not remove it, perhaps locked"
+                reaped.append(row)
+                continue
             if branch not in ("HEAD", "main") and (
                     settled_heads is None or head in settled_heads):
                 # On the settled-PR path the branch goes only when its tip IS
@@ -1562,6 +1568,10 @@ def main() -> int:
         reaped = reap(args.repo, findings, args.idle_minutes, args.apply,
                       settled_idle_minutes=args.settled_idle_minutes)
         verb = "removed" if args.apply else "would remove"
+        refused = [row for row in reaped if args.apply and not row["removed"]]
+        reaped = [row for row in reaped if row not in refused]
+        for row in refused:
+            print(f"REAP: kept {os.path.basename(row['path'])}: {row['why']}")
         for row in reaped:
             print(f"REAP: {verb} {os.path.basename(row['path'])} "
                   f"({row['branch'][:60]}, idle {row['idle_minutes']:.0f} min, "

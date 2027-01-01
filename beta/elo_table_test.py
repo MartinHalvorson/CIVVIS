@@ -712,7 +712,7 @@ class Drawn(unittest.TestCase):
         self.assertIn("Playbook: Prioritizes Campuses, industry, and Spaceports", read["titles"][1][1])
         self.assertNotIn("Playbook:", read["titles"][4][1])
         guide_text = self.dev.evaluate("document.querySelector('.fair-elo-guide').textContent")
-        for former in ("HolyRoller", "TouristTrap", "ProdMaxxer", "MoonshotMaven"):
+        for former in ("HolyRoller", "TouristTrap", "ProdMaxxer", "MoonshotMaven", "ScoreToSettle"):
             self.assertIn(former, guide_text)
         self.assertIn("same rules, constraints, and fog-of-war information as a human player", guide_text)
         self.assertIn("Suggest Feature / Report Issue", guide_text)
