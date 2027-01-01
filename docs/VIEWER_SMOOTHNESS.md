@@ -6721,3 +6721,31 @@ of every panel, notice and city list. Counted on the eight openings, 0.63 MB of 
   `/rules`, `/pedia` and `/gene-program` once it is in: the same for all eight worlds.
 - Closed: the data in the third stage, in front of nothing but behind turn 2. Turn 2 came as soon as now, and turns 4 to
   10 waited for it.
+
+## A world's file that is a little late is waited for (2027-01-01)
+
+A first visit draws one of the build's eight worlds from a file of 120 KB while its engine is on the way. Should the
+engine answer first, the page asked it for that world instead. Two of five first visits to `/test` went that way, on a
+fast line, and were shown no world until the engine had written one out.
+
+- The file is late where the site's edge does not have it at hand. Of 13 files asked for once on the two lanes, 8 were there
+  and took 0.09 to 0.13 s; the other 5 took 0.24 to 0.63 s, and 0.1 s when asked for again. The engine starts sooner
+  than it did, so it now gets there in between.
+- To write the whole world out takes the engine 0.17 s on a fast computer, and 0.5 s on one 4 times slower. It is also not
+  what the openings were counted for: seven of the eight worlds then need code of a later part by turn 10, one of them
+  before turn 1, and wait for it.
+- So the file has half a second more once the engine has answered (`WORLD_FILE_LATE_MS` in `beta/shim.js`). A file that
+  is lost is known to be, and the engine is asked at once, as before.
+- First visits at 60 Mbit/s and 20 ms, six to each, with the file held back by so much; the middle one's ms from the
+  opening of the page, before and now:
+
+  | file later by | first picture | turn 1 | turn 2 | turn 5 | turn 10 |
+  |---|---:|---:|---:|---:|---:|
+  | 0 | 200, 208 | 311, 317 | 618, 642 | 718, 742 | 876, 888 |
+  | 420 ms | 492, 588 | 1,162, 678 | 1,242, 762 | 1,666, 870 | 1,785, 989 |
+  | 500 ms | 503, 682 | 724, 770 | 809, 849 | 948, 970 | 1,684, 1,080 |
+  | 1,500 ms | 489, 1,010 | 709, 1,162 | 787, 1,245 | 889, 1,351 | 1,627, 1,448 |
+  | 900 ms, the browser 4 times slower | 750, 1,193 | 1,422, 1,594 | 1,745, 2,008 | 2,184, 2,348 | 2,686, 2,863 |
+
+  The last two rows are what the wait costs: a file later than any that was seen. On the slower computer a file 500 ms late
+  is there before the engine, and nothing changes.

@@ -1600,18 +1600,26 @@
   // answered before the engine comes to that. The first turn's own answer
   // brings them.
   const withoutPaths = (target) => target.replace(/&paths=\d+/, "");
-  // The engine's answer or the baked one, whichever comes first. (A world made
-  // ahead is on this computer: its file is waited for, as it is less to read
-  // than the engine's answer, which would still have to be written.) When the
-  // opening file wins, the page has its rules and map. Ask the engine to
-  // remember the tiles for the next turn. The publish check still compares
-  // both worlds whole. The gene program comes separately from the engine.
+  // How long a baked world's file may still take once the engine has answered.
+  // The engine is the slower way to it: it has to write the whole world out,
+  // 0.2 s of a fast computer, and for most of these worlds that takes code of
+  // the parts still on their way (beta/engine_halves.mjs). A file the site's
+  // edge does not have at hand takes 0.2 to 0.6 s where it takes 0.1 s else, and
+  // on a fast line the engine was there first (2027-01-01): turn 10 came at 1.7 s,
+  // and with this wait it comes at 1.0 s.
+  const WORLD_FILE_LATE_MS = 500;
+  // The engine's answer or the baked one, whichever comes first, the file with
+  // that start. (A world made ahead is on this computer, and its file is waited
+  // for longer.) When the opening file wins, the page has its rules and map.
+  // Ask the engine to remember the tiles for the next turn. The publish check
+  // still compares both worlds whole. The gene program comes separately from
+  // the engine.
   function askOpening(method, target, body) {
     const name = bakedAnswerFor(method, target);
     if (name === null) return ask(method, target, body);
     const {read, view, ahead} = baked;
     const check = name === "state" && OPENING_CHECK_WHOLE ? ask(method, withoutPaths(target), body) : null;
-    const ready = check ? check.then(() => null, () => null) : ahead ? engineCame.then(() => sleep(NEXT_WORLD_READ_MS)) : engineCame;
+    const ready = check ? check.then(() => null, () => null) : engineCame.then(() => sleep(ahead ? NEXT_WORLD_READ_MS : WORLD_FILE_LATE_MS));
     return Promise.race([read, ready]).then((opening) => {
       if (!opening) return check || ask(method, target, body);
       if (name !== "state") return opening[name];
