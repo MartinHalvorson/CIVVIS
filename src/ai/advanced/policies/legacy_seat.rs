@@ -54,7 +54,7 @@ impl AdvancedAi {
         let planning = self.plays_planning_rules();
         for card in &cards {
             if self.drives_the_victory(g, now, card, planning)
-                || (planning && Self::active_unmeasured_card(g, now, deck, card.as_str()))
+                || (planning && self.active_unmeasured_card(g, now, deck, card.as_str()))
             {
                 beside.set(*card, f64::INFINITY);
             }
@@ -66,7 +66,7 @@ impl AdvancedAi {
     /// card whose effect is invisible to per-turn `city_yields` diffs
     /// (`CardPrices` reads it as `0.0`), so Republican Legacy must not
     /// evict it while it is actively earning its slot.
-    fn active_unmeasured_card(g: &Game, now: &Outlook, deck: &Deck, card: &str) -> bool {
+    fn active_unmeasured_card(&self, g: &Game, now: &Outlook, deck: &Deck, card: &str) -> bool {
         if !deck.wants(card) || deck.without_yield.contains(card) {
             return false;
         }
@@ -99,6 +99,7 @@ impl AdvancedAi {
                         )
                     })
             }
+            "raid" | "total_war" => now.at_major_war && self.has_imminent_yield_pillage(g, now.pid),
             "wars_of_religion" | "gov_oligarchy" | "gov_fascism" | "twilight_valor" => {
                 now.at_major_war
             }

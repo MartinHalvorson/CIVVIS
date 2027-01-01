@@ -345,3 +345,112 @@ fn wait_turn_step_raid_skips_tile_near_enemy_city_center() {
         "slow unit must not walk-and-wait on a tile adjacent to an enemy city"
     );
 }
+
+#[test]
+fn depredation_cavalry_harvests_stacked_campus_layers_and_standard_cavalry_holds_remaining_layer() {
+    let (mut g, _, enemy_city) = war_board();
+    let land: Vec<Pos> = g
+        .nbrs(enemy_city)
+        .into_iter()
+        .filter(|p| g.map.get(*p).is_some_and(|t| !g.rules.is_water(t)))
+        .collect();
+    let campus_pos = land[0];
+    let mine_pos = land[1];
+    let enemy_cid = g.player_city_ids(1)[0];
+    g.map.tiles.get_mut(&campus_pos).unwrap().district = Some(crate::name!("campus"));
+    g.map.tiles.get_mut(&mine_pos).unwrap().improvement = Some(crate::name!("mine"));
+    {
+        let city = g.cities.get_mut(&enemy_cid).unwrap();
+        city.districts.insert(crate::name!("campus"), campus_pos);
+        city.buildings.push(crate::name!("library"));
+        city.buildings.push(crate::name!("university"));
+    }
+
+    // 1. Standard 5-move Cavalry (3.0 moves per pillage) pillages University,
+    // has 2.0 moves left (< 3.0), and stays reserved on `campus_pos` so the
+    // fallback loop does not wander off the remaining Library + Campus.
+    let mut standard_g = g.clone();
+    let cav = standard_g.spawn_unit("cavalry", 0, campus_pos);
+    let mut std_ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let std_res = std_ai.plan_war_pillaging(&mut standard_g, 0, &plan(), &BTreeSet::new());
+    assert!(
+        standard_g.cities[&enemy_cid]
+            .pillaged_buildings
+            .contains(&crate::name!("university")),
+        "top Campus building pillaged"
+    );
+    assert!(
+        !standard_g.map.get(campus_pos).unwrap().pillaged,
+        "district itself still unpillaged underneath"
+    );
+    assert!(
+        std_res.contains(&cav),
+        "Cavalry with 2.0 moves left holds the half-pillaged Campus for next turn"
+    );
+
+    // 2. Depredation 5-move Cavalry (1.0 move per pillage) strips University,
+    // Library, AND Campus in a single turn (3.0 moves), then steps onto and
+    // pillages the adjacent Mine with its remaining 2.0 moves!
+    let dep = g.spawn_unit("cavalry", 0, campus_pos);
+    g.units
+        .get_mut(&dep)
+        .unwrap()
+        .promotions
+        .insert(crate::name!("depredation"));
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.plan_war_pillaging(&mut g, 0, &plan(), &BTreeSet::new());
+    assert!(
+        g.map.get(campus_pos).unwrap().pillaged,
+        "Depredation Cavalry strips all 3 Campus layers in one turn"
+    );
+    assert_eq!(
+        g.units[&dep].pos, mine_pos,
+        "Depredation Cavalry uses leftover movement to step onto the adjacent Mine"
+    );
+    assert!(
+        g.map.get(mine_pos).unwrap().pillaged,
+        "Depredation Cavalry also pillages the adjacent Mine same turn"
+    );
+}
+
+#[test]
+fn active_pillage_window_slots_raid_replacing_military_filler_with_frozen_parity() {
+    let (mut g, _, enemy_city) = war_board();
+    let mine_pos = g
+        .nbrs(enemy_city)
+        .into_iter()
+        .find(|p| g.map.get(*p).is_some_and(|t| !g.rules.is_water(t)))
+        .unwrap();
+    g.map.tiles.get_mut(&mine_pos).unwrap().improvement = Some(crate::name!("mine"));
+    g.spawn_unit("knight", 0, mine_pos);
+    g.players[0].government = Some("oligarchy".to_string());
+    g.players[0].civics.extend(
+        ["code_of_laws", "military_training"]
+            .into_iter()
+            .map(Name::new),
+    );
+    g.players[0].policies = ["discipline", "survey", "urban_planning", "god_king"]
+        .into_iter()
+        .map(Name::new)
+        .collect();
+
+    let mut frozen_g = g.clone();
+    let mut frozen = AdvancedAi::targeting(VictoryTarget::Science);
+    frozen.set_rival_rules_frozen();
+    frozen.slot_raid_card_for_active_pillage(&mut frozen_g, 0, &plan());
+    assert!(
+        !frozen_g.players[0].policies.contains(&crate::name!("raid")),
+        "frozen rival preserves pre-fix deck"
+    );
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.slot_raid_card_for_active_pillage(&mut g, 0, &plan());
+    assert!(
+        g.players[0].policies.contains(&crate::name!("raid")),
+        "planning seat swaps routine military filler for Raid (+50% pillage yields)"
+    );
+    assert!(
+        !g.players[0].policies.contains(&crate::name!("survey")),
+        "lowest-value military filler Survey gives way first"
+    );
+}
