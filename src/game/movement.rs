@@ -2452,7 +2452,7 @@ impl Game {
             || self.city_at(tile.pos).is_some()
     }
 
-    #[inline]
+    #[inline(always)]
     fn ground_bonuses(&self, unit: &Unit, tables: &MovementTables) -> GroundBonuses {
         GroundBonuses {
             chariot: tables.unit_flags_u16(unit.kind) & MOV_U16_CLEAR_CHARIOT != 0,
@@ -2461,7 +2461,7 @@ impl Game {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn allowance_conditions(
         &self,
         u: &Unit,
@@ -2721,9 +2721,18 @@ impl Game {
     }
 
     #[inline]
-    pub(super) fn unit_max_moves_at(&self, uid: u32, pos: Pos) -> f64 {
-        let unit = &self.units[&uid];
+    fn formation_moves_at(&self, unit: &Unit, pos: Pos) -> f64 {
+        // Most units travel alone. Leave both the choice of a cap and
+        // the lookup of its passengers to the units that have a link.
+        if unit.linked_to.is_none() {
+            return self.unit_base_max_moves_for(unit, pos);
+        }
         self.capped_moves_at(unit, self.unit_moves_cap_for(unit), pos)
+    }
+
+    #[inline]
+    pub(super) fn unit_max_moves_at(&self, uid: u32, pos: Pos) -> f64 {
+        self.formation_moves_at(&self.units[&uid], pos)
     }
 
     #[inline]
@@ -2759,7 +2768,7 @@ impl Game {
                 return moves;
             }
         }
-        self.capped_moves_at(unit, self.unit_moves_cap_for(unit), unit.pos)
+        self.formation_moves_at(unit, unit.pos)
     }
 
     /// Full movement allowance for a fresh turn, including embarkation, tech,
