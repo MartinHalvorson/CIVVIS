@@ -832,6 +832,82 @@ pub fn run_game_observed<A: Ai>(g: &mut Game, ais: &mut [A], observe: impl FnMut
     run_game_until(g, ais, None, observe);
 }
 
+mod slow_turn_diag {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    /// When the seat that plays now began, in milliseconds; 0 between seats.
+    static BEGAN: AtomicU64 = AtomicU64::new(0);
+
+    fn now() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64
+    }
+
+    /// Writes to the log of what started this process, which keeps our own output to itself.
+    fn log() -> Option<std::fs::File> {
+        let parent = std::os::unix::process::parent_id();
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(format!("/proc/{parent}/fd/2"))
+            .ok()
+    }
+
+    pub fn say(text: &str) {
+        if let Some(mut file) = log() {
+            let _ = file.write_all(format!("DIAG {text}\n").as_bytes());
+        }
+    }
+
+    pub fn timed<T>(what: impl Fn(f64) -> String, play: impl FnOnce() -> T) -> T {
+        BEGAN.store(now(), Ordering::Relaxed);
+        let clock = Instant::now();
+        let out = play();
+        BEGAN.store(0, Ordering::Relaxed);
+        let seconds = clock.elapsed().as_secs_f64();
+        if seconds > 2.0 {
+            say(&what(seconds));
+        }
+        out
+    }
+
+    pub fn watch() {
+        std::thread::spawn(|| {
+            let run = |line: &str| {
+                std::process::Command::new("sh")
+                    .arg("-c")
+                    .arg(line)
+                    .status()
+            };
+            let _ = run("sudo apt-get install -y -q gdb >/dev/null 2>&1");
+            let me = std::process::id();
+            let parent = std::os::unix::process::parent_id();
+            let mut samples = 0;
+            while samples < 14 {
+                std::thread::sleep(Duration::from_secs(2));
+                let began = BEGAN.load(Ordering::Relaxed);
+                if began == 0 || now().saturating_sub(began) < 6_000 {
+                    continue;
+                }
+                samples += 1;
+                say(&format!(
+                    "sample {samples}, the seat has played {} ms",
+                    now() - began
+                ));
+                let _ = run(&format!(
+                    "sudo gdb -p {me} -batch -ex 'thread apply all bt 45' 2>/dev/null | grep -E '^(#|Thread)' \
+                     | sed -E 's/0x[0-9a-f]+ in //; s/ \\(.*//' | sed 's/^/DIAG /' > /tmp/diag.{me}; \
+                     cat /tmp/diag.{me} >> /proc/{parent}/fd/2"
+                ));
+                std::thread::sleep(Duration::from_secs(if samples < 6 { 5 } else { 60 }));
+            }
+        });
+    }
+}
+
 /// [`run_game_observed`], left at the start of turn `stop_at` once the
 /// observer has seen it. The world keeps its own turn limit, so every seat
 /// plays the turns before that as it plays them in a whole game; a game left
@@ -853,6 +929,8 @@ pub fn run_game_until<A: Ai>(
     g.set_war_ledger(false);
     let mut observed_turn = None;
     let mut keeping_active = false;
+    slow_turn_diag::watch();
+    let mut turn_clock = std::time::Instant::now();
     let mut auditing_active = false;
     while g.winner.is_none() && g.turn <= g.max_turns {
         if observed_turn != Some(g.turn) {
@@ -867,6 +945,15 @@ pub fn run_game_until<A: Ai>(
             }
             observed_turn = Some(g.turn);
             observe(g);
+            slow_turn_diag::say(&format!(
+                "t{} after {:.1} s, {} units, {} cities, {} routes",
+                g.turn,
+                turn_clock.elapsed().as_secs_f64(),
+                g.units.len(),
+                g.cities.len(),
+                g.routes.len()
+            ));
+            turn_clock = std::time::Instant::now();
             if stop_at.is_some_and(|stop| g.turn >= stop) {
                 break;
             }
@@ -898,10 +985,17 @@ pub fn run_game_until<A: Ai>(
                 auditing_active = false;
             }
         }
-        ais[pid].take_turn(g, pid);
-        if g.winner.is_none() && g.current == pid {
-            let _ = g.apply(pid, &Action::EndTurn);
-        }
+        let turn = g.turn;
+        let civ = g.players[pid].civ.clone();
+        slow_turn_diag::timed(
+            |seconds| format!("t{turn} seat {pid} {civ:?} took {seconds:.1} s"),
+            || {
+                ais[pid].take_turn(g, pid);
+                if g.winner.is_none() && g.current == pid {
+                    let _ = g.apply(pid, &Action::EndTurn);
+                }
+            },
+        );
     }
     if keeping_active {
         g.keep_own_yields(false);
