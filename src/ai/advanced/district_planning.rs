@@ -1502,7 +1502,7 @@ impl AdvancedAi {
             .iter()
             .flat_map(|(rows, _)| rows.iter().map(|row| row.pos))
             .collect();
-        for ((c, ctx, _), (mut rows, _)) in contexts.into_iter().zip(per_city.into_iter()) {
+        for ((c, ctx, _), (mut rows, _)) in contexts.into_iter().zip(per_city) {
             self.assign_owned_fallbacks(g, plan, c, &ctx, &mut reserved, &mut rows);
             out.insert(c, rows);
         }
