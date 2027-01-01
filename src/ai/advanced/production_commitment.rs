@@ -47,15 +47,8 @@ impl AdvancedAi {
         let [head @ Item::Building { building }] = city.queue.as_slice() else {
             return None;
         };
-        let stats = g.observed_public_empire_stats.get(&pid)?;
-        let distance = stats.science_victory_points?;
-        if stats.science_victory_points_per_turn? != 0.0
-            || !(distance > 0.0 && distance < stats.science_victory_points_needed?)
-            || !g.players[pid]
-                .science_projects
-                .contains("exoplanet_expedition")
-            || !(g.building_is_family(*building, crate::name!("barracks"))
-                || g.building_is_family(*building, crate::name!("stable")))
+        if !(g.building_is_family(*building, crate::name!("barracks"))
+            || g.building_is_family(*building, crate::name!("stable")))
             || g.host_production_turns(cid, head) != Some(1.0)
             || g.item_invested_production(cid, head) != 0.0
             || g.host_saved_work
@@ -64,6 +57,23 @@ impl AdvancedAi {
         {
             return None;
         }
+        self.urgent_spaceport_repair(g, pid, cid)
+    }
+
+    /// The host offers a safe, one-turn repair while our expedition is stopped.
+    /// Each caller decides which work, if any, can wait for it.
+    pub(super) fn urgent_spaceport_repair(&self, g: &Game, pid: usize, cid: u32) -> Option<Item> {
+        let stats = g.observed_public_empire_stats.get(&pid)?;
+        let distance = stats.science_victory_points?;
+        if stats.science_victory_points_per_turn? != 0.0
+            || !(distance > 0.0 && distance < stats.science_victory_points_needed?)
+            || !g.players[pid]
+                .science_projects
+                .contains("exoplanet_expedition")
+        {
+            return None;
+        }
+        let city = &g.cities[&cid];
         let district = crate::name!("spaceport");
         let pos = *city.districts.get(district)?;
         let offer = Item::District { district, pos };
