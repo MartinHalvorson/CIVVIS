@@ -10,8 +10,8 @@ Covers:
    are not misclassified as military threats.
 2. Monopolies and Corporations (`GAMEMODE_MONOPOLIES`) & Zombie Defense improvement filtering
    in `Crew.lua` (`offered`), ensuring Builders skip `IMPROVEMENT_INDUSTRY`,
-   `IMPROVEMENT_CORPORATION`, `IMPROVEMENT_TRAP`, `IMPROVEMENT_BARRICADE`,
-   `IMPROVEMENT_MAKESHIFT_TRAP`, `IMPROVEMENT_MODERN_TRAP`, and `IMPROVEMENT_VAMPIRE_CASTLE`.
+   `IMPROVEMENT_CORPORATION`, `IMPROVEMENT_VAMPIRE_CASTLE` and the traps and towers of Zombie
+   Defense (`IMPROVEMENT_ANCIENT_TRAP_DEFENSE` and the three like it).
 3. Barbarian Clans (`GAMEMODE_BARBARIAN_CLANS`) & non-removable mode improvement rejection in
    `Settle.lua` (`canSettle`), preventing Settlers from targeting empty clan outposts
    (`IMPROVEMENT_BARBARIAN_CAMP`) or non-removable `IMPROVEMENT_CORPORATION` /
@@ -85,8 +85,10 @@ GameInfo = {
         {ImprovementType = "IMPROVEMENT_PLANTATION", Buildable = true, Removable = true},
         {ImprovementType = "IMPROVEMENT_INDUSTRY", Buildable = true, Removable = true},
         {ImprovementType = "IMPROVEMENT_CORPORATION", Buildable = true, Removable = false},
-        {ImprovementType = "IMPROVEMENT_TRAP", Buildable = true, Removable = true},
-        {ImprovementType = "IMPROVEMENT_BARRICADE", Buildable = true, Removable = true},
+        {ImprovementType = "IMPROVEMENT_ANCIENT_TRAP_DEFENSE", Buildable = true, Removable = true},
+        {ImprovementType = "IMPROVEMENT_ANCIENT_TOWER_DEFENSE", Buildable = true, Removable = true},
+        {ImprovementType = "IMPROVEMENT_MODERN_TRAP_DEFENSE", Buildable = true, Removable = true},
+        {ImprovementType = "IMPROVEMENT_MODERN_TOWER_DEFENSE", Buildable = true, Removable = true},
         {ImprovementType = "IMPROVEMENT_VAMPIRE_CASTLE", Buildable = true, Removable = false},
         {ImprovementType = "IMPROVEMENT_BARBARIAN_CAMP", Buildable = false, Removable = true},
     }),
@@ -98,7 +100,7 @@ GameInfo = {
         {Row = 1, ImprovementType = "IMPROVEMENT_FARM", UnitType = "UNIT_BUILDER"},
         {Row = 2, ImprovementType = "IMPROVEMENT_PLANTATION", UnitType = "UNIT_BUILDER"},
         {Row = 3, ImprovementType = "IMPROVEMENT_INDUSTRY", UnitType = "UNIT_BUILDER"},
-        {Row = 4, ImprovementType = "IMPROVEMENT_TRAP", UnitType = "UNIT_BUILDER"},
+        {Row = 4, ImprovementType = "IMPROVEMENT_ANCIENT_TRAP_DEFENSE", UnitType = "UNIT_BUILDER"},
     }),
     Improvement_ValidTerrains = rows("Row", {
         {Row = 1, ImprovementType = "IMPROVEMENT_FARM", TerrainType = "TERRAIN_PLAINS"},
@@ -296,16 +298,26 @@ local friendly_vamp = make_unit(102, 1, "UNIT_VAMPIRE", 5, 36, 0)
 unit_at = {[5] = {builder, friendly_vamp}}
 assert(chunk.holds(Players[1], plots[5]) == true, "Fit friendly Vampire must hold tile as escort")
 
--- 2. Monopolies (`IMPROVEMENT_INDUSTRY`) & Zombie Traps (`IMPROVEMENT_TRAP`) skipped in `offered`!
+-- 2. Monopolies (`IMPROVEMENT_INDUSTRY`) & Zombie Defense traps and towers skipped in `offered`!
 Game = {GetCurrentGameTurn = constant(50)}
 unit_at = {[5] = {builder}}
-plots[5].terrain = GameInfo.Terrains.TERRAIN_DESERT.Index
 plots[5].worker = 1
--- On bare worked desert where only Zombie Traps/Barricades are offered by UnitPanel, Builder does NOT waste a charge!
-current_offers = {GameInfo.Improvements.IMPROVEMENT_TRAP.Hash, GameInfo.Improvements.IMPROVEMENT_BARRICADE.Hash}
-current_best = GameInfo.Improvements.IMPROVEMENT_TRAP.Index
-local trap_orders = chunk.crewOrders(1, {[101] = true}, {})
-assert(#trap_orders == 0, "Builder must not waste charges placing zero-yield Zombie Traps on bare desert")
+-- The unit panel offers only traps and towers, and the game advises one. On desert nothing is left to build,
+-- and on worked plains the Builder makes a Farm.
+for name, farm in pairs({TERRAIN_DESERT = false, TERRAIN_PLAINS = true}) do
+    plots[5].terrain = GameInfo.Terrains[name].Index
+    for _, age in ipairs({"ANCIENT", "MODERN"}) do
+        local trap = GameInfo.Improvements["IMPROVEMENT_" .. age .. "_TRAP_DEFENSE"]
+        local tower = GameInfo.Improvements["IMPROVEMENT_" .. age .. "_TOWER_DEFENSE"]
+        for _, advised in ipairs({trap, tower}) do
+            current_offers, current_best = {trap.Hash, tower.Hash}, advised.Index
+            local orders = chunk.crewOrders(1, {[101] = true}, {})
+            assert(#orders == (farm and 1 or 0), name .. ": " .. #orders .. " orders with " .. advised.ImprovementType)
+            assert(not farm or orders[1].build == GameInfo.Improvements.IMPROVEMENT_FARM.Index,
+                "Builder must make a Farm, not " .. advised.ImprovementType)
+        end
+    end
+end
 
 -- On a Silk luxury where UnitPanel lists IMPROVEMENT_INDUSTRY before IMPROVEMENT_PLANTATION, Builder picks Plantation!
 plots[5].terrain = GameInfo.Terrains.TERRAIN_PLAINS.Index

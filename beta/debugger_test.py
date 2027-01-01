@@ -3215,6 +3215,13 @@ def check_the_game_opens_on_one_timeline(bar: Bar, address: str) -> None:
     bar.ev("SOLO_UI = false, true")
     assert not bar.dev.console, f"the page complained: {bar.dev.console}"
 
+    # Give the complete invitation a first visit in each finishing order.
+    for last_a, last_b, fallen in [(54, 59, False), (59, 54, False), (59, 53, True)]:
+        opened("")
+        check_first_autoplay(bar, last_a, last_b, fallen)
+    opened("")
+    check_first_autoplay_controls(bar)
+
 
 # Where the timeline says Click to travel, while it says it (None when it
 # does not): its words, whether it stands inside the rail and clear of the
@@ -3287,7 +3294,103 @@ def check_first_branch_hints(bar: Bar) -> None:
     bar.click('[data-dbg-ask="close"]')
     bar.click('[data-dbg="split"]')
     assert bar.ev(suggested) == [], "a dismissed suggestion returned"
-    bar.click('[data-dbg-ask="close"]')
+    bar.click('[data-dbg-ask="seat"][value="stock"]')
+    assert bar.ev(suggested) == [] and bar.ev("document.getElementById('dbg-turns').value") == "era"
+    bar.click('[data-dbg-close="b"]')
+
+
+def open_first_comparison(bar: Bar) -> None:
+    """Take the first invitation, branch and pick the suggested Civ AI."""
+    bar.ev(f"localStorage.removeItem('{TRAVEL_KEY}'), debugTravelKnown = false, render(engineState()), true")
+    bar.idle("debugOpenedGame === '7'", "the first timeline opens")
+    bar.click(".dbg-travel")
+    bar.idle("state.turn === 50", "the invitation reaches turn 50")
+    bar.click('[data-dbg="split"]')
+    bar.click('[data-dbg-ask="seat"].dbg-suggest')
+    bar.until("debugSplit.shown && debugSplit.locked && ['a', 'b'].every(k => debugSplit.panes[k].deck?.idle)",
+              "both strategies are ready")
+
+
+def check_first_autoplay(bar: Bar, last_a: int, last_b: int, fallen: bool = False) -> None:
+    """One press on the suggested Auto-play plays each strategy to its own result."""
+    open_first_comparison(bar)
+    run = "document.querySelector('[data-dbg=autoplay]')"
+    turns = "document.getElementById('dbg-turns')"
+    assert bar.ev(f"[{turns}.value, {run}.disabled, {run}.classList.contains('dbg-suggest')]") == ["indefinite", False, True]
+    assert bar.ev(f"getComputedStyle({run}, '::after').animationName") == "dbg-suggest"
+    assert bar.ev(f"getComputedStyle({run}).position") == "relative"
+    assert "Auto-play" in bar.note() and "both" in bar.note()
+    bar.dev.call("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]})
+    assert bar.ev(f"getComputedStyle({run}, '::after').animationName") == "none"
+    bar.dev.call("Emulation.setEmulatedMedia", {"features": []})
+    pane = lambda letter, code: f"debugSplit.panes.{letter}.frame.contentWindow.eval({json.dumps(code)})"
+    games = [("a", last_a, "jack"), ("b", last_b, "stock")]
+    # A change of era would stop the default run. Neither game should play
+    # even one turn until the person accepts the suggestion.
+    for letter, last, strategy in games:
+        assert bar.ev(pane(letter, "[state.turn, debugStrategy(), debugRunning]")) == [50, strategy, False]
+        # B can have turns waiting when its civilization falls. No queued
+        # step should take it past that turn even if the world plays on.
+        wait = 15 if letter == "a" else 55
+        end = f"engine.falls = {last}" if fallen and letter == "b" else f"engine.limit = {last}, engine.over = {{turn: {last}, winner: 0}}"
+        bar.ev(pane(letter, f"engine.eraAt = 52, {end}, engine.wait = {wait}, true"))
+    bar.click('[data-dbg="autoplay"]')
+    bar.until("debugSplitDeck().running", "the one button becomes Stop")
+    assert not bar.ev(f"{run}.classList.contains('dbg-suggest')")
+    bar.until("debugSplitDeck().idle && ['a', 'b'].every(k => debugSplit.panes[k].deck.idle && "
+              "debugSplit.panes[k].frame.contentWindow.eval('gameFinished() || state.players[0].alive === false'))",
+              "both games have ended")
+    assert bar.note() == f"A ended on turn {last_a}. B ended on turn {last_b}.", bar.note()
+    for letter, last, strategy in games:
+        assert bar.ev(pane(letter, "state.turn")) == last
+        assert bar.ev(pane(letter, "engine.sent.filter(call => call.body?.op === 'step').map(call => call.body.strategy)")) == [strategy] * (last - 50)
+    assert not bar.ev(f"{run}.classList.contains('dbg-suggest')")
+    bar.click('[data-dbg-close="b"]')
+    assert bar.ev(f"{turns}.value") == "era"
+    assert not bar.dev.console, f"the page complained: {bar.dev.console}"
+
+
+def check_first_autoplay_controls(bar: Bar) -> None:
+    """A manual count, a breakpoint and Stop each take precedence over the hint."""
+    open_first_comparison(bar)
+    turns = "document.getElementById('dbg-turns')"
+    run = '[data-dbg="autoplay"]'
+    # The tools on the right can run over the ends of the words in the note.
+    for width in [1280, 1000, 850]:
+        bar.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 800, "deviceScaleFactor": 1, "mobile": False})
+        bar.until(f"innerWidth === {width} && " + """(() => {
+            const note = document.getElementById('dbg-note').getBoundingClientRect();
+            return [...debugBar.querySelectorAll('.dbg-right .dbg-cluster > *')].every(tool => {
+                const box = tool.getBoundingClientRect();
+                return !box.width || note.right <= box.left + 1 || note.top >= box.bottom;
+            });
+        })()""", "the Auto-play hint is clear of the tools")
+    bar.until("debugBar.classList.contains('dbg-tight')", "the compact controls")
+    assert "Auto-play" in bar.ev(f"document.querySelector('{run}').innerText")
+    bar.dev.call("Emulation.clearDeviceMetricsOverride")
+    both = "debugSplitDeck().idle && ['a','b'].every(k => debugSplit.panes[k].deck.idle && debugSplit.panes[k].turn === {})".format
+    for letter, last in [("a", 56), ("b", 80)]:
+        bar.ev(f"debugSplit.panes.{letter}.frame.contentWindow.eval('engine.breaks = [55], engine.limit = {last}, engine.wait = 45, true')")
+    bar.ev(f"{turns}.value = '3', {turns}.dispatchEvent(new Event('change', {{bubbles: true}}))")
+    assert not bar.ev(f"document.querySelector('{run}').classList.contains('dbg-suggest')")
+    bar.click(run)
+    bar.until(both(53), "three turns play on both halves")
+    bar.ev(f"{turns}.value = 'indefinite', {turns}.dispatchEvent(new Event('change', {{bubbles: true}}))")
+    bar.click(run)
+    bar.until(both(55), "the breakpoint interrupts Indefinite")
+    bar.click(run)
+    bar.until("debugSplit.panes.b.deck.running && debugSplit.panes.b.turn > 56", "B plays past A's end")
+    assert bar.ev(f"document.querySelector('{run}').getAttribute('aria-label')") == "Stop"
+    bar.click(run)
+    bar.until("debugSplitDeck().idle && !debugSplit.panes.b.deck.running", "Stop reaches B")
+    assert bar.ev("debugSplit.panes.a.turn === 56 && debugSplit.panes.b.turn < 80")
+    assert "Stopped by hand" in bar.note(), bar.note()
+    bar.click(run)
+    bar.until("debugSplitDeck().idle && debugSplit.panes.b.turn === 80", "only B resumes")
+    assert bar.ev("debugSplit.panes.a.turn") == 56
+    bar.click('[data-dbg-close="b"]')
+    assert bar.ev(f"{turns}.value") == "indefinite", "the person's choice is kept"
+    assert not bar.dev.console, f"the page complained: {bar.dev.console}"
 
 
 def check_the_timeline_says_click_to_travel(bar: Bar) -> None:

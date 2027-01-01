@@ -276,7 +276,7 @@ end
 -- What the unit panel offers a Builder where it stands (UnitPanel.lua:548-570), and the best of
 -- it: what the resource needs, or else a Mine, a Lumber Mill, the game's own advice or a Farm.
 -- Skip Monopolies Industries/Corporations (KublaiKhan_Vietnam_Monopolies_MODE.xml:818-853),
--- Zombie Defense zero-yield traps/barricades (GranColombia_Maya_ZombieDefense_MODE.xml),
+-- Zombie Defense traps and towers, which yield nothing (Portugal_Improvements_MODE.xml),
 -- Vampire Castles, and engineer forts/silos so Builders never waste charges on non-yield tiles.
 local offeredSkip
 local function skipOfferedImprovement(row)
@@ -285,10 +285,10 @@ local function skipOfferedImprovement(row)
         offeredSkip = {
             IMPROVEMENT_INDUSTRY = true,
             IMPROVEMENT_CORPORATION = true,
-            IMPROVEMENT_TRAP = true,
-            IMPROVEMENT_BARRICADE = true,
-            IMPROVEMENT_MAKESHIFT_TRAP = true,
-            IMPROVEMENT_MODERN_TRAP = true,
+            IMPROVEMENT_ANCIENT_TRAP_DEFENSE = true,
+            IMPROVEMENT_ANCIENT_TOWER_DEFENSE = true,
+            IMPROVEMENT_MODERN_TRAP_DEFENSE = true,
+            IMPROVEMENT_MODERN_TOWER_DEFENSE = true,
             IMPROVEMENT_VAMPIRE_CASTLE = true,
             IMPROVEMENT_FORT = true,
             IMPROVEMENT_AIRSTRIP = true,

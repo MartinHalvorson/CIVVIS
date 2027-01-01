@@ -424,7 +424,11 @@ do
 						-- whose turn this round is still to come. After a load it is told
 						-- with its first plan, if its memory was made then (`foresee`).
 						if (not current or id > current) and w.look and (w.engine or w.room) and not w.whole
-								and w.skipped ~= turn and (w.turn or turn) < turn and not (w.ahead and w.ahead.round == turn)
+								and w.skipped ~= turn and (w.turn or turn) < turn
+								-- A plan of an earlier round can be half made still: it was set
+								-- aside and that turn never opened as ours. Its own turn ends it
+								-- (`settle`). The engine must not be asked again before.
+								and not (w.ahead and (w.ahead.round == turn or w.ahead.thread))
 								and not (between and w.waited == turn)
 								and not resting(id) and Players[id]:IsAlive() then
 							scout, w.chosen = w, turn;
@@ -1000,9 +1004,17 @@ do
 			local turn = Game.GetCurrentGameTurn();
 			local played = turn - late();
 			if played < 20 or not code.prepare then return; end
-			local made = code.prepare(#order, math.min(400, 180 + math.floor(1.5 * played)));
-			for i = 1, math.min(made, #order) do
-				local w = workers[order[i]];
+			-- The lineup includes defeated rivals in case they are liberated.
+			-- Leave their engines for their first turn back. A table reserved
+			-- here can otherwise sit unused for the rest of the game.
+			local living = {};
+			for _, id in ipairs(order) do
+				if Players[id] and Players[id]:IsAlive() then living[#living + 1] = workers[id]; end
+			end
+			if #living == 0 then return; end
+			local made = code.prepare(#living, math.min(400, 180 + math.floor(1.5 * played)));
+			for i = 1, math.min(made, #living) do
+				local w = living[i];
 				w.room, w.turn = true, turn - 1;
 			end
 			if X.CivvisSoloTidy then X.CivvisSoloTidy(false, true); end

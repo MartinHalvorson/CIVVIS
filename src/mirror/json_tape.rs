@@ -718,19 +718,19 @@ impl<'t> de::MapAccess<'t> for Members<'_, 't> {
 /// count. A test reads the sources for new ones.
 const ALSO: [(&str, &str); 1] = [("StateUnit", "type")];
 
-/// The place of a field among those of its struct, counted from one. A key the
-/// struct does not have gets one behind all of them, which serde skips.
+/// The place of a field among those of its struct, counted from one. The
+/// last code is for keys serde skips. `row_of` checks that the two cannot overlap.
 #[cold]
 #[inline(never)]
-fn place_of(key: &str, name: &str, fields: &[&str]) -> u32 {
+fn place_of(key: &str, name: &str, fields: &[&str]) -> u8 {
     let Some(at) = fields.iter().position(|field| *field == key) else {
-        return u32::MAX;
+        return u8::MAX;
     };
     let also = |field: &&&str| ALSO.contains(&(name, **field));
-    (at + 1 - fields[..=at].iter().filter(also).count()) as u32
+    (at + 1 - fields[..=at].iter().filter(also).count()) as u8
 }
 
-struct Place(u32);
+struct Place(u8);
 
 impl<'t> de::Deserializer<'t> for Place {
     type Error = Refused;
@@ -765,8 +765,9 @@ struct Names {
     /// each begins. The address decides where to look first.
     rows: Vec<(usize, usize)>,
     structs: usize,
-    /// A row has a place for every name: 0 as long as nobody asked.
-    places: Vec<u32>,
+    /// Each rival keeps a row per struct. With 2,048 names a row takes
+    /// 2 KiB in Wasm and 8 KiB in Lua. Zero means nobody has asked yet.
+    places: Vec<u8>,
 }
 
 impl Names {
@@ -795,6 +796,11 @@ impl Names {
 
     /// Where the row of a struct begins.
     fn row_of(&mut self, fields: &'static [&'static str]) -> Read<usize> {
+        // A wider schema needs the ordinary text reader. Never truncate a
+        // field index or confuse the last real field with an unknown key.
+        if fields.len() >= usize::from(u8::MAX) {
+            return Err(Refused);
+        }
         if self.rows.is_empty() {
             self.rows.resize(STRUCTS, (0, 0));
         }

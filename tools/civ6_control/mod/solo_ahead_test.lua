@@ -167,6 +167,7 @@ local function world(set)
 		port.loaded(not set.blind and a.CivvisSolo.look or nil, a.CivvisSolo.stale)
 		g.seats[id] = seat
 	end
+	g.dead = set.defeated
 	assert(s.start({ 1, 2 }))
 	-- One draw: the scheduler, then the open seat's agent as its poll runs it.
 	function g.draw(dt)
@@ -830,6 +831,31 @@ check("with an answer", rows and rows[1].verb, "NR_" .. #g.asked)
 g.grow = nil
 g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0
 
+-- One that waits, and its turn opens as a computer's: Civ VI did not hand it to us. The
+-- engine is at work on that plan still, so nothing more is asked of it until a turn of
+-- this seat's own ends the plan. The other seat goes on.
+n = #g.asked
+g.grow = 1
+g.draws_(300)
+check("half made", heads(g, n + 1) .. " " .. tostring(g.asked[n + 1].done), "1@" .. g.turn .. " ahead, 2@" .. g.turn .. " ahead nil")
+g.active = 1; g.draws_(5); g.active = nil
+g.turn, g.active = g.turn + 1, 0
+local half, engines = n + 1, g.starts[1]
+n = #g.asked
+g.draws_(300)
+check("only the other plans", heads(g, n + 1):find("1@", 1, true), nil)
+check("and does", heads(g, n + 1):find("2@" .. g.turn .. " ahead", 1, true) ~= nil, true)
+rows = g.play(1)
+check("its own turn ends that plan", g.asked[half].done, true)
+check("and takes it back", heads(g, n + 1):find("1@" .. g.turn .. " undo", 1, true) ~= nil and rows ~= nil, true)
+check("with the same engine", g.starts[1], engines)
+g.grow = nil
+g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0
+n = #g.asked
+g.draws_(300)
+check("a round later both plan ahead", heads(g, n + 1), "1@" .. g.turn .. " ahead, 2@" .. g.turn .. " ahead")
+g.play(1); g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0
+
 -- The engine fails over a plan. No turn is lost: it is a new one by its own turn, which
 -- hears everything from the start. After the third time it plans no more ahead.
 for time = 1, 3 do
@@ -974,6 +1000,24 @@ do
 	check("without memory no early plan", heads(h), "1@60 ahead")
 	h.play(1); h.close(1); h.play(2); h.close(2)
 	check("but one in its turn", heads(h), "1@60 ahead, 2@60")
+	-- Seat 1 keeps its plan in the lineup, but must not take seat 2's
+	-- place in the loading screen's memory budget.
+	h = loaded({ defeated = 1, tables = 1 })
+	check("only the surviving rival needs memory", h.prepared, "1x270")
+	h.draws_(200)
+	check("the survivor can plan ahead", heads(h), "2@60 ahead")
+	check("no idle engine for a defeated rival", h.starts[1], nil)
+	h.play(2); h.close(2)
+	h.dead, h.turn, h.active = nil, 61, 0
+	h.draws_(200)
+	h.play(1)
+	check("a liberated rival starts on its turn", heads(h), "2@60 ahead, 2@61 ahead, 1@61")
+	check("liberation starts one engine", h.starts[1], 1)
+	h.close(1)
+	h = loaded({ defeated = 2, turn = 150 })
+	check("no unused late-game reserve", h.prepared, "1x400")
+	h.draws_(200)
+	check("first rival still plans ahead", heads(h), "1@150 ahead")
 	h = loaded({ turn = 19 })
 	check("not in a young game", h.prepared, nil)
 	h = loaded({ start = 207, turn = 217 })
