@@ -1384,7 +1384,7 @@ def check_a_browser_holding_an_older_engine_patches_it(dev, port: int) -> None:
 PARTS = {"first": "assets/engine-halves/0123456789abcdef.bin?v=01", "second": "assets/engine-halves/fedcba9876543210.bin?v=fe",
          "third": "assets/engine-halves/00112233445566ff.bin?v=00", "fourth": "assets/engine-halves/ff66554433221100.bin?v=ff",
          "fifth": "assets/engine-halves/0f1e2d3c4b5a6978.bin?v=0f",
-         "bytes": [[5_000_000, 2_500_000, 1_500_000], 1_000_000, 500_000, 500_000, 4_000_000], "turns": [1, 3, 10, 30, 50, 100], "cut": 4}
+         "bytes": [[5_000_000, 2_500_000, 1_500_000], 1_000_000, 500_000, 500_000, 4_000_000], "turns": [1, 3, 10, 30, 50, 100], "cut": 4, "whole": 17_000_000}
 #: And as the difference from the older engine, in three (`engine_delta.mjs`).
 START = {"parts": [f"assets/engine-deltas/{OLDER_ENGINE[:16]}.{part}.bin.gz?v=0123456789abcdef" for part in ("first", "second", "third")],
          "bytes": [[1_500_000, 1_000_000, 500_000], 900_000, 2_000_000]}
@@ -1450,7 +1450,7 @@ def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
     forget_the_visits_before(dev, port)
     visit("parts")
     # The front page's own world is made before all of the first part is in.
-    asked = {"parts": parts, "bytes": PARTS["bytes"], "turns": PARTS["turns"], "cut": 4, "opens": True, "held": False}
+    asked = {"parts": parts, "bytes": PARTS["bytes"], "turns": PARTS["turns"], "cut": 4, "whole": PARTS["whole"], "opens": True, "held": False}
     assert told() == ([asked], []), told()
     # Its world is drawn, and the engine is what it waits for. The share that
     # is in is the first part's: the build's manifest says the whole engine's

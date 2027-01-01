@@ -1523,7 +1523,8 @@
     // The front page's own worlds are made while the first part is still on its
     // way: what its page asks for one is what the stages before the last are for.
     const opens = baked !== null && PAGE_MODE === null;
-    return { parts: ENGINE_CUT, bytes: ENGINE_HALVES.bytes, opens, turns: ENGINE_HALVES.turns, cut: ENGINE_HALVES.cut, held: ENGINE_IN_PARTS,
+    return { parts: ENGINE_CUT, bytes: ENGINE_HALVES.bytes, opens, turns: ENGINE_HALVES.turns, cut: ENGINE_HALVES.cut, whole: ENGINE_HALVES.whole,
+      held: ENGINE_IN_PARTS,
       ...(ENGINE_START && { start: { ...ENGINE_START, opens } }) };
   })();
   if (worker && ENGINE_PARTS) worker.postMessage({ engineHalves: ENGINE_PARTS });
