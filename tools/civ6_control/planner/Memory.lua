@@ -152,6 +152,7 @@ do
         end
         return #spare
     end
+    function M.release() spare = {} end
     function M.new(tick)
         local m,failed = table.remove(spare),nil
         if not m then
