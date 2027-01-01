@@ -475,7 +475,7 @@ assert.deepEqual(offset(1, clock + duration/2), [-3.5,8.9]);
 const SQ3 = Math.sqrt(3);
 const board = x => ({units:[{id:19,pos:[8,21]}, {id:1178,pos:[8,x]}],map:{tiles:[]}});
 const split = board(20), pair = board(21);
-function flags(drawnUnits, showEffects = true) {
+function flags(drawnUnits, showEffects = true, cameraFollowManual = null) {
   const now = clock, visibleUnits = drawnUnits;
 """ + flat + ";\n" + globe + """;
   if (showEffects) assert.deepEqual(strategicUnitStacks, planetUnitStacks);
@@ -490,8 +490,10 @@ animateDiff(split, pair);
 const duration = anim.moves.get(1178).dur;
 assert.deepEqual(flags(pair.units), alone);
 assert.deepEqual(flags(pair.units, false), together);
+assert.deepEqual(flags(pair.units, false, pair.units[1]), alone);
 clock += duration/2;
 const halfway = flags(pair.units);
+assert.deepEqual(flags(pair.units, false, pair.units[1]), halfway);
 halfway.forEach((p, i) => p.forEach((v, j) =>
   assert(Math.abs(2*v - alone[i][j] - together[i][j]) < .00003)));
 animateDiff(pair, split);
@@ -1132,6 +1134,10 @@ class AMobiusStripHasTwoSides(unittest.TestCase):
 
     def test_spin_zoom_and_pick_go_round_both_sides(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        camera = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        follow = camera[camera.index("function unitMapPoint("):camera.index("function mapPointToView(")]
+        start = camera.index("function frameFollowedUnit(")
+        follow += camera[start:camera.index("\n}", start) + 2]
         strip = (ASSETS / "app_mobius.js").read_text(encoding="utf-8")
         spin = app[app.index("function spinAvailable()"):app.index("function updateSpinButton()")]
         advance = app[app.index("function advanceWorldSpin(dt)"):app.index("const WORLD_SPIN_MAX_STEP_MS")]
@@ -1201,11 +1207,23 @@ for (const [from, seen, hidden] of [[3, pair[0], pair[1]], [48, pair[1], pair[0]
   mobiusStripHits.main = {drawn:[{...entry, cell:{...seen, tile:null}}]};
   assert.equal(mobiusStripHit("main", entry.x, entry.y), null);
 }
+// A unit leaving for the other side must face the viewer and stay in the
+// middle of the map. The two cells occupy the same place on the band.
+const TMAP = new Map(), wrapX = x => x, wrapY = y => y;
+mobiusZoom = 2;
+for (const target of pair) {
+  frameFollowedUnit(target.tile, 0);
+  mobiusProjectColumns(frame(), mobiusStripPhase());
+  const entry = {points:[]};
+  mobiusProjectCell(target, entry, frame().scale);
+  assert.ok(entry.facing > .5);
+  close(entry.x, 480); close(entry.y, 360);
+}
 """
         for preference in (None, "0"):
             storage = "const saved = " + json.dumps(preference) + ", localStorage = {getItem:() => saved};"
             done = subprocess.run(
-                [NODE, "-"], input=storage + strip + spin + advance + zoom + check,
+                [NODE, "-"], input=storage + strip + spin + advance + zoom + follow + check,
                 capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(done.returncode, 0, done.stderr[-2000:])
@@ -1217,8 +1235,6 @@ for (const [from, seen, hidden] of [[3, pair[0], pair[1]], [48, pair[1], pair[0]
 
     def test_the_renderer_asks_the_strip(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
-        camera = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
-        self.assertIn("mobiusMainIsStrip() ? mobiusFace(subject.x) : subject.x", camera)
         for call in ("if (mobiusDrawMain()) return;", "mobiusDrawMini()", "mobiusSwap() ||",
                      "stopWorldSpin(); mobiusFace(S * SQ3 * (pos[0] + pos[1] / 2));",
                      "mobiusStripDragEnd(released);", "mobiusStripDrag(dragState, dx, dy)"):

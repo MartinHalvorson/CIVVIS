@@ -414,11 +414,29 @@ function mobiusDrawBlasts(now) {
   }
   drawNuclearFlash(now);
 }
+function mobiusFlag(entry, radius, city, slot) {
+  const r = radius * (city ? .48 : .75);
+  return {x:entry.x + r * slot.x, y:entry.y + r * slot.y + (city ? radius * .36 : 0), r:r * slot.r};
+}
 // Paint the strip. `into` is "mini" or "main": the cells are kept for a click
 // or the pointer to be read against.
 function mobiusStripPaint(context, width, height, into, zoom = 1,
-                          phase = mobiusStripPhase(), pitch = mobiusStripPitch) {
+                          phase = mobiusStripPhase(), pitch = mobiusStripPitch, focus = null) {
   const frame = mobiusStripFrame(width, height, zoom, pitch);
+  if (focus) {
+    // The turn of the band brings the tile to the front. Keep the flag
+    // itself in the middle, even in a city, a stack or a zoomed-out view.
+    const [q, row] = focus.pos, k = key(focus.pos);
+    const stack = state.units.filter(u => key(u.pos) === k);
+    const city = state.cities.some(c => key(c.pos) === k);
+    const entry = {points:[]};
+    mobiusProjectColumns(frame, phase);
+    mobiusProjectCell({col:2 * q + row, y:1.5 * S * row}, entry, frame.scale);
+    const slot = unitStackSlots(stack.length)[stack.indexOf(focus)] || UNIT_STACK_SINGLE_SLOT;
+    const flag = mobiusFlag(entry, mobiusMarkRadius(entry), city, slot);
+    frame.cx += width / 2 - flag.x;
+    frame.cy += height / 2 - flag.y;
+  }
   const point = [0, 0, 0];
   // The one edge a strip has, all the way round twice, as a faint line under
   // everything: the shape is there before any of it has been found. It runs
@@ -550,13 +568,14 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
         drawCityIcon(context, x, y, r, fill, ink, minor, city.is_capital);
       if (main && radius >= 22 && entry.depth < 0) labels.push({city, x, y, radius, depth: entry.depth});
     }
-    if (stack && seen && (!city || (main && radius >= 12))) {
-      if (main && radius >= 5) {
+    const focused = focus && stack?.includes(focus);
+    if (stack && seen && (!city || (main && radius >= 12) || focused)) {
+      if (main && (radius >= 5 || focused)) {
         const slots = unitStackSlots(stack.length);
         for (let i = 0; i < stack.length; i++) {
-          const slot = slots[i], r = radius * (city ? .48 : .75);
-          drawPlanetUnitFlag(stack[i], x + r * slot.x, y + r * slot.y + (city ? radius * .36 : 0),
-                             r * slot.r, .8);
+          const flag = mobiusFlag(entry, radius, city, slots[i]);
+          drawPlanetUnitFlag(stack[i], flag.x, flag.y, flag.r, .8);
+          anim.flags?.set(stack[i], flag);
         }
       } else {
         context.fillStyle = pcol(stack[0].owner);
@@ -766,7 +785,7 @@ function mobiusDrawMain() {
   cx.setTransform(DPR, 0, 0, DPR, 0, 0);
   const now = performance.now();
   retirePlanetEffects(now);
-  mobiusStripPaint(cx, MAPW, MAPH, "main", mobiusZoom);
+  mobiusStripPaint(cx, MAPW, MAPH, "main", mobiusZoom, mobiusStripPhase(), mobiusStripPitch, cameraFollowManual);
   mobiusDrawBlasts(now);
   cx.globalAlpha = 1;
   return true;
@@ -854,7 +873,8 @@ function mobiusZoomAt(f, sx, sy) {
   }
 }
 function mobiusZoomStep(ease) {
-  const {scale, x, y} = cameraZoom;
+  const {scale} = cameraZoom;
+  const {x, y} = cameraFollowManual ? cam : cameraZoom;
   if (Math.abs(scale - mobiusZoom) < .001 && Math.abs(x - cam.x) + Math.abs(y - cam.y) < .35)
     ease = 1;
   mobiusZoom += (scale - mobiusZoom) * ease;
