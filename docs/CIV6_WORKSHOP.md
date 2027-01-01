@@ -38,10 +38,60 @@ Steam Workshop subscription, with no external app required.
 | How CIVVIS works vs. Firaxis & weight-tweak mods | Start in 3 steps inside Civ VI |
 | --- | --- |
 | ![How CIVVIS AI fix works](workshop_gallery/01-how-civvis-works.jpg) | ![Start your first game in 3 steps](workshop_gallery/02-three-step-setup.jpg) |
-| **Eight distinct AI strategies** | **Tested in the CIVVIS simulator, verified in real Civ VI** |
-| ![Eight distinct strategies](workshop_gallery/03-eight-strategies.jpg) | ![Real Civ VI and live browser simulator](workshop_gallery/04-real-civ6-and-simulator.jpg) |
+| **Nine AI strategies** | **Tested in the CIVVIS simulator, verified in real Civ VI** |
+| ![Nine strategies](workshop_gallery/03-eight-strategies.jpg) | ![Real Civ VI and live browser simulator](workshop_gallery/04-real-civ6-and-simulator.jpg) |
 | **Built-in tools, victory threat alerts & offline Your Elo** | **Independent AI bonuses (zero-bonus Prince to Deity+2)** |
 | ![Built-in tools, victory threat alerts, and offline Your Elo](workshop_gallery/05-in-game-tools-and-alerts.jpg) | ![Independent AI bonuses from zero-bonus Prince to Deity+2](workshop_gallery/06-independent-ai-bonuses.jpg) |
+
+### Version 20 in Single Player
+
+* Opponents can start planning while you play. They wait until their turn to
+  act and check whether changes such as a declaration of war invalidate the plan.
+* **RunUpTheScore** is the ninth strategy. It collects early points from
+  districts and wonders, then looks for a victory it can still reach. Choose
+  it under **Choose AI** in a new game. The Science strategy has a new name,
+  **MoonshotFactory** (formerly MoonshotMaven).
+* In **Quick Deals → Purchase**, each item has its own row and shows the
+  lowest price both the opponent and Civ VI will accept. Prices beyond your
+  budget appear in red.
+* **Your Elo** now accounts for the strength of CIVVIS opponents and for a
+  space expedition nearing its destination. The estimate during a game can
+  change. The rating for a finished game follows the same rules as before.
+* Existing saves keep their opponents. The Spy repair introduced in version
+  19 also applies when loading a save from an earlier version directly.
+
+### Version 19 in Single Player
+
+* Fixed a crash when Civ VI and CIVVIS both tried to move an opponent's Spies.
+  In saves from version 18 or earlier, CIVVIS replaces affected opponents'
+  Spies with ones that keep their promotions and experience. This interrupts
+  active missions. During the first 40 turns after the upgrade, a Spy that
+  returns from a journey can be replaced again if Civ VI gives it a new ID.
+  Three saves that crashed in version 18 resumed in testing.
+* A rival whose last units are still ready no longer parks them hundreds of
+  times as its turn ends. In one long game with nine rivals that had cost about
+  10 seconds a round from turn 136 on.
+* Between the rivals' turns the mod asks Civ VI about open talks and deals only
+  while its game core rests. A look at the wrong moment stopped the game once
+  while a save was loading.
+* On Windows, rivals decide in Civ VI what the same planner decides everywhere
+  else. The game's own Lua there gets comparisons with a NaN wrong, so a tile
+  that was not valued yet counted as worth nothing, and rivals could stop
+  building Settlers. In one real game played on from the same turn 40 save,
+  five rivals had 14 cities at turn 65, against 9 with version 18. The Mac game
+  does not have this fault: 678 decisions recorded there with older versions
+  are all the same in standard Lua.
+* Rivals count the policy slots Civ VI shows for their government. When a mod
+  gives a known government other slots, they fill those and no others.
+* Rivals use their policy cards under a government that a mod added.
+* A mod that replaces the trade windows, such as Better Deal Window, no longer
+  lets a trade past the rivals' own price check.
+* When two of a rival's cities work on a project that is done once and one of
+  them finishes it, the other keeps its work instead of losing it.
+* In a late start, rivals spend their Governor titles in one turn, so more of
+  them end their turn without the short switch to their seat: 25 of 42 rival
+  turns in one recorded start, 12 of 42 in version 18.
+* Saves carry over.
 
 ### Version 18 in Single Player
 
@@ -744,7 +794,7 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 18. Opponents think faster, most of all on their slowest turns. No more flicker when your only opponent ends its turn. Opponents choose their victory better for the number of players. Saves carry over."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 20. Opponents can plan while you play and act on their own turn. RunUpTheScore joins the lineup. MoonshotMaven is now MoonshotFactory. Quick Deals shows individual purchase prices. Your Elo accounts for CIVVIS opponents and approaching space expeditions. Saves carry over."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
@@ -1176,11 +1226,13 @@ and verify the first steps, links, formatting and version against Change Notes.
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
    from the revision that built the item.
 
-   Steam published **version 18** on [December 30, 2026 UTC](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
-   The downloaded copy of build `5948bb953ecd` holds 99 files, totaling
-   46,701,623 bytes under Steam manifest `7084886060886372896`. It was built
-   from commit `4b7250796d`, before this branch took in later changes from
-   `main`. Use the preserved release package for comparison.
+   Steam published [versions 19 and 20 on January 1, 2027 UTC](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
+   The version 20 download matched all 106 files of build `aa9bae1b324e`,
+   totaling 51,587,094 bytes under Steam manifest `3472636519247298355`.
+   Use commit `d54a6d6c07` and the planner from qualification run
+   `53154353754` for this build. The release includes the Spy repair from
+   version 19. The planner was checked again with `workshop_retest.py`
+   against the run's source commit `6bcf65b842`.
 
    To check just the files after the build artifacts expire, run this from
    the subscription directory (`steamapps/workshop/content/289070/3859997201`).
@@ -1197,11 +1249,21 @@ and verify the first steps, links, formatting and version against Change Notes.
            raise SystemExit(f"Unexpected entry: {path.name}")
        files[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
    encoded = json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
-   if hashlib.sha256(encoded).hexdigest() != "694591cb522ffa42b7cca77167906f2e1028f359060459a73724644bebc0551d":
-       raise SystemExit("Files differ from the published version 18")
-   print("Verified all 99 files of version 18 (5948bb953ecd)")
+   if hashlib.sha256(encoded).hexdigest() != "3b80f74ec29829d3f484e61205f5363ca04e764f90d1aeccc292846041018b25":
+       raise SystemExit("Files differ from the published version 20")
+   print("Verified all 106 files of version 20 (aa9bae1b324e)")
    PYTHON
    ```
+
+   For **version 19** (build `76d78bdcae58`, commit `8dae5e8d46`),
+   use digest `d169cf725664b4ea680c56bb1beaba88d339df41bbca082e225854b07b769d5b`.
+   All 101 files matched the download under manifest `4939821209510491347`,
+   totaling 47,849,324 bytes. The planner came from run `52791450993`.
+
+   For **version 18** (build `5948bb953ecd`, commit `4b7250796d`),
+   use digest `694591cb522ffa42b7cca77167906f2e1028f359060459a73724644bebc0551d`.
+   Steam published the 99 files on December 30, 2026 UTC under manifest
+   `7084886060886372896`, totaling 46,701,623 bytes.
 
    For **version 17** (build `7c3053fe5903`), use digest
    `9e27d093cbac05fa95eea895c0ea63ad0116fd7313e17097a342d47a3dd91207`.

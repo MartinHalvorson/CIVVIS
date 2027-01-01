@@ -2256,9 +2256,7 @@
   }
   #skyladder:focus-visible,
   #spin-speed-bar:focus-visible { outline: 2px solid #d7b66a; outline-offset: 3px; }
-  /* The compass reads the map's bearing, so it is an instrument rather than a
-     label: the needle turns with the world and the dial stays put. A
-     civilization that cannot yet find north has the dial and no needle. */
+  /* The needle turns with the camera. The dial stays put. */
   #compass { position: relative; cursor: pointer; }
   #compass::before {
     content: ""; position: absolute; inset: 5px; border-radius: 50%;
@@ -2269,14 +2267,6 @@
     margin: -10.5px 0 0 -3.5px; transform-origin: 50% 50%;
     clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
     background: linear-gradient(#e6eefb 0 50%, #47606f 50% 100%);
-  }
-  #compass:disabled { cursor: default; }
-  #compass:disabled #compass-needle { display: none; }
-  /* An unread dial still turns freely; the pip says the instrument is there
-     and says nothing about where north is. */
-  #compass:disabled::after {
-    content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px;
-    margin: -2px 0 0 -2px; border-radius: 50%; background: #ffffff38;
   }
   /* Its neighbour is the same kind of thing: an instrument rather than a
      label. The button is a small globe, and while the world is turning its
