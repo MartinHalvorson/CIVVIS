@@ -651,7 +651,7 @@ class Simulator(unittest.TestCase):
             VIEWER,
             r'<a class="fd-entry fd-steam" href="/steam-mod-civvis-ai-fix"[^>]*>'
             r'<b>Steam Mod: CIVVIS&nbsp;AI&nbsp;fix</b>'
-            r'<small>[^<]*normal rules[^<]*Lv&nbsp;8 Deity[^<]*</small></a>',
+            r'<small>[^<]*normal rules[^<]*beats Lv 8 Deity with zero bonuses[^<]*</small></a>',
         )
 
 
