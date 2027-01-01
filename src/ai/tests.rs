@@ -9346,7 +9346,7 @@ fn an_idle_soldier_rests_at_its_post_before_it_walks_to_the_next() {
         (3..=16).contains(&walks(&rests)),
         "and with rests: {rests:?}"
     );
-    let posts: std::collections::BTreeSet<Pos> = (rests.chunks_exact(4))
+    let posts: std::collections::BTreeSet<Pos> = (rests.as_chunks::<4>().0.iter())
         .filter(|days| days.iter().all(|pos| *pos == days[0]))
         .map(|days| days[0])
         .collect();
