@@ -554,6 +554,17 @@ for _, scale in ipairs({1,3}) do
     assert(slice < 0.04)
     elapsed, slice = pace(6,0.00008,scale,false,60,"late",{90000},nil,{0.7,1.4,1.4,0.5},true)
     assert(slice < 0.04)
+    -- On a PC with 4 GB a draw takes about 30 ms. A still map lets the
+    -- planner work for two of them, at most 60 ms. A moving one does not.
+    local panned, short = pace(33,0.00015,scale,false,33,nil,{24000},nil,nil,true,true)
+    local rested, long = pace(33,0.00015,scale,false,33,nil,{24000},nil,nil,true)
+    assert(short < 0.041 and long > 0.055 and long < 0.066, short.." "..long)
+    assert(rested < panned*0.85, rested.." "..panned)
+    elapsed, slice = pace(12,0.00015,scale,false,12,nil,{24000},nil,nil,true)
+    assert(elapsed < 10 and slice > 0.055 and slice < 0.066, elapsed.." "..slice)
+    -- A display that keeps up is left alone.
+    elapsed, slice = pace(60,0.00015,scale,false,60,nil,{24000},nil,nil,true)
+    assert(slice < 0.024, slice)
     -- On Huge, seat 4 took 1.3 s of planner time over 39 s, with
     -- 132 batches at the minimum. Replay the first uneven draws.
     local draws = {1.75,0.69,0.46,0.48,0.41,0.42,0.50,0.42,0.69,0.36,1.75,1.44}
