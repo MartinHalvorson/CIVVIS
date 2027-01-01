@@ -33,3 +33,29 @@ One look. A rule that passes is repeated on new maps before it ships.
 - Research off the road after Rocketry (Advanced Ballistics to Nuclear Fusion) is the way to a hidden
   technology's possible parent, not waste: `hidden-goal-opens-the-future-tree` already handles it. Closed.
 The marks above stand as written.
+
+## 1 READ (23:05Z, run 53205616166, 2,420 games). One look, by the marks above
+| gift | Deity wins of 100 (240 maps, 54 without) | landing, both arms land | Prince wins (100 maps, 75 without) | landing |
+|---|---|---|---|---|
+| Amenities +3 | +19.6 (z 5.9) PASS | -7.9 turns | not played | |
+| Science x1.5 after Rocketry | +13.3 (z 5.3) PASS | -7.6 | +8 (z 2.8) | -8.9 |
+| Housing +3 | +10.0 (z 3.3) PASS, just | -2.1 | not played | |
+| Science x1.5 t40 to Rocketry | +7.5 (z 2.4) between the marks | -5.3 | not played | |
+| Spaceports and projects x1.5 | +3.3 (z 1.6) CLOSED | -1.0 | +3 (z 1.1) | -2.4 |
+| kept Production (bank) | +1.2 (z 0.9) CLOSED | 0.0 | +3 (z 1.0) | -0.6 |
+| first Spaceport free | +0.4 (z 0.3) CLOSED | -0.2 | 0 | -0.6 |
+The bank did its work (pad 5.2 and 7.2 turns sooner, all of it into the pad) and bought nothing: closed, do not build it.
+LIMIT: with Emperor's bonuses the Deity seat makes 207 Science on t100, the real one 52 (Prince: 85 here). So
+those Deity figures are of a much stronger seat; the next batch plays Prince on new maps and Deity WITHOUT the bonus.
+Real seats (amen_live.py, 69 recordings): 55 to 80% of cities at 0 to 2 spare Amenities (+0%), 7 to 42% short, 0 to 29% at
+three or more; the median city gets nothing from it, the mean is -2 to -4% up to t120 at Deity and Prince. Arenas and Complexes give ~0.5 a city.
+
+## 2. AMENITIES, AND A RULE THAT BUYS THEM (written before play; amen/, 10 runs, 2,160 games)
+Prince 200 new maps 1202000000-: off, Amenities, Housing, early Science, colo, cfree. Deity without a seat bonus 240 maps
+1203000000-: off, Amenities, colo, cfree. `colo` is a RULE, nothing given: the league's early Colosseum
+(league_colosseum.rs, measured only at tables of ten under league rules) in this seat. `cfree` gives it on t60.
+Marks. Amenities: stays the stage to work on if its landing is 3 turns sooner at Prince (z >= 3).
+colo goes on to 500 new maps if it lands 2 turns sooner at Prince (z >= 2.5) and does not lose wins at either
+level (not below -2 of 100), or wins +5 of 100 (z >= 2) at either. If cfree itself is under +3 of 100 and under
+2 turns at both, the Colosseum is closed here whatever colo shows. Housing, early: under +3 and under 2 turns = closed.
+One look.

@@ -13,6 +13,9 @@
 //! - `exp_early`: half as much Science again from turn 40 until Rocketry is known.
 //! - `exp_amenities`: three Amenities more in every city from turn 40.
 //! - `exp_housing`: three Housing more in every city from turn 30.
+//! - `exp_colosseum`: nothing is given. The seat goes for the Colosseum early, as
+//!   `ai/advanced/league_colosseum.rs` has it do at a league table of ten.
+//! - `exp_colosseum_free`: the Colosseum on turn 60.
 use super::*;
 
 const BANKED: &str = "exp_banked";
@@ -90,6 +93,7 @@ impl Game {
 
     pub(super) fn exp_give_gifts(&mut self, pid: usize) {
         self.exp_open_the_bank(pid);
+        self.exp_give_colosseum(pid);
         if self.planning_role != PlanningRole::Off
             || !self.exp_has(pid, "exp_pad")
             || self.exp_has(pid, "exp_pad_given")
@@ -104,6 +108,34 @@ impl Game {
             let turn = i64::from(self.turn);
             (self.players[pid].counters).insert("exp_pad_given".to_string(), turn);
         }
+    }
+
+    /// The whole Colosseum on turn 60, in the city with the most of the seat's cities
+    /// within its six tiles. It stands on no tile, so the others can still build theirs.
+    fn exp_give_colosseum(&mut self, pid: usize) {
+        if self.planning_role != PlanningRole::Off
+            || self.turn != 60
+            || !self.exp_has(pid, "exp_colosseum_free")
+        {
+            return;
+        }
+        let wonder = crate::name!("colosseum");
+        let cities = self.player_city_ids(pid);
+        if (cities.iter()).any(|id| self.cities[id].wonders.contains_key(&wonder)) {
+            return;
+        }
+        let near = |id: &u32| {
+            let at = self.cities[id].pos;
+            let reached = cities.iter().filter(|other| self.wdist(self.cities[other].pos, at) <= 6);
+            (reached.count(), std::cmp::Reverse(*id))
+        };
+        let Some(city) = cities.iter().copied().max_by_key(near) else {
+            return;
+        };
+        let pos = self.cities[&city].pos;
+        let spec = self.rules.wonders[wonder].clone();
+        (self.cities.get_mut(&city).unwrap().wonders).insert(wonder, pos);
+        self.apply_wonder_completion_effects(pid, city, &wonder, pos, &spec);
     }
 
     /// Once Rocketry is known the city that kept its turns begins the Spaceport itself:

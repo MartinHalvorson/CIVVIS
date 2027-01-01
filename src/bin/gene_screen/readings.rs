@@ -529,4 +529,20 @@ fn note_space_road(turns: &mut BTreeMap<String, u32>, game: &Game, seat: usize) 
     for pad in 1..=pads {
         turns.entry(format!("pad:{pad}")).or_insert(game.turn);
     }
+    let colosseum = civvis::name!("colosseum");
+    for city in game.cities.values() {
+        if city.wonders.contains_key(&colosseum) {
+            let whose = if city.owner == seat { "ours" } else { "theirs" };
+            turns.entry(format!("col:{whose}")).or_insert(game.turn);
+        }
+    }
+    if [60, 80, 100, 125].contains(&game.turn) {
+        // Cities at three spare Amenities, and once more at five.
+        let steps: u32 = (game.cities.values())
+            .filter(|city| city.owner == seat)
+            .map(|city| game.city_amenity_surplus(city))
+            .map(|spare| u32::from(spare >= 3) + u32::from(spare >= 5))
+            .sum();
+        turns.insert(format!("steps:{}", game.turn), steps);
+    }
 }
