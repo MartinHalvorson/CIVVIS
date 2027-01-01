@@ -1271,6 +1271,128 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			return now - asked.back >= 10 and now - stirred >= 10;
 		end
 	end
+	-- ★ DRAMATIC AGES: A GOLDEN AGE PAYS THROUGH ITS CARDS ALONE. The mode takes the
+	-- dedications away and offers golden cards for the Wildcard slots instead
+	-- (Byzantium_Gaul_DramaticAges_MODE.xml). The planner has no word for them, so its
+	-- deck filled every slot: three rivals held none in 25 turns of Golden Age
+	-- (b20-modes, t61-t85).
+	--
+	-- So one Wildcard slot goes to a golden card while one is on offer. The board counts
+	-- that slot out (`beside`), and the planner picks its best cards for the rest.
+	-- Neither side then takes the other's card out again. Without the mode every deck
+	-- goes out as the planner wrote it.
+	do
+		-- How often the card `wanted` was asked for and did not come. After two requests
+		-- they are left alone until the next Golden Age: one card that the game refuses
+		-- could hold up the whole deck it goes out with.
+		local golden = { tries = 0 };
+		CivvisSolo.golden = golden;
+		-- Some pay nothing without one of these districts, and Sakdina only while a
+		-- project runs. They may fill an empty slot (`fillPolicies`), but do not take
+		-- the place of a working card.
+		local needs = {
+			POLICY_FREE_ENQUIRY = { "DISTRICT_CAMPUS", "DISTRICT_COMMERCIAL_HUB", "DISTRICT_HARBOR" },
+			POLICY_HEARTBEAT_OF_STEAM = { "DISTRICT_CAMPUS" },
+			POLICY_SKY_AND_STARS = { "DISTRICT_SPACEPORT", "DISTRICT_AERODROME" },
+			POLICY_EXODUS_OF_THE_EVANGELISTS = { "DISTRICT_HOLY_SITE" },
+			POLICY_SAKDINA = {},
+		};
+		local function pays(player, name)
+			if needs[name] == nil then return true; end
+			for _, district in player:GetDistricts():Members() do
+				local kind = district:IsComplete() and GameInfo.Districts[district:GetType()].DistrictType;
+				for _, base in ipairs(needs[name]) do
+					if kind and (kind == base or CivvisK.replacesDistrict(kind, base)) then return true; end
+				end
+			end
+			return false;
+		end
+		local function kindOf(name) return tostring(CivvisPolicy.slotType(name)); end
+		-- The golden cards this seat holds, or else the one to take, whose name is then in
+		-- `wanted`. And the host's slots by kind, and how each card is held: 0 for these
+		-- golden ones, 1 in a slot of its own kind, 2 in a Wildcard slot.
+		local function read(player, culture)
+			golden.wanted = nil;
+			local order = CivvisPolicy.goldenOrder();
+			if order == nil then return {}; end
+			local cards, room, held = {}, { SLOT_WILDCARD = 0 }, {};
+			local function offered(card)
+				local more = card and GameInfo.Policies_XP1[card.PolicyType];
+				return more and (more.RequiresGoldenAge == true or more.RequiresGoldenAge == 1)
+					and CivvisPolicy.isAvailable(culture, card.Hash) == true;
+			end
+			for i = 0, culture:GetNumPolicySlots() - 1 do
+				local index = culture:GetSlotPolicy(i);
+				local kind = kindOf(GameInfo.GovernmentSlots[culture:GetSlotType(i)].GovernmentSlotType);
+				local card = index >= 0 and GameInfo.Policies[index];
+				room[kind], held[index] = (room[kind] or 0) + 1, kind == "SLOT_WILDCARD" and 2 or 1;
+				if offered(card) then cards[#cards + 1], held[index], golden.tries = card, 0, 0; end
+			end
+			if #cards > 0 or room.SLOT_WILDCARD == 0 then return cards, room, held; end
+			local any = false;
+			for _, name in ipairs(order) do
+				local card = GameInfo.Policies[name];
+				if offered(card) then
+					any = true;
+					if golden.tries < 2 and pays(player, name) then
+						golden.wanted, held[card.Index] = name, 0;
+						return { card }, room, held;
+					end
+				end
+			end
+			if not any then golden.tries = 0; end
+			return {};
+		end
+		-- Whatever fails here, the planner's deck and board go on without it.
+		local function safely(player, culture)
+			local ok, cards, room, held = pcall(read, player, culture);
+			if ok then return cards, room, held; end
+			golden.wanted = nil;
+			return {};
+		end
+		function golden.wants(player, culture)
+			safely(player, culture);
+			return golden.wanted;
+		end
+		-- The planner's deck with the golden card in it. That one is seated first, then the
+		-- cards now in a slot of their own kind, those in a Wildcard slot, and the new ones.
+		-- What is left over stands back: the seat does without it today. The planner sees
+		-- what it holds and can trade it at the next free change. A deck that does not fit
+		-- without the golden card either (it was for another government) goes on as it is,
+		-- to be refused.
+		function golden.deck(player, culture, desired, names)
+			local cards, room, held = safely(player, culture);
+			if #cards == 0 then return desired, names; end
+			local deck, list, left = {}, {}, 0;
+			for rank = 0, 3 do
+				for _, card in ipairs(rank == 0 and cards or desired) do
+					if (held[card.Index] or 3) == rank then
+						local kind = kindOf(card.GovernmentSlotType);
+						if (room[kind] or 0) == 0 then kind = "SLOT_WILDCARD"; end
+						if room[kind] > 0 then
+							room[kind] = room[kind] - 1;
+							deck[#deck + 1], list[#list + 1] = card, card.PolicyType;
+						else
+							left = left + 1;
+						end
+					end
+				end
+			end
+			if left > #cards then golden.wanted = nil; return desired, names; end
+			table.sort(list);
+			return deck, list;
+		end
+		-- The slots the planner has to fill.
+		function golden.beside(player, culture, details)
+			local cards, _, held = safely(player, culture);
+			if #cards == 0 then return details; end
+			local rest = {};
+			for _, slot in ipairs(details) do
+				if held[culture:GetSlotPolicy(slot.slot)] ~= 0 then rest[#rest + 1] = slot; end
+			end
+			return rest;
+		end
+	end
 -- END only for the built-in engine
 	-- The turn's beginning and end, as this seat sees them.
 	CivvisSolo.begin, CivvisSolo.done = {}, {};

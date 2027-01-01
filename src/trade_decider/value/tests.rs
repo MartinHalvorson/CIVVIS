@@ -295,6 +295,31 @@ fn a_luxury_count_the_board_cannot_read_trades_nothing() {
     assert_eq!(blind.cost_of_giving(&furs(), None), f64::INFINITY);
 }
 
+/// The seat's only copy lets it build its army. Two let every city, a third
+/// nothing more.
+#[test]
+fn without_stockpiles_the_first_two_copies_count() {
+    let mut seat = ottoman();
+    seat.strategics_are_copies = true;
+    let horses = |amount| Item::Strategic("RESOURCE_HORSES".to_string(), amount);
+    let all = DEFENCE_STRATEGIC_NEED * STRATEGIC_NEEDED_GOLD;
+    assert_eq!(seat.value_of_getting(&horses(1), None), all);
+    assert_eq!(seat.value_of_getting(&horses(2), None), all * 1.5);
+    let three = all * 1.5 + STRATEGIC_IDLE_GOLD;
+    assert_eq!(seat.value_of_getting(&horses(3), None), three);
+    assert_eq!(seat.cost_of_giving(&horses(1), None), f64::INFINITY);
+    let hold = |copies: f64| {
+        let mut holder = seat.clone();
+        holder
+            .strategics
+            .insert("RESOURCE_HORSES".to_string(), copies);
+        holder.cost_of_giving(&horses(1), None)
+    };
+    assert_eq!(hold(1.0), all * STRATEGIC_NEED_GIVE_PREMIUM);
+    assert_eq!(hold(2.0), all * 0.5 * STRATEGIC_NEED_GIVE_PREMIUM);
+    assert_eq!(hold(3.0), STRATEGIC_IDLE_GOLD);
+}
+
 #[test]
 fn strategics_fill_the_need_first_and_nothing_past_the_cap() {
     // The Ottomans hold no Horses and earn none; their era's army needs a few.

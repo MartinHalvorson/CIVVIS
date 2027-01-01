@@ -891,6 +891,31 @@ CivvisPolicy.changeWindow = function(culture)
 	end
 	return true, nil, observed;
 end;
+-- The Golden Age cards of Dramatic Ages, the best for the seat's lane first. Nil
+-- without that mode.
+CivvisPolicy.goldenOrder = function()
+	local ok, mode = pcall(function() return GameConfiguration.GetValue("GAMEMODE_DRAMATICAGES"); end);
+	if not ok or (mode ~= true and mode ~= 1) then return nil; end
+	return cfg.VictoryLane == "domination" and {
+		"POLICY_TO_ARMS", "POLICY_PRAETORIAN_GUARD", "POLICY_MILITARY_INDUSTRIAL_COMPLEX",
+		"POLICY_CULTURE_INDUSTRY", "POLICY_HEARTBEAT_OF_STEAM", "POLICY_MONUMENTALITY",
+		"POLICY_SAKDINA", "POLICY_SOLDARITY", "POLICY_FREE_ENQUIRY",
+	} or cfg.VictoryLane == "culture" and {
+		"POLICY_WISH_YOU_WERE_HERE", "POLICY_MONUMENTALITY", "POLICY_CULTURE_INDUSTRY",
+		"POLICY_MANDALA_STATE", "POLICY_POPULAR_FRONT", "POLICY_SAKDINA",
+		"POLICY_FREE_ENQUIRY", "POLICY_REFORM_THE_COINAGE", "POLICY_HEARTBEAT_OF_STEAM",
+		"POLICY_SOLDARITY",
+	} or cfg.VictoryLane == "religious" and {
+		"POLICY_EXODUS_OF_THE_EVANGELISTS", "POLICY_MONUMENTALITY", "POLICY_SOLDARITY",
+		"POLICY_MANDALA_STATE", "POLICY_CULTURE_INDUSTRY", "POLICY_POPULAR_FRONT",
+		"POLICY_FREE_ENQUIRY", "POLICY_REFORM_THE_COINAGE",
+	} or {
+		"POLICY_SKY_AND_STARS", "POLICY_HEARTBEAT_OF_STEAM", "POLICY_FREE_ENQUIRY",
+		"POLICY_MILITARY_INDUSTRIAL_COMPLEX", "POLICY_CULTURE_INDUSTRY", "POLICY_SAKDINA",
+		"POLICY_MONUMENTALITY", "POLICY_POPULAR_FRONT", "POLICY_REFORM_THE_COINAGE",
+		"POLICY_MANDALA_STATE", "POLICY_SOLDARITY",
+	};
+end;
 -- Per-city production names the engine has already rejected on this turn. This is
 -- deliberately turn-scoped: a strategic resource or prerequisite can change later,
 -- but retrying the same impossible choice in every blocker pass cannot help.
@@ -7639,12 +7664,16 @@ end
 --
 -- So the agent joins with the first free title, before the board goes out: the
 -- society its lane has most use for among those the seat has met. It pays only
--- for phases that work by themselves. Nobody gives the orders yet that Vampires,
--- Cultists, Ley Lines and the two projects need. The Hermetic Order's first
--- phase only shows the Ley Lines, so that one waits for the era of its second.
+-- for phases that work by themselves, or that this agent has orders for: the Pact's
+-- each bring a Vampire, and `leadSocietyUnit` builds their Castles. Nobody gives the
+-- orders yet that Ley Lines and the two projects need, nor buys a Cultist. That unit
+-- is all the Voidsingers' third phase brings. It is paid in Faith (`MustPurchase`)
+-- and has to walk to a foreign city, and the planner does not know it. The Hermetic
+-- Order's first phase only shows the Ley Lines, so that one waits for the era of its
+-- second.
 CivvisK.SOCIETY_PHASES = {
 	OWLS_OF_MINERVA = { [2] = "TECH_BANKING", [3] = true },
-	VOIDSINGERS = { [2] = true, [3] = true },
+	VOIDSINGERS = { [2] = true },
 	HERMETIC_ORDER = { [2] = "TECH_EDUCATION" },
 	SANGUINE_PACT = { [2] = true, [3] = true, [4] = true },
 };
@@ -8236,29 +8265,7 @@ local function fillPolicies(player)
 	-- card goes into. Under Dramatic Ages, Golden Age Wildcard policies are
 	-- prioritized for open Wildcard slots and `CivvisPolicy.isAvailable` blocks
 	-- age-gated or Congress-banned cards from poisoning the request.
-	local dramaticVal = try(function() return GameConfiguration.GetValue("GAMEMODE_DRAMATICAGES"); end, false);
-	local dramatic = dramaticVal == true or dramaticVal == 1;
-	local goldenOrder = dramatic and (
-		cfg.VictoryLane == "domination" and {
-			"POLICY_TO_ARMS", "POLICY_PRAETORIAN_GUARD", "POLICY_MILITARY_INDUSTRIAL_COMPLEX",
-			"POLICY_CULTURE_INDUSTRY", "POLICY_HEARTBEAT_OF_STEAM", "POLICY_MONUMENTALITY",
-			"POLICY_SAKDINA", "POLICY_SOLDARITY", "POLICY_FREE_ENQUIRY",
-		} or cfg.VictoryLane == "culture" and {
-			"POLICY_WISH_YOU_WERE_HERE", "POLICY_MONUMENTALITY", "POLICY_CULTURE_INDUSTRY",
-			"POLICY_MANDALA_STATE", "POLICY_POPULAR_FRONT", "POLICY_SAKDINA",
-			"POLICY_FREE_ENQUIRY", "POLICY_REFORM_THE_COINAGE", "POLICY_HEARTBEAT_OF_STEAM",
-			"POLICY_SOLDARITY",
-		} or cfg.VictoryLane == "religious" and {
-			"POLICY_EXODUS_OF_THE_EVANGELISTS", "POLICY_MONUMENTALITY", "POLICY_SOLDARITY",
-			"POLICY_MANDALA_STATE", "POLICY_CULTURE_INDUSTRY", "POLICY_POPULAR_FRONT",
-			"POLICY_FREE_ENQUIRY", "POLICY_REFORM_THE_COINAGE",
-		} or {
-			"POLICY_SKY_AND_STARS", "POLICY_HEARTBEAT_OF_STEAM", "POLICY_FREE_ENQUIRY",
-			"POLICY_MILITARY_INDUSTRIAL_COMPLEX", "POLICY_CULTURE_INDUSTRY", "POLICY_SAKDINA",
-			"POLICY_MONUMENTALITY", "POLICY_POPULAR_FRONT", "POLICY_REFORM_THE_COINAGE",
-			"POLICY_MANDALA_STATE", "POLICY_SOLDARITY",
-		}
-	) or nil;
+	local goldenOrder = CivvisPolicy.goldenOrder();
 	local function usablePolicy(row)
 		return row ~= nil and not taken[row.Index]
 			and try(function() return culture:IsPolicyUnlocked(row.Hash); end, false)
@@ -15346,7 +15353,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 		policies = policies,
 		available_policies = CivvisPolicy.availableNames(pcult),
 		policy_slots = policy_slots,
-		policy_slot_types = CivvisPolicy.slotTypes(policy_slot_details),
+		-- Without the one that a golden card holds (`CivvisSolo.golden`).
+		policy_slot_types = CivvisPolicy.slotTypes(cfg.SoloEmbedded == true and CivvisSolo.golden
+			and CivvisSolo.golden.beside(player, pcult, policy_slot_details) or policy_slot_details),
 		policy_change = CivvisPolicy.unlockObservation(pcult),
 		hostiles = hostiles,
 		gold = try(function() return math.floor(player:GetTreasury():GetGoldBalance()); end, -1),
@@ -26163,6 +26172,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 
 		local slots = try(function() return culture:GetNumPolicySlots(); end, 0) or 0;
 		if #desired > slots then return false, "policy_deck_too_large"; end
+		-- In Dramatic Ages a golden card goes in with it (CivvisSoloSeat.lua). A deferral
+		-- still names the deck as the planner ordered it, for it looks for that one.
+		local ordered, golden = desiredNames, cfg.SoloEmbedded == true and CivvisSolo.golden or nil;
+		if golden and not row.confirmHeld then
+			desired, desiredNames = golden.deck(player, culture, desired, desiredNames);
+		end
 		local signature = table.concat(desiredNames, ",");
 		local samePlan = CivvisPolicy.signature == signature;
 		CivvisPolicy.signature = signature;
@@ -26267,6 +26282,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			-- same-turn frame/replan requests otherwise race the first transaction;
 			-- a later export, not another pcall, is the useful feedback signal.
 			CivvisPolicy.attempt_turn = turn;
+			if golden and golden.wanted then golden.tries = golden.tries + 1; end
 			local ok, result = pcall(function()
 				return culture:RequestPolicyChanges(clearList, addList);
 			end);
@@ -26292,7 +26308,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		if exactDeck() and not carriedOver then return true, "policy_deck_already_applied"; end
 		if CivvisPolicy.attempt_turn == turn then
 			emit("policy_deck_deferred", {
-				turn = turn, desired = desiredNames,
+				turn = turn, desired = ordered,
 				why = "same_turn_transaction_in_flight",
 			});
 			return false, "policy_deck_same_turn";
@@ -26300,7 +26316,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		local allowed, why, observed = CivvisPolicy.changeWindow(culture);
 		if not allowed then
 			emit("policy_deck_deferred", {
-				turn = turn, desired = desiredNames, why = why,
+				turn = turn, desired = ordered, why = why,
 				observation = observed,
 			});
 			return false, why;
@@ -42952,7 +42968,11 @@ CivvisPolicy.refreshHeld = function(turn)
 	local culture = player:GetCulture();
 	-- GovernmentScreen.lua:848. With every slot occupied a civic must
 	-- have opened editing, even if the quote happens to be zero.
-	if culture:CivicCompletedThisTurn() ~= true or not CivvisPolicy.changeWindow(culture) then return false; end
+	-- A new era opens it too (b20-modes, t61), and with it a golden card can come on
+	-- offer. The deck held now then goes out once more, and that card with it.
+	local golden = cfg.SoloEmbedded == true and CivvisSolo.golden and CivvisSolo.golden.wants(player, culture);
+	if (not golden and culture:CivicCompletedThisTurn() ~= true)
+			or not CivvisPolicy.changeWindow(culture) then return false; end
 	local government = culture:GetCurrentGovernment();
 	if type(government) ~= "number" or government < 0 then return false; end
 	local pending = CivvisPolicy.government_pending;
@@ -42967,7 +42987,7 @@ CivvisPolicy.refreshHeld = function(turn)
 		if not card or not card.PolicyType then return false; end
 		names[i + 1], current[index] = card.PolicyType, true;
 	end
-	if not CivvisPolicy.carried(pid, culture, government, current, slots) then
+	if not golden and not CivvisPolicy.carried(pid, culture, government, current, slots) then
 		local saved = CivvisPolicy.savedHand;
 		if not saved then return false; end
 		CivvisPolicy.savedHand = false;
@@ -42978,7 +42998,7 @@ CivvisPolicy.refreshHeld = function(turn)
 		last.unbound = unbound;
 	end
 	local ok, reason = applyOrder(player, pid,
-		{ kind = "policy_deck", verb = table.concat(names, ","), confirmHeld = true }, turn);
+		{ kind = "policy_deck", verb = table.concat(names, ","), confirmHeld = not golden }, turn);
 	return ok and reason == "policy_deck";
 end;
 

@@ -1372,9 +1372,6 @@ impl Game {
                 && terms.woods_move_cost <= 0.0
                 && terms.hills_move_cost <= 0.0;
             let mut source_opt = None;
-            let mut cur_river_check = false;
-            let mut cur_is_ggb = false;
-            let mut cur_embark_fac: Option<bool> = None;
             for &index in &unmarked[..unmarked_len] {
                 let tile = &tiles[index];
                 if need_road_on_dest && tile.road == 0 {
@@ -1407,37 +1404,16 @@ impl Game {
                     && tile.road > 0
                     && (origin.river_edges == [false; 6] || cur_road.min(tile.road) >= 2)
                 {
-                    let route: f64 = match cur_road.min(tile.road) {
-                        5 => 0.25,
-                        4 => 0.5,
-                        3 => 0.75,
-                        _ => 1.0,
-                    };
+                    let route = movement::road_price(cur_road.min(tile.road));
                     if remaining >= route {
                         mark_attack_word(words, min_word, max_word, index);
                         continue;
                     }
                 }
                 let step = melee_step.get_or_insert_with(|| self.step_on_tile(unit));
-                let source = *source_opt.get_or_insert_with(|| {
-                    cur_river_check = origin.river_edges != [false; 6] && !source_is_water;
-                    cur_is_ggb = origin.wonder == Some(tables.golden_gate_bridge);
-                    step(origin)
-                });
+                let source = source_opt.get_or_insert_with(|| self.step_from(tables, step(origin)));
                 if remaining
-                    >= self.melee_price_step_slow(
-                        &terms,
-                        tables,
-                        source,
-                        i,
-                        cur_road,
-                        cur_river_check,
-                        cur_is_ggb,
-                        &mut cur_embark_fac,
-                        step(tile),
-                        index,
-                        city_slots,
-                    )
+                    >= Self::melee_price_step_slow(source, &terms, i, step(tile), index, city_slots)
                 {
                     mark_attack_word(words, min_word, max_word, index);
                 }
@@ -1447,34 +1423,15 @@ impl Game {
 
     #[cold]
     #[inline(never)]
-    #[allow(clippy::too_many_arguments)]
     fn melee_price_step_slow(
-        &self,
+        source: &mut movement::StepOrigin<'_>,
         terms: &StepTerms,
-        tables: &movement::MovementTables,
-        source: movement::StepPosition<'_>,
-        source_index: usize,
-        cur_road: u8,
-        cur_river_check: bool,
-        cur_is_ggb: bool,
-        cur_embark_fac: &mut Option<bool>,
+        from: usize,
         destination: movement::StepPosition<'_>,
-        dest_index: usize,
+        to: usize,
         city_slots: &[u32],
     ) -> f64 {
-        self.price_step_for_flood(
-            terms,
-            tables,
-            source,
-            source_index,
-            cur_road,
-            cur_river_check,
-            cur_is_ggb,
-            cur_embark_fac,
-            destination,
-            dest_index,
-            city_slots,
-        )
+        source.price_indexed(terms, from, destination, to, city_slots)
     }
 
     fn attack_reach_with_footprint(
