@@ -710,5 +710,44 @@ local function checkGovernorTree(rules)
 end
 
 assert(checkGovernorTree(nil) == 6)
+
+-- 7. Zero-City-State boards skip Amani via GetAliveMinors, and zero-title turns
+--    relocate stranded domestic Amani and Space-Initiative Pingala to active payoffs.
+do
+    local h0 = harness({points = 1, minors = {}})
+    assert(h0.step("swing") == "appoint:GOVERNOR_THE_EDUCATOR",
+        "zero-city-state swing board must skip Amani and appoint Pingala")
+
+    -- Stranded domestic Amani moves to a newly met peaceful City-State when titles == 0.
+    local ha = harness({points = 1, spent = 1})
+    ha.appointed["GOVERNOR_THE_AMBASSADOR"] = {
+        city = ha.cities[1],
+        promos = {GOVERNOR_PROMOTION_AMBASSADOR_MESSENGER = true},
+        neutralized = 0,
+    }
+    assert(ha.step("swing") == "assign:GOVERNOR_THE_AMBASSADOR:10:50001")
+
+    -- Space-Initiative Pingala moves to an unoccupied city with an active Spaceport when titles == 0.
+    local hs = harness({
+        points = 5,
+        spent = 5,
+        cities = {
+            {id = 65536, pop = 10, capital = true, campus = true},
+            {id = 131072, pop = 8, industry = true, spaceport = true},
+        },
+    })
+    hs.appointed["GOVERNOR_THE_EDUCATOR"] = {
+        city = hs.cities[1],
+        promos = {
+            GOVERNOR_PROMOTION_EDUCATOR_LIBRARIAN = true,
+            GOVERNOR_PROMOTION_EDUCATOR_SPACE_INITIATIVE = true,
+        },
+        neutralized = 0,
+    }
+    assert(hs.step("moonshot") == "assign:GOVERNOR_THE_EDUCATOR:1:131072",
+        "Space-Initiative Pingala relocates to active Spaceport city when titles == 0")
+    assert(hs.step("moonshot") == nil, "stays once assigned to Spaceport city")
+end
+
 print("ok: legal zero-cheat Governor steering (all 6 lanes, defense override, prereq & title guards, XP1/XP2/Base Game)")
 return checkGovernorTree
