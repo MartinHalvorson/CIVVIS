@@ -285,10 +285,19 @@ function laidOut(pieces) {
 // The first is of use before all of it is in. A world has to be made before it
 // can play, a tenth of a second on a fast computer and half a second on a slow
 // one, and the engine's thread had nothing to do while the line brought what the
-// turns want. So that file has three stages one after the other (`stagesOf`), and
+// turns want. So that file has stages one after the other (`stagesOf`), and
 // is read as it comes: on the first the world is made, on the second it takes
-// its first turns, and the third is all of that part. (2026-12-31: at 5 Mbit/s
+// its first turns, and the third is all of that part's code. (2026-12-31: at 5 Mbit/s
 // a world plays 0.7 s sooner for it, at 100 Mbit/s 0.08 s.)
+//
+// The fourth is no engine but data. Of what the engine has in its memory from the
+// start an opening reads a third by then, and the rest, what the panels say most of
+// all, stood before the first turn: 0.3 MB, a fifth of what that waited for. It
+// lies after the code now, and is put in the memory when it comes; no world goes
+// further for it (`further`). To read what is not there yet would stop nothing and
+// give a wrong answer, so until then nothing is asked but what the openings were
+// counted for (`OPENS`). (2027-01-01: the first turn comes 0.2 s sooner at 20 Mbit/s
+// and 0.44 s at 8.)
 //
 // How far a watched opening goes on the parts that are in is known (`turns`),
 // and it is not asked for the turn after that until the next part is in. A
@@ -326,9 +335,13 @@ const SOON = 300, NOW = 80;
 // the last (`stagesOf`): what else a visitor or another page of the site may ask
 // first waits for the whole of the first part, which is made for that as well,
 // and everything asked after it waits behind it.
-const OPENS = new RegExp("^GET /(runtime|machine-metrics|gene-program|live-pause" +
+const OPENS = new RegExp("^GET /(runtime|machine-metrics|live-pause" +
   "|state\\?(have=\\d+:\\d+:0:\\d+(&sight=tiles)?(&paths=[01])?|painted=&viewer=[^&]*&think=0&planet=1&baked=[\\d:]+)) $" +
   "|^POST /(pace \\{.*\"state\":false\\}|spectator-status \\{\"paused\":false\\})$");
+// What the page asks at once as well and has no use for yet: the AI's rules with a
+// sentence on each, for a panel. That waits for the whole of the first part by
+// itself, and holds up nothing that is asked after it.
+const AFTERWARDS = /^GET \/gene-program$/;
 // While parts are still to come: `asked`, every request so far; `rest`, the
 // arrival of the last of them; `next`, of the next; `turns`, how far a watched
 // opening goes on the parts so far, and then on each one more; `due`, in how
@@ -439,7 +452,7 @@ function endsOf(stages) {
 // or without a module if it is passed over, and before each but the first how
 // long it will be (`due`). `compile` makes a module of a part, and is given the
 // first of them too.
-async function bring({ parts: [first, ...later], bytes, opens, cut = 1, held, from, versions }, about, put, compile = (part) => WebAssembly.compile(part)) {
+async function bring({ parts: [first, ...later], bytes, turns, opens, cut = 1, held, from, versions }, about, put, compile = (part) => WebAssembly.compile(part)) {
   // How long this thread was at work since then: what came meanwhile lay there
   // unseen, and the line is no slower for it.
   const spent = busyMs, worked = () => busyMs - spent + putIn;
@@ -447,6 +460,8 @@ async function bring({ parts: [first, ...later], bytes, opens, cut = 1, held, fr
   const began = performance.now(), in_ = [], stages = [bytes[0]].flat(), sizes = bytes.flat(), come = [];
   let older = from, took = 0, seen = 0;
   const ends = endsOf(stages), end = ends.at(-1), of = sizes.slice(1).reduce((sum, size) => sum + size, 0);
+  // One that is only data is no engine, and a world goes no further for it.
+  const further = (at) => !(turns[at] <= turns[at - 1]);
   // The first file, and each of its stages as soon as that is in.
   const pieces = stages.map(() => new Promise((resolve) => { come.push(resolve); })), line = {};
   const file = arrived(first, null, about, (kept, size) => {
@@ -486,7 +501,7 @@ async function bring({ parts: [first, ...later], bytes, opens, cut = 1, held, fr
     // By the pace of the line from when the first was asked for to the last
     // that came. (A line that has stopped holds the world up no longer than
     // it was expected to: it goes on to the last turn it can.)
-    const within = at < stages.length, goal = within ? ends[at] : sizes[at];
+    const within = at < stages.length, goal = (within ? ends[at] : sizes[at]) + (further(at) ? 0 : sizes[at + 1]);
     const { file: whole, coming } = within ? { coming: line } : ahead || ask(at);
     ahead = null;
     const pace = () => (within ? coming.at - began - worked() : took + coming.at - coming.since) / ((within ? 0 : end) + coming.bytes);
@@ -498,7 +513,7 @@ async function bring({ parts: [first, ...later], bytes, opens, cut = 1, held, fr
     // A stage is passed over only where the next is as good as there (what
     // came while this thread was at work has still to be read): no first turn
     // is kept waiting to save the computer work.
-    const soon = at + 1 < stages.length ? !opens || (ends[at + 1] - coming.bytes) * pace() < NOW
+    const soon = at + 1 < stages.length ? further(at + 1) && (!opens || (ends[at + 1] - coming.bytes) * pace() < NOW)
       : !within && passes();
     // Compiled beside the game.
     const passed = at < cut && (held || soon);
@@ -863,6 +878,9 @@ function wholeEngine(...sent) {
     }
     return found;
   };
+  // What a later one has of the engine's data, which the first has not.
+  const data = (bytes) => dataIn(bytes, sections(bytes).find((one) => one.id === 11), number);
+  const late = later.map((bytes) => ({ bytes, pieces: data(bytes) })).find((one) => one.pieces.length);
   // What it says of its rare branches (`tools/engine_hints.mjs`).
   const rare = (bytes) => sections(bytes).find(({ id, from }) => {
     if (id !== 0) return false;
@@ -871,7 +889,7 @@ function wholeEngine(...sent) {
   });
   const longer = new Map();
   let count = 0;
-  const others = later.map((bytes) => {
+  const others = later.filter((bytes) => sections(bytes).some((one) => one.id === 10)).map((bytes) => {
     const its = sections(bytes), note = its[its.length - 1];
     let [name, noted] = number(bytes, note.from), at, lists;
     noted += name;
@@ -914,11 +932,36 @@ function wholeEngine(...sent) {
         bodies.push(body);
       }
       written(id, bodies);
+    } else if (id === 11 && late) {
+      const body = first.slice(start, end), its = data(first);
+      let which = 0;
+      for (const { place, at, size } of late.pieces) {
+        while (its[which].place + its[which].size <= place) which++;
+        body.set(late.bytes.subarray(at, at + size), its[which].at - start + place - its[which].place);
+      }
+      parts.push(body);
     } else {
       parts.push(first.subarray(start, end));
     }
   }
   return laidOut(parts);
+}
+
+// The pieces of data a module puts in memory: at which address each goes
+// (`place`), and where in the module it is.
+function dataIn(bytes, section, number) {
+  const found = [];
+  if (!section) return found;
+  let [left, at] = number(bytes, section.from);
+  for (; left > 0; left--) {
+    let place, size;
+    // (A kind, 0, and the address as an instruction that says it.)
+    [place, at] = number(bytes, at + 2);
+    [size, at] = number(bytes, at + 1);
+    found.push({ place, at, size });
+    at += size;
+  }
+  return found;
 }
 
 // ------------------------------------------------------- an engine, patched
@@ -1378,6 +1421,10 @@ self.onmessage = async (event) => {
     for (let waited; ;) {
       await (waited = boot(wasmUrl));
       if (waited !== ready) continue;
+      if (!fork && behind && behind.staged && AFTERWARDS.test(`${method} ${path}`)) {
+        await Promise.race([behind.next, behind.rest]).catch(() => {});
+        continue;
+      }
       const wait = fork ? 0 : heldFor(method, path, body);
       if (!(wait > 0)) break;
       const come = Promise.race([behind.next, behind.rest]);
