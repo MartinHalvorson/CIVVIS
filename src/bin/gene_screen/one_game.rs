@@ -203,6 +203,18 @@ fn deal_one_wonder_each(world: &mut Game, table: &Table<'_>, seating: &Seating) 
             for &pid in &racers {
                 (world.players[pid].counters).insert("exp_racer".to_string(), 1);
             }
+            // From seed 1,037,000,000 on no cities: an army for each Domination seat.
+            if table.seed >= 1_037_000_000 {
+                for (index, &pid) in seating.majors.iter().enumerate() {
+                    if matches!(
+                        table.target(index),
+                        SeatPlan::Lane(VictoryTarget::Domination)
+                    ) {
+                        (world.players[pid].counters).insert("exp_army".to_string(), 1);
+                    }
+                }
+                return;
+            }
             let coins = ["exp_conquest_soon", "exp_conquest_late"];
             for (coin, pid) in coins.into_iter().zip(racers) {
                 (world.players[pid].counters).insert(coin.to_string(), 1);

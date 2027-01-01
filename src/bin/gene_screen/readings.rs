@@ -267,6 +267,15 @@ impl<'a> Readings<'a> {
                         civvis::name!("nanotechnology"),
                         civvis::name!("smart_materials"),
                         civvis::name!("offworld_mission"),
+                        civvis::name!("military_engineering"),
+                        civvis::name!("metal_casting"),
+                        civvis::name!("ballistics"),
+                        civvis::name!("siege_tactics"),
+                        civvis::name!("industrialization"),
+                        civvis::name!("steel"),
+                        civvis::name!("combustion"),
+                        civvis::name!("chemistry"),
+                        civvis::name!("flight"),
                     ] {
                         if game.players[seat].techs.contains(&tech) {
                             let key = format!("sptech:{}", tech.as_str());
@@ -474,6 +483,8 @@ impl<'a> Readings<'a> {
             "exp_conquest_soon",
             "exp_conquest_late",
             "exp_conquest_taken",
+            "exp_army",
+            "exp_army_given",
             "exp_liang",
             "exp_liang_first",
             "exp_park:titles",
