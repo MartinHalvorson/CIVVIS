@@ -1,57 +1,77 @@
-diff --git a/src/ai/policy_deck.rs b/src/ai/policy_deck.rs
-index 223f85b363..066251022d 100644
---- a/src/ai/policy_deck.rs
-+++ b/src/ai/policy_deck.rs
-@@ -1299,6 +1299,7 @@ impl ReadingParts {
- /// What each of some cards is worth to an empire beside the deck it held when they were
- /// listed, as [`revise_policy_deck`] measures it. A card is measured when it is asked about.
- pub(super) struct CardPrices {
-+    asked: u32,
-     /// The board as it was then: seats may move on the real one before a card is asked about.
-     board: Game,
-     pid: usize,
-@@ -1312,6 +1313,20 @@ pub(super) struct CardPrices {
-     stages: Vec<CityStage>,
- }
- 
-+impl Drop for CardPrices {
-+    fn drop(&mut self) {
-+        eprintln!(
-+            "CP {} {} asked {} cities {} listed {} held {:?}",
-+            self.board.turn,
-+            self.pid,
-+            self.asked,
-+            self.parts.cities.len(),
-+            self.candidates.len(),
-+            self.board.players[self.pid].policies.iter().map(|c| c.as_str()).collect::<Vec<_>>()
-+        );
-+    }
-+}
-+
- impl CardPrices {
-     pub(super) fn of(
-         g: &mut Game,
-@@ -1328,6 +1343,7 @@ impl CardPrices {
+diff --git a/src/game/amenities.rs b/src/game/amenities.rs
+index 88046dacc0..6468dc3414 100644
+--- a/src/game/amenities.rs
++++ b/src/game/amenities.rs
+@@ -959,6 +959,7 @@ impl Game {
+         }
+         let locals = self.local_amenities_of(pid, &cities);
+         self.keep_local_amenities_batch(pid, &locals);
++        let diag_locals = locals.clone();
+         // The queue starts in the order of the empire's own list of cities.
+         let surpluses = locals.iter().zip(&cities).map(|(&(cid, local), city)| {
+             let surplus = self.surplus_before_luxuries(city, local);
+@@ -966,7 +967,63 @@ impl Game {
          });
-         let (index, compiled) = CandidateEffectIndex::build(&g.rules, &candidates);
-         Self {
-+            asked: 0,
-             board: g.clone(),
-             pid,
-             current: parts.reading(&weights),
-@@ -1343,6 +1359,7 @@ impl CardPrices {
+         let mut queue: Vec<_> = surpluses.collect();
+         queue.sort_by_key_shared(|&(place, _)| place);
+-        split_luxuries(queue.into_iter().map(|(_, city)| city), &helpings)
++        let split = split_luxuries(queue.into_iter().map(|(_, city)| city), &helpings);
++        self.diag_split(pid, &cities, &diag_locals, &split);
++        split
++    }
++
++    fn diag_split(&self, pid: usize, cities: &[&City], locals: &[(u32, i64)], split: &BTreeMap<u32, i64>) {
++        use std::hash::{Hash, Hasher};
++        if self.turn < 110 || self.query_memo.auditing_rival_yields.get() {
++            return;
++        }
++        fn of<T: Hash>(it: &T) -> u64 {
++            let mut h = std::collections::hash_map::DefaultHasher::new();
++            it.hash(&mut h);
++            h.finish()
++        }
++        type Seen = std::collections::HashMap<(usize, u64), [u64; 4]>;
++        thread_local! {
++            static LAST: std::cell::RefCell<(Seen, Seen)> = std::cell::RefCell::default();
++        }
++        let player = &self.players[pid];
++        let cards: Vec<&str> = player.policies.iter().map(|card| card.as_str()).collect();
++        let needs: Vec<(u32, i32)> = cities.iter().map(|city| (city.id, city.pop)).collect();
++        let kinds: Vec<Name> = self.amenity_kinds(pid).iter().copied().collect();
++        let kinds: Vec<&str> = kinds.iter().map(|kind| kind.as_str()).collect();
++        let now = [of(&kinds), of(&locals), of(&needs), of(split)];
++        let (any, decked) = LAST.with(|last| {
++            let mut last = last.borrow_mut();
++            (
++                last.0.insert((pid, 0), now),
++                last.1.insert((pid, of(&cards)), now),
++            )
++        });
++        let same = |old: Option<[u64; 4]>| -> String {
++            old.map_or("new".into(), |old| {
++                (0..4).map(|i| if old[i] == now[i] { "klps".as_bytes()[i] as char } else { '-' }).collect()
++            })
++        };
++        let memo = &self.query_memo;
++        let trace = std::backtrace::Backtrace::force_capture().to_string();
++        let frames: Vec<&str> = trace
++            .lines()
++            .map(str::trim)
++            .filter(|line| !line.starts_with("at ") && line.contains("civvis"))
++            .filter_map(|line| line.split_once(": ").map(|it| it.1))
++            .skip(2)
++            .take(26)
++            .map(|name| {
++                let name = name.split("::<").next().unwrap_or(name);
++                name.rsplit("::").find(|part| !part.contains("closure") && !part.is_empty()).unwrap_or(name)
++            })
++            .collect();
++        eprintln!(
++            "LX t{} cur{} pid{} n{} any={} deck={} keeps{} acting{} reads{} | {}",
++            self.turn, self.current, pid, cities.len(), same(any), same(decked),
++            u8::from(memo.keeps_rival_yields.get()), memo.acting.get(),
++            u8::from(memo.policy_reads_on.get()), frames.join("<")
++        );
+     }
  
-     /// What `card` is worth, if it was listed.
-     pub(super) fn price(&mut self, card: Name) -> Option<f64> {
-+        self.asked += 1;
-         let at = (self.candidates.iter()).position(|(.., listed)| *listed == card)?;
-         let (worth, ..) = policy_card_score_by_parts_compiled(
-             &mut self.board,
-@@ -1705,6 +1722,7 @@ pub(super) fn revise_policy_deck_with_bonus(
-                 .map(|spec| (rank(&card), spec.slot.clone(), card))
-         })
-         .collect();
-+    eprintln!("RV {} {} held {:?}", g.turn, pid, g.players[pid].policies.iter().map(|c| c.as_str()).collect::<Vec<_>>());
-     let mut scored: Vec<(f64, usize, String, Name)> =
-         match pool.filter(|pool| pool.threads() > 1 && candidates.len() > 1) {
-             Some(pool) => {
+     /// Amenities supplied to this city before subtracting its population need
