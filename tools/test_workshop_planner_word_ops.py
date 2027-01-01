@@ -142,6 +142,40 @@ class WordOps(unittest.TestCase):
         answers, _ = compare_pages(finish(module), requests)
         self.assertEqual(answers, ["trap", "trap"])
 
+    @TOOLS
+    def test_all_constant_signed_shifts_byte_bitmasks_and_bounded_i64_divisions_lower_without_calls(self):
+        module = Builder()
+        x, y = get(0), get(1)
+        xb = x + i32(255) + b"\x71"
+        yb = y + b"\xa7" + i32(255) + b"\x71"
+        roots = [module.add(ROOT, I64, [], code) for code in (
+            x + i32(0) + b"\x75\xad",                         # i32.shr_s by 0
+            x + i32(2) + b"\x75\xad",                         # i32.shr_s by 2
+            x + i32(8) + b"\x75\xad",                         # i32.shr_s by 8
+            x + i32(16) + b"\x74" + i32(16) + b"\x75\xad",    # (x << 16) >>_s 16 (zeros >= 16)
+            x + i32(24) + b"\x74" + i32(24) + b"\x75\xad",    # (x << 24) >>_s 24 (zeros >= 24)
+            y + const(I64, 12) + b"\x87",                     # i64.shr_s by 12
+            y + const(I64, 44) + b"\x87",                     # i64.shr_s by 44
+            xb + (y + b"\xa7") + b"\x71\xad",                 # byte AND word -> O[...]
+            (y + b"\xa7") + xb + b"\x72\xad",                 # word OR byte -> (... - O[...])
+            xb + yb + b"\x73\xad",                            # byte XOR byte -> (... - 2*O[...])
+            (x + b"\xad") + const(I64, 10) + b"\x80",         # i64.div_u with hi == 0
+            (x + b"\xad") + const(I64, 10) + b"\x82",         # i64.rem_u with hi == 0
+        )]
+        requests = questions(roots, 814, 64)
+        for root in roots:
+            for a in SPECIAL:
+                for b in (0, 1, 255, 256, 0x80000000, 0xFFFFFFFF0000007F, 2**64 - 1):
+                    requests.append((0, struct.pack("<IIQ", root + 1, a, b) + bytes(16)))
+        _, pages = compare_pages(finish(module), requests)
+        code = pages["CivvisPlanner0000.lua"]
+        self.assertNotIn(planner._CALLS["N.shr_s("], code)
+        self.assertNotIn(planner._CALLS["N.band("], code)
+        self.assertNotIn(planner._CALLS["N.bor("], code)
+        self.assertNotIn(planner._CALLS["N.bxor("], code)
+        self.assertNotIn("N.div_u64(", code)
+        self.assertNotIn("N.rem_u64(", code)
+
 
 if __name__ == "__main__":
     unittest.main()

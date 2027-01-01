@@ -1237,18 +1237,28 @@ class Function:
                 done(f"floor({a.lo}/P[{b.lo}%32])", top=a.top)
             return
         if op == "shr_s":
-            if k is not None and a.top < S:
-                self.binary32("shr_u")
-                return
-            if k is not None and k % 32 == 1:
-                # Arithmetic halving is a logical shift with the old sign
-                # bit restored. Both remainders are exact for an i32.
+            if k is not None:
+                k %= 32
+                if k == 0:
+                    self.stack.pop()
+                    return
+                if a.top < S:
+                    self.binary32("shr_u")
+                    return
+                if k == 31:
+                    done(f"({a.lo}>={S} and {W-1} or 0)")
+                    return
                 a = self.atom(2)
                 deps, mem = a.deps, a.mem
-                done(f"(({a.lo}-{a.lo}%2)/2+({a.lo}-{a.lo}%{S}))")
-                return
-            if k is not None and k % 32 == 31:
-                done(f"({a.lo}>={S} and {W-1} or 0)")
+                if k == 1:
+                    # Arithmetic halving is a logical shift with the old sign
+                    # bit restored. Both remainders are exact for an i32.
+                    low = f"{a.lo}/2" if a.zeros >= 1 else f"({a.lo}-{a.lo}%2)/2"
+                    done(f"({low}+({a.lo}-{a.lo}%{S}))")
+                    return
+                p, fill = 1 << k, W - (W >> k)
+                low = f"{a.lo}/{p}" if a.zeros >= k else f"({a.lo}-{a.lo}%{p})/{p}"
+                done(f"({low}+({a.lo}>={S} and {fill} or 0))")
                 return
             done(f"N.shr_s({a.lo},{b.lo})")
             return
@@ -1308,6 +1318,13 @@ class Function:
                         done(f"N.masked_xor({mask.lo},{pair[1]},{pair[2]})",
                              top=min(a.top, b.top), zeros=max(a.zeros, b.zeros))
                         return
+            if a.top < 256 or b.top < 256:
+                a, b = self.atom(2), self.atom(1)
+                deps, mem = a.deps | b.deps, a.mem or b.mem
+                ax = a.lo if a.top < 256 else f"{a.lo}%256"
+                bx = b.lo if b.top < 256 else f"{b.lo}%256"
+                done(f"O[{ax}*256+{bx}]", top=min(a.top, b.top), zeros=max(a.zeros, b.zeros))
+                return
             done(f"N.band({a.lo},{b.lo})", top=min(a.top, b.top), zeros=max(a.zeros, b.zeros))
             return
         if op == "or":
@@ -1342,6 +1359,15 @@ class Function:
                     deps, mem = a.deps, a.mem
                     done(f"({a.lo}-{a.lo}%{1 << hi}+{k}" + (f"+{a.lo}%{1 << lo})" if lo else ")"), top=most)
                 return
+            if k is None and (a.top < 256 or b.top < 256) and not (
+                    self.r.pos < len(self.r.data) and self.r.data[self.r.pos] == 0x45):
+                a, b = self.atom(2), self.atom(1)
+                deps, mem = a.deps | b.deps, a.mem or b.mem
+                ax = a.lo if a.top < 256 else f"{a.lo}%256"
+                bx = b.lo if b.top < 256 else f"{b.lo}%256"
+                done(f"({a.lo}+{b.lo}-O[{ax}*256+{bx}])",
+                     top=(1 << max(a.top, b.top).bit_length()) - 1, zeros=min(a.zeros, b.zeros))
+                return
             done(f"N.bor({a.lo},{b.lo})", top=(1 << max(a.top, b.top).bit_length()) - 1, zeros=min(a.zeros, b.zeros))
             return
         if op == "xor":
@@ -1371,6 +1397,12 @@ class Function:
                 deps, mem = a.deps, a.mem
                 done(f"({a.lo}%{2 * k}>={k} and {a.lo}-{k} or {a.lo}+{k})", top=(1 << max(a.top, k).bit_length()) - 1)
                 return
+            if k is None and a.top < 256 and b.top < 256:
+                a, b = self.atom(2), self.atom(1)
+                deps, mem = a.deps | b.deps, a.mem or b.mem
+                done(f"({a.lo}+{b.lo}-2*O[{a.lo}*256+{b.lo}])",
+                     top=(1 << max(a.top, b.top).bit_length()) - 1, zeros=min(a.zeros, b.zeros))
+                return
             done(f"N.bxor({a.lo},{b.lo})", top=(1 << max(a.top, b.top).bit_length()) - 1, zeros=min(a.zeros, b.zeros))
             return
         if op in ("rotl", "rotr"):
@@ -1397,6 +1429,9 @@ class Function:
                     reduced = a.modulo if a.modulo and a.modulo[0] == k else (k, a.lo, a.top)
                     done(f"({reduced[1]}%{k})", top=k - 1, modulo=reduced)
                 else:
+                    if (k & (k - 1)) == 0 and a.zeros >= k.bit_length() - 1:
+                        done(f"({a.lo}/{k})", top=a.top // k, zeros=a.zeros - (k.bit_length() - 1))
+                        return
                     a = self.atom(2)
                     deps, mem = a.deps, a.mem
                     done(f"(({a.lo}-{a.lo}%{k})/{k})", top=a.top // k)
@@ -1686,6 +1721,19 @@ class Function:
                 self.emit(f"{out.lo}=x%{W}")
                 self.emit(f"{out.hi}=(y+(x-{out.lo})/{W})%{W}")
             self.stack.append(out)
+            return
+        if (op in ("div_u", "rem_u") and a.hi == "0" and b.hi == "0"
+                and b.lo.isdigit() and int(b.lo) > 0):
+            k64 = int(b.lo)
+            if op == "rem_u":
+                del self.stack[-2:]
+                self.push(Value(I64, f"({a.lo}%{k64})", "0", deps=a.deps, mem=a.mem,
+                                top=min(a.top, k64 - 1), htop=0))
+            else:
+                a = self.atom(2)
+                del self.stack[-2:]
+                self.push(Value(I64, f"(({a.lo}-{a.lo}%{k64})/{k64})", "0", deps=a.deps,
+                                mem=a.mem, top=a.top // k64, htop=0))
             return
         # Everything else goes through a helper with two results.
         del self.stack[-2:]
