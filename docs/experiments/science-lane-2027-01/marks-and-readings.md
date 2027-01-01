@@ -22,3 +22,14 @@ Bank did its work if the pad stands 5 turns sooner after Rocketry (median) and a
 goes into the pad. Bank goes on to a real rule (AI and live mod) only if it did its work AND lands 2 turns
 sooner at Prince or Deity (paired, z >= 2.5) AND does not lose wins (not below -3 of 100).
 One look. A rule that passes is repeated on new maps before it ships.
+
+## Changed before any game of the batch was played (21:30Z)
+- A check on ONE map of the Prince block (1201000000; off, pad, bank) showed the kept Production going astray:
+  the seat put its Spaceport in another city (pad 14 turns after Rocketry, 661 Production elsewhere). The city
+  that kept its turns now begins the Spaceport itself. That map was seen: landings 180 off, 183 pad, 181 bank.
+- Recorded real games that launched the last ship (28): it waited last for Smart Materials in 18 and for Mars in 10
+  (Deity 3 of 4, Prince 9 of 17). So a faster pad can only save what the technologies leave; `late` is the
+  arm to compare it with.
+- Research off the road after Rocketry (Advanced Ballistics to Nuclear Fusion) is the way to a hidden
+  technology's possible parent, not waste: `hidden-goal-opens-the-future-tree` already handles it. Closed.
+The marks above stand as written.

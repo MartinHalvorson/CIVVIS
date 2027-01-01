@@ -89,6 +89,7 @@ impl Game {
     }
 
     pub(super) fn exp_give_gifts(&mut self, pid: usize) {
+        self.exp_open_the_bank(pid);
         if self.planning_role != PlanningRole::Off
             || !self.exp_has(pid, "exp_pad")
             || self.exp_has(pid, "exp_pad_given")
@@ -102,6 +103,29 @@ impl Game {
         if self.complete_district(pid, cid, crate::name!("spaceport"), pos) {
             let turn = i64::from(self.turn);
             (self.players[pid].counters).insert("exp_pad_given".to_string(), turn);
+        }
+    }
+
+    /// Once Rocketry is known the city that kept its turns begins the Spaceport itself:
+    /// the seat would choose its city anew, and a city's Production is its own.
+    fn exp_open_the_bank(&mut self, pid: usize) {
+        let rocketry = (self.players[pid].techs).contains(&crate::name!("rocketry"));
+        if self.planning_role != PlanningRole::Off
+            || !rocketry
+            || self.exp_count(pid, BANKED) <= 0
+            || self.exp_has_pad(pid)
+        {
+            return;
+        }
+        let cid = self.exp_count(pid, BANK_CITY) as u32;
+        if self.cities.get(&cid).is_none_or(|city| city.owner != pid) {
+            return;
+        }
+        let pad = crate::name!("spaceport");
+        let begun = matches!(self.cities[&cid].queue.first(),
+            Some(Item::District { district, .. }) if self.district_family(*district) == pad);
+        if let (false, Some(&pos)) = (begun, self.district_sites(cid, pad).first()) {
+            let _ = self.do_produce(pid, cid, &Item::District { district: pad, pos });
         }
     }
 
