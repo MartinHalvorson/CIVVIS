@@ -476,7 +476,7 @@ fn arrows_exchange_recent_rounds_with_their_walks_and_thoughts() {
         for step in 1..=12 {
             let (out, moved) = table.seek(&json!({"by": -1, "most": 1}));
             assert!(moved && out["done"] == true);
-            assert_eq!(table.trail.recent.future.len(), step);
+            assert_eq!(table.trail.recent.future.len(), step + 1);
             assert_eq!(read(&mut table), seen[22 - step]);
             assert!(
                 table.trail.preview.is_none(),
@@ -499,11 +499,45 @@ fn arrows_exchange_recent_rounds_with_their_walks_and_thoughts() {
             } else {
                 go(&mut table, json!({"by": 1}));
             }
-            assert_eq!(table.trail.recent.future.len(), 22 - step);
+            assert_eq!(table.trail.recent.future.len(), 23 - step);
             assert_eq!(&read(&mut table), expected);
         }
         assert!(table.take_turn_ahead());
         assert_eq!(table.game.turn, 24);
+    }
+}
+
+#[test]
+fn a_return_to_the_last_picture_does_not_replay_its_paths() {
+    for span in [1, 3, 5] {
+        let mut page = table_of(7, ["holy", "siege"]);
+        let mut plain = table_of(7, ["holy", "siege"]);
+        for _ in 1..20 {
+            preview(&mut page, span);
+            assert!(page.take_turn_ahead());
+        }
+        play_to(&mut plain, 20);
+        let paths = preview(&mut page, span);
+        assert_eq!(paths, preview(&mut plain, span));
+        for by in [1, 10] {
+            go(&mut page, json!({"by": -by}));
+            for _ in 0..by {
+                preview(&mut page, span);
+                assert!(page.take_turn_ahead());
+            }
+            assert_eq!(preview(&mut page, span), paths);
+            assert!(page.trail.preview.is_none(), "all the walks were held");
+            assert_eq!(world(&page), world(&plain));
+        }
+        // When a new walk is needed, start after the last one already
+        // played. The table itself stays where it was.
+        assert_eq!(UnitPreview::new(&page).unwrap().game.turn, 20 + span);
+        for _ in 0..=span {
+            assert!(page.take_turn_ahead());
+            play_to(&mut plain, page.game.turn);
+            assert_eq!(preview(&mut page, span), preview(&mut plain, span));
+            assert_eq!(world(&page), world(&plain));
+        }
     }
 }
 
