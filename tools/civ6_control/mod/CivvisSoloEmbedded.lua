@@ -341,6 +341,10 @@ do
 		-- computer has another pace. `learned` is the pace the share was last learned at.
 		local calm, rough, share, held, hold, hush, sure, learned = nil, 0, 0.003, 0, 4, 0.5, false, nil;
 		local seen, stretches, doubt, warned = {}, 0, nil, false;
+		-- The work in the draws of `seen`, and what it could have been: a stretch with little
+		-- of it says nothing of the share.
+		local used, given = 0, 0;
+		local function anew() seen, used, given = {}, 0, 0; end
 		local SLOW = 1 / 45;
 		local function measure()
 			local sum, late, count = 0, 0, 0;
@@ -365,7 +369,9 @@ do
 		end
 		local function allowance(dt, moving)
 			-- A turn opens with a burst of its own.
-			if hush > 0 then hush, seen, doubt = hush - dt, {}, nil; return; end
+			if hush > 0 then hush, doubt = hush - dt, nil; anew(); return; end
+			-- Draws of a moving map have a length of their own, and but little work in them.
+			if moving then return calm and math.min(share, 0.004); end
 			seen[#seen + 1] = dt;
 			local slow = calm ~= nil and calm > SLOW;
 			if calm == nil or stretches >= 6 then
@@ -375,7 +381,7 @@ do
 						adopt(mean);
 						rough, stretches = late / count, 0;
 					end
-					seen = {};
+					anew();
 				end
 			elseif doubt then
 				if #seen >= 13 then
@@ -390,35 +396,46 @@ do
 						share, held, hold, sure, warned = math.max(0.0015, share * 0.85), hold, math.min(slow and 8 or 64, hold * 2), true, false;
 						if count >= 8 and mean > calm * 1.1 then calm = mean; end
 					end
-					stretches, seen, doubt = stretches + 1, {}, nil;
+					stretches, doubt = stretches + 1, nil;
+					anew();
 				end
 			elseif #seen > 4 then
 				local mean, late, count = measure();
 				local most = math.max(calm * (slow and 1.25 or 1.15), 0.0115);
+				local longer = count >= 12 and mean > most * (#seen >= 49 and 1 or 1.05);
+				-- Four late ones of 48 are as many as a whole stretch may have.
+				local latish = late > (rough + 0.05) * 48;
 				if calm > 1 / 80 and count >= 12 and mean < calm * 0.85 then
 					-- Draws are quicker now than without work before: the map is another, or
 					-- the processor clocks up once it has work (22 ms a draw without any, 11
 					-- with 8 ms of it). A share that fitted in before can be what the draws
 					-- wait for now.
 					adopt(mean);
-					share, seen = math.min(share, cap() * 0.8), {};
-				elseif count >= 12 and mean > most * (#seen >= 49 and 1 or 1.05) then
-					doubt, seen = mean, {};
-				elseif late > (rough + 0.05) * 48 then
-					-- Four late ones of 48 are as many as a whole stretch may have.
-					doubt, seen = 0, {};
+					share = math.min(share, cap() * 0.8);
+					anew();
+				elseif (longer or latish) and used < given * 0.25 then
+					-- Not for our work, for there was hardly any. Measured anew.
+					calm = nil;
+					anew();
+				elseif longer or latish then
+					doubt = longer and mean or 0;
+					anew();
 				elseif #seen >= 49 then
-					stretches, seen, warned = stretches + 1, {}, false;
-					if held > 0 then
-						held = held - 1;
-					elseif count >= 12 then
-						sure = sure or mean > calm * 1.08;
-						share = math.min(cap(), share + math.max(0.0005, share / (slow and not sure and 2 or 8)));
+					stretches = stretches + 1;
+					if used > given * 0.6 then
+						warned = false;
+						if held > 0 then
+							held = held - 1;
+						elseif count >= 12 then
+							sure = sure or mean > calm * 1.08;
+							share = math.min(cap(), share + math.max(0.0005, share / (slow and not sure and 2 or 8)));
+						end
 					end
+					anew();
 				end
 			end
 			if calm == nil or doubt or stretches >= 6 then return; end
-			return moving and math.min(share, 0.004) or share;
+			return share;
 		end
 		-- Whether the city-states' time is used (`idly`), and whether a rival reads its
 		-- coming board while the core is at work, when the person is waiting anyway.
@@ -624,12 +641,13 @@ do
 		-- How long a draw takes here without our work in it: the second shortest of the last
 		-- eight such draws. One with work (`spent`) says nothing: where a draw waits for the
 		-- graphics side it is no longer with 20 ms of ours in it, and less our part a slow
-		-- computer's 39 ms passed for 12 (2027-01-01).
-		local beats, beat, spent = {}, 0, nil;
-		local function pace(dt)
-			local took = spent;
-			spent = nil;
-			if took and took > 0.002 then return; end
+		-- computer's 39 ms passed for 12 (2027-01-01). Nor does one in which the open rival
+		-- read its board.
+		local beats, beat, spent, read = {}, 0, nil, false;
+		local function pace(dt, open)
+			local took, before = spent, read;
+			spent, read = nil, type(open) == "table" and open.reading == true;
+			if took and took > 0.002 or before or read then return; end
 			table.insert(beats, 1, dt);
 			beats[9] = nil;
 			local low, second = math.huge, math.huge;
@@ -718,6 +736,7 @@ do
 					local from = seconds();
 					ahead(turn, time);
 					spent = from and (seconds() or from) - from;
+					if not moving then used, given = used + (spent or 0), given + time; end
 					early.worked = early.worked + (spent or 0);
 				end
 			end
@@ -726,7 +745,7 @@ do
 		end
 		local function advance(open, dt, moving)
 			if not live() then return; end
-			pace(dt);
+			pace(dt, open);
 			if pending and (pending.open ~= open or open.close
 					or (open.turn ~= pending.turn + late() and not pending.spoilt)) then
 				fail(pending.open.seat, "turn changed while deciding");

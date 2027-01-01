@@ -222,7 +222,9 @@ with a sixth of a draw and takes half as much again, up to 24 ms and three fifth
 until draws first take longer with it. Draws that get slower are not always its fault: that
 processor went from 12 to 22 ms a draw and back every few seconds by itself. So the planner stops
 for twelve draws first. If they are as slow without it, that is the new pace, and only if they
-are not does its share shrink. If draws get quicker with work than without, that is the new pace
+are not does its share shrink. It grows only after a stretch that used what it had, and a moving
+map counts for nothing: after a long pan, or a turn with nothing to plan, a share nobody had tried
+made the next draws late. If draws get quicker with work than without, that is the new pace
 as well: some processors clock up once they have some (22 ms a draw without any, 11 with 8 ms).
 A line `CIVVIS_SOLO early` in an automated game's log says what each of your turns was good for.
 The game core's own thread is no help: while a script runs there, the picture waits for the

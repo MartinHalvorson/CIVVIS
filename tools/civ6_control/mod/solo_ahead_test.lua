@@ -120,7 +120,7 @@ local function world(set)
 					undo = head:find('"undo":true', 1, true) ~= nil, turn = tonumber(head:match('"turn":(%d+)')), frame = tonumber(head:match('"frame":(%d+)')) }
 				g.asked[#g.asked + 1] = ask
 				local name = "NR_" .. #g.asked
-				for _ = 1, g.work do g.now = g.now + 0.00005; tick() end
+				for _ = 1, g.work do g.now = g.now + 0.00005; tick(); if g.enough then break end end
 				if g.grow == seat then tick("large"); g.grown = X.CivvisSoloOpen and X.CivvisSoloOpen.seat or "person" end
 				if g.fail then error("engine") end
 				ask.done = true
@@ -790,7 +790,7 @@ g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0
 
 -- The same by the computer's pace, and with a later rival's plan under way only.
 do
-	local function shares(dt, moved, moving, card)
+	local function shares(dt, moved, moving, card, reading)
 		local h = world({ ours = 3 })
 		h.unit(1, 11, 1, 5, 5); h.unit(3, 31, 1, 30, 30)
 		local two, three = h.unit(2, 41, 1, 60, 60), h.unit(3, 32, 1, 90, 90)
@@ -816,6 +816,12 @@ do
 			return sum / 10
 		end
 		local open, at = h.X.CivvisSoloOpen, {}
+		if reading then
+			open.reading = true
+			for _ = 1, 12 do h.draw(reading) end
+			open.reading = nil
+			h.draw(reading)
+		end
 		took()
 		at.rest = took(); h.busy = true
 		at.orders = took(); open.close, open.quiet = "agent", "closed"
@@ -826,6 +832,8 @@ do
 	local function near(got, want) return math.abs(got - want) < 0.0025 end
 	local fast = shares(1 / 120, 3)
 	check("a fast computer, a later rival without a plan", near(fast.rest, 0.018) and near(fast.orders, 0.004) and near(fast.opening, 0.018), true)
+	fast = shares(1 / 120, 3, nil, nil, 0.025)
+	check("nor is it slow for the board that the open rival read", near(fast.rest, 0.018) and near(fast.orders, 0.004), true)
 	fast = shares(1 / 60, 2)
 	check("the next one", near(fast.rest, 0.018) and near(fast.orders, 0.010) and near(fast.opening, 0.018), true)
 	local slow = shares(0.030, 3)
@@ -1208,15 +1216,17 @@ do
 		local h = world()
 		h.unit(1, 11, 1, 5, 5); h.unit(2, 12, 1, 9, 9)
 		h.round()
-		h.work = 10 ^ 9
 		local parts, last = {}, nil
 		for _, part in ipairs({ ... }) do
 			local seconds_, took = part[1], part[2]
 			if part[3] then -- the person's next turn
+				if part[3] == "new" then h.turn = h.turn + 1 end
 				local seat = h.active
 				h.active = 1; h.draws_(3); h.active = seat
 			end
-			local draws, work, time, worst, long, since = 0, 0, 0, 0, 0, h.now
+			h.moving = part[4]
+			h.work, h.enough = 10 ^ 9, part[5]
+			local draws, work, time, worst, long, much, since = 0, 0, 0, 0, 0, 0, h.now
 			while h.now - since < seconds_ do
 				local at, dt = h.now, last or took(0)
 				h.draw(dt)
@@ -1224,8 +1234,9 @@ do
 				last = took(w)
 				draws, work, time, worst = draws + 1, work + w, time + last, math.max(worst, last)
 				if last > took(0) * 1.3 then long = long + 1 end
+				if last > took(0) * 1.35 then much = much + 1 end
 			end
-			parts[#parts + 1] = { share = work / time, mean = time / draws, worst = worst, long = long }
+			parts[#parts + 1] = { share = work / time, mean = time / draws, worst = worst, long = long, much = much }
 		end
 		return parts
 	end
@@ -1241,6 +1252,14 @@ do
 	check("there as well it gets on", p[2].share > 0.1, true)
 	p = slow({ 120, chip(0.039) }, { 12, chip(0.039), true }, { 12, card(0.039), true })
 	check("what was learned holds in the next turn", p[2].mean < 0.039 * 1.26 and p[2].long <= 1, true)
+	-- Nothing is learned while the map moves, or while there is nothing to plan: the share
+	-- that was never tried is not there when the work comes back.
+	p = slow({ 40, chip(0.039) }, { 30, chip(0.039), false, true }, { 30, chip(0.039) })
+	check("a long pan: little work in its draws", p[2].mean < 0.039 + 0.0055, true)
+	check("and but one draw much longer after it, where a plan begins", p[3].much <= 1, true)
+	p = slow({ 40, chip(0.039) }, { 90, chip(0.039), false, false, true }, { 30, chip(0.039), "new" })
+	check("a long turn without work", p[2].share < 0.02, true)
+	check("and but three after that, the parts of a board", p[3].much, 3)
 	-- The same computer with a fan that keeps up again, and then a hot one.
 	p = slow({ 40, card(0.039) }, { 6, card(0.012) }, { 20, card(0.012) }, { 20, card(0.039) })
 	check("a quicker one is not held back for long", p[2].mean < 0.018, true)
