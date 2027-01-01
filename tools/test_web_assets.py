@@ -2655,6 +2655,94 @@ class TheVictoryTrackerFitsItsRoom(unittest.TestCase):
         self.assertIn("victory fit checks passed", done.stdout)
 
 
+@unittest.skipUnless(NODE, "needs node to draw the tracker")
+class PlayOnVictoryTracker(unittest.TestCase):
+    def test_the_result_stays_put_while_the_cities_change_hands(self):
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+
+        def cut(start, end):
+            return source[source.index(start):source.index(end, source.index(start))]
+
+        script = (standings[standings.index("const HUD_PART = "):standings.index("function hudUnescaped(")]
+                  + cut("const VICTORY_TRACKS = [", "\n];") + "\n];\n"
+                  + cut("function victoryMetric(", "function fitVictoryTracker(")
+                  + cut("const VICTORY_METER_READ_FROM", "function spectatorIdentity(")
+                  + cut("function victoryVerdict(", "\n}\n") + "\n}\n"
+                  + cut("function syncVictoryLeaderCapacity(", "\n}\n") + "\n}\n"
+                  + cut("function compactStat(", "\n}\n") + "\n}\n" + r"""
+const assert = require("node:assert/strict");
+const SPEC = true, DEDICATED_DISPLAY = false;
+const capitalIndex = () => null, empireCapitalFrom = () => null, noCapitalTitle = () => "";
+const escapeAttr = String, onTeam = () => false, trackLabel = track => track.label;
+const metPlayer = p => p.met !== false, amongMet = () => "", pcol = id => ["red","blue","green"][id];
+const simulationStatsSection = () => "", hudFoldButton = () => "", hudResizeHandles = () => "";
+const seat = (id, civ, cities, points) => ({id, civ, alive:true, score:points, victories:{
+  diplomatic:{points, progress:points * 5}, domination:{cities, city_total:20, capitals:1, target:3}
+}});
+const players = [seat(0,"Rome",8,20), seat(1,"Mali",6,14), seat(2,"Egypt",4,12)];
+const state = {seed:7, turn:151, winner:0, victory_type:"diplomatic", victory_turn:150, players};
+const paths = html => [...html.matchAll(/class="victory-track" data-key="(\w+)"/g)].map(m => m[1]);
+const rows = html => [...html.matchAll(/class="victory-entry[^"]*" data-key="(\d+)"/g)].map(m => m[1]);
+const section = (html, id) => html.split('class="victory-track" data-key="' + id + '"')[1].split("</section>")[0];
+const result = playerHudOverview();
+assert.doesNotMatch(result, /data-winner|domination-shares/);
+state.decided = {winner:0, civ:"Rome", turn:150, victory_type:"diplomatic", mode:"last_civ_standing"};
+state.winner = state.victory_type = state.victory_turn = null;
+state.turn_limit = null;
+// Both the ETA and seat rankings have changed by the first extra frame.
+players[0].victories.diplomatic = {points:3, progress:15};
+players[2].victory_eta = [["science",0]];
+const first = playerHudOverview();
+assert.ok(hudParts(first), "city shares and rows need distinct keys for incremental updates");
+assert.deepEqual(paths(first), ["domination", ...paths(result).filter(id => id !== "domination")]);
+const win = section(first, "diplomatic");
+assert.deepEqual(rows(win), rows(section(result,"diplomatic")));
+assert.match(win, /data-winner-rank="0" style="--track:#8dd6b1"/);
+assert.match(win, /data-key="0" data-victory-focus="false" data-winner style="--civ:red"/);
+assert.equal(first.match(/ data-winner /g).length, 1);
+assert.match(win, /3\/20/);
+assert.match(win, /width:15%/);
+assert.match(first, /flex-grow:8;--owner:red.*flex-grow:6;--owner:blue.*flex-grow:4;--owner:green.*Other · 2 of 20/);
+players[0].victories.domination.cities = 1;
+players[2].victories.domination.cities = 11;
+const next = playerHudOverview();
+assert.deepEqual(paths(next), paths(first));
+assert.deepEqual(rows(next), rows(first));
+assert.match(next, /flex-grow:11;--owner:green.*flex-grow:6;--owner:blue.*flex-grow:1;--owner:red/);
+players[0].alive = false;
+const gone = playerHudOverview();
+assert.match(section(gone, "diplomatic"), /data-winner .*Rome won by Diplomacy on turn 150 · Eliminated/);
+assert.doesNotMatch(section(gone, "domination"), /Rome/);
+state.seed++;
+state.decided = null;
+const fresh = playerHudOverview();
+assert.doesNotMatch(fresh, /data-winner|domination-shares|data-play-on/);
+assert.equal(paths(fresh)[0], "science");
+
+// Last Civ Standing still needs the city view with Domination switched off.
+state.victory_conditions = {domination:false, score:false};
+state.decided = {winner:1, civ:"Mali", turn:155, victory_type:"mercy",
+                 victory_label:"Mercy Rule - Science", mode:"last_civ_standing"};
+const mercy = playerHudOverview();
+assert.equal(paths(mercy)[0], "domination");
+assert.match(mercy, /play-on-result.*Mercy Rule - Science.*Mali/);
+assert.doesNotMatch(mercy, /data-winner-rank|Domination Off/);
+assert.match(mercy, /Score Off/);
+state.decided.mode = "until_next_victory";
+assert.doesNotMatch(playerHudOverview(), /domination-shares|play-on-result/);
+
+// A late spectator gets the winner even if the current figures put it
+// behind two other seats. Retain the watched seat as well.
+const entries = players.map(p => ({dataset:{victoryFocus:String(p.id === 1)}}));
+const fitVictoryTracker = () => ({rows:2, type:null, trackEntries:[entries]});
+syncVictoryLeaderCapacity({querySelectorAll:() => [{dataset:{winnerRank:"2"}}]});
+assert.deepEqual(entries.map(e => "away" in e.dataset), [true, false, false]);
+""")
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=20)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+
+
 LIVE_STANDINGS_SCENARIOS = r"""
 const applied = [], refits = [], reframed = [], writes = [], boxes = {};
 const document = {querySelector: selector => (boxes[selector] = boxes[selector] || {checked: false})};
