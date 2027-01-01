@@ -80,6 +80,9 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `idle-patrols-rest`: a soldier with nothing to do rests ten turns at
+        /// its post. See `BasicAi::rests_at_its_post`.
+        base.idle_patrols_rest => enable_idle_patrols_rest, disable_idle_patrols_rest;
         /// Keep siege guns out of basic defensive purchases and training.
         base.siege_never_displaces_field_defenders => enable_siege_never_displaces_field_defenders, disable_siege_never_displaces_field_defenders;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
@@ -1392,9 +1395,6 @@ impl AdvancedAi {
         /// disembark units already at sea. Native tournament games leave this
         /// disabled so their recorded ladders stay comparable.
         base.come_ashore => enable_come_ashore, disable_come_ashore;
-        /// Opt-in gene `idle-patrols-rest`: a soldier with nothing to do rests ten turns at
-        /// its post. See `BasicAi::rests_at_its_post`.
-        base.idle_patrols_rest => enable_idle_patrols_rest, disable_idle_patrols_rest;
         /// Price a fogged objective city from its last sighting instead of treating
         /// unseen ground as empty. Native tournament games leave this disabled so
         /// their recorded ladders stay comparable.
@@ -2738,6 +2738,12 @@ impl AdvancedAi {
 }
 
 impl AdvancedAi {
+    /// Whether idle soldiers rest at their post: the orders program switches it on for a
+    /// Single Player rival.
+    pub fn idle_patrols_rest_enabled(&self) -> bool {
+        self.base.idle_patrols_rest
+    }
+
     /// Promote an Apostle for the job the empire needs rather than the largest
     /// number on the card. Off in production; opted into by name (`victory_eval
     /// --with apostle-promotion-by-role`, `gene_screen`). See
