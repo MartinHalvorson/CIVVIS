@@ -2159,6 +2159,12 @@ impl SettlementAtlas {
         self.turn = None;
     }
 
+    /// Whether this is still the atlas that was last found to match `g`, by
+    /// its revision then.
+    fn stands_at(&self, g: &Game, revision: Option<u64>) -> bool {
+        revision == Some(self.revision) && self.turn == Some(g.turn)
+    }
+
     fn matches(
         &self,
         g: &Game,
