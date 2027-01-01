@@ -1379,13 +1379,8 @@ impl Game {
         };
         let p = &self.players[pid];
         let tiles = self.map.tiles.values().as_slice();
-        let dense_flat = self.map.sphere().is_none()
-            && self.map.tiles.is_complete_dense()
-            && matches!(
-                self.map.topology,
-                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
-            );
-        if dense_flat {
+        let lookup = self.map.tile_lookup();
+        if lookup.is_dense_flat() {
             let width = self.map.width;
             let height = self.map.height;
             let wraps = self.map.topology == crate::world::Topology::Cylinder;
@@ -1424,30 +1419,13 @@ impl Game {
                     return false;
                 }
             }
-            p.explored.iter().any(|&pos| {
-                if pos.1 < 0 || pos.1 >= height {
-                    return false;
-                }
-                let mut col = pos.0 + (pos.1 >> 1);
-                if wraps {
-                    if col < 0 || col >= width {
-                        col = col.rem_euclid(width);
-                    }
-                } else if col < 0 || col >= width {
-                    return false;
-                }
-                let idx = slot_slice[(pos.1 * width + col) as usize] as usize;
+        }
+        p.explored.iter().any(|&pos| {
+            lookup.index_of(pos).is_some_and(|idx| {
                 let tile = &tiles[idx];
                 tile.continent.is_some() && tile.continent != Some(home)
             })
-        } else {
-            p.explored.iter().any(|pos| {
-                self.map.tiles.index_of(*pos).is_some_and(|idx| {
-                    let tile = &tiles[idx];
-                    tile.continent.is_some() && tile.continent != Some(home)
-                })
-            })
-        }
+        })
     }
 
     fn boost_building_near_mountain(
