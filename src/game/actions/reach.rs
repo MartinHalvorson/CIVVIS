@@ -566,6 +566,8 @@ impl Game {
         watch = mix(watch, p.techs.len() as u64);
         watch = mix(watch, p.civics.len() as u64);
         watch = mix(watch, p.counters.len() as u64);
+        // A Spy takes one as its owner's turn begins.
+        watch = mix(watch, p.great_work_pieces.len() as u64);
         watch = mix(watch, p.open_borders_until.len() as u64);
         watch = mix(watch, p.age.len() as u64);
         watch = mix(watch, u64::from(p.anarchy_turns));

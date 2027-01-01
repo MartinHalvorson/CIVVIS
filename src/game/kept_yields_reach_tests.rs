@@ -171,6 +171,50 @@ fn a_stadium_finished_as_its_owners_turn_begins_pays_a_rivals_rink() {
     assert!(game.cities[&ours].buildings.contains(&building));
 }
 
+/// Seat 1's turn begins as seat 0's ends, and its Spy is done with a heist then. What was
+/// kept of the robbed city paid for the work until somebody did something else.
+#[test]
+fn a_work_stolen_as_the_thiefs_turn_begins_pays_the_robbed_city_no_more() {
+    let (mut game, ours, _) = neighbours();
+    game.grant_great_work(0, "writing", 1, "Homer");
+    let (spy, now) = (game.next_id, game.turn);
+    game.next_id += 1;
+    let mission = SpyMission {
+        kind: "great_work_heist".to_string(),
+        city: ours,
+        target: game.cities[&ours].pos,
+        started: now,
+        ends: now,
+    };
+    let thief = Spy {
+        id: spy,
+        owner: 1,
+        level: 3,
+        promotions: BTreeSet::new(),
+        city: Some(ours),
+        ready_turn: now,
+        mission: Some(mission),
+        sources_city: None,
+        sources_until: 0,
+        captured_by: None,
+    };
+    game.spies.insert(spy, thief);
+    // Dice settle whether it gets away with it.
+    let mut heists = (0..100).map(|seed| {
+        let mut played = game.clone();
+        played.rng = crate::rng::Rng::new(seed);
+        keep(&mut played);
+        let before = played.city_yields(ours);
+        played.apply(0, &Action::EndTurn).unwrap();
+        (before, played)
+    });
+    let (before, robbed) = (heists.find(|(_, game)| game.players[0].great_work_pieces.is_empty()))
+        .expect("one of a hundred heists succeeds");
+    let after = derived(&robbed, ours);
+    assert!(after.culture < before.culture);
+    assert_eq!(robbed.city_yields(ours), after);
+}
+
 /// Byzantium's Taxis: a kill presses its Religion on the cities about it, and
 /// an attack that touches no city drops nothing by itself.
 #[test]
