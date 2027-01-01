@@ -32,10 +32,13 @@ pub enum MapGround {
     League,
 }
 
+/// Reads which of a plot's six neighbours are Mountains.
+type Walled = fn(&[bool; 6]) -> bool;
+
 /// `BreakMountainClumps`: a Mountain walled in by four others, in the middle
 /// of a straight chain, or in a tight triangle becomes Hills. Volcanoes stay.
 pub(super) fn break_clumps(wm: &mut WorldMap, mountain_terrain: &mut BTreeMap<Pos, Name>) {
-    let tests: [(usize, fn(&[bool; 6]) -> bool); 3] = [
+    let tests: [(usize, Walled); 3] = [
         (3, |m| m.iter().filter(|&&is| is).count() >= 4),
         (2, |m| (0..3).any(|d| m[d] && m[d + 3])),
         (5, |m| (0..6).any(|d| m[d] && m[(d + 1) % 6])),
