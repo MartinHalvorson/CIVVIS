@@ -118,6 +118,7 @@
   "data/strategy_elo.json",
   "data/tournaments.json",
   "data/void_games.json",
+  "docs/SERIES.md",
   "src/strategies.rs",
   "tools/"
  ],
@@ -163,6 +164,7 @@
   "crates/",
   "data/",
   "deploy/live-force-on.txt",
+  "docs/SERIES.md",
   "docs/gene_ledger.json",
   "docs/gene_screens/",
   "src/",

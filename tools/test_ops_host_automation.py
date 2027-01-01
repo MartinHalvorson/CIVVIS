@@ -523,6 +523,29 @@ class TheInstallerWiresAHostToTheTrackedTree(unittest.TestCase):
                        env=clean_env(HOME=str(home)))
             self.assertEqual(done.returncode, 64, "a game tree on main is refused too")
 
+    def test_the_clean_up_jobs_go_in_alone_from_a_main_tree(self):
+        """A Mac that plays no ladder gets the two retention jobs and nothing that starts a game."""
+        with TemporaryDirectory() as raw:
+            tree = make_tree(Path(raw) / "tree", branch="main")
+            (tree / "tools" / "ops").mkdir(parents=True)
+            (tree / "deploy").mkdir()
+            for script in (WRAPPER, SWITCH, PRUNE, WORKTREE_PRUNE, INSTALLER):
+                shutil.copy2(script, tree / "tools" / "ops" / script.name)
+            for template in TEMPLATES.values():
+                shutil.copy2(template, tree / "deploy" / template.name)
+            home = Path(raw) / "home"
+            agents = home / "Library" / "LaunchAgents"
+            agents.mkdir(parents=True)
+            for name in ("keepplaying", "run-prune"):
+                (agents / f"com.oldfleet.civvis-{name}.plist").write_text("<plist/>")
+            done = zsh(tree / "tools" / "ops" / INSTALLER.name, "--no-launchctl", "--clean-up-only",
+                       env=clean_env(HOME=str(home)))
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertEqual(sorted(p.name for p in home.iterdir()), ["Library"])
+            self.assertEqual(sorted(p.name for p in agents.glob("*.plist")),
+                             ["com.civvis.run-prune.plist", "com.civvis.worktree-prune.plist",
+                              "com.oldfleet.civvis-keepplaying.plist"])
+
     def test_an_ephemeral_tree_is_refused(self):
         with TemporaryDirectory() as raw:
             tree = make_tree(Path(raw) / ".civvis-batch-scratch" / "repo")
@@ -922,9 +945,11 @@ class RetentionKeepsWhatTheLadderReads(unittest.TestCase):
             old = root / "civvis-old"
             legacy = root / "empire-wide-validation"
             young = root / "civvis-young"
-            for run in (old, legacy, young):
+            kept = root / "civvis-kept"
+            for run in (old, legacy, young, kept):
                 run.mkdir()
                 (run / "events.jsonl").write_text('{"kind": "state"}\n')
+            (kept / "KEEP").touch()
             snapshots = Path(raw) / "decider-snapshots"
             snapshots.mkdir()
             old_snapshot = snapshots / old.name
@@ -936,6 +961,7 @@ class RetentionKeepsWhatTheLadderReads(unittest.TestCase):
             now = time.time()
             os.utime(old, (now - 25 * 3600, now - 25 * 3600))
             os.utime(legacy, (now - 26 * 3600, now - 26 * 3600))
+            os.utime(kept, (now - 99 * 3600, now - 99 * 3600))
             os.utime(young, (now - 23 * 3600, now - 23 * 3600))
             os.utime(old_snapshot, (now - 25 * 3600, now - 25 * 3600))
             os.utime(young_snapshot, (now - 23 * 3600, now - 23 * 3600))

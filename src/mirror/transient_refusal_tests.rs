@@ -22,7 +22,7 @@ fn a_builder_out_of_moves_does_not_kill_the_tile_forever() {
         "outofmoves",
         &[r#"{"kind":"improve_refused","turn":5,"x":10,"y":12,"moves":0}"#],
     );
-    let refused = refused_sites_of_kind_through(&p, "improve_refused", None);
+    let refused = refused_sites_of_kind_through(&mut EventLog::new(&p), "improve_refused", None);
     assert!(
         refused.is_empty(),
         "a builder that merely ran out of movement must not cost the empire \
@@ -38,7 +38,7 @@ fn a_refusal_with_movement_left_still_blocks_the_tile() {
         "hasmoves",
         &[r#"{"kind":"improve_refused","turn":5,"x":10,"y":12,"moves":2}"#],
     );
-    let refused = refused_sites_of_kind_through(&p, "improve_refused", None);
+    let refused = refused_sites_of_kind_through(&mut EventLog::new(&p), "improve_refused", None);
     assert_eq!(refused.len(), 1, "a genuine refusal must still block");
 }
 
@@ -59,7 +59,7 @@ fn a_settler_out_of_moves_does_not_kill_the_city_site_forever() {
             r#"{"kind":"found_refused","turn":9,"x":5,"y":8,"moves":2}"#,
         ],
     );
-    let refused = refused_sites_of_kind_through(&p, "found_refused", None);
+    let refused = refused_sites_of_kind_through(&mut EventLog::new(&p), "found_refused", None);
     assert_eq!(
         refused.len(),
         1,
@@ -83,7 +83,7 @@ fn a_repeated_found_does_not_condemn_the_plot_of_the_new_city() {
         ],
     );
     let site = crate::hex::offset_to_axial(53, 21);
-    let refused = refused_sites_of_kind_through(&p, "found_refused", None);
+    let refused = refused_sites_of_kind_through(&mut EventLog::new(&p), "found_refused", None);
     assert!(!refused.contains(&site));
     assert!(refused.contains(&crate::hex::offset_to_axial(50, 20)));
 
@@ -94,7 +94,10 @@ fn a_repeated_found_does_not_condemn_the_plot_of_the_new_city() {
             r#"{"kind": "found_refused", "turn": 80, "unit": 9, "x": 53, "y": 21, "moves": 1}"#,
         ],
     );
-    assert!(refused_sites_of_kind_through(&later, "found_refused", None).contains(&site));
+    assert!(
+        refused_sites_of_kind_through(&mut EventLog::new(&later), "found_refused", None)
+            .contains(&site)
+    );
 }
 
 /// ⚠ EACH CASE NEEDS ITS OWN FILE. `events` builds a path from the name and
@@ -196,7 +199,7 @@ fn a_wrong_plot_does_not_block_a_placeable_district() {
             r#"{"kind":"build_no_plot","turn":41,"city":7,"district":"DISTRICT_GOVERNMENT","offered":0}"#,
         ],
     );
-    let refused = refused_no_plot_through(&p, None, "district", "DISTRICT_");
+    let refused = refused_no_plot_through(&mut EventLog::new(&p), None, "district", "DISTRICT_");
     let blocked = refused
         .get(&7)
         .expect("the impossible district still blocks");
@@ -261,7 +264,8 @@ fn a_fresh_placement_disagreement_blocks() {
             r#"{"kind":"build_no_plot","turn":40,"city":7,"district":"DISTRICT_CAMPUS","offered":4}"#,
         ],
     );
-    let refused = refused_no_plot_through(&p, Some(42), "district", "DISTRICT_");
+    let refused =
+        refused_no_plot_through(&mut EventLog::new(&p), Some(42), "district", "DISTRICT_");
     assert!(
         refused[&7].contains("DISTRICT_CAMPUS"),
         "or it is asked every turn"
@@ -315,7 +319,7 @@ fn fresh_host_district_sites_follow_the_newest_offer() {
         "a newer zero-site answer withdraws the previous positive offer"
     );
     assert!(
-        host_district_sites_through(&p, 50).is_empty(),
+        host_district_sites_through(&mut EventLog::new(&p), 50).is_empty(),
         "a placement response older than the production cooldown is no longer current"
     );
 }
@@ -367,7 +371,7 @@ fn fresh_host_wonder_sites_follow_the_newest_offer() {
         "a newer zero-site answer withdraws the previous positive offer"
     );
     assert!(
-        host_wonder_sites_through(&p, 50).is_empty(),
+        host_wonder_sites_through(&mut EventLog::new(&p), 50).is_empty(),
         "a placement response older than the production cooldown is no longer current"
     );
 }
@@ -383,7 +387,7 @@ fn a_stale_placement_disagreement_stops_blocking() {
         ],
     );
     let refused = refused_no_plot_through(
-        &p,
+        &mut EventLog::new(&p),
         Some(40 + PRODUCTION_REFUSAL_TTL + 1),
         "district",
         "DISTRICT_",
@@ -408,7 +412,7 @@ fn no_plot_anywhere_still_blocks_forever() {
         ],
     );
     let refused = refused_no_plot_through(
-        &p,
+        &mut EventLog::new(&p),
         Some(40 + PRODUCTION_REFUSAL_TTL * 10),
         "district",
         "DISTRICT_",
@@ -424,7 +428,7 @@ fn a_no_plot_event_without_offered_keeps_the_old_behaviour() {
         "noplot_old",
         &[r#"{"kind":"build_no_plot","turn":40,"city":7,"district":"DISTRICT_CAMPUS"}"#],
     );
-    let refused = refused_no_plot_through(&p, None, "district", "DISTRICT_");
+    let refused = refused_no_plot_through(&mut EventLog::new(&p), None, "district", "DISTRICT_");
     assert!(refused[&7].contains("DISTRICT_CAMPUS"));
 }
 
@@ -436,7 +440,7 @@ fn a_refusal_that_never_recorded_moves_keeps_the_old_behaviour() {
         "nomovesfield",
         &[r#"{"kind":"improve_refused","turn":5,"x":10,"y":12}"#],
     );
-    let refused = refused_sites_of_kind_through(&p, "improve_refused", None);
+    let refused = refused_sites_of_kind_through(&mut EventLog::new(&p), "improve_refused", None);
     assert_eq!(refused.len(), 1, "no reading is not a transient reading");
 }
 
@@ -455,7 +459,7 @@ fn a_named_refusal_blocks_that_improvement_not_the_tile() {
             r#"{"kind":"improve_refused","turn":114,"x":6,"y":8,"moves":2,"want":"IMPROVEMENT_BEACH_RESORT"}"#,
         ],
     );
-    let (tiles, named) = refused_improvements_through(&p, None);
+    let (tiles, named) = refused_improvements_through(&mut EventLog::new(&p), None);
     assert_eq!(
         tiles,
         std::collections::BTreeSet::from([crate::hex::offset_to_axial(5, 8)]),
