@@ -96,10 +96,7 @@ impl AdvancedAi {
         self.plays_for_points
             && self.victory_target == Some(VictoryTarget::Score)
             && !g.is_arena()
-            && self.points_from.map_or(
-                g.turn >= g.standard_duration(POINTS_SHOP_STANDARD),
-                |from| g.turn >= from,
-            )
+            && g.turn >= g.standard_duration(POINTS_SHOP_STANDARD)
     }
 
     /// A queue that shopping leaves alone: a civilian at its head, or a soldier
@@ -198,11 +195,7 @@ impl AdvancedAi {
         if !self.plays_for_points
             || self.victory_target != Some(VictoryTarget::Score)
             || g.is_arena()
-            || f64::from(g.turn)
-                < self
-                    .points_until
-                    .map_or(POINTS_TURN_SHARE, |until| f64::from(until) / 250.0)
-                    * f64::from(clock)
+            || f64::from(g.turn) < POINTS_TURN_SHARE * f64::from(clock)
         {
             return;
         }

@@ -767,11 +767,30 @@ lead is its score less the mean of the other strategies at the table:
 |  | **As it plays now** | 168 | +75 | +94 | 63% |
 
 The first two rows of each group are the same strategy without the points push,
-partly on other maps than the third. At six seats the push costs about 5 games of
-100 against turning to Science at turn 75 without it (standard error 2). It is kept
-because a high score is what this strategy is for. Turning at turn 100 instead
-won 5 games of 100 fewer than at turn 75 (standard error 1.4), and Culture won 0 to
-8 of 100.
+partly on other maps than the third. Turning at turn 100 instead won 5 games of 100
+fewer than at turn 75 (standard error 1.4), and Culture won 0 to 8 of 100.
+
+At six seats two versions of it sat at most of those tables. They race each other
+for the same wonders, so the one that starts first looks better than it is. Measured
+again with one at a table, the same 400 maps, seats and opponents for each version,
+every victory open at half of them and Diplomacy closed at the other half (standard
+errors in brackets, against the plan as it is):
+
+| Six seats, one at a table | Lead at turn 75 | Lead at turn 100 | Wins | Wins against the plan |
+| --- | --- | --- | --- | --- |
+| **As it plays now**: points from turn 60, a victory from 80 | +79 | +89 | 22.5% | |
+| No push for points | +3 | +15 | 25.5% | +3.0 (2.2) |
+| Points from turn 45 | +85 | +83 | 21.0% | -1.5 (2.2) |
+| A victory from turn 100 | +79 | +122 | 17.0% | -5.5 (2.1) |
+
+The push is kept because a high score is what this strategy is for. It may cost about
+3 games of 100, which these maps cannot tell from chance. Starting it at turn 45 is
+not worth it at two to six seats (larger tables were not measured this way). It is 6 points (2) behind by turn 100 at six seats
+and at five, and 10 (2) behind at three and four, where it also won 6.3 fewer of 100
+(2.0). In duels it is 13 to 15 behind and won 5.8 fewer (2.3). More Settlers early do
+not pay either. A free one on turn 25 is worth 16 points (3) more at turn 100 than its
+price in production. But a plan that trains one more at a time has no higher score
+and won 2 to 3 fewer of 100 (400 maps, standard error 2).
 
 Until 2026-12-31 a Science seat that trailed was sent on to Diplomacy with every
 victory open and three to six players, and this one trails in about four games of
@@ -786,7 +805,9 @@ others):
 | 4 | 200 | +50 | +60 | 19% | **41%** |
 | 3 | 200 | +62 | +80 | 28% | **49%** |
 
-The leads are the seat's that stays. With Diplomacy or Religion closed it was sent
+The leads are the seat's that stays. With one of it at a table, at six seats with
+every victory open, it won 17.2% leaving and **41.6%** staying (250 maps, +24.4,
+standard error 3.1). With Diplomacy or Religion closed it was sent
 to Culture instead, at most sizes, and staying won 17 to 36 more of 100 there. So
 now it stays wherever three or more play. `docs/VICTORY_GENES.md`, section 12, has
 those games and MoonshotFactory's, which gained as much.
