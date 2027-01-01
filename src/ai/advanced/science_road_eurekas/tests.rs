@@ -449,3 +449,43 @@ fn large_no_barbarians_auto_arms_science_road_eurekas_with_parity() {
     frozen.set_rival_rules_frozen();
     assert!(!frozen.science_road_active(&g, 0));
 }
+
+#[test]
+fn babylon_enuma_anu_enlil_auto_arms_extended_eureka_horizon_with_rival_parity() {
+    let mut g = enlightenment_board(600.0);
+    g.players[0].civ = "Babylon".to_string();
+    // Slow Culture so The Enlightenment lands at 30 standard turns (>24 normal
+    // horizon, <=40 Babylon horizon).
+    let cid = g.player_city_ids(0)[0];
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        cid,
+        crate::rules::Yields {
+            science: 600.0,
+            culture: 24.0,
+            production: 20.0,
+            ..Default::default()
+        },
+    );
+
+    // Even on a Domination or Culture lane without the opt-in flag, Babylon
+    // avoids hard-researching technologies whose Eurekas are queued.
+    let dom = AdvancedAi::targeting(VictoryTarget::Domination);
+    assert!(!dom.science_road_earns_its_eurekas);
+    assert!(dom.science_road_active(&g, 0));
+    let (eta, _) = dom
+        .science_road_eureka_eta(&g, 0, "scientific_theory")
+        .expect("Babylon sees Eureka inside 40-turn horizon");
+    assert!(eta > SCIENCE_ROAD_HORIZON as f64 && eta <= BABYLON_EUREKA_HORIZON as f64);
+    assert!(dom.science_road_waits(&g, 0, "scientific_theory").is_some());
+    assert_ne!(
+        step(&dom, &g, "scientific_theory").as_deref(),
+        Some("scientific_theory")
+    );
+
+    // Religion lane stays untouched, and frozen rivals preserve baseline parity.
+    let rel = AdvancedAi::targeting(VictoryTarget::Religion);
+    assert!(!rel.science_road_active(&g, 0));
+    let mut frozen = dom.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(!frozen.science_road_active(&g, 0));
+}
