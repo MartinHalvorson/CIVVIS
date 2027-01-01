@@ -360,6 +360,7 @@ impl Profile {
             rival_mod: None,
             rival_lanes: None,
             rival_statue: None,
+            lobby: lobby::Lobby::default(),
             rival_contests_diplomacy: false,
             rival_apostle_attacks: None,
             rival_no_era_boosts: false,
@@ -594,6 +595,7 @@ impl Profile {
         self.rival_mod = text(args, "--rival-mod");
         self.rival_lanes = parsed(args, "--rival-lanes", rival_lanes::RivalLanes::parse);
         self.rival_statue = parsed(args, "--rival-statue", rival_statue::RivalStatue::parse);
+        self.lobby = parsed(args, "--lobby", lobby::Lobby::parse).unwrap_or_default();
         self.rival_contests_diplomacy = present(args, "--rival-contests-diplomacy");
         self.rival_apostle_attacks = text(args, "--rival-apostle-attacks").map(|spec| {
             attack_shares(&spec).unwrap_or_else(|| {
