@@ -85,7 +85,7 @@ use super::fight_model::model::{
 };
 use super::AdvancedAi;
 use crate::fast_map::FastMap;
-use crate::game::{City, Game, Item};
+use crate::game::{BattleWalk, City, Game, Item};
 use crate::name::Name;
 use crate::rules::UnitSpec;
 use crate::think;
@@ -523,6 +523,13 @@ struct RouteSearch {
     deferred: Option<(u32, Pos)>,
 }
 
+/// Who walks in a [`RouteSearch`], and how far from the city.
+struct Walk<'g> {
+    steps: Option<BattleWalk<'g>>,
+    to_center: crate::world::Ruler<'g>,
+    reach: i32,
+}
+
 impl RouteSearch {
     fn new(g: &Game, center: Pos) -> Self {
         let n = g.map.tiles.len();
@@ -548,35 +555,29 @@ impl RouteSearch {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn relax_from(
-        &mut self,
-        g: &Game,
-        center: Pos,
-        reach: i32,
-        step_cost: &impl Fn(Pos, Pos) -> Option<f64>,
-        cost: u32,
-        at: Pos,
-        origin: Pos,
-    ) {
-        for from in g.nbrs(at) {
-            let Some(from_idx) = g.map.tiles.index_of(from) else {
-                continue;
-            };
+    /// Goes on from the tile at `at`, `cost` from the edge, to those that lead onto it.
+    fn relax_from(&mut self, g: &Game, walk: &Walk<'_>, cost: u32, at: usize) {
+        let tiles = g.map.tiles.values().as_slice();
+        // Read once one of them asks: whether anybody can go there, and as what.
+        let onto = std::cell::LazyCell::new(|| walk.steps.as_ref()?.onto(at));
+        let origin = self.origin[at];
+        for &from_idx in g.map.neighbor_indices(at).as_slice() {
+            let from_idx = from_idx as usize;
             // Each edge costs at least one twelfth after rounding below.
             // Equal arrivals keep their first entry tile.
             let previous = self.cost[from_idx];
             if previous <= cost + 1 {
                 continue;
             }
-            let distance = g.wdist(from, center);
-            if distance <= GROUND_RADIUS || distance > reach {
+            let from = tiles[from_idx].pos;
+            let distance = walk.to_center.to(from);
+            if distance <= GROUND_RADIUS || distance > walk.reach {
                 continue;
             }
-            let Some(step) = step_cost(from, at) else {
-                continue;
+            let (Some(steps), Some(onto)) = (&walk.steps, &*onto) else {
+                return;
             };
-            let next = cost + (step * f64::from(MP)).round().max(1.0) as u32;
+            let next = cost + steps.price_in(MP, from_idx, onto).max(1);
             if next < previous {
                 self.cost[from_idx] = next;
                 self.origin[from_idx] = origin;
@@ -612,11 +613,14 @@ impl RouteSearch {
                 remaining += 1;
             }
         }
-        let step_cost = g.battle_step_costs(rep);
+        let walk = Walk {
+            steps: g.battle_walk(rep),
+            to_center: g.map.ruler(center),
+            reach,
+        };
         if let Some((cost, at)) = self.deferred.take() {
             if let Some(at_idx) = g.map.tiles.index_of(at) {
-                let origin = self.origin[at_idx];
-                self.relax_from(g, center, reach, &step_cost, cost, at, origin);
+                self.relax_from(g, &walk, cost, at_idx);
             }
         }
         while let Some(Reverse((cost, at))) = self.heap.pop() {
@@ -635,8 +639,7 @@ impl RouteSearch {
                     break;
                 }
             }
-            let origin = self.origin[at_idx];
-            self.relax_from(g, center, reach, &step_cost, cost, at, origin);
+            self.relax_from(g, &walk, cost, at_idx);
         }
     }
 

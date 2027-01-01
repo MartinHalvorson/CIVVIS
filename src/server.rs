@@ -977,7 +977,7 @@ impl ChronicleSnapshot {
                 .iter()
                 .map(|player| player.is_major())
                 .collect(),
-            wars: game.at_war.clone(),
+            wars: game.at_war.iter().copied().collect(),
             military_units,
             combat_owners,
         }
@@ -3006,7 +3006,7 @@ impl Session {
         });
         // Civilization VI is another game, with a forecast fitted to recorded games of it.
         let forecast = match &self.mirror {
-            Some(table) => table.standings.forecast(g),
+            Some(table) => table.standings.forecast(g, table.rivals_mod.as_deref()),
             None => crate::game_elo::table(
                 g,
                 |pid| self.measured(pid),
@@ -3018,7 +3018,8 @@ impl Session {
                 },
             ),
         };
-        let host_start = (self.mirror.as_ref()).and_then(|table| table.standings.start(g));
+        let host_start = (self.mirror.as_ref())
+            .and_then(|table| table.standings.start(g, table.rivals_mod.as_deref()));
         let alone = (self.mirror.as_ref()).is_some_and(|table| !table.standings.shows_a_rival());
         let all_rated = odds.keys().all(|pid| self.measured(*pid).is_some());
         let Some(players) = o["players"].as_array_mut() else {
@@ -3547,7 +3548,14 @@ impl Session {
     pub fn step_quietly(&mut self) -> usize {
         self.trail_begins();
         let turn = self.game.turn;
-        let pid = self.play_seat();
+        let pid = Self::play_seat(
+            &mut self.game,
+            &mut self.ais,
+            self.simultaneous_jobs,
+            &mut self.simultaneous_census,
+            self.keeps_rival_yields,
+            self.keeps_own_yields,
+        );
         if self.game.turn != turn {
             self.trail_turn_opened();
         }
@@ -3555,8 +3563,14 @@ impl Session {
     }
 
     /// Whoever is up takes their turn. A simultaneous game plays the round.
-    fn play_seat(&mut self) -> usize {
-        let g = &mut self.game;
+    fn play_seat(
+        g: &mut Game,
+        ais: &mut [Box<dyn Ai + Send>],
+        jobs: usize,
+        census: &mut crate::simultaneous::SimultaneousCensus,
+        keep_rival: bool,
+        keep_own: bool,
+    ) -> usize {
         let pid = g.current;
         if g.is_finished() {
             return pid;
@@ -3574,18 +3588,11 @@ impl Session {
         // retry would replay the same turn forever, so the world sits still
         // instead.
         if g.turn_structure == TurnStructure::Simultaneous {
-            if !self.simultaneous_census.aborted
-                && !crate::simultaneous::step_cycle(
-                    g,
-                    &mut self.ais,
-                    self.simultaneous_jobs,
-                    &mut self.simultaneous_census,
-                )
-            {
+            if !census.aborted && !crate::simultaneous::step_cycle(g, ais, jobs, census) {
                 eprintln!(
                     "[server] simultaneous cycle aborted on turn {}: {}",
                     g.turn,
-                    self.simultaneous_census.summary()
+                    census.summary()
                 );
             }
             g.finish_at_turn_limit();
@@ -3594,10 +3601,10 @@ impl Session {
         // For the length of this seat's turn city yields are kept from one
         // pass to the next. Off again before anything else reads the world:
         // the session edits the game between turns without actions.
-        g.keep_rival_yields(self.keeps_rival_yields);
-        g.keep_own_yields(self.keeps_rival_yields && self.keeps_own_yields);
+        g.keep_rival_yields(keep_rival);
+        g.keep_own_yields(keep_rival && keep_own);
         let turn = g.turn;
-        self.ais[pid].take_turn(g, pid);
+        ais[pid].take_turn(g, pid);
         g.keep_own_yields(false);
         g.keep_rival_yields(false);
         // The last player alive is up again after its own turn.
@@ -3700,6 +3707,7 @@ impl Session {
         // without this the seat a player just handed over goes quiet.
         self.ais[seat].attach_journal(self.journal.handle());
         self.ais[seat].set_fog_honest(self.fog_honest);
+        self.trail_parts();
         self.autoplay_strategy = Some(written);
         Ok(())
     }
@@ -3724,6 +3732,7 @@ impl Session {
             self.ais[seat].set_fog_honest(self.fog_honest);
             self.seat_strategies[seat] = Some(row);
         }
+        self.trail_parts();
         self.rival_strategy = Some(row.id.to_string());
         Ok(())
     }

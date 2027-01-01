@@ -49,8 +49,9 @@ fn connect(game: &mut Game, seat: usize, resource: &str) -> Pos {
 fn sell(game: &mut Game, from: usize, to: usize, resource: &str, copies: i32) {
     let mut offer = DealItems::default();
     offer.resources.insert(resource.to_string(), copies);
+    let id = game.active_trade_deals.len() as u32 + 1;
     game.active_trade_deals.push(ActiveTradeDeal {
-        id: game.active_trade_deals.len() as u32 + 1,
+        id,
         from,
         to,
         offer,
@@ -196,6 +197,37 @@ fn a_kept_count_belongs_to_one_board() {
     assert_eq!(game.connected_resources(0).of(silk), 1);
 }
 
+/// The count stands while others work their land, on the board and on a view of
+/// it in turn, and falls with the first write to a tile of the seat's own.
+#[test]
+fn a_kept_count_outlives_writes_to_other_land() {
+    let (mut game, _) = board();
+    let plot = connect(&mut game, 0, SILK);
+    let theirs = connect(&mut game, 1, SILK);
+    let silk = Name::new(SILK);
+    let first = game.connected_resources(0);
+    let mut view = game.clone();
+    let mut count = |board: &mut Game| {
+        let tile = board.map.tiles.get_mut(&theirs).unwrap();
+        tile.pillaged = !tile.pillaged;
+        board.connected_resources(0)
+    };
+    let counted = [&mut game, &mut view].map(&mut count);
+    for _ in 0..3 {
+        for (board, before) in [&mut game, &mut view].into_iter().zip(&counted) {
+            assert_eq!(**before, *first);
+            assert!(Arc::ptr_eq(before, &count(board)), "kept");
+        }
+    }
+    game.map.tiles.get_mut(&plot).unwrap().pillaged = true;
+    assert_eq!(game.connected_resources(0).of(silk), 0);
+    assert_eq!(view.connected_resources(0).of(silk), 1);
+    for tile in view.map.tiles.values_mut() {
+        tile.resource = None;
+    }
+    assert_eq!(view.connected_resources(0).of(silk), 0, "the whole map");
+}
+
 /// A strategic resource is counted by what is in store.
 #[test]
 fn a_strategic_resource_is_available_from_the_stockpile() {
@@ -206,4 +238,50 @@ fn a_strategic_resource_is_available_from_the_stockpile() {
     assert_eq!(game.holdings(0).available(iron), 12);
     assert_eq!(game.resource_access_count(0, "iron"), 12);
     assert_eq!(game.resource_access_count(0, "nothing"), 0);
+}
+
+/// What an empire enjoys is asked for every time its cities are fed anew, and is made again
+/// only when one of its sources is no longer what it was.
+#[test]
+fn the_kinds_enjoyed_are_kept_until_a_source_changes() {
+    let (mut game, minor) = board();
+    connect(&mut game, 0, SILK);
+    connect(&mut game, minor, "tea");
+    connect(&mut game, 1, "wine");
+    let silk = game.amenity_kinds(0);
+    assert_eq!(silk.len(), 1);
+    let city = game.player_city_ids(0)[0];
+    game.cities.get_mut(&city).unwrap().pop += 3;
+    game.players[0].gold += 100.0;
+    let center = game.cities[&city].pos;
+    game.map.tiles.get_mut(&center).unwrap().disaster_science += 1;
+    game.board_written();
+    assert!(Arc::ptr_eq(&silk, &game.amenity_kinds(0)));
+
+    let mut sizes = Vec::new();
+    let mut look = |game: &Game| {
+        let kinds = game.amenity_kinds(0);
+        assert_eq!(*kinds, game.amenity_kinds_uncached(0));
+        sizes.push(kinds.len());
+    };
+    game.players[0].envoys.retain(|(at, _)| *at != minor);
+    game.players[0].envoys.push((minor, 3));
+    game.board_written();
+    look(&game);
+    game.players[minor].civ = "Zanzibar".to_string();
+    game.board_written();
+    look(&game);
+    send_home(&mut game, 0, "jade");
+    look(&game);
+    sell(&mut game, 1, 0, "wine", 1);
+    look(&game);
+    sell(&mut game, 0, 1, SILK, 1);
+    look(&game);
+    game.turn += 5;
+    game.board_written();
+    look(&game);
+    game.players[0].envoys.clear();
+    game.board_written();
+    look(&game);
+    assert_eq!(sizes, [2, 4, 5, 6, 5, 5, 2]);
 }

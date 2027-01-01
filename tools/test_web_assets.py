@@ -4256,7 +4256,7 @@ class MaxSpeedReadsInTurnsOrSeconds(unittest.TestCase):
                    + cut(shim, "  const WATCH_PACES_MS", "\n") + cut(shim, "  const PUBLISHED_SITE_PACE_MS", "\n")
                    + cut(shim, "  const FINALE_KEY", "\n") + cut(shim, "  const DEFAULT_FINALE_MS", "\n")
                    + cut(shim, "  const ALWAYS_PLAY_ON_KEY", "\n")
-                   + cut(shim, "  function openingSettings() {", "\n  }\n"))
+                   + cut(shim, "  function openingSettings(", "\n  }\n"))
         script = r"""
 const offered = JSON.parse(process.argv[1]);
 let kept = null;
@@ -4295,7 +4295,7 @@ for (const [stored, pace] of cases) {
 
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
 class PublishedViewingDefaults(unittest.TestCase):
-    def test_fresh_visitors_spin_with_two_turn_trails_and_saved_choices_win(self):
+    def test_fresh_visitors_spin_with_one_turn_trails_and_saved_choices_win(self):
         source = (REPO / "beta/shim.js").read_text(encoding="utf-8")
         start = source.index("  function applyPublishedViewDefaults(storage)")
         block = source[start:source.index("\n  if (!LOCAL_DESKTOP_HOST)", start)]
@@ -4304,8 +4304,8 @@ const values = new Map();
 const storage = {getItem:k => values.has(k) ? values.get(k) : null,
                  setItem:(k,v) => values.set(k,v)};
 applyPublishedViewDefaults(storage);
-if (values.get("civvis-world-spin-2") !== "1" || values.get("civvis-unit-tail-turns") !== "2")
-  throw Error("fresh public visitor does not get spin and two-turn trails");
+if (values.get("civvis-world-spin-2") !== "1" || values.get("civvis-unit-tail-turns") !== "1")
+  throw Error("fresh public visitor does not get spin and one-turn trails");
 values.set("civvis-world-spin-2", "0"); values.set("civvis-unit-tail-turns", "0");
 applyPublishedViewDefaults(storage);
 if (values.get("civvis-world-spin-2") !== "0" || values.get("civvis-unit-tail-turns") !== "0")

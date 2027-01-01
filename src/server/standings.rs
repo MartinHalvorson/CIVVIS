@@ -12,6 +12,9 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// What `tools/civ6_control/rival_mods.py` calls our own Workshop item.
+const AI_FIX: &str = "CIVVIS AI fix";
+
 /// Indexed by model seat after the local host player has been rotated to zero.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Standings {
@@ -130,7 +133,7 @@ impl Standings {
             );
         }
         let name = row
-            .filter(|_| mod_label == Some("CIVVIS AI fix"))
+            .filter(|_| mod_label == Some(AI_FIX))
             .and_then(|r| r["civvis_opening"].as_str())
             .and_then(|id| {
                 strategies::ROSTER
@@ -141,10 +144,21 @@ impl Standings {
         strategies::civ6_ai_seat_json(&game.difficulty, name.as_deref().or(mod_label))
     }
 
+    /// Whether our agent plays this rival: every one under our own Workshop item, and at
+    /// a Hot Seat table each seat a worker of ours was launched for.
+    fn ours(&self, seat: usize, mod_label: Option<&str>) -> bool {
+        let worker = |row: &Value| row["hotseat_lane"].is_string();
+        seat != 0 && (mod_label == Some(AI_FIX) || self.rows.get(&seat).is_some_and(worker))
+    }
+
     /// The forecast of Game Elo for every major, keyed by model seat. `None` for a board
     /// the model was not fitted to: a later start, a team game, or a recording that says
     /// too little.
-    pub(super) fn forecast(&self, game: &Game) -> Option<BTreeMap<usize, Forecast>> {
+    pub(super) fn forecast(
+        &self,
+        game: &Game,
+        mod_label: Option<&str>,
+    ) -> Option<BTreeMap<usize, Forecast>> {
         if self.turn != game.turn || game.start_era != 0 || !self.figures.contains_key(&0) {
             return None;
         }
@@ -153,37 +167,49 @@ impl Standings {
             return None;
         }
         let winners = game.winning_players();
+        let stretch = game_elo::stretch(game);
         let seats: Option<Vec<civ6::Seat>> = majors
             .iter()
             .map(|seat| {
                 let row = self.rows.get(&seat.id);
                 let level = strategies::seat_level(game, seat.id);
                 Some(civ6::Seat {
-                    figures: self.figures.get(&seat.id).copied(),
+                    figures: self.figures.get(&seat.id).map(|told| civ6::Figures {
+                        arrives: told.arrives.map(|turns| turns / stretch),
+                        ..*told
+                    }),
                     alive: row
                         .and_then(|row| row["alive"].as_bool())
                         .unwrap_or(seat.alive),
                     level: if seat.id == 0 { None } else { Some(level?) },
+                    ours: self.ours(seat.id, mod_label),
                     won: winners.contains(&seat.id),
                 })
             })
             .collect();
-        let table = civ6::table(f64::from(game.turn) / game_elo::stretch(game), &seats?)?;
+        let table = civ6::table(f64::from(game.turn) / stretch, &seats?)?;
         Some(majors.iter().map(|seat| seat.id).zip(table).collect())
     }
 
     /// The chance of winning every major sat down with, keyed by model seat. `None` where
     /// nothing was measured: a later start or a team game.
-    pub(super) fn start(&self, game: &Game) -> Option<BTreeMap<usize, f64>> {
+    pub(super) fn start(
+        &self,
+        game: &Game,
+        mod_label: Option<&str>,
+    ) -> Option<BTreeMap<usize, f64>> {
         let majors: Vec<_> = game.players.iter().filter(|seat| seat.is_major()).collect();
         if game.start_era != 0 || majors.iter().any(|seat| seat.team.is_some()) {
             return None;
         }
-        let levels: Option<Vec<Option<usize>>> = majors
+        let levels: Option<Vec<(Option<usize>, bool)>> = majors
             .iter()
             .map(|seat| match seat.id {
-                0 => Some(None),
-                rival => strategies::seat_level(game, rival).map(Some),
+                0 => Some((None, false)),
+                rival => Some((
+                    Some(strategies::seat_level(game, rival)?),
+                    self.ours(rival, mod_label),
+                )),
             })
             .collect();
         let chances = civ6::start(&levels?)?;
@@ -284,6 +310,9 @@ fn figures(
     let space = |launched: &Option<Vec<String>>, points: f64, needed: f64| {
         launched.as_ref().map_or(0, Vec::len) as f64 / 4.0 + told(points) / told(needed).max(1.0)
     };
+    let arrives = |points: f64, needed: f64, speed: f64| {
+        (needed > 0.0 && speed > 0.0).then(|| (told(needed - told(points)) / speed).ceil())
+    };
     let tourists =
         |visitors: f64, needed: Option<i64>| told(visitors) / needed.unwrap_or(0).max(1) as f64;
     let us = &state.public_stats;
@@ -306,6 +335,11 @@ fn figures(
                 &state.science_projects,
                 state.science_victory_points,
                 state.science_victory_points_needed,
+            ),
+            arrives: arrives(
+                state.science_victory_points,
+                state.science_victory_points_needed,
+                state.science_victory_points_per_turn,
             ),
         },
     )]);
@@ -331,6 +365,11 @@ fn figures(
                     &rival.science_projects,
                     rival.science_victory_points,
                     rival.science_victory_points_needed,
+                ),
+                arrives: arrives(
+                    rival.science_victory_points,
+                    rival.science_victory_points_needed,
+                    rival.science_victory_points_per_turn,
                 ),
             },
         );

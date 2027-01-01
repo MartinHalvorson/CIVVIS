@@ -102,10 +102,12 @@ planner also checks SQLite's clock every 32 checkpoints. It aims to give
 control back after 18 ms of work on fast displays and normally allows up
 to 36 ms when drawing is slow.
 
-If an opponent has spent over 24 seconds planning at fewer than four
-updates per second, a large attack can run out of time waiting for draws.
-While the camera is still and both recent frames were slow, the planner
-can use up to 45 ms and checks the clock more often near that deadline.
+A large attack can run out of time waiting for the map to draw. After
+24 seconds of planning, the planner can use up to 45 ms while the camera
+is still. This requires a working wall clock. The average frame time and
+each of the last two frames must exceed 216 ms. The planner then takes
+at most a sixth of the shorter frame as its target and checks the clock
+more often near that deadline.
 A single step can run longer. The two-minute limit still applies.
 
 When available, SQLite's clock also keeps slow draws out of the estimate
@@ -270,14 +272,37 @@ when a fresh compilation is intended. The two compilers may produce different
 page hashes even from identical sources. Both paths still require the build,
 verification and live site check before a Steam upload.
 
+### Keeping those pages when only a script changed
+
+A release branch can change `CivvisSoloEmbedded.lua` after GitHub tested the
+pages. The script is among the planner's inputs, so the certificate no longer
+fits, although no page is made from it. Do not build other pages for that: the
+tests in Civ VI and the comparison with the site were made with GitHub's. Test
+those again in the release checkout:
+
+```sh
+git worktree add --detach /tmp/CivvisTested "$RUN_COMMIT"
+python3 tools/workshop_retest.py "$RUN_ID" --checkout /tmp/CivvisTested > /tmp/CivvisPlannerReport.json
+```
+
+The import above runs in the second checkout. The tool then compares every input
+of the planner there and here, and stops with the names of the files if anything
+but that script differs. It plays all recordings with GitHub's pages against the
+native engine and the Wasm built here, and their orders must be the ones GitHub
+got. For version 19 one of 3,212 inputs differed.
+
 ### What the build checks
 
 1. Enumerate deployed planner IDs and handles from the compiled worker. Check
    that the menu and controller can address every plan.
 2. Run every plan on every `live_mirror*events.jsonl` recording in
-   `tests/fixtures/differential`. The opening and midgame are joined by two
-   battles. On turn 101 a rival goes from a legal target to an active enemy
-   between decisions. On turns 185 and 186 a Winged Hussar lands beside
+   `tests/fixtures/differential`. The points recording covers the first two
+   decisions of Online turn 64 from `civvis-t91-20261229T093755Z` on the
+   ledger branch. RunUpTheScore still pursues points here and queues
+   Stonehenge while MoonshotFactory queues a Commercial Hub.
+   The recordings also cover two battles. On turn 101 a rival goes from
+   a legal target to an active enemy between decisions.
+   On turns 185 and 186 a Winged Hussar lands beside
    Macedon's last city and the city falls to zero health with Religious
    Victory disabled. Two more hold the first of these battles as Rise and Fall
    and Standard Rules would report it. `tools/civ6_older_rules_recording.py`
@@ -689,8 +714,8 @@ reports=$(mktemp -d)
 play_civvis_trial() { python3 tools/workshop_trial.py "$stage" --turns 4 "$@"; }
 compare_civvis_trial() { play_civvis_trial --compare-native "$worker" "$@"; }
 play_civvis_trial --lineup split --reload > "$reports/plain.json"
-compare_civvis_trial --map-size MAPSIZE_STANDARD > "$reports/ranked.json"
-compare_civvis_trial --map-size MAPSIZE_STANDARD --live-rules > "$reports/experimental.json"
+compare_civvis_trial --map-size MAPSIZE_LARGE > "$reports/ranked.json"
+compare_civvis_trial --map-size MAPSIZE_LARGE --live-rules > "$reports/experimental.json"
 compare_civvis_trial --map-size MAPSIZE_DUEL --lineup forward --reload > "$reports/forward.json"
 compare_civvis_trial --map-size MAPSIZE_DUEL --lineup siege --start-era ERA_INFORMATION \
   --map InlandSea.lua --reload > "$reports/edges.json"

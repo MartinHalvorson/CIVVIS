@@ -72,6 +72,7 @@ local function game(mode, quick, rules, query)
             return {decide=function(_, input, tick)
                 n = n + 1
                 table.insert(h.inputs, {seat=seat, n=n, input=input})
+                if h.copy then h.copy(tick) end
                 for i=1,h.work or 0 do
                     h.now = h.now + (h.delay or 0)
                     h.ticks = (h.ticks or 0) + 1
@@ -542,7 +543,13 @@ for _, scale in ipairs({1,3}) do
     -- to run out of the two minutes before the first orders arrived.
     elapsed, slice = pace(3.5,0.00008,scale,false,60,"late",{180000},nil,nil,true)
     assert(elapsed < 118 and slice < 0.047)
+    -- At 200 ms per draw, the attack and two replans used to time
+    -- out on the last one, even with a working wall clock.
+    elapsed, slice = pace(5,0.00008,scale,false,60,"late",{108100,70500,56400},nil,nil,true)
+    assert(elapsed < 118 and slice < 0.042)
     -- Leave a moving map alone, and ignore isolated pairs of slow frames.
+    elapsed, slice = pace(5,0.00008,scale,false,60,"late",{180000},nil,nil,true,true)
+    assert(slice < 0.04)
     elapsed, slice = pace(3.5,0.00008,scale,false,60,"late",{90000},nil,nil,true,true)
     assert(slice < 0.04)
     elapsed, slice = pace(6,0.00008,scale,false,60,"late",{90000},nil,{0.7,1.4,1.4,0.5},true)
@@ -758,6 +765,39 @@ do
     only.send("state", {turn=4})
     repeat h.frame() until only.CivvisOrdersReady(4)
     assert(not only.CivvisSolo.channel.costly(4) and h.live())
+end
+
+-- A long copy can span draws without using up the last Quick Turns look.
+for _, source in ipairs({"UI", "DB", "frozen"}) do
+    local wall = 100
+    local h = game(nil, true, nil, function() return {{seconds=wall}} end)
+    local one = h.agent(1)
+    assert(h.scheduler.start({1}))
+    h.open(1,4)
+    local copies = 0
+    h.copy = function(tick)
+        for i=1,37 do
+            copies = i
+            if source == "DB" then wall = wall + 0.05 end
+            if source == "UI" then h.now = h.now + 0.05 end
+            tick(true)
+        end
+    end
+    h.response, h.work = "4\t0\t0\n", 75000
+    one.send("state", {turn=4})
+    h.frame()
+    if source == "frozen" then
+        assert(copies == 37 and h.ticks == 512)
+    else
+        assert(copies == 1 and not h.ticks)
+    end
+    repeat h.frame() until one.CivvisOrdersReady(4)
+    assert(copies == 37 and h.ticks == 75000 and h.live())
+    assert(not one.CivvisSolo.channel.costly(4))
+    h.copy, h.response, h.work = nil, "4\t1\t0\n", 1
+    one.send("state", {turn=4,frame=1})
+    repeat h.frame() until one.CivvisOrdersReady(4,1)
+    assert(one.CivvisSolo.channel.costly(4))
 end
 
 -- One line a turn says where its seconds went, by the wall clock however fast

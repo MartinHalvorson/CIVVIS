@@ -75,6 +75,90 @@ fn tange_before_von_braun_is_passed() {
         .is_empty());
 }
 
+fn shah_offer(due: bool) -> Game {
+    let mut g = board();
+    offer(&mut g, "engineer", "shah_jahan", due);
+    g.players[0].techs.insert(crate::name!("industrialization"));
+    let price = g.gp_cost(0, "engineer");
+    g.players[0].live_great_person_rival_points = Some(
+        [("engineer".to_string(), vec![[price - 1.0, 1.0]])]
+            .into_iter()
+            .collect(),
+    );
+    g
+}
+
+#[test]
+fn science_keeps_points_when_shah_jahan_would_have_no_wonder() {
+    let mut ai = seat(VictoryTarget::Science, true);
+    let mut g = shah_offer(false);
+    assert_eq!(
+        ai.space_person_waits(&g, 0),
+        vec![pass(ENGINEER, "SHAH_JAHAN", false)]
+    );
+    offer(&mut g, "engineer", "shah_jahan", true);
+    assert_eq!(
+        ai.space_person_waits(&g, 0),
+        vec![pass(ENGINEER, "SHAH_JAHAN", true)]
+    );
+    assert!(seat(VictoryTarget::Culture, true)
+        .space_person_waits(&g, 0)
+        .is_empty());
+    assert!(seat(VictoryTarget::Science, false)
+        .space_person_waits(&g, 0)
+        .is_empty());
+    for person in ["sergei_korolev", "wernher_von_braun", "shah_jahan"] {
+        offer(&mut g, "engineer", person, true);
+        assert!(ai.space_person_waits(&g, 0).is_empty());
+    }
+}
+
+#[test]
+fn a_wonder_anywhere_in_the_players_queues_keeps_the_engineer_available() {
+    let mut ai = seat(VictoryTarget::Science, true);
+    let mut g = shah_offer(true);
+    let city = g.player_city_ids(0)[0];
+    let rival = g.player_city_ids(1)[0];
+    let wonder = crate::game::Item::Wonder {
+        wonder: crate::name!("statue_of_liberty"),
+        pos: g.cities[&city].pos,
+    };
+    g.cities.get_mut(&rival).unwrap().queue = vec![wonder.clone()];
+    assert_eq!(
+        ai.space_person_waits(&g, 0),
+        vec![pass(ENGINEER, "SHAH_JAHAN", true)]
+    );
+    g.cities.get_mut(&city).unwrap().queue = vec![wonder];
+    assert!(ai.space_person_waits(&g, 0).is_empty());
+    g.cities.get_mut(&city).unwrap().queue.insert(
+        0,
+        crate::game::Item::Unit {
+            unit: crate::name!("builder"),
+        },
+    );
+    assert!(ai.space_person_waits(&g, 0).is_empty());
+}
+
+#[test]
+fn no_extra_wait_before_industrialization_or_without_a_nearby_claim() {
+    let mut ai = seat(VictoryTarget::Science, true);
+    let mut g = shah_offer(true);
+    g.players[0]
+        .techs
+        .remove(&crate::name!("industrialization"));
+    assert!(ai.space_person_waits(&g, 0).is_empty());
+    g.players[0].techs.insert(crate::name!("industrialization"));
+    let price = g.gp_cost(0, "engineer");
+    g.players[0].live_great_person_rival_points = Some(
+        [("engineer".to_string(), vec![[price - 2.0, 1.0]])]
+            .into_iter()
+            .collect(),
+    );
+    assert!(ai.space_person_waits(&g, 0).is_empty());
+    g.players[0].live_great_person_rival_points = None;
+    assert!(ai.space_person_waits(&g, 0).is_empty());
+}
+
 /// Short of the claim the decision stands (the bridge holds the recruit) but
 /// is not due, so no reject cost is paid early. Both classes at once.
 #[test]

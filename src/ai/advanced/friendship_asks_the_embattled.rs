@@ -145,7 +145,7 @@ impl AdvancedAi {
     /// Whether the board says a person plays `other`: named so by the export,
     /// without the computer players' bonuses, or a measured seat of a simulated
     /// table.
-    fn person_plays(g: &Game, other: usize) -> bool {
+    pub(super) fn person_plays(g: &Game, other: usize) -> bool {
         g.observed_person_rivals.contains(&other)
             || g.observed_fellow_seats.contains(&other)
             || g.handicap_exempt.contains(&other)

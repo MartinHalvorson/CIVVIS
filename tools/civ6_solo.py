@@ -81,7 +81,7 @@ AGAIN_S = 0.25
 TOLD_S = 60.0
 #: The game's names of the victories a rival can race for -> their lanes.
 RACES = {"diplomatic": "diplomatic", "religious": "religious", "culture": "culture",
-         "technology": "science", "conquest": "domination"}
+         "technology": "science", "conquest": "domination", "score": "score"}
 #: The Workshop modes that assign victory goals rather than strategy IDs.
 GOAL_LINEUPS = ("mixed", "split", "strong")
 AGENT_FOR_GOAL = {lane: name for name, lane in hotseat_options.AGENT_LANES.items()}
@@ -91,7 +91,8 @@ def share_out(seats: list[int], event: dict) -> dict[int, str]:
     """A goal for each rival. Left to itself, every engine at a Civ VI table takes the
     others for strangers and opens on Diplomacy, where several only take each other's
     votes (docs/CIV6_WORKSHOP.md). One seat each plays for Culture, Religion, Science,
-    Diplomacy and conquest, and the others for Science, the one race where a second seat
+    Diplomacy, conquest and Score. Short tables alternate the last specialty with Score.
+    Extra seats take Science, the one race where a second seat
     takes nothing from the first: two Culture seats held each other up for ten turns and more, for each
     needs more visitors than the other keeps tourists at home (single-20261224T214233Z
     t121-t131). Which seat has which is drawn from the game's seed: another game differs,
@@ -113,7 +114,15 @@ def share_out(seats: list[int], event: dict) -> dict[int, str]:
     # By how often a seat alone in its race won, so a short table has the strongest.
     # A conqueror wins rarely, but it takes cities where the others take none, and the
     # race is won no later for it: it comes once every race is run.
-    for lane in ("culture", "religious", "science", "diplomatic", "domination"):
+    lanes = ["culture", "religious", "science", "diplomatic", "domination"]
+    if "score" in event.get("open", ()):
+        try:
+            alternate = int(event.get("seed", 0)) % 2
+        except (TypeError, ValueError):
+            alternate = 0
+        slot = len(seats) - 1 + (event.get("lineup") == "split")
+        lanes.insert(slot if alternate else len(lanes), "score")
+    for lane in lanes:
         if lane not in races:
             continue
         able = [seat for seat in left if lane != "religious" or seat in founders]
@@ -529,7 +538,8 @@ class Table:
             # Reject partial, extra or ineligible names before starting a worker.
             agents = self.site_agents(seats, {**event, "site_agents": saved})
             if (saved != {str(seat): name for seat, name in agents.items()}
-                    or any(name not in hotseat_options.AGENT_LANES for name in agents.values())):
+                    or any(name not in AGENT_FOR_GOAL.values() or name in ("forward", "foundry")
+                           for name in agents.values())):
                 raise ValueError("inconsistent Workshop opponent assignments")
             return {seat: hotseat_options.AGENT_LANES[name] for seat, name in agents.items()}
         dealt = self.openings(seats, event)
@@ -585,7 +595,7 @@ class Table:
             n = len(rivals)
             period, founder = 5, None
             barred = event.get("no_religion")
-            if (n in (3, 5, 7, 9) and "open" in event and enabled == set(RACES.values())
+            if (n in (3, 5, 7, 9) and "open" in event and enabled >= set(RACES.values()) - {"score"}
                     and isinstance(barred, list)):
                 for offset in range(1, n):
                     seat = rivals[(offset - seed) % n]
@@ -619,7 +629,7 @@ class Table:
         choice = event.get("lineup")
         agents = self.site_agents(seats, event) if self.named and choice == "site" else {}
         if agents:
-            lanes = {**hotseat_options.AGENT_LANES, "forward": "civvis", "foundry": "production"}
+            lanes = solo.planner_lanes()
             goals = {seat: lanes[key] for seat, key in agents.items()}
         else:
             goals = self.goals(seats, event)
@@ -629,7 +639,7 @@ class Table:
             # Version 9 sends no load_id, so resolve these before the
             # optional acknowledgement used by newer Workshop builds.
             agents = {seat: AGENT_FOR_GOAL[goal] for seat, goal in plans.items()}
-        elif self.named and choice in (*hotseat_options.AGENT_LANES, "forward", "foundry"):
+        elif self.named and choice in hotseat_options.AGENT_LANES:
             # A disabled victory or an excluded Prophet seat goes adaptive.
             agents = {seat: "jack" if goal == "civvis" and choice != "forward" else choice
                       for seat, goal in plans.items()}

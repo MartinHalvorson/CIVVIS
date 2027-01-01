@@ -8,7 +8,7 @@ use super::*;
 /// Every value `--victory` accepts, for the usage line and for the launchers
 /// that mirror this list in Python.
 pub(super) const VICTORY_LANES: &str =
-    "civvis|science|culture|religious|diplomatic|domination|score";
+    "civvis|science|culture|religious|diplomatic|domination|score|production|expansion";
 
 /// Direct invocations without `--victory` must agree with the high-level
 /// launchers' one central default. The launch chain aims at Science on the
@@ -26,7 +26,7 @@ pub(super) const DEFAULT_VICTORY: &str = "science";
 /// The Domination seat goes by the name SiegeTheDay (`strategies::live_seat_json`), so
 /// it plays that strategy's own plan too.
 pub(super) fn victory_lane(victory: &str) -> Option<civvis::ai::AdvancedAi> {
-    if victory == "civvis" {
+    if matches!(victory, "civvis" | "production" | "expansion") {
         return Some(civvis::ai::AdvancedAi::new());
     }
     let target = victory.parse::<civvis::ai::VictoryTarget>().ok()?;
@@ -85,12 +85,16 @@ pub(super) fn live_agent(options: &Options) -> Result<AdvancedAi, String> {
         let mut ai = victory_lane(victory)
             .ok_or_else(|| format!("unknown --victory {victory}; use {VICTORY_LANES}"))?;
         configure_live_bridge(&mut ai, &options.forced_on, &options.withheld)?;
+        // The live Score lane is RunUpTheScore (`strategies::live_seat_json`).
+        if victory == "score" {
+            ai.play_for_points();
+        }
         ai
     };
-    // The production-first gene is shared. Only ProdMaxxer delays its
+    // The production-first gene is shared. Only HammerTime delays its
     // victory choice. Use the same plan as the tournament seat.
-    if options.has("--industry-first") {
-        if victory != "civvis" {
+    if victory == "production" || options.has("--industry-first") {
+        if victory != "civvis" && victory != "production" {
             return Err("--industry-first requires --victory civvis".into());
         }
         civvis::ai::player::SeatPlan::Production.give(&mut ai);
@@ -143,7 +147,13 @@ pub(super) fn genome_line(options: &Options, ai: &AdvancedAi) -> serde_json::Val
         "kind": "genome",
         // The league's named genomes are retired (#2357). `civ6_ladder.decider_genome`
         // still reads these keys.
-        "strategy": options.workshop.map_or(if options.has("--industry-first") { "foundry" } else { "stock" }, |row| row.id),
+        "strategy": options.workshop.map_or(match options.victory.as_str() {
+            "production" => "foundry",
+            "expansion" => "forward",
+            "score" => "tally",
+            _ if options.has("--industry-first") => "foundry",
+            _ => "stock",
+        }, |row| row.id),
         "source": if options.workshop.is_some() { "strategies::planner_named" } else { "AdvancedAi::new" },
         "civ": null,
         "strength_bound": null,
@@ -489,6 +499,29 @@ mod tests {
             genome_line(&lane, &ai)["only_in_civ6"],
             serde_json::json!([])
         );
+    }
+
+    #[test]
+    fn the_live_openings_keep_their_roster_identity() {
+        for (lane, id) in [
+            ("score", "tally"),
+            ("production", "foundry"),
+            ("expansion", "forward"),
+        ] {
+            let options = Options::read(
+                ["--mirror", "/absent", "--victory", lane]
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+            )
+            .unwrap();
+            let ai = live_agent(&options).unwrap();
+            assert_eq!(
+                ai.victory_target(),
+                civvis::strategies::find(id).unwrap().target
+            );
+            assert_eq!(genome_line(&options, &ai)["strategy"], id);
+        }
     }
 
     #[test]

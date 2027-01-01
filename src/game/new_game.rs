@@ -80,6 +80,7 @@ impl Game {
         self.remembered_under = Default::default();
         self.visibility_batch = Default::default();
         self.spy_menus = Default::default();
+        self.route_menu = None;
         self.log = Default::default();
     }
 
@@ -425,6 +426,7 @@ impl GameOptions {
             client_luxuries: None,
             deal_quotes: None,
             treaty_terms: None,
+            route_menu: None,
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
             memory_follows: false,
@@ -481,7 +483,7 @@ impl GameOptions {
             units: Units::default(),
             spies: CowMap::new(),
             cities: Cities::default(),
-            at_war: BTreeSet::new(),
+            at_war: WarPairs::default(),
             peace_treaties: CowMap::new(),
             wars: CowMap::new(),
             chronicle: Chronicle::default(),
@@ -528,7 +530,7 @@ impl GameOptions {
             retired_great_people: CowSet::new(),
             great_person_offer_costs: CowMap::new(),
             pending_deals: Vec::new(),
-            active_trade_deals: Vec::new(),
+            active_trade_deals: SharedVec::default(),
             next_deal_id: 1,
             congress: None,
             next_regular_congress: None,

@@ -50,6 +50,29 @@ fn at_the_north_hole(kind: &str) -> (Game, u32, Pos, Pos) {
 }
 
 #[test]
+fn every_point_on_a_road_keeps_its_bound_via_the_mountains() {
+    let g = walled(&[NORTH, SOUTH]);
+    let tunnels = g.tunnels().unwrap();
+    let tiles = g.map.tiles.len();
+    for range in [0, 1, 4, 255, i32::MAX] {
+        let off_board = tunnels.fewest_steps_to(None, range);
+        for to in 0..tiles {
+            assert_eq!(off_board(to, i32::MAX), 1);
+            assert_eq!(off_board(to, 0), 0);
+            let bound = tunnels.fewest_steps_to(Some(to), range);
+            for from in 0..tiles {
+                let before = i32::from(tunnels.to_door[from]);
+                let after = i32::from(tunnels.to_door[to]) - range;
+                let by_tunnel = before + 1 + after.max(0);
+                for across in [0, 1, after.max(0) + 1, by_tunnel, 9, i32::MAX] {
+                    assert_eq!(bound(from, across), across.min(by_tunnel));
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn a_trip_is_one_step_to_the_other_side_of_the_range() {
     let (mut g, horse, here, there) = at_the_north_hole("horseman");
     assert_eq!(g.units[&horse].moves_left, 4.0);
@@ -167,6 +190,57 @@ fn only_mountains_that_touch_join_two_tunnels() {
     assert_eq!(g.tunnels().unwrap().ranges.len(), 2);
 }
 
+/// A seat looks at the same mountains on a new board each time it plans.
+#[test]
+fn a_new_board_keeps_the_tunnels_until_its_mountains_change() {
+    let mut g = walled(&[NORTH, SOUTH]);
+    let holes = [NORTH, SOUTH].map(|hole| g.map.tiles.index_of(hole).unwrap() as u32);
+    let write_all = |g: &mut Game, change: &dyn Fn(Pos, &mut Tile)| {
+        for (pos, tile) in &mut g.map.tiles {
+            change(pos, tile);
+        }
+    };
+    let terrain = |g: &mut Game, at: Pos, name: &str| {
+        write_all(g, &|pos, tile| {
+            if pos == at {
+                tile.terrain = Name::new(name);
+            }
+        });
+    };
+    let first = g.tunnels().unwrap();
+    // Not one of them moves a mountain or a tunnel.
+    write_all(&mut g, &|pos, tile| tile.hills = pos.1 == 7);
+    write_all(&mut g, &|pos, tile| tile.road = u8::from(pos.1 == 3));
+    terrain(&mut g, (6, 9), "coast");
+    terrain(&mut g, (6, 11), "mountain");
+    assert!(Arc::ptr_eq(&first, &g.tunnels().unwrap()));
+    // A mountain at the foot of the range, the end of one, and no change.
+    for (at, name, same) in [
+        ((6, 6), "mountain", false),
+        ((6, 6), "plains", false),
+        ((6, 5), "plains", false),
+        ((6, 5), "plains", true),
+    ] {
+        let before = g.tunnels().unwrap();
+        terrain(&mut g, at, name);
+        let now = g.tunnels().unwrap();
+        assert!(
+            *now == Tunnels::measured(&g, holes.to_vec()),
+            "{at:?} {name}"
+        );
+        assert_eq!(*now == *before, same, "{at:?} {name}");
+    }
+    // One tunnel fewer, and none.
+    write_all(&mut g, &|pos, tile| {
+        if pos == SOUTH {
+            tile.improvement = None;
+        }
+    });
+    assert!(*g.tunnels().unwrap() == Tunnels::measured(&g, vec![holes[0]]));
+    write_all(&mut g, &|_, tile| tile.improvement = None);
+    assert!(g.tunnels().is_none());
+}
+
 #[test]
 fn a_tunnel_built_later_opens_the_way() {
     let mut g = walled(&[]);
@@ -244,6 +318,96 @@ fn ships_and_embarked_units_do_not_go_through() {
     tile.terrain = crate::name!("plains");
     assert!(g.can_move(horse, there));
     assert!(!g.can_move(galley, there));
+}
+
+#[test]
+fn searches_share_exits_but_a_new_shore_has_its_own() {
+    let (mut g, horse, here, there) = at_the_north_hole("horseman");
+    let ship = g.spawn_unit("galley", 0, here);
+    let from = g.map.tiles.index_of(here).unwrap();
+    let to = g.map.tiles.index_of(there).unwrap();
+    let check = |g: &Game, dry| {
+        let tunnels = g.tunnels().unwrap();
+        let expected = g.ways_from(&tunnels, from);
+        assert_eq!(expected.contains(&to), dry);
+        let ask = |unit| g.ways_through(&tunnels, &g.units[&unit], from);
+        let kept = || KEPT.with_borrow(|boards| boards[0].exits.as_ref()?.from.get(&from).cloned());
+        assert!(ask(ship).is_empty());
+        assert!(kept().is_none());
+        assert_eq!(ask(horse), expected);
+        let first = kept().unwrap();
+        assert_eq!(&*first, expected.as_slice());
+        let road = g.tunnel_exits(&tunnels, &g.units[&horse], from).unwrap();
+        assert!(Rc::ptr_eq(&first, &road));
+        let _search = g.movement_query_memo();
+        assert_eq!(ask(horse), expected);
+        assert!(ask(ship).is_empty());
+    };
+    check(&g, true);
+    let dry = g.clone();
+    g.map.tiles.get_mut(&there).unwrap().terrain = crate::name!("coast");
+    check(&g, false);
+    // A search on a second board may have brought its tunnels to the front.
+    let wet = g.tunnels().unwrap();
+    dry.tunnels().unwrap();
+    assert!(!g.ways_through(&wet, &g.units[&horse], from).contains(&to));
+    g.map.tiles.get_mut(&there).unwrap().terrain = crate::name!("plains");
+    check(&g, true);
+}
+
+#[test]
+fn separate_ranges_share_room_and_still_give_all_exits_when_full() {
+    let mut g = walled(&[]);
+    for (pos, tile) in &mut g.map.tiles {
+        let wall = matches!(pos.1, 2 | 6 | 10);
+        tile.terrain = Name::new(if wall { "mountain" } else { "plains" });
+        tile.improvement = wall.then_some(crate::name!("mountain_tunnel"));
+    }
+    let unit = g.spawn_unit("warrior", 0, (3, 3));
+    let tunnels = g.tunnels().unwrap();
+    assert!(tunnels.beside.len() > 64);
+    let mut total = 0;
+    for &index in tunnels.beside.keys() {
+        let from = index as usize;
+        let expected = g.ways_from(&tunnels, from);
+        total += expected.len();
+        for _ in 0..2 {
+            assert_eq!(g.ways_through(&tunnels, &g.units[&unit], from), expected);
+        }
+    }
+    assert!(total > KEPT_DESTINATIONS);
+    KEPT.with_borrow(|boards| {
+        let exits = boards[0].exits.as_ref().unwrap();
+        assert!(!exits.from.is_empty() && exits.from.len() <= KEPT_DOORS);
+        assert!(exits.from.len() < tunnels.beside.len());
+        assert_eq!(
+            exits.room + exits.from.values().map(|ways| ways.len()).sum::<usize>(),
+            KEPT_DESTINATIONS
+        );
+    });
+}
+
+#[test]
+fn all_the_entrances_of_a_range_give_the_same_order_without_repeats() {
+    let mut g = walled(&[NORTH, (4, 4), SOUTH, (9, 5)]);
+    let here = beside(&g, NORTH, 3);
+    let unit = g.spawn_unit("warrior", 0, here);
+    let tunnels = g.tunnels().unwrap();
+    let _query = g.query_memo();
+    assert!(tunnels.beside.values().any(|holes| holes.len() > 1));
+    for &index in tunnels.beside.keys() {
+        let from = index as usize;
+        let tiles = g.map.tiles.values().as_slice();
+        let expected: Vec<_> = tunnels
+            .beside
+            .keys()
+            .map(|&i| i as usize)
+            .filter(|&i| g.wdist(tiles[i].pos, tiles[from].pos) > 1)
+            .collect();
+        for _ in 0..2 {
+            assert_eq!(g.ways_through(&tunnels, &g.units[&unit], from), expected);
+        }
+    }
 }
 
 /// Where a unit may stop, and every tile it can be on with what is left there.

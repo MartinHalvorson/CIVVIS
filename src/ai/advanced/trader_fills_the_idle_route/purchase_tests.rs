@@ -152,6 +152,24 @@ fn a_city_training_a_trader_is_where_it_is_bought() {
     assert_eq!(bought.pos, game.cities[&last].pos);
 }
 
+#[test]
+fn the_next_city_sells_where_the_first_may_not_send_a_trader() {
+    let (mut game, _) = two_city_trade_empire().expect("two safe origins");
+    game.players[0].gold = 400.0;
+    let ai = armed();
+    let plan = ai.assess(&game, 0);
+    let seller = |mut game: Game| {
+        assert!(ai.idle_trader_purchase(&mut game, 0, &plan));
+        let bought = (game.units.values())
+            .find(|unit| unit.owner == 0 && unit.kind == "trader")
+            .unwrap();
+        game.city_at(bought.pos).unwrap()
+    };
+    let first = seller(game.clone());
+    game.cities.get_mut(&first).unwrap().last_attacked = game.turn;
+    assert_ne!(seller(game), first);
+}
+
 fn luxury_opening() -> (Game, AdvancedAi, [Pos; 2]) {
     let (mut g, cid) = two_city_trade_empire().unwrap();
     g.victory_conditions.religious = false;

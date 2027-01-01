@@ -30,7 +30,9 @@ fn plot_of(game: &Game, city: u32) -> Pos {
 /// does, they must be the view's own.
 fn takes(game: &Game, view: &Game, city: u32) -> bool {
     let bridge = OwnCityBridge::open(game, view, 0, false, false, None);
-    let takes = bridge.is_some_and(|bridge| bridge.pays_the_same(view, city));
+    let takes = bridge.is_some_and(|bridge| {
+        bridge.routes_pay_the_same(view, city) && bridge.land_pays_the_same(view, city)
+    });
     if takes {
         assert_eq!(game.city_yields_model(city), view.city_yields_model(city));
     }
@@ -218,32 +220,193 @@ fn the_view_takes_over_what_the_board_kept_of_the_city() {
     assert_eq!(held.plans.get(&home), Some(&plan));
 }
 
+/// Has the bridge tell the view of `home`, and returns whether the view then has what the
+/// city makes ahead of its routes. Its yields must be those a copy works out by itself.
+fn takes_all_but_the_routes(game: &Game, view: &Game, home: u32) -> bool {
+    let (_board, _view) = (game.query_memo(), view.query_memo());
+    let yields = game.city_yields(home);
+    let bridge = OwnCityBridge::open(game, view, 0, false, true, None).unwrap();
+    let mut known = [None];
+    let split = view.luxury_split_in_memo(0);
+    bridge.take_the_boards_answers(view, &[home], &[yields], &split, None, &mut known);
+    assert_eq!(known, [None]);
+    let takes = view.memo.before_routes.get(&home).is_some();
+    let fresh = view.clone().city_yields_model(home);
+    assert_eq!(view.city_yields_model(home), fresh);
+    takes
+}
+
 #[test]
-fn a_route_that_crosses_the_city_unseen_parts_the_two() {
+fn where_only_routes_part_the_two_the_view_takes_the_rest() {
+    let (mut game, home, abroad) = two_empires();
+    game.players[0].civ = "Egypt".to_string();
+    game.routes = vec![route(&game, abroad, home, 1)];
+    let mut view = game.player_decision_view(0);
+    assert_ne!(game.city_yields_model(home), view.city_yields_model(home));
+    assert!(takes_all_but_the_routes(&game, &view, home));
+
+    // Not where its land parts them too.
+    let plot = plot_of(&game, home);
+    view.map.tiles.get_mut(&plot).unwrap().hills = true;
+    assert!(!takes_all_but_the_routes(&game, &view, home));
+}
+
+/// A city short of Food places its citizens by what its routes bring.
+#[test]
+fn a_city_its_routes_feed_is_worked_out_where_they_are_not_known() {
+    let (mut game, home, _) = two_empires();
+    let sister = game.found_city_for(0, (8, 18), None);
+    // On grass each citizen feeds itself, and where all plots are worked nobody has a choice.
+    for plot in game.cities[&home].owned_tiles.clone() {
+        game.map.tiles.get_mut(&plot).unwrap().terrain = crate::name!("plains");
+    }
+    let mut answers = BTreeSet::new();
+    for pop in 1..=16 {
+        game.cities.get_mut(&home).unwrap().pop = pop;
+        game.routes = vec![route(&game, home, sister, 0)];
+        game.board_written();
+        let mut view = game.player_decision_view(0);
+        view.routes.clear();
+        view.board_written();
+        let by_routes = {
+            let _memo = game.query_memo();
+            game.city_yields_model(home);
+            let before = game.memo.before_routes.get(&home).unwrap();
+            before.placed_by_routes
+        };
+        let takes = takes_all_but_the_routes(&game, &view, home);
+        assert_eq!(takes, !by_routes, "{pop} citizens");
+        answers.insert(takes);
+    }
+    assert_eq!(
+        answers.len(),
+        2,
+        "fixture: a city that is fed, and one that is not"
+    );
+}
+
+/// Reyna, settled in `city`, is paid for each foreign route that enters or crosses it.
+fn settle_reyna(game: &mut Game, city: u32) {
+    game.turn = 20;
+    let established = GovernorState {
+        city: Some(city),
+        assigned_turn: 1,
+        disabled_until: 0,
+        promotions: BTreeSet::from(["foreign_exchange".to_string()]),
+    };
+    let roster = &mut game.players[0].governor_roster;
+    roster.insert("reyna".into(), established);
+}
+
+#[test]
+fn a_route_that_crosses_the_city_unseen_parts_the_two_for_reyna() {
     let (mut game, home, abroad) = two_empires();
     let beyond = game.found_city_for(1, (26, 20), None);
     let across = game.cities[&home].pos;
-    game.routes = vec![TradeRoute {
-        origin: abroad,
-        dest: beyond,
-        owner: 1,
-        ends: game.turn + 20,
-    }];
-    for (tile, crosses) in [((20, 16), false), (across, true)] {
-        game.route_ways = vec![RouteWay {
-            origin: abroad,
-            dest: beyond,
-            share: 0,
-            tiles: vec![tile, game.cities[&beyond].pos],
-        }];
-        let view = game.player_decision_view(0);
-        assert_eq!(
-            game.foreign_routes_through(&game.cities[&home]) > 0.0,
-            crosses
-        );
-        assert_eq!(view.foreign_routes_through(&view.cities[&home]), 0.0);
-        assert_eq!(takes(&game, &view, home), !crosses);
+    game.routes = vec![route(&game, abroad, beyond, 1)];
+    for reyna in [false, true] {
+        if reyna {
+            settle_reyna(&mut game, home);
+        }
+        for (tile, crosses) in [((20, 16), false), (across, true)] {
+            game.route_ways = vec![RouteWay {
+                origin: abroad,
+                dest: beyond,
+                share: 0,
+                tiles: vec![tile, game.cities[&beyond].pos],
+            }];
+            let view = game.player_decision_view(0);
+            assert_eq!(
+                game.foreign_routes_through(&game.cities[&home]) > 0.0,
+                crosses
+            );
+            assert_eq!(view.foreign_routes_through(&view.cities[&home]), 0.0);
+            let parted = game.city_yields_model(home) != view.city_yields_model(home);
+            assert_eq!(parted, reyna && crosses);
+            assert_eq!(takes(&game, &view, home), !parted);
+        }
     }
+}
+
+fn route(game: &Game, origin: u32, dest: u32, owner: usize) -> TradeRoute {
+    TradeRoute {
+        origin,
+        dest,
+        owner,
+        ends: game.turn + 20,
+    }
+}
+
+/// The view knows no route of another player's. One that ends in the city parts the two
+/// only where the city is paid for it.
+#[test]
+fn a_foreign_route_to_the_city_parts_the_two_only_where_it_pays() {
+    type Pays = fn(&mut Game, u32);
+    let ways: [(&str, Pays, bool); 5] = [
+        ("nothing", |_, _| {}, false),
+        ("Reyna", settle_reyna, true),
+        (
+            "Cleopatra",
+            |game, _| game.players[0].civ = "Egypt".to_string(),
+            true,
+        ),
+        (
+            "a Great Merchant",
+            |game, city| {
+                let city = game.cities.get_mut(&city).unwrap();
+                city.great_person_foreign_route_gold = 2.0;
+            },
+            true,
+        ),
+        (
+            "the University of Sankore",
+            |game, city| {
+                let plot = plot_of(game, city);
+                let wonders = &mut game.cities.get_mut(&city).unwrap().wonders;
+                wonders.insert(crate::name!("university_of_sankore"), plot);
+            },
+            true,
+        ),
+    ];
+    for (what, pay, parts) in ways {
+        let (mut game, home, abroad) = two_empires();
+        pay(&mut game, home);
+        assert!(takes(&game, &game.player_decision_view(0), home), "{what}");
+        game.routes = vec![route(&game, abroad, home, 1)];
+        let view = game.player_decision_view(0);
+        assert!(view.routes.is_empty());
+        let parted = game.city_yields_model(home) != view.city_yields_model(home);
+        assert_eq!(parted, parts, "{what}");
+        assert_eq!(takes(&game, &view, home), !parts, "{what}");
+    }
+}
+
+/// A route is paid by the districts of the city it goes to. The view has of those what the
+/// player has seen.
+#[test]
+fn a_route_abroad_parts_the_two_only_where_its_end_pays_more_than_is_known() {
+    let (mut game, home, abroad) = two_empires();
+    game.spawn_unit("scout", 0, (25, 12));
+    game.routes = vec![route(&game, home, abroad, 0)];
+    let mut view = game.player_decision_view(0);
+    assert_eq!(view.routes.len(), 1);
+    assert!(takes(&game, &view, home));
+
+    // One the player does not know of.
+    let plot = plot_of(&game, abroad);
+    let campus = crate::name!("campus");
+    let city = game.cities.get_mut(&abroad).unwrap();
+    city.districts.insert(campus, plot);
+    assert_ne!(game.city_yields_model(home), view.city_yields_model(home));
+    assert!(!takes(&game, &view, home));
+
+    let city = view.cities.get_mut(&abroad).unwrap();
+    city.districts.insert(campus, plot);
+    assert!(takes(&game, &view, home));
+
+    // Nor is a route to a city the view does not hold.
+    view.cities.remove(&abroad);
+    assert!(!takes(&game, &view, home));
 }
 
 /// A Mound of seat 0's on a plot of seat 1's: its Amenity is the Capital's.

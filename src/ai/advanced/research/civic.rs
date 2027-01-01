@@ -142,6 +142,10 @@ impl AdvancedAi {
         if self.culture_drama_after_government(g, pid) {
             return Some("drama_poetry");
         }
+        // See `advanced/league_colosseum.rs`.
+        if self.colosseum_wants_its_civic(g, pid) {
+            return Some("games_recreation");
+        }
         // `diplo-match-point-beelines-the-points`: the civic's point,
         // whatever the plan reads -- ahead of the war civics and the
         // government ladder. Live Immortal civvis-20261030T190332Z

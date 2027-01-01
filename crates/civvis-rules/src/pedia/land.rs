@@ -54,6 +54,10 @@ const DISTRICTS: Words = &[
         "Corps and Armies trained in this city cost {}% less",
     ),
     (
+        "corps_army_discount_civic_pct",
+        "{}% less again with each of Mercenaries, Nationalism, Mobilization and Ideology",
+    ),
+    (
         "tourism_after_flight",
         "Tourism equal to its Culture once you have Flight",
     ),

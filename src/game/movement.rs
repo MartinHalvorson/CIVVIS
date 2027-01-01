@@ -133,12 +133,32 @@ pub(crate) struct MovementTables {
     civ_mana_first_mask: u64,
     rules_grant_knarr: bool,
     rules_grant_mana: bool,
-    naval_move_wonders: Box<[(Name, f64)]>,
-    guru_adj_wonders: Box<[(Name, f64)]>,
+    naval_move_wonders: MovementWonders,
+    guru_adj_wonders: MovementWonders,
     strictly_positive_moves_and_costs: bool,
     pub(super) min_non_road_step_cost: f64,
     pub(super) min_road_step_cost: f64,
     pub(super) golden_gate_bridge: Name,
+}
+
+/// The Wonders that add to some units' Movement, and how much each adds.
+#[derive(Default)]
+struct MovementWonders {
+    /// A `wonder_bit` for each.
+    bits: u32,
+    bonuses: Box<[(Name, f64)]>,
+}
+
+impl From<Vec<(Name, f64)>> for MovementWonders {
+    fn from(bonuses: Vec<(Name, f64)>) -> Self {
+        let bits = bonuses
+            .iter()
+            .map(|(name, _)| crate::rules::wonder_bit(*name));
+        Self {
+            bits: bits.fold(0, |bits, bit| bits | bit),
+            bonuses: bonuses.into(),
+        }
+    }
 }
 
 impl MovementTables {
@@ -536,8 +556,8 @@ impl MovementTables {
             civ_mana_first_mask,
             rules_grant_knarr,
             rules_grant_mana,
-            naval_move_wonders: naval_move_wonders.into_boxed_slice(),
-            guru_adj_wonders: guru_adj_wonders.into_boxed_slice(),
+            naval_move_wonders: MovementWonders::from(naval_move_wonders),
+            guru_adj_wonders: MovementWonders::from(guru_adj_wonders),
             strictly_positive_moves_and_costs,
             min_non_road_step_cost,
             min_road_step_cost,
@@ -1224,14 +1244,16 @@ impl GroundWaivers {
 /// or for the host's observation and the terrain model.
 #[derive(Clone, Copy)]
 pub(super) struct StepPosition<'a> {
-    tile: &'a Tile,
+    pub(super) tile: &'a Tile,
     pub(super) embarked: bool,
 }
 
-/// Two units for which this is the same pay the same for every step on one board.
+/// Two units for which this is the same pay the same for every step on one board, and the same
+/// cliffs stop them.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct StepPayer {
     terms: StepTerms,
+    climbs_cliffs: bool,
     embarks: bool,
     /// Where the host saw the unit aboard or ashore against what the ground there says.
     seen_otherwise: Option<(Pos, bool)>,
@@ -1253,6 +1275,21 @@ struct AllowanceConditions {
     emergency: bool,
     /// Points from [`FavoredGround`], 0 to 2.
     favored: u8,
+}
+
+/// Which ground bonuses to check for this unit. These stay fixed during a
+/// route search even though the tiles and embarkation state change.
+#[derive(Clone, Copy)]
+struct GroundBonuses {
+    chariot: bool,
+    emergencies: bool,
+    favored: Option<FavoredGround>,
+}
+
+impl GroundBonuses {
+    fn any(self) -> bool {
+        self.chariot || self.emergencies || self.favored.is_some()
+    }
 }
 
 /// Ground that speeds up one civilization's units, or one kind of unit.
@@ -1752,10 +1789,11 @@ impl Game {
     }
 
     #[inline]
-    fn eval_movement_wonder_effect(&self, pid: usize, wonders: &[(Name, f64)]) -> f64 {
-        if wonders.is_empty() || !self.cities.player_has_any_wonder(pid) {
+    fn eval_movement_wonder_effect(&self, pid: usize, wonders: &MovementWonders) -> f64 {
+        if self.cities.wonders_held_by(pid) & wonders.bits == 0 {
             return 0.0;
         }
+        let wonders = &*wonders.bonuses;
         self.cities.with_ids_for_owner(pid, |ids| {
             let mut total = 0.0;
             if let [(target, bonus)] = wonders {
@@ -1940,7 +1978,8 @@ impl Game {
         }
     }
 
-    /// All that a step's price reads of `unit`, and whether the step leads across a shore.
+    /// All that a step's price reads of `unit`, whether the step leads across a shore, and
+    /// whether a cliff ends it.
     pub(super) fn step_payer(&self, unit: &Unit) -> StepPayer {
         let tables = movement_tables(&self.rules);
         let embarks = (tables.unit_flags(unit.kind) & MOV_U_EMBARKS) != 0;
@@ -1950,6 +1989,7 @@ impl Game {
         };
         StepPayer {
             terms: self.step_terms_with_tables(unit, tables),
+            climbs_cliffs: self.climbs_cliffs(unit),
             embarks,
             seen_otherwise: (unit.host_embarked)
                 .filter(|&(pos, embarked)| by_the_ground(pos) != Some(embarked)),
@@ -2341,7 +2381,7 @@ impl Game {
         let origin_idx = if is_start { tile_idx } else { None };
         self.unit_allowance_with_tables(
             u,
-            self.allowance_conditions_with_tables(u, at, tables),
+            self.allowance_conditions(u, at, tables, self.ground_bonuses(u, tables)),
             tables,
             start_tile,
             origin_idx,
@@ -2437,24 +2477,32 @@ impl Game {
             || self.city_at(tile.pos).is_some()
     }
 
-    #[inline]
-    fn allowance_conditions_with_tables(
+    #[inline(always)]
+    fn ground_bonuses(&self, unit: &Unit, tables: &MovementTables) -> GroundBonuses {
+        GroundBonuses {
+            chariot: tables.unit_flags_u16(unit.kind) & MOV_U16_CLEAR_CHARIOT != 0,
+            emergencies: !self.active_emergencies.is_empty(),
+            favored: self.favored_ground(unit, tables),
+        }
+    }
+
+    #[inline(always)]
+    fn allowance_conditions(
         &self,
         u: &Unit,
         at: StepPosition<'_>,
         tables: &MovementTables,
+        bonuses: GroundBonuses,
     ) -> AllowanceConditions {
         let tile = at.tile;
         let terrain = if at.embarked {
             AllowanceTerrain::Embarked
-        } else if (tables.unit_flags_u16(u.kind) & MOV_U16_CLEAR_CHARIOT) != 0
-            && self.is_open_start(tile, tables)
-        {
+        } else if bonuses.chariot && self.is_open_start(tile, tables) {
             AllowanceTerrain::ClearChariot
         } else {
             AllowanceTerrain::Ordinary
         };
-        let emergency = !self.active_emergencies.is_empty() && {
+        let emergency = bonuses.emergencies && {
             let territory_owner = tile.owner_city.and_then(|city| self.cities.owner_of(city));
             self.active_emergencies.iter().any(|emergency| {
                 emergency.ends > self.turn
@@ -2463,18 +2511,14 @@ impl Game {
                     && territory_owner == Some(emergency.target)
             })
         };
-        let favored = self
-            .favored_ground(u, tables)
+        let favored = bonuses
+            .favored
             .map_or(0, |ground| self.favored_points(ground, u.owner, tile));
         AllowanceConditions {
             terrain,
             emergency,
             favored,
         }
-    }
-
-    fn unit_allowance(&self, u: &Unit, conditions: AllowanceConditions) -> f64 {
-        self.unit_allowance_with_tables(u, conditions, movement_tables(&self.rules), None, None)
     }
 
     fn unit_allowance_with_tables(
@@ -2626,16 +2670,16 @@ impl Game {
     /// The tile half of [`Game::unit_max_moves_at`], once the unit half is
     /// settled.
     #[inline]
-    pub(super) fn capped_moves_at(&self, uid: u32, cap: &MovesCap, pos: Pos) -> f64 {
-        match *cap {
-            MovesCap::Own => self.unit_base_max_moves_at(uid, pos),
+    fn capped_moves_at(&self, unit: &Unit, cap: MovesCap, pos: Pos) -> f64 {
+        match cap {
+            MovesCap::Own => self.unit_base_max_moves_for(unit, pos),
             MovesCap::Peer(peer) => self.unit_base_max_moves_at(peer, pos),
             MovesCap::Min(peer) => self
-                .unit_base_max_moves_at(uid, pos)
+                .unit_base_max_moves_for(unit, pos)
                 .min(self.unit_base_max_moves_at(peer, pos)),
             MovesCap::Slowest => self
-                .unit_base_max_moves_at(uid, pos)
-                .min(self.slowest_passenger_at(&self.units[&uid], pos)),
+                .unit_base_max_moves_for(unit, pos)
+                .min(self.slowest_passenger_at(unit, pos)),
         }
     }
 
@@ -2651,17 +2695,10 @@ impl Game {
     ) -> Option<f64> {
         if unit.linked_to.is_some()
             || !self.host_unit_facts.is_empty()
-            || !self.active_emergencies.is_empty()
             || start_embarked
-        {
-            return None;
-        }
-        let names = movement_names();
-        if unit.kind == names.war_cart
-            || unit.kind == names.maryannu_chariot_archer
             || self
-                .favored_ground(unit, movement_tables(&self.rules))
-                .is_some()
+                .ground_bonuses(unit, movement_tables(&self.rules))
+                .any()
         {
             return None;
         }
@@ -2684,48 +2721,21 @@ impl Game {
         &'a self,
         unit: &'a Unit,
     ) -> (impl FnMut(StepPosition<'_>) -> f64 + 'a, bool) {
-        let uid = unit.id;
         let cap = self.unit_moves_cap_for(unit);
         let tables = movement_tables(&self.rules);
-        let names = movement_names();
-        let is_chariot = unit.kind == names.war_cart || unit.kind == names.maryannu_chariot_archer;
-        let has_emergencies = !self.active_emergencies.is_empty();
-        let ground = self.favored_ground(unit, tables);
+        let bonuses = self.ground_bonuses(unit, tables);
         let mut allowances = [[[None; 3]; 3]; 2];
-        let one_on_all_ground =
-            matches!(cap, MovesCap::Own) && !is_chariot && !has_emergencies && ground.is_none();
+        let one_on_all_ground = matches!(cap, MovesCap::Own) && !bonuses.any();
         let allowance = move |at: StepPosition<'_>| {
             if !matches!(cap, MovesCap::Own) {
-                return self.capped_moves_at(uid, &cap, at.tile.pos);
+                return self.capped_moves_at(unit, cap, at.tile.pos);
             }
-            let terrain = if at.embarked {
-                AllowanceTerrain::Embarked
-            } else if is_chariot && self.is_open_start(at.tile, tables) {
-                AllowanceTerrain::ClearChariot
-            } else {
-                AllowanceTerrain::Ordinary
-            };
-            let emergency = has_emergencies && {
-                let territory_owner = at
-                    .tile
-                    .owner_city
-                    .and_then(|city| self.cities.owner_of(city));
-                self.active_emergencies.iter().any(|emergency| {
-                    emergency.ends > self.turn
-                        && emergency.arms_its_members()
-                        && emergency.members.contains(&unit.owner)
-                        && territory_owner == Some(emergency.target)
-                })
-            };
-            let favored =
-                ground.map_or(0, |ground| self.favored_points(ground, unit.owner, at.tile));
-            let conditions = AllowanceConditions {
-                terrain,
-                emergency,
-                favored,
-            };
-            let slot = &mut allowances[emergency as usize][terrain as usize][usize::from(favored)];
-            *slot.get_or_insert_with(|| self.unit_allowance(unit, conditions))
+            let conditions = self.allowance_conditions(unit, at, tables, bonuses);
+            let slot = &mut allowances[conditions.emergency as usize][conditions.terrain as usize]
+                [usize::from(conditions.favored)];
+            *slot.get_or_insert_with(|| {
+                self.unit_allowance_with_tables(unit, conditions, tables, None, None)
+            })
         };
         (allowance, one_on_all_ground)
     }
@@ -2736,18 +2746,18 @@ impl Game {
     }
 
     #[inline]
-    pub(super) fn unit_max_moves_at(&self, uid: u32, pos: Pos) -> f64 {
-        let unit = &self.units[&uid];
-        match self.unit_moves_cap_for(unit) {
-            MovesCap::Own => self.unit_base_max_moves_for(unit, pos),
-            MovesCap::Peer(peer) => self.unit_base_max_moves_at(peer, pos),
-            MovesCap::Min(peer) => self
-                .unit_base_max_moves_for(unit, pos)
-                .min(self.unit_base_max_moves_at(peer, pos)),
-            MovesCap::Slowest => self
-                .unit_base_max_moves_for(unit, pos)
-                .min(self.slowest_passenger_at(unit, pos)),
+    fn formation_moves_at(&self, unit: &Unit, pos: Pos) -> f64 {
+        // Most units travel alone. Leave both the choice of a cap and
+        // the lookup of its passengers to the units that have a link.
+        if unit.linked_to.is_none() {
+            return self.unit_base_max_moves_for(unit, pos);
         }
+        self.capped_moves_at(unit, self.unit_moves_cap_for(unit), pos)
+    }
+
+    #[inline]
+    pub(super) fn unit_max_moves_at(&self, uid: u32, pos: Pos) -> f64 {
+        self.formation_moves_at(&self.units[&uid], pos)
     }
 
     #[inline]
@@ -2762,6 +2772,13 @@ impl Game {
 
     #[inline]
     pub(super) fn unit_max_moves_for(&self, unit: &Unit) -> f64 {
+        // `Unit:GetMaxMoves()` (`UnitPanel.lua:2242`) when the host exported
+        // it: the allowance with every road, promotion, Great General, policy
+        // and embarkation effect the host applies, in place of the board's
+        // model of them. Zero or less is no reading, not an immobile unit.
+        // Only valid while the unit stays in its observed embarkation state:
+        // once a Builder disembarks from water (5 MP) onto land (2 MP), the
+        // host's embarked reading no longer applies.
         if !self.host_unit_facts.is_empty()
             && unit
                 .host_embarked
@@ -2776,19 +2793,7 @@ impl Game {
                 return moves;
             }
         }
-        if unit.linked_to.is_none() {
-            return self.unit_base_max_moves_for(unit, unit.pos);
-        }
-        match self.unit_moves_cap_for(unit) {
-            MovesCap::Own => self.unit_base_max_moves_for(unit, unit.pos),
-            MovesCap::Peer(peer) => self.unit_base_max_moves_at(peer, unit.pos),
-            MovesCap::Min(peer) => self
-                .unit_base_max_moves_for(unit, unit.pos)
-                .min(self.unit_base_max_moves_at(peer, unit.pos)),
-            MovesCap::Slowest => self
-                .unit_base_max_moves_for(unit, unit.pos)
-                .min(self.slowest_passenger_at(unit, unit.pos)),
-        }
+        self.formation_moves_at(unit, unit.pos)
     }
 
     /// Full movement allowance for a fresh turn, including embarkation, tech,
@@ -2798,41 +2803,7 @@ impl Game {
     /// allowance.
     #[inline]
     pub fn unit_max_moves(&self, uid: u32) -> f64 {
-        // `Unit:GetMaxMoves()` (`UnitPanel.lua:2242`) when the host exported
-        // it: the allowance with every road, promotion, Great General, policy
-        // and embarkation effect the host applies, in place of the board's
-        // model of them. Zero or less is no reading, not an immobile unit.
-        // Only valid while the unit stays in its observed embarkation state:
-        // once a Builder disembarks from water (5 MP) onto land (2 MP), the
-        // host's embarked reading no longer applies.
-        let unit = &self.units[&uid];
-        if !self.host_unit_facts.is_empty()
-            && unit
-                .host_embarked
-                .is_none_or(|(_, observed)| observed == self.is_embarked(unit))
-        {
-            if let Some(moves) = self
-                .host_unit_facts
-                .get(&uid)
-                .and_then(|facts| facts.max_moves)
-                .filter(|moves| *moves > 0.0)
-            {
-                return moves;
-            }
-        }
-        if unit.linked_to.is_none() {
-            return self.unit_base_max_moves_for(unit, unit.pos);
-        }
-        match self.unit_moves_cap_for(unit) {
-            MovesCap::Own => self.unit_base_max_moves_for(unit, unit.pos),
-            MovesCap::Peer(peer) => self.unit_base_max_moves_at(peer, unit.pos),
-            MovesCap::Min(peer) => self
-                .unit_base_max_moves_for(unit, unit.pos)
-                .min(self.unit_base_max_moves_at(peer, unit.pos)),
-            MovesCap::Slowest => self
-                .unit_base_max_moves_for(unit, unit.pos)
-                .min(self.slowest_passenger_at(unit, unit.pos)),
-        }
+        self.unit_max_moves_for(&self.units[&uid])
     }
 
     /// Whether `uid` could finish one observed host step from `from` at `to`.
@@ -2900,31 +2871,44 @@ impl Game {
     /// VI checks the stacking layer at the end of a move, so a friendly unit
     /// blocks an arrival and not a crossing. Only [`Game::do_move_to`], which
     /// executes a whole path in one action, passes `false`.
-    /// True when `self.unit_max_moves(uid)` is guaranteed strictly positive
-    /// without computing the full allowance, so `(moves_left - cost).max(0.0)`
-    /// equal to `0.0` stays `0.0` after `.min(max_moves)`.
+    /// `left`, what a step leaves of a unit's Movement, or its full allowance if that is
+    /// less.
     #[inline]
-    pub(super) fn unit_max_moves_positive_fast(&self, uid: u32) -> bool {
+    pub(super) fn at_most_max_moves(&self, uid: u32, left: f64) -> f64 {
+        if self.least_max_moves(uid).is_some_and(|least| left <= least) {
+            debug_assert!(left <= self.unit_max_moves(uid));
+            return left;
+        }
+        left.min(self.unit_max_moves(uid))
+    }
+
+    /// What `self.unit_max_moves(uid)` cannot be less than, told by the kinds of the units
+    /// alone: everything else in it only adds.
+    fn least_max_moves(&self, uid: u32) -> Option<f64> {
         let tables = movement_tables(&self.rules);
         if !tables.strictly_positive_moves_and_costs {
-            return false;
+            return None;
         }
         let u = &self.units[&uid];
-        if u.bonus_moves < 0.0 || tables.unit_moves(u.kind) <= 0.0 {
-            return false;
-        }
         if self.further_passengers(u).next().is_some() {
-            return false;
+            return None;
         }
-        if let Some(peer_id) = u.linked_to {
-            let Some(peer) = self.units.get(&peer_id) else {
-                return false;
-            };
-            if peer.bonus_moves < 0.0 || tables.unit_moves(peer.kind) <= 0.0 {
-                return false;
-            }
+        // The kind's own Movement, but 2 aboard and 4 for a chariot that starts in the open.
+        let most = if self.is_embarked(u) { 2.0 } else { 4.0 };
+        let least = |unit: &Unit| {
+            let moves = tables.unit_moves(unit.kind);
+            (unit.bonus_moves >= 0.0 && moves > 0.0).then_some(moves.min(most))
+        };
+        let mut both = least(u)?;
+        if let Some(peer) = u.linked_to {
+            both = both.min(least(self.units.get(&peer)?)?).min(2.0);
         }
-        true
+        // The host's own number may be anything above zero.
+        Some(if self.host_unit_facts.is_empty() {
+            both
+        } else {
+            0.0
+        })
     }
 
     /// `ADJUST_UNIT_ATTACK_AND_MOVE`: of the unit's own kind (Cossack, Voi

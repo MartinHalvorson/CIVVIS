@@ -26,7 +26,7 @@ local function plans()
 	pcall(function() DB.Query("DETACH DATABASE civvisplans"); end);
 	if not ok or type(rows) ~= "table" or not rows[1] then return; end
 	local found = {};
-	local valid = { holy = true, tourist = true, moonshot = true, swing = true, siege = true };
+	local valid = { holy = true, tourist = true, moonshot = true, swing = true, siege = true, tally = true };
 	for _, row in ipairs(rows) do
 		local seat = tonumber(row.seat);
 		if seat and valid[row.plan] then found[seat] = row.plan; end
@@ -115,9 +115,11 @@ local function guardMenu()
 	}) do
 		local button = ContextPtr:LookUpControl("/InGame/TopOptionsMenu/" .. name);
 		if button ~= nil then
-			-- RestartButton and MPH HelperButton are never re-enabled by
-			-- InGameTopOptionsMenu on turn return; save prior disabled state to restore in endView().
-			if view.buttons[name] == nil then
+			-- Civ VI never enables these two again, so endView() does. The others it
+			-- sets itself whenever a turn begins or ends (InGameTopOptionsMenu.lua:734),
+			-- and what they were in the middle of a handoff must not come back: Save
+			-- would work while the next opponent plays, or stay grey in the person's turn.
+			if (name == "HelperButton" or name == "RestartButton") and view.buttons[name] == nil then
 				local was = false;
 				if button.IsDisabled then
 					local ok, dis = pcall(function() return button:IsDisabled(); end);
@@ -1700,12 +1702,16 @@ local function quietly(open, dt)
 				or not Players[seat]:IsTurnActiveComplete() or open.turn < (wary[seat] or 0) then return false; end
 		-- A Governor appointed with the last orders gets its city only when the
 		-- core comes to it, so ask again before giving up on this seat.
-		local busy = UI.IsGameCoreBusy() or UI.IsProcessingMessages();
-		if busy or not trusted(open) then
-			-- Counted apart: a core that was busy first must not use up the Governor's wait.
-			local wait = busy and "rest" or "placing";
+		-- A message can stay pending until End Turn, but a core at work comes to rest, and
+		-- End Turn has to wait for that too. After a battle on a 4 GB PC it was still busy
+		-- at 0.52 s, and the switch it then got took 7.4 s in place of 0.4 (v26std t171).
+		local core = UI.IsGameCoreBusy();
+		local pending = not core and UI.IsProcessingMessages();
+		if core or pending or not trusted(open) then
+			-- Counted apart: a core that was busy first must not use up the other waits.
+			local wait = core and "rest" or pending and "pending" or "placing";
 			open[wait] = (open[wait] or 0) + dt;
-			return open[wait] < (busy and 0.5 or 0.2);
+			return open[wait] < (core and 2 or pending and 0.5 or 0.2);
 		end
 		open.partner = partner(open);
 		if open.partner == nil then return false; end
@@ -2235,7 +2241,7 @@ local function announce(list, lineup, agents)
 	pcall(function()
 		local open = {};
 		local victories = GameInfo and GameInfo.Victories;
-		for _, victory in ipairs({ "TECHNOLOGY", "CULTURE", "RELIGIOUS", "DIPLOMATIC", "CONQUEST" }) do
+		for _, victory in ipairs({ "TECHNOLOGY", "CULTURE", "RELIGIOUS", "DIPLOMATIC", "CONQUEST", "SCORE" }) do
 			local key = "VICTORY_" .. victory;
 			local enabled = (victories == nil or victories[key] ~= nil) and Game.IsVictoryEnabled(key);
 			if not enabled and victory == "CONQUEST"

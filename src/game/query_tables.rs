@@ -10,7 +10,8 @@
 //! To keep something new, add a [`Table`] to [`QueryTables`] and name the sets
 //! it belongs to in [`QueryTables::each`]: nothing else lists them.
 
-use super::city::{BuilderImprovements, CityTileBonuses};
+use super::city::{BeforeRoutes, BuilderImprovements, CityTileBonuses, EmpireTileBonuses};
+use super::tourism::GreatWorkSlots;
 use super::*;
 use crate::fast_map::FastMap;
 use std::cell::{Cell, Ref, RefCell, RefMut};
@@ -144,6 +145,8 @@ pub(crate) struct QueryTables {
     /// [`CITY`] and [`MOVEMENT`] while a guard that opened them lives.
     scopes: Cell<u8>,
     pub(in crate::game) yields: Table<u32, Yields>,
+    /// By city: the part of its yields that no Trade Route of its own has a say in.
+    pub(in crate::game) before_routes: Table<u32, BeforeRoutes>,
     /// The settle and district planners sweep whole regions of the map, and
     /// every sweep asks the same tiles again.
     pub(in crate::game) appeal: Table<Pos, i32>,
@@ -153,6 +156,8 @@ pub(crate) struct QueryTables {
     /// By city: what it adds to each of its tiles, which is asked for one tile
     /// at a time.
     pub(in crate::game) tile_bonuses: Table<u32, Arc<CityTileBonuses>>,
+    /// By player: what of that is the same in every city.
+    pub(in crate::game) empire_tiles: Table<usize, Arc<EmpireTileBonuses>>,
     /// `district_yields` of a standing district, which one city's yields ask
     /// three times.
     pub(in crate::game) district_yields: Table<(Name, Pos), Yields>,
@@ -187,14 +192,16 @@ pub(crate) struct QueryTables {
     /// Each city-state's Suzerain, a poll of every major's Envoys. A route
     /// search asks it at every border it crosses.
     pub(in crate::game) suzerain: Table<usize, Option<usize>>,
-    /// Every Great Work slot an empire has, by city.
-    pub(in crate::game) gw_slots: Table<usize, Vec<(u32, String)>>,
+    /// Every Great Work slot an empire has, by city, and how many of each kind.
+    pub(in crate::game) gw_slots: Table<usize, GreatWorkSlots>,
     /// Whether so many more works of a kind would find a home.
     pub(in crate::game) gw_housing: Table<(usize, String, usize), bool>,
     /// What every regional building of the empire sends this city: yields and
     /// Amenities.
     pub(in crate::game) regional: Table<u32, (Yields, f64)>,
     pub(in crate::game) powered: Table<u32, bool>,
+    /// By player and effect: what the empire's buildings pay a city with a Governor.
+    pub(in crate::game) paid_to_governed: Table<(usize, Name), f64>,
     pub(in crate::game) national_parks: Table<usize, Vec<(u32, [Pos; 4])>>,
     /// Where each empire's regional buildings stand and how far they reach.
     pub(in crate::game) regional_slots: Table<usize, Arc<amenities::RegionalSlots>>,
@@ -225,6 +232,9 @@ pub(crate) struct QueryTables {
     /// The city last asked about and what its Production would be with another
     /// kind of order. A menu prices many items in one city.
     pub(in crate::game) alternate_production: Cell<Option<(u32, OrderKind, f64)>>,
+    /// Whether the citizens placed last might work other jobs if Trade Routes brought
+    /// their city other Food.
+    pub(in crate::game) placed_by_routes: Cell<bool>,
     /// Every unit flying a patrol, as `(owner, tile)`. Entering a tile asks
     /// whether an enemy fighter patrols it, so a flood asks it at every step.
     pub(in crate::game) air_patrols: RefCell<Option<AirPatrols>>,
@@ -292,6 +302,7 @@ impl QueryTables {
                 let Self {
                     scopes: _,
                     alternate_production: _,
+                    placed_by_routes: _,
                     air_patrols: _,
                     city_state_names: _,
                     war_mask_last: _,
@@ -304,9 +315,11 @@ impl QueryTables {
         }
         each_table! {
             yields: CITY,
+            before_routes: CITY,
             appeal: CITY | NEXT_CITY | ANY_DECK,
             tile_yields: TILES,
             tile_bonuses: TILES,
+            empire_tiles: CITY | NEXT_CITY | ANY_DECK,
             district_yields: CITY,
             traversal: MOVEMENT,
             movement: MOVEMENT,
@@ -326,6 +339,7 @@ impl QueryTables {
             gw_housing: CITY,
             regional: CITY | NEXT_CITY | LIKE_DECK,
             powered: CITY | NEXT_CITY | LIKE_DECK,
+            paid_to_governed: CITY | NEXT_CITY | ANY_DECK,
             national_parks: CITY | NEXT_CITY | ANY_DECK,
             regional_slots: CITY | NEXT_CITY | ANY_DECK,
             wonder_effects: CITY | NEXT_CITY | ANY_DECK,

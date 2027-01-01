@@ -111,7 +111,7 @@ do
     -- has doubled since, moves to one with room for the next turns.
     function M.fit(m,tick)
         local size = m.size
-        if size+12>first then first = size+12 end      -- for the seats to come
+        if size+24>first then first = size+24 end      -- for the seats to come
         if not m.room or m.room>=(size+8)*page then return m end
         local t = M.exact((size+24)*page)
         if not t then return m end
@@ -280,6 +280,24 @@ do
         for i=a,a+n-1 do store8(m,i,v) end
     end
 
+    -- Keep the registers for unpack outside the common short copies.
+    -- Read a block before storing any of it. A sparse word read by
+    -- Lua 5.1 unpack is nil, still an implicit zero in this memory.
+    local words = unpack
+    local function bulk(m,j,last,k)
+        local stop=last-32
+        repeat
+            local i=j+k
+            m[j],m[j+1],m[j+2],m[j+3],m[j+4],m[j+5],m[j+6],m[j+7],
+                m[j+8],m[j+9],m[j+10],m[j+11],m[j+12],m[j+13],m[j+14],m[j+15],
+                m[j+16],m[j+17],m[j+18],m[j+19],m[j+20],m[j+21],m[j+22],m[j+23],
+                m[j+24],m[j+25],m[j+26],m[j+27],m[j+28],m[j+29],m[j+30],m[j+31]
+                = words(m,i,i+31)
+            j=j+32
+        until j>stop
+        for i=j,last-1 do m[i]=m[i+k] end
+    end
+
     -- Forward copy of at least four bytes. Each partial destination
     -- word takes bytes from one in-range 32-bit load. The last load
     -- ends at the source boundary, even at the end of memory.
@@ -293,7 +311,9 @@ do
         local t, rest = off%4, stop%4
         local k, last = (off-t)/4, (stop-rest)/4
         if t==0 then
-            for i=d/4,last-1 do m[i]=m[i+k] end
+            local i = d/4
+            if words and last-i>=32 then bulk(m,i,last,k)
+            else for i=i,last-1 do m[i]=m[i+k] end end
         else
             local low, high = shift[t], 4294967296/shift[t]
             local u = m[d/4+k]
@@ -312,53 +332,70 @@ do
         end
     end
 
-    -- Keep the registers for unpack outside the common short copies.
-    -- Read a block before storing any of it. A sparse word read by
-    -- Lua 5.1 unpack is nil, still an implicit zero in this memory.
-    local words = unpack
-    local function bulk(m,j,last,k)
-        local stop=last-32
-        repeat
-            local i=j+k
-            m[j],m[j+1],m[j+2],m[j+3],m[j+4],m[j+5],m[j+6],m[j+7],
-                m[j+8],m[j+9],m[j+10],m[j+11],m[j+12],m[j+13],m[j+14],m[j+15],
-                m[j+16],m[j+17],m[j+18],m[j+19],m[j+20],m[j+21],m[j+22],m[j+23],
-                m[j+24],m[j+25],m[j+26],m[j+27],m[j+28],m[j+29],m[j+30],m[j+31]
-                = words(m,i,i+31)
-            j=j+32
-        until j>stop
-        for i=j,last-1 do m[i]=m[i+k] end
+    -- A late board can span several MiB. Check the draw deadline every
+    -- 128 KiB, in memmove order, leaving the usual fuel charge to M.copy.
+    local function blocks(m,j,last,k,back)
+        while true do
+            local n=last-j
+            if n>32768 then n=32768 end
+            if back then
+                for i=last-1,last-n,-1 do m[i]=m[i+k] end
+                last=last-n
+            else
+                if words and n>=32 then
+                    bulk(m,j,j+n,k)
+                else
+                    for i=j,j+n-1 do m[i]=m[i+k] end
+                end
+                j=j+n
+            end
+            if j==last then return end
+            if m.yield then m.yield(true) end
+        end
     end
     function M.copy(m,d,s,n)
         local end_d, end_s, limit = d+n, s+n, m.limit
         if end_d>limit or end_s>limit then trap() end
-        local alignment, rest = d%4+s%4, n%4
-        if alignment+rest==0 then
-            -- Read a whole word before storing it, even for overlapping slices.
-            local k = (s-d)/4
-            if d>s and d<end_s then
-                for j=end_d/4-1,d/4,-1 do m[j]=m[j+k] end
-            elseif n>=128 and words then
-                bulk(m,d/4,end_d/4,k)
-            else
-                for j=d/4,end_d/4-1 do m[j]=m[j+k] end
+        if d%4+s%4==0 then
+            local rest=n%4
+            if rest==0 then
+                -- Read a whole word before storing it, even for overlapping slices.
+                local k = (s-d)/4
+                if n>=128 then
+                    if n<=131072 and words and (d<=s or d>=end_s) then
+                        bulk(m,d/4,end_d/4,k)
+                    else
+                        blocks(m,d/4,end_d/4,k,d>s and d<end_s)
+                    end
+                    if n>=256 then M.step(m,n/4) end
+                elseif d>s and d<end_s then
+                    for j=end_d/4-1,d/4,-1 do m[j]=m[j+k] end
+                else
+                    for j=d/4,end_d/4-1 do m[j]=m[j+k] end
+                end
+                return
+            elseif d<=s or d>=end_s then
+                -- A forward move starting on word boundaries has one partial
+                -- word left. Copy its low bytes together, keeping the high bytes.
+                local k = (s-d)/4
+                local last = (end_d-rest)/4
+                if n>131072 then
+                    blocks(m,d/4,last,k,false)
+                else
+                    for j=d/4,last-1 do m[j]=m[j+k] end
+                end
+                local high, u = shift[rest], m[last]
+                m[last] = u-u%high+m[last+k]%high
+                return
             end
-            if n>=256 then M.step(m,n/4) end
-        elseif d>s and d<end_s then
+        end
+        if d>s and d<end_s then
             while n>=4 do
                 n=n-4
                 store32(m,d+n,load32(m,s+n))
                 if n%4096<4 then M.step(m,1024) end
             end
             for i=n-1,0,-1 do store8(m,d+i,load8(m,s+i)) end
-        elseif alignment==0 then
-            -- A forward move starting on word boundaries has one partial
-            -- word left. Copy its low bytes together, keeping the high bytes.
-            local k = (s-d)/4
-            local last = (end_d-rest)/4
-            for j=d/4,last-1 do m[j]=m[j+k] end
-            local high, u = shift[rest], m[last]
-            m[last] = u-u%high+m[last+k]%high
         else
             -- Finish each block before yielding, even when a partial
             -- word straddles the checkpoint.

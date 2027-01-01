@@ -75,13 +75,16 @@ impl AdvancedAi {
         let cid = religion_seat_counts_the_pressure::spread_target(g, unit.pos)?;
         let city = &g.cities[&cid];
         let owner = &g.players[city.owner];
+        let released = self.religion_campaign_releases_civ(g, city.owner, faith);
         if city.owner == pid
             || !owner.alive
             || !owner.is_major()
             || g.same_team(pid, city.owner)
             || g.city_religion(city) == Some(faith)
-            || (self.religion_campaign_releases_civ(g, city.owner, faith)
-                && (g.is_at_war(pid, city.owner) || !self.corps_has_spare_charges(g, pid, faith)))
+            || (released
+                && (g.is_at_war(pid, city.owner)
+                    || !self.corps_has_spare_charges(g, pid, faith)
+                    || self.gate_spreader_owes_unconverted_errand(g, pid, uid, city, faith)))
         {
             return None;
         }
@@ -111,6 +114,63 @@ impl AdvancedAi {
             .planned_conversions(g, pid, faith, &BTreeMap::from([(cid, 0)]))
             .contains(&cid))
         .then_some(cid)
+    }
+
+    /// At endgame match point (`1..=2` unconverted met major rivals remaining)
+    /// on a large No-Barbarians planning board, a spreader whose active
+    /// `spare-charges-hold-the-majority` errand targets a city of an
+    /// unconverted rival keeps marching instead of burning a charge (and its
+    /// remaining movement turn) at the gate of a buffered already-converted
+    /// transit rival (`held >= total / 2 + 2`). Widening and unassigned surplus
+    /// spreaders still spend spare charges at the gate as before.
+    fn gate_spreader_owes_unconverted_errand(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        city: &crate::game::City,
+        faith: &str,
+    ) -> bool {
+        if !self.large_no_barbarians_planning_game(g) {
+            return false;
+        }
+        let unconverted_met_rivals = g
+            .players
+            .iter()
+            .filter(|rival| {
+                rival.id != pid
+                    && rival.alive
+                    && rival.is_major()
+                    && !g.same_team(pid, rival.id)
+                    && g.players[pid].met.contains(&rival.id)
+                    && self.religion_target_war_allowed(g, pid, rival.id, faith)
+                    && !self.religion_campaign_releases_civ(g, rival.id, faith)
+            })
+            .count();
+        if !(1..=2).contains(&unconverted_met_rivals) {
+            return false;
+        }
+        let (mut known_count, mut held) = (0usize, 0usize);
+        for owned in g.cities.values().filter(|owned| owned.owner == city.owner) {
+            if g.players[pid].explored.contains(&owned.pos)
+                || g.observed_city_religion_markers.contains(&owned.id)
+            {
+                known_count += 1;
+                held += usize::from(g.city_religion(owned) == Some(faith));
+            }
+        }
+        let total = g
+            .observed_public_empire_stats
+            .get(&city.owner)
+            .and_then(|stats| stats.city_count)
+            .map_or(known_count, |public| public.max(known_count));
+        held >= total / 2 + 2
+            && self
+                .corps_errand(g, pid, uid, faith)
+                .and_then(|pos| g.city_at(pos))
+                .is_some_and(|errand_cid| {
+                    !self.religion_campaign_releases_civ(g, g.cities[&errand_cid].owner, faith)
+                })
     }
 
     /// Our Missionaries and Apostles of `faith` with a charge left.

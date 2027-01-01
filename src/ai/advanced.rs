@@ -1458,8 +1458,8 @@ const NUCLEAR_STRATEGIC_TARGET_FLOOR: f64 = 180.0;
 const NUCLEAR_ARSENAL_CAP: i64 = 3;
 
 impl EmpireCounts {
-    fn add_unit(&mut self, g: &Game, name: &str) {
-        match name {
+    fn add_unit(&mut self, g: &Game, kind: Name) {
+        match kind.as_str() {
             "settler" => self.settlers += 1,
             "builder" => self.builders += 1,
             "trader" => self.traders += 1,
@@ -1474,7 +1474,7 @@ impl EmpireCounts {
                 self.melee += 1;
             }
             _ => {
-                let spec = &g.rules.units[name];
+                let spec = &g.rules.units[kind];
                 if spec.class == "military" {
                     self.military += 1;
                     if spec.domain.as_deref() == Some("sea") {
@@ -1517,7 +1517,7 @@ impl EmpireCounts {
     }
 
     fn add_field_unit(&mut self, g: &Game, unit: &crate::game::Unit) {
-        self.add_unit(g, &unit.kind);
+        self.add_unit(g, unit.kind);
         let spec = &g.rules.units[unit.kind];
         if spec.siege && !matches!(spec.domain.as_deref(), Some("sea" | "air")) {
             // Formations/support can keep an older weapon useful. The base
@@ -1531,9 +1531,9 @@ impl EmpireCounts {
 
     fn add_item(&mut self, g: &Game, item: &Item) {
         match item {
-            Item::Unit { unit } => self.add_unit(g, unit),
+            Item::Unit { unit } => self.add_unit(g, *unit),
             Item::Formation { unit, formation } => {
-                self.add_unit(g, unit);
+                self.add_unit(g, *unit);
                 let spec = &g.rules.units[unit];
                 if spec.siege && !matches!(spec.domain.as_deref(), Some("sea" | "air")) {
                     let bonus = if *formation >= 2 { 17.0 } else { 10.0 };
@@ -1587,7 +1587,7 @@ struct SettlementScanShared {
     /// (`city_exclusion`, `city_state_exclusion`), built on first use. One
     /// bit per tile: the scan asks each plot of a disk that can cover the
     /// whole map whether it is excluded, and nothing walks them.
-    exclusions: Option<(TileBits, TileBits)>,
+    exclusions: Option<(Arc<TileBits>, TileBits)>,
     /// Prefilter score per plot, for a scan that prefilters. Only ever asked
     /// by plot.
     prefilter: TileScoreMap,
@@ -2157,6 +2157,12 @@ impl SettlementAtlas {
     /// Make the next lookup restart, which keeps only what it can prove.
     fn expire(&mut self) {
         self.turn = None;
+    }
+
+    /// Whether this is still the atlas that was last found to match `g`, by
+    /// its revision then.
+    fn stands_at(&self, g: &Game, revision: Option<u64>) -> bool {
+        revision == Some(self.revision) && self.turn == Some(g.turn)
     }
 
     fn matches(
@@ -4816,7 +4822,8 @@ pub struct AdvancedAi {
     /// bulldoze at the start of this turn (improvement, feature, pillaged),
     /// so a fresh placement on one can be undone before the turn ends.
     /// Empty while the gene is off.
-    bulldoze_snapshot: BTreeMap<Pos, (Option<Name>, Option<Name>, bool)>,
+    /// By position.
+    bulldoze_snapshot: Vec<(Pos, district_planning::Improved)>,
     /// `acropolis-before-the-deterrent`: a quick first Theater Square passes a
     /// deterrent unit at peace. See `advanced/acropolis_before_the_deterrent.rs`.
     acropolis_before_the_deterrent: bool,
@@ -5915,6 +5922,11 @@ pub struct AdvancedAi {
     /// person is asked for a friendship every few turns. See
     /// `advanced/friendship_asks_the_embattled.rs`. Off by default.
     friendship_asks_the_embattled: bool,
+    /// `free-technologies-count-as-science`: a Science seat buys a Great
+    /// Person who gives free technologies as it buys a space person,
+    /// whatever their class. See
+    /// `advanced/free_technologies_count_as_science.rs`. Off by default.
+    free_technologies_count_as_science: bool,
     /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
     /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
     /// See `advanced/plaza_serves_the_scientist_2.rs`.
@@ -9764,6 +9776,9 @@ mod founding_waits_out_the_raiders;
 /// A shooter takes the shot its ladder pass would leave unfired. Opt-in gene
 /// `free-shot-is-taken`; see `advanced/free_shot.rs`.
 mod free_shot;
+/// `free-technologies-count-as-science`: see
+/// `advanced/free_technologies_count_as_science.rs`.
+mod free_technologies_count_as_science;
 /// `capital-leaves-the-frost`: see `advanced/frost_capital.rs`.
 mod frost_capital;
 /// A siege staging for ten turns with nothing taken off an outmatching
@@ -9955,6 +9970,11 @@ mod launched_racer;
 /// Under the league's rules the first real government is Autocracy. See
 /// `advanced/league_autocracy.rs`.
 mod league_autocracy;
+/// At a league table of ten a Science seat goes for the Colosseum early. See
+/// `advanced/league_colosseum.rs`.
+mod league_colosseum;
+/// And sends its Traders to Pingala's city. See `advanced/league_hub.rs`.
+mod league_hub;
 /// Nobody stays on contaminated ground who can walk off it. See
 /// `advanced/leave_the_fallout.rs`.
 mod leave_the_fallout;
@@ -12032,6 +12052,7 @@ impl AdvancedAi {
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
             friendship_asks_the_embattled: false,
+            free_technologies_count_as_science: false,
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
             faith_bank_raises_the_chapel: false,
@@ -14095,7 +14116,8 @@ impl AdvancedAi {
         }
         let visible = g.player_vision_frame(pid);
         let prior_strength = g.city_strength(prior_id);
-        g.cities
+        let open = g
+            .cities
             .values()
             .filter(|city| {
                 let weakened = city.hp <= CITY_MAX_HP - 20;
@@ -14123,13 +14145,8 @@ impl AdvancedAi {
                         && g.unit_strength(unit, false) >= minimum_strength
                         && g.wdist(unit.pos, city.pos) <= 3
                 })
-            })
-            .min_by(|left, right| {
-                self.campaign_city_value(g, pid, left, strategy)
-                    .total_cmp(&self.campaign_city_value(g, pid, right, strategy))
-                    .then(left.id.cmp(&right.id))
-            })
-            .map(|city| city.id)
+            });
+        self.cheapest_campaign_city(g, pid, strategy, open)
     }
 
     fn expansion_pays_back_for(&self, g: &Game, pid: usize, cid: u32) -> bool {
@@ -16221,9 +16238,19 @@ impl AdvancedAi {
             {
                 continue;
             }
+            // See `advanced/free_technologies_count_as_science.rs`.
+            let gives_technologies =
+                science_seat && self.free_technologies_count_as_science(g, pid, kind);
             let live_science_affinity = science_seat
                 .then(|| Self::science_live_great_person_affinity(g, pid, kind))
-                .flatten();
+                .flatten()
+                .map(|affinity| {
+                    if gives_technologies {
+                        affinity.max(free_technologies_count_as_science::AFFINITY)
+                    } else {
+                        affinity
+                    }
+                });
             // A fully named host offer lets a Science seat make this a real
             // choice rather than a generic “Great Person = good” spend. Keep
             // the bank for a direct research/Space Race person instead of
@@ -16297,7 +16324,8 @@ impl AdvancedAi {
                         .get("space_race_production_pct")
                         .is_some_and(|v| *v > 0.0)
                     || live_science_affinity.is_some_and(|v| v >= 3.0)))
-                || bbg_science_gp;
+                || bbg_science_gp
+                || gives_technologies;
             let affinity = if science_seat {
                 live_science_affinity
                     .map(|value| value * 200.0)
@@ -16415,6 +16443,7 @@ impl AdvancedAi {
                     )
                     && !live_science_affinity.is_some_and(|affinity| affinity >= 1.0)
                     && !bbg_science_gp
+                    && !gives_technologies
                 {
                     continue;
                 }
@@ -17818,19 +17847,16 @@ impl AdvancedAi {
         }
         let mut options = Vec::new();
         let memo = g.query_memo();
-        for action in self.legal_purchase_actions(g, pid) {
+        for action in g.legal_faith_soldier_purchases(pid) {
             let Action::Buy {
                 city,
                 unit,
                 formation,
-                currency,
+                ..
             } = &action
             else {
                 continue;
             };
-            if currency != "faith" || g.rules.units[unit].class != "military" {
-                continue;
-            }
             // A ship is Faith-purchasable only under Gitarja, and only
             // `exalted-goddess-buys-the-coastal-guard` buys one: this scorer
             // never could, and keeps it that way.
@@ -18363,9 +18389,9 @@ impl AdvancedAi {
                 .values()
                 .filter(|city| city.owner == pid && city.queue.is_empty())
             {
-                for item in g.producible_items(pid, city.id) {
-                    let Item::Unit { unit } = item else { continue };
-                    if g.rules.units[&unit].class != "support" || unit == "military_engineer" {
+                let support = |spec: &crate::rules::UnitSpec| spec.class == "support";
+                for (unit, _) in g.matching_trainable_units(pid, city.id, support) {
+                    if unit == "military_engineer" {
                         continue;
                     }
                     let value =
@@ -22595,7 +22621,13 @@ impl AdvancedAi {
                                 )
                             },
                         );
-                    if unit != "scout" && power + 5.0 < best_role_power {
+                    if unit != "scout"
+                        && power + 5.0 < best_role_power
+                        && !(under_fire
+                            && partition_land_roles
+                            && !spec.siege
+                            && self.sole_native_defender_due(g, pid, cid, item))
+                    {
                         return -2_000.0;
                     }
                     let combat_power = if partition_land_roles && spec.siege && !missing_siege {
@@ -23789,7 +23821,7 @@ impl AdvancedAi {
     }
 
     /// The same valuation from a known origin. Where the host has priced this
-    /// exact pair (`Game::observed_route_options` — the shipped chooser's own
+    /// exact pair (`Game::route_offer` — the shipped chooser's own
     /// `CalculateOriginYieldFromPotentialRoute` sum, exported while a route
     /// slot is open), its figure stands in for the model's route yields: the
     /// model cannot see a destination's districts in fog. The premiums on top
@@ -23802,8 +23834,7 @@ impl AdvancedAi {
         city: &crate::game::City,
         strategy: GrandStrategy,
     ) -> f64 {
-        let observed =
-            origin.and_then(|origin| g.observed_route_options.get(&(origin, city.id)).copied());
+        let observed = origin.and_then(|origin| g.route_offer(origin, city.id));
         let yields = observed.unwrap_or_else(|| match origin {
             Some(origin) => g.trade_route_yields_from(pid, origin, city.id),
             None => g.trade_route_yields(pid, city.id),
@@ -23877,15 +23908,6 @@ impl AdvancedAi {
         objective: Pos,
     ) -> f64 {
         let visible = self.battlefront_visibility(g, pid);
-        let friendly: f64 = units
-            .iter()
-            .filter_map(|uid| {
-                let unit = &g.units[uid];
-                (g.rules.units[unit.kind].class == "military").then_some(
-                    crate::game::effective_strength(g.unit_strength(unit, true), unit.hp),
-                )
-            })
-            .sum();
         let hostile: f64 = g
             .units
             .values()
@@ -23938,10 +23960,18 @@ impl AdvancedAi {
                 0.0
             };
         if hostile <= 0.0 {
-            3.0
-        } else {
-            (friendly / hostile).clamp(0.0, 3.0)
+            return 3.0;
         }
+        let friendly: f64 = units
+            .iter()
+            .filter_map(|uid| {
+                let unit = &g.units[uid];
+                (g.rules.units[unit.kind].class == "military").then_some(
+                    crate::game::effective_strength(g.unit_strength(unit, true), unit.hp),
+                )
+            })
+            .sum();
+        (friendly / hostile).clamp(0.0, 3.0)
     }
 
     /// What a fogged enemy city at the objective is worth to
@@ -24818,6 +24848,22 @@ impl AdvancedAi {
         }
     }
 
+    /// Each strike is tried once on a copy of the board, and one alone not at all.
+    fn best_city_strike(&self, g: &Game, pid: usize, mut strikes: Vec<Action>) -> Option<Action> {
+        if strikes.len() < 2 {
+            return strikes.pop();
+        }
+        let valued = strikes
+            .into_iter()
+            .map(|strike| (self.defensive_strike_value(g, pid, &strike), strike));
+        valued
+            .max_by(|(left, one), (right, other)| {
+                left.total_cmp(right)
+                    .then_with(|| format!("{other:?}").cmp(&format!("{one:?}")))
+            })
+            .map(|(_, strike)| strike)
+    }
+
     /// Fire every available city-center strike, choosing each target from an
     /// exact cloned result. Explicit-victory agents do not run the Basic city
     /// governor after the opening, so this command phase is the authoritative
@@ -24829,12 +24875,9 @@ impl AdvancedAi {
                 .into_iter()
                 .filter(|action| matches!(action, Action::CityStrike { .. }))
                 .collect();
-            let best = candidates.into_iter().max_by(|left, right| {
-                self.defensive_strike_value(g, pid, left)
-                    .total_cmp(&self.defensive_strike_value(g, pid, right))
-                    .then_with(|| format!("{right:?}").cmp(&format!("{left:?}")))
-            });
-            let Some(action) = best else { break };
+            let Some(action) = self.best_city_strike(g, pid, candidates) else {
+                break;
+            };
             let log_breach_strike = self.journal().wants(crate::reasoning::Level::Decision)
                 && match &action {
                     Action::CityStrike { city, target } => {
@@ -24902,7 +24945,7 @@ impl AdvancedAi {
             return;
         }
         let candidates: Vec<(Action, Pos, bool)> = g
-            .legal_actions_within(pid, ActionFamilies::EMPIRE)
+            .legal_nuclear_strikes(pid)
             .into_iter()
             .filter_map(|action| match action {
                 Action::WmdStrike {

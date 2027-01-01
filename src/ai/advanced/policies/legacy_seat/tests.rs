@@ -86,8 +86,8 @@ fn a_card_that_answers_an_emergency_or_is_worth_more_keeps_its_seat() {
     assert!(!takes(&deck, "praetorium"));
     deck.upkeep.emergency = true;
     assert!(!takes(&deck, "conscription"));
-    let more = deck.beside_the_legacy[&Name::new(LEGACY)] + 1.0;
-    deck.beside_the_legacy.insert(Name::new("strategos"), more);
+    let more = deck.beside_the_legacy.get(Name::new(LEGACY)).unwrap() + 1.0;
+    deck.beside_the_legacy.set(Name::new("strategos"), more);
     assert!(!takes(&deck, "strategos"));
 }
 
@@ -101,12 +101,45 @@ fn one_of_the_plans_cards_must_be_worth_more_to_take_the_legacys_seat() {
     let legacy = Name::new(LEGACY);
     let keeps = |deck: &Deck, card| AdvancedAi::outearns_the_claim(&now, deck, card, legacy);
     assert!(keeps(&deck, "cryptography"));
-    let more = deck.beside_the_legacy[&legacy] + 1.0;
-    deck.beside_the_legacy
-        .insert(Name::new("cryptography"), more);
+    let more = deck.beside_the_legacy.get(legacy).unwrap() + 1.0;
+    deck.beside_the_legacy.set(Name::new("cryptography"), more);
     assert!(!keeps(&deck, "cryptography"));
     // Not one of the plan's: it answers a city losing its Loyalty.
     assert!(!keeps(&deck, "praetorium"));
+}
+
+#[test]
+fn a_card_is_priced_beside_the_deck_held_when_it_was_listed() {
+    let mut g = one_amenity_short("strategos");
+    let ai = science_seat(true);
+    let now = ai.policy_outlook(&g, 0, GrandStrategy::Science);
+    let mut deck = ai.wanted_cards(&g, &now);
+    let listed = |g: &mut Game, deck: &mut Deck| {
+        ai.measure_the_legacy(g, &now, deck);
+        std::mem::take(&mut deck.beside_the_legacy)
+    };
+    let (early, late) = (listed(&mut g, &mut deck), listed(&mut g, &mut deck));
+    let mut cards: Vec<Name> = g.players[0].policies.iter().copied().collect();
+    let held = cards.clone();
+    cards.extend(["cryptography", LEGACY].map(Name::new));
+    let first: Vec<Option<f64>> = cards.iter().map(|card| early.get(*card)).collect();
+    assert!(first[cards.len() - 1] > Some(0.0), "{first:?}");
+    assert!(first.iter().flatten().any(|worth| *worth == 0.0));
+    // Every seat changes hands before the other list is read, and it is read backwards.
+    for policy in held {
+        g.apply(0, &Action::UnslotPolicy { policy }).unwrap();
+    }
+    g.apply(
+        0,
+        &Action::SlotPolicy {
+            policy: Name::new(LEGACY),
+        },
+    )
+    .unwrap();
+    let mut second: Vec<Option<f64>> = cards.iter().rev().map(|card| late.get(*card)).collect();
+    second.reverse();
+    assert_eq!(first, second);
+    assert_eq!(late.get(crate::name!("wars_of_religion")), None);
 }
 
 #[test]
@@ -173,9 +206,9 @@ fn legacy_protects_active_serfdom_and_stops_same_turn_thrash_with_off_list_cards
     // pass cannot swap them out and immediately back in on the same turn.
     deck.cards.push("natural_philosophy");
     let legacy = Name::new(LEGACY);
-    let legacy_worth = deck.beside_the_legacy[&legacy];
+    let legacy_worth = deck.beside_the_legacy.get(legacy).unwrap();
     deck.beside_the_legacy
-        .insert(crate::name!("natural_philosophy"), legacy_worth - 1.0);
+        .set(crate::name!("natural_philosophy"), legacy_worth - 1.0);
     assert!(
         AdvancedAi::outearns_the_claim(&now, &deck, "natural_philosophy", legacy),
         "Republican Legacy must block an off-list wanted card worth less than it so the deck does not thrash"
@@ -458,5 +491,44 @@ fn religion_founder_protects_simultaneum_and_scripture_from_builder_cards_orders
     assert!(
         f_serf < f_sim,
         "frozen rival preserves legacy Builder-ahead-of-Simultaneum ordering"
+    );
+}
+
+#[test]
+fn republican_legacy_spares_raid_card_during_imminent_major_pillage() {
+    let mut g = one_amenity_short("raid");
+    let enemy_cid = g.found_city_for(1, (14, 8), None);
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    g.at_war.insert((0, 1));
+    g.players[0]
+        .civics
+        .insert(crate::name!("military_training"));
+    let mine_pos = g
+        .nbrs((14, 8))
+        .into_iter()
+        .find(|p| g.map.get(*p).is_some_and(|t| !g.rules.is_water(t)))
+        .unwrap();
+    {
+        let tile = g.map.tiles.get_mut(&mine_pos).unwrap();
+        tile.owner_city = Some(enemy_cid);
+        tile.terrain = crate::name!("grassland");
+        tile.improvement = Some(crate::name!("mine"));
+        tile.pillaged = false;
+    }
+    g.players[0].explored.insert(mine_pos);
+    g.players[0].turn_visible.insert(mine_pos);
+    g.spawn_unit("knight", 0, mine_pos);
+    g.board_written();
+
+    let ai = science_seat(true);
+    let now = ai.policy_outlook(&g, 0, GrandStrategy::Science);
+    let mut deck = ai.wanted_cards(&g, &now);
+    deck.cards.insert(0, "raid");
+    ai.measure_the_legacy(&mut g, &now, &mut deck);
+    assert_eq!(
+        AdvancedAi::legacy_takes_the_seat(&deck, "raid"),
+        Some(false),
+        "Republican Legacy must not evict Raid while a unit stands ready to harvest enemy plunder"
     );
 }

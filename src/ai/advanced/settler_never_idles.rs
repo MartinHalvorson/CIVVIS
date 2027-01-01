@@ -682,7 +682,7 @@ impl AdvancedAi {
                 .shared
                 .exclusions
                 .as_ref()
-                .map(|(cities, _)| cities)
+                .map(|(cities, _)| &**cities)
                 .or(owned_city_exclusion.as_ref())
         } else {
             owned_city_exclusion.as_ref()

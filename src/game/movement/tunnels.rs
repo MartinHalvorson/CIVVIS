@@ -15,6 +15,8 @@
 //! board without a tunnel, which is most, pays one lookup a search.
 
 use super::*;
+use crate::world::Topology;
+use std::rc::Rc;
 
 /// `MOVEMENT_PORTAL_COST`, for a unit that goes in from ground without a road.
 const PORTAL_COST: f64 = 2.0;
@@ -22,6 +24,7 @@ const PORTAL_COST: f64 = 2.0;
 const KEPT_BOARDS: usize = 8;
 
 /// A mountain range that has a tunnel.
+#[derive(PartialEq)]
 struct Range {
     /// Its mountains, by tile index.
     peaks: Vec<u32>,
@@ -29,13 +32,20 @@ struct Range {
     doors: Vec<(u32, u32)>,
 }
 
-/// The tunnels of a board and what they join.
+/// The tunnels of a board and what they join. As long as a board has the same
+/// `Arc` of them, every trip leads where it did.
+#[derive(PartialEq)]
 pub(crate) struct Tunnels {
+    topology: Topology,
     /// The tunnels themselves, in map order.
     holes: Vec<u32>,
     ranges: Vec<Range>,
+    /// The tiles beside those ranges, none of them a mountain.
+    foot: Vec<u32>,
     /// By a tile beside a tunnel: the tunnel, and its range.
     beside: BTreeMap<u32, Vec<(u32, usize)>>,
+    /// The tiles beside a tunnel that are under water: no trip begins or ends there.
+    wet: Vec<u32>,
     /// For every tile, how many tiles away the nearest one beside a tunnel is.
     to_door: Vec<u8>,
     /// No trip is longer than this, in tiles.
@@ -45,7 +55,22 @@ pub(crate) struct Tunnels {
 struct KeptTunnels {
     grid: crate::world::TileGridWeak,
     tunnels: Option<Arc<Tunnels>>,
+    // A mountain range survives a change to a shore. Its exits do not.
+    exits: Option<Box<Exits>>,
 }
+
+struct Exits {
+    shape: (Topology, i32),
+    rules: u64,
+    from: BTreeMap<usize, Rc<[usize]>>,
+    room: usize,
+}
+
+// Bound both the number of lists (including empty lists) and their combined
+// length. Many small mountain ranges can have more doors than one long range
+// and still need less space for their exits.
+const KEPT_DOORS: usize = 128;
+const KEPT_DESTINATIONS: usize = 4096;
 
 thread_local! {
     static KEPT: std::cell::RefCell<Vec<KeptTunnels>> =
@@ -70,20 +95,55 @@ impl MovementTables {
 }
 
 impl Tunnels {
-    fn of(game: &Game) -> Option<Self> {
+    /// The tunnels of this board: those of `kept`, boards of the same size,
+    /// where they are still what one of them had.
+    fn of<'a>(game: &Game, mut kept: impl Iterator<Item = &'a Arc<Self>>) -> Option<Arc<Self>> {
         let tables = movement_tables(&game.rules);
-        let tiles = game.map.tiles.values().as_slice();
-        let holes: Vec<u32> = (0..tiles.len())
-            .filter(|&at| tables.is_tunnel(&tiles[at]))
-            .map(|at| at as u32)
-            .collect();
+        let mut holes = Vec::new();
+        for (at, tile) in game.map.tiles.values().as_slice().iter().enumerate() {
+            if tile.improvement.is_some() && tables.is_tunnel(tile) {
+                holes.push(at as u32);
+            }
+        }
         if holes.is_empty() {
             return None;
         }
+        if let Some(same) = kept.find(|kept| kept.holds_for(game, &holes)) {
+            debug_assert!(**same == Self::measured(game, holes));
+            return Some(Arc::clone(same));
+        }
+        Some(Arc::new(Self::measured(game, holes)))
+    }
+
+    /// Whether these are the tunnels at `holes`, in the same ranges and with
+    /// the same shore. The rest follows, and no other tile has a say in it.
+    fn holds_for(&self, game: &Game, holes: &[u32]) -> bool {
+        let tables = movement_tables(&game.rules);
+        let tiles = game.map.tiles.values().as_slice();
+        let is_peak = |&at: &u32| tables.is_peak(&tiles[at as usize]);
+        let is_water = |at: &&u32| tables.is_water(&tiles[**at as usize]);
+        let flat = matches!(self.topology, Topology::Cylinder | Topology::Rectangle)
+            && game.map.sphere().is_none();
+        flat && self.topology == game.map.topology
+            && self.holes == holes
+            && self
+                .ranges
+                .iter()
+                .all(|range| range.peaks.iter().all(is_peak))
+            && !self.foot.iter().any(is_peak)
+            && self.beside.keys().filter(is_water).eq(&self.wet)
+    }
+
+    fn measured(game: &Game, holes: Vec<u32>) -> Self {
+        let tables = movement_tables(&game.rules);
+        let tiles = game.map.tiles.values().as_slice();
         let mut tunnels = Self {
+            topology: game.map.topology,
             holes,
             ranges: Vec::new(),
+            foot: Vec::new(),
             beside: BTreeMap::new(),
+            wet: Vec::new(),
             to_door: vec![u8::MAX; tiles.len()],
             longest: 0,
         };
@@ -105,6 +165,9 @@ impl Tunnels {
                         if is_hole {
                             range.doors.push((near, peak));
                         }
+                        if !std::mem::replace(&mut seen[near as usize], true) {
+                            tunnels.foot.push(near);
+                        }
                     } else if !std::mem::replace(&mut seen[near as usize], true) {
                         range.peaks.push(near);
                     }
@@ -124,8 +187,10 @@ impl Tunnels {
             }
             tunnels.ranges.push(range);
         }
+        let is_water = |at: &u32| tables.is_water(&tiles[*at as usize]);
+        tunnels.wet = tunnels.beside.keys().copied().filter(is_water).collect();
         tunnels.measure_to_doors(game);
-        Some(tunnels)
+        tunnels
     }
 
     fn measure_to_doors(&mut self, game: &Game) {
@@ -147,12 +212,31 @@ impl Tunnels {
         }
     }
 
-    /// No way from the tile at `from` that goes through the mountains comes
-    /// within `range` tiles of the one at `to` in fewer steps: it leads to a
-    /// tunnel, takes one trip or more, and on from the last.
-    pub(in crate::game) fn fewest_steps(&self, from: usize, to: usize, range: i32) -> i32 {
-        let after = i32::from(self.to_door[to]) - range;
-        i32::from(self.to_door[from]) + 1 + after.max(0)
+    /// The fewest steps to `goal` from a tile that is `across` steps from it over the ground.
+    ///
+    /// A road by tunnel leads to an entrance, takes at least one trip
+    /// and continues from the exit. The last part of the lower bound
+    /// is the same at every tile in a search. For a goal off the board
+    /// only the trip itself was counted.
+    pub(in crate::game) fn fewest_steps_to(
+        &self,
+        goal: Option<usize>,
+        range: i32,
+    ) -> impl Fn(usize, i32) -> i32 + '_ {
+        let distance = self.to_door.as_slice();
+        let tail = goal.map(|to| 1 + (i32::from(distance[to]) - range).max(0));
+        move |from, across| match tail {
+            // No trip is shorter than its last part.
+            Some(after) if across <= after => across,
+            Some(after) => across.min(i32::from(distance[from]) + after),
+            None => across.min(1),
+        }
+    }
+
+    /// Whether a trip through the mountains can begin on this tile.
+    #[inline]
+    pub(in crate::game) fn is_door(&self, index: usize) -> bool {
+        self.to_door[index] == 0
     }
 
     /// No trip is longer than this, in tiles.
@@ -218,7 +302,8 @@ impl Game {
             let tables = movement_tables(&self.rules);
             let tiles = grid.values().as_slice();
             // What was found a few writes ago holds if none of them made or
-            // unmade a tunnel. Mountains themselves do not come and go.
+            // unmade a tunnel or moved the shore beside one. Mountains
+            // themselves do not come and go.
             let still = |board: &KeptTunnels| {
                 board.grid.same_shape(grid)
                     && grid
@@ -226,17 +311,24 @@ impl Game {
                         .is_some_and(|writes| {
                             writes.iter().all(|&(_, _, pos)| {
                                 pos.and_then(|pos| grid.index_of(pos)).is_some_and(|at| {
-                                    let was = board.tunnels.as_ref().is_some_and(|tunnels| {
-                                        tunnels.holes.binary_search(&(at as u32)).is_ok()
-                                    });
-                                    tables.is_tunnel(&tiles[at]) == was
+                                    let tile = &tiles[at];
+                                    let Some(tunnels) = &board.tunnels else {
+                                        return !tables.is_tunnel(tile);
+                                    };
+                                    let has = |tiles: &[u32]| tiles.contains(&(at as u32));
+                                    tables.is_tunnel(tile) == has(&tunnels.holes)
+                                        && (!tunnels.is_door(at)
+                                            || tables.is_water(tile) == has(&tunnels.wet))
                                 })
                             })
                         })
             };
             let tunnels = match kept.iter().position(still) {
                 Some(at) => kept[at].tunnels.clone(),
-                None => Tunnels::of(self).map(Arc::new),
+                None => {
+                    let alike = kept.iter().filter(|board| board.grid.same_shape(grid));
+                    Tunnels::of(self, alike.filter_map(|board| board.tunnels.as_ref()))
+                }
             };
             kept.truncate(KEPT_BOARDS - 1);
             kept.insert(
@@ -244,6 +336,7 @@ impl Game {
                 KeptTunnels {
                     grid: grid.weak_token(),
                     tunnels: tunnels.clone(),
+                    exits: None,
                 },
             );
             tunnels
@@ -266,18 +359,81 @@ impl Game {
     /// The tiles one trip takes `unit` to from the tile at index `from`, in
     /// map order. It says nothing of what stands there: ask that as of a
     /// neighbour. Whose mountains the tunnels are in does not matter.
+    #[inline]
     pub(in crate::game) fn ways_through(
         &self,
         tunnels: &Tunnels,
         unit: &Unit,
         from: usize,
     ) -> Vec<usize> {
-        if tunnels.to_door[from] != 0
+        self.tunnel_exits(tunnels, unit, from)
+            .as_deref()
+            .unwrap_or_default()
+            .to_vec()
+    }
+
+    /// A road search asks at every tile. Only set up the exit list at
+    /// the few tiles which actually touch a tunnel. A road only reads it,
+    /// so it can use the very slice the board keeps, even if another
+    /// movement query changes the most recently used board.
+    #[inline]
+    pub(in crate::game) fn tunnel_exits(
+        &self,
+        tunnels: &Tunnels,
+        unit: &Unit,
+        from: usize,
+    ) -> Option<Rc<[usize]>> {
+        if !tunnels.is_door(from)
             || movement_tables(&self.rules).unit_flags(unit.kind) & MOV_U_SEA != 0
         {
-            return Vec::new();
+            return None;
         }
-        self.ways_from(tunnels, from)
+        Some(self.ways_at_door(tunnels, from))
+    }
+
+    fn ways_at_door(&self, tunnels: &Tunnels, from: usize) -> Rc<[usize]> {
+        // A rival can search thousands of roads through the same few
+        // entrances. Keep their exits on the exact board that was read.
+        // Bound the space even if every door leads to every other one.
+        let map = &self.map;
+        if !matches!(map.topology, Topology::Cylinder | Topology::Rectangle)
+            || map.sphere().is_some()
+        {
+            return self.ways_from(tunnels, from).into();
+        }
+        KEPT.with_borrow_mut(|kept| {
+            let Some(board) = kept.first_mut().filter(|board| {
+                board.grid.matches(&map.tiles)
+                    && board
+                        .tunnels
+                        .as_deref()
+                        .is_some_and(|t| std::ptr::eq(t, tunnels))
+            }) else {
+                return self.ways_from(tunnels, from).into();
+            };
+            let shape = (map.topology, map.width);
+            let rules = self.rules.id();
+            let exits = board.exits.get_or_insert_with(|| {
+                Box::new(Exits {
+                    shape,
+                    rules,
+                    from: BTreeMap::new(),
+                    room: KEPT_DESTINATIONS,
+                })
+            });
+            if exits.shape != shape || exits.rules != rules {
+                return self.ways_from(tunnels, from).into();
+            }
+            if let Some(ways) = exits.from.get(&from) {
+                return ways.clone();
+            }
+            let ways: Rc<[usize]> = self.ways_from(tunnels, from).into();
+            if exits.from.len() < KEPT_DOORS && ways.len() <= exits.room {
+                exits.room -= ways.len();
+                exits.from.insert(from, ways.clone());
+            }
+            ways
+        })
     }
 
     /// The same for the Trader of a route, which no borders stop, from every
@@ -305,12 +461,13 @@ impl Game {
             return Vec::new();
         }
         let mut ways: Vec<usize> = Vec::new();
-        let mut entered: Vec<usize> = Vec::new();
+        // Tunnels::of records all the holes of one range together.
+        let mut entered = None;
         for &(_, range) in holes {
-            if entered.contains(&range) {
+            if entered == Some(range) {
                 continue;
             }
-            entered.push(range);
+            entered = Some(range);
             for &(door, _) in &tunnels.ranges[range].doors {
                 let to = door as usize;
                 if to != from

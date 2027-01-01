@@ -107,3 +107,17 @@ fn the_war_is_opened_kept_and_let_go() {
     knows(&mut g, 2, 70, 0);
     assert!(!ai.culture_leader_war_is_kept(&g, 0, 1), "it was overtaken");
 }
+
+#[test]
+fn a_crusader_leaves_the_war_to_the_others() {
+    let mut g = board(4, 60);
+    g.victory_conditions.religious = true;
+    g.players[0].religion = Some("Islam".into());
+    let mut ai = seat();
+    assert!(ai.space_race_to_fight(&g, 0, 1).is_some(), "on no crusade");
+    ai.victory_target = Some(VictoryTarget::Religion);
+    assert_eq!(ai.space_race_to_fight(&g, 0, 1), None);
+    assert!(!ai.culture_leader_bars_pact(&g, 0, 1));
+    g.victory_conditions.religious = false;
+    assert!(ai.space_race_to_fight(&g, 0, 1).is_some(), "it is closed");
+}

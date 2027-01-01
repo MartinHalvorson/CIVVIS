@@ -461,12 +461,7 @@ impl BasicAi {
         // O(|landmass| * |cities|) into O(1) bit checks. Sites compared with
         // each other below share a landmass, so plain distance is the rule.
         let spacing = g.founding_spacing(min_dist);
-        let mut city_excluded = crate::world::TileBits::with_capacity(tiles.len());
-        for city in g.cities.values() {
-            g.for_each_excluded_site(&spacing, city.pos, |idx| {
-                city_excluded.insert(idx);
-            });
-        }
+        let city_excluded = g.ruled_out_by_the_cities(&spacing);
         let mut sites = Vec::with_capacity(wanted);
         SettlerRulesFlags::with_rules(&g.rules, |rules_flags| {
             for index in landmass.iter() {
@@ -718,7 +713,6 @@ impl BasicAi {
                 seen_gen: Vec<u32>,
                 gen: u32,
                 frontier: VecDeque<(usize, i32)>,
-                city_excluded: Vec<u64>,
                 foreign_cities: Vec<u64>,
             }
             thread_local! {
@@ -728,7 +722,6 @@ impl BasicAi {
                             seen_gen: Vec::new(),
                             gen: 0,
                             frontier: VecDeque::new(),
-                            city_excluded: Vec::new(),
                             foreign_cities: Vec::new(),
                         })
                     };
@@ -751,6 +744,7 @@ impl BasicAi {
                 Vec::new()
             };
             let cached_nbrs = g.map.cached_neighbor_indices();
+            let city_excluded = g.ruled_out_by_the_cities(&spacing);
             let found = SettlerRulesFlags::with_rules(&g.rules, |rules_flags| {
                 PRACTICAL_FLOOD_SCRATCH.with(|cell| {
                     let mut scratch = cell.borrow_mut();
@@ -766,8 +760,6 @@ impl BasicAi {
                     }
                     let gen = scratch.gen;
                     scratch.frontier.clear();
-                    scratch.city_excluded.clear();
-                    scratch.city_excluded.resize(words, 0);
                     scratch.foreign_cities.clear();
                     scratch.foreign_cities.resize(words, 0);
                     for city in g.cities.values() {
@@ -779,16 +771,13 @@ impl BasicAi {
                             scratch.seen_gen[idx] = gen;
                             scratch.frontier.push_back((idx, 0));
                         }
-                        g.for_each_excluded_site(&spacing, city.pos, |idx| {
-                            scratch.city_excluded[idx >> 6] |= 1u64 << (idx & 63);
-                        });
                     }
                     while let Some((idx, steps)) = if shortest_routes {
                         scratch.frontier.pop_front()
                     } else {
                         scratch.frontier.pop_back()
                     } {
-                        if (scratch.city_excluded[idx >> 6] & (1u64 << (idx & 63))) == 0 {
+                        if !city_excluded.contains(idx) {
                             let tile = &tiles[idx];
                             if record_sig && examined_sig[idx] == 0 {
                                 examined_sig[idx] = tile_sig(rules_flags, tile);

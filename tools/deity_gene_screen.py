@@ -961,6 +961,72 @@ def field_check(profile: Profile, records: Sequence[GameRecord]) -> list[dict[st
     return out
 
 
+def compute_production_calibration(
+    profile: Profile | None,
+    field_checks: Sequence[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Derive live-vs-simulator Turn-100 Production calibration when `production_100` is tracked.
+
+    On `deity-no-diplo`, our simulated seat's Turn-100 Production runs ~45%
+    above the 29-game live Deity record (~133 vs 91.7/turn). Scaling raw
+    `t100_production` deltas by `live_mean / field_mean` puts Production gains
+    onto live-equivalent units while keeping raw deltas intact.
+    """
+    if profile is None or not profile.live_reference or "production_100" not in profile.live_reference:
+        return None
+    chk = next((item for item in field_checks if item.get("mark") == "production_100"), None)
+    if chk is None:
+        return None
+    field_mean = float(chk["field"])
+    live_mean = float(chk["live"])
+    if field_mean <= 0.0 or live_mean <= 0.0:
+        return None
+    drift_pct = 100.0 * (field_mean - live_mean) / live_mean
+    sim_to_live_scale = live_mean / field_mean
+    z = float(chk["z"])
+    drifted = bool(chk["off"])
+    return {
+        "mark": "production_100",
+        "label": str(chk["label"]),
+        "field_mean": field_mean,
+        "live_mean": live_mean,
+        "games": int(chk["games"]),
+        "live_games": int(chk["live_games"]),
+        "drift_pct": drift_pct,
+        "sim_to_live_scale": sim_to_live_scale,
+        "z": z,
+        "drifted": drifted,
+        "inflated": bool(drifted and field_mean > live_mean),
+    }
+
+
+def attach_calibrated_production(
+    results: Sequence[dict[str, Any]],
+    calibration: dict[str, Any] | None,
+) -> None:
+    """Attach `t100_production_calibrated` to each arm result when Turn-100 Production is calibrated."""
+    if not calibration:
+        return
+    scale = float(calibration["sim_to_live_scale"])
+    drift_pct = float(calibration["drift_pct"])
+    for item in results:
+        raw = (item.get("metrics") or {}).get("t100_production")
+        if not raw:
+            continue
+        ci_lo, ci_hi = raw["ci95"]
+        item["t100_production_calibrated"] = {
+            "sim_to_live_scale": scale,
+            "drift_pct": drift_pct,
+            "mean_on": float(raw["mean_on"]) * scale,
+            "mean_off": float(raw["mean_off"]) * scale,
+            "delta": float(raw["delta"]) * scale,
+            "se": float(raw["se"]) * scale,
+            "ci95": [float(ci_lo) * scale, float(ci_hi) * scale],
+            "z": float(raw["z"]),
+            "p_beneficial": float(raw["p_beneficial"]),
+        }
+
+
 def extract_game_records(path: Path) -> tuple[dict[str, Any], list[GameRecord]]:
     """Read a `gene_screen` JSONL file and extract per-game `GameRecord`s for measured seats."""
     header: dict[str, Any] | None = None
@@ -1232,7 +1298,8 @@ def summarize_records(records: Sequence[GameRecord], profile: Profile | None = N
         k: math.fsum(r.metrics[k] for r in records) / n
         for k in ALL_METRIC_KEYS
     }
-    return {
+    checks = field_check(profile, records) if profile else []
+    out: dict[str, Any] = {
         "games": n,
         "wins": wins,
         "eliminations": elims,
@@ -1242,8 +1309,12 @@ def summarize_records(records: Sequence[GameRecord], profile: Profile | None = N
         "rival_science_turn_median": _median_int(rival_sci_turns),
         "our_wins_by_victory": dict(sorted(our_by_vic.items())),
         "rival_wins_by_victory": dict(sorted(rival_by_vic.items())),
-        "field_check": field_check(profile, records) if profile else [],
+        "field_check": checks,
     }
+    prod_cal = compute_production_calibration(profile, checks)
+    if prod_cal is not None:
+        out["production_calibration"] = prod_cal
+    return out
 
 
 def _median_int(values: Sequence[int]) -> float | None:
@@ -2271,6 +2342,14 @@ def render_markdown(report: dict[str, Any]) -> str:
         if any(c["off"] for c in checks):
             lines.append("- ⚠ **This field no longer treats the seat as live rivals do.** Refit it before "
                          "arming or dropping a rule on these numbers (docs/CHEAT_SCALE.md).")
+    pcal = report.get("production_calibration") or (report.get("baseline_summary") or {}).get("production_calibration")
+    if pcal:
+        prefix = "- ⚠ " if pcal.get("drifted") else "- "
+        lines.append(
+            f"{prefix}**Turn-100 Production calibration:** field {pcal['field_mean']:.1f}/turn vs live "
+            f"{pcal['live_mean']:.1f}/turn ({pcal['drift_pct']:+.1f}%, z={pcal['z']:+.2f}; "
+            f"live-equivalent scale `{pcal['sim_to_live_scale']:.3f}x`)"
+        )
     bb = report.get("butterfly_bias")
     if bb:
         if bb.get("flagged"):
@@ -2424,6 +2503,16 @@ def render_markdown(report: dict[str, Any]) -> str:
                 f"{d['mean_off']:.{prec}f}{spec.unit} | {_fmt_delta(d)} | "
                 f"{100.0 * d['p_beneficial']:.1f}% |"
             )
+            if key == "t100_production" and item.get("t100_production_calibrated"):
+                cal = item["t100_production_calibrated"]
+                c_sign = "+" if cal["delta"] >= 0 else ""
+                c_lo, c_hi = cal["ci95"]
+                lines.append(
+                    f"| t100 Prod Δ (live-cal `{cal['sim_to_live_scale']:.2f}x`) | "
+                    f"{cal['mean_on']:.1f} | {cal['mean_off']:.1f} | "
+                    f"{c_sign}{cal['delta']:.1f} [{c_lo:+.1f}, {c_hi:+.1f}] (z={cal['z']:+.2f}) | "
+                    f"{100.0 * cal['p_beneficial']:.1f}% |"
+                )
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
@@ -3155,6 +3244,8 @@ def analyze_manifest(
         raise ValueError(f"unsupported manifest mode: {mode}")
 
     summary = rank_and_correlate(results)
+    prod_cal = (baseline_summary or {}).get("production_calibration")
+    attach_calibrated_production(summary["ranked_results"], prod_cal)
     confirm_blocks = (
         len(manifest["confirm_runs"])
         if manifest.get("confirm_runs")
@@ -3188,6 +3279,8 @@ def analyze_manifest(
         report["block_baselines"] = block_baselines
     if butterfly_bias is not None:
         report["butterfly_bias"] = butterfly_bias
+    if prod_cal is not None:
+        report["production_calibration"] = prod_cal
     return report
 
 
@@ -3246,6 +3339,9 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
             bootstrap_seed=args.bootstrap_seed,
         )
         summary = rank_and_correlate(results)
+        base_summary = summarize_records(all_recs, profile)
+        prod_cal = base_summary.get("production_calibration")
+        attach_calibrated_production(summary["ranked_results"], prod_cal)
         report = {
             "kind": "deity_gene_screen_report",
             "profile": profile.name,
@@ -3256,7 +3352,7 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
                 "start_seed": hdr.get("start_seed"),
                 "build": hdr.get("build"),
             },
-            "baseline_summary": summarize_records(all_recs, profile),
+            "baseline_summary": base_summary,
             "summary": {
                 "spearman_rho_prince_vs_deity": summary["spearman_rho_prince_vs_deity"],
                 "inversion_count": summary["inversion_count"],
@@ -3264,6 +3360,8 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
             },
             "results": summary["ranked_results"],
         }
+        if prod_cal is not None:
+            report["production_calibration"] = prod_cal
     elif args.baseline and args.arm:
         if not args.profile:
             raise SystemExit("--baseline/--arm requires --profile")

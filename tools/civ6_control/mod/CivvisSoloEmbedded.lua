@@ -259,7 +259,15 @@ do
 		local budget, deadline, decisionBudget, wallDeadline;
 		local wallTarget, lastFrame, scrolling;
 		local nextProbe, longWait;
-		local function checkpoint()
+		local function checkpoint(clockOnly)
+			-- A large copy checks the clocks between blocks. It still
+			-- costs the same amount of work towards Quick Turns.
+			if clockOnly then
+				if clock() >= deadline or (wallDeadline and (seconds() or 0) >= wallDeadline) then
+					co.yield();
+				end
+				return;
+			end
 			budget = budget - 1;
 			if budget <= 0 or (budget % 4 == 0 and clock() >= deadline) then
 				co.yield();
@@ -499,12 +507,13 @@ do
 			-- cannot extend the next batch. Restart after a clock jump.
 			local wall = seconds();
 			local busyFrame = math.min(dt, lastFrame or 0);
-			local window = math.max(0.018, math.min(0.036, math.max(draw, busyFrame / 2)));
-			-- At fewer than four updates a second a large attack can time
-			-- out waiting for draws. After 24 s of work on a stationary map
-			-- allow one sixth of the shorter of the last two frames, up to
-			-- 45 ms. Keep the UI clock deadline and the whole turn limit.
-			longWait = wall and not moving and working > 24 and working > frames / 4 and busyFrame > 6 * 0.036;
+			local window = math.max(0.018, math.min(slowSlice, math.max(draw, busyFrame / 2)));
+			-- A 200 ms draw plus planning can time out a large attack.
+			-- After 24 s, allow a sixth of the shorter of the last two
+			-- frames, up to 45 ms. Require both frames and the average
+			-- to leave more than the usual 36 ms at that fraction.
+			local slowFrame = 6 * slowSlice;
+			longWait = wall and not moving and working > 24 and working > frames * slowFrame and busyFrame > slowFrame;
 			if longWait then window = math.min(0.045, busyFrame / 6); end
 			nextProbe = limit - 32;
 			-- Give a moving map more frequent draws on a responsive

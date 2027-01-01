@@ -129,16 +129,19 @@ impl BasicAi {
                 Some((name, has_ranged, is_melee, spec.cost, power))
             })
             .collect();
-        let choose = |role: Option<bool>| -> Option<(u32, Name)> {
+        // Those of the wanted role, or else the others. Where none of the role can be
+        // bought, asking for each of them again would only say so once more.
+        let choose = |of_the_role: bool| -> Option<(u32, Name)> {
             let mut best: Option<(f64, f64, Name, u32)> = None;
             for cid in city_ids {
                 for &(name, has_ranged, is_melee, spec_cost, power) in &candidates {
-                    let matches_role = match role {
-                        Some(true) => has_ranged,
-                        Some(false) => is_melee,
-                        None => true,
-                    };
-                    if !matches_role {
+                    let has_the_role = if want_ranged { has_ranged } else { is_melee };
+                    if has_the_role != of_the_role {
+                        continue;
+                    }
+                    // A weaker one than the best so far is not bought at any
+                    // price, and the price is the dear question.
+                    if best.is_some_and(|(strongest, ..)| power <= strongest - 1e-9) {
                         continue;
                     }
                     // Current controllers budget the actual purchase quote.
@@ -147,7 +150,7 @@ impl BasicAi {
                     let price = if self.legacy_defender_purchases {
                         spec_cost * 4.0
                     } else {
-                        let Some(price) = g.unit_purchase_cost(pid, *cid, &name, "gold") else {
+                        let Some(price) = g.unit_purchase_cost(pid, *cid, name, "gold") else {
                             continue;
                         };
                         price
@@ -175,7 +178,7 @@ impl BasicAi {
             }
             best.map(|(_, _, unit, city)| (city, unit))
         };
-        let (city, unit) = match choose(Some(want_ranged)).or_else(|| choose(None)) {
+        let (city, unit) = match choose(true).or_else(|| choose(false)) {
             Some(choice) => choice,
             None => return false,
         };
@@ -312,9 +315,7 @@ impl BasicAi {
             let housing_need = (city.pop as f64 + 2.0 - g.city_housing(city)).max(0.0);
             let amenity_need = (-g.city_amenity_surplus(city)).max(0) as f64;
             for &(building, spec, available, is_granary) in &candidates {
-                if city.buildings.contains(&building) {
-                    continue;
-                }
+                // Nothing the city has already, or has on order, has a price.
                 let Some(price) = shop.gold_price_unless_ordered(building) else {
                     continue;
                 };

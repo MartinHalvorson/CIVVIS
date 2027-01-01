@@ -56,18 +56,21 @@ const MAX_STEP_TILES: usize = 16;
 
 /// Relative weights for instant era-scaled pillage yields and tactical denial.
 const WEIGHT_SCIENCE: f64 = 2.2;
+const WEIGHT_SCIENCE_DEFICIT: f64 = 3.2;
 const WEIGHT_CULTURE: f64 = 1.6;
 const WEIGHT_GOLD: f64 = 1.2;
 const WEIGHT_FAITH: f64 = 1.0;
 const WEIGHT_FAITH_LANE: f64 = 1.6;
 const WEIGHT_HEAL: f64 = 1.4;
 const BONUS_DISTRICT_DENIAL: f64 = 55.0;
+const BONUS_STACKED_DISTRICT_BUILDING: f64 = 22.0;
 const BONUS_RACE_DISTRICT_DENIAL: f64 = 80.0;
 const BONUS_STRATEGIC_RESOURCE: f64 = 35.0;
 const BONUS_IMPROVEMENT_DENIAL: f64 = 10.0;
 const BONUS_SAME_TURN_PILLAGE: f64 = 25.0;
 const PENALTY_WAIT_ONE_TURN: f64 = 10.0;
 const PENALTY_STEP_DISTANCE: f64 = 6.0;
+const TECH_DEFICIT_RAID_BOOST: usize = 5;
 
 #[derive(Clone, Copy, Debug)]
 struct PillageScore {
@@ -163,51 +166,89 @@ impl AdvancedAi {
         let mut step_candidates = Vec::new();
         let mut targeted_tiles = BTreeSet::new();
         for uid in land_candidates {
-            let Some(unit) = g.units.get(&uid) else {
+            let Some((origin, unit_kind)) = g.units.get(&uid).map(|u| (u.pos, u.kind)) else {
                 continue;
             };
-            let origin = unit.pos;
             if Self::major_war_pillageable(g, pid, origin) {
-                let score = self.score_war_pillage_tile(g, pid, uid, origin);
-                if score.value > 0.0 {
-                    if g.can_unit_pillage(pid, unit) {
-                        let post_hp = (unit.hp + score.heal).min(100);
+                let mut pillaged_any = false;
+                for _ in 0..6 {
+                    if !Self::major_war_pillageable(g, pid, origin) {
+                        break;
+                    }
+                    let Some(cur) = g.units.get(&uid) else {
+                        break;
+                    };
+                    let score = self.score_war_pillage_tile(g, pid, uid, origin);
+                    if score.value <= 0.0 || !g.can_unit_pillage(pid, cur) {
+                        break;
+                    }
+                    let post_hp = (cur.hp + score.heal).min(100);
+                    let danger_field = self.ensure_war_pillage_field(g, pid, &mut field);
+                    let here = danger_field.danger(origin, uid);
+                    let upper = danger_field.upper_danger(origin, uid);
+                    let is_heal = score.heal > 0 && cur.hp <= HEAL_NEEDED_CEILING;
+                    let share = if is_heal {
+                        HEAL_DANGER_SHARE
+                    } else {
+                        IN_PLACE_DANGER_SHARE
+                    };
+                    let upper_share = if is_heal { 1.0 } else { IN_PLACE_UPPER_SHARE };
+                    let safe = here < f64::from(post_hp) * share
+                        && upper < f64::from(post_hp) * upper_share;
+                    let lifesaver =
+                        is_heal && here >= f64::from(cur.hp) && here < f64::from(post_hp);
+                    if !(safe || lifesaver) || g.apply(pid, &Action::Pillage { unit: uid }).is_err()
+                    {
+                        break;
+                    }
+                    pillaged_any = true;
+                    targeted_tiles.insert(origin);
+                    if let Some(now) = g.units.get(&uid) {
+                        let score_val = score.value;
+                        let score_heal = score.heal;
+                        think!(self.journal(), Military, Decision,
+                            "{} pillages {} at {:?}", plain(now.kind.as_str()), Self::pillage_target_name(g, origin), origin;
+                            "war pillage scores {score_val:.0} (heal {score_heal}, danger {here:.0}/{post_hp} hp)");
+                    }
+                }
+
+                if pillaged_any {
+                    let Some(now) = g.units.get(&uid) else {
+                        reserved.insert(uid);
+                        continue;
+                    };
+                    if now.moves_left <= 0.0 {
+                        reserved.insert(uid);
+                        continue;
+                    }
+                    // If additional unpillaged buildings/district remain under the
+                    // unit after movement fell below pillage cost, hold the tile
+                    // when safe so the fallback unit loop does not wander off a
+                    // half-harvested Campus or Industrial Zone.
+                    if allow_step_raids
+                        && Self::major_war_pillageable(g, pid, origin)
+                        && !g.rules.units[now.kind].has_ranged_attack()
+                        && !self.active_siege_member(g, pid, uid)
+                    {
+                        let rem = self.score_war_pillage_tile(g, pid, uid, origin);
                         let danger_field = self.ensure_war_pillage_field(g, pid, &mut field);
                         let here = danger_field.danger(origin, uid);
                         let upper = danger_field.upper_danger(origin, uid);
-                        let is_heal = score.heal > 0 && unit.hp <= HEAL_NEEDED_CEILING;
-                        let share = if is_heal {
-                            HEAL_DANGER_SHARE
-                        } else {
-                            IN_PLACE_DANGER_SHARE
-                        };
-                        let upper_share = if is_heal { 1.0 } else { IN_PLACE_UPPER_SHARE };
-                        let safe = here < f64::from(post_hp) * share
-                            && upper < f64::from(post_hp) * upper_share;
-                        let lifesaver =
-                            is_heal && here >= f64::from(unit.hp) && here < f64::from(post_hp);
-                        if (safe || lifesaver)
-                            && g.apply(pid, &Action::Pillage { unit: uid }).is_ok()
+                        if rem.value >= STEP_RAID_MIN_SCORE
+                            && here < f64::from(now.hp) * IN_PLACE_DANGER_SHARE
+                            && upper < f64::from(now.hp) * IN_PLACE_UPPER_SHARE
                         {
-                            targeted_tiles.insert(origin);
-                            if let Some(now) = g.units.get(&uid) {
-                                let score_val = score.value;
-                                let score_heal = score.heal;
-                                think!(self.journal(), Military, Decision,
-                                    "{} pillages {} at {:?}", plain(now.kind.as_str()), Self::pillage_target_name(g, origin), origin;
-                                    "war pillage scores {score_val:.0} (heal {score_heal}, danger {here:.0}/{post_hp} hp)");
-                                if now.moves_left <= 0.0 {
-                                    reserved.insert(uid);
-                                }
-                            } else {
-                                reserved.insert(uid);
-                            }
+                            self.base.fortify_or_stop(g, pid, uid);
+                            reserved.insert(uid);
                             continue;
                         }
-                    } else if allow_step_raids
-                        && !g.rules.units[unit.kind].has_ranged_attack()
-                        && !self.active_siege_member(g, pid, uid)
+                    }
+                } else {
+                    let score = self.score_war_pillage_tile(g, pid, uid, origin);
+                    if allow_step_raids
                         && score.value >= HOLD_PRIZE_MIN_VALUE
+                        && !g.rules.units[unit_kind].has_ranged_attack()
+                        && !self.active_siege_member(g, pid, uid)
                         && !Self::near_enemy_fortification(g, pid, origin, 2)
                     {
                         let danger_field = self.ensure_war_pillage_field(g, pid, &mut field);
@@ -451,30 +492,49 @@ impl AdvancedAi {
         // queue `PILLAGE` behind `MOVE_TO` in the same host frame. On a native
         // simulator board (`host_observed.is_empty()`), execute immediately if
         // movement remains; otherwise reserve the unit on its prize.
-        if g.host_observed.is_empty()
-            && g.units
-                .get(&uid)
-                .is_some_and(|u| g.can_unit_pillage(pid, u))
-            && g.apply(pid, &Action::Pillage { unit: uid }).is_ok()
-        {
-            if let Some(now) = g.units.get(&uid) {
-                think!(self.journal(), Military, Decision,
-                    "{} rides onto {:?} and pillages {}", plain(now.kind.as_str()), target, Self::pillage_target_name(g, target);
-                    "war raid scores {net:.0} with safe reply"; target);
-                if now.moves_left <= 0.0 {
+        if g.host_observed.is_empty() {
+            let mut pillaged_layers = 0usize;
+            for layer in 0..5 {
+                if !Self::major_war_pillageable(g, pid, target) {
+                    break;
+                }
+                let Some(cur) = g.units.get(&uid) else {
+                    break;
+                };
+                if !g.can_unit_pillage(pid, cur) {
+                    break;
+                }
+                if layer > 0 {
+                    let rem = self.score_war_pillage_tile(g, pid, uid, target);
+                    if rem.value <= 0.0 {
+                        break;
+                    }
+                }
+                if g.apply(pid, &Action::Pillage { unit: uid }).is_err() {
+                    break;
+                }
+                pillaged_layers += 1;
+            }
+            if pillaged_layers > 0 {
+                if let Some(now) = g.units.get(&uid) {
+                    think!(self.journal(), Military, Decision,
+                        "{} rides onto {:?} and pillages {}", plain(now.kind.as_str()), target, Self::pillage_target_name(g, target);
+                        "war raid scores {net:.0} ({pillaged_layers} layer(s)) with safe reply"; target);
+                    if now.moves_left <= 0.0 || Self::major_war_pillageable(g, pid, target) {
+                        reserved.insert(uid);
+                    }
+                } else {
                     reserved.insert(uid);
                 }
-            } else {
-                reserved.insert(uid);
+                return;
             }
-        } else {
-            if let Some(now) = g.units.get(&uid) {
-                think!(self.journal(), Military, Decision,
-                    "{} steps onto {:?} to pillage {}", plain(now.kind.as_str()), target, Self::pillage_target_name(g, target);
-                    "war raid scores {net:.0}; pillage runs once settled on the tile"; target);
-            }
-            reserved.insert(uid);
         }
+        if let Some(now) = g.units.get(&uid) {
+            think!(self.journal(), Military, Decision,
+                "{} steps onto {:?} to pillage {}", plain(now.kind.as_str()), target, Self::pillage_target_name(g, target);
+                "war raid scores {net:.0}; pillage runs once settled on the tile"; target);
+        }
+        reserved.insert(uid);
     }
 
     /// True when `pos` is a pillageable district or improvement belonging to a
@@ -521,6 +581,13 @@ impl AdvancedAi {
             Some(VictoryTarget::Religion | VictoryTarget::Culture) => WEIGHT_FAITH_LANE,
             _ => WEIGHT_FAITH,
         };
+        let science_weight = if self.plays_planning_rules()
+            && self.science_tech_deficit(g, pid) >= TECH_DEFICIT_RAID_BOOST
+        {
+            WEIGHT_SCIENCE_DEFICIT
+        } else {
+            WEIGHT_SCIENCE
+        };
         let mut value = 0.0;
         let mut heal = 0i32;
 
@@ -539,7 +606,7 @@ impl AdvancedAi {
             }
             let amount = g.scaled_pillage_amount(pid, kind, base);
             value += match kind {
-                "science" => amount * WEIGHT_SCIENCE,
+                "science" => amount * science_weight,
                 "culture" => amount * WEIGHT_CULTURE,
                 "gold" => amount * WEIGHT_GOLD,
                 "faith" => amount * faith_weight,
@@ -591,8 +658,26 @@ impl AdvancedAi {
             }
             // Pillaging a specialty district denies its yields, forces repair,
             // and drops city defense strength once the district tile itself
-            // is pillaged.
+            // is pillaged. Stacked unpillaged buildings yield sequential
+            // full-district plunders on the same tile.
             value += BONUS_DISTRICT_DENIAL;
+            if self.plays_planning_rules() {
+                if let Some(city) = tile.owner_city.and_then(|cid| g.cities.get(&cid)) {
+                    let unpillaged_buildings = city
+                        .buildings
+                        .iter()
+                        .filter(|&&b| {
+                            !city.pillaged_buildings.contains(&b)
+                                && g.rules
+                                    .buildings
+                                    .get(b)
+                                    .and_then(|bs| bs.district)
+                                    .is_some_and(|d| g.district_family(d) == family)
+                        })
+                        .count();
+                    value += unpillaged_buildings.min(3) as f64 * BONUS_STACKED_DISTRICT_BUILDING;
+                }
+            }
             if let Some(rival) = owner {
                 let family_str = family.as_str();
                 if (matches!(family_str, "spaceport" | "campus")
@@ -678,6 +763,241 @@ impl AdvancedAi {
                     .or_else(|| tile.district.map(|dist| plain(dist.as_str())))
             })
             .unwrap_or_else(|| "a tile".to_string())
+    }
+
+    /// How many technologies `pid` trails the furthest-ahead met living major.
+    pub(in crate::ai::advanced) fn science_tech_deficit(&self, g: &Game, pid: usize) -> usize {
+        let ours = g.players.get(pid).map_or(0, |p| p.techs.len());
+        let best_met = g
+            .players
+            .iter()
+            .filter(|other| {
+                other.id != pid
+                    && other.alive
+                    && other.is_major()
+                    && !g.same_team(pid, other.id)
+                    && g.has_met(pid, other.id)
+            })
+            .map(|other| other.techs.len())
+            .max()
+            .unwrap_or(ours);
+        best_met.saturating_sub(ours)
+    }
+
+    /// True when `pos` yields non-heal instant plunder (`science`, `culture`,
+    /// `gold`, or `faith`) that `Raid` / `Total War` multiplies by `+50%`.
+    fn tile_has_non_heal_plunder(g: &Game, pid: usize, pos: Pos) -> bool {
+        let Some(tile) = g.map.get(pos) else {
+            return false;
+        };
+        if let Some(improvement) = tile.improvement {
+            let Some(spec) = g.rules.improvements.get(improvement) else {
+                return false;
+            };
+            if spec.plunder_type.as_deref().is_some_and(|kind| {
+                !matches!(kind, "" | "none" | "heal") && spec.plunder_amount > 0.0
+            }) {
+                return true;
+            }
+            return spec.bonus_pillage.iter().any(|(ability, bonus)| {
+                g.has_ability(pid, ability)
+                    && !matches!(bonus.yield_type.as_str(), "" | "none" | "heal")
+                    && bonus.amount > 0.0
+            });
+        }
+        if let Some(district) = tile.district {
+            let own = &g.rules.districts[district];
+            let family = g.district_family(district);
+            let spec = if own.plunder_type.is_some() {
+                own
+            } else {
+                &g.rules.districts[family]
+            };
+            return spec.plunder_type.as_deref().is_some_and(|kind| {
+                !matches!(kind, "" | "none" | "heal") && spec.plunder_amount > 0.0
+            });
+        }
+        false
+    }
+
+    /// True when at least one healthy military unit of `pid` can safely
+    /// execute a yield-bearing ground pillage or coastal raid this turn.
+    pub(in crate::ai::advanced) fn has_imminent_yield_pillage(&self, g: &Game, pid: usize) -> bool {
+        if !g.at_war_with_a_major(pid) {
+            return false;
+        }
+        let mut field: Option<DangerField> = None;
+        for uid in g.player_unit_ids(pid) {
+            if self.defend_hold_plan.posts.contains_key(&uid)
+                || self.guard_is_bound_to_any_settler(uid)
+            {
+                continue;
+            }
+            let unit = &g.units[&uid];
+            if unit.moves_left <= 0.0
+                || unit.acted
+                || unit.linked_to.is_some()
+                || unit.hp < 60
+                || g.is_embarked(unit)
+            {
+                continue;
+            }
+            let spec = &g.rules.units[unit.kind];
+            if spec.class != "military" || spec.domain.as_deref() == Some("air") {
+                continue;
+            }
+            if Self::is_lone_city_garrison(g, pid, uid, unit.pos) {
+                continue;
+            }
+            if spec.domain.as_deref() == Some("sea") {
+                if spec.promotion_class == "naval_raider"
+                    || (spec.promotion_class == "naval_melee" && g.has_ability(pid, "knarr"))
+                {
+                    let has_coastal = g.nbrs(unit.pos).into_iter().any(|pos| {
+                        g.raid_would_plunder(pid, unit, pos)
+                            && Self::major_war_pillageable(g, pid, pos)
+                            && Self::tile_has_non_heal_plunder(g, pid, pos)
+                    });
+                    if has_coastal {
+                        let df = self.ensure_war_pillage_field(g, pid, &mut field);
+                        if g.raids_at_no_cost(unit)
+                            || (df.danger(unit.pos, uid)
+                                < f64::from(unit.hp) * IN_PLACE_DANGER_SHARE
+                                && df.upper_danger(unit.pos, uid) < f64::from(unit.hp))
+                        {
+                            return true;
+                        }
+                    }
+                }
+                continue;
+            }
+            if spec.is_melee_capable() && Self::adjacent_to_capturable_city(g, pid, unit.pos) {
+                continue;
+            }
+            if Self::major_war_pillageable(g, pid, unit.pos)
+                && Self::tile_has_non_heal_plunder(g, pid, unit.pos)
+                && g.can_unit_pillage(pid, unit)
+            {
+                let df = self.ensure_war_pillage_field(g, pid, &mut field);
+                if df.danger(unit.pos, uid) < f64::from(unit.hp) * IN_PLACE_DANGER_SHARE
+                    && df.upper_danger(unit.pos, uid) < f64::from(unit.hp) * IN_PLACE_UPPER_SHARE
+                {
+                    return true;
+                }
+            }
+            if spec.siege
+                || spec.has_ranged_attack()
+                || unit.hp < STEP_RAID_MIN_HP
+                || self.active_siege_member(g, pid, uid)
+            {
+                continue;
+            }
+            let pillage_cost = g.pillage_price(unit).min(g.unit_max_moves(uid));
+            for adj in g.nbrs(unit.pos) {
+                if !Self::major_war_pillageable(g, pid, adj)
+                    || !Self::tile_has_non_heal_plunder(g, pid, adj)
+                    || g.map.get(adj).is_none_or(|t| g.rules.is_water(t))
+                {
+                    continue;
+                }
+                let step_cost = g.step_cost_for(uid, unit.pos, adj);
+                if unit.moves_left - step_cost + 1e-9 < pillage_cost {
+                    continue;
+                }
+                let df = self.ensure_war_pillage_field(g, pid, &mut field);
+                if df.danger(adj, uid) < f64::from(unit.hp) * SAME_TURN_STEP_DANGER_SHARE
+                    && df.upper_danger(adj, uid) < f64::from(unit.hp) * SAME_TURN_STEP_UPPER_SHARE
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// On an open policy-deck turn during a major war with no home threat,
+    /// slot `Total War` (or `Raid`) into an open slot or in place of a routine
+    /// filler Military card whenever a unit can harvest yield plunder this turn.
+    pub(in crate::ai::advanced) fn slot_raid_card_for_active_pillage(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) {
+        if !self.plays_planning_rules()
+            || self.base.minor
+            || self.base.barb
+            || g.policy_deck_closed(pid)
+            || !g.at_war_with_a_major(pid)
+            || plan.strategy == GrandStrategy::Recovery
+            || plan.threatened_city.is_some()
+        {
+            return;
+        }
+        let total_war = crate::name!("total_war");
+        let raid = crate::name!("raid");
+        if g.players[pid].policies.contains(&total_war) || g.players[pid].policies.contains(&raid) {
+            return;
+        }
+        let wanted = if g.policy_available(pid, total_war) {
+            total_war
+        } else if g.policy_available(pid, raid) {
+            raid
+        } else {
+            return;
+        };
+        if !self.has_imminent_yield_pillage(g, pid) {
+            return;
+        }
+        if g.apply(pid, &Action::SlotPolicy { policy: wanted }).is_ok() {
+            think!(self.journal(), Policies, Decision,
+                "Slotting {} for active wartime pillaging", plain(&wanted);
+                "+50% instant pillage yields on reachable enemy districts and improvements");
+            return;
+        }
+        let building_navy = g.player_city_ids(pid).into_iter().any(|cid| {
+            matches!(
+                g.cities[&cid].queue.first(),
+                Some(Item::Unit { unit })
+                    if g.rules.units.get(*unit).and_then(|s| s.domain.as_deref()) == Some("sea")
+            )
+        });
+        let rich_treasury = g.players[pid].gold >= 200.0 && g.players[pid].gold_per_turn >= 20.0;
+        let donors = [
+            "survey",
+            "discipline",
+            "strategos",
+            "after_action_reports",
+            "press_gangs",
+            "military_research",
+            "logistics",
+            "conscription",
+        ];
+        for donor_str in donors {
+            if donor_str == "press_gangs" && building_navy {
+                continue;
+            }
+            if donor_str == "conscription" && !rich_treasury {
+                continue;
+            }
+            let donor = Name::new(donor_str);
+            if !g.players[pid].policies.contains(&donor)
+                || g.rules.policies.get(donor).map(|p| p.slot.as_str()) != Some("military")
+            {
+                continue;
+            }
+            if g.apply(pid, &Action::UnslotPolicy { policy: donor })
+                .is_ok()
+            {
+                if g.apply(pid, &Action::SlotPolicy { policy: wanted }).is_ok() {
+                    think!(self.journal(), Policies, Decision,
+                        "Swapping {} for {} during active pillage window", plain(&donor), plain(&wanted);
+                        "+50% pillage yields outearns routine military filler");
+                    return;
+                }
+                let _ = g.apply(pid, &Action::SlotPolicy { policy: donor });
+            }
+        }
     }
 }
 

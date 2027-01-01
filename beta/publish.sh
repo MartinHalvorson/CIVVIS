@@ -296,7 +296,25 @@ if command -v wasm-opt >/dev/null; then
   # or store itself. It holds of this module: its first 1,024 bytes are the far
   # end of the stack, a megabyte deep. Without it Binaryen must allow for an
   # address that wraps round to them.
-  shrink=(wasm-opt -O3 -ocimfs=0 --low-memory-unused "$raw_wasm")
+  #
+  # Nearly twenty thousand places in the engine call for the message of a crash
+  # that no game comes to. They stop it without one: less for a browser to
+  # compile, 3% of the engine's work to turn 15 and half a percent of a whole
+  # game's, and 1.6% less to download, the same games (tools/engine_checks.mjs).
+  # It goes first: wasm-opt is what puts the stop in place of each call.
+  # --- the engine's checks: tools/test_engine_checks.py runs from here ---
+  to_shrink="$raw_wasm"
+  if [ "${CIVVIS_ENGINE_CHECKS:-1}" = 0 ]; then
+    echo "   CIVVIS_ENGINE_CHECKS=0: the engine's own checks keep their messages"
+  elif ! command -v node >/dev/null; then
+    echo "   node is not installed; the engine's own checks keep their messages"
+  elif node "$repo_root/tools/engine_checks.mjs" "$raw_wasm" "$scratch/checks.wasm"; then
+    to_shrink="$scratch/checks.wasm"
+  else
+    echo "::warning::the engine's own checks could not be found; it is published with a message for each and is 1.6% larger (tools/engine_checks.mjs)"
+  fi
+  # --- to here ---
+  shrink=(wasm-opt -O3 -ocimfs=0 --low-memory-unused "$to_shrink")
   if [ -n "$symbols_out" ]; then
     # The printing pass leaves the optimized module byte-for-byte unchanged.
     # Its indexes name the final functions, after inlining and reordering.
@@ -1194,20 +1212,20 @@ else
   echo "   node is not installed; no baked openings (a first visit waits for the engine)"
 fi
 
-# A first visit's engine, in two parts: its world plays once the first is in,
-# seven tenths of the download, and the second is fetched behind it
-# (`engine_halves.mjs`, "worker.js", "an engine in two parts"). The functions
-# an opening uses are counted on the worlds baked above, so this comes after
+# A first visit's engine, in parts: its world plays once the first is in,
+# two fifths of the download, and the others are fetched behind it
+# (`engine_halves.mjs`, "worker.js", "an engine in parts"). The code an
+# opening uses is counted on the worlds baked above, so this comes after
 # them; it writes the parts' addresses into shim.js, so before cache_bust. The
 # engine itself is left as it is, and a visit that holds one is sent no part.
 # A failure costs only the head start: a first visit waits for all of it.
 # `CIVVIS_ENGINE_HALVES=0` leaves the step out.
 if [ "${CIVVIS_ENGINE_HALVES:-1}" != "0" ] && command -v node >/dev/null \
     && grep -q "const ENGINE_HALVES = null;" "$out/shim.js"; then
-  echo "==> the engine in two parts, for a first visit"
+  echo "==> the engine in parts, for a first visit"
   cp "$out/shim.js" "$out/shim.js.before-halves"
   node "$repo_root/beta/engine_halves.mjs" "$out" "${commit_ref:+$engine_cache}" || {
-    echo "::warning::the engine could not be had in two parts; a first visit waits for all of it (beta/engine_halves.mjs)"
+    echo "::warning::the engine could not be had in parts; a first visit waits for all of it (beta/engine_halves.mjs)"
     rm -rf "$out/assets/engine-halves"
     cp "$out/shim.js.before-halves" "$out/shim.js"
   }
@@ -1233,6 +1251,8 @@ if [ "${CIVVIS_ENGINE_DELTAS:-1}" != "0" ] && command -v node >/dev/null \
   }
   rm -f "$out/shim.js.before-deltas"
 fi
+# What engine_halves.mjs leaves for that step, where it was left out or failed.
+rm -f "$out/assets/engine-halves/stretches"
 
 # Strip comments, whitespace and redundant syntax from shim.js, and fully
 # minify worker.js right before cache_bust.py carries worker.js into shim.js
@@ -1294,7 +1314,7 @@ fi
 # The baked openings are a bank a visit takes one file of, so they are left
 # out here and the largest is added to the count below; bake_openings.mjs
 # has written their brotli copies itself. The engine's differences are left
-# out too, and its two parts: a visit takes one or the other in place of the
+# out too, and its parts: a visit takes one or the other in place of the
 # engine, never beside it.
 viewer_files() {
   { find "$out/civvis.wasm" "$out/index.html" "$out/shim.js" "$out/worker.js" "$out/assets" \
@@ -1311,7 +1331,7 @@ page_files() {
     done
   done
 }
-# What only the packing below needs: the engine's two parts.
+# What only the packing below needs: the engine's parts.
 engine_part_files() {
   [ ! -d "$out/assets/engine-halves" ] || find "$out/assets/engine-halves" -type f -name '*.wasm'
 }
@@ -1509,7 +1529,7 @@ done < <(find "$out" -type f -exec wc -c {} +)
 delta_count=0
 delta_bytes=0
 if [ -d "$out/assets/engine-deltas" ]; then
-  delta_count=$(find "$out/assets/engine-deltas" -type f -name '*.bin.gz' | wc -l | tr -d ' ')
+  delta_count=$(find "$out/assets/engine-deltas" -type f -name '*.bin.gz' ! -name '*.*.bin.gz' | wc -l | tr -d ' ')
   delta_bytes=$(find "$out/assets/engine-deltas" -type f -name '*.bin.gz' -exec wc -c {} + 2>/dev/null \
     | awk '$2 != "total" { sum += $1 } END { print sum + 0 }')
 fi
@@ -1558,7 +1578,7 @@ if [ -f "$out/civvis.wasm.br" ]; then
   fi
 fi
 for part in "$out"/assets/engine-halves/*.wasm.br; do
-  [ ! -f "$part" ] || echo "  a part      $(printf "%'d" "$(wc -c < "$part" | tr -d ' ')") bytes brotli, of the engine a first visit takes in two"
+  [ ! -f "$part" ] || echo "  a part      $(printf "%'d" "$(wc -c < "$part" | tr -d ' ')") bytes brotli, of the engine as a first visit takes it"
 done
 echo "  download    $(printf "%'d" "$download_bytes") bytes for the whole game page"
 echo "  bundle      $(printf "%'d" "$bundle_bytes") bytes on disk"

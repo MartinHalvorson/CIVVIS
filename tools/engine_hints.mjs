@@ -91,35 +91,42 @@ export function sections(bytes) {
   return found;
 }
 
+/// Past one instruction; gives back what it begins with. `called` is told
+/// which function a direct call is of.
+export function step(reader, called = () => {}) {
+  const op = reader.byte();
+  if (op === 0x10 || op === 0x12) called(reader.number());                             // calls
+  else if (op === 0x02 || op === 0x03 || op === 0x04 || op === 0x0c || op === 0x0d     // block, loop, if, br, br_if
+    || (op >= 0x20 && op <= 0x26) || (op >= 0x3f && op <= 0x42)                        // variables, tables, memory's size, whole numbers
+    || op === 0xd0 || op === 0xd2) reader.skip();
+  else if (op === 0x11 || op === 0x13) reader.skip(2);                                 // indirect calls
+  else if (op === 0x0e) reader.skip(reader.number() + 1);                              // br_table
+  else if (op === 0x1c) reader.skip(reader.number());                                  // select of a type
+  else if (op >= 0x28 && op <= 0x3e) reader.place();                                   // loads and stores
+  else if (op === 0x43) reader.at += 4;
+  else if (op === 0x44) reader.at += 8;
+  else if (op === 0xfc) {
+    const which = reader.number();
+    if (which === 8 || which === 10 || which === 12 || which === 14) reader.skip(2);
+    else if (which > 7 && which <= 17) reader.skip();
+    else if (which > 17) throw new Error(`an instruction this does not know: fc ${which}`);
+  } else if (op === 0xfd) {
+    const which = reader.number();
+    if (which <= 11 || which === 92 || which === 93) reader.place();
+    else if (which === 12 || which === 13) reader.at += 16;
+    else if (which >= 21 && which <= 34) reader.at += 1;
+    else if (which >= 84 && which <= 91) { reader.place(); reader.at += 1; }
+  } else if (!(op <= 0x01 || op === 0x05 || op === 0x0b || op === 0x0f || op === 0x1a || op === 0x1b
+    || (op >= 0x45 && op <= 0xc4) || op === 0xd1)) throw new Error(`an instruction this does not know: ${op.toString(16)}`);
+  return op;
+}
+
 /// Tells `seen` where each `if` and `br_if` of one body begins, and `called`
 /// which function each of its direct calls is of (beta/engine_halves.mjs).
-export function branches(reader, end, seen, called = () => {}) {
+export function branches(reader, end, seen, called) {
   while (reader.at < end) {
-    const at = reader.at, op = reader.byte();
-    if (op === 0x04 || op === 0x0d) { reader.skip(); seen(at); }                       // if, br_if
-    else if (op === 0x10 || op === 0x12) called(reader.number());                      // calls
-    else if (op === 0x02 || op === 0x03 || op === 0x0c                                 // block, loop, br
-      || (op >= 0x20 && op <= 0x26) || (op >= 0x3f && op <= 0x42)                      // variables, tables, memory's size, whole numbers
-      || op === 0xd0 || op === 0xd2) reader.skip();
-    else if (op === 0x11 || op === 0x13) reader.skip(2);                               // indirect calls
-    else if (op === 0x0e) reader.skip(reader.number() + 1);                            // br_table
-    else if (op === 0x1c) reader.skip(reader.number());                                // select of a type
-    else if (op >= 0x28 && op <= 0x3e) reader.place();                                 // loads and stores
-    else if (op === 0x43) reader.at += 4;
-    else if (op === 0x44) reader.at += 8;
-    else if (op === 0xfc) {
-      const which = reader.number();
-      if (which === 8 || which === 10 || which === 12 || which === 14) reader.skip(2);
-      else if (which > 7 && which <= 17) reader.skip();
-      else if (which > 17) throw new Error(`an instruction this does not know: fc ${which}`);
-    } else if (op === 0xfd) {
-      const which = reader.number();
-      if (which <= 11 || which === 92 || which === 93) reader.place();
-      else if (which === 12 || which === 13) reader.at += 16;
-      else if (which >= 21 && which <= 34) reader.at += 1;
-      else if (which >= 84 && which <= 91) { reader.place(); reader.at += 1; }
-    } else if (!(op <= 0x01 || op === 0x05 || op === 0x0b || op === 0x0f || op === 0x1a || op === 0x1b
-      || (op >= 0x45 && op <= 0xc4) || op === 0xd1)) throw new Error(`an instruction this does not know: ${op.toString(16)}`);
+    const at = reader.at, op = step(reader, called);
+    if (op === 0x04 || op === 0x0d) seen(at);
   }
   if (reader.at !== end) throw new Error('a function runs past its end');
 }

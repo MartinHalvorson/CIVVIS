@@ -110,7 +110,10 @@
     "cost": 409.5
   },
   "military_science": {
-    "cost": 976.5
+    "cost": 976.5,
+    "modifiers": [
+      "civic_grant_spy"
+    ]
   },
   "military_tactics": {
     "cost": 315

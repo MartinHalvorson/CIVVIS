@@ -208,9 +208,9 @@ impl AdvancedAi {
             .map(|other| other.id)
     }
 
-    /// The nearest pair of our city and one of `other`'s (live or remembered),
-    /// as (distance, ours, theirs).
-    fn nearest_cities(g: &Game, pid: usize, other: usize) -> Option<(i32, Pos, Pos)> {
+    /// The nearest pair of a city at `own` and one of `other`'s (live or
+    /// remembered by `pid`), as (distance, ours, theirs).
+    fn nearest_cities(g: &Game, pid: usize, own: &[Pos], other: usize) -> Option<(i32, Pos, Pos)> {
         let mut theirs: Vec<Pos> = g
             .player_city_ids(other)
             .into_iter()
@@ -223,15 +223,16 @@ impl AdvancedAi {
                 }
             }
         }
-        g.player_city_ids(pid)
-            .into_iter()
-            .map(|cid| g.cities[&cid].pos)
-            .flat_map(|ours| {
-                theirs
-                    .iter()
-                    .map(move |their| (g.wdist(ours, *their), ours, *their))
-            })
-            .min()
+        let first = (*own.first()?, *theirs.first()?);
+        let mut nearest = (g.wdist(first.0, first.1), first.0, first.1);
+        for &ours in own {
+            for &their in &theirs {
+                // A pair farther apart is only told to be so, and loses either way.
+                let distance = g.wdist_capped(ours, their, nearest.0);
+                nearest = nearest.min((distance, ours, their));
+            }
+        }
+        Some(nearest)
     }
 
     fn friendly(g: &Game, pid: usize, other: usize) -> bool {
@@ -322,7 +323,9 @@ impl AdvancedAi {
                 read.neighbour_power = read.neighbour_power.max(power);
                 read.natural_frontier = false;
             }
-            let Some((distance, ours, theirs)) = Self::nearest_cities(g, pid, other) else {
+            let Some((distance, ours, theirs)) =
+                Self::nearest_cities(g, pid, &own_positions, other)
+            else {
                 // On a live board a met rival's cities stay hidden under fog until
                 // explored. Do not assume an uncharted non-friendly rival sits behind
                 // a natural barrier, and count its power when it is hostile or met

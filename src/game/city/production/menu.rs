@@ -215,8 +215,9 @@ impl<'a> Menu<'a> {
     /// Whether the city may build `item` now, in the place it names.
     pub(in crate::game) fn offers(&self, item: &Item) -> bool {
         let (game, rules, tables) = (self.game, self.rules, self.tables);
-        // Asked after the tree, which closes most of what is asked about: a look at
-        // the host's menu makes a text of the item and searches for it.
+        // Asked after the city's own rules, which close most of what is asked about: a
+        // look at the host's menu makes a text of the item and searches for it, and
+        // whether an enemy stands in the way is looked up on the map.
         let is_open_here = || {
             self.allows(item)
                 && !(game.city_has_fallout(self.city) && game.contamination_stops(self.city, item))
@@ -225,7 +226,7 @@ impl<'a> Menu<'a> {
         match *item {
             Item::Unit { unit } => tables
                 .unit(rules, unit)
-                .is_some_and(|unit| self.is_open(&unit) && is_open_here() && self.may_train(&unit)),
+                .is_some_and(|unit| self.is_open(&unit) && self.may_train(&unit) && is_open_here()),
             Item::Formation { unit, formation } => tables.unit(rules, unit).is_some_and(|unit| {
                 let ready = || {
                     let tier = usize::from(formation).checked_sub(1)?;
@@ -239,8 +240,8 @@ impl<'a> Menu<'a> {
             Item::Building { building } => {
                 tables.building(rules, building).is_some_and(|building| {
                     self.unlocked(&building.spec.tech, &building.spec.civic)
-                        && is_open_here()
                         && self.may_build(&building, false)
+                        && is_open_here()
                 })
             }
             Item::Wonder { wonder, pos } => {
@@ -663,7 +664,7 @@ impl<'a> Menu<'a> {
     /// Whether the city could train what this unit upgrades to, which then takes its
     /// place on the list.
     fn successor_is_open(&self, unit: &Unit) -> bool {
-        let successor = self.game.unit_upgrade_target(self.pid, unit.name);
+        let successor = self.game.next_unit_in_line(self.pid, unit.name);
         successor.is_some_and(|next| {
             (self.rules.units[next].requires_resource)
                 .is_none_or(|resource| self.game.city_affords_unit(self.cid, next, resource))
@@ -720,6 +721,15 @@ impl<'a> Menu<'a> {
     /// Every building the city could build, in the ruleset's order. [`Self::offers`] also
     /// asks whether fallout stops the work.
     pub(in crate::game) fn buildings(&self) -> impl Iterator<Item = Name> + '_ {
+        self.buildings_among(|_, _| true)
+    }
+
+    /// Those of [`Self::buildings`] that `wanted` lets through. It is asked before
+    /// anything else, so a caller after a few of them pays for no others.
+    pub(in crate::game) fn buildings_among<'b>(
+        &'b self,
+        wanted: impl Fn(Name, &BuildingSpec) -> bool + 'b,
+    ) -> impl Iterator<Item = Name> + 'b {
         self.candidates(
             "building:",
             self.tables.buildings(self.rules),
@@ -729,6 +739,7 @@ impl<'a> Menu<'a> {
                     .building(self.rules, *self.rules.buildings.get_key_value(key)?.0)
             },
         )
+        .filter(move |(building, _)| wanted(building.name, building.spec))
         .filter(|(building, listed)| {
             let building_item = Item::Building {
                 building: building.name,

@@ -41,20 +41,22 @@ python3 tools/recording/film_table.py --check
 python3 tools/recording/film_table.py TAG -- python3 tools/civ6_hotseat.py ... --watch 0.5 --tag TAG
 ```
 
-macOS sends no pictures of a window on a desktop that nobody looks at, such as while
-another app is full screen. The recorder then takes one itself about four times a second,
-and hours of Series 5 Games 9 and 10 were filmed like that. So once a turn has been
-played and the game's desktop has been out of sight for three seconds, the window moves to
-a screen that exists only in memory (`film_display.m`) and is filmed there at full speed.
-When the person is back on that desktop it returns to its place. A window that is only
-covered films at full speed and stays. `--stay` never moves it. Each move is a line in
-`films/TAG/screen.log`.
+macOS sends hardly any pictures of a window on a desktop that nobody looks at, such as while
+another app is full screen. The recorder then takes one itself about four times a second, and
+hours of Series 5 Games 9 and 10 were filmed like that. A window that is only covered, or in
+view beside the active app, films at 29.
 
-A second cause is the game itself. Behind another app Civ VI waits 32 ms between pictures
-instead of 16, and macOS stretches such waits (App Nap). Game 11 was filmed at 5 to 8 pictures
-a second like that and at 29 once it was in front. Both are off while a table is filmed: the
-`NSAppSleepDisabled` preference of Civ VI and `InactiveTickIntervalInMS` in its
-`AppOptions.txt`. The owner's values are put back when the table ends.
+So once a turn has been played, the game's desktop is out of sight and nobody has touched the
+Mac for two minutes, `film_front.m` makes the game the active app, and macOS shows its desktop.
+On the first touch the app before it is active again. No window is moved. Each change is a line
+in `films/TAG/front.log`. While you use a full-screen app the film is choppy.
+
+To leave CIVVIS full screen on its own desktop even while you sit back and watch,
+put `--no-front` before `--`. The game stays in the background if you left it there.
+This can reduce the frame rate when the game's desktop is out of sight.
+
+What did not work: a screen that exists only in memory (Civ VI drew 5 pictures a second there
+in Game 11, and stood still in Game 12), and App Nap off with a shorter inactive tick (Game 12).
 
 The game's own logs are copied to the run's `game-logs` when the table ends.
 
@@ -63,6 +65,18 @@ the screen, the disk needs 80 GB free, and the table needs `--watch`, because
 without it a cover hides the CIVVIS seats' turns. It builds `match_recorder.swift`
 the first time. The window may be moved, resized or full screen. Keep the
 run's folder beside the film: the CIVVIS view and the standings are drawn from it.
+
+If free space falls below 20 GB, the recorder closes its file. The game continues.
+The next recording can start once both the startup disk and the film's volume
+have 20.5 GB free. The extra space covers the first minute before the next check.
+Any play while the recorder waits will be missing from the footage.
+
+A game leaves about 70 GB of recording and 20 GB of video behind, and as much again
+for every new cut. `tools/ops/civvis_video_prune.py` clears them: a recording three
+days after its video passed the checks, and working copies after three idle days. It
+asks the receipt and not the Desktop, because a finished video leaves the Desktop
+after its upload. Put a file named `KEEP` in a folder that must stay. Read
+`--dry-run` before `--install`, which runs it every six hours on that Mac only.
 
 You can use CIVVIS full screen on its own macOS Space. If the game window
 is on a different Space and its video stream pauses, the recorder checks for
@@ -128,16 +142,30 @@ captures, launches and conversions from every 25 turns, the recap cards and the 
 
 The victory tracker separates technology from launches and distance, and civics
 from visiting tourists. Science shows light-years and current speed after launch.
-Culture estimates come from the host. The city percentages use major counts and
-known city-state cities once all surviving majors have reported. A dash means
+Culture estimates come from the host. Religion and Domination use the current
+city counts and the previous round's world total, including city-states and
+Free Cities. The ≈ sign marks an estimate. Without a complete, unambiguous
+round in `Player_Stats.csv`, only the counts appear. A dash means
 the seats lack that number. When diplomatic victory is off, the last panel shows
 military strength.
 
+The strip below the map shows the CIVVIS player's handle and the last
+victory plan it recorded for that turn. When two consecutive turns have
+different goals, the strip shows the change (for example, Domination → Science)
+on the second turn. A missing report never establishes a switch.
+
 `series_mix.swift` combines full-screen cards (`series_cards.html`), the film and
 the labeled map, events, tracker and standings (`series_board.html`). The edit
-shortens waits longer than four seconds. During a camera hold with orders, the
-news shows those orders from 750 ms up to five seconds. Longer holds give the
-orders a larger panel beside the last image. A game that went on
+shortens waits longer than four seconds and leaves about half a second of
+the "Please wait" screen between players. A spectator order keeps the handover.
+When a move or battle resolves during a handover, the editor checks the source
+picture at each reported time and trims only if each shows "Please wait".
+A missing picture or an unreadable message keeps that part of play.
+During a camera hold with orders, the
+news shows those orders from 750 ms up to five seconds. The unit's tile
+and the requested destination distinguish otherwise identical orders. A
+single tile marks the unit's location. Longer holds give the orders a
+larger panel beside the last image. A game that went on
 from a save is found by its `-cont1`, `-cont2` runs; name other runs after the first,
 in order. Nothing is uploaded and the film is kept.
 

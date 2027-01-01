@@ -1128,7 +1128,7 @@ def without_unseated_row_bonuses(config: dict) -> dict:
 
 
 AI_FIX_DEFAULT = "site"
-AI_FIX_LINEUPS = ("mixed", "strong", AI_FIX_DEFAULT, "jack", "holy", "tourist", "moonshot", "swing", "siege", "forward", "foundry")
+AI_FIX_LINEUPS = ("mixed", "strong", AI_FIX_DEFAULT, "jack", "holy", "tourist", "moonshot", "swing", "siege", "forward", "foundry", "tally")
 
 
 def _bench_database(target: Path, section: str, action_id: str, order: int, sql: str) -> None:

@@ -28,6 +28,14 @@ fn compare(g: &Game, cid: u32) -> (Vec<Name>, Vec<Name>) {
         );
     }
     let (gold, faith) = g.legal_purchase_actions_for_city(0, cid);
+    let buildings = faith
+        .iter()
+        .filter(|a| matches!(a, Action::BuyBuilding { .. }));
+    assert_eq!(
+        g.legal_faith_building_purchases(0),
+        buildings.cloned().collect::<Vec<_>>(),
+        "Faith's buildings alone"
+    );
     let check = |actions: Vec<Action>, currency: &str, balance: f64| {
         let mut expected = Vec::new();
         for &building in g.rules.buildings.keys() {

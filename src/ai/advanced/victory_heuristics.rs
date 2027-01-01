@@ -666,7 +666,8 @@ impl AdvancedAi {
             }
             _ => return None,
         };
-        g.cities
+        let homes = g
+            .cities
             .values()
             .filter(|city| city.owner == rival)
             .filter(|city| city.districts.contains_key(district))
@@ -677,13 +678,8 @@ impl AdvancedAi {
             .filter(|city| {
                 g.is_at_war(pid, rival) || Self::city_within_declaration_range(g, pid, city.pos)
             })
-            .filter(|city| !Self::should_defer_city_capture(g, pid, city.id))
-            .min_by(|left, right| {
-                self.campaign_city_value(g, pid, left, GrandStrategy::Conquest)
-                    .total_cmp(&self.campaign_city_value(g, pid, right, GrandStrategy::Conquest))
-                    .then_with(|| left.id.cmp(&right.id))
-            })
-            .map(|city| city.id)
+            .filter(|city| !Self::should_defer_city_capture(g, pid, city.id));
+        self.cheapest_campaign_city(g, pid, GrandStrategy::Conquest, homes)
     }
 }
 

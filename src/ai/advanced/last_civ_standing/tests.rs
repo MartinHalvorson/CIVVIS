@@ -322,6 +322,38 @@ fn armed_beside_a_rival(gap: i32) -> (Game, u32, u32) {
     (game, near_city, tank)
 }
 
+/// The strikes asked for alone are those on the list of everything, and a target is in
+/// reach of the launchers where a platform can be named for it.
+#[test]
+fn strikes_asked_for_alone_are_those_of_the_whole_list() {
+    let (mut game, near_city, _) = armed_beside_a_rival(3);
+    let listed = |game: &Game| {
+        let mut all = game.legal_actions(0);
+        all.retain(|action| matches!(action, Action::WmdStrike { .. }));
+        all
+    };
+    assert!(!listed(&game).is_empty());
+    assert_eq!(game.legal_nuclear_strikes(0), listed(&game));
+
+    let post = game.cities[&near_city].pos;
+    game.spawn_test_unit("nuclear_submarine", 0, post);
+    for thermonuclear in [false, true] {
+        let launchers = game.wmd_launchers(0, thermonuclear);
+        assert_eq!(launchers.len(), 2, "the silo and the submarine");
+        let tiles = game.map.tiles.keys().copied();
+        let (near, far): (Vec<Pos>, Vec<Pos>) =
+            tiles.partition(|pos| game.wmd_can_reach(&launchers, *pos, thermonuclear));
+        assert!(!near.is_empty() && !far.is_empty());
+        let platforms = |pos: &Pos| game.wmd_platforms(0, None, *pos, thermonuclear);
+        assert!(near.iter().all(|pos| !platforms(pos).is_empty()));
+        assert!(far.iter().all(|pos| platforms(pos).is_empty()));
+    }
+
+    game.cities.get_mut(&near_city).unwrap().owner = 0;
+    game.cities.get_mut(&near_city).unwrap().captured_from = Some(1);
+    assert!(listed(&game).is_empty() && game.legal_nuclear_strikes(0).is_empty());
+}
+
 #[test]
 fn a_strike_opens_a_city_and_the_nearest_soldier_walks_in() {
     let (mut game, near_city, tank) = armed_beside_a_rival(3);

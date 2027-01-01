@@ -959,7 +959,8 @@ fn empire_terms_strength(g: &Game, pid: usize) -> f64 {
     g.units.with_owner_ids(pid, |uids| {
         for &uid in uids {
             if let Some(unit) = g.units.get(&uid) {
-                strength += g.unit_strength(unit, false) + g.unit_strength(unit, true);
+                let (attacking, defending) = g.unit_strengths(unit);
+                strength += attacking + defending;
             }
         }
     });
@@ -1295,44 +1296,68 @@ impl ReadingParts {
     }
 }
 
-/// What each of `cards` is worth to `pid`'s empire beside the deck it holds now,
-/// as [`revise_policy_deck`] measures it.
-pub(super) fn measured_worth(
-    g: &mut Game,
+/// What each of some cards is worth to an empire beside the deck it held when they were
+/// listed, as [`revise_policy_deck`] measures it. A card is measured when it is asked about.
+pub(super) struct CardPrices {
+    /// The board as it was then: seats may move on the real one before a card is asked about.
+    board: Game,
     pid: usize,
-    w: &Weights,
+    weights: Weights,
     net_maintenance: bool,
-    player_income: bool,
-    cards: &[Name],
-) -> Vec<(Name, f64)> {
-    let candidates: Vec<(usize, String, Name)> =
-        cards.iter().map(|&card| (0, String::new(), card)).collect();
-    g.keeping_yields_across(|g| {
-        let parts = ReadingParts::build(g, pid, w, net_maintenance, player_income);
-        let current = parts.reading(w);
+    parts: ReadingParts,
+    current: f64,
+    compiled_parts: CompiledReadingParts,
+    candidates: Vec<(usize, String, Name)>,
+    compiled: Vec<CompiledCandidate>,
+    stages: Vec<CityStage>,
+}
+
+impl CardPrices {
+    pub(super) fn of(
+        g: &mut Game,
+        pid: usize,
+        weights: Weights,
+        net_maintenance: bool,
+        player_income: bool,
+        cards: &[Name],
+    ) -> Self {
+        let candidates: Vec<(usize, String, Name)> =
+            cards.iter().map(|&card| (0, String::new(), card)).collect();
+        let parts = g.keeping_yields_across(|g| {
+            ReadingParts::build(g, pid, &weights, net_maintenance, player_income)
+        });
         let (index, compiled) = CandidateEffectIndex::build(&g.rules, &candidates);
-        let compiled_parts = CompiledReadingParts::build(&parts, &index);
-        let mut stages = Vec::with_capacity(parts.cities.len());
-        candidates
-            .iter()
-            .zip(&compiled)
-            .map(|(candidate, compiled)| {
-                let (worth, ..) = policy_card_score_by_parts_compiled(
-                    g,
-                    pid,
-                    w,
-                    candidate,
-                    compiled,
-                    &parts,
-                    &compiled_parts,
-                    current,
-                    net_maintenance,
-                    &mut stages,
-                );
-                (candidate.2, worth)
-            })
-            .collect()
-    })
+        Self {
+            board: g.clone(),
+            pid,
+            current: parts.reading(&weights),
+            compiled_parts: CompiledReadingParts::build(&parts, &index),
+            stages: Vec::with_capacity(parts.cities.len()),
+            weights,
+            net_maintenance,
+            parts,
+            candidates,
+            compiled,
+        }
+    }
+
+    /// What `card` is worth, if it was listed.
+    pub(super) fn price(&mut self, card: Name) -> Option<f64> {
+        let at = (self.candidates.iter()).position(|(.., listed)| *listed == card)?;
+        let (worth, ..) = policy_card_score_by_parts_compiled(
+            &mut self.board,
+            self.pid,
+            &self.weights,
+            &self.candidates[at],
+            &self.compiled[at],
+            &self.parts,
+            &self.compiled_parts,
+            self.current,
+            self.net_maintenance,
+            &mut self.stages,
+        );
+        Some(worth)
+    }
 }
 
 /// [`policy_card_score`] for a review that took [`ReadingParts`].

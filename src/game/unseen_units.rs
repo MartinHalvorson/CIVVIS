@@ -46,7 +46,7 @@ impl Game {
 
     /// This board without the foreign units `pid` does not see.
     pub(crate) fn without_unseen_units(&self, pid: usize) -> Game {
-        let mut board = self.clone();
+        let mut board = self.speculative_clone();
         board.leave_out_units(
             self.unseen_units(pid, |_| true)
                 .map(|unit| unit.id)
@@ -55,13 +55,30 @@ impl Game {
         board
     }
 
+    /// The tiles `uid`'s owner sees as reachable this turn (`aeb988`, `a7e050`).
+    /// On a fogged planning view unseen units are already absent so no copy is
+    /// made; on a whole board, unseen foreign units neither block tiles nor cast
+    /// zones of control.
+    pub(crate) fn reachable_as_seen(&self, uid: u32) -> Vec<Pos> {
+        let Some(owner) = self.units.get(&uid).map(|unit| unit.owner) else {
+            return Vec::new();
+        };
+        if self.unseen_units_hem_in(uid) {
+            return self.without_unseen_units(owner).reachable(uid);
+        }
+        self.reachable(uid)
+    }
+
     /// The way `uid`'s owner would send it to `to` this turn. A unit they do not see bends
     /// it no more than it closes it; who walks into one is stopped there.
     pub(crate) fn path_as_seen(&self, uid: u32, to: Pos) -> Option<Vec<Pos>> {
         let unit = self.units.get(&uid)?;
         let (owner, from) = (unit.owner, unit.pos);
         let apart = self.wdist(from, to);
-        let beside_the_way = |pos| self.wdist(from, pos) + self.wdist(pos, to) <= apart + 3;
+        let beside_the_way = |pos| {
+            let so_far = self.wdist(from, pos);
+            so_far <= apart + 3 && so_far + self.wdist(pos, to) <= apart + 3
+        };
         if apart > 1 && self.unseen_units_stand(owner, beside_the_way) {
             return self.without_unseen_units(owner).path_to(uid, to);
         }

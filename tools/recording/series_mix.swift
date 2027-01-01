@@ -12,6 +12,7 @@ import AVFoundation
 import CoreImage
 import Metal
 import VideoToolbox
+import Vision
 
 struct Piece: Decodable { let film: String?; let still: String?; let from: Double; let to: Double; let seek: Double?; let panels: [Panel] }
 struct Panel: Decodable {
@@ -23,7 +24,7 @@ struct Panel: Decodable {
         orders = row.isAtEnd ? false : try row.decode(Bool.self)
     }
 }
-struct Plan: Decodable { let out: String; let fps: Int32; let mbps: Double; let pieces: [Piece] }
+struct Plan: Decodable { let out: String; let fps: Int32; let mbps: Double; let pieces: [Piece]; let oneCopy: Bool? }
 
 setbuf(stdout, nil)
 func fail(_ s: String) -> Never { FileHandle.standardError.write((s + "\n").data(using: .utf8)!); exit(1) }
@@ -176,6 +177,49 @@ if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--gaps", let u
     }
     dispatchMain()
 }
+// The host can finish a move during the handover. Only a positive reading of
+// the actual cover at that time lets the editor drop the picture.
+func waiting(_ picture: CGImage) -> Bool {
+    let w = CGFloat(picture.width), h = CGFloat(picture.height)
+    guard let center = picture.cropping(to: CGRect(x: 0.38*w, y: 0.42*h, width: 0.24*w, height: 0.16*h)) else { return false }
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .fast
+    request.recognitionLanguages = ["en-US"]
+    request.usesLanguageCorrection = true
+    request.minimumTextHeight = 0.08
+    do {
+        try VNImageRequestHandler(cgImage: center, options: [:]).perform([request])
+    } catch { return false }
+    return request.results?.contains { line in
+        guard let text = line.topCandidates(1).first else { return false }
+        return text.string.lowercased().filter(\.isLetter) == "pleasewait"
+    } == true
+}
+
+if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--waiting" {
+    let asset = AVURLAsset(url: URL(fileURLWithPath: CommandLine.arguments[2]), options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+    let frames = AVAssetImageGenerator(asset: asset)
+    frames.requestedTimeToleranceBefore = .zero
+    frames.requestedTimeToleranceAfter = .zero
+    let times = try JSONDecoder().decode([Double].self, from: FileHandle.standardInput.readDataToEndOfFile())
+    Task {
+        var covered: [Bool] = []
+        for t in times {
+            let time = CMTime(seconds: t, preferredTimescale: 60000)
+            guard let (picture, actual) = try? await frames.image(at: time),
+                  t - actual.seconds >= -0.001, t - actual.seconds < 0.75 else {
+                covered.append(false)
+                continue
+            }
+            covered.append(autoreleasepool { waiting(picture) })
+        }
+        guard let result = try? JSONEncoder().encode(covered) else { fail("invalid handover result") }
+        FileHandle.standardOutput.write(result)
+        exit(0)
+    }
+    dispatchMain()
+}
+
 guard CommandLine.arguments.count == 2, let text = FileManager.default.contents(atPath: CommandLine.arguments[1]) else { fail("usage: series-mix PLAN.json") }
 let plan: Plan
 do { plan = try JSONDecoder().decode(Plan.self, from: text) } catch { fail("the plan does not read: \(error)") }
@@ -235,7 +279,8 @@ let sink = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKe
 sink.expectsMediaDataInRealTime = false
 sink.mediaTimeScale = 60000
 writer.movieTimeScale = 60000
-writer.shouldOptimizeForNetworkUse = true
+// When space is tight series_video.py puts the index first in the same scratch file.
+writer.shouldOptimizeForNetworkUse = plan.oneCopy != true
 let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: sink, sourcePixelBufferAttributes: attrs)
 writer.add(sink)
 guard writer.startWriting() else { fail("cannot write: \(String(describing: writer.error))") }

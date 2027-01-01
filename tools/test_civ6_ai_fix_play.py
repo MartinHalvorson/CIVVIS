@@ -577,10 +577,15 @@ end)
             content = workshop.build_item(Path(stage) / "content")
             # Keep the full sample on the good build. For each deliberate fault
             # replay the game that exposes it and require the specific complaint.
-            # Seeds 6 and 8 price a luxury at more than eight Gold. Seed 14
-            # has a Prophet before founding, 26 a refused Settler move.
+            # Seeds 6 and 8 price a luxury at more than eight Gold. Seed 26
+            # has a refused Settler move.
             jobs = play.games(env.assets_dir(), content.resolve())
             sample = [job for i, job in enumerate(jobs) if i % 25 == 0 or job["seed"] in (6, 8, 14)]
+            # Mixed seats can draw another strategy as the roster grows.
+            # The Holy game has a Prophet before founding and a refused Builder move.
+            holy = next(j for j in jobs if j["table"] == "hotseat" and j["lineup"] == "holy")
+            if holy not in sample:
+                sample.append(holy)
             with patch.object(play, "games", return_value=sample):
                 self.assertGreater(play.play(content)["orders"]["build"], 1000)
             by_seed = {job["seed"]: job for job in sample}
@@ -591,7 +596,7 @@ end)
                     (1, "CivvisReport:.*'absent'", "CivvisReport.lua",
                      "if row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 then return true end",
                      "if row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 then return absent.here end"),
-                    (14, "CivvisRivals:.*'absent'", "CivvisRivals.lua",
+                    (holy["seed"], "CivvisRivals:.*'absent'", "CivvisRivals.lua",
                      'if not s.founded then return "TEMPLE" end', "if not s.founded then return absent.here end"),
                     # Two notices of a kind: the older one has to go first.
                     (1, "two notices of a kind", "CivvisReport.lua",
@@ -603,7 +608,7 @@ end)
                     (1, "a Builder without charges", "CivvisRivals.lua",
                      "local used = (unit:GetProperty(workKey) or 0) + 1", "local used = 0"),
                     # A Builder, and a Settler, that forget at once which tile the game refused.
-                    (14, "tile the game refuses: UNIT_BUILDER", "CivvisRivals.lua",
+                    (holy["seed"], "tile the game refuses: UNIT_BUILDER", "CivvisRivals.lua",
                      "else now[#now+1] = job.plot end", "end"),
                     (26, "tile the game refuses: UNIT_SETTLER", "CivvisRivals.lua",
                      "if not founded then now[#now+1] = job.goal end", ""),
@@ -668,10 +673,7 @@ end)
             content = workshop.build_item(Path(stage) / "content")
             jobs = play.games(env.assets_dir(), content.resolve())
             sample = jobs[::50] + [j for j in jobs if j["table"] in ("online", "network") or j["lineup"] == "firaxis"]
-            with patch.object(play, "games", return_value=sample):
-                self.assertGreater(play.play(content)["orders"]["quiet"], 1000)
-            # Each broken script gets a game with the affected table and lineup.
-            for table, lineup, right, wrong, fault in (
+            faults = (
                     ("single", "firaxis",
                      'lineup ~= "firaxis" and (localGame', '(localGame', "original AI got an order.*, firaxis,"),
                     ("online", "tourist",
@@ -686,7 +688,15 @@ end)
                      'return GameConfiguration.GetValue("GAME_MODE") == 208129763\n', "return GameConfiguration.IsHotseat()\n",
                      "the game stopped: .*IsHotseat"),
                     ("single", "split",
-                     "    return assigned ~= nil and assigned[id] == true\n", "    return true\n", "original AI got an order.*, split,")):
+                     "    return assigned ~= nil and assigned[id] == true\n", "    return true\n", "original AI got an order.*, split,"))
+            # Exercise every affected pair on the good build first. The
+            # periodic sample can miss a lineup when the roster changes.
+            for table, lineup, *_ in faults:
+                if not any(j["table"] == table and j["lineup"] == lineup for j in sample):
+                    sample.append(next(j for j in jobs if j["table"] == table and j["lineup"] == lineup))
+            with patch.object(play, "games", return_value=sample):
+                self.assertGreater(play.play(content)["orders"]["quiet"], 1000)
+            for table, lineup, right, wrong, fault in faults:
                 kept = {name: (content / name).read_text(encoding="utf-8") for name in ("CivvisRivals.lua", "CivvisReport.lua")}
                 for name, text in kept.items():
                     self.assertEqual(text.count(right), 1, (name, right))

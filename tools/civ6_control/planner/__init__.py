@@ -10,6 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .direct import bind_calls
 from .emit import Output
 from .literals import local_numbers
 from .lower import I32, LIMIT, closing, lower, real
@@ -171,15 +172,17 @@ NATIVE = {
     "line_break": (re.compile(r"6mirror15embedded_search10line_break$"), (I * 3, b"")),
     "memcmp": (re.compile(r"^memcmp$"), (I * 3, I)),
     "same_bytes": (re.compile(r"17civvis_foundation7specmap10same_bytes$"), (I * 4, I)),
+    "planner_wdistance": (re.compile(r"17civvis_foundation3hex17planner_wdistance$"), (I * 5, I)),
     "roundf": (re.compile(r"^roundf$"), (b"\x7d", b"\x7d")),
     # Without its second argument when every caller passes the same one.
     "skip_to_escape": (re.compile(r"9SliceRead14skip_to_escape$"), (I * 2, b""), (I, b"")),
     "ignore_value": (re.compile(r"10serde_json2deINt\w*_12DeserializerNtNt\w*_4read7StrReadE12ignore_value"),
                      (I, I)),
+    "is_utf8": (re.compile(r"13civvis_orders8embedded7is_utf8$"), (I * 2, I)),
     "json_tape": (re.compile(r"6mirror9json_tape3lay$"), (I * 6, I)),
 }
 # These hand what they do not expect to the compiled original.
-WRAPPED = {"ignore_value"}
+WRAPPED = {"ignore_value", "is_utf8"}
 
 
 def natives(m: Module) -> dict[int, str]:
@@ -237,7 +240,9 @@ def _shorten(code: str) -> str:
     # Positive zero and small integers have a zero low word. Lua's zero
     # is true, so it too wins the lookup. All other bit patterns go through
     # the ordinary decoder, including negative zero and subnormals.
-    code = _DOUBLE.sub(r"(\1==0 and hL[\3] or \g<0>)", code)
+    # Match the exact keys in Numbers.lua. A missing high word must
+    # miss the table and reach the decoder's bounds check.
+    code = _DOUBLE.sub(r"(\1==0 and hL[(\3 or -1)/8192] or \g<0>)", code)
     code = _EITHER_ZERO.sub(r"(\2==0 and \1 or \1==0 and \2 or N.bor(\1,\2))", code)
     # Split once for both counting and writing. The capturing group returns
     # the names, helper calls and powers in the odd slots.
@@ -385,8 +390,8 @@ def _compact(code: str) -> str:
 def _pages(m: Module):
     footer = "D.pages=D.pages+1\n"
     current, size = [BIND], len(BIND) + len(footer)
-    for chunk in share_bodies(_chunks(m), MAX_SOURCE - size):
-        chunk = _compact(chunk)
+    parts = share_bodies(_chunks(m), MAX_SOURCE - size)
+    for chunk in bind_calls(map(_compact, parts), MAX_SOURCE - size):
         if len(chunk) + len(BIND) + len(footer) > MAX_SOURCE:
             raise ValueError(f"single fragment exceeds Lua page size: {chunk[:64]!r}")
         if size + len(chunk) > MAX_SOURCE:
@@ -439,7 +444,7 @@ end
 {(HERE / "Runtime.lua").read_text(encoding="utf-8")}
 {(HERE / "Natives.lua").read_text(encoding="utf-8")}
 {(HERE / "Tape.lua").read_text(encoding="utf-8") if "json_tape" in natives(m).values() else ""}
-CivvisPlannerImage={{F=F,J=J,L=L,M=M,N=N,P=P,W=W,O=O,X=X,pages=0}}
+CivvisPlannerImage={{F=F,J=J,L=L,M=M,N=N,P=P,W=W,O=O,X=X,pages=0,ready={{}}}}
 function CivvisPlannerImage.link(slot,entries)
     for k=1,#entries,2 do
         targets[slot],signatures[slot]=F[entries[k]],entries[k+1]
@@ -453,6 +458,8 @@ local function checkPage(n)
     end
 end
 {includes}
+for i=1,#CivvisPlannerImage.ready do CivvisPlannerImage.ready[i]() end
+CivvisPlannerImage.ready=nil
 M.packed=nil
 CivvisPlannerImage=nil
 for i=0,{len(m.code)-1} do

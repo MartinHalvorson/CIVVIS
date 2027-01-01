@@ -850,6 +850,20 @@ class ASettledPullRequestShortensTheClock(unittest.TestCase):
             self.assertNotIn("agent/m/a/tip-matches", heads,
                              "a tip the PR holds forever needs no local name")
 
+    def test_a_locked_tree_stays_and_is_not_called_removed(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = a_repo_with(tmp, {"task": "agent/m/a/locked"})
+            head = run("git", "-C", str(tmp / "task"), "rev-parse",
+                       "HEAD").stdout.strip()
+            run("git", "-C", str(repo), "worktree", "lock", str(tmp / "task"))
+            rows = self.reap(repo, apply=True, settled=[head])
+            self.assertEqual([r["removed"] for r in rows], [False], rows)
+            self.assertTrue((tmp / "task").is_dir())
+            heads = run("git", "-C", str(repo), "for-each-ref",
+                        "--format=%(refname:short)", "refs/heads").stdout.split()
+            self.assertIn("agent/m/a/locked", heads)
+
     def test_apply_keeps_a_branch_whose_tip_the_pr_never_saw(self):
         with TemporaryDirectory() as raw:
             tmp = Path(raw)

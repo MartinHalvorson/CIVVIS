@@ -44,6 +44,7 @@ impl AdvancedAi {
             && g.players[rival].alive
             && g.has_met(pid, rival)
             && !self.plays_as_a_live_seat(g, pid)
+            && !self.converts_a_person(g, pid, rival)
             && Self::rivals_without_teams(g, pid)
                 .is_some_and(|rivals| (2..CRUSADE_MAJORS).contains(&rivals))
             && g.players

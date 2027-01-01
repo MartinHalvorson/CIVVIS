@@ -1460,6 +1460,156 @@ once"): no friendship, soldiers at home against the Missionaries, war at the fir
 city that turns. That brought it to 2, and it cost nothing against a person on
 conquest, Culture or Diplomacy: they won 10 games of 72 with it and 18 without.
 
+### And up to four players they no longer fight it (2026-12-31)
+
+A small table answers every founder, a rule of 2026-12-24 that is older than the split
+above. Beside a person it was kept for three and four players, so the last of our own
+seats went to war with our own founder. In 26 of 174 games a strong person won among
+four, only our own seats still held out against our faith; in 45 more one of ours and
+the person did. With six players that war never came.
+
+Now up to four leave it alone as larger tables do (`is_our_tables_faith`), if the
+founder is a free seat. The person's faith and a named player's are answered as before.
+Nothing changes with five players or more, among computers, in teams or on a live board.
+
+A person's chair at Prince, every victory open, 1,450 maps nobody had used. Games the
+person won, and what else changed:
+
+| The person | Players | Maps | Before | Now | Our Religion wins | Games end |
+|---|---:|---:|---:|---:|---:|---:|
+| Strong, on Science | 4 | 150 | 103 | **64** | 36 to 78 | 147 to 134 |
+| Strong, on Culture | 4 | 150 | 95 | **69** | 27 to 47 | 141 to 138 |
+| Strong, on Diplomacy | 4 | 150 | 97 | **74** | 29 to 59 | 164 to 152 |
+| Strong, on Religion | 4 | 100 | 18 | **13** | 4 to 9 | 160 to 160 |
+| Strong, on conquest | 4 | 100 | 48 | **42** | 10 to 20 | 163 to 159 |
+| Strong, free | 4 | 200 | 135 | **101** | 47 to 81 | 157 to 145 |
+| Even, free, on Diplomacy or Culture | 4 | 300 | 9 | **0** | 152 to 235 | 149 to 129 |
+| Strong, on Science, Culture or Diplomacy | 3 | 300 | 247 | **199** | 44 to 87 | 147 to 141 |
+
+Where our seats have King's bonuses, on 100 maps each: an even person won 1 game before
+and 0 now, one with King's bonuses on Science 6 and 1, one with Emperor's 35 and 15.
+
+With six players the same rule won nothing (19 and 21 of 100), so it stops at four.
+
+### And the seat on Religion keeps the peace with the person (2026-12-31)
+
+Every computer seat goes to war with a person who leads the Culture race or the race to
+space, and signs no pact with them. The seat that plays for Religion did so too, and at
+war the person may condemn every Missionary it sends. In 151 of 300 four-player games a
+strong person was the last one left to convert for five turns or more. Where our founder
+was at war with them when that began, our Religion won 8 games and the person 65;
+where it was not, 17 and 28.
+
+A seat with a religion of its own that plays for Religion now opens no such war on a
+person and may be their friend (`converts_a_person`). The other seats fight as before.
+It holds at any table with two rivals or more, not on a live board.
+
+The same maps as above, with the rule above in both columns:
+
+| The person | Players | Maps | Before | Now | Our Religion wins |
+|---|---:|---:|---:|---:|---:|
+| Strong, on Science | 4 | 150 | 64 | **41** | 78 to 101 |
+| Strong, on Culture | 4 | 150 | 69 | **56** | 47 to 73 |
+| Strong, on Diplomacy | 4 | 150 | 74 | **59** | 59 to 73 |
+| Strong, on Religion | 4 | 100 | 13 | **14** | 9 to 9 |
+| Strong, on conquest | 4 | 100 | 42 | **28** | 20 to 34 |
+| Strong, free | 4 | 200 | 101 | **86** | 81 to 95 |
+| Even, free, on Diplomacy or Culture | 4 | 300 | 0 | **0** | 235 to 234 |
+| Strong, on Science, Culture or Diplomacy | 3 | 300 | 199 | **173** | 87 to 115 |
+
+Where our seats have King's bonuses, on 100 maps each: an even person won 0 games before
+and 0 now, one with King's bonuses on Science 1 and 1, one with Emperor's 15 and 9.
+
+With six players a strong person on Science won 19 of 100 games before and 17 with it.
+
+### What did not convert the last opponent (2026-12-31)
+
+With both rules above a strong person still wins 173 of 300 of these games among three
+and 156 of 450 among four. Mostly everybody else follows our faith by then and the person
+alone holds out for some 60 turns. Tried on `cf8996dfa3`, 400 maps a row, a strong person
+on Culture or Diplomacy among three and four unless the row says otherwise. Games the
+person won; "price" is a thing handed over for free, to see what it would be worth:
+
+| Tried | Before | After |
+|---|---:|---:|
+| Price: 20 free Faith a turn from turn 50 | 202 | 191 |
+| Price: 60 free Faith a turn | 202 | 178 |
+| Price: the person can never found a religion (four players, every plan) | 149 | **72** |
+| Our Culture and Diplomacy seats take the last Prophets and found nothing (same games) | 149 | 140 |
+| Among three our second seat on Culture, not Diplomacy (every plan) | 231 | **255** |
+| Price: the person's soldiers cannot condemn | 202 | **82** |
+| The corps presses the last rival (`last_rival.rs`) one city at a time | 202 | **222** |
+| It always presses | 202 | **227** |
+| It never presses | 202 | 205 |
+| Spreaders keep out of the person's land at war | 202 | 188 |
+| And at peace too, until they can turn the majority in three turns | 202 | 196 |
+
+Bold rows are beyond chance (p = 0.016 or less); of the others only 178 has p < 0.05, and
+it is worth 6 of 100. Turning to the person's cities first moved 196 of 500 to 190.
+
+So neither Faith nor charges are short: about 12 spreaders with 50 charges stand there.
+The person's soldiers condemn 21 of them a game, one or two at a time, three in four
+within three tiles of a city, a quarter to a third in the first three turns of a war. No
+way of walking saved more than one in five. A Prophet cannot be kept from a person who
+races for it: ours were first in 115 of 400 games. What was not tried: soldiers that stand
+on the spreader's tile, and a pact that keeps the person at peace.
+
+Alone against one of our seats a strong person won 374 of 400 duels, and 339 when that
+seat kept to Religion.
+
+### What did not hold a strong person at large tables, in duels and in the Culture race (2026-12-31)
+
+A strong person is one of our own players in a person's chair with King's bonuses: 40% more
+Production and Gold, 16% more Science, Culture and Faith. Prince, Online, every victory open.
+All of this is closed.
+
+**With six and eight players** (`929775dfe8`, Continents). Games the person won, by the plan
+they were given; a second number is a second set of maps:
+
+| The person | 6 players, of 100 | 8 players, of 60 |
+|---|---:|---:|
+| Free | 42, 37 | 22, 22 |
+| On Diplomacy | 27 | 20, 19 |
+| On conquest | 25 | 12 |
+| On Culture | 21 | 10 |
+| On Science | 15 | 15 |
+| On Religion | 1 | 0 |
+
+- It is the bonuses. On the 160 maps of the first free games a person without them won 1 and
+  one with them 64. Without them they have less science than our best seat (80 a turn
+  against 110 at turn 100, six players), with them more (200 against 111).
+- The table's plans are right as they are. With one of our seats kept on Religion and the
+  rest on Science the person won 117 of those 160, with all of ours on Science 122. Seats
+  kept on a plan do not help the table's faith.
+- No other seat of ours finishes first. Where only the person was left to convert and they
+  won, one of ours was within 15 turns of their finish in 4 of 53 games.
+
+**Our own seat picks well.** One `jack` beside `moonshot`, `swing`, `siege` and `tourist`, four
+and six players, 320 maps: it won 90 games as it plays, 93 kept on Science, 79 on Religion,
+**51** on Diplomacy, **30** on Culture.
+
+**In a duel a capital that cannot fall would not help.** The person wins 165 of 374 duels by
+conquest. With Domination off for both they won 359 of the same 400.
+
+**In the Culture race** (`5f3ab77f55`, three and four players, 200 maps) the person on Culture
+won 104 games. "Price" is a thing handed over for free:
+
+| Tried | The person won |
+|---|---:|
+| As it is | 104 |
+| Price: their Great Works earn no Tourism from turn 60 | **74** |
+| Price: the same from turn 90 | **70** |
+| Price: every other seat has half as many tourists again | **79** |
+| Every other seat takes one Great Work every four turns from turn 100, without fail | 105 |
+| Two | 98 |
+
+Great Works pay nearly 60% of that person's Tourism, but they house about 20 at turn 100 and
+50 at turn 130. Our first Spy stands in their cities at about turn 110. Among three the
+thieves run out of slots after some ten works; among four they took 24, and it saved 8 games
+of 100. Great People taken first would remove no more. A pillaged building keeps its works.
+
+Bold is beyond chance (p < 0.001).
+
 ### A live seat above Prince opens on Religion when Diplomacy is closed (2026-12-24)
 
 Our space race ends around turn 205 whatever the difficulty. In real six-player
@@ -1845,6 +1995,9 @@ of 19, and at Deity 15 of 16 against 4 of 22.
 
 ### A Science seat that trails leaves for Culture (2026-12-25)
 
+(Since 2026-12-31 only a duel is left: see "With three players or more a Science seat that
+trails stays on Science".)
+
 At Prince a Culture victory lands around turn 156 of an Online game and a Science
 one around turn 175, so few seats assigned Science live to finish. Three ways of
 leaving for Culture were dealt at random among those seats, at tables that also
@@ -1973,6 +2126,151 @@ the league table they fell from 25.9% to 10.5%. Culture seats gain, with fewer b
 (6.3% to 16.8%). Seven to nine players were not played and keep the old rules, as do
 live boards, teams and every level above Prince.
 
+### A Science seat at a league table of ten takes the Colosseum early (2026-12-31)
+
+The league pays a city 8% more of every yield but Food at three spare Amenities and 16%
+at five, and the Colosseum gives two to every city within six tiles. Its best players
+have it by about turn 50; at our tables it stood in 52 games of 100 by turn 80. Given
+free to half the seats on turn 58, it was worth 12.5 wins of 100 to a seat on Science or
+without a victory of its own (500 maps, z 6.8), the most of eight Wonders.
+
+So a seat on Science takes Games and Recreation right after its first government, has the
+city that weighs best on reach and speed build the Entertainment Complex, the Arena and the
+Wonder, and lets Builders clear Woods into it (`advanced/league_colosseum.rs`). One seat can
+own it, so one Science or free seat a table was dealt the rule and compared with the others
+at the same table. `gene_screen --table-mix cpl:100`, goals dealt evenly:
+
+| Version | Maps | More wins of 100 | z |
+|---|---:|---:|---:|
+| Without the civic and the Woods | 1,000 | +2.1 | 1.1 |
+| As it ships | 1,000 | **+4.8** | 2.9 |
+| As it ships, new maps | 500 | +2.6 | 1.2 |
+| As it ships, all of them | 1,500 | **+4.1** | 3.1 |
+
+It held the Wonder on turn 80 in 63 games of 100 and on turn 60 in 8, still later than the
+league's best. Its cities stood three steps higher in Amenities on turn 100, with 3% more
+Production and 4% more Science. As it ships, every Science and free seat of a table has the
+rule and they race each other for it. 200 new maps were played on main and with the rule:
+those seats stood 2.6 steps higher in Amenities a table on turn 80 (z 6.5), and one of them
+won 62 games of 100 with it and 66 without (error 3.4, z -1.2). So the rule helps a seat
+against others that lack it; for the group no gain shows, and no sure loss. The Oracle
+(-2.5) and the Great Library (+3.7, z 2.0), claimed in the same way, missed their marks
+and were left out. Stock rules, smaller tables, other goals, teams and levels above
+Prince were not played and keep what they had. A live league game with ten players on
+level terms plays the rule too, though all of this was measured in simulated ones.
+
+### And sends its Traders to Pingala's city (2026-12-31)
+
+In the league every domestic route that ends in the city Pingala sits in pays 3 Science and
+1 Food more once he has the title for it. The league's best players take that title second
+and point every Trader there. Ours took it last, and 1.8 of a seat's routes ended in any one
+city on turn 80: a city sends one route to each destination and its Trader comes home to it,
+so a city's second Trader finds the hub served.
+
+So a seat on Science takes the title right after Researcher, and from Rocketry on the Space
+Initiative right after that. An idle Trader moves to the city of ours whose best route is
+worth 15% more (`advanced/league_hub.rs`). 3.8 routes then ended in one city on turn 80.
+Each Science or free seat of 1,000 league maps (`gene_screen --table-mix cpl:100`) had the
+rule by a coin of its own and was compared with the others at its table:
+
+| | Without | More with the rule | z |
+|---|---:|---:|---:|
+| Wins of 100 | 15.5 | **+4.7** | 3.2 |
+| Science on turn 80 | 114 | +12 | 8.6 |
+| Science on turn 125 | 497 | +37 | 5.8 |
+| Production on turn 100 | 527 | +27 | 5.4 |
+
+On 500 new maps, with what the league's Wonders and buildings pay corrected, it won 4.7
+more again (error 2.0, z 2.3), with 33 more Science on turn 125.
+
+A rule for routes to allies, dealt in the same games, won 1.0 (z 0.7) and was left out. The
+rule answers where it was measured: the league's rules, ten players or more, level terms, a
+seat on Science.
+
+### And lays its Industrial Zones and Aqueducts out for each other (2026-12-31)
+
+An Industrial Zone earns 2 points from every Aqueduct and Dam beside it, the Craftsmen
+double them and a coal plant pays them again. The league's best players stand two zones
+between two Aqueducts and show 5 to 7 points a zone; ours earned 2.9 on turn 100.
+
+So a seat on Science has its zones, Aqueducts and Dams ordered on the plots of the city
+where they pay each other most, what could still be built counted
+(`src/game/adjacency/zone_layout.rs`), and a city builds the Aqueduct or the Dam once that
+pays within 30 turns and sooner than anything else
+(`advanced/production_first/zone_layout.rs`). It was dealt in the 1,000 games of the
+section above, by a coin of its own:
+
+| | Without | More with the rule | z |
+|---|---:|---:|---:|
+| Wins of 100 | 16.1 | **+4.0** | 2.7 |
+| Production on turn 100 | 528 | +28 | 5.4 |
+| Production on turn 125 | 774 | +42 | 6.2 |
+| Science on turn 125 | 509 | +18 | 2.7 |
+
+On 500 new maps, with what the league's Wonders and buildings pay corrected, it won 1.6 more
+(error 1.9, z 0.8), with 52 more Production on turn 125 (z 6.0): above 0, as the mark asked,
+but no proof alone. Over all 1,500 maps it won 3.1 more (error 1.2, z 2.6).
+
+Woods cleared into the last ship in the same games won 0.3 (z 0.2) and were left out. The
+rule answers for the same seats as the one above.
+
+### With three players or more a Science seat that trails stays on Science (2026-12-31)
+
+At Prince and below, with every victory open, a seat on Science that fell behind in
+science between turns 75 and 125 left for Diplomacy (see "With three players a race given
+up goes to Diplomacy" below). That was measured before tables voted against whoever is
+about to win the World Congress (#13038). In the six-player games of these tests Diplomacy
+ended 361 of 640 before it and 58 of 640 after. Now such a seat plays Science to the end.
+
+Both versions sat at every table, on new maps, Prince, Online, 250 turns, Continents, the
+other seats drawn from the other strategies. Games won of 100:
+
+| Players | Strategy | Maps | Leaves for Diplomacy | Stays | Difference (error) |
+|---:|---|---:|---:|---:|---:|
+| 6 | RunUpTheScore | 640 | 9.7 | **36.4** | +26.7 (2.5) |
+| 6 | MoonshotFactory | 240 | 15.0 | **49.2** | +34.2 (4.7) |
+| 5 | RunUpTheScore | 200 | 7.5 | **39.0** | +31.5 (4.3) |
+| 5 | MoonshotFactory | 200 | 15.5 | **42.0** | +26.5 (5.0) |
+| 4 | RunUpTheScore | 200 | 18.5 | **41.0** | +22.5 (5.2) |
+| 4 | MoonshotFactory | 200 | 24.0 | **43.5** | +19.5 (5.7) |
+| 3 | RunUpTheScore | 200 | 27.5 | **49.0** | +21.5 (6.0) |
+| 3 | MoonshotFactory | 200 | 24.5 | **48.0** | +23.5 (5.8) |
+
+With only one of the two versions at a table, on the same 250 maps for both, RunUpTheScore
+won 17.2 of 100 six-player games leaving and **41.6** staying: +24.4 (3.1).
+
+RunUpTheScore trails at turn 80, when it turns to Science, in about four games of five: it
+has spent its first turns on points. Choosing its victory freely from there, as
+JackOfAllTrades does, won 14.1 of the same 640 six-player games.
+
+**With a victory closed, and at eight seats, it stays too** (2026-12-31, later the same day).
+Such a seat left for Culture there, but for six seats with Diplomacy closed and ten or more,
+where it stayed already. Played the same way:
+
+| Closed | Players | Maps | RunUpTheScore leaves | Stays | Maps | MoonshotFactory leaves | Stays |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Diplomacy | 3 | 150 | 24 | **54** | 150 | 21 | **47** |
+| Diplomacy | 4 | 150 | 12 | **41** | 150 | 21 | **43** |
+| Diplomacy | 5 | 150 | 7 | **34** | 150 | 13 | **38** |
+| Diplomacy | 8 | 100 | 6 | **23** | 100 | 10 | **33** |
+| Religion | 3 | 100 | 18 | **46** | 100 | 20 | **41** |
+| Religion | 4 | 150 | 8 | **43** | 150 | 21 | **42** |
+| Religion | 5 | 100 | 12 | **43** | 100 | 10 | **47** |
+| Religion | 6 | 150 | 5 | **41** | 150 | 11 | **48** |
+| Religion | 8 | 100 | 9 | **34** | 100 | 12 | **45** |
+| Both | 3 | 100 | 22 | **56** | 100 | 19 | **58** |
+| Both | 4 | 100 | 11 | **45** | 100 | 15 | **54** |
+| Both | 5 | 100 | 10 | **40** | 100 | 12 | **37** |
+| None | 8 | 100 | 2 | **30** | 100 | 11 | **38** |
+
+Both strategies together won 20 to 37 more of 100 in each of these lobbies. Seven and nine
+seats were not played and follow eight. So only a duel is left now, for the victory a
+stalled conquest takes there.
+
+Duels, levels above Prince, teams and live boards play as before. A stalled conquest still
+leaves for Diplomacy with every victory open and three to six players, and HammerTime still
+names it. Neither was played again after #13038.
+
 ### In a duel without Religion both always play for Culture (2026-12-26)
 
 The rules above and below this section kept an assigned Science or Diplomacy seat on its
@@ -2054,6 +2352,7 @@ The rule below was for exactly three players. It now covers three to six
 In 1,000 games at each size, at Prince with every victory open, about half of the
 seats assigned Domination or Science followed it and the others left for Culture as
 before (main `3821ca786`, random civilizations, opening plans dealt at random).
+Science seats stay on Science since 2026-12-31: see the section of that day.
 Five players were played after the rule was in, 800 games:
 
 | Players | Assigned | To Culture | To Diplomacy | z |
@@ -2082,7 +2381,8 @@ six keep going to Culture.
 
 At Prince and below, with exactly three players and every victory open, a Domination
 seat whose conquest stalls and a Science seat that trails now leave for Diplomacy
-instead of Culture. Section above: up to six players since 2026-12-27.
+instead of Culture. Section above: up to six players since 2026-12-27. **The Science seat
+stays on Science since 2026-12-31**: see the section of that day.
 When they leave has not changed. With Religion or Diplomacy closed they still leave for
 Culture. HammerTime names Diplomacy on turn 75, there and at more tables
 (`docs/PRODUCTION_FIRST.md`).
@@ -2355,8 +2655,8 @@ Live seats had that number from the mod; a simulated seat's view now carries it 
 
 At 200 four-player tables without a Religion seat 171 games ended as before.
 
-Beside a person, five or more still leave the crusade of their own table's Religion
-seat alone. A live Civilization VI board, and so the Steam mod, keeps the genes it
+Beside a person our seats leave the crusade of their own table's Religion seat alone,
+since 2026-12-31 with three and four players too. A live Civilization VI board, and so the Steam mod, keeps the genes it
 was given.
 
 ### How close a Culture seat is, is public too (2026-12-30)
@@ -2567,7 +2867,7 @@ One assigned Science seat in every game, with the rule and without it on the sam
 | Prince, 4 players | 300 | 74 | 76 | 7 to 5 | +0.6 |
 | King, 4 players | 300 | 89 | 98 | 24 to 15 | +1.4 |
 
-At King it lost 101 games to a Culture win and not 126, and all 96 wins are by Science. At Prince a Science seat that trails leaves for Culture on turn 75, so the rule
+At King it lost 101 games to a Culture win and not 126, and all 96 wins are by Science. At Prince a Science seat that trails left for Culture on turn 75 until 2026-12-31, so the rule
 has less to do there: 218 of the 300 games were the same turn for turn.
 
 HammerTime is on Science too for most of a game, and gains as much. One in every game with

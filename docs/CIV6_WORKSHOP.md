@@ -201,6 +201,7 @@ deployment strategies natively. Start a new game to change your lineup.
 | **Strongest** | Rivals aim for Science and Culture when both are available. In Single Player with three, five, seven or nine computer opponents and all five specialist victories enabled, one eligible rival pursues Religion. |
 | **JackOfAllTrades** or **ForwardSettle** | Both names use the same adaptive plan, including expansion when another city can pay for itself. |
 | **HammerTime** | Build industry before choosing a victory. |
+| **RunUpTheScore** | Collect early points from districts and wonders, then turn to an open victory. |
 | **A named specialist** | Pursue the selected victory while it remains possible. |
 
 ### Choosing an AI difficulty
@@ -417,15 +418,15 @@ each person sees their own figures. Switching players hides the report.
 
 **CIVVIS - civvis.ai lineup** uses the ranking packaged with this
 version. For one opponent you face the highest-rated available plan.
-For two through seven, all but one place go to the highest-rated distinct
-plans. One goes to a randomly selected remaining rated plan. The mod then
-shuffles the assignments with the game seed, leaving Civ VI's random
-numbers alone. On larger maps the rotation starts over. Disabled victories
-remove their specialists. A rival who cannot recruit a Prophet can swap
-with an eligible rival.
+With two to four opponents one seat rotates. With five through nine, two
+seats rotate. The highest-rated available strategies take the other seats.
+The game seed selects the remaining names without replacement and shuffles
+the seats. Larger tables start over after all nine. Disabled victories remove
+their specialists. A rival who cannot recruit a Prophet can swap with an
+eligible rival.
 
-JackOfAllTrades and ForwardSettle share one place because they use the
-same planner. In Single Player it hears which strategies the other rivals
+JackOfAllTrades and ForwardSettle have separate entries and share a planner.
+In Single Player it hears which strategies the other rivals
 drew. It leaves Religion to LeapOfFaith and then plays for Culture, and no
 rival but LeapOfFaith founds a religion
 ([details](#the-full-engine-in-single-player)). The priority scripts,
@@ -1337,6 +1338,25 @@ script. It starts no game.
   CIVVIS stands in for people here. It wins more often than an AI with the same
   board, and the difference grows with the number of rivals. A rival you have
   not met counts as the mean of those you have.
+* **Who plays the rivals.** One CIVVIS plays has the same advantage over Civ VI's
+  own AI as you. So with only CIVVIS rivals nobody has it, and the boards alone
+  decide. In 1,060 finished test games of December 2026 with five such rivals, the
+  sixth player was Civ VI's own AI and won twice. Giving the advantage to that
+  seat, as if it were a person against ordinary AIs, promised it 45% in the
+  opening. That was worse than six even chances (log loss 2.26, even is 1.79).
+  With the advantage where CIVVIS plays it is 1.47 in turns 20 to 45, 1.26 to turn
+  95, 1.01 to turn 125 and 0.87 after that, each of 120 to 172 starts counting the
+  same. The games say nothing about people: that you play as well as CIVVIS is
+  still an assumption.
+* **An expedition under way.** The rankings show how far it is and how fast it
+  goes, and nothing short of another victory stops it. So the first one due takes
+  99% of the chances when it arrives this turn, 90% with one turn to go, 60% with
+  five and 36% with ten (in Online turns), and the board decides the rest. Two
+  that arrive within a turn or two of each other share them. In 118 recorded games
+  that ended late, 89 had one under way: the first due won 99% of the time with a
+  turn to go, 95% with two to five and 89% with six to twelve. On those boards the
+  log loss fell from 0.620 to 0.565 on games left out, and it fell at every
+  difficulty. `civ6.py fit` measures it again.
 * **The reading.** Your starting rating, plus 220 points for the change in your
   chance of a win since before the game, plus 160 for the change in the share of
   rivals you are ahead of. What your ratings promised beforehand is subtracted,

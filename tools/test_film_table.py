@@ -26,6 +26,8 @@ def end(why):
     sys.exit(0)
 signal.signal(signal.SIGINT, lambda *_: end("SIGINT"))
 open(opt["--out"], "w").write("film")
+if os.path.exists(here + "/low"):
+    os.remove(here + "/low"); end("low-disk")
 if os.path.exists(here + "/short"):
     os.remove(here + "/short"); end("window closed")
 open(here + "/filming", "w").close()
@@ -67,6 +69,10 @@ class FilmTableTest(unittest.TestCase):
         self.program.write_text(RECORDER)
         self.program.chmod(self.program.stat().st_mode | stat.S_IXUSR)
         self.out = self.root / "films" / "table"
+        # Fixture films have no storage cost. Do not depend on the test runner's disk.
+        disk = mock.patch.object(film_table.shutil, "disk_usage", return_value=mock.Mock(free=100_000_000_000))
+        self.space = disk.start()
+        self.addCleanup(disk.stop)
         quiet = contextlib.redirect_stderr(io.StringIO())
         quiet.__enter__()
         self.addCleanup(quiet.__exit__, None, None, None)
@@ -74,7 +80,10 @@ class FilmTableTest(unittest.TestCase):
     def table(self, code=0):
         """A table that plays until the recorder is filming, then ends with `code`."""
         return [sys.executable, "-c", "import os,sys,time\n"
-                f"while not os.path.exists({str(self.root / 'filming')!r}): time.sleep(.01)\n"
+                "until = time.monotonic() + 10\n"
+                f"while not os.path.exists({str(self.root / 'filming')!r}):\n"
+                "    if time.monotonic() > until: sys.exit(100)\n"
+                "    time.sleep(.01)\n"
                 f"sys.exit({code})"]
 
     def record(self, name):
@@ -92,13 +101,75 @@ class FilmTableTest(unittest.TestCase):
         self.assertEqual([self.record(f"0{n}.json")["pid"] for n in (1, 2)], [41, 42])
         self.assertEqual(self.record("01.json")["stop_reason"], "window closed")
 
+    def test_low_disk_ends_one_file_and_no_new_file_opens_until_room_returns(self):
+        (self.root / "low").touch()
+        checks = []
+
+        def space(where):
+            if (self.out / "01.json").is_file() and where == self.out:
+                checks.append(self.out.joinpath("02.mp4").exists())
+                if len(checks) <= 3:
+                    return mock.Mock(free=19_900_000_000)
+                if len(checks) == 4:
+                    return mock.Mock(free=20_001_000_000)
+            return mock.Mock(free=50_000_000_000)
+
+        self.space.side_effect = space
+        code = film_table.play(self.table(8), self.program, self.out, find=lambda: 41, pause=.01, after=0)
+        self.assertEqual(code, 8)
+        self.assertEqual(checks, [False] * 5)
+        self.assertEqual(self.record("01.json")["stop_reason"], "low-disk")
+        self.assertEqual(self.record("02.json")["stop_reason"], "SIGINT")
+
+    def test_an_unreadable_or_full_disk_does_not_stop_the_table(self):
+        for free in (0, None):
+            with self.subTest(free=free):
+                def space(where):
+                    if where == self.out:
+                        return mock.Mock(free=100_000_000_000)
+                    if free is None:
+                        raise OSError("missing volume")
+                    return mock.Mock(free=free)
+
+                self.space.side_effect = space
+                command = [sys.executable, "-c", "import time; time.sleep(.08); raise SystemExit(7)"]
+                code = film_table.play(command, self.program, self.out, find=lambda: 41, pause=.01, after=0)
+                self.assertEqual(code, 7)
+                self.assertFalse(list(self.out.iterdir()))
+
+    def test_preflight_respects_the_recorder_even_with_space_on_the_film_volume(self):
+        for root, dest in [(19, 100), (100, 19)]:
+            with self.subTest(root=root, dest=dest):
+                self.space.side_effect = lambda path: mock.Mock(free=(dest if path == self.out else root) * 10**9)
+                with self.assertRaises(film_table.CannotFilm):
+                    film_table.check(self.program, self.out, room_gb=0)
+        self.space.side_effect = OSError("unavailable")
+        with self.assertRaises(film_table.CannotFilm):
+            film_table.check(self.program, self.out)
+        self.space.side_effect = None
+        self.space.return_value.free = 20_500_000_000
+        film_table.check(self.program, self.out, room_gb=0)
+
+    def test_leave_the_active_desktop_alone_even_when_the_viewer_sits_still(self):
+        cmd = ["g1", "--films", str(self.root / "films"), "--runs", str(self.root),
+               "--", sys.executable, "-c", "pass", "--watch"]
+        helper = mock.Mock()
+        with mock.patch.multiple(film_table, recorder=lambda _: self.program, keep_logs=lambda *_: 0,
+                                 front=helper, play=mock.DEFAULT) as methods:
+            methods["play"].return_value = 7
+            self.assertEqual(film_table.main(["--no-front", *cmd]), 7)
+            helper.assert_not_called()
+            self.assertIsNone(methods["play"].call_args.kwargs["front"])
+            self.assertEqual(film_table.main(cmd), 7)
+            helper.assert_called_once()
+            self.assertIs(methods["play"].call_args.kwargs["front"], helper.return_value)
+
     def test_a_game_that_cannot_be_filmed_does_not_start(self):
         started = self.root / "started"
-        # --stay: a test never makes a screen on the computer it runs on.
+        # --stay does nothing now, but the series' controller still passes it.
         command = ["g1", "--films", str(self.root / "films"), "--stay", "--runs", str(self.root), "--", sys.executable, "-c",
                    f"open({str(started)!r}, 'w')", "--watch"]
-        with mock.patch.multiple(film_table, recorder=lambda _: self.program, game_pid=lambda: None,
-                                 wide_awake=contextlib.nullcontext):
+        with mock.patch.multiple(film_table, recorder=lambda _: self.program, game_pid=lambda: None, front=lambda *_: None):
             with mock.patch.dict(os.environ, FILM_CHECK="6"):
                 self.assertEqual(film_table.main(command), 6)
             self.assertEqual(film_table.main(command[:3] + ["--room-gb", "1e9"] + command[3:]), 6)
@@ -106,30 +177,35 @@ class FilmTableTest(unittest.TestCase):
             self.assertEqual(film_table.main(command[:3] + ["--room-gb", "0"] + command[3:]), 0)
         self.assertTrue(started.exists())
 
-    def test_the_window_may_move_only_once_a_turn_is_played_and_the_screen_goes_with_the_film(self):
-        heard = self.root / "heard"
-        # Stands in for film_display.m: writes what it is told and ends with its standard input or on SIGTERM.
-        stand_in = [sys.executable, "-c", f"import sys\nfor line in sys.stdin: open({str(heard)!r}, 'a').write(line)"]
+    def test_the_game_is_shown_again_only_once_a_turn_is_played_and_until_the_film_ends(self):
         run = self.root / "run"
         run.mkdir()
-        screen = film_table.Screen(stand_in, self.out / "screen.log", lambda: film_table.in_play(run))
-        self.addCleanup(screen.close)
-        screen.look()
+        # Stands in for film_front.m: it ends with its standard input or on SIGTERM.
+        front = film_table.Front([sys.executable, "-c", "import sys; sys.stdin.read()"], self.out / "front.log", lambda: film_table.in_play(run))
+        self.addCleanup(front.close)
         (run / "events.jsonl").write_text('{"kind":"seat_watch_armed"}\n')
-        screen.look()
-        self.assertFalse(screen.told)
+        front.look()
+        self.assertIsNone(front.on)
         (run / "events.jsonl").write_text('{"kind":"seat_watch_armed"}\n{"kind":"watch_seat_begin","turn":1}\n')
-        film_table.play(self.table(), self.program, self.out, find=lambda: 41, pause=.01, after=0, screen=screen)
-        self.assertTrue(screen.told)
-        self.assertIsNotNone(screen.on.poll())
+        film_table.play(self.table(), self.program, self.out, find=lambda: 41, pause=.01, after=0, front=front)
+        self.assertIsNotNone(front.on.poll())
+        self.assertFalse(front.over)
 
-    def test_a_computer_without_the_screen_films_as_before(self):
+    def test_a_film_goes_on_without_that_help(self):
         for command in ([str(self.root / "missing")], [sys.executable, "-c", "raise SystemExit(1)"]):
-            screen = film_table.Screen(command, self.out / "screen.log")
-            if screen.on is not None:
-                screen.on.wait(30)
-            self.assertEqual(film_table.play(self.table(3), self.program, self.out, find=lambda: 41, pause=.01, after=0, screen=screen), 3)
-            self.assertIsNone(screen.on)
+            front = film_table.Front(command, self.out / "front.log")
+            front.look()
+            if front.on is not None:
+                front.on.wait(30)
+            self.assertEqual(film_table.play(self.table(3), self.program, self.out, find=lambda: 41, pause=.01, after=0, front=front), 3)
+            self.assertTrue(front.over)
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS only")
+    def test_the_helper_builds_and_finds_no_window_of_an_unknown_app(self):
+        with mock.patch.object(film_table, "HOME", self.root):
+            program = film_table.front(self.root, self.root).command[0]
+        said = subprocess.run([program, "--where", "no-such-app"], capture_output=True, text=True, timeout=30)
+        self.assertEqual(said.stdout, "no window\n")
 
     def test_the_games_own_logs_of_this_table_are_kept_with_its_run(self):
         logs, run = self.root / "Logs", self.root / "run"
@@ -157,35 +233,6 @@ class FilmTableTest(unittest.TestCase):
         self.assertEqual(film_table.keep_logs(run, 100, logs), 1)
         saved = (run / "game-logs" / "StartingPlayers.json").read_text()
         self.assertEqual(json.loads(saved), [[1, "LEADER_JADWIGA", "CIVILIZATION_POLAND"]])
-
-    def test_civ_draws_at_full_speed_behind_others_and_the_owners_settings_come_back(self):
-        options = self.root / "AppOptions.txt"
-        for owner in (None, "0", "1"):
-            kept = {} if owner is None else {film_table.NAP: owner}
-
-            def defaults(verb, bundle, key, *value):
-                self.assertEqual(bundle, "com.aspyr.civ6.steam")
-                found = key in kept
-                if verb == "write":
-                    kept[key] = {"YES": "1", "NO": "0"}[value[1]]
-                elif verb == "delete":
-                    kept.pop(key, None)
-                return subprocess.CompletedProcess([], 0 if found or verb == "write" else 1, kept.get(key, "") + "\n", "")
-
-            text = "[Performance]\nTickIntervalInMS 16\nInactiveTickIntervalInMS 32\nThrottleWhileInactive 0\n"
-            options.write_text(text)
-            with self.assertRaises(KeyboardInterrupt), film_table.wide_awake(options, defaults):
-                self.assertEqual(kept, {film_table.NAP: "1"})
-                self.assertEqual(options.read_text(), text.replace("InMS 32", "InMS 16"))
-                raise KeyboardInterrupt
-            self.assertEqual(kept, {} if owner is None else {film_table.NAP: owner})
-            self.assertEqual(options.read_text(), text)
-
-    def test_a_computer_without_civs_options_still_films(self):
-        ran = []
-        with film_table.wide_awake(self.root / "missing.txt", lambda *a: subprocess.CompletedProcess(a, 1, "", "")):
-            ran.append(1)
-        self.assertEqual(ran, [1])
 
     def test_a_table_with_its_cover_on_is_refused(self):
         with self.assertRaises(SystemExit):

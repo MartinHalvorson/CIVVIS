@@ -1516,6 +1516,8 @@ fn main() {
         let mut found = Findings::default();
         let mut motion = MotionBreakdown::default();
         let mut last_turn = g.turn;
+        let mut last_save_check = None;
+        let mut saves_checked = 0;
         let mut reported = Reported::default();
         // Without the Score victory nobody wins at the turn limit, and the game
         // would play on for good.
@@ -1523,7 +1525,11 @@ fn main() {
             let pid = g.current;
             let before = Before::read(&g, pid);
             offers::audit_offers(&g, pid, &mut found);
-            offers::audit_save(&g, pid, &mut found);
+            if offers::save_due(&g, last_save_check) {
+                offers::audit_save(&g, pid, &mut found);
+                last_save_check = Some(g.turn);
+                saves_checked += 1;
+            }
             ais[pid].take_turn(&mut g, pid);
             if g.winner.is_none() && g.current == pid {
                 let _ = g.apply(pid, &Action::EndTurn);
@@ -1557,7 +1563,7 @@ fn main() {
 
         if !quiet {
             println!(
-                "seed {seed:<5} {} {} {} {} t{:<4} {:<10} {:<10} violations={} symptoms={}",
+                "seed {seed:<5} {} {} {} {} t{:<4} {:<10} {:<10} violations={} symptoms={} saves_checked={saves_checked}",
                 g.map_script.id(),
                 MapTopology::of_world(&g.map).id(),
                 g.start_position.id(),

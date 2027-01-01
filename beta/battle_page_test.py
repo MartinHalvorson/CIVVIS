@@ -146,6 +146,7 @@ class SetupPage(unittest.TestCase):
         self.assertIn('href="../charts/unreviewed-gen-ai-charts/#civ-fix"', PAGE)
         self.assertIn('href="../charts/elo-rankings/"', PAGE)
         self.assertIn('href="../charts/win-analytics/"', PAGE)
+        self.assertIn(".bt-roster {\n    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));", PAGE)
 
     @unittest.skipUnless(chrome_installed(), "needs Chrome")
     def test_the_install_is_visible_and_direct_links_reveal_the_right_help(self):
@@ -208,7 +209,7 @@ class SetupPage(unittest.TestCase):
         deployed = [re.search(r'handle: "(\w+)"', row).group(1)
                     for row in re.findall(r"PlayerStrategy \{([^{}]*)\}", source)
                     if "chassis: Chassis::Deployment" in row and re.search(r'id: ("\w+")', row).group(1) not in by_name]
-        self.assertEqual(len(deployed), 8)
+        self.assertEqual(len(deployed), 9)
         roster = said(card.split('<ul class="bt-roster">', 1)[1].split("</ul>", 1)[0])
         for handle in deployed:
             self.assertIn(handle, roster)
@@ -232,7 +233,7 @@ class SetupPage(unittest.TestCase):
         compare_html = PAGE.split('id="ai-compare"', 1)[1].split("</section>", 1)[0]
         for col in ("Feature", "Stock Firaxis AI", "CIVVIS AI fix"):
             self.assertRegex(compare_html, rf'<th scope="col"[^>]*title="[^"]+">{re.escape(col)}</th>')
-        self.assertIn("8 strategies", said(compare_html))
+        self.assertIn("9 strategies", said(compare_html))
         self.assertIn("CIVVIS plans cities", said(compare_html))
         for fact in ("RHAI", "Real Strategy", "proven beating Lv 8 Deity", "not an LLM"):
             self.assertIn(fact, said(compare_html))
@@ -251,7 +252,9 @@ class SetupPage(unittest.TestCase):
         faq = by_type["FAQPage"]["mainEntity"]
         self.assertGreaterEqual(len(faq), 10)
         joined = " ".join(q["name"] + " " + q["acceptedAnswer"]["text"] for q in faq)
-        for fact in ("open-source simulator", "deterministic", "fog of war", "first game", "Standard Rules",
+        for fact in ("open-source simulator", "deterministic", "fog of war", "human player",
+                     "Found a bug or questionable AI move?", "Suggest Feature / Report Issue",
+                     "first game", "Standard Rules",
                      "Quick Deals", "Better Balanced Game (BBG)", "Tech and Civic Shuffle", "CQUI",
                      "first 11 CIVVIS opponents", "RomanHoliday", "CIVVIS partial", "Faster CIVVIS turns"):
             self.assertIn(fact, joined)

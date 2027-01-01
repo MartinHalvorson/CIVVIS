@@ -111,7 +111,7 @@ const _: () = {
 /// Every amount here is a whole number of 256ths, which `f64` adds without rounding, so it does
 /// not matter in which order they are added. The percentages come last, in
 /// `with_leader_route_yields`.
-struct RouteSender<'a> {
+pub(super) struct RouteSender<'a> {
     game: &'a Game,
     city: &'a City,
     owner: usize,
@@ -165,7 +165,7 @@ impl Game {
 }
 
 impl<'a> RouteSender<'a> {
-    fn new(game: &'a Game, city: &'a City, cs_mask: Option<u16>) -> Self {
+    pub(super) fn new(game: &'a Game, city: &'a City, cs_mask: Option<u16>) -> Self {
         let owner = city.owner;
         let wanted = CS_BONUS_CHINGUETTI
             | CS_BONUS_HUNZA
@@ -190,7 +190,7 @@ impl<'a> RouteSender<'a> {
     }
 
     /// What a route to `dest` pays the city.
-    fn paid_for(&self, dest: &City) -> Yields {
+    pub(super) fn paid_for(&self, dest: &City) -> Yields {
         let (game, owner) = (self.game, self.owner);
         // Trade Overview's CalculateOriginYields… already includes
         // every bonus, even from hidden districts (Ostia's +1 Science
@@ -213,7 +213,8 @@ impl<'a> RouteSender<'a> {
         } else {
             self.add_international(dest, &mut route);
         }
-        self.add_sankore(dest, domestic, &mut route);
+        self.add_wonders_there(dest, domestic, &mut route);
+        route.gold += game.city_building_effect(dest, crate::name!("destination_route_gold"));
         if game.government_trade_partner(owner, dest.owner) {
             let government = self.government();
             route.food += government.allied_suzerain_trade_food;
@@ -251,10 +252,16 @@ impl<'a> RouteSender<'a> {
 
     fn adds_everywhere(&self) -> Yields {
         let (game, city) = (self.game, self.city);
+        // The league's University of Sankore pays every route of its owner.
+        let empire = |effect| game.empire_wonder_effect(self.owner, effect);
         let mut adds = Yields {
             food: self.card(RouteCard::Food) + self.government().trade_food,
             production: self.card(RouteCard::Production) + self.government().trade_production,
-            gold: self.card(RouteCard::Gold),
+            gold: self.card(RouteCard::Gold)
+                + empire(crate::name!("empire_route_gold"))
+                // The league's Banks and Stock Exchanges.
+                + game.city_building_effect(city, crate::name!("origin_route_gold")),
+            science: empire(crate::name!("empire_route_science")),
             faith: self.card(RouteCard::Faith),
             ..Yields::default()
         };
@@ -432,19 +439,28 @@ impl<'a> RouteSender<'a> {
         adds
     }
 
-    fn add_sankore(&self, dest: &City, domestic: bool, route: &mut Yields) {
-        let sankore = crate::name!("university_of_sankore");
-        if !dest.wonder_works(&sankore) {
+    /// What a Wonder of the far city pays whoever sends the route: the University
+    /// of Sankore, and in the league the Colossus.
+    fn add_wonders_there(&self, dest: &City, domestic: bool, route: &mut Yields) {
+        if dest.wonders.is_empty() {
             return;
         }
-        let effects = &self.game.rules.wonders[sankore].effects;
-        let of = |effect| effects.get_name(effect).unwrap_or(0.0);
-        if domestic {
-            route.science += of(crate::name!("domestic_route_city_science"));
-            route.faith += of(crate::name!("domestic_route_city_faith"));
-        } else {
-            route.science += of(crate::name!("incoming_foreign_route_science"));
-            route.gold += of(crate::name!("incoming_foreign_route_gold"));
+        for wonder in [
+            crate::name!("university_of_sankore"),
+            crate::name!("colossus"),
+        ] {
+            if !dest.wonder_works(&wonder) {
+                continue;
+            }
+            let effects = &self.game.rules.wonders[wonder].effects;
+            let of = |effect| effects.get_name(effect).unwrap_or(0.0);
+            if domestic {
+                route.science += of(crate::name!("domestic_route_city_science"));
+                route.faith += of(crate::name!("domestic_route_city_faith"));
+            } else {
+                route.science += of(crate::name!("incoming_foreign_route_science"));
+                route.gold += of(crate::name!("incoming_foreign_route_gold"));
+            }
         }
     }
 }

@@ -218,7 +218,7 @@ to be movable.
 | `beta/worker.js` | Runs the module off the main thread. A turn is not a quick call, and the viewer paints on `requestAnimationFrame`; on the page's own thread the engine would stall the frames it exists to produce. |
 | `beta/shim.js` | Intercepts `fetch` before it reaches the network. Also owns the three things that genuinely became the page's job: the turn clock, the selected between-game finale countdown, and saved games in IndexedDB. And it starts the engine again after an error in it has stopped it ("an engine that has stopped"): a played game goes back to its last save, a watched one on to another world. |
 | `beta/_worker.js` | The whole site's routing: the two lanes, a 404 for a page its lane does not list, a forward from an address a page has left to where the lane has it (`MOVED`) and from a folder to its first page, the optional gates on `/` and `/test`, and the response headers. |
-| `beta/_routes.json` | Which addresses run `_worker.js`. The free plan allows 100,000 runs a day, and a file Pages sends by itself costs none. A visit costs one for its page and one for an engine the browser does not hold; a script or picture costs one only where Cloudflare's edge has no copy. Anything a page asks for again and again belongs in `exclude`, with its headers in `_headers` and its forwards in `_redirects`. Past the day's runs Pages goes on without the Worker (fail open): pages, engine and games work as before, `_redirects` answers the simulator's addresses and the ones a page has left, and the report form offers GitHub's own. |
+| `beta/_routes.json` | Which addresses run `_worker.js`. The free plan allows 100,000 runs a day, and a file Pages sends by itself costs none. A visit costs one for its page and one for an engine the browser does not hold; a script or picture costs one only where Cloudflare's edge has no copy. Anything a page asks for again and again belongs in `exclude`, with its headers in `_headers` and its forwards in `_redirects`. So do the four engine addresses a page asks for without end when it never got its `shim.js` (`/state`, `/rules`, `/gene-program`, `/machine-metrics`): the site has no such files, and Pages answers 404 by itself. Past the day's runs Pages goes on without the Worker (fail open): pages, engine and games work as before, `_redirects` answers the simulator's addresses and the ones a page has left, and the report form offers GitHub's own. |
 | `beta/landing.html` | `civvis.ai/home` (and `/test/home` from head's revision) — the landing page, one of the site's five pages: the list of all five beside its title (Home, in gold because it is this page; Charts/; Tournaments; CIVVIS, the simulation the AIs play; and AI Debugger, the same game with a seat of your own, at `/debugger`) the project's links (GitHub and YouTube in their own colours, GitHub saying "Everything open source, free", and under YouTube the channel's two top playlists, Lv 8 Deity Wins and Lv 1 - 7 Archive, one to a line; the same on every page), one paragraph, the ELO Leaderboard (operator 2026-11-27: "put the elo chart at the top of home/ too, above the benchmarks"; since 2026-12-10 its one Elo table is its scoreboard, "drop the second elo table from home/": the CIVVIS AI strategies, the Firaxis AI at each level, the AI mods, Dev and the centaurs in four columns, 6P Continents, 6P Continents · No Diplo, 6P Continents · No Diplo or Religion and 2P Pangaea Duel, with the Scale of Cheating before them in stars, a star a step, a switch between Firaxis play, the official games in Civilization VI, and CIVVIS self-play, the same table with the simulator's figures, and checks for Non-cheating, Cheating and Include centaur games; its heading ELO Leaderboard: Civ 6 no-cheat AI, or Civ 6 AI once Cheating is checked; from 2026-11-28 to 2026-12-10 it also carried the one table Tournaments and ELO Rankings show, "merge the home elo ranking and the elo chart together into the same elo ranking table and replace both copies with this new merged results. fill out as completely as possible": every player numbered in one ranking in one table (later that day, of the two tables side by side it was first drawn as: "it should be all one table. have civ 6 computer control be just over the 2 columns it represents, not the first col with the player strategies. we should also have data on the player strategies playing firaxis civ 6"), a row a player with its place on the scale of cheating, 0 at Prince to 4 at Deity; then, under its own name and over those two columns alone, what Civilization VI itself measured under computer control, the classic Firaxis AI at Lv 4 to Lv 8 and the CIVVIS AI strategies from the benchmark, a strategy from the games its victory lane played against those levels (`elo_page.seats`), and people from their hot seat games; then CIVVIS self-play, a column a setup, 6P Continents Online with Diplo off and on and each victory alone, 4P Pangaea with Diplo off and on, 2P Pangaea with Religion off and on, a level's figure there its simulator stand-in; any column sorting the table, the players' names staying at the card's edge while the columns scroll under them, a row faintly its kind's colour and a last row kept for mods of the game's AI, none rated yet; one block of rules, markup and script the pages that show it carry byte for byte, drawn from ELO Rankings' own record written into each page's `elo-data` slot by `elo_page.py` at publish; `elo_table_test.py`), screenshots of Firaxis play and CIVVIS self-play, game counts and six videos. The top row shows a single player's view starting six seconds in and 11 games in 90 seconds. Two Lv 8 Deity wins follow (France by science and Maya by culture), then CIVVIS.ai and the AI Debugger. A tile is the video's title and under it the video's picture, which gives its place to the YouTube player, playing without sound, once the tile is on screen (a visitor who asked for reduced motion keeps the pictures and presses one to play it). Every video on the site loops for as long as the page is open (`loop=1` with the video as its own playlist); YouTube's loop comes round to 0 s, so the single player's view is sent back to its 6 seconds each time round through the player's messages (`enablejsapi=1`). The two rankings that stood here moved to Win Analytics on 2026-11-22. The viewer's masthead carries the same six in the same order down its left side, with whichever of CIVVIS and AI Debugger it is showing in gold. The list is a tree that keeps its branches folded: a page's own pages are listed under it only while it is the page on screen. Charts has one, Performance (`beta/performance.html`), which Charts lists under itself and which lists itself there, in gold; the viewer (CIVVIS and AI Debugger, the two tools) lists no branch. |
 | `beta/research.html` | `civvis.ai/charts/win-analytics` (and `/test/charts/win-analytics`) — Win Analytics, the third page under Charts/ (the first, and the one Charts/ opened, until 2026-11-24; the page was named Research, then Musings, then Charts, until 2026-11-22: these file names did not move, and the address was `/research` until 2026-11-23). Charts/ stands between Home and Tournaments in every page's list, with its pages, Civ AI Interpretability, Civ Analytics, Win Analytics, ELO Rankings, CIVVIS Performance, Unreviewed Gen AI Charts and Project Chronology (AI Insights stood first from 2026-11-24 to 2026-12-04; in that order since 2026-11-24, operator: "move ai interpretablity to the top of the charts/ then civ analytics, win analytics. elo rankings.. civvis performanc"; Unreviewed Gen AI Charts last since 2026-11-26), under it on those pages: charts read off the games the CIVVIS AI agents play. The page opens on the benchmark against the game's AI, across the page (operator 2026-11-23: "our primary Firaxis Civ 6 AI benchmark - win rate on each level"): two tables side by side over the finished games of the tournaments the Tournaments page lists, the games that allowed the Diplomatic victory at the left and the games played with it off at the right (the other way round until later on 2026-11-23: "put diplo victory allowed to the left of no diplo victory"), each a row per level from Lv 8 Deity down to Lv 4 Prince and a column for the last 2, 7 and 30 days and one for every game, All (operator 2026-12-11: "lets change last 30 days on our win rate tables to 'All'", then "lets change win rate table cols to 2 days, 7 days, 30 days, all"; until then the last 1, 3 and 7 days), a cell reading the win rate and its games, `14% (181)`. Under it, across the page, are the graphs, CIVVIS self-play's first and the games against Civilization VI's own AI under it, each game length split by victory type. Under self-play's, how those games end a day of batches at a time, a chart for each set of victories they are dealt (`self_play_rules`, off the reports in `docs/gene_screens/`). The two rankings that stood to their right from 2026-11-22 (the home page's until then) and the tree of build orders that stood over the benchmark on 2026-11-23 are on ELO Rankings and Civ Analytics since that evening. (Until later on 2026-11-22 the page was two equal columns, the AI's games on the left and self-play on the right.) The first is when each victory type lands, by Online-speed turn, in CIVVIS against Civilization VI's own AI and in CIVVIS self-play (every seat an agent, in the simulator), six players on Continents to 250 turns. A slider over the games against the AI picks the AI's level, Lv 4 Prince to Lv 8 Deity (the page opens on Deity; operator 2026-11-23: "ai level in charts can go from lv 4 to lv 8"), and the line of counts under their name gives CIVVIS's win rate at it. The games against the AI are three charts of stacked columns per span of turns (every victory, the AI's wins, CIVVIS's wins) and self-play is one. A small chart per victory with both kinds as lines, and the figures as tables, stood under them until 2026-11-26 and are on Unreviewed Gen AI Charts since. Each kind of game counts a window of its own, last 7 days, last 30 days or every game: self-play opens on 7 days and the games against the AI on 30; 5- or 10-turn spans. Self-play's control also offers its last 1 day and last 3 days (operator 2026-11-24: "to win analytics civvis self play, add 3 days and 1 day options please. 1 day covers last 24 hrs"): the 24 and the 72 hours before its newest game finished, counted game by game when the snapshot is taken (`research_page.py --self-play` reads each game's finish off its part of the batch: the part's last write, less the lengths of the games after it) and kept under `last` in `data/research/self_play_endings.json`; the line under the title says the hours and the moment they run back from. |
 | `beta/research_page.py` | That page's figures. `publish.sh` runs it and writes the result into the page's `research-data` slot. Self-play comes from the snapshot `data/research/self_play_endings.json` (the lane's own commit's), which `research_page.py --self-play <state dir>/batches data/research/self_play_endings.json` rebuilds from the gene-screen batch rows on the machine that plays them; the Deity games come from `results.jsonl` on the `ledger` branch, each kept only when its run summary there says Online speed and a limit of at least 250 turns. The benchmark's three tables of win rates (`tournament_rates`: the games that allowed the Diplomatic victory, the games played with it off, and the Lv 8 Deity games played with the Religious victory off as well, which are not in the second, each by level over the last 2, 7 and 30 days and every game) are counted off the same result lines by the tournaments' definitions, `data/tournaments.json`, through `home_rankings.tournament_series`, so they hold the games the Tournaments page holds; which table a game stands in is read off its run summary on the ledger (its Diplomatic and Religious switches, `rate_table`). The tree of build orders (`build_orders`), which Civ Analytics shows and Win Analytics is not sent (`for_page`), counts every finished game against Deity on the ledger with one CIVVIS agent in it. A game's opening is the capital's build order, as `civ6_ladder.opening_builds` reads it off the game's events: what its production finished and, marked `:dropped`, what it put production into and dropped unfinished (operator 2026-11-24: "capital cant make a settler first - needs 2 pop": a Scout taken up on turn 1 and dropped at pop 2 is "Scout, dropped", then "Settler"), every two boards in a row compared, within a turn too (a chop finishes an item mid-turn), an item done only when the progress toward it is gone, so a bought or handed-over item (a pantheon's free Settler) is not one. The harness writes it into the run's summary (`build_order`, with `build_order_reading`, the way it was read: `civ6_ladder.BUILD_ORDER_READING`), where this script reads it when that is the way the reader reads now, and the other games are in the snapshot `data/research/build_orders.json`, which `research_page.py --build-orders . data/research/build_orders.json` fills from the event logs on the `ledger` branch (run it after `git fetch origin`; it adds the games the snapshot does not hold and whose summary carries no opening read that way, about a minute for a thousand games, and reads every game afresh when the snapshot's `reading` is not the reader's, or with `--again`). A publish reads off their logs the few openings neither holds, at most `BUILD_READ_AT_PUBLISH`. What it cannot read costs the page its figures, never the publish. |
@@ -270,10 +270,10 @@ to be movable.
 | `beta/serve.sh` | Serves `beta/dist/` locally the way a static host would. |
 | `beta/bake_openings.mjs` | Asks the lane's own engine, at publish, for the first frame's answers of 8 worlds, and for the world each of the simulator's other pages opens on (the watched one's as its first civilization sees it), so a first visit draws one while the engine downloads, and writes each file's text again in brotli beside it, which the site sends in the file's place. It bakes where a world starts and none of its play: no turn is recorded. `publish.sh` runs it; `CIVVIS_OPENINGS` sizes the bank. |
 | `beta/bake_openings_test.py` | Holds that nothing in the bake or in `shim.js` records a turn or hands one over, the other pages' worlds to the requests `shim.js` posts for them, the watched page's to the eyes it is seen through, and the brotli copies to their files' text. Needs node; no browser, no network. |
-| `beta/engine_delta.mjs` | Writes, at publish, what turns each engine the site has lately served into this lane's, so a browser that holds one downloads the difference in place of the engine. `publish.sh` runs it; `CIVVIS_ENGINE_DELTAS=0` leaves it out. |
+| `beta/engine_delta.mjs` | Writes, at publish, what turns each engine the site has lately served into this lane's, so a browser that holds one downloads the difference in place of the engine, and what turns it into the engine's first part, on which the world plays sooner. `publish.sh` runs it; `CIVVIS_ENGINE_DELTAS=0` leaves it out. |
 | `beta/engine_delta_test.py` | Holds the differences' format (read forwards by `worker.js` itself, backwards by the publisher) and the carrying of a site's engines from build to build. Needs node; no browser, no network. |
-| `beta/engine_halves.mjs` | Writes, at publish, the lane's engine a second time in two parts: a first visit's world plays once the first is in, and the second is fetched behind it. Which functions go first is counted on the baked worlds. `publish.sh` runs it; `CIVVIS_ENGINE_HALVES=0` leaves it out. |
-| `beta/engine_halves_test.py` | Holds, on a small engine of its own, that the parts answer what the engine answers (before the second is in, while it is waited for, after, and when it cannot be had) and make the engine again byte for byte. Needs node; no browser, no network. |
+| `beta/engine_halves.mjs` | Writes, at publish, the lane's engine a second time in five parts: a first visit's world plays once the first is in, and the others are fetched behind it, each as the difference from those before. The first is in three stages in one file, and the world is made on the first of those while the rest is on its way. (A lane of an older revision gets it in one, or four parts, or three or two of whole functions.) Which code goes first is counted on the baked worlds. `publish.sh` runs it; `CIVVIS_ENGINE_HALVES=0` leaves it out. |
+| `beta/engine_halves_test.py` | Holds, on a small engine of its own, that the parts answer what the engine answers (before the others are in, while they are waited for, after, and when they cannot be had) and make the engine again byte for byte. Needs node; no browser, no network. |
 | `beta/slow_line.py` | A rate-limited relay to the real site, for timing a start as a slow line sees it: the site's own server decides the order, which a browser's throttle cannot show. |
 | `beta/slow_line_test.py` | Holds the relay to its rate and to being one line: two downloads at once share it. No browser, no network. |
 
@@ -289,6 +289,13 @@ it got back. It is the sort of failure that is invisible in a compile and
 one line long in a panic message, which is why the module can now report its
 own panics (`civvis_last_panic`) instead of dying as `RuntimeError: unreachable`
 and a list of function indices.
+
+Since 2026-12-31 the published engine's plainest crashes, an index past the end
+of a list or an empty `Option` unwrapped, have no message of their own
+(`tools/engine_checks.mjs`). The page then says where the engine stopped:
+`unreachable at wasm-function[15626]:0x69d118, wasm-function[16088]:…`. The
+number before the colon is a line of that build's `functions.map`
+(`gh run download RUN -n civvis-wasm-symbols`, the run that published it).
 
 ### What a visitor lands on
 
@@ -343,8 +350,14 @@ world from the baked answers. The engine is still asked for its world, in the
 same order, so the world it builds is the one on screen, and the next turn is
 its own; it is asked for the rules only if the file does not bring them. The
 gene program, which one closed panel shows, is the engine's to say. So a first visit after each publish shows one of that build's 8
-worlds; once the engine is in the browser's cache, which a returning visit
-loads in well under a second anyway, every world is new again.
+worlds; once the engine is in the browser's cache, every world is new again.
+A visit back draws its world as soon, since the visit before had it made: eight
+seconds after a world plays, a second engine on a thread of its own is asked for
+the opening of a new seed, and the answers are kept in the browser
+(`makeNextWorld` in `shim.js`; Cache Storage, 3.5 MB, one world). It is drawn
+once, by a page of the same build on the same settings, and the engine makes
+that world too, as it does with one of the bank. A visit that finds none, since
+the one before was shorter than that, waits for its engine.
 
 **What a start waits for, and in what order.** The engine is four fifths of
 a first visit's bytes and the first frame needs none of it, so the rest is
@@ -497,30 +510,66 @@ to 2s before the sim starts"):
   is fetched once the page is idle, at the browser's lowest priority, so the
   visit after finds it in the cache with its compiled code; until it has,
   a visit patches again from files it already has. The publisher learns the
-  older engines from the site alone: beside each difference lie the bytes of
-  the old engine it does not use (`<engine>.gaps.gz`, which no browser asks
-  for), so the live engine and the two give the old engine back, and each
-  build takes its differences from the last eight engines of each lane,
-  within 8 MB. An engine that cannot be read back is out of that past for
+  older engines from the site alone: they lie beside the differences
+  (`<engine>.engine.gz`, 6 MB, which no browser asks for), the last twelve of
+  the front page, three days, and the last four of the test lane. A build has
+  the whole differences from the newest of them, within 8 MB. An engine's file
+  is the same in every build, so it is uploaded once. One that cannot be read
+  back is out of that past for
   good, so it is a warning on the run. `engine_delta_test.py` holds the format
   and the carrying from build to build; `engine_download_test.py` the
   browser's half; `verify.py` that the table, the files and the index agree.
-- **A first visit plays on the first of the engine's two parts.** Its world
+- **A visit back after an update plays on a difference to the first part.**
+  A whole difference is as much to wait for as the first part below: 2.0 MB
+  of either from one build of the front page to the next (2026-12-31). So
+  each older engine has three more differences beside its own: what turns it
+  into this build's first part (`<engine>.first.bin.gz`, 0.7 MB), what turns
+  those two into the second (`<engine>.second.bin.gz`, 0.4 MB), and into an
+  engine with all the rest that goes on from there (`<engine>.third.bin.gz`,
+  1.4 MB). The shim's table of them is
+  `ENGINE_STARTS`, and the engine's thread is given them as `start` beside
+  the parts. It runs none unless its SHA-256 is the one in the table; if
+  the old engine is gone from the cache or a difference is not there, the
+  visit goes on as a first one. The whole engine is fetched afterwards, as
+  above. A page that opens on no baked world takes the whole difference.
+- **So does a visit back after days.** An engine too old for a whole
+  difference has the one to the first part alone (`ENGINE_FIRSTS`; 0.9 to
+  1.1 MB, where the first part is 1.7), and the visit goes on with the parts
+  below. It then lacks nothing of those but the first, which is fetched once
+  the page is idle in place of the whole engine.
+- **A first visit plays on the first of the engine's five parts.** Its world
   was drawn in a second or two and then stood still until all of the engine
-  was in, and of those 4.1 MB a world's first hundred turns call seven
-  tenths. `engine_halves.mjs` writes the engine a second time as two modules
-  (`assets/engine-halves/`), each with every function at its own number and
-  with its body in one of the two; `civvis.wasm` stays what it was. The
-  world plays from the moment the first is in, and `worker.js` puts the
-  second in when it comes. Should a function be wanted sooner (another map,
-  a press on something no opening uses), the engine stops at its empty body
-  and nothing is answered: the request waits for the second part, and a new
-  engine is asked everything again, which comes to the same place. If a part
-  cannot be had, the whole engine is fetched in its place. A browser that
-  has both parts has the engine (`civvis-engine-parts`), and the next build
-  comes to it as a difference like any other. Only a visit that opens on a
+  was in, and of its code a world's first ten turns run little more than a
+  fifth. `engine_halves.mjs` writes the engine a second time
+  (`assets/engine-halves/`); `civvis.wasm` stays what it was. The first part
+  is the engine with everything left out that no opening runs in those turns.
+  Its file has three stages, one after the other, and `worker.js` reads it as
+  it comes: when 0.8 MB of 1.8 are in it makes the world, at 1.4 the world
+  takes its first turns, and nothing on the page starts before that. On those
+  two only what an opening's page asks by itself is asked (`OPENS`); a press,
+  or another page of the site, waits for the third, which is all of the part.
+  The second is an engine on the memory of the first, with what the openings
+  run by turn 30, and the game goes over to it, unless the third is as good
+  as in: that one has whole functions, and the game stays on it for good. The
+  fourth takes a baked world from turn 50 to turn 100 and the fifth has the
+  rest. Each after the first is
+  sent as the difference from those before it. The world plays from the
+  moment the first is in, and `worker.js` puts the others in as they come. A
+  watched world does not run ahead of them: the turns it can still take are
+  spread over the time the next stage or part needs. Should something left out be
+  wanted sooner (another map, a press on something no opening uses), the
+  engine stops where it would be and nothing is answered: the request waits
+  for the rest, and a new engine is asked everything again, which comes to the
+  same place. If a
+  part cannot be had, the whole engine is fetched in its place. A browser that
+  has all the parts has the engine (`civvis-engine-parts`), and the next build
+  comes to it as a difference like any other. Its next visit to the same build
+  joins them to the whole engine again (`joined`, in Chromium), and has that
+  fetched once the page is idle, as after a difference: the browser keeps
+  compiled code only for a file it was sent, and from the third visit on it is
+  there. Only a visit that opens on a
   baked world starts so, and not CIVVIS: Moneyball, which copies its engine
-  before it shows a figure. `engine_halves_test.py` holds the two parts,
+  before it shows a figure. `engine_halves_test.py` holds the parts,
   `shim_test.py` the page's half, `verify.py` the files.
 - **A download that had to be retried is kept.** A second try for the engine
   went round the browser's cache both ways (`no-store`), so what it brought

@@ -216,15 +216,27 @@ impl Shop<'_, '_> {
         currency: Currency,
         purchases: &mut Vec<Action>,
     ) {
-        for &building in self.building_candidates() {
+        let sells = |&building: &Name| {
             let price = self.building_price(building, currency);
-            if price.is_some_and(|price| self.is_affordable(price, currency)) {
-                purchases.push(Action::BuyBuilding {
-                    city: self.cid,
-                    building,
-                    currency: currency.name().to_string(),
-                });
-            }
+            price.is_some_and(|price| self.is_affordable(price, currency))
+        };
+        let buy = |building| Action::BuyBuilding {
+            city: self.cid,
+            building,
+            currency: currency.name().to_string(),
+        };
+        // Faith buys few buildings, and most cities have none of those left. Without
+        // the city's list at hand, ask that before what it could build.
+        if currency == Currency::Faith
+            && self.building_candidates.get().is_none()
+            && self.host_offers("building:").is_none()
+        {
+            let few = (self.menu)
+                .buildings_among(|building, spec| self.takes_faith_for_building(building, spec));
+            purchases.extend(few.filter(sells).map(buy));
+        } else {
+            let listed = self.building_candidates().iter().copied();
+            purchases.extend(listed.filter(sells).map(buy));
         }
     }
 }

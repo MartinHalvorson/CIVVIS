@@ -1067,25 +1067,16 @@ let SHOW_ARTIFACT_SITES = localStorage.getItem("civvis-show-artifact-sites") ===
 // Space-race flights and satellites are on unless a viewer explicitly turns
 // their animated visual effects off. The completed mission remains in state.
 let SHOW_ROCKET_ANIMATIONS = localStorage.getItem("civvis-show-rocket-animations") !== "0";
-// How many turns each unit's walked tile route stays traced on the map.
-// This ages in game time rather than on the wall clock, so at any watch pace
-// the map shows where the last N turns of movement actually went — which is
-// what keeps who-went-where readable at Lightning and Blitz, where a step
-// resolves faster than an eye can find the token that took it. The routes
-// ride in on `state.unit_move_trails` — the engine's walked-route ledger —
-// so they are the executed tiles, not a guess reconstructed from a board
-// diff.
+// Each side of a unit's route has its own span. A missing choice means
+// one turn, while a chosen zero turns that side off.
 const UNIT_TAIL_TURNS_STORAGE_KEY = "civvis-unit-tail-turns";
+const UNIT_FUTURE_TURNS_STORAGE_KEY = "civvis-unit-future-turns";
 const UNIT_TAIL_TURNS_MAX = 5;
-let UNIT_TAIL_TURNS = (() => {
-  // `Number(null)` is 0, so a fresh browser must be told apart from a saved
-  // "no tail" — the first visit starts on one turn of tail, not off.
-  const saved = localStorage.getItem(UNIT_TAIL_TURNS_STORAGE_KEY);
-  if (saved === null) return 1;
-  const turns = Number(saved);
-  return Number.isInteger(turns) && turns >= 0 && turns <= UNIT_TAIL_TURNS_MAX
-    ? turns : 1;
-})();
+function unitPathTurns(value) {
+  const turns = Number(value ?? 1);
+  return Number.isInteger(turns) && turns >= 0 && turns <= UNIT_TAIL_TURNS_MAX ? turns : 1;
+}
+let UNIT_TAIL_TURNS = 1;
 // A brief coast makes direct drags feel physical; reduced-motion still takes
 // precedence, and a viewer can opt out here without changing system settings.
 const WORLD_PAN_INERTIA_STORAGE_KEY = "civvis-world-pan-inertia";
@@ -3784,6 +3775,11 @@ const RESPONSIVE_TYPE_ROOT_SELECTOR = [
 const responsiveTypeRoots = new Set();
 const responsiveTextRange = document.createRange();
 let responsiveTypeFrame = 0;
+// Nothing is fitted before `app_setup.js` has said what is not to be measured,
+// the text of shut sections first of all, and it says so by setting this. Until
+// then a panel only waits its turn: fitted at once, an opening measured all of
+// it for nobody, and then once more.
+let responsiveTypeReady = false;
 // What the fitter last settled for an element: the rule and the words it
 // fitted, the size it wrote, and the boxes that size left standing. A running
 // simulation changes a handful of figures a turn in panels that hold a hundred
@@ -3800,6 +3796,7 @@ let responsiveTypeFrame = 0;
 // a full pass is a pause in the globe's turn (60 ms to a second, 4 GB laptop).
 const responsiveTypeFits = new WeakMap();
 const responsiveTypeWholeRoots = new Set();
+const responsiveTypeColumnCells = new Map();
 const responsiveTypeWholeAt = new WeakMap();
 const responsiveTypeSettling = new Set();
 let responsiveTypeSettleTimer = 0;
@@ -3838,6 +3835,20 @@ function scheduleResponsiveType(root) {
   if (!root?.isConnected) return;
   if (typeof bumpResponsiveTypeEpoch === "function") { bumpResponsiveTypeEpoch(root); clearResponsiveTextTargetsCache(root); }
   responsiveTypeRoots.add(root); responsiveTypeWholeRoots.add(root);
+  if (!responsiveTypeFrame) responsiveTypeFrame = requestAnimationFrame(fitResponsiveType);
+}
+
+// A panel that is only taller or shorter than it was: a text whose box and its
+// parent's (`responsiveFitBox`) are what they were is let be. One that was cut
+// down leaves the same box in a wider room, so its parent's width is asked too:
+// a taller panel can lose its scroll bar.
+function recheckResponsiveType(root) {
+  if (!root?.isConnected) return;
+  for (const element of responsiveTextTargets(root).keys()) {
+    const fit = responsiveTypeFits.get(element);
+    if (fit && fit.room !== element.parentElement?.clientWidth && parseFloat(fit.css) < fit.rule.max) fit.box = null;
+  }
+  responsiveTypeRoots.add(root); responsiveTypeSettling.add(root);
   if (!responsiveTypeFrame) responsiveTypeFrame = requestAnimationFrame(fitResponsiveType);
 }
 
@@ -3913,14 +3924,16 @@ function responsiveFitWithColumns(stale, targets) {
 
 // All maximum-size writes happen before the first read, and every fitted write
 // happens after the last read. That batching keeps a 12-player update to two
-// layouts instead of forcing one layout per cell.
-function responsiveFit(elements, targets) {
+// layouts instead of forcing one layout per cell. `standings` is the table whose
+// width these sizes are for, where all of it is fitted (`noteStandingsWidth`).
+function responsiveFit(elements, targets, standings = null) {
   for (const element of elements) {
     const maxCss = `${targets.get(element).max}px`;
     if (element.style.fontSize !== maxCss) element.style.fontSize = maxCss;
     if ("fitClipped" in element.dataset) delete element.dataset.fitClipped;
   }
   const fitted = [], parentPads = new Map();
+  if (standings) standingsWidthFitted = standingsWidth(standings);
   for (const element of elements) {
     const rule = targets.get(element);
     const width = element.clientWidth, height = element.clientHeight;
@@ -3996,15 +4009,18 @@ function responsiveFit(elements, targets) {
 
 function fitResponsiveType() {
   responsiveTypeFrame = 0;
+  if (!responsiveTypeReady) return;
   const now = performance.now(), lean = typeof leanEffects === "function" && leanEffects();
   const wholeEvery = lean ? RESPONSIVE_TYPE_WHOLE_EVERY_MS * 3 : RESPONSIVE_TYPE_WHOLE_EVERY_MS;
   const settleDelay = lean ? RESPONSIVE_TYPE_SETTLE_MS * 3 : RESPONSIVE_TYPE_SETTLE_MS;
   const targets = new Map(), whole = new Set(), rootOf = new Map();
+  let standings = null;
   for (const root of responsiveTypeRoots) {
     if (!root.isConnected) continue;
     const fromNothing = responsiveTypeWholeRoots.has(root) ||
       now - (responsiveTypeWholeAt.get(root) ?? -Infinity) >= wholeEvery;
     if (fromNothing) { responsiveTypeWholeAt.set(root, now); responsiveTypeSettling.delete(root); }
+    if (fromNothing && root.id === "playerhud") standings = root.querySelector?.(".diplomacy-ribbon");
     for (const [element, rule] of responsiveTextTargets(root)) {
       targets.set(element, rule); rootOf.set(element, root);
       if (fromNothing) whole.add(element);
@@ -4014,9 +4030,18 @@ function fitResponsiveType() {
   const hasEpoch = typeof responsiveTypeRootEpoch !== "undefined";
   const cells = new Set();                                 // the standings' cells whose words moved
   let stale = [];
+  // A column of one size may have lost the cell that size was for: three of four
+  // empires left the standings, and the name that stayed was as small as theirs.
+  // So may a row that comes back have kept the size of the column it left.
+  const columns = new Map(), otherCells = new Set();
+  for (const rule of targets.values()) if (rule.together) columns.set(rule, (columns.get(rule) || 0) + 1);
+  for (const [rule, count] of columns) {
+    if (count !== responsiveTypeColumnCells.get(rule)) otherCells.add(rule);
+    responsiveTypeColumnCells.set(rule, count);
+  }
   for (const [element, rule] of targets) {
     const r = rootOf.get(element), skipBox = hasEpoch && r && responsiveTypeFits.get(element)?.epoch === (responsiveTypeRootEpoch.get(r) || 0);
-    if (whole.has(element) || !responsiveFitHolds(element, rule, Boolean(skipBox))) {
+    if (whole.has(element) || otherCells.has(rule) || !responsiveFitHolds(element, rule, Boolean(skipBox))) {
       if (!whole.has(element) && r) responsiveTypeSettling.add(r);
       if (whole.has(element) || !recallHudFit(element, rule, r, targets)) stale.push(element);
       const cell = !whole.has(element) && r?.id === "playerhud" ? element.closest("[data-hud-col]") : null;
@@ -4035,7 +4060,7 @@ function fitResponsiveType() {
   for (let round = 0; (stale.length || (beside?.size && !round)) && round < 3; round++) {
     if (stale.length) {
       stale = responsiveFitWithColumns(stale, targets);
-      responsiveFit(stale, targets);
+      responsiveFit(stale, targets, round ? null : standings);
       // Not in those cells alone: a word in none of them, a whole column, the page.
       if (beside && stale.some(element => !beside.has(element))) beside = null;
     }
@@ -4045,7 +4070,7 @@ function fitResponsiveType() {
       if (!fit) continue;
       const box = responsiveFitBox(element, fit.rule);
       if (fresh.has(element) || !fit.box) {
-        fit.box = box;
+        fit.box = box; fit.room = element.parentElement?.clientWidth;
         const r = rootOf.get(element);
         if (hasEpoch) fit.epoch = r ? (responsiveTypeRootEpoch.get(r) || 0) : 0;
         rememberHudFit(element, fit, r, targets);
@@ -4068,13 +4093,17 @@ function settleResponsiveType() {
   for (const root of roots) scheduleResponsiveType(root);
 }
 
+const responsiveTypeWidths = new WeakMap();
 const responsiveTypeSizeObserver = typeof ResizeObserver === "function"
   ? new ResizeObserver(entries => {
       paintMapOnceAfter(() => {
         for (const entry of entries) {
-          const {width, height} = entry.contentRect;
-          syncResponsiveTypeBox(entry.target, width, height);
-          scheduleResponsiveType(entry.target);
+          const root = entry.target, {width, height} = entry.contentRect;
+          const asWide = responsiveTypeWidths.get(root) === width;
+          responsiveTypeWidths.set(root, width);
+          syncResponsiveTypeBox(root, width, height);
+          if (asWide) recheckResponsiveType(root);
+          else scheduleResponsiveType(root);
         }
       });
     })
@@ -6647,7 +6676,7 @@ const DISPLAY_RESOURCE_CAP_VALUES = [10, 20, 30, 40, 50, 60, 70, 80, 90];
 const DISPLAY_RESOURCE_CAP_DEFAULT = 70;
 const DISPLAY_CPU_GUIDANCE_CONTROLS = [
   "performancepreset", "renderresolution", "yieldchk", "reschk",
-  "resourcedisplay", "rocketanimchk", "unittail",
+  "resourcedisplay", "rocketanimchk",
 ];
 const DISPLAY_MEMORY_GUIDANCE_CONTROLS = [
   "performancepreset", "renderresolution", "resourcedisplay", "reset-overlay-layout",
@@ -7650,14 +7679,10 @@ function reportSpecStatus() {
     body: JSON.stringify({paused: specPaused})}, 3000).catch(() => {});
 }
 function updateSpecPauseButtons() {
-  // Turn 1 can already contain several completed seats, so the turn number
-  // alone does not mean the simulation has never run. Seat 0 still acting is
-  // the untouched opening position; a paused world there is started, not
-  // resumed. Every later paused position resumes in the ordinary sense.
-  const atStart = state?.turn === 1 && state?.current === 0 && !gameFinished(state);
-  // A paused world on its way to another turn is moving, and Pause stops it.
-  const held = specPaused && !TURN_SEEK.step;
-  const action = held ? (atStart ? "Start" : "Resume") : "Pause";
+  // Pause can stop a ten-turn or era advance. Arrow steps and the jump
+  // back to Start leave the playback control alone, even on turn one.
+  const held = specPaused && !TURN_SEEK.step?.showPause;
+  const action = held ? "Resume" : "Pause";
   const icon = held ? "▶" : "⏸\uFE0E";
   const main = document.getElementById("specpause");
   const collapsed = document.getElementById("collapsepause");
@@ -7676,7 +7701,10 @@ function updateSpecPauseButtons() {
   finale?.setAttribute("aria-pressed", String(specPaused));
 }
 function toggleSpecPause() {
-  if (!SPEC || (stopTurnSeek() && specPaused)) return;
+  if (!SPEC) return;
+  const stopping = specPaused && TURN_SEEK.step?.showPause;
+  stopTurnSeek();
+  if (stopping) return;
   specPaused = !specPaused;
   syncLiveClockRun();
   paintLiveClock();
@@ -8283,8 +8311,9 @@ function paintedQuery() {
   return (paintedFrame === null ? "?painted="
     : `?painted=${paintedFrame.turn}&world=${paintedFrame.seed}` +
       `&finished=${paintedFrame.finished ? 1 : 0}&frame=${paintedFrame.sequence}`) +
-      who + held + thinking;
+      who + held + thinking + `&paths=${UNIT_FUTURE_TURNS}`;
 }
+let UNIT_FUTURE_TURNS = 1;
 // One published boundary, one frame on the glass.
 //
 // The server holds a finished turn until this page acknowledges painting it,
@@ -8319,7 +8348,7 @@ let lastSpecFrameAt = Date.now();
 let specRestUntil = 0; // a finished world is asked about at a rest (`heldFinishedWorld`)
 // The turn buttons' presses, and the one being carried out (app_setup.js). The
 // loop below asks for nothing while there is one: it would play on past it.
-const TURN_SEEK = {step: null, steps: [], pressed: null, stop: false, run: 0, drawing: false, turnMs: 100};
+const TURN_SEEK = {step: null, steps: [], pressed: null, held: null, wake: null, stop: false, run: 0, drawing: false};
 function specFetch() {
   if (!SPEC || specFetching || specPending || TURN_SEEK.step || worldTransitionPending()) return;
   if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
@@ -8370,6 +8399,11 @@ addEventListener("pointermove", event => { if (event.buttons) handDragAt = perfo
 // standings and all else are the complete one.
 const TURN_FITS_MS = 10; // the browser's own share of a sixtieth of a second is left over
 const TURN_FITS_TWO_MS = 22; // past this, two pictures are longer than two refreshes each
+// In a browser the simulation runs on this computer too. At maximum speed
+// budget 40% of the main thread for complete turns, including their panels.
+// The wait overlaps the next turn's computation and never discards a frame.
+const WATCH_TURN_SHARE = .4;
+let lastTurnBegan = -Infinity;
 // The first world is drawn before it is shown (`exhibition-boot`, app_setup.js), and a
 // turn drawn in between would keep it out of sight for as long as that takes.
 let stageHeld = false;
@@ -8405,10 +8439,13 @@ function completeTurn() {
   if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }
   if (stageHeld) return;
   const began = performance.now();
+  if (st.trail && window.__civvisBeta && st.pace === 0 && !st.paused && !st.finished &&
+      st.seed === state?.seed && st.turn > state.turn &&
+      began - lastTurnBegan < Math.min(250, turnCost / WATCH_TURN_SHARE)) return;
   if (began < turnGivesWayUntil && (handOnCamera(began) || began - handDragAt < HAND_ON_CAMERA_MS)) return;   // this frame is the hand's
   specPending = null;
   try {
-    if (samePausedSnapshot(state, st)) { specFetch(); return; }
+    if (samePausedSnapshot(state, st) && state.unit_future_turns === st.unit_future_turns) { specFetch(); return; }
     const rest = heldFinishedWorld(state, st);
     if (rest) { specRestUntil = performance.now() + rest; return; }
     const fresh = st.seed !== undefined && lastSeed2 !== null && st.seed !== lastSeed2;
@@ -8417,6 +8454,7 @@ function completeTurn() {
     // The ground it changes is painted beside the page: the globe goes on with the
     // turn before until that is there, and `st` is the next one to be drawn again.
     if (typeof workerGroundBakeHold === "function" && workerGroundBakeHold(st)) return;
+    lastTurnBegan = began;
     mapFirst = turnTakesTwoPictures();
     try { render(st); } finally { mapFirst = false; if (typeof workerGroundBakeDropReady === "function") workerGroundBakeDropReady(); }
     turnCost = performance.now() - began;
@@ -8852,6 +8890,14 @@ async function setPace(opts) {
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify(opts) });
     if (change) pauseAtRead.set(frame, change);
+    // A pace reply has no preview. Keep the one for this exact frame,
+    // including when the page sets its countdown on the opening turn.
+    if (state?.unit_future_paths && frame.seed === state.seed && frame.turn === state.turn &&
+        frame.current === state.current && frame.view_player === state.view_player &&
+        stateFrameSequence(frame) === stateFrameSequence(state)) {
+      frame.unit_future_turns = state.unit_future_turns;
+      frame.unit_future_paths = state.unit_future_paths;
+    }
     render(frame);
   } catch (e) {
     // The next poll can recover the actual pause setting on failure.
@@ -15794,7 +15840,8 @@ function clearPlanetGpuSurface(gpu, centerX, centerY, radius) {
 }
 
 function planetGpuColor(tile, visible, spectator) {
-  const base = rgbOf(tileGroundColor(tile, "#4b5960"));
+  // The simple globe has no separate ice layer over its ocean.
+  const base = rgbOf(tile.feature === "ice" ? "#e2f0f4" : tileGroundColor(tile, "#4b5960"));
   let color = spectator || visible.has(key(tile.pos))
     ? base : base.map(channel => channel * .30);
   if (tile.owner !== null && tile.owner !== undefined) {
@@ -16253,10 +16300,9 @@ function planetGpuMapFaceEntries(map, geometry, box = null) {
 // marks, in its order, through its own painters.
 function planetGpuMapPaintGround(entries, frame) {
   const {scale, radius, visible, spectator} = frame;
-  if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
+  if (scale > PLANET_STRATEGIC_DETAIL_SCALE)
     drawPlanetStrategicVolcanicSoil(entries, visible, spectator);
-    drawPlanetIceSheets(entries, visible, spectator);
-  }
+  drawPlanetIceSheets(entries, visible, spectator);
   drawPlanetGroundWash(entries, false);
   if (radius >= SKY_MARKERS)
     drawPlanetSurveyGrid(entries, scale, entry => entry.magnification);
@@ -22432,10 +22478,9 @@ function drawPlanetGroundInk(cells, scale, radius, visible, spectator, empire) {
   // Volcanic Soil is ground rather than an icon. Like the flat strategic map,
   // it goes on top of its terrain but below territory, the survey grid, and
   // every piece of constructed or natural detail.
-  if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
+  if (scale > PLANET_STRATEGIC_DETAIL_SCALE)
     drawPlanetStrategicVolcanicSoil(cells, visible, spectator);
-    drawPlanetIceSheets(cells, visible, spectator);
-  }
+  drawPlanetIceSheets(cells, visible, spectator);
 
   drawPlanetGroundWash(cells, empire);
   if (!empire && radius >= SKY_MARKERS) drawPlanetSurveyGrid(cells, scale);
@@ -22536,7 +22581,14 @@ function drawPlanetIceSheets(cells, visible, spectator) {
     const {tile, cell, points, center} = entry;
     if (tile.feature !== "ice" || points.length < 3) continue;
     const inradius = planetCellInradius(entry);
-    if (inradius < 1.5) continue;
+    const corners = points.map(point => [point.x, point.y]);
+    const alpha = planetStrategicAlpha(entry, visible, spectator);
+    // Distant cells and slivers at the limb still form a continuous cap.
+    // Fill the face alone when even the outline would dwarf it.
+    if (inradius < 1.5) {
+      sheets.push({shape:{sheet:corners}, unit:0, alpha});
+      continue;
+    }
     const linked = [], share = [];
     for (let side = 0; side < points.length; side++) {
       const neighbor = TMAP.get(cell.nbrs[side]);
@@ -22545,12 +22597,12 @@ function drawPlanetIceSheets(cells, visible, spectator) {
       share.push(hash2(id * 41 + 3, id * 47 + 11));
     }
     sheets.push({
-      shape:iceSheetGeometry(points.map(point => [point.x, point.y]), [center.x, center.y],
+      shape:iceSheetGeometry(corners, [center.x, center.y],
                              linked, share, tile.pos[0], tile.pos[1], inradius >= 6),
       // Line weights step with the cell, so a face of the globe is a few
       // paths rather than one per tile.
       unit:Math.max(1, Math.round(inradius / 3)) * 3,
-      alpha:planetStrategicAlpha(entry, visible, spectator),
+      alpha,
     });
   }
   paintIceSheets(sheets);
@@ -25140,32 +25192,24 @@ function strokeUnitTrail(points, color, trim, alpha) {
   cx.stroke();
   cx.restore();
 }
-// The wakes that outlived their tween, painted before the tokens so every
-// unit draws above them. Each holds full strength until its own step has
-// landed, then fades over the viewer's configured linger.
-// The persistent tail's stroke: thinner and steadier than the wake above, so
-// several turns of routes can sit on the map without gunking it up. It wears
-// the same jersey — the civilization's primary down the middle, its secondary
-// as a hairline trim — because with several empires' routes on one map at once,
-// whose route it is matters more than anything else the line can say. The mild
-// head-to-tail ramp keeps direction readable, while stopping short of the
-// wake's fully transparent start — a route's oldest tiles are exactly what a
-// tail exists to show.
-function strokeUnitTailRoute(points, color, trim, alpha) {
+// Both spans use the owner's colors. The dashed preview fades away
+// from the token, and the solid tail fades toward its oldest tile.
+function strokeUnitTailRoute(points, color, trim, alpha, future = false) {
   if (points.length < 2 || alpha <= 0) return;
-  const tint = trailRamp(points, color, "66", "e6");
-  const edge = trailRamp(points, trim, "66", "e6");
+  const from = future ? "e6" : "66", to = future ? "66" : "e6";
+  const tint = trailRamp(points, color, from, to);
+  const edge = trailRamp(points, trim, from, to);
   cx.save();
+  const scale = Math.max(1, .55 / cam.scale);
+  if (future) cx.setLineDash([4 * scale, 5 * scale]);
   cx.globalAlpha = alpha;
   cx.lineCap = "round";
   cx.lineJoin = "round";
-  cx.strokeStyle = edge; cx.lineWidth = 2.4;  // the jersey trim, proud of the fill
+  cx.strokeStyle = edge; cx.lineWidth = 2.8 * scale;  // the jersey trim, proud of the fill
   cx.beginPath();
   points.forEach(([px, py], index) => index ? cx.lineTo(px, py + 7) : cx.moveTo(px, py + 7));
   cx.stroke();
-  cx.strokeStyle = tint; cx.lineWidth = 1.2;
-  cx.beginPath();
-  points.forEach(([px, py], index) => index ? cx.lineTo(px, py + 7) : cx.moveTo(px, py + 7));
+  cx.strokeStyle = tint; cx.lineWidth = 1.4 * scale;
   cx.stroke();
   cx.restore();
 }
@@ -25173,21 +25217,21 @@ function strokeUnitTailRoute(points, color, trim, alpha) {
 // The globe's own tail stroke. Planet points are screen-space cell centers
 // under a pixel transform, so the widths are literal pixels rather than the
 // flat map's zoom-scaled world units, and there is no ground drop to apply.
-function strokePlanetTailRoute(points, color, trim, alpha) {
+function strokePlanetTailRoute(points, color, trim, alpha, future = false) {
   if (points.length < 2 || alpha <= 0) return;
-  const tint = trailRamp(points, color, "66", "e6");
-  const edge = trailRamp(points, trim, "66", "e6");
+  const from = future ? "e6" : "66", to = future ? "66" : "e6";
+  const tint = trailRamp(points, color, from, to);
+  const edge = trailRamp(points, trim, from, to);
   cx.save();
+  if (future) cx.setLineDash([4, 5]);
   cx.globalAlpha = alpha;
   cx.lineCap = "round";
   cx.lineJoin = "round";
-  cx.strokeStyle = edge; cx.lineWidth = 2.2;  // the jersey trim, proud of the fill
+  cx.strokeStyle = edge; cx.lineWidth = 2.6;  // the jersey trim, proud of the fill
   cx.beginPath();
   points.forEach((p, index) => index ? cx.lineTo(p.x, p.y) : cx.moveTo(p.x, p.y));
   cx.stroke();
-  cx.strokeStyle = tint; cx.lineWidth = 1.1;
-  cx.beginPath();
-  points.forEach((p, index) => index ? cx.lineTo(p.x, p.y) : cx.moveTo(p.x, p.y));
+  cx.strokeStyle = tint; cx.lineWidth = 1.3;
   cx.stroke();
   cx.restore();
 }
@@ -25198,22 +25242,15 @@ function strokePlanetTailRoute(points, color, trim, alpha) {
 // is dropped and the route resumes as its own run when it comes back over
 // the limb, rather than chording through the planet.
 function drawPlanetUnitMovementTails(cellByKey, onSheet, unitAlpha) {
-  if (UNIT_TAIL_TURNS <= 0) return;
-  const trails = state.unit_move_trails;
-  if (!Array.isArray(trails) || !trails.length) return;
-  for (const trail of trails) {
-    const age = state.turn - trail.turn;
-    if (age < 0 || age >= UNIT_TAIL_TURNS) continue;
-    const path = trail.path;
-    if (!Array.isArray(path) || path.length < 2) continue;
-    const alpha = unitAlpha * 0.6 * (1 - age / UNIT_TAIL_TURNS);
+  for (const trail of unitMovementRoutes()) {
+    const alpha = unitAlpha * trail.alpha;
     const color = pcol(trail.owner), trim = pcol2(trail.owner);
     let run = [];
     const flush = () => {
-      if (run.length > 1) strokePlanetTailRoute(run, color, trim, alpha);
+      if (run.length > 1) strokePlanetTailRoute(run, color, trim, alpha, trail.future);
       run = [];
     };
-    for (const pos of path) {
+    for (const pos of trail.path) {
       const cell = cellByKey.center ? cellByKey.center(key(pos)) : cellByKey.get(key(pos));
       if (!cell || cell.center.z < (onSheet ?? .025)) { flush(); continue; }
       run.push(cell.center);
@@ -25222,21 +25259,10 @@ function drawPlanetUnitMovementTails(cellByKey, onSheet, unitAlpha) {
   }
 }
 
-// The wake's persistent cousin: every walked route of the last N turns,
-// traced tile by tile off the engine's ledger rather than remembered from
-// animations this tab happened to witness — a reload or a late join shows
-// the same tails everyone else sees. Each elapsed turn drains ink from a
-// route until it ages out entirely.
 function drawUnitMovementTails(unitAlpha) {
-  if (UNIT_TAIL_TURNS <= 0) return;
-  const trails = state.unit_move_trails;
-  if (!Array.isArray(trails) || !trails.length) return;
   const unseen = typeof flatPathUnseenTest === "function" ? flatPathUnseenTest() : null;
-  for (const trail of trails) {
-    const age = state.turn - trail.turn;
-    if (age < 0 || age >= UNIT_TAIL_TURNS) continue;
+  for (const trail of unitMovementRoutes()) {
     const path = trail.path;
-    if (!Array.isArray(path) || path.length < 2) continue;
     // Chain the projection so a route crossing the wrap seam stays one line
     // beside itself instead of lashing across the whole flat map.
     let nearX = cam.x, nearY = cam.y;
@@ -25247,7 +25273,7 @@ function drawUnitMovementTails(unitAlpha) {
     });
     if (unseen?.(points)) continue;
     strokeUnitTailRoute(points, pcol(trail.owner), pcol2(trail.owner),
-                        unitAlpha * 0.6 * (1 - age / UNIT_TAIL_TURNS));
+                        unitAlpha * trail.alpha, trail.future);
   }
 }
 
@@ -38339,13 +38365,19 @@ function drawTurnButton() {
     .concat(standingNotices())
     .concat([...noticeLog].reverse().filter(n => !noticeDismissed.has(n.kind)));
   noticeChips = chips;
-  rail.innerHTML = chips.map((chip, i) =>
+  const html = chips.map((chip, i) =>
     `<button class="notice tone-${chip.tone}${chip.blocking ? " blocking" : ""}" ` +
     `onclick="noticeAct(${i})" title="${escapeAttr(chip.label)}${chip.detail ? " — " + escapeAttr(chip.detail) : ""}" ` +
     `aria-label="${escapeAttr(chip.label)}">${chip.icon}` +
     (chip.count > 1 ? `<span class="notice-count">${chip.count}</span>` : "") +
     (chip.blocking ? "" : `<span class="notice-dismiss" onclick="noticeDismiss(${i},event)" title="Dismiss">✕</span>`) +
     `</button>`).join("");
+  // Next Turn draws the rail several times. Its buttons look up the current
+  // chips by index. Replace focused buttons as before so focus leaves the rail.
+  if (rail._noticeHtml !== html || rail.contains(document.activeElement)) {
+    rail.innerHTML = html;
+    rail._noticeHtml = html;
+  }
   rail.classList.toggle("on", chips.length > 0);
   if (!button) return;
   // A finished game has no next turn, and neither does an eliminated one:
@@ -38730,14 +38762,20 @@ function setShowRocketAnimations(on) {
   if (!SHOW_ROCKET_ANIMATIONS) anim.skyLaunches.length = 0;
   if (state) draw();
 }
-function setUnitTailTurns(value) {
-  const turns = Number(value);
-  UNIT_TAIL_TURNS = Number.isInteger(turns) && turns >= 0 && turns <= UNIT_TAIL_TURNS_MAX
-    ? turns : 1;
-  localStorage.setItem(UNIT_TAIL_TURNS_STORAGE_KEY, String(UNIT_TAIL_TURNS));
-  const select = document.getElementById("unittail");
-  if (select) select.value = String(UNIT_TAIL_TURNS);
-  if (state) draw();
+function bindUnitPaths(id, key, set) {
+  const select = document.getElementById(id);
+  const choose = value => {
+    const turns = unitPathTurns(value);
+    select.value = String(turns);
+    set(turns);
+  };
+  choose(localStorage.getItem(key));
+  select.onchange = () => {
+    choose(select.value);
+    localStorage.setItem(key, select.value);
+    dropFlatStand();
+    if (state) draw();
+  };
 }
 function setWorldPanInertia(on) {
   WORLD_PAN_INERTIA = !!on;
@@ -39099,7 +39137,20 @@ function bindingFor(ev) {
   const table = ev.shiftKey ? SHIFT_KEY_ACTIONS : KEY_ACTIONS;
   return table.get(ev.key) || table.get(ev.key.toLowerCase());
 }
+function releaseTurnKey() {
+  if (!TURN_SEEK.held) return;
+  TURN_SEEK.held = null;
+  TURN_SEEK.wake?.();
+}
+document.addEventListener("keyup", ev => {
+  if (ev.key === TURN_SEEK.held?.key) releaseTurnKey();
+}, true);
+window.addEventListener("blur", releaseTurnKey);
+document.addEventListener("visibilitychange", releaseTurnKey);
+document.addEventListener("pointerdown", releaseTurnKey, true);
+document.addEventListener("focusin", releaseTurnKey);
 document.addEventListener("keydown", ev => {
+  if (!ev.repeat) releaseTurnKey();
   const tag = (document.activeElement || {}).tagName;
   // A screen that opens with its search box focused — the Civilopedia does —
   // would otherwise swallow every key including the one that closes it. Escape
@@ -39144,7 +39195,7 @@ document.addEventListener("keydown", ev => {
       const button = document.querySelector(`#seek-row button[data-seek="${binding.seek}"]`);
       if (!button || button.disabled) return;
       ev.preventDefault();
-      if (!ev.repeat) button.click();
+      if (!ev.repeat) pressTurnSeek(button, ev.key);
       return;
     }
     if ((SPEC || debuggerView() || window.civvisSeatLookOnly) && !binding.spectator) return;
@@ -39506,9 +39557,8 @@ document.getElementById("tradebtn").onclick = () => openTrade();
   rockets.onchange = () => setShowRocketAnimations(rockets.checked);
 }
 {
-  const tail = document.getElementById("unittail");
-  tail.value = String(UNIT_TAIL_TURNS);
-  tail.onchange = () => setUnitTailTurns(tail.value);
+  bindUnitPaths("unittail", UNIT_TAIL_TURNS_STORAGE_KEY, turns => UNIT_TAIL_TURNS = turns);
+  bindUnitPaths("unitfuture", UNIT_FUTURE_TURNS_STORAGE_KEY, turns => UNIT_FUTURE_TURNS = turns);
 }
 {
   const inertia = document.getElementById("inertiachk");
@@ -39719,6 +39769,7 @@ function animationRefreshInterval(now = performance.now()) {
 // simulation sharing this machine. This is a share, rather than a magic
 // multiplier, so the scheduling promise and the arithmetic cannot drift apart.
 const MAX_ANIMATION_PAINT_SHARE = .5;
+const WATCH_ANIMATION_SHARE = .25;
 const MAX_GPU_OVERLAY_PAINT_SHARE = .6;
 const MAX_SPINNING_PAINT_SHARE = .75;
 // A hand on the camera (a drag, a wheel, a pinch, a throw still gliding) feels
@@ -39798,7 +39849,11 @@ function animTick(now) {
   // Still worlds keep half the main thread free; turning may use three quarters.
   // Measured cost decides: an idle 60ms Canvas frame gets 120ms; a cheap frame on a
   // high-refresh panel is allowed to use its actual 4.17/6.94/8.33ms slot.
-  const cadence = animationPaintInterval(now, spinning);
+  let cadence = animationPaintInterval(now, spinning);
+  // During a simulation some frames already paint the whole map. Limit
+  // additional Canvas paints between them while the camera is unattended.
+  if (state.trail && window.__civvisBeta && !userCameraMoving && !followCameraMoving && !handOnCamera(now))
+    cadence = Math.max(cadence, drawCost / WATCH_ANIMATION_SHARE);
   if (active && now - lastIdleDraw > cadence) {
     lastIdleDraw = now;
     // Before the paint, which may find it needs another one.

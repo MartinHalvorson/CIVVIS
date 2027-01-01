@@ -232,16 +232,36 @@ impl Game {
         if self.observed_strategic_income_adjustments.is_empty() {
             return modeled;
         }
+        self.as_observed(pid, StrategicNames::get().resource_name(res), modeled)
+    }
+
+    /// The `modeled` rate with what the host's own number was found to differ by.
+    fn as_observed(&self, pid: usize, resource: Name, modeled: f64) -> f64 {
         let adjustment = self
             .observed_strategic_income_adjustments
             .get(&pid)
-            .and_then(|rates| rates.get(&StrategicNames::get().resource_name(res)))
+            .and_then(|rates| rates.get(&resource))
             .copied();
         adjustment.map_or(modeled, |delta| (modeled + delta).max(0.0))
     }
 
+    /// [`Self::strategic_resource_rate`] of each of `resources`.
+    fn strategic_resource_rates(&self, pid: usize, resources: &[Name]) -> Vec<(Name, f64)> {
+        let mut rates = self.modeled_strategic_resource_rates_batch(pid, resources);
+        for (resource, rate) in &mut rates {
+            *rate = self.as_observed(pid, *resource, *rate);
+        }
+        rates
+    }
+
     pub(super) fn modeled_strategic_resource_rate(&self, pid: usize, res: &str) -> f64 {
-        self.modeled_strategic_resource_rate_uncached(pid, res)
+        let resource = StrategicNames::get().resource_name(res);
+        if !self.rules.resources.contains_name(resource) {
+            return 0.0;
+        }
+        let mut rate = [0.0];
+        self.modeled_strategic_resource_rates_into(pid, &[resource], &mut rate);
+        rate[0]
     }
 
     /// What the Grand Bazaar adds to each source in its city: 1 for every
@@ -321,256 +341,9 @@ impl Game {
         })
     }
 
-    fn modeled_strategic_resource_rate_uncached(&self, pid: usize, res: &str) -> f64 {
-        let names = StrategicNames::get();
-        let resource = names.resource_name(res);
-        let Some(resource_spec) = self.rules.resources.get_interned(resource) else {
-            return 0.0;
-        };
-        if !self.resource_visible_to(pid, resource) {
-            return self.building_resource_income(pid, resource, false);
-        }
-        let player = &self.players[pid];
-        let is_major = player.is_major();
-        let can_have_cs_bonus = !player.is_minor || !player.alliances.is_empty();
-        let has_governors = !player.governor_roster.is_empty();
-        let accumulation_effect = names.strategic_resource_accumulation;
-        let spaceport_family = names.spaceport;
-        let check_spaceport = resource == names.aluminum;
-        let mut spaceport_cities = 0.0;
-        let mut improved = 0.0;
-        let mut any_improvement = false;
-        let sources = self.rules.parameters.strategic_resources_are_sources;
-        let cold_pays_double = !sources && self.has_last_best_west(pid);
-        let mut governor_accumulation = 0.0;
-        let mut building = 0.0;
-        let map_tiles = self.map.tiles.values().as_slice();
-        let grid = &self.map.tiles;
-        let dense = grid.is_complete_dense();
-        let slots = grid.slot_slice();
-        let width = self.map.width;
-        let height = self.map.height;
-        let industry = names.industry;
-        let corporation = names.corporation;
-        let req_imp =
-            (!resource_spec.improvement.is_empty()).then(|| Name::new(&resource_spec.improvement));
-        self.cities.with_ids_for_owner(pid, |cids| {
-            for &cid in cids {
-                let c = &self.cities[&cid];
-                if check_spaceport
-                    && !c.districts.is_empty()
-                    && self.city_has_active_district_family(c, spaceport_family)
-                {
-                    spaceport_cities += 1.0;
-                }
-                let mut city_sources = 0.0;
-                let mut city_gov_accum: Option<f64> = None;
-                for &pos in &c.owned_tiles {
-                    let tile = if dense {
-                        let (col, row) = crate::hex::axial_to_offset(pos.0, pos.1);
-                        if col >= 0 && col < width && row >= 0 && row < height {
-                            &map_tiles[slots[(row * width + col) as usize] as usize]
-                        } else {
-                            &grid[&pos]
-                        }
-                    } else {
-                        match grid.index_of(pos) {
-                            Some(index) => &map_tiles[index],
-                            None => &grid[&pos],
-                        }
-                    };
-                    if tile.resource != Some(resource) {
-                        continue;
-                    }
-                    any_improvement |= !is_unimproved(tile) && !tile.pillaged;
-                    if tile.pillaged {
-                        continue;
-                    }
-                    let imp_connects = tile.improvement.is_some_and(|improvement| {
-                        req_imp == Some(improvement)
-                            || improvement == industry
-                            || improvement == corporation
-                            || self
-                                .rules
-                                .improvements
-                                .get_interned(improvement)
-                                .is_some_and(|imp_spec| imp_spec.resources.contains(&resource))
-                    });
-                    if imp_connects || pos == c.pos || Self::under_a_district(tile) {
-                        let counts = Self::source_counts(cold_pays_double, tile);
-                        city_sources += counts;
-                        improved += counts;
-                        if has_governors {
-                            governor_accumulation += counts
-                                * *city_gov_accum.get_or_insert_with(|| {
-                                    self.governor_effect(pid, c.id, accumulation_effect)
-                                });
-                        }
-                    }
-                }
-                if city_sources > 0.0 && !c.buildings.is_empty() {
-                    building += city_sources * self.bazaar_source_bonus(c, accumulation_effect);
-                }
-            }
-        });
-        let extra = if improved > 0.0 {
-            if resource == names.horses || resource == names.iron {
-                self.policy_effect(pid, names.early_strategic_resource_rate)
-            } else if resource == names.niter || resource == names.coal {
-                self.policy_effect(pid, names.industrial_strategic_resource_rate)
-            } else if resource == names.oil || resource == names.aluminum {
-                self.policy_effect(pid, names.modern_strategic_resource_rate)
-            } else {
-                0.0
-            }
-        } else {
-            0.0
-        };
-        // Aerospace Contractors pays each city with a working Spaceport.
-        let spaceport = if spaceport_cities > 0.0 {
-            spaceport_cities * self.policy_effect(pid, names.spaceport_aluminum)
-        } else {
-            0.0
-        };
-        let wonder = if resource == names.iron && self.cities.player_has_any_wonder(pid) {
-            self.empire_wonder_effect(pid, names.iron_per_turn)
-        } else {
-            0.0
-        };
-        // Gathering Storm sources do not all accumulate at one unit per turn:
-        // Horses/Iron/Niter/Aluminum produce 2, while Coal/Oil/Uranium produce 3.
-        // The three resource policies add one to each improved source.
-        let base = if resource == names.horses
-            || resource == names.iron
-            || resource == names.niter
-            || resource == names.aluminum
-        {
-            2.0
-        } else if resource == names.coal || resource == names.oil || resource == names.uranium {
-            3.0
-        } else {
-            0.0
-        };
-        let base = if sources { f64::min(base, 1.0) } else { base };
-        let amani_minor = if base > 0.0 && has_governors {
-            self.established_governor_city(pid, names.amani)
-                .and_then(|cid| self.cities.get(&cid).map(|city| city.owner))
-        } else {
-            None
-        };
-        let emissary = self.emissary_minor(pid);
-        let represented = amani_minor.is_some() || emissary.is_some();
-        let suzerain_city_states = if base > 0.0
-            && is_major
-            && (represented || player.envoys.iter().any(|&(_, n)| n >= 3))
-        {
-            self.players
-                .iter()
-                .filter(|minor| {
-                    minor.alive
-                        && minor.is_city_state()
-                        && (amani_minor == Some(minor.id)
-                            || emissary == Some(minor.id)
-                            || self.raw_envoys_at(pid, minor.id) >= 3)
-                        && self.suzerain_of(minor.id) == Some(pid)
-                })
-                .map(|minor| f64::from(self.connected_resources(minor.id).of(resource)) * base)
-                .sum::<f64>()
-        } else {
-            0.0
-        };
-        let amani = if base > 0.0 && amani_minor.is_some() {
-            self.amani_city_state_for_effect(pid, "city_state_resource_access")
-                .map(|(_, minor)| {
-                    let mut sources = 0usize;
-                    self.cities.with_ids_for_owner(minor, |cids| {
-                        for &cid in cids {
-                            let city = &self.cities[&cid];
-                            for &position in &city.owned_tiles {
-                                let tile = match self.map.tiles.index_of(position) {
-                                    Some(index) => &map_tiles[index],
-                                    None => &self.map.tiles[&position],
-                                };
-                                if self.tile_connects_resource(tile, resource, position == city.pos)
-                                {
-                                    sources += 1;
-                                }
-                            }
-                        }
-                    });
-                    // Foreign Investor supplies the assigned state's resources
-                    // without Suzerainty. If Amani also makes us Suzerain, this
-                    // becomes the second copy; the ordinary Suzerain copy is
-                    // accounted for above.
-                    sources as f64 * base
-                })
-                .unwrap_or(0.0)
-        } else {
-            0.0
-        };
-        let great_person = self.great_person_extraction(pid, resource, names);
-        if sources {
-            return improved * base + suzerain_city_states + amani + great_person;
-        }
-        // `PLAYER_HAS_NO_IMPROVED_*`: any improvement that is not pillaged ends
-        // the bonus, a farm on the resource too. A source under a district or a
-        // City Center has none. BBG needs only visibility, already checked
-        // above. Keep this in sync with the batched rate below.
-        let hattusa = if (!any_improvement || self.base_ruleset.uses_bbg())
-            && can_have_cs_bonus
-            && (!player.alliances.is_empty()
-                || (!player.is_minor
-                    && player.alive
-                    && (represented || player.envoys.iter().any(|&(_, n)| n >= 3))))
-            && self.grants_city_state_unique_bonus(pid, "Hattusa")
-        {
-            2.0
-        } else {
-            0.0
-        };
-        let government_bonus = if improved > 0.0 {
-            improved * self.gov_effects(pid).improved_strategic_resource_rate
-        } else {
-            0.0
-        };
-        let (per_source, per_turn) = self.dedication_resource(pid, resource, names);
-        improved
-            * (base
-                + extra
-                + self.england_source_bonus(pid, resource, names)
-                + self.attached_source_bonus(pid, resource, names)
-                + per_source)
-            + government_bonus
-            + governor_accumulation
-            + if amani_minor.is_some() {
-                self.amani_strategics(pid)
-            } else {
-                0.0
-            }
-            + improved * self.pantheon_effect(pid, accumulation_effect)
-            + spaceport
-            + wonder
-            + building
-            + suzerain_city_states
-            + amani
-            + hattusa
-            + great_person
-            + per_turn
-            + self.card_resource_income(pid, resource, names)
-            + self.building_resource_income(pid, resource, true)
-    }
-
     /// Compute [`Self::modeled_strategic_resource_rate`] for several unlocked
-    /// strategic resources in a single pass over `pid`'s cities and owned tiles.
+    /// strategic resources in a single pass over the resources on `pid`'s land.
     pub(super) fn modeled_strategic_resource_rates_batch(
-        &self,
-        pid: usize,
-        resources: &[Name],
-    ) -> Vec<(Name, f64)> {
-        self.modeled_strategic_resource_rates_batch_uncached(pid, resources)
-    }
-
-    fn modeled_strategic_resource_rates_batch_uncached(
         &self,
         pid: usize,
         resources: &[Name],
@@ -578,7 +351,7 @@ impl Game {
         if resources.is_empty() {
             return Vec::new();
         }
-        if resources.len() == 1 || resources.len() > 8 {
+        if resources.len() > 8 {
             return resources
                 .iter()
                 .map(|&r| (r, self.modeled_strategic_resource_rate(pid, r.as_str())))
@@ -602,21 +375,16 @@ impl Game {
         let n = resources.len();
         let names = StrategicNames::get();
         let mut unlocked = [false; 8];
-        let mut req_imp = [None; 8];
         let mut base = [0.0f64; 8];
         let mut any_unlocked = false;
         let mut check_spaceport = false;
         let sources = self.rules.parameters.strategic_resources_are_sources;
         for (i, &res) in resources.iter().enumerate() {
-            let Some(spec) = self.rules.resources.get_interned(res) else {
-                continue;
-            };
-            if !self.resource_visible_to(pid, res) {
+            if !self.rules.resources.contains_name(res) || !self.resource_visible_to(pid, res) {
                 continue;
             }
             unlocked[i] = true;
             any_unlocked = true;
-            req_imp[i] = (!spec.improvement.is_empty()).then(|| Name::new(&spec.improvement));
             base[i] = if res == names.horses
                 || res == names.iron
                 || res == names.niter
@@ -653,87 +421,55 @@ impl Game {
         let cold_pays_double = !sources && self.has_last_best_west(pid);
         let mut governor_accumulation = [0.0f64; 8];
         let mut building = [0.0f64; 8];
+        if check_spaceport {
+            self.cities.with_ids_for_owner(pid, |cids| {
+                for city in cids.iter().map(|cid| &self.cities[cid]) {
+                    if !city.districts.is_empty()
+                        && self.city_has_active_district_family(city, spaceport_family)
+                    {
+                        spaceport_cities += 1.0;
+                    }
+                }
+            });
+        }
         let map_tiles = self.map.tiles.values().as_slice();
-        let grid = &self.map.tiles;
-        let dense = grid.is_complete_dense();
-        let slots = grid.slot_slice();
-        let width = self.map.width;
-        let height = self.map.height;
-        let industry = names.industry;
-        let corporation = names.corporation;
-        self.cities.with_ids_for_owner(pid, |cids| {
-            for &cid in cids {
-                let c = &self.cities[&cid];
-                if check_spaceport
-                    && !c.districts.is_empty()
-                    && self.city_has_active_district_family(c, spaceport_family)
-                {
-                    spaceport_cities += 1.0;
+        let deposits = self.deposits_on_land(pid);
+        for in_city in deposits.chunk_by(|a, b| a.city == b.city) {
+            let c = &self.cities[&in_city[0].city];
+            let mut city_sources = [0.0f64; 8];
+            let mut city_gov_accum: Option<f64> = None;
+            for deposit in in_city {
+                let resource = deposit.resource;
+                let Some(slot) = (0..n).find(|&i| unlocked[i] && resources[i] == resource) else {
+                    continue;
+                };
+                let tile = &map_tiles[deposit.tile];
+                any_improvement[slot] |= !is_unimproved(tile) && !tile.pillaged;
+                if tile.pillaged {
+                    continue;
                 }
-                let mut city_sources = [0.0f64; 8];
-                let mut city_gov_accum: Option<f64> = None;
-                for &pos in &c.owned_tiles {
-                    let tile = if dense {
-                        let (col, row) = crate::hex::axial_to_offset(pos.0, pos.1);
-                        if col >= 0 && col < width && row >= 0 && row < height {
-                            &map_tiles[slots[(row * width + col) as usize] as usize]
-                        } else {
-                            &grid[&pos]
-                        }
-                    } else {
-                        match grid.index_of(pos) {
-                            Some(index) => &map_tiles[index],
-                            None => &grid[&pos],
-                        }
-                    };
-                    let Some(tres) = tile.resource else {
-                        continue;
-                    };
-                    let mut slot_idx = usize::MAX;
-                    for (i, &res) in resources.iter().enumerate() {
-                        if unlocked[i] && tres == res {
-                            slot_idx = i;
-                            break;
-                        }
-                    }
-                    if slot_idx == usize::MAX {
-                        continue;
-                    }
-                    any_improvement[slot_idx] |= !is_unimproved(tile) && !tile.pillaged;
-                    if tile.pillaged {
-                        continue;
-                    }
-                    let resource = resources[slot_idx];
-                    let imp_connects = tile.improvement.is_some_and(|improvement| {
-                        req_imp[slot_idx] == Some(improvement)
-                            || improvement == industry
-                            || improvement == corporation
-                            || self
-                                .rules
-                                .improvements
-                                .get_interned(improvement)
-                                .is_some_and(|imp_spec| imp_spec.resources.contains(&resource))
-                    });
-                    if imp_connects || pos == c.pos || Self::under_a_district(tile) {
-                        let counts = Self::source_counts(cold_pays_double, tile);
-                        city_sources[slot_idx] += counts;
-                        improved[slot_idx] += counts;
-                        if has_governors {
-                            governor_accumulation[slot_idx] += counts
-                                * *city_gov_accum.get_or_insert_with(|| {
-                                    self.governor_effect(pid, c.id, accumulation_effect)
-                                });
-                        }
-                    }
-                }
-                if city_sources.iter().any(|sources| *sources > 0.0) && !c.buildings.is_empty() {
-                    let bonus = self.bazaar_source_bonus(c, accumulation_effect);
-                    for (paid, sources) in building.iter_mut().zip(city_sources) {
-                        *paid += sources * bonus;
+                let connects = tile.improvement.is_some_and(|improvement| {
+                    self.improvement_connects_resource(improvement, resource)
+                });
+                if connects || tile.pos == c.pos || Self::under_a_district(tile) {
+                    let counts = Self::source_counts(cold_pays_double, tile);
+                    city_sources[slot] += counts;
+                    improved[slot] += counts;
+                    if has_governors {
+                        governor_accumulation[slot] += counts
+                            * *city_gov_accum.get_or_insert_with(|| {
+                                self.governor_effect(pid, c.id, accumulation_effect)
+                            });
                     }
                 }
             }
-        });
+            if city_sources.iter().any(|sources| *sources > 0.0) && !c.buildings.is_empty() {
+                let bonus = self.bazaar_source_bonus(c, accumulation_effect);
+                for (paid, sources) in building.iter_mut().zip(city_sources) {
+                    *paid += sources * bonus;
+                }
+            }
+        }
 
         let any_positive_base = (0..n).any(|i| unlocked[i] && base[i] > 0.0);
         let amani_minor = if any_positive_base && has_governors {
@@ -745,8 +481,13 @@ impl Game {
         let emissary = self.emissary_minor(pid);
         let represented = amani_minor.is_some() || emissary.is_some();
         let has_3_envoys = player.envoys.iter().any(|&(_, count)| count >= 3);
-        // Single-pass scan over suzerained minors and Amani's minor, eliminating
-        // up to 7x redundant tile walks per batch miss and avoiding heap allocs.
+        // The sources that a city-state has connected, each paid its base.
+        let connected_by = |minor: usize, counts: &mut [f64; 8]| {
+            let connected = self.connected_resources(minor);
+            for i in (0..n).filter(|&i| unlocked[i] && base[i] > 0.0) {
+                counts[i] += f64::from(connected.of(resources[i])) * base[i];
+            }
+        };
         let mut suzerain_rates = [0.0f64; 8];
         if any_positive_base && is_major && (represented || has_3_envoys) {
             for minor in &self.players {
@@ -757,104 +498,18 @@ impl Game {
                         || self.raw_envoys_at(pid, minor.id) >= 3)
                     && self.suzerain_of(minor.id) == Some(pid)
                 {
-                    let mut minor_counts = [0i32; 8];
-                    self.cities.with_ids_for_owner(minor.id, |cids| {
-                        for &cid in cids {
-                            let city = &self.cities[&cid];
-                            for &position in &city.owned_tiles {
-                                let tile = if dense {
-                                    let (col, row) =
-                                        crate::hex::axial_to_offset(position.0, position.1);
-                                    if col >= 0 && col < width && row >= 0 && row < height {
-                                        &map_tiles[slots[(row * width + col) as usize] as usize]
-                                    } else {
-                                        &grid[&position]
-                                    }
-                                } else {
-                                    match grid.index_of(position) {
-                                        Some(index) => &map_tiles[index],
-                                        None => &grid[&position],
-                                    }
-                                };
-                                let Some(tres) = tile.resource else {
-                                    continue;
-                                };
-                                if tile.pillaged {
-                                    continue;
-                                }
-                                for (i, &res) in resources.iter().enumerate() {
-                                    if unlocked[i] && base[i] > 0.0 && tres == res {
-                                        let connects = position == city.pos
-                                            || tile.improvement.is_some_and(|improvement| {
-                                                req_imp[i] == Some(improvement)
-                                                    || improvement == industry
-                                                    || improvement == corporation
-                                                    || self
-                                                        .rules
-                                                        .improvements
-                                                        .get_interned(improvement)
-                                                        .is_some_and(|imp_spec| {
-                                                            imp_spec.resources.contains(&res)
-                                                        })
-                                            });
-                                        if connects {
-                                            minor_counts[i] += 1;
-                                        }
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    });
-                    for i in 0..n {
-                        if minor_counts[i] > 0 {
-                            suzerain_rates[i] += minor_counts[i] as f64 * base[i];
-                        }
-                    }
+                    connected_by(minor.id, &mut suzerain_rates);
                 }
             }
         }
-        let mut amani_counts = [0usize; 8];
+        // Foreign Investor supplies the assigned state's resources without
+        // Suzerainty. If Amani also makes us Suzerain, this is the second copy.
+        let mut amani_rates = [0.0f64; 8];
         if any_positive_base && amani_minor.is_some() {
             if let Some((_, minor)) =
                 self.amani_city_state_for_effect(pid, "city_state_resource_access")
             {
-                self.cities.with_ids_for_owner(minor, |cids| {
-                    for &cid in cids {
-                        let city = &self.cities[&cid];
-                        for &position in &city.owned_tiles {
-                            let tile = if dense {
-                                let (col, row) =
-                                    crate::hex::axial_to_offset(position.0, position.1);
-                                if col >= 0 && col < width && row >= 0 && row < height {
-                                    &map_tiles[slots[(row * width + col) as usize] as usize]
-                                } else {
-                                    &grid[&position]
-                                }
-                            } else {
-                                match grid.index_of(position) {
-                                    Some(index) => &map_tiles[index],
-                                    None => &grid[&position],
-                                }
-                            };
-                            let Some(tres) = tile.resource else {
-                                continue;
-                            };
-                            if tile.pillaged {
-                                continue;
-                            }
-                            for (i, &res) in resources.iter().enumerate() {
-                                if unlocked[i] && base[i] > 0.0 && tres == res {
-                                    if self.tile_connects_resource(tile, res, position == city.pos)
-                                    {
-                                        amani_counts[i] += 1;
-                                    }
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                });
+                connected_by(minor, &mut amani_rates);
             }
         }
         let mut hattusa_cached: Option<bool> = None;
@@ -874,9 +529,7 @@ impl Game {
             }
             let great_person = self.great_person_extraction(pid, resource, names);
             if sources {
-                out[i] = (improved[i] + amani_counts[i] as f64) * base[i]
-                    + suzerain_rates[i]
-                    + great_person;
+                out[i] = improved[i] * base[i] + suzerain_rates[i] + amani_rates[i] + great_person;
                 continue;
             }
             let extra = if improved[i] > 0.0 {
@@ -903,7 +556,7 @@ impl Game {
                 0.0
             };
             let suzerain_city_states = suzerain_rates[i];
-            let amani = amani_counts[i] as f64 * base[i];
+            let amani = amani_rates[i];
             let hattusa = if (!any_improvement[i] || self.base_ruleset.uses_bbg())
                 && may_have_hattusa
                 && *hattusa_cached
@@ -941,8 +594,31 @@ impl Game {
                 + great_person
                 + per_turn
                 + self.card_resource_income(pid, resource, names)
-                + self.building_resource_income(pid, resource, true);
+                + self.building_resource_income(pid, resource, true)
+                + self.league_base_income(pid, resource);
         }
+    }
+
+    /// What the league gives every player each turn of a resource it can see, source or
+    /// not: `COAL_BASE_AMOUNT_MODIFIER` and its four siblings hang on the trait that all
+    /// major leaders share. Horses and Iron have none.
+    fn league_base_income(&self, pid: usize, resource: Name) -> f64 {
+        let given = self.base_ruleset.uses_bbg()
+            && self.players[pid].is_major()
+            && matches!(
+                resource.as_str(),
+                "niter" | "coal" | "oil" | "aluminum" | "uranium"
+            );
+        f64::from(u8::from(given))
+    }
+
+    /// The player's income of `res` without the one a turn that the league gives
+    /// everybody: what it has found for itself. A rule that looks for a first source
+    /// asks this.
+    pub fn strategic_income_of_its_own(&self, pid: usize, res: &str) -> f64 {
+        let resource = StrategicNames::get().resource_name(res);
+        let rate = self.strategic_resource_rate(pid, res);
+        (rate - self.league_base_income(pid, resource)).max(0.0)
     }
 
     /// What a policy card pays each turn of a resource its owner can see,
@@ -1078,13 +754,14 @@ impl Game {
         });
         let sources = self.rules.parameters.strategic_resources_are_sources;
         let mut accumulated = SmallList::<f64, 16>::filled(0.0, resources.len());
-        for (i, &resource) in resources.iter().enumerate() {
+        let rates = self.strategic_resource_rates(pid, &resources);
+        for (i, (resource, rate)) in rates.into_iter().enumerate() {
             let held = if sources {
                 0.0
             } else {
                 self.strategic_stockpile(pid, resource)
             };
-            accumulated[i] = held + self.strategic_resource_rate(pid, resource.as_str());
+            accumulated[i] = held + rate;
         }
         self.players[pid].strategic_resource_shortages.clear();
         for (i, &resource) in resources.iter().enumerate() {

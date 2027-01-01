@@ -42,6 +42,7 @@ impl AdvancedAi {
     ) -> TraderDeparture {
         let Some((_, chosen)) = self
             .culture_route_claim(g, pid, origin, strategy)
+            .or_else(|| self.solvent_route_past_culture_leader(g, pid, origin, strategy))
             .or_else(|| self.best_trade_route_destination(g, pid, origin, strategy))
         else {
             return TraderDeparture::NoRoute;
@@ -90,13 +91,23 @@ impl AdvancedAi {
         if army.is_empty() {
             return TraderDeparture::To(chosen);
         }
-        // A lone rival still blocks its own tile. Require a second
-        // nearby threat before giving up a route for a possible move:
+        // A lone rival two tiles out still blocks only its own tile:
         // Bogotá t95 (023017Z) kept its 9 Gold past a lone Knight.
-        // Barbarian raiders already trigger the check on their own.
+        // An adjacent rival fighter at the city gates (`wdist == 1`, as at
+        // London t54 204824Z) can also redirect to an open rear domestic
+        // route when every direct exit is occupied or beside that fighter,
+        // without idling the Trader when no rear route exists.
+        let multi_or_barb = army.len() > 1 || army.iter().any(|u| g.barb_pid == Some(u.owner));
+        let gate_blocker = !multi_or_barb
+            && self.plays_planning_rules()
+            && army.iter().any(|u| g.wdist(u.pos, from) == 1);
         let threats: Vec<_> = army
             .iter()
-            .filter(|unit| army.len() > 1 || g.barb_pid == Some(unit.owner))
+            .filter(|unit| {
+                army.len() > 1
+                    || g.barb_pid == Some(unit.owner)
+                    || (gate_blocker && g.wdist(unit.pos, from) == 1)
+            })
             .map(|unit| g.threat_reach_arc(unit.id))
             .collect();
         let covered = |step| threats.iter().any(|reach| reach.contains(&step));
@@ -111,6 +122,7 @@ impl AdvancedAi {
         // The host chooses the actual path. Leave the original route
         // alone if even one direct step is possible outside known danger.
         let mut occupied = false;
+        let mut all_occupied = true;
         let mut has_exit = false;
         for step in adjacent
             .iter()
@@ -120,8 +132,11 @@ impl AdvancedAi {
             has_exit = true;
             if army.iter().any(|unit| unit.pos == step) {
                 occupied = true;
-            } else if !g.host_observed.contains(&step) || !covered(step) {
-                return TraderDeparture::To(chosen);
+            } else {
+                all_occupied = false;
+                if !g.host_observed.contains(&step) || !covered(step) {
+                    return TraderDeparture::To(chosen);
+                }
             }
         }
         if !has_exit {
@@ -169,7 +184,7 @@ impl AdvancedAi {
                 "Trader leaves for {} by the open side", g.cities[&cid].name;
                 "visible enemy troops cover every direct exit toward {}; the host quotes a domestic alternative", g.cities[&chosen].name);
             TraderDeparture::To(cid)
-        } else if occupied {
+        } else if occupied && (multi_or_barb || all_occupied) {
             think!(self.journal(), Economy, Decision,
                 "Trader waits in {} for an open exit", g.cities[&origin].name;
                 "visible enemy troops cover every direct exit toward {} and no quoted domestic route has a clear direction", g.cities[&chosen].name);
@@ -200,7 +215,7 @@ impl AdvancedAi {
         let quoted = g.observed_route_options.get(&(origin, chosen))?;
         let from = g.cities.get(&origin)?.pos;
         let v = &g.victory_conditions;
-        let check_majors = g.difficulty == "deity"
+        let check_majors = (g.difficulty == "deity"
             && g.game_speed == GameSpeed::Online
             && g.map_script == MapScript::Pangaea
             && v.domination
@@ -209,7 +224,10 @@ impl AdvancedAi {
             && !v.culture
             && !v.religious
             && !v.diplomatic
-            && crate::mirror::modeled_major_player_count(g) == 3;
+            && crate::mirror::modeled_major_player_count(g) == 3)
+            || (self.trader_fills_the_idle_route
+                && self.plays_planning_rules()
+                && g.host_observed.contains(&from));
         // Rome t77 (100353Z) chose (47,6) over three equal domestic
         // quotes. A visible barbarian Musketman stood at (48,7). Three
         // turns later the Trader reached that tile and was lost.
@@ -520,5 +538,49 @@ mod tests {
                 "case {case}"
             );
         }
+    }
+
+    #[test]
+    fn lone_gate_adjacent_war_unit_redirects_to_open_rear_domestic_route_and_all_victory_endpoints_reroute(
+    ) {
+        // 1. London t54 case: two direct exits toward `target`, one occupied or
+        //    threatened by a lone gate-adjacent enemy (`wdist == 1`), with an
+        //    open domestic `rear` quote on the opposite side of the city.
+        let (mut g, ai, origin, _, rear, enemy) = blocked_departure();
+        let target = g.found_city_for(0, (15, 11), None);
+        let menu = Arc::make_mut(&mut g.observed_route_options);
+        menu.clear();
+        menu.insert(
+            (origin, target),
+            Yields {
+                production: 2.0,
+                ..Default::default()
+            },
+        );
+        menu.insert(
+            (origin, rear),
+            Yields {
+                food: 1.0,
+                production: 1.0,
+                ..Default::default()
+            },
+        );
+        assert_eq!(g.wdist(g.units[&enemy].pos, g.cities[&origin].pos), 1);
+        assert_eq!(
+            ai.trader_departure_destination(&g, 0, origin, GrandStrategy::Expansion),
+            TraderDeparture::To(rear)
+        );
+
+        // 2. Six-player all-victory board with `trader_fills_the_idle_route`:
+        //    equal-yield rear route beats a front endpoint watched by a hostile army.
+        let (mut g6, mut ai6, origin6, front6, rear6, _) = board();
+        g6.victory_conditions.science = true;
+        g6.victory_conditions.culture = true;
+        g6.map_script = MapScript::Continents;
+        ai6.enable_trader_fills_the_idle_route();
+        assert_eq!(
+            ai6.equal_rear_native_route(&g6, 0, origin6, front6, GrandStrategy::Science),
+            Some(rear6)
+        );
     }
 }

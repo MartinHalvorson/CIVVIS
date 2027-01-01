@@ -81,10 +81,57 @@ impl AdvancedAi {
         if g.trade_route_destinations(pid, cid).next().is_none() {
             return false;
         }
+        if self.plays_planning_rules()
+            && Self::war_army_holds_the_trader(g, pid, city.pos).is_some()
+        {
+            return false;
+        }
         if g.barb_pid.is_none() {
             return true;
         }
         Self::far_raid_holds_the_trader(g, city.pos).is_none()
+    }
+
+    /// Visible hostile non-barbarian major/minor military units within 1-turn
+    /// interception reach of `at` (`FAR_RAID_UNIT_TILES` for fighters,
+    /// `FAR_RAID_SCOUT_TILES` for recon) hold idle-slot Trader training/buying
+    /// in besieged frontline cities so a safe rear city supplies the Trader.
+    pub(super) fn war_army_holds_the_trader(g: &Game, pid: usize, at: Pos) -> Option<String> {
+        g.units
+            .values()
+            .filter(|unit| {
+                unit.owner != pid
+                    && unit.hp > 0
+                    && Some(unit.owner) != g.barb_pid
+                    && g.players
+                        .get(unit.owner)
+                        .is_some_and(|p| p.alive && !p.is_free_city)
+                    && g.is_at_war(pid, unit.owner)
+                    && g.unit_visible_to(unit.id, pid)
+            })
+            .filter_map(|unit| {
+                let spec = g.rules.units.get(unit.kind)?;
+                if spec.class != "military"
+                    || !spec.domain.as_deref().is_none_or(|d| d == "land")
+                    || g.is_embarked(unit)
+                {
+                    return None;
+                }
+                let reach = if spec.promotion_class == "recon" {
+                    FAR_RAID_SCOUT_TILES
+                } else {
+                    FAR_RAID_UNIT_TILES
+                };
+                let distance = g.wdist(unit.pos, at);
+                (distance <= reach).then_some((distance, unit.id, unit.kind))
+            })
+            .min_by_key(|(distance, id, _)| (*distance, *id))
+            .map(|(distance, _, kind)| {
+                format!(
+                    "an enemy {} {distance} tiles away",
+                    crate::reasoning::plain(kind.as_str())
+                )
+            })
     }
 
     /// The nearest barbarian threat that holds a Trader at `at`, as the

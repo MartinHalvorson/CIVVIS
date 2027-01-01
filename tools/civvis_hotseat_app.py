@@ -994,11 +994,11 @@ def _check_manual_lobby(state: dict, root: Path, orders_bin: str | None) -> str:
 
 
 def _workshop_targets() -> dict[str, str]:
-    import hotseat_options  # noqa: PLC0415
+    from civ6_control import solo  # noqa: PLC0415
 
     # ProdMaxxer chooses its race later. Neither expansion nor industry
     # preassigns a victory, and both must keep their own deployment ID.
-    return {**hotseat_options.AGENT_LANES, "forward": "civvis", "foundry": "civvis"}
+    return {**solo.specialist_lanes(), "forward": "civvis", "foundry": "civvis"}
 
 
 def _workshop_loaded(db: sqlite3.Connection, run: str, load_id: str) -> bool:

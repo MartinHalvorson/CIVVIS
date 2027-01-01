@@ -55,6 +55,93 @@ fn ground_without_a_road_is_searched_once() {
     assert!(g.route_step(one, to, 0).is_some());
 }
 
+/// What shuts the ground in is asked each time, so it holds on a copy of the board, once a
+/// city stands somewhere else and for another player, but not for who may cross the border.
+#[test]
+fn ground_without_a_road_is_known_on_the_next_board_too() {
+    let (mut g, start) = plains();
+    for pid in 0..2 {
+        g.players[pid].civics.insert(crate::name!("early_empire"));
+    }
+    let city = g.found_city_for(1, (18, 3), None);
+    let to = (14, 10);
+    for pos in g.nbrs(to) {
+        g.map.tiles.get_mut(&pos).unwrap().owner_city = Some(city);
+    }
+    let ours = g.spawn_test_unit("warrior", 0, start);
+    let theirs = g.spawn_test_unit("warrior", 1, (start.0, start.1 + 4));
+    forget_boards();
+    let searches = || ROADS.with_borrow(|roads| roads.zero);
+    assert_eq!(g.route_step(ours, to, 0), None);
+    let before = searches();
+    let mut other = g.clone();
+    assert_eq!(other.route_step(ours, to, 0), None);
+    other.found_city_for(0, (3, 13), None);
+    assert_eq!(other.route_step(ours, to, 0), None);
+    // As a seat plans, on its own copy of the rules.
+    Rules::edit(&mut other.rules);
+    assert_eq!(other.route_step(ours, to, 0), None);
+    assert_eq!(searches(), before, "nobody looks for a road again");
+    assert!(g.route_step(theirs, to, 0).is_some(), "its own border");
+    assert_eq!(g.route_step(ours, to, 0), None);
+}
+
+/// Whatever happens on a board, a road is refused for what is kept only where a search would
+/// find none.
+#[test]
+fn ground_kept_as_closed_is_closed() {
+    let mut refused = 0;
+    for seed in 0..4 {
+        let mut g = Game::new_full(3, 30, 20, 9_100 + seed, 200, 0, false);
+        for pid in 0..3 {
+            g.players[pid].civics.insert(crate::name!("early_empire"));
+            g.players[pid].techs.insert(crate::name!("sailing"));
+        }
+        let tiles: Vec<Pos> = g.map.tiles.keys().copied().collect();
+        let mut dice = crate::rng::Rng::new(seed);
+        let mut any = |of: usize| dice.below(of);
+        let mut units: Vec<u32> = g.units.keys().copied().collect();
+        for round in 0..24 {
+            let at = tiles[any(tiles.len())];
+            let owner = any(3);
+            let dry =
+                !g.rules.is_water(&g.map.tiles[&at]) && g.rules.is_passable(&g.map.tiles[&at]);
+            match round % 4 {
+                0 if dry && g.city_at(at).is_none() => {
+                    g.found_city_for(owner, at, None);
+                }
+                1 if dry && g.units_at(at).is_empty() => {
+                    units.push(g.spawn_test_unit("warrior", owner, at));
+                }
+                2 => {
+                    let city = g.cities.keys().copied().next();
+                    for pos in g.map.disk(at, 2) {
+                        g.map.tiles.get_mut(&pos).unwrap().owner_city = city;
+                    }
+                }
+                _ => g = g.clone(),
+            }
+            for _ in 0..30 {
+                let (uid, to) = (units[any(units.len())], tiles[any(tiles.len())]);
+                if !g.units.contains_key(&uid) {
+                    continue;
+                }
+                let range = any(2) as i32;
+                let ask = || {
+                    g.invalidate_routing_paths();
+                    g.route_step(uid, to, range)
+                };
+                let known = ask();
+                let kept = UNREACHABLE_COMPONENT_CACHE.with(RefCell::take);
+                assert_eq!(known, ask(), "seed {seed} round {round}: {uid} to {to:?}");
+                refused += usize::from(known.is_none() && !kept.is_empty());
+                UNREACHABLE_COMPONENT_CACHE.with(|cache| cache.replace(kept));
+            }
+        }
+    }
+    assert!(refused > 50, "{refused} refused");
+}
+
 /// The same with a tunnel on the board: a trip through the mountains is a way on too, until
 /// a border closes its far end, and once that opens it is again.
 #[test]
@@ -387,7 +474,7 @@ fn kept_prices_lead_the_same_way() {
     let known = || {
         ROADS.with_borrow(|roads| {
             roads
-                .prices
+                .known
                 .iter()
                 .map(|kept| kept.from.clone())
                 .collect::<Vec<_>>()
@@ -424,6 +511,123 @@ fn kept_prices_lead_the_same_way() {
     assert!(roads > 200 && reused > 200, "{roads} {reused}");
     forget_boards();
     assert!(known().is_empty());
+}
+
+/// What is known of a way holds for the ground it was found on alone. A missionary crosses
+/// borders that stop a warrior, a warrior who scales cliffs takes ways another does not, a
+/// friend's unfinished Encampment stops them all, and a ship keeps to the sea; they ask in turn,
+/// and each road is the one a search finds that knows nothing.
+#[test]
+fn what_is_known_of_a_way_holds_for_its_own_ground_alone() {
+    let mut rng = crate::rng::Rng::new(80);
+    let mut options = GameOptions::new(3, 44, 28, 6, 250, 0);
+    options.map_script = MapScript::Continents;
+    let mut g = Game::new_with(options);
+    for id in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(id);
+    }
+    let everything: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    g.players[0].explored.extend(everything.iter().copied());
+    g.players[0].techs.insert(crate::name!("shipbuilding"));
+    g.players[1].civics.insert(crate::name!("early_empire"));
+    let (mut land, mut sea) = (Vec::new(), Vec::new());
+    for tile in g.map.tiles.values().as_slice() {
+        if g.rules.is_water(tile) {
+            sea.push(tile.pos);
+        } else if g.rules.is_passable(tile) {
+            land.push(tile.pos);
+        }
+    }
+    let any =
+        |rng: &mut crate::rng::Rng, of: &[Pos]| of[rng.randint(0, of.len() as i32 - 1) as usize];
+    let mut cities = 0;
+    while cities < 4 {
+        let pos = any(&mut rng, &land);
+        if g.city_at(pos).is_none() {
+            let city = g.place_city(1, pos, None);
+            for near in g.map.disk(pos, 3) {
+                if let Some(tile) = g.map.tiles.get_mut(&near) {
+                    tile.owner_city = Some(city);
+                }
+            }
+            cities += 1;
+        }
+    }
+    // Cliffs on every other shore.
+    for &pos in &land {
+        for near in g.nbrs(pos) {
+            if rng.randint(0, 1) == 0 {
+                g.map.set_cliff_edge(pos, near, true);
+            }
+        }
+    }
+    let kinds = ["warrior", "missionary", "warrior", "settler", "galley"];
+    let units: Vec<u32> = (kinds.iter())
+        .map(|&kind| {
+            let from = if kind == "galley" { &sea } else { &land };
+            let unit = g.spawn_test_unit(kind, 0, any(&mut rng, from));
+            rest(&mut g, unit);
+            unit
+        })
+        .collect();
+    let climber = g.units.get_mut(&units[2]).unwrap();
+    climber.promotions.insert("commando".into());
+    forget_boards();
+    let (mut roads, mut none, mut grounds) = (0, 0, 0);
+    for round in 0..40 {
+        match round % 4 {
+            0 => {
+                g.encampment_sites.insert(any(&mut rng, &land), 1);
+            }
+            2 => g.encampment_sites.clear(),
+            3 => g.map.tiles.get_mut(&any(&mut rng, &land)).unwrap().road = 3,
+            _ => {}
+        }
+        for _ in 0..12 {
+            let kind = rng.randint(0, 4) as usize;
+            let to = any(&mut rng, if kind == 4 { &sea } else { &land });
+            let road = |g: &Game| {
+                g.forget_road(units[kind]);
+                g.route_preview(units[kind], to)
+            };
+            let known = road(&g);
+            let (roads_known, parts) = (
+                ROADS.with(RefCell::take),
+                UNREACHABLE_COMPONENT_CACHE.with(RefCell::take),
+            );
+            assert_eq!(known, road(&g), "round {round}: {} to {to:?}", kinds[kind]);
+            grounds = grounds.max(roads_known.known.len());
+            ROADS.with(|roads| roads.replace(roads_known));
+            UNREACHABLE_COMPONENT_CACHE.with(|kept| kept.replace(parts));
+            roads += usize::from(known.is_some());
+            none += usize::from(known.is_none());
+        }
+    }
+    assert!(
+        roads > 100 && none > 20 && grounds > 4,
+        "{roads} {none} {grounds}"
+    );
+    forget_boards();
+}
+
+/// Searches count down from the top of a number's range, and begin there again in time.
+#[test]
+fn a_search_after_the_last_number_begins_again() {
+    let (mut g, start) = plains();
+    let uid = g.spawn_test_unit("warrior", 0, start);
+    rest(&mut g, uid);
+    let road = |g: &Game| {
+        g.forget_road(uid);
+        g.route_preview(uid, (start.0 + 9, start.1))
+    };
+    let first = road(&g);
+    assert!(first.is_some());
+    for left in [0, 1, 5_000, 20_000] {
+        ROADS.with_borrow_mut(|roads| roads.zero = left);
+        for _ in 0..4 {
+            assert_eq!(road(&g), first, "with {left} left");
+        }
+    }
 }
 
 /// [`nearest_whole`] is `f64::round`, at the halves and right beside them too.

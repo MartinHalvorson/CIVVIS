@@ -668,6 +668,146 @@ def collision_failures(
     return failures
 
 
+def build_orthogonal_prune_plan(report: dict[str, Any]) -> dict[str, Any]:
+    """Construct an operator-safe orthogonal prune and promotion screening plan.
+
+    Separates deploy force-list actions into five non-overlapping tiers while
+    never scheduling an ``OPERATOR_REQUESTS`` rule for removal:
+
+    1. ``forced_worse_clobbers`` — force-list entries in ``live-force-on.txt``
+       or ``hotseat-force-on.txt`` that override or co-activate alongside a
+       higher-ranked ``DEPLOYMENT_GENOME`` sibling (``[FORCED WORSE]``).
+       Dropping the forced override automatically restores the default-ON
+       sibling.
+    2. ``negative_forced_candidates`` — non-colliding, non-operator-requested
+       default-OFF force-list entries failing ``neg_prob`` / ``neg_diff``.
+    3. ``protected_operator_requests`` — negative forced entries protected by
+       ``OPERATOR_REQUESTS`` (must never be removed without asking first).
+    4. ``lane_leak_duplicates`` — default-OFF lane rules also forced globally
+       in ``deploy/live-force-on.txt`` (excluding ``OPERATOR_REQUESTS``).
+    5. ``orthogonal_unarmed_winners`` — high-confidence unarmed default-OFF
+       rules whose family has zero default-ON and zero currently armed siblings.
+    """
+    col_cross = report["collisions"]["deployment_cross"]
+    forced_worse_clobbers: list[dict[str, Any]] = []
+    clobber_tags_by_source: dict[str, set[str]] = {}
+    for item in sorted(col_cross, key=lambda x: (x["source"], x["forced_tag"])):
+        if item["source"] not in ("deploy/live-force-on.txt", "deploy/hotseat-force-on.txt"):
+            continue
+        if not item.get("forced_worse"):
+            continue
+        if item["forced_tag"] in OPERATOR_REQUESTS:
+            continue
+        forced_worse_clobbers.append(item)
+        clobber_tags_by_source.setdefault(item["source"], set()).add(item["forced_tag"])
+
+    negative_forced_candidates: list[dict[str, Any]] = []
+    protected_operator_requests: list[dict[str, Any]] = []
+    for item in report["negative_forced_off"]:
+        if item.get("operator_request") or item["tag"] in OPERATOR_REQUESTS:
+            protected_operator_requests.append(item)
+            continue
+        if item["tag"] in clobber_tags_by_source.get(item["source"], set()):
+            continue
+        negative_forced_candidates.append(item)
+
+    lane_leak_duplicates = [
+        item
+        for item in report["drift"]["lane_leaks_in_live"]
+        if item["tag"] not in OPERATOR_REQUESTS
+    ]
+
+    orthogonal_unarmed_winners = [
+        item
+        for item in report["unarmed_opportunities"]
+        if not item["family_default_on"] and not item["family_armed"]
+    ]
+
+    commands: dict[str, str] = {}
+    live_clobbers = [
+        item["forced_tag"]
+        for item in forced_worse_clobbers
+        if item["source"] == "deploy/live-force-on.txt"
+    ]
+    if live_clobbers:
+        commands["screen_drop_forced_worse_clobbers"] = (
+            "python3 tools/deity_gene_screen.py run --profile rhai-5-live --mode bundle "
+            f"--without {','.join(live_clobbers)} --games 48 --jobs 6"
+        )
+    live_negatives = [
+        item["tag"]
+        for item in negative_forced_candidates
+        if item["source"] == "deploy/live-force-on.txt"
+    ]
+    if live_negatives:
+        commands["screen_drop_negative_forced"] = (
+            "python3 tools/deity_gene_screen.py run --profile rhai-5-live --mode bundle "
+            f"--without {','.join(live_negatives)} --games 48 --jobs 6"
+        )
+    if orthogonal_unarmed_winners:
+        win_tags = [item["tag"] for item in orthogonal_unarmed_winners]
+        commands["screen_add_orthogonal_winners"] = (
+            "python3 tools/deity_gene_screen.py run --profile rhai-5-live --mode paired "
+            f"--genes {','.join(win_tags)} --games 48 --jobs 6"
+        )
+
+    return {
+        "forced_worse_clobbers": forced_worse_clobbers,
+        "negative_forced_candidates": negative_forced_candidates,
+        "protected_operator_requests": protected_operator_requests,
+        "lane_leak_duplicates": lane_leak_duplicates,
+        "orthogonal_unarmed_winners": orthogonal_unarmed_winners,
+        "verification_commands": commands,
+    }
+
+
+def format_prune_plan(plan: dict[str, Any]) -> str:
+    """Render an operator-safe orthogonal prune plan in plain text."""
+    lines: list[str] = ["", "=== Orthogonal Prune & Deity Screening Plan ==="]
+    clobbers = plan["forced_worse_clobbers"]
+    lines.append(f"Tier 1 — Drop [FORCED WORSE] sibling clobbers ({len(clobbers)}):")
+    for item in clobbers:
+        fd = f"{item['forced_diff_pp']:+.2f}%" if item["forced_diff_pp"] is not None else "n/a"
+        dd = f"{item['default_diff_pp']:+.2f}%" if item["default_diff_pp"] is not None else "n/a"
+        lines.append(
+            f"  - {item['source']}: drop {item['forced_tag']} ({fd}) -> restores "
+            f"default-ON {item['default_on_tag']} ({dd}, {item['mechanism']})"
+        )
+
+    negs = plan["negative_forced_candidates"]
+    lines.append(f"Tier 2 — Screen dropping negative forced-on default-OFF rules ({len(negs)}):")
+    for item in negs:
+        p_txt = f"{item['p_gt_0']:.1f}%" if item["p_gt_0"] is not None else "n/a"
+        lane_note = f" [also in lanes: {','.join(item['in_lanes'])}]" if item["in_lanes"] else ""
+        lines.append(
+            f"  - {item['source']}: {item['tag']} (diff={item['diff_pp']:+.2f}%, P(>0)={p_txt}){lane_note}"
+        )
+
+    prot = plan["protected_operator_requests"]
+    if prot:
+        lines.append(f"Protected operator requests (kept unless operator approves removal: {len(prot)}):")
+        for item in prot:
+            lines.append(f"  - {item['tag']} (requested {item['operator_request']})")
+
+    leaks = plan["lane_leak_duplicates"]
+    lines.append(f"Tier 3 — Default-OFF lane tags duplicated globally in live-force-on ({len(leaks)}):")
+    for item in leaks:
+        lines.append(f"  - {item['tag']} (lanes: {','.join(item['lanes'])})")
+
+    winners = plan["orthogonal_unarmed_winners"]
+    lines.append(f"Tier 4 — Orthogonal unarmed winners with no active sibling ({len(winners)}):")
+    for item in winners:
+        p_txt = f"{item['p_gt_0']:.1f}%" if item["p_gt_0"] is not None else "n/a"
+        lines.append(f"  - {item['tag']} (diff={item['diff_pp']:+.2f}%, P(>0)={p_txt})")
+
+    cmds = plan["verification_commands"]
+    if cmds:
+        lines.append("Deity verification commands:")
+        for key, cmd in cmds.items():
+            lines.append(f"  [{key}] {cmd}")
+    return "\n".join(lines)
+
+
 def format_report(report: dict[str, Any], *, top: int = 25) -> str:
     """Render a concise human-readable audit summary."""
     s = report["summary"]
@@ -886,6 +1026,14 @@ def build_parser() -> argparse.ArgumentParser:
         default=25,
         help="Maximum rows shown per table in text output (default: 25).",
     )
+    parser.add_argument(
+        "--prune-plan",
+        action="store_true",
+        help=(
+            "Include an operator-safe orthogonal prune and Deity screening plan "
+            "(preserving OPERATOR_REQUESTS and isolating [FORCED WORSE] clobbers)."
+        ),
+    )
     return parser
 
 
@@ -898,10 +1046,17 @@ def main(argv: list[str] | None = None) -> int:
         opp_diff=args.opp_diff,
         opp_prob=args.opp_prob,
     )
+    plan = build_orthogonal_prune_plan(report) if args.prune_plan else None
     if args.as_json:
-        print(json.dumps(report, indent=2))
+        payload = dict(report)
+        if plan is not None:
+            payload["prune_plan"] = plan
+        print(json.dumps(payload, indent=2))
     else:
-        print(format_report(report, top=args.top))
+        out = format_report(report, top=args.top)
+        if plan is not None:
+            out = out + "\n" + format_prune_plan(plan)
+        print(out)
 
     if args.check_collisions:
         failures = collision_failures(

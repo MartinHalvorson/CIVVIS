@@ -74,8 +74,10 @@ mod wonder_ground;
 /// The two longest sources of a city's yields: its buildings and its trade
 /// routes. See `game/city/yield_sources.rs`.
 mod yield_sources;
-pub(in crate::game) use tile_yields::CityTileBonuses;
 use tile_yields::{BuildingTileYields, PantheonTileYields, WonderTileYields};
+pub(in crate::game) use tile_yields::{CityTileBonuses, EmpireTileBonuses};
+pub(in crate::game) use yield_sources::BeforeRoutes;
+use yield_sources::UpToRoutes;
 
 #[cfg(test)]
 mod farmed_floodplain_tests;
@@ -4491,22 +4493,42 @@ impl Game {
         let tables = worked_yield_tables(&self.rules);
         let names = CityYieldNames::get();
         let cs_mask = self.city_yield_cs_bonus_mask(owner, CS_BONUS_ALL_CITY_YIELDS);
-        let ys = self.city_yields_before_districts_with_cs(
-            cid,
-            weights,
-            Some(cs_mask),
-            tables,
-            names,
-            notes,
-        );
-        let base =
-            self.city_yields_from_districts_to_palace_with_cs(cid, ys, Some(cs_mask), names, notes);
+        // A policy review records what is read, and an audit takes nothing that is kept.
+        let as_it_is = weights.is_none()
+            && !N::KEPT
+            && !self.query_memo.policy_reads_on.get()
+            && !self.query_memo.auditing_rival_yields.get();
+        let known = (as_it_is.then(|| self.memo.before_routes.get(&cid))).flatten();
+        let by_routes = &self.memo.placed_by_routes;
+        let outer = by_routes.replace(false);
+        let base = if known.is_some() {
+            Yields::default()
+        } else {
+            let ys = self.city_yields_before_districts_with_cs(
+                cid,
+                weights,
+                Some(cs_mask),
+                tables,
+                names,
+                notes,
+            );
+            self.city_yields_from_districts_to_palace_with_cs(cid, ys, Some(cs_mask), names, notes)
+        };
+        let placed_by_routes = by_routes.replace(outer);
+        // Singapore pays a city for whom it trades with, ahead of the routes themselves.
+        let singapore = (cs_mask & CS_BONUS_SINGAPORE) != 0 && !self.base_ruleset.uses_bbg();
+        let up_to_routes = match known {
+            Some(before) => UpToRoutes::Known(before.paid),
+            None if as_it_is && !singapore => UpToRoutes::Kept { placed_by_routes },
+            None => UpToRoutes::Paid,
+        };
         self.city_yields_for_order_with_cs(
             cid,
             base,
             apply_observation,
             None,
             Some(cs_mask),
+            up_to_routes,
             tables,
             names,
             notes,
@@ -5114,6 +5136,7 @@ impl Game {
             apply_observation,
             order,
             None,
+            UpToRoutes::Paid,
             tables,
             names,
             &mut NoNotes,
@@ -5219,74 +5242,6 @@ impl Game {
                 }
             }
         }
-    }
-
-    #[inline(never)]
-    fn scan_city_routes_for_yields(
-        &self,
-        cid: u32,
-        city: &City,
-        player: &Player,
-        names: &CityYieldNames,
-    ) -> (bool, f64, f64, Yields) {
-        let mut derived_incoming_routes = 0.0;
-        let mut derived_incoming_foreign_routes = 0.0;
-        let mut iys = Yields::default();
-        let mut has_outgoing_route = false;
-        for route in &self.routes {
-            if route.origin == cid {
-                has_outgoing_route = true;
-            }
-            if route.dest != cid {
-                continue;
-            }
-            derived_incoming_routes += 1.0;
-            if route.owner != city.owner {
-                derived_incoming_foreign_routes += 1.0;
-                iys.production += self.emergency_route_production(route.owner, city.owner);
-            }
-            if self.government_trade_partner(route.owner, city.owner) {
-                let government = self.gov_effects(route.owner);
-                iys.food += government.allied_suzerain_trade_food;
-                iys.production += government.allied_suzerain_trade_production;
-                iys.gold += government.allied_suzerain_trade_gold;
-                // ...and the destination half, paid to the city receiving it.
-                iys.food += self.policy_effect(route.owner, names.allied_suzerain_trade_food);
-                iys.production +=
-                    self.policy_effect(route.owner, names.allied_suzerain_trade_production);
-            }
-            if !player.alliances.is_empty() {
-                if let Some(alliance) = self.alliance_with(city.owner, route.owner) {
-                    iys.add(alliance.route_yields());
-                }
-            }
-        }
-        (
-            has_outgoing_route,
-            derived_incoming_routes,
-            derived_incoming_foreign_routes,
-            iys,
-        )
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn apply_observed_incoming_route_deltas(
-        &self,
-        cid: u32,
-        derived_incoming_routes: f64,
-        derived_incoming_foreign_routes: f64,
-    ) -> (f64, f64) {
-        self.observed_incoming_route_deltas
-            .get(&cid)
-            .map(|(foreign_delta, domestic_delta)| {
-                let foreign = (derived_incoming_foreign_routes + *foreign_delta as f64).max(0.0);
-                let domestic = (derived_incoming_routes - derived_incoming_foreign_routes
-                    + *domestic_delta as f64)
-                    .max(0.0);
-                (foreign + domestic, foreign)
-            })
-            .unwrap_or((derived_incoming_routes, derived_incoming_foreign_routes))
     }
 
     /// Whether a belief of these rules pays a city by its followers alone, as the
@@ -5729,6 +5684,10 @@ impl Game {
                 pct.faith += abroad;
             }
         }
+        // The league's Taj Mahal.
+        if matches!(player.age.as_str(), "golden" | "heroic") {
+            pct.gold += self.empire_wonder_effect(city.owner, crate::name!("golden_age_gold_pct"));
+        }
         let mut science_pct = self.empire_wonder_effect(city.owner, names.empire_science_pct);
         let mut production_pct = self.empire_wonder_effect(city.owner, names.empire_production_pct);
         if science_pct != 0.0 || production_pct != 0.0 {
@@ -5736,13 +5695,22 @@ impl Game {
             // wherever the station stands. Snow Hills count. The row asks for
             // five, but `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE` starts its count
             // at one, so four are enough.
-            let required = self.rules.wonders[names.amundsen_scott_research_station]
-                .effects
-                .get_name(names.snow_condition_double)
-                .unwrap_or(0.0) as usize;
-            if required > 0
-                && self.held_plots_about(city, |tile| tile.terrain == names.snow) + 1 >= required
-            {
+            // The league asks for Tundra in its place.
+            let effects = &self.rules.wonders[names.amundsen_scott_research_station].effects;
+            let doubled = [
+                (names.snow_condition_double, names.snow),
+                (
+                    crate::name!("tundra_condition_double"),
+                    crate::name!("tundra"),
+                ),
+            ]
+            .into_iter()
+            .any(|(effect, terrain)| {
+                let required = effects.get_name(effect).unwrap_or(0.0) as usize;
+                required > 0
+                    && self.held_plots_about(city, |tile| tile.terrain == terrain) + 1 >= required
+            });
+            if doubled {
                 science_pct *= 2.0;
                 production_pct *= 2.0;
             }
@@ -5842,6 +5810,7 @@ impl Game {
         apply_observation: bool,
         order: Option<OrderKind>,
         precomputed_cs_mask: Option<u16>,
+        up_to_routes: UpToRoutes,
         tables: &WorkedYieldTables,
         names: &CityYieldNames,
         notes: &mut N,
@@ -5963,32 +5932,23 @@ impl Game {
         // the host's own capital ledger carried no such line. They now sit in
         // `player_policy_yields`, read by every consumer of the per-turn
         // figure alongside founder-belief income.
-        let (has_outgoing_route, derived_incoming_routes, derived_incoming_foreign_routes, mut iys) =
-            if !self.routes.is_empty() {
-                self.scan_city_routes_for_yields(cid, city, player, names)
-            } else {
-                (false, 0.0, 0.0, Yields::default())
-            };
-        if has_outgoing_route {
+        match up_to_routes {
+            UpToRoutes::Paid => {}
+            UpToRoutes::Kept { placed_by_routes } => {
+                let before = BeforeRoutes {
+                    paid: ys,
+                    placed_by_routes,
+                };
+                self.memo.before_routes.keep(cid, before);
+            }
+            UpToRoutes::Known(paid) => ys = paid,
+        }
+        let routes = self.city_routes(city);
+        if routes.sends_some {
             self.add_trade_route_yields(cid, city, &mut ys, Some(cs_mask));
             self.amani_route_bonus(city, &mut ys);
             notes.flat(PaidBy::TradeRoutes, &ys);
         }
-        // A mirrored host can report that a foreign route enters this city
-        // while its origin city remains outside our visibility. Such a route
-        // cannot be materialized in `self.routes`, so prefer the host's
-        // aggregate `(foreign, domestic)` count whenever one is available.
-        // Native games leave the observation empty and keep the derived path.
-        let (incoming_routes, incoming_foreign_routes) =
-            if !self.observed_incoming_route_deltas.is_empty() {
-                self.apply_observed_incoming_route_deltas(
-                    cid,
-                    derived_incoming_routes,
-                    derived_incoming_foreign_routes,
-                )
-            } else {
-                (derived_incoming_routes, derived_incoming_foreign_routes)
-            };
         if let Some(row) = leader {
             self.add_leader_yields(row, city, &mut ys);
         }
@@ -6011,33 +5971,14 @@ impl Game {
         }
         let est_gov =
             self.city_established_governor_yield_effects(city.owner, city.id, tables, names);
-        if incoming_foreign_routes > 0.0 {
-            let arrival = self.leader_foreign_arrival(city.owner);
-            iys.gold +=
-                incoming_foreign_routes * (arrival.gold + city.great_person_foreign_route_gold);
-            iys.culture += incoming_foreign_routes * arrival.culture;
-            if let Some(policy) = self.congress_side_on("trade_policy", city.owner) {
-                iys.gold += policy.host_route_gold * incoming_foreign_routes;
-            }
-            if !city.wonders.is_empty() && city.wonder_works(&names.university_of_sankore) {
-                iys.science += incoming_foreign_routes
-                    * self.rules.wonders[names.university_of_sankore]
-                        .effects
-                        .get_name(names.incoming_route_city_science)
-                        .unwrap_or(0.0);
-            }
-        }
-        if incoming_routes > 0.0 {
-            iys.gold += incoming_routes * self.leader_arrival_gold(city);
-        }
-        if iys != Yields::default() {
+        if let Some(paid) = routes.arrivals_pay {
             notes.flat(PaidBy::Governors, &ys);
-            ys.add(self.with_arrival_percents(city.owner, iys));
+            ys.add(paid);
             notes.flat(PaidBy::TradeRoutes, &ys);
         }
         if let Some(gov) = est_gov {
             if gov.incoming_foreign_trade_gold != 0.0 {
-                let passing = incoming_foreign_routes + self.foreign_routes_through(city);
+                let passing = routes.foreign_arrivals + self.foreign_routes_through(city);
                 ys.gold += passing * gov.incoming_foreign_trade_gold;
                 if self.base_ruleset.uses_bbg() && passing > 0.0 {
                     // Foreign Exchange uses the same routes as Land Acquisition,
@@ -7488,14 +7429,53 @@ impl Game {
         replacements.iter().find(is_theirs).copied().unwrap_or(unit)
     }
 
-    /// Direct, currently unlocked successor for one unit kind. Upgrade
-    /// actions deliberately advance one link per turn, matching Civ VI and
-    /// preserving the production-cost basis of every intermediate step.
-    pub fn unit_upgrade_target(&self, pid: usize, unit: impl AsName) -> Option<Name> {
+    /// The next unit up the chain, once it is unlocked: one rung. A queue, a
+    /// production menu and an era pool move a rung at a time. What a unit on
+    /// the map upgrades to is [`Self::unit_upgrade_target`].
+    pub fn next_unit_in_line(&self, pid: usize, unit: impl AsName) -> Option<Name> {
         let base = self.rules.units[unit.as_name()].upgrade_to?;
         let target = self.player_unit_replacement(pid, base);
         let spec = self.rules.units.get(&target)?;
         (spec.buildable && self.unlocked(pid, &spec.tech, &spec.civic)).then_some(target)
+    }
+
+    /// What one unit kind upgrades to now: the newest successor of an unbroken
+    /// run of unlocked ones, in a single upgrade. A Warrior whose owner knows
+    /// Gunpowder becomes a Musketman, and never needs the Iron of the Swordsman
+    /// between them. The game stops at the first locked rung and does not step
+    /// back for a resource its owner lacks (`docs/FIDELITY.md`, "An upgrade goes
+    /// to the newest unlocked unit").
+    pub fn unit_upgrade_target(&self, pid: usize, unit: impl AsName) -> Option<Name> {
+        let mut target = self.next_unit_in_line(pid, unit)?;
+        // Bounded, for a mod whose chain closes on itself.
+        for _ in 0..self.rules.units.len() {
+            let Some(next) = self.next_unit_in_line(pid, target) else {
+                break;
+            };
+            target = next;
+        }
+        Some(target)
+    }
+
+    /// Whether `target` stands anywhere up the chain from `unit` for this
+    /// player, unlocked or not.
+    pub(super) fn unit_leads_to(&self, pid: usize, unit: Name, target: Name) -> bool {
+        let mut rung = unit;
+        for _ in 0..self.rules.units.len() {
+            let Some(next) = self
+                .rules
+                .units
+                .get_interned(rung)
+                .and_then(|u| u.upgrade_to)
+            else {
+                return false;
+            };
+            rung = self.player_unit_replacement(pid, next);
+            if rung == target {
+                return true;
+            }
+        }
+        false
     }
 
     /// Whether a game *opening* in `era` fields this unit: the knowledge

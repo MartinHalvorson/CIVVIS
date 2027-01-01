@@ -2918,6 +2918,27 @@ fn the_leagues_foreign_ministry_sends_two_envoys_when_it_is_built() {
     }
 }
 
+/// The answer kept for the empire's governed cities is not the one of a city that is only
+/// a projection, whose own Chamber the empire does not have yet.
+#[test]
+fn a_projected_audience_chamber_pays_only_the_projection() {
+    let mut game = Game::new_full(2, 24, 16, 91_781, 200, 0, false);
+    let city = found_capital(&mut game, 0);
+    crate::game::install_test_district(&mut game, city, "government_plaza");
+    appoint_established(&mut game, 0, "magnus", city, &[]);
+    let mut projected = game.cities[&city].clone();
+    let chamber = crate::name!("audience_chamber");
+    projected.buildings.push(chamber);
+    let housing = crate::name!("governor_city_housing");
+    let _memo = game.query_memo();
+    let paid = |city: &City| game.paid_to_a_governed_city(city, housing);
+    let stored = &game.cities[&city];
+    for _ in 0..2 {
+        assert_eq!(paid(stored), 0.0);
+        assert_eq!(paid(&projected), 4.0);
+    }
+}
+
 /// Live: a Governor who comes to a city of an owner with the Audience Chamber
 /// brings 8 Loyalty a turn on arrival, and lifts its 2 only when established.
 #[test]

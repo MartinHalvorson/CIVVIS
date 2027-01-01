@@ -317,6 +317,18 @@ impl Game {
         if self.city_governor_titles(city) == 0 {
             return 0.0;
         }
+        let paid = || self.paid_by_the_empires_buildings(city, effect);
+        // Every city with a Governor is paid the same, unless this one is a projection.
+        let stored = self.cities.get(&city.id);
+        if stored.is_some_and(|stored| std::ptr::eq(stored, city)) {
+            let kept = &self.memo.paid_to_governed;
+            kept.remembered((city.owner, effect), paid)
+        } else {
+            paid()
+        }
+    }
+
+    fn paid_by_the_empires_buildings(&self, city: &City, effect: Name) -> f64 {
         self.cities.with_ids_for_owner(city.owner, |ids| {
             ids.iter()
                 // A projected city may hold a building the stored one does not.
@@ -607,7 +619,10 @@ impl Game {
             paid.faith = paid.faith.max(source_yields.faith);
             *amenity = amenity.max(source_amenity);
         }
-        groups.sort_by_key_shared(|&(group, ..)| group);
+        // The slots mostly come in the order of their groups.
+        if groups.windows(2).any(|pair| pair[0].0 > pair[1].0) {
+            groups.sort_by_key_shared(|&(group, ..)| group);
+        }
         groups
     }
 
@@ -699,7 +714,7 @@ impl Game {
     pub(super) fn amenity_kinds(&self, pid: usize) -> Arc<BTreeSet<Name>> {
         self.memo.lux_names.remembered(pid, || {
             self.kept_luxury_names(pid).unwrap_or_else(|| {
-                let kinds = Arc::new(self.amenity_kinds_uncached(pid));
+                let kinds = self.kinds_from_the_same_sources(pid);
                 self.keep_luxury_names(pid, &kinds);
                 kinds
             })

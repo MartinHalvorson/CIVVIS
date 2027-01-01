@@ -808,6 +808,123 @@ fn visible_rival_band_earns_censorship_without_private_civic_names() {
 }
 
 #[test]
+fn a_rapid_rise_against_our_domestic_tourists_can_outpace_the_clock() {
+    // Series 5 Game 1. Greece went from 64/155 to 148/229 while
+    // World Rankings still gave no ETA. Three turns later it read 3.
+    // Build the seat view first. Its native public readings arrive from
+    // World Rankings, including the negative estimate a simulation omits.
+    let mut g = board().player_decision_view(0);
+    g.world_era = 5;
+    g.players[0].government = Some("democracy".into());
+    g.players[0].civics.insert(crate::name!("space_race"));
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.denial_nearest_finish = true;
+    ai.culture_reads_the_engine_clock = true;
+    let start = g.turn;
+    let span = g
+        .standard_duration(super::super::denial_nearest_finish::CULTURE_CURVE_MIN_SPAN)
+        .max(2);
+    let report = |world: &mut Game, home, visitors, goal, turns| {
+        let stats = Arc::make_mut(&mut world.observed_public_empire_stats);
+        stats.get_mut(&0).unwrap().domestic_tourists = Some(home);
+        let other = stats.get_mut(&1).unwrap();
+        other.foreign_tourists = Some(visitors);
+        other.culture_tourists_required = Some(goal);
+        other.culture_turns_to_victory = Some(turns);
+    };
+    report(&mut g, 154, 64, 155, -1.0);
+    ai.record_culture_curves(&g, 0);
+    let blocks =
+        |ai: &AdvancedAi, g: &Game| ai.culture_defense_cards(g, 0).contains(&"music_censorship");
+    g.turn = start + span;
+    report(&mut g, 228, 148, 229, -1.0);
+    let mut fresh = ai.clone();
+    fresh.culture_curves.clear();
+    fresh.record_culture_curves(&g, 0);
+    assert!(!blocks(&fresh, &g));
+    ai.record_culture_curves(&g, 0);
+    assert_eq!(ai.rival_culture_pressures(&g)[&1], 50);
+    assert!(blocks(&ai, &g));
+    assert_eq!(ai.engine_culture_clock(&g, 1), Some(None));
+
+    // An early ban must not knock a large city out of its happiness band.
+    let mut capital = g.clone();
+    let city = capital.player_city_ids(0)[0];
+    capital.cities.get_mut(&city).unwrap().pop = 10;
+    let base = capital.city_amenity_surplus(&capital.cities[&city]);
+    for (surplus, safe) in [(5, false), (6, true), (3, false), (4, true)] {
+        Arc::make_mut(&mut capital.observed_city_amenity_adjustments).insert(city, surplus - base);
+        assert_eq!(blocks(&ai, &capital), safe, "surplus {surplus}");
+    }
+    capital.players[0]
+        .policies
+        .insert(crate::name!("music_censorship"));
+    let with_ban = capital.city_amenity_surplus(&capital.cities[&city]);
+    *Arc::make_mut(&mut capital.observed_city_amenity_adjustments)
+        .get_mut(&city)
+        .unwrap() += 4 - with_ban;
+    assert!(!blocks(&ai, &capital)); // Removing the card restores the higher band at +5.
+
+    // Before a real clock starts, keep the yields of our existing envoys.
+    let mut allies = g.clone();
+    allies.players[2].is_minor = true;
+    allies.players[0].policies.extend([
+        crate::name!("collective_activism"),
+        crate::name!("international_space_agency"),
+    ]);
+    assert_eq!(
+        ai.culture_defense_cards(&allies, 0),
+        ["future_counter_culture", "music_censorship"]
+    );
+    allies.players[0].envoys.push((2, 6));
+    assert_eq!(allies.suzerain_of(2), Some(0));
+    // Two diplomatic slots are already earning yields. Do not ask
+    // for a third until the government has room to carry all three.
+    assert_eq!(allies.gov_slots(0).diplomatic, 2);
+    assert!(!blocks(&ai, &allies));
+    allies.players[0].government = Some("digital_democracy".into());
+    assert_eq!(allies.gov_slots(0).diplomatic, 3);
+    assert_eq!(
+        ai.culture_defense_cards(&allies, 0),
+        [
+            "future_counter_culture",
+            "collective_activism",
+            "international_space_agency",
+            "music_censorship",
+        ]
+    );
+    // A government change can temporarily have one of these cards out
+    // of the plan even when it was in the player's previous deck.
+    allies.players[0]
+        .policies
+        .remove(&crate::name!("international_space_agency"));
+    allies.players[0]
+        .civics
+        .insert(crate::name!("globalization"));
+    assert!(allies.policy_available(0, crate::name!("international_space_agency")));
+    assert!(!blocks(&ai, &allies));
+    report(&mut allies, 228, 148, 229, 3.0);
+    let mut urgent = ai.clone();
+    urgent.record_culture_curves(&allies, 0);
+    assert_eq!(
+        urgent.culture_defense_cards(&allies, 0),
+        ["future_counter_culture", "music_censorship"]
+    );
+
+    for (home, visitors, target, eta) in [
+        (115, 148, 229, -1.0), // Another player sets the target.
+        (223, 134, 224, -1.0), // Just below 60 percent.
+        (228, 148, 229, 54.0), // A real, distant estimate.
+        (279, 175, 280, -1.0), // The numerical gap got wider.
+        (120, 82, 121, -1.0),  // The target fell.
+    ] {
+        report(&mut g, home, visitors, target, eta);
+        ai.record_culture_curves(&g, 0);
+        assert!(!blocks(&ai, &g), "{home} {visitors}/{target} {eta}");
+    }
+}
+
+#[test]
 fn atomic_censorship_slots_proactively_without_private_rival_civics() {
     let mut world = board();
     world.world_era = 6;
@@ -864,6 +981,158 @@ fn atomic_censorship_slots_proactively_without_private_rival_civics() {
     assert!(AdvancedAi::legacy()
         .culture_defense_cards(&fog_no_isa, 0)
         .is_empty());
+}
+
+/// Canada sent a Trader to Egypt on turn 88 of Deity 030424Z. Egypt had
+/// 6 of 49 visitors, 160 domestic tourists and 268 Tourism. The route was
+/// still active at Egypt's Culture victory on turn 111.
+fn canada_and_egypt() -> (Game, AdvancedAi) {
+    let mut g = board();
+    g.world_era = 3;
+    g.turn = 88;
+    let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
+    stats.get_mut(&0).unwrap().domestic_tourists = Some(7);
+    stats.get_mut(&2).unwrap().domestic_tourists = Some(48);
+    let egypt = stats.get_mut(&1).unwrap();
+    egypt.foreign_tourists = Some(6);
+    egypt.domestic_tourists = Some(160);
+    egypt.culture_tourists_required = Some(49);
+    egypt.culture_turns_to_victory = Some(-1.0);
+    Arc::make_mut(&mut g.observed_tourism_per_turn).insert(1, 268.0);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    ai.culture_reads_the_engine_clock = true;
+    (g, ai)
+}
+
+#[test]
+fn a_trader_can_avoid_a_runaway_before_the_engine_has_a_finish_date() {
+    let (mut g, ai) = canada_and_egypt();
+    let origin = g.player_city_ids(0)[0];
+    let egypt = g.player_city_ids(1)[0];
+    let alternative = g.player_city_ids(2)[0];
+    let menu = Arc::make_mut(&mut g.observed_route_options);
+    for (dest, gold) in [(egypt, 12.0), (alternative, 10.0)] {
+        menu.insert(
+            (origin, dest),
+            crate::rules::Yields {
+                gold,
+                production: 1.0,
+                ..Default::default()
+            },
+        );
+    }
+    let choose = |ai: &AdvancedAi, g: &Game| {
+        ai.best_trade_route_destination(g, 0, origin, GrandStrategy::Diplomacy)
+            .unwrap()
+            .1
+    };
+    let mut off = ai.clone();
+    off.culture_reads_the_engine_clock = false;
+    assert_eq!(choose(&off, &g), egypt);
+    assert_eq!(choose(&ai, &g), alternative);
+    assert_eq!(ai.culture_open_borders_threats(&g, 0), BTreeSet::from([1]));
+    assert!(ai.is_culture_open_borders_threat(&g, 0, 1));
+    assert!(!off.is_culture_open_borders_threat(&g, 0, 1));
+    assert!(ai.culture_leader_bars_pact(&g, 0, 1));
+    assert!(!off.culture_leader_bars_pact(&g, 0, 1));
+    // Other responses still read the ordinary pressure.
+    assert_eq!(ai.rival_culture_pressures(&g)[&1], 12);
+    assert!(ai.culture_trade_threats(&g, 0).is_empty());
+    assert_eq!(ai.culture_defense_urgency(&g, 0), 0.0);
+    assert!(ai.culture_route_bonus(&g, 0, 1, GrandStrategy::Culture) > 0.0);
+    Arc::make_mut(&mut g.observed_route_options).remove(&(origin, alternative));
+    assert_eq!(choose(&ai, &g), egypt, "the only route remains usable");
+}
+
+#[test]
+fn detouring_around_egypt_keeps_the_treasury_solvent() {
+    let (mut g, ai) = canada_and_egypt();
+    g.players[0].gold = 0.0;
+    g.players[0].gold_per_turn = -9.3;
+    let origin = g.player_city_ids(0)[0];
+    let egypt = g.player_city_ids(1)[0];
+    let cardiff = g.player_city_ids(2)[0];
+    g.players[2].is_minor = true;
+    let home = g.found_city_for(0, (14, 10), None);
+    let menu = Arc::make_mut(&mut g.observed_route_options);
+    for (dest, gold, production) in [(egypt, 12.0, 1.0), (cardiff, 13.0, 0.0), (home, 0.0, 8.0)] {
+        menu.insert(
+            (origin, dest),
+            crate::rules::Yields {
+                gold,
+                production,
+                ..Default::default()
+            },
+        );
+    }
+    let detour = |g: &Game| {
+        ai.solvent_route_past_culture_leader(g, 0, origin, GrandStrategy::Expansion)
+            .map(|(_, city)| city)
+    };
+    assert_eq!(detour(&g), Some(cardiff));
+    let refused = (g.cities[&origin].pos, g.cities[&cardiff].pos);
+    Arc::make_mut(&mut g.blocked_trade_routes).insert(refused);
+    assert_eq!(detour(&g), Some(egypt));
+    g.players[0].gold = 10.0;
+    assert_eq!(detour(&g), None);
+    g.players[0].gold = 0.0;
+    Arc::make_mut(&mut g.observed_route_options).remove(&(origin, egypt));
+    assert_eq!(detour(&g), None);
+}
+
+#[test]
+fn early_tourism_defense_requires_an_observed_lead_and_a_real_opponent() {
+    let (g, ai) = canada_and_egypt();
+    let guarded = |ai: &AdvancedAi, g: &Game| {
+        let route = ai.culture_route_bonus(g, 0, 1, GrandStrategy::Science) < 0.0;
+        assert_eq!(route, ai.is_culture_open_borders_threat(g, 0, 1));
+        assert_eq!(route, ai.culture_open_borders_threats(g, 0).contains(&1));
+        route
+    };
+    assert!(guarded(&ai, &g));
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(!guarded(&frozen, &g));
+    assert!(!guarded(&AdvancedAi::legacy(), &g));
+    let changes: [fn(&mut Game); 7] = [
+        |g| g.world_era = 2,
+        |g| g.victory_conditions.culture = false,
+        |g| g.players[1].alive = false,
+        |g| g.players[1].is_minor = true,
+        |g| {
+            g.players[0].met.remove(&1);
+        },
+        |g| {
+            g.players[0].team = Some(1);
+            g.players[1].team = Some(1);
+        },
+        |g| {
+            Arc::make_mut(&mut g.observed_tourism_per_turn).remove(&1);
+        },
+    ];
+    for change in changes {
+        let mut quiet = g.clone();
+        change(&mut quiet);
+        assert!(!guarded(&ai, &quiet));
+    }
+    for (foreign, domestic, required, eta) in [
+        (5, 160, Some(49), Some(-1.0)),
+        (6, 95, Some(49), Some(-1.0)),
+        (6, 160, Some(80), Some(-1.0)),
+        (6, 160, Some(16), Some(-1.0)),
+        (6, 160, None, Some(-1.0)),
+        (6, 160, Some(49), None),
+    ] {
+        let mut quiet = g.clone();
+        let rival = Arc::make_mut(&mut quiet.observed_public_empire_stats)
+            .get_mut(&1)
+            .unwrap();
+        rival.foreign_tourists = Some(foreign);
+        rival.domestic_tourists = Some(domestic);
+        rival.culture_tourists_required = required;
+        rival.culture_turns_to_victory = eta;
+        assert!(!guarded(&ai, &quiet));
+    }
 }
 
 #[test]

@@ -15,6 +15,7 @@ use super::*;
 use crate::game::EmergencyProposal;
 
 mod closing_ballot;
+mod envoy_risk;
 mod home_front_truce;
 mod host_world_leader;
 mod live_world_leader;
@@ -2220,12 +2221,13 @@ impl AdvancedAi {
         let liquidity_reserve = self.banked_envoy_liquidity_reserve(g, pid);
         let mut placed = 0usize;
         let budget = self.envoy_order_budget.unwrap_or(usize::MAX);
+        let exposed = envoy_risk::exposed(g, pid, self.envoy_order_budget);
         while g.players[pid].envoys_free > 0 && placed < budget {
             let target = g
                 .players
                 .iter()
                 .filter(|minor| g.can_send_envoy(pid, minor.id))
-                .map(|minor| {
+                .filter_map(|minor| {
                     let mine = g.envoys_at(pid, minor.id);
                     let rival = g
                         .players
@@ -2234,6 +2236,11 @@ impl AdvancedAi {
                         .map(|p| g.envoys_at(p.id, minor.id))
                         .max()
                         .unwrap_or(0);
+                    if exposed.contains(&minor.id)
+                        && !envoy_risk::can_protect(g, pid, minor.id, rival, budget - placed)
+                    {
+                        return None;
+                    }
                     let needed = (3_i64.max(rival + 1) - mine).max(1);
                     let kind = g.cs_type(&minor.civ);
                     let alignment = match (strategy, kind) {
@@ -2390,12 +2397,12 @@ impl AdvancedAi {
                     } else {
                         score
                     };
-                    (
+                    Some((
                         score,
                         std::cmp::Reverse(needed),
                         std::cmp::Reverse(minor.id),
                         minor.id,
-                    )
+                    ))
                 })
                 .max()
                 .map(|(score, _, _, id)| (id, score));
@@ -2758,18 +2765,34 @@ impl AdvancedAi {
                             (g.district_family(*district) == "spaceport").then_some(*position)
                         })
                 });
-                if let Some(action) = legal
+                // A damaged pad cannot itself take a Counterspy. A legal
+                // neighboring district can cover it as soon as it reopens.
+                let damaged = spaceport.filter(|pos| {
+                    self.plays_planning_rules()
+                        && pid == crate::game::MIRRORED_SEAT
+                        && g.host_observed.contains(pos)
+                        && g.map.tiles.get(pos).is_some_and(|tile| tile.pillaged)
+                });
+                let beside = |target| damaged.is_some_and(|pad| g.nbrs(target).contains(&pad));
+                if let Some(action @ Action::SpyMission { target, .. }) = legal
                     .iter()
                     .filter(|action| {
                         matches!(action, Action::SpyMission { mission, .. } if mission == "counterspy")
                     })
                     .max_by_key(|action| match action {
                         Action::SpyMission { target, .. } => {
-                            (Some(*target) == spaceport, std::cmp::Reverse(*target))
+                            (Some(*target) == spaceport, beside(*target), std::cmp::Reverse(*target))
                         }
                         _ => unreachable!(),
                     })
                 {
+                    if !beside(*target)
+                        && current_city.zip(damaged).is_some_and(|(city, pad)| {
+                            *target != pad && self.guard_awaits_pad_repair(g, spy_id, city, pad)
+                        })
+                    {
+                        continue;
+                    }
                     let _ = g.apply(pid, action);
                     self.spy_orders_until.insert(
                         spy_id,

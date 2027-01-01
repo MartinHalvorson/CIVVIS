@@ -51,6 +51,8 @@ TABLES = {
             ),
         )
     },
+    # Read by itself: ``attachments`` does not look for a modifier on a civic.
+    "CivicModifiers": ("CivicType", "ModifierId"),
     "RequirementSets": "RequirementSetId",
     "TypeTags": ("Type", "Tag"),
 }

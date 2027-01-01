@@ -27,7 +27,7 @@ pub(in crate::game) const LATER_HOUSING: [(&str, &str, bool); 7] = [
     ("housing_after_mass_production", "mass_production", true),
 ];
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct FeatureAmenities {
     /// To the city that owns it.
     pub(super) city: f64,
@@ -113,6 +113,9 @@ pub(in crate::game) struct WonderEntry {
     pub(super) regional_amenity: f64,
     pub(super) regional_faith: f64,
     pub(super) regional_faith_range: i32,
+    /// To each of its owner's cities this near, its own included.
+    pub(in crate::game) regional_housing: f64,
+    pub(in crate::game) regional_housing_range: i32,
 }
 
 pub(in crate::game) struct AmenityRuleTables {
@@ -125,6 +128,8 @@ pub(in crate::game) struct AmenityRuleTables {
     pub(in crate::game) palace_housing: f64,
     pub(super) features: SpecMap<FeatureAmenities>,
     pub(super) improvements: SpecMap<ImprovementAmenities>,
+    /// The Luxuries and bonus resources that a technology or a civic reveals.
+    pub(in crate::game) revealed_kinds: Vec<Name>,
     pub(in crate::game) improvement_housing: SpecMap<ImprovementHousing>,
     pub(super) buildings: SpecMap<BuildingAmenities>,
     /// The Grand Bazaar, and what it pays for each kind of luxury improved.
@@ -149,7 +154,24 @@ pub(in crate::game) fn amenity_rule_tables(rules: &Rules) -> &AmenityRuleTables 
         .get_or_init(|| AmenityRuleTables::build(rules))
 }
 
+fn revealed_kinds(rules: &Rules) -> Vec<Name> {
+    let revealed = rules.resources.iter().filter(|(_, spec)| {
+        matches!(spec.class.as_str(), "luxury" | "bonus")
+            && (spec.tech.is_some() || spec.civic.is_some())
+    });
+    revealed.map(|(&kind, _)| kind).collect()
+}
+
 impl AmenityRuleTables {
+    /// Whether anything on `tile` may pay its city Amenities. What it does pay depends on
+    /// more than the tile.
+    #[inline]
+    pub(in crate::game) fn may_pay(&self, tile: &crate::world::Tile) -> bool {
+        let feature = tile.feature.and_then(|it| self.features.get_interned(it));
+        let improvement = tile.improvement;
+        feature.is_some() || improvement.is_some_and(|it| self.improvements.contains_name(it))
+    }
+
     #[cold]
     #[inline(never)]
     fn build(rules: &Rules) -> Self {
@@ -192,6 +214,7 @@ impl AmenityRuleTables {
             palace_housing: palace.map_or(0.0, |spec| spec.housing),
             features: features(rules),
             improvements: improvements(rules, artemis_range > 0),
+            revealed_kinds: revealed_kinds(rules),
             improvement_housing: improvement_housing(rules),
             buildings: buildings(rules),
             paid_by_luxury: paid_by_luxury(rules),
@@ -377,6 +400,9 @@ fn wonders(rules: &Rules) -> SpecMap<WonderEntry> {
             regional_amenity: spec.amenity,
             regional_faith: worth(&spec.effects, names.regional_faith),
             regional_faith_range: worth(&spec.effects, names.regional_faith_range) as i32,
+            regional_housing: worth(&spec.effects, crate::name!("regional_housing")),
+            regional_housing_range: worth(&spec.effects, crate::name!("regional_housing_range"))
+                as i32,
         };
         (wonder, row)
     });

@@ -206,8 +206,75 @@ def check(tags: list[str] | None = None, environ=None) -> tuple[list[str], list[
 HEALTH_WINDOW = 20
 #: Consecutive newest games dealt no rule that flips health into `"idle"`.
 IDLE_STREAK_ALERT = 5
+#: Minimum per-arm (`on` and `off`) finished games for `--retire-completed` slot rotation.
+DEFAULT_MIN_ARM_GAMES = 25
+#: Inter-game gap (seconds) above normal build/launch turnover counted as a long idle stall.
+LONG_IDLE_GAP_S = 900.0
 #: Valid one-line registry tag token for slot writes.
 _TAG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+_STAMP_UTC_RE = re.compile(r"(20\d{2})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z")
+
+
+def _parse_utc_epoch(value: str | None) -> float | None:
+    """Parse an ISO-8601 UTC timestamp or compact `YYYYMMDDTHHMMSSZ` tag stamp into epoch seconds."""
+    if not value or not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    m = _STAMP_UTC_RE.search(text)
+    if m and (len(text) == 16 or not ("-" in text and ":" in text)):
+        try:
+            yr, mo, dy, hr, mn, sc = (int(part) for part in m.groups())
+            return dt.datetime(yr, mo, dy, hr, mn, sc, tzinfo=dt.timezone.utc).timestamp()
+        except ValueError:
+            pass
+    try:
+        iso = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
+        parsed = dt.datetime.fromisoformat(iso)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=dt.timezone.utc)
+        return parsed.timestamp()
+    except ValueError:
+        if m:
+            try:
+                yr, mo, dy, hr, mn, sc = (int(part) for part in m.groups())
+                return dt.datetime(yr, mo, dy, hr, mn, sc, tzinfo=dt.timezone.utc).timestamp()
+            except ValueError:
+                return None
+        return None
+
+
+def _summarize_idle_gaps(records: list[dict], *, long_gap_s: float = LONG_IDLE_GAP_S) -> dict:
+    """Compute active runtime vs inter-game idle gap duty cycle across finished games."""
+    spans: list[tuple[float, float]] = []
+    for rec in records:
+        start_ep = rec.get("started_epoch")
+        finish_ep = rec.get("finished_epoch")
+        if isinstance(start_ep, (int, float)) and isinstance(finish_ep, (int, float)) and finish_ep >= start_ep:
+            spans.append((float(start_ep), float(finish_ep)))
+    spans.sort(key=lambda pair: (pair[0], pair[1]))
+    gaps: list[float] = []
+    prev_end: float | None = None
+    for start, end in spans:
+        if prev_end is not None:
+            gaps.append(max(0.0, start - prev_end))
+        prev_end = max(prev_end, end) if prev_end is not None else end
+    idle_gap_s = sum(gaps)
+    # Parallel games contribute wall time once, even when one spans another.
+    total_s = prev_end - spans[0][0] if prev_end is not None else 0.0
+    active_s = total_s - idle_gap_s
+    return {
+        "measured_games": len(spans),
+        "measured_gaps": len(gaps),
+        "active_s": round(active_s, 1),
+        "idle_gap_s": round(idle_gap_s, 1),
+        "idle_share": round(idle_gap_s / total_s, 4) if total_s > 0 else None,
+        "mean_gap_s": round(idle_gap_s / len(gaps), 1) if gaps else None,
+        "max_gap_s": round(max(gaps), 1) if gaps else None,
+        "long_idle_gaps": sum(1 for gap in gaps if gap >= long_gap_s),
+        "long_gap_threshold_s": float(long_gap_s),
+    }
 
 
 def _git_readonly(repo: Path, *args: str, timeout: float = 30.0) -> bytes | None:
@@ -246,6 +313,7 @@ def recent_screen_activity(
         "idle_streak": 0,
         "dealt_rules": {},
         "reported_idle": {},
+        "idle_gaps": _summarize_idle_gaps([]),
     }
     records: list[dict] = []
     if cache is not None:
@@ -253,7 +321,13 @@ def recent_screen_activity(
         if cache_path.is_dir():
             loaded = read_games(cache_path, since=since)
             records = [
-                {"tag": game["tag"], "arms": dict(game.get("arms") or {}), "idle": {}}
+                {
+                    "tag": game["tag"],
+                    "arms": dict(game.get("arms") or {}),
+                    "idle": {},
+                    "started_epoch": _parse_utc_epoch(game.get("started_utc") or game["tag"]),
+                    "finished_epoch": _parse_utc_epoch(game.get("finished_utc")),
+                }
                 for game in reversed(loaded)
             ][: out["window"]]
             out["available"] = True
@@ -265,6 +339,8 @@ def recent_screen_activity(
 
             rows = live_status.parse_rows(results_blob.decode("utf-8", "replace"))
             counted = live_status.games(rows)
+            if since:
+                counted = [game for game in counted if launched_from({"tag": game["key"]}, since)]
             newest = sorted(
                 counted,
                 key=lambda game: str(live_status.last_segment(game).get("utc") or ""),
@@ -272,20 +348,44 @@ def recent_screen_activity(
             )[: out["window"]]
             for game in newest:
                 last = live_status.last_segment(game)
-                tag = str(last.get("tag") or game["key"])
-                summary_blob = _git_readonly(repo, "show", f"{ref}:runs/{tag}/summary.json")
-                if summary_blob is None:
+                # As in read_games, the launch owns the deal and the last
+                # segment supplies the finish. A reload can omit the arms.
+                clean_arms: dict[str, str] = {}
+                tags = {str(row.get("tag") or game["key"]) for row in game["runs"]}
+                final_tag = str(last.get("tag") or game["key"])
+                tags.add(game["key"])
+                start = None
+                final = None
+                for tag in sorted(tags, key=lambda t: (live_status.segment(t), t)):
+                    if live_status.segment(tag) > live_status.segment(final_tag):
+                        break
+                    blob = _git_readonly(repo, "show", f"{ref}:runs/{tag}/summary.json")
+                    if blob is None:
+                        continue
+                    try:
+                        summary = json.loads(blob)
+                    except ValueError:
+                        continue
+                    if not isinstance(summary, dict):
+                        continue
+                    if tag == game["key"]:
+                        start = summary.get("started_utc")
+                    if tag == final_tag:
+                        final = summary
+                    arms = summary.get("screen_arms") or {summary.get("screen_gene"): summary.get("screen_arm")}
+                    for rule, arm in arms.items():
+                        if rule and arm in ("on", "off"):
+                            clean_arms.setdefault(str(rule), arm)
+                if final is None:
                     continue
-                try:
-                    summary = json.loads(summary_blob.decode("utf-8", "replace"))
-                except ValueError:
-                    continue
-                arms = summary.get("screen_arms") or (
-                    {summary["screen_gene"]: summary.get("screen_arm")} if summary.get("screen_gene") else {}
-                )
-                clean_arms = {str(k): str(v) for k, v in arms.items() if k and v in ("on", "off")}
-                clean_idle = {str(k): str(v) for k, v in (summary.get("screen_idle") or {}).items()}
-                records.append({"tag": game["key"], "arms": clean_arms, "idle": clean_idle})
+                clean_idle = {str(k): str(v) for k, v in (final.get("screen_idle") or {}).items()}
+                records.append({
+                    "tag": game["key"],
+                    "arms": clean_arms,
+                    "idle": clean_idle,
+                    "started_epoch": _parse_utc_epoch(start or game["key"]),
+                    "finished_epoch": _parse_utc_epoch(final.get("finished_utc") or str(last.get("utc") or "")),
+                })
             out["available"] = True
             out["source"] = f"ref:{ref}"
 
@@ -315,6 +415,7 @@ def recent_screen_activity(
     out["idle_streak"] = streak
     out["dealt_rules"] = dealt_rules
     out["reported_idle"] = reported_idle
+    out["idle_gaps"] = _summarize_idle_gaps(records)
     return out
 
 
@@ -590,9 +691,17 @@ def format_health(report: dict) -> str:
             )
         )
     if recent["available"]:
+        gaps = recent.get("idle_gaps") or {}
+        gap_note = ""
+        if gaps.get("idle_share") is not None:
+            gap_note = (
+                f", host_idle={100.0 * gaps['idle_share']:.1f}% "
+                f"(max_gap={_format_age(gaps.get('max_gap_s'))}, "
+                f"long_gaps={gaps.get('long_idle_gaps', 0)})"
+            )
         lines.append(
             f"  recent ({recent['source']}): {recent['games']} newest games, "
-            f"{recent['undealt_games']} undealt, idle_streak={recent['idle_streak']}"
+            f"{recent['undealt_games']} undealt, idle_streak={recent['idle_streak']}{gap_note}"
         )
     if report["next_candidate"]:
         nxt = report["next_candidate"]
@@ -828,6 +937,7 @@ def inline_health_summary(
         "top_ranking_candidates": [c["tag"] for c in report["ranking_candidates"][:3]],
         "scoreboard": sb,
         "cooldown_or_hold": hold_reason,
+        "idle_gaps": (report.get("recent") or {}).get("idle_gaps"),
         "blocks": blocks,
     }
 
@@ -864,6 +974,12 @@ def format_inline_health(summary: dict) -> list[str]:
         if next_wave:
             parts.append("next: " + ", ".join(next_wave[:MAX_RULES]))
     parts.append(sb_text)
+    gaps = summary.get("idle_gaps") or {}
+    if gaps.get("idle_share") is not None:
+        parts.append(
+            f"host idle {100.0 * gaps['idle_share']:.0f}% "
+            f"(max gap {_format_age(gaps.get('max_gap_s'))}, {gaps.get('long_idle_gaps', 0)} long)"
+        )
     lines = ["; ".join(parts)]
     blocks = list(summary.get("blocks") or ())
     if blocks:
@@ -883,6 +999,12 @@ def plan_refill(
     prefer: str = "menu",
     allow_ranking_fallback: bool = False,
     ignore_env: bool = False,
+    retire_completed: bool = False,
+    min_arm_games: int = DEFAULT_MIN_ARM_GAMES,
+    cache: Path | None = None,
+    ref: str | None = None,
+    since: str | None = None,
+    arm_counts: dict[str, dict[str, int]] | None = None,
     live_arm=None,
     rules: dict[str, tuple[str, ...]] | None = None,
 ) -> dict:
@@ -891,6 +1013,8 @@ def plan_refill(
         raise ValueError(f"max_rules must be between 1 and {MAX_RULES}")
     if prefer not in ("menu", "ranking"):
         raise ValueError("prefer must be 'menu' or 'ranking'")
+    if min_arm_games < 1:
+        raise ValueError("min_arm_games must be at least 1")
 
     env_map = os.environ if environ is None else environ
     resolved_slot = SLOT if slot_path is None else Path(slot_path).expanduser()
@@ -921,6 +1045,7 @@ def plan_refill(
             "after": raw_before,
             "kept": [],
             "removed": {},
+            "retired": {},
             "added": [],
             "source_by_tag": {},
             "changed": False,
@@ -941,9 +1066,35 @@ def plan_refill(
     )
     kept = kept[:max_rules]
     removed = dict(idle_existing)
+    retired: dict[str, dict[str, int]] = {}
+    completed_tags: set[str] = set()
+    if retire_completed:
+        observed_counts = arm_counts
+        if observed_counts is None:
+            act = recent_screen_activity(cache=cache, ref=ref, repo=repo, window=10000, since=since)
+            if not act["available"]:
+                raise ValueError("--retire-completed requires a readable --cache or --ref")
+            observed_counts = act["dealt_rules"]
+        if observed_counts:
+            for tag, counts in observed_counts.items():
+                n_on = int((counts or {}).get("on", 0))
+                n_off = int((counts or {}).get("off", 0))
+                if n_on >= min_arm_games and n_off >= min_arm_games:
+                    completed_tags.add(tag)
+            still_active: list[str] = []
+            for tag in kept:
+                if tag in completed_tags:
+                    c = observed_counts[tag]
+                    n_on = int(c.get("on", 0))
+                    n_off = int(c.get("off", 0))
+                    retired[tag] = {"on": n_on, "off": n_off, "min_arm_games": min_arm_games}
+                    removed[tag] = f"sample target reached ({n_on} on, {n_off} off >= {min_arm_games})"
+                else:
+                    still_active.append(tag)
+            kept = still_active
 
     # Order menu candidates either by curated menu order or by GENE_HEURISTIC_RANKING.md diff_pp.
-    menu_order = list(rules_map)
+    menu_order = [tag for tag in rules_map if tag not in completed_tags]
     if prefer == "ranking":
         diffs = _ranking_diff_map(repo)
         order_index = {tag: idx for idx, tag in enumerate(menu_order)}
@@ -970,6 +1121,7 @@ def plan_refill(
     if not proposed and allow_ranking_fallback:
         fallback = ranking_candidates(
             repo=repo,
+            excluded=completed_tags,
             with_=forced_tags,
             without=withheld_tags,
             menu_rules=rules_map,
@@ -1009,6 +1161,7 @@ def plan_refill(
                 "after": raw_before,
                 "kept": kept,
                 "removed": removed,
+                "retired": retired,
                 "added": [],
                 "source_by_tag": source_by_tag,
                 "changed": False,
@@ -1034,6 +1187,7 @@ def plan_refill(
         "after": proposed,
         "kept": kept,
         "removed": removed,
+        "retired": retired,
         "added": added,
         "source_by_tag": source_by_tag,
         "changed": changed,
@@ -1168,8 +1322,12 @@ def read_games(root: Path, since: str | None = None) -> list[dict]:
                     arms.setdefault(tag, arm)
         won = civ6_ladder.is_win(last)
         turn = last.get("last_turn") or 0
+        first_seg = segments[0]
         out.append({
-            "tag": stem, "finished_utc": last.get("finished_utc") or "", "won": float(won),
+            "tag": stem,
+            "started_utc": first_seg.get("started_utc") or stem,
+            "finished_utc": last.get("finished_utc") or "",
+            "won": float(won),
             "grade": grade(won, turn, marks), "arms": arms,
             "level": str(last.get("difficulty") or "").removeprefix("DIFFICULTY_").lower(),
             "map": str(last.get("map_size") or ""), "lane": str(last.get("victory_target") or ""),
@@ -1422,7 +1580,7 @@ def main(argv: list[str] | None = None) -> int:
     hl.add_argument("--cache", type=Path, default=None, help="optional local pulled runs cache for idle-streak check (no network)")
     hl.add_argument("--ref", default=None, help="optional local git ledger ref (e.g. refs/remotes/origin/ledger) for idle-streak check")
     hl.add_argument("--window", type=int, default=HEALTH_WINDOW, help=f"newest finished games to inspect (default: {HEALTH_WINDOW})")
-    hl.add_argument("--since", default=None, help="optional UTC day floor when reading --cache")
+    hl.add_argument("--since", default=None, help="first UTC launch day to count from --cache or --ref")
     hl.add_argument("--idle-streak-alert", type=int, default=IDLE_STREAK_ALERT,
                     help=f"idle streak threshold that marks health as idle (default: {IDLE_STREAK_ALERT})")
     hl.add_argument("--top", type=int, default=10, help="number of ranking candidates to include (default: 10)")
@@ -1441,6 +1599,13 @@ def main(argv: list[str] | None = None) -> int:
     rf.add_argument("--allow-ranking-fallback", action="store_true",
                     help="if slot is empty and no menu rules are eligible, select 1 top-ranked unarmed gene")
     rf.add_argument("--ignore-env", action="store_true", help="ignore CIVVIS_SCREEN_GENE env conflict check")
+    rf.add_argument("--retire-completed", action="store_true",
+                    help="retire slot rules that reached >= --min-arm-games finished ON and OFF games")
+    rf.add_argument("--min-arm-games", type=int, default=DEFAULT_MIN_ARM_GAMES,
+                    help=f"per-arm ON and OFF sample floor for --retire-completed (default: {DEFAULT_MIN_ARM_GAMES})")
+    rf.add_argument("--cache", type=Path, default=None, help="local pulled runs cache for --retire-completed")
+    rf.add_argument("--ref", default=None, help="local git ledger ref for --retire-completed")
+    rf.add_argument("--since", default=None, help="first UTC launch day to count from --cache or --ref")
     rf.add_argument("--json", action="store_true", help="emit JSON output")
 
     for name, words in (("read", "each dealt rule's effect"), ("power", "games the grade needs against wins")):
@@ -1484,6 +1649,11 @@ def main(argv: list[str] | None = None) -> int:
                 prefer=args.prefer,
                 allow_ranking_fallback=args.allow_ranking_fallback,
                 ignore_env=args.ignore_env,
+                retire_completed=args.retire_completed,
+                min_arm_games=args.min_arm_games,
+                cache=args.cache,
+                ref=args.ref,
+                since=args.since,
             )
         except ValueError as error:
             print(f"live_screen: {error}", file=sys.stderr)
