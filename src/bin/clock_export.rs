@@ -112,6 +112,56 @@ struct Dealt {
     draw: Option<f64>,
 }
 
+/// EXPERIMENT: what a seat is handed on a turn, read off its key in the roster file:
+/// `us~settler@25` stands a free Settler in its capital on turn 25, and
+/// `us~production@25` gives the capital what a Settler costs it then, over five turns.
+#[derive(Clone, Copy)]
+struct Gift {
+    settler: bool,
+    turn: u32,
+}
+
+/// The turns a gift of production is spread over.
+const GIFT_TURNS: u32 = 5;
+
+impl Gift {
+    fn of(label: &str) -> Result<Option<Gift>, String> {
+        let Some((_, gift)) = label.split_once('~') else {
+            return Ok(None);
+        };
+        let wrong = || format!("{gift:?} is no gift");
+        let (what, turn) = gift.split_once('@').ok_or_else(wrong)?;
+        let settler = match what {
+            "settler" => true,
+            "production" => false,
+            _ => return Err(wrong()),
+        };
+        let turn = turn.parse().map_err(|_| wrong())?;
+        Ok(Some(Gift { settler, turn }))
+    }
+
+    /// Hand it over if this is its turn. Runs as the turn opens. A seat without a
+    /// city gets nothing.
+    fn hand(self, game: &mut Game, pid: usize) {
+        let Some(capital) = game.player_city_ids(pid).first().copied() else {
+            return;
+        };
+        if self.settler {
+            if game.turn == self.turn {
+                let home = game.cities[&capital].pos;
+                game.spawn_unit("settler", pid, home);
+            }
+        } else if (self.turn..self.turn + GIFT_TURNS).contains(&game.turn) {
+            let settler = civvis::game::Item::Unit {
+                unit: civvis::name::Name::new("settler"),
+            };
+            let price = game.item_cost_for_city(pid, capital, &settler);
+            let city = game.cities.get_mut(&capital).expect("a city of the seat");
+            city.production += price / f64::from(GIFT_TURNS);
+        }
+    }
+}
+
 /// The genes a strategy's name turns on, as hexadecimal digits: the first digit holds the
 /// first four of `screenable_genes`, the lowest bit the first of them.
 fn gene_mask(name: &str) -> Result<String, String> {
@@ -252,6 +302,7 @@ impl Roster {
 
     fn check(&self, first: u64, games: usize, players: usize) -> Result<(), String> {
         for (label, agent) in &self.agents {
+            Gift::of(label)?;
             let ai = agent.build(Chair::default())?;
             if !ai.uses_player_observation() {
                 return Err(format!("{label} does not use player observation"));
@@ -791,6 +842,13 @@ fn main() {
         while game.winner.is_none() && game.turn <= game.max_turns {
             if faith_turn != Some(game.turn) {
                 faith_turn = Some(game.turn);
+                if let Some(plan) = &roster {
+                    for (&pid, label) in majors.iter().zip(&plan.tables[&seed]) {
+                        if let Some(gift) = Gift::of(label).expect("checked gift") {
+                            gift.hand(&mut game, pid);
+                        }
+                    }
+                }
                 told.clear();
                 if let Some(entry) = holdouts(&game, &majors) {
                     if tell {
