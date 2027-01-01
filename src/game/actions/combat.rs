@@ -1045,6 +1045,14 @@ impl Game {
                 city_id = None;
             }
         }
+        if self.turn == 125 && pid == 1 && target == (25, 25) {
+            crate::game::DIAG.lock().unwrap().push_str(&format!(
+                "AT ATTACK city {:?} of {:?}; {}",
+                self.city_at(target),
+                self.city_at(target).map(|cid| self.cities[&cid].owner),
+                self.diag_state()
+            ));
+        }
         // See `peaceful_foreign_unit_at`. The enumeration above no longer
         // offers this plot; refuse it here too so a hand-written order — or a
         // replay of one the host already mangled — cannot take the same shot.

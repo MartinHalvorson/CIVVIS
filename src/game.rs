@@ -1,4 +1,6 @@
 //! Core turn engine (mirrors civvis/game.py — same mechanics and action protocol).
+pub static DIAG: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
 use crate::shared_sort::SharedSort;
 use serde::ser::SerializeMap;
 mod army_sums;

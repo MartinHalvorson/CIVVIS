@@ -282,7 +282,7 @@ pub(super) fn audit_player_turn(
                 "a unit was lost at peace",
                 format!(
                     "t{turn} {civ}: {} {id} of {victim} ({}) at {:?}, {} HP, orders {:?}, suzerain {:?} then {:?}, \
-                     wars then {:?} now {:?}, units {:?}",
+                     wars then {:?} now {:?}, units {:?}, {} AT THE END {}",
                     was.kind,
                     was.owner,
                     was.pos,
@@ -302,7 +302,9 @@ pub(super) fn audit_player_turn(
                         .iter()
                         .filter(|(_, unit)| g.wdist(unit.pos, was.pos) <= 3)
                         .map(|(id, unit)| (*id, unit.kind, unit.owner, unit.pos, unit.hp))
-                        .collect::<Vec<_>>()
+                        .collect::<Vec<_>>(),
+                    civvis::game::DIAG.lock().unwrap(),
+                    g.diag_state()
                 ),
             ),
             _ => {}
