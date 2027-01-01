@@ -281,20 +281,28 @@ pub(super) fn audit_player_turn(
             None if !world_ran && !upkeep_could_reach(was) => found.violation(
                 "a unit was lost at peace",
                 format!(
-                    "t{turn} {civ}: {} {id} of {victim} at {:?}, orders {:?}, levied_from {:?}",
+                    "t{turn} {civ}: {} {id} of {victim} ({}) at {:?}, {} HP, orders {:?}, suzerain {:?} then {:?}, \
+                     wars then {:?} now {:?}, units {:?}",
                     was.kind,
+                    was.owner,
                     was.pos,
+                    was.hp,
                     g.log
                         .since(before.orders)
-                        .filter(|(_, order)| {
-                            let said = format!("{order:?}");
-                            said.contains("Levy")
-                                || said.contains(&format!("unit: {id},"))
-                                || said.contains(&format!("unit: {id} "))
-                                || said.contains("Attack")
-                        })
+                        .filter(|(_, order)| !format!("{order:?}").starts_with("Move"))
                         .collect::<Vec<_>>(),
-                    was.levied_from
+                    before.suzerains,
+                    suzerains(g),
+                    before.wars,
+                    (0..g.players.len())
+                        .filter(|other| g.is_at_war(pid, *other))
+                        .collect::<Vec<_>>(),
+                    before
+                        .units
+                        .iter()
+                        .filter(|(_, unit)| g.wdist(unit.pos, was.pos) <= 3)
+                        .map(|(id, unit)| (*id, unit.kind, unit.owner, unit.pos, unit.hp))
+                        .collect::<Vec<_>>()
                 ),
             ),
             _ => {}
