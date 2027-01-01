@@ -728,24 +728,35 @@ impl Sphere {
     /// Steps along the tile graph between two tiles.
     #[inline]
     pub fn distance(&self, a: Pos, b: Pos) -> i32 {
-        let (Some(from), Some(to)) = (self.index_of(a), self.index_of(b)) else {
-            return hex::wdistance(a, b, self.width);
-        };
-        i32::from(match self.turns.steps(from, to) {
-            Some(steps) => steps,
-            None => self.first_steps(from, to, u16::MAX),
-        })
+        match self.known_steps(a, b) {
+            Some(steps) => i32::from(steps),
+            None => self.first_distance(a, b, i32::MAX),
+        }
     }
 
-    /// Steps between two tiles the first time a row is wanted, and every time
-    /// on a world too large to keep one. Apart from [`Sphere::distance`],
-    /// which is asked millions of times a game.
+    /// Steps between two tiles of the globe whose row is kept. Late in a game
+    /// this is asked some two hundred thousand times a turn, so it goes into
+    /// the function that asks, which then calls nothing and saves no registers.
+    #[inline(always)]
+    fn known_steps(&self, a: Pos, b: Pos) -> Option<u16> {
+        self.turns.steps(self.index_of(a)?, self.index_of(b)?)
+    }
+
+    /// [`Sphere::distance_capped`] where [`Sphere::known_steps`] has no
+    /// answer: the first time a row is wanted, every time on a world too
+    /// large to keep one, and for a place that is not on the globe.
     #[cold]
     #[inline(never)]
-    fn first_steps(&self, from: u32, to: u32, cap: u16) -> u16 {
-        self.turns
-            .first_steps(self, from, to)
-            .unwrap_or_else(|| self.search_between_capped(from, to, cap))
+    fn first_distance(&self, a: Pos, b: Pos, cap: i32) -> i32 {
+        let steps = match (self.index_of(a), self.index_of(b)) {
+            (Some(from), Some(to)) => {
+                let cap = cap.clamp(0, i32::from(u16::MAX)) as u16;
+                let kept = self.turns.first_steps(self, from, to);
+                i32::from(kept.unwrap_or_else(|| self.search_between_capped(from, to, cap)))
+            }
+            _ => hex::wdistance(a, b, self.width),
+        };
+        steps.min(cap.saturating_add(1))
     }
 
     /// [`Sphere::distance`] for a caller that only needs to know how the answer
@@ -756,15 +767,10 @@ impl Sphere {
     /// Where a distance has to be searched for, this is much the cheaper one.
     #[inline]
     pub fn distance_capped(&self, a: Pos, b: Pos, cap: i32) -> i32 {
-        let beyond = cap.saturating_add(1);
-        let (Some(from), Some(to)) = (self.index_of(a), self.index_of(b)) else {
-            return hex::wdistance(a, b, self.width).min(beyond);
-        };
-        i32::from(match self.turns.steps(from, to) {
-            Some(steps) => steps,
-            None => self.first_steps(from, to, cap.clamp(0, u16::MAX as i32) as u16),
-        })
-        .min(beyond)
+        match self.known_steps(a, b) {
+            Some(steps) => i32::from(steps).min(cap.saturating_add(1)),
+            None => self.first_distance(a, b, cap),
+        }
     }
 
     /// One exact, caller-owned distance row for algorithms that deliberately
@@ -2680,3 +2686,5 @@ mod tests {
 
 #[cfg(test)]
 mod sight_arc_cache_tests;
+#[cfg(test)]
+mod usual_distance_tests;
