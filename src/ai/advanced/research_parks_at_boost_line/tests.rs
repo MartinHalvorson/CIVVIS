@@ -107,8 +107,9 @@ fn parks_in_progress_civic_at_boost_line_when_specialty_district_is_building() {
     );
 }
 
-#[test]
-fn parks_in_progress_tech_at_boost_line_when_eureka_builder_is_active() {
+/// Apprenticeship at its boost line, one Mine short of its Eureka, and a
+/// Builder on the map that could build it.
+fn apprenticeship_one_mine_short() -> (Game, AdvancedAi, StrategicPlan, u32) {
     let (mut g, ai, plan) = fixture(true);
     g.players[0].techs.extend(
         ["pottery", "animal_husbandry", "mining", "wheel"]
@@ -142,7 +143,36 @@ fn parks_in_progress_tech_at_boost_line_when_eureka_builder_is_active() {
     // Confirm Apprenticeship is available (currency + horseback_riding prereqs).
     g.players[0].techs.insert(crate::name!("currency"));
     g.players[0].techs.insert(crate::name!("horseback_riding"));
+    (g, ai, plan, builder)
+}
 
+/// Film, Series 5 Game 13: the Builder worked elsewhere, the forecast read
+/// "2 turns" again every turn, and Apprenticeship stood one turn from done for
+/// over thirty turns. A node waits the turns first forecast and no more.
+#[test]
+fn a_parked_tech_waits_no_longer_than_first_forecast() {
+    let (mut g, ai, plan, _builder) = apprenticeship_one_mine_short();
+    let parked = |g: &Game| {
+        ai.parked_research_alternative(g, 0, &plan, crate::name!("apprenticeship"), true)
+            .is_some()
+    };
+    let first = g.turn;
+    let waited: Vec<u32> = (first..first + 30)
+        .filter(|turn| {
+            g.turn = *turn;
+            parked(&g)
+        })
+        .collect();
+    assert_eq!(
+        waited,
+        vec![first, first + 1, first + 2],
+        "one Mine short with one Builder is forecast at three turns"
+    );
+}
+
+#[test]
+fn parks_in_progress_tech_at_boost_line_when_eureka_builder_is_active() {
+    let (mut g, ai, plan, builder) = apprenticeship_one_mine_short();
     let alt = ai.parked_research_alternative(&g, 0, &plan, crate::name!("apprenticeship"), true);
     assert!(
         alt.is_some() && alt != Some(crate::name!("apprenticeship")),
