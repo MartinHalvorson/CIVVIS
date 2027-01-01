@@ -88,9 +88,9 @@ impl EarlyAge {
 
 /// How much of what the board promises a seat then does in the coming era.
 ///
-/// Measured on 2026-12-31 on the recorded boards of real ten-player games, most
-/// of them BBG (224 Normal and Dark Age choices), what the board promised
-/// against what the seat did by the next era:
+/// Measured on 2026-12-31 on the recorded boards of 70 seats of real ten-player
+/// games, most of them BBG: what the board promised at the start of an era, in
+/// any age, against what the seat did by the next:
 ///
 /// | trigger | era | promised | done |
 /// |---|---|---|---|
@@ -108,9 +108,11 @@ impl EarlyAge {
 /// Classical era is left alone: there the board already beat the old rule
 /// (5.50 Era Score a choice against 4.77).
 ///
-/// Shares fitted to half of those games and judged on the other half bank 0.5
-/// more Era Score a choice, either way round (standard error 0.2). On 1,898
-/// choices of simulated games, which had no part in the fit, it is 0.4 (0.04).
+/// On their 224 Normal and Dark Age choices, shares fitted to half of the games
+/// and judged on the other half bank 0.5 more Era Score a choice, either way
+/// round (standard error 0.2). In 331 simulated games, which had no part in the
+/// fit, seats with the shares banked 0.42 more a choice (0.14) than seats
+/// without, and won as often.
 fn realized_share(trigger: &str, world_era: usize) -> f64 {
     match (trigger, world_era) {
         ("district", 2) => 1.6,
