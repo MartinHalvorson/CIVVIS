@@ -54,7 +54,7 @@ const MOV_U16_RELIGIOUS_PASSAGE: u16 = 1 << 14;
 /// by `Tile::road`: Ancient and Medieval roads cost 1 MP, Industrial 0.75,
 /// Modern 0.5, Railroads 0.25.
 #[inline]
-fn road_price(level: u8) -> f64 {
+pub(super) fn road_price(level: u8) -> f64 {
     match level {
         5 => 0.25,
         4 => 0.5,
@@ -712,15 +712,19 @@ impl MovementTables {
     }
 
     #[inline]
-    fn is_embarked_on(&self, unit: &Unit, tile: &Tile) -> bool {
-        if let Some((observed_at, embarked)) = unit.host_embarked {
-            if observed_at == tile.pos {
-                return embarked;
-            }
+    pub(super) fn position_for<'a>(
+        &'a self,
+        unit: &Unit,
+    ) -> impl Fn(&'a Tile) -> StepPosition<'a> + 'a {
+        let observed = unit.host_embarked;
+        let embarks = self.unit_flags(unit.kind) & MOV_U_EMBARKS != 0;
+        move |tile| StepPosition {
+            tile,
+            embarked: match observed {
+                Some((at, aboard)) if at == tile.pos => aboard,
+                _ => embarks && self.is_water(tile) && !self.is_walked_water(tile),
+            },
         }
-        (self.unit_flags(unit.kind) & MOV_U_EMBARKS) != 0
-            && self.is_water(tile)
-            && !self.is_walked_water(tile)
     }
 
     #[inline]
@@ -1213,6 +1217,9 @@ pub(crate) use tunnels::Tunnels;
 
 #[cfg(test)]
 mod league_support_tests;
+mod step_price;
+pub(super) use step_price::StepOrigin;
+
 #[cfg(test)]
 mod step_price_tests;
 
@@ -1942,40 +1949,12 @@ impl Game {
         if self.wdist_capped(from, to, 1) > 1 && self.tunnels_join(unit, from, to) {
             return self.trip_price(&self.step_terms(unit), from_tile, to_tile);
         }
-        let cached_terms = self
-            .memo
-            .movement
-            .peek(&uid)
-            .and_then(|profile| profile.step);
-        if let Some(terms) = cached_terms {
-            let source = StepPosition {
-                tile: from_tile,
-                embarked: tables.is_embarked_on(unit, from_tile),
-            };
-            let destination = StepPosition {
-                tile: to_tile,
-                embarked: tables.is_embarked_on(unit, to_tile),
-            };
-            self.price_step_with_tables(
-                unit,
-                &terms,
-                tables,
-                source,
-                tables.is_water(from_tile),
-                destination,
-            )
-        } else {
-            self.price_single_step_lazy(unit, tables, from_tile, to_tile)
-        }
+        self.price_step_on_tiles(unit, tables, from_tile, to_tile)
     }
 
+    #[cfg(test)]
     pub(super) fn step_position(&self, unit: &Unit, pos: Pos) -> StepPosition<'_> {
-        let tile = &self.map.tiles[&pos];
-        let tables = movement_tables(&self.rules);
-        StepPosition {
-            tile,
-            embarked: tables.is_embarked_on(unit, tile),
-        }
+        self.step_on_tile(unit)(&self.map.tiles[&pos])
     }
 
     /// All that a step's price reads of `unit`, whether the step leads across a shore, and
@@ -2002,39 +1981,7 @@ impl Game {
         &'a self,
         unit: &Unit,
     ) -> impl Fn(&'a Tile) -> StepPosition<'a> + 'a {
-        let tables = movement_tables(&self.rules);
-        let observed = unit.host_embarked;
-        let embarks = (tables.unit_flags(unit.kind) & MOV_U_EMBARKS) != 0;
-        move |tile| {
-            let embarked = if let Some((observed_at, flag)) = observed {
-                if observed_at == tile.pos {
-                    flag
-                } else {
-                    embarks && tables.is_water(tile) && !tables.is_walked_water(tile)
-                }
-            } else {
-                embarks && tables.is_water(tile) && !tables.is_walked_water(tile)
-            };
-            StepPosition { tile, embarked }
-        }
-    }
-
-    pub(super) fn price_step(
-        &self,
-        unit: &Unit,
-        terms: &StepTerms,
-        source: StepPosition<'_>,
-        destination: StepPosition<'_>,
-    ) -> f64 {
-        let tables = movement_tables(&self.rules);
-        self.price_step_with_tables(
-            unit,
-            terms,
-            tables,
-            source,
-            tables.is_water(source.tile),
-            destination,
-        )
+        movement_tables(&self.rules).position_for(unit)
     }
 
     /// What the ground of `tile` costs to enter, before any road or river.
@@ -2060,7 +2007,19 @@ impl Game {
         if cost <= 1.0 {
             return cost;
         }
-        if is_city() {
+        self.rough_ground(tables, tile, cost, waivers, is_city)
+    }
+
+    #[inline]
+    fn rough_ground(
+        &self,
+        tables: &MovementTables,
+        tile: &Tile,
+        cost: f64,
+        waivers: GroundWaivers,
+        is_city: impl FnOnce() -> bool,
+    ) -> f64 {
+        if waivers.all || is_city() {
             return 1.0;
         }
         let mut lifted = 0.0;
@@ -2077,193 +2036,6 @@ impl Game {
             }
         }
         (cost - lifted).max(1.0)
-    }
-
-    #[inline]
-    pub(super) fn price_step_with_tables(
-        &self,
-        _unit: &Unit,
-        terms: &StepTerms,
-        tables: &MovementTables,
-        source: StepPosition<'_>,
-        source_is_water: bool,
-        destination: StepPosition<'_>,
-    ) -> f64 {
-        let (origin, tile) = (source.tile, destination.tile);
-        let (from, to) = (origin.pos, tile.pos);
-        let mut cost = self.ground_cost(tables, tile, GroundWaivers::of(terms), || {
-            self.city_at(to).is_some()
-        });
-        // Medieval and later routes bridge rivers (`SupportsBridges`). An Ancient
-        // Road does not, and is no road at all on a step over one: the ground
-        // costs its whole price and the river comes on top (`aec2ec` in the
-        // shipped library). The lookup is skipped where nothing turns on it.
-        let river_waived = terms.amphibious > 0.0 || terms.ignores_river_movement_cost;
-        let by_road = origin.road > 0 && tile.road > 0;
-        let unbridged = origin.river_edges != [false; 6]
-            && (by_road || !river_waived)
-            && !(origin.road >= 2 && tile.road >= 2)
-            && !source_is_water
-            && !tables.is_water(tile)
-            && self
-                .map
-                .direction_to(from, to)
-                .is_some_and(|d| origin.river_edges[d])
-            && self.city_at(from).is_none()
-            && self.city_at(to).is_none();
-        if by_road && !unbridged {
-            // Stepping across mixed route tiers pays the slower of the two
-            // connected routes.
-            let mut route = road_price(origin.road.min(tile.road));
-            if (origin.wonder.is_some() || tile.wonder.is_some())
-                && (origin.wonder == Some(tables.golden_gate_bridge)
-                    || tile.wonder == Some(tables.golden_gate_bridge))
-            {
-                route = route.min(0.5);
-            }
-            cost = cost.min(route);
-        }
-        if unbridged && !river_waived {
-            cost += RIVER_CROSSING_COST;
-        }
-        let changes_embarkation = source.embarked != destination.embarked;
-        if changes_embarkation
-            && terms.amphibious <= 0.0
-            && !terms.ignores_shores
-            && !self.embarkation_facility_at(from)
-            && !(!source.embarked && self.land_district_embarks_free_into_harbor(origin, tile))
-            && !(source.embarked && self.embarkation_facility_at(to))
-        {
-            // Civ VI (`Base/Assets/Gameplay/Data/GlobalParameters.xml:402`
-            // `MOVEMENT_EMBARK_COST = 2`) adds a two-point embark/disembark
-            // surcharge to the destination terrain cost. `FreeEmbark="true"`
-            // (`Districts.xml:43,47,63`, `Expansion2_Districts_Major.xml:12`,
-            // arm64 `GameCore_XP2.dll` `0xaec760..0xaec7cc`) waives it when
-            // embarking FROM a coastal City Center or Harbor, embarking from a
-            // complete land district into a Harbor, or disembarking from owned
-            // water / a Harbor / into a coastal City Center (open land ->
-            // Harbor still pays `+2`). A full-movement unit can still take one
-            // otherwise-unaffordable step, as with other rough terrain.
-            cost += 2.0;
-        }
-        // A step never grants movement. `flow` and `path_to` terminate because
-        // each relaxation leaves strictly less movement than it started with;
-        // a negative cost restores movement instead, so a two-tile route loop
-        // regains MP on every crossing and the search stops being bounded by
-        // the unit's budget. That is a memory fault, not a movement quirk, so
-        // the invariant is kept here rather than assumed of every rule above.
-        debug_assert!(
-            cost >= 0.0,
-            "step {from:?} -> {to:?} costs {cost}, which would grant movement"
-        );
-        cost.max(0.0)
-    }
-
-    /// Flood-specialized twin of [`Self::price_step_with_tables`] that reuses
-    /// per-source invariants (`cur_road`, `cur_river_check`, `cur_is_ggb`, and
-    /// lazily evaluated `cur_embark_fac`) across all 6 outgoing edges of a
-    /// popped tile and fast-skips `embarkation_facility_at` on tiles with no
-    /// city and no district. `cur_river_check`: the source is land with a river
-    /// at one of its edges, whatever the unit thinks of rivers.
-    #[inline]
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn price_step_for_flood(
-        &self,
-        terms: &StepTerms,
-        tables: &MovementTables,
-        source: StepPosition<'_>,
-        source_index: usize,
-        cur_road: u8,
-        cur_river_check: bool,
-        cur_is_ggb: bool,
-        cur_embark_fac: &mut Option<bool>,
-        destination: StepPosition<'_>,
-        dest_index: usize,
-        city_slots: &[u32],
-    ) -> f64 {
-        let (origin, tile) = (source.tile, destination.tile);
-        let mut cost = self.ground_cost(tables, tile, GroundWaivers::of(terms), || {
-            pos_map::CityIndex::names_a_city(city_slots.get(dest_index))
-        });
-        let river_waived = terms.amphibious > 0.0 || terms.ignores_river_movement_cost;
-        let by_road = cur_road > 0 && tile.road > 0;
-        let unbridged = cur_river_check
-            && (by_road || !river_waived)
-            && !(cur_road >= 2 && tile.road >= 2)
-            && !tables.is_water(tile)
-            && self
-                .map
-                .direction_to(origin.pos, tile.pos)
-                .is_some_and(|d| origin.river_edges[d])
-            && !pos_map::CityIndex::names_a_city(city_slots.get(source_index))
-            && !pos_map::CityIndex::names_a_city(city_slots.get(dest_index));
-        if by_road && !unbridged {
-            let mut route = road_price(cur_road.min(tile.road));
-            if cur_is_ggb || tile.wonder == Some(tables.golden_gate_bridge) {
-                route = route.min(0.5);
-            }
-            cost = cost.min(route);
-        }
-        if unbridged && !river_waived {
-            cost += RIVER_CROSSING_COST;
-        }
-        if source.embarked != destination.embarked
-            && terms.amphibious <= 0.0
-            && !terms.ignores_shores
-        {
-            cost += self.embarkation_surcharge_for_flood(
-                source,
-                source_index,
-                cur_embark_fac,
-                (tile, dest_index),
-                city_slots,
-            );
-        }
-        debug_assert!(
-            cost >= 0.0,
-            "step {:?} -> {:?} costs {cost}, which would grant movement",
-            origin.pos,
-            tile.pos
-        );
-        cost.max(0.0)
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn embarkation_surcharge_for_flood(
-        &self,
-        source: StepPosition<'_>,
-        source_index: usize,
-        cur_embark_fac: &mut Option<bool>,
-        destination: (&Tile, usize),
-        city_slots: &[u32],
-    ) -> f64 {
-        let origin = source.tile;
-        let (tile, dest_index) = destination;
-        let from_fac = *cur_embark_fac.get_or_insert_with(|| {
-            (origin.district.is_some()
-                || pos_map::CityIndex::names_a_city(city_slots.get(source_index))
-                || (source.embarked && origin.owner_city.is_some()))
-                && self.embarkation_facility_at(origin.pos)
-        });
-        if from_fac {
-            return 0.0;
-        }
-        if !source.embarked {
-            return if self.land_district_embarks_free_into_harbor(origin, tile) {
-                0.0
-            } else {
-                2.0
-            };
-        }
-        let to_fac = (tile.district.is_some()
-            || pos_map::CityIndex::names_a_city(city_slots.get(dest_index)))
-            && self.embarkation_facility_at(tile.pos);
-        if to_fac {
-            0.0
-        } else {
-            2.0
-        }
     }
 
     pub(super) fn crosses_river(&self, from: Pos, to: Pos) -> bool {
@@ -2372,10 +2144,7 @@ impl Game {
         tile_idx: Option<usize>,
         tables: &MovementTables,
     ) -> f64 {
-        let at = StepPosition {
-            tile,
-            embarked: tables.is_embarked_on(u, tile),
-        };
+        let at = tables.position_for(u)(tile);
         let is_start = tile.pos == u.pos;
         let start_tile = is_start.then_some(tile);
         let origin_idx = if is_start { tile_idx } else { None };
@@ -3070,104 +2839,6 @@ impl Game {
     }
 
     #[inline]
-    fn price_single_step_lazy(
-        &self,
-        unit: &Unit,
-        tables: &MovementTables,
-        origin: &Tile,
-        tile: &Tile,
-    ) -> f64 {
-        let uflags = tables.unit_flags(unit.kind);
-        let source_is_water = tables.is_water(origin);
-        let dest_is_water = tables.is_water(tile);
-        let mut cost = tables.move_cost(&self.rules, tile);
-        if cost > 1.0 {
-            let ignores_all = (uflags & MOV_U_IGNORES_TERRAIN) != 0
-                || self.unit_ignores_terrain_from_modifiers(unit)
-                || ((uflags & MOV_U_RELIGIOUS) != 0
-                    && self
-                        .own_religion_effect(unit.owner, movement_names().religious_flat_movement)
-                        > 0.0);
-            let waivers = GroundWaivers {
-                all: ignores_all,
-                woods: !ignores_all
-                    && tables.unit_woods_move_cost(unit.kind)
-                        + MovementTables::promo_sum(
-                            &tables.promo_woods_move_cost,
-                            &unit.promotions,
-                        )
-                        + self.unit_woods_move_cost_from_modifiers(unit)
-                        > 0.0,
-                hills: !ignores_all
-                    && tables.unit_hills_move_cost(unit.kind)
-                        + MovementTables::promo_sum(
-                            &tables.promo_hills_move_cost,
-                            &unit.promotions,
-                        )
-                        + self.unit_hills_move_cost_from_modifiers(unit)
-                        > 0.0,
-            };
-            cost = self.ground_cost(tables, tile, waivers, || self.city_at(tile.pos).is_some());
-        }
-        let mut amphibious: Option<f64> = None;
-        let by_road = origin.road > 0 && tile.road > 0;
-        let unbridged = origin.river_edges != [false; 6]
-            && (by_road || (uflags & MOV_U_IGNORES_RIVER) == 0)
-            && !(origin.road >= 2 && tile.road >= 2)
-            && !source_is_water
-            && !dest_is_water
-            && self
-                .map
-                .direction_to(origin.pos, tile.pos)
-                .is_some_and(|d| origin.river_edges[d])
-            && self.city_at(origin.pos).is_none()
-            && self.city_at(tile.pos).is_none();
-        if by_road && !unbridged {
-            let mut route = road_price(origin.road.min(tile.road));
-            if (origin.wonder.is_some() || tile.wonder.is_some())
-                && (origin.wonder == Some(tables.golden_gate_bridge)
-                    || tile.wonder == Some(tables.golden_gate_bridge))
-            {
-                route = route.min(0.5);
-            }
-            cost = cost.min(route);
-        }
-        if unbridged && (uflags & MOV_U_IGNORES_RIVER) == 0 {
-            let amph = *amphibious.get_or_insert_with(|| {
-                MovementTables::promo_sum(&tables.promo_amphibious, &unit.promotions)
-            });
-            if amph <= 0.0
-                && MovementTables::promo_sum(&tables.promo_ignore_rivers, &unit.promotions) <= 0.0
-                && !self.unit_ignores_rivers_from_modifiers(unit)
-            {
-                cost += RIVER_CROSSING_COST;
-            }
-        }
-        let source_embarked = tables.is_embarked_on(unit, origin);
-        if source_embarked != tables.is_embarked_on(unit, tile) {
-            let amph = *amphibious.get_or_insert_with(|| {
-                MovementTables::promo_sum(&tables.promo_amphibious, &unit.promotions)
-            });
-            if amph <= 0.0
-                && MovementTables::promo_sum(&tables.promo_ignore_shores, &unit.promotions) <= 0.0
-                && !self.unit_ignores_shores(unit, tables)
-                && !self.embarkation_facility_at(origin.pos)
-                && !(!source_embarked && self.land_district_embarks_free_into_harbor(origin, tile))
-                && !(source_embarked && self.embarkation_facility_at(tile.pos))
-            {
-                cost += 2.0;
-            }
-        }
-        debug_assert!(
-            cost >= 0.0,
-            "step {:?} -> {:?} costs {cost}, which would grant movement",
-            origin.pos,
-            tile.pos
-        );
-        cost.max(0.0)
-    }
-
-    #[inline]
     fn can_pay_step_tiles(
         &self,
         unit: &Unit,
@@ -3188,31 +2859,7 @@ impl Game {
         from_tile: &Tile,
         to_tile: &Tile,
     ) -> Option<f64> {
-        let cached_terms = self
-            .memo
-            .movement
-            .peek(&unit.id)
-            .and_then(|profile| profile.step);
-        let cost = if let Some(terms) = cached_terms {
-            let source = StepPosition {
-                tile: from_tile,
-                embarked: tables.is_embarked_on(unit, from_tile),
-            };
-            let destination = StepPosition {
-                tile: to_tile,
-                embarked: tables.is_embarked_on(unit, to_tile),
-            };
-            self.price_step_with_tables(
-                unit,
-                &terms,
-                tables,
-                source,
-                tables.is_water(from_tile),
-                destination,
-            )
-        } else {
-            self.price_single_step_lazy(unit, tables, from_tile, to_tile)
-        };
+        let cost = self.price_step_on_tiles(unit, tables, from_tile, to_tile);
         self.pays(unit, tables, from_idx, from_tile, cost)
     }
 

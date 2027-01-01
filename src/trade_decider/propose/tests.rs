@@ -1,5 +1,6 @@
 use super::*;
 use crate::ai::VictoryTarget;
+use crate::mirror::StateSnapshot;
 use crate::trade_decider::answer::{answer, Answer, Exchange};
 use crate::trade_decider::board::{DealOutcome, IncomingDeal, OutgoingDeal};
 use crate::trade_decider::fixtures::{board, CANADA_T32, OTTOMAN_T32};
@@ -602,6 +603,30 @@ fn passage_is_not_offered_before_we_unlock_early_empire() {
             .is_some(),
         "selling our Open Borders opens once CIVIC_EARLY_EMPIRE is complete"
     );
+}
+
+/// Without Gathering Storm a deal lends one copy for its turns. A lot of ten as
+/// a lump is no deal there.
+#[test]
+fn without_stockpiles_one_copy_is_asked_for_thirty_turns() {
+    let mut state = board(OTTOMAN_T32);
+    let mut partner = seen(OTTOMAN_T32, 3);
+    partner.tradeable_strategics = Some([("RESOURCE_HORSES".to_string(), 2)].into());
+    let asked = |state: &StateSnapshot, partner: &StateRival| -> Vec<(i64, i64)> {
+        let seat = Position::from_board(state, Some(VictoryTarget::Culture));
+        let all = candidates(&seat, partner, &History::default());
+        let lots = all.iter().flat_map(|terms| &terms.get);
+        let horses = lots.filter(|item| item.name.as_deref() == Some("RESOURCE_HORSES"));
+        horses.map(|item| (item.amount, item.duration)).collect()
+    };
+    assert_eq!(asked(&state, &partner), [(2, 0)], "units of a stockpile");
+    state.seat.ruleset = Some("RULESET_EXPANSION_2".to_string());
+    assert_eq!(asked(&state, &partner), [(2, 0)], "units of a stockpile");
+    for ruleset in ["RULESET_STANDARD", "RULESET_EXPANSION_1"] {
+        state.seat.ruleset = Some(ruleset.to_string());
+        let lent = [(1, i64::from(DEAL_TURNS))];
+        assert_eq!(asked(&state, &partner), lent, "{ruleset}");
+    }
 }
 
 #[test]

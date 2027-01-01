@@ -2010,6 +2010,8 @@ ContextPtr:SetUpdate(function(dt)
 	-- Civ VI stands still behind the end of the game, in the middle of the winner's turn,
 	-- until the person leaves or plays on (single-20261224T124449Z t140).
 	if shows("EndGameMenu") then
+		-- The person's time at that screen is not this seat's waiting.
+		if since ~= nil then since = now; end
 		if cfg.SoloEmbedded == true then CivvisEmbedded.finishFrame(); end
 		if waitHUD then betweenTurns(open, true); end
 		return;
