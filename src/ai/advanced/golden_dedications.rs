@@ -86,6 +86,46 @@ impl EarlyAge {
     }
 }
 
+/// How much of what the board promises a seat then does in the coming era.
+///
+/// Measured on 2026-12-31 on the recorded boards of 70 seats of real ten-player
+/// games, most of them BBG: what the board promised at the start of an era, in
+/// any age, against what the seat did by the next:
+///
+/// | trigger | era | promised | done |
+/// |---|---|---|---|
+/// | district | Medieval | 4.85 | 8.31 |
+/// | great_person | Medieval | 2.10 | 0.96 |
+/// | great_person | Industrial, Modern | 3.71, 4.57 | 1.40, 1.17 |
+/// | spy_success | Industrial, Modern | 1.11, 2.84 | 2.33, 2.50 |
+/// | trade_route | Industrial, Modern | 3.60, 4.43 | 1.67, 3.50 |
+///
+/// Every city has more Production than an era ago, so the Districts of the
+/// last era are too few. Nine rivals recruit from the same Great People, so
+/// points at the present price buy too many. A Spy at home when the Industrial
+/// era opens runs about two missions in it. The other triggers were near enough
+/// (0.9 to 1.2), or a share for them changed no choice for the better. The
+/// Classical era is left alone: there the board already beat the old rule
+/// (5.50 Era Score a choice against 4.77).
+///
+/// On their 224 Normal and Dark Age choices, shares fitted to half of the games
+/// and judged on the other half bank 0.5 more Era Score a choice, either way
+/// round (standard error 0.2). In 331 simulated games, which had no part in the
+/// fit, seats with the shares banked 0.42 more a choice (0.14) than seats
+/// without, and won as often.
+fn realized_share(trigger: &str, world_era: usize) -> f64 {
+    match (trigger, world_era) {
+        ("district", 2) => 1.6,
+        ("district", 3..) => 1.3,
+        ("great_person", 2) => 0.5,
+        ("great_person", 3..) => 0.35,
+        ("spy_success", ..=4) => 1.9,
+        ("spy_success", _) => 0.9,
+        ("trade_route", 4..) => 0.7,
+        _ => 1.0,
+    }
+}
+
 impl AdvancedAi {
     fn planning_golden_dedication_score(&self, g: &Game, pid: usize, dedication: &str) -> f64 {
         let target = self.active_victory_target(g);
@@ -502,6 +542,8 @@ impl AdvancedAi {
             }
             let points = weight as f64;
             let last = player.last_era_triggers.get(trigger).copied().unwrap_or(0) as f64;
+            // What the seat has paid for already and need not hope for.
+            let mut certain = 0.0;
             let expected_count = match trigger.as_str() {
                 "district" => {
                     // `PER_DISTRICT_CONSTRUCTED` counts every completed
@@ -727,6 +769,9 @@ impl AdvancedAi {
                         }
                         let cost = g.gp_cost(pid, &kind).max(1.0);
                         let banked = player.gpp.get(&kind).copied().unwrap_or(0.0).min(cost);
+                        if banked >= cost {
+                            certain += 1.0;
+                        }
                         expected_gp += ((banked + AGE_TURNS * rate) / cost).min(3.0);
                     }
                     let base_floor = if !cids.is_empty() { 0.35 } else { 0.0 };
@@ -927,7 +972,8 @@ impl AdvancedAi {
                 }
                 _ => last,
             };
-            total += points * expected_count;
+            let hoped_for = (expected_count - certain).max(0.0);
+            total += points * (certain + hoped_for * realized_share(trigger.as_str(), g.world_era));
         }
         // Small deterministic tie-break against dead unit-dependent quests so an
         // empire with zero Spies, Robots, Archaeologists, or Religion never
@@ -964,45 +1010,17 @@ impl AdvancedAi {
             return false;
         }
         let age = g.players[pid].age.clone();
-        let is_religion = self.active_victory_target(g) == Some(VictoryTarget::Religion)
-            || self
-                .plan
-                .as_ref()
-                .is_some_and(|plan| plan.strategy == GrandStrategy::Religion);
         loop {
             let mut offered = g.available_dedications(pid);
             if offered.is_empty() {
                 return true;
             }
-            let max_sim_projected = if pure_banking && g.host_observed.is_empty() {
-                offered
-                    .iter()
-                    .map(|d| g.projected_dedication_score(pid, d.as_str()))
-                    .max()
-                    .unwrap_or(0)
-            } else {
-                0
-            };
-            // Headless simulations record every trigger in `last_era_triggers`.
-            // Native boards only recover research and building counts.
-            // Keep non-zero simulator trigger tallies outside
-            // Era-1 non-Religion Monument mirages (using board projection to
-            // break ties), while using full board projection on all native
-            // boards, all zero-score ties, Era-1 non-Religion openings, and
-            // Georgia's Golden Age.
-            let use_sim_tally = max_sim_projected > 0 && (g.world_era >= 2 || is_religion);
             let mut scored: Vec<(f64, Name)> = offered
                 .drain(..)
                 .map(|dedication| {
                     let name = dedication.as_str();
                     let score = if pure_banking {
-                        let board_proj = self.planning_banking_dedication_score(g, pid, name);
-                        if use_sim_tally {
-                            g.projected_dedication_score(pid, name) as f64
-                                + 0.01 * board_proj.max(0.0)
-                        } else {
-                            board_proj
-                        }
+                        self.planning_banking_dedication_score(g, pid, name)
                     } else if banks_in_golden {
                         self.planning_golden_dedication_score(g, pid, name)
                             + 18.0
