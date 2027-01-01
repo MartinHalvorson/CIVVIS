@@ -1175,6 +1175,24 @@ do
 		{ 30, function(work) return work > 0.001 and math.max(0.011, 0.004 + work) or 0.023 end })
 	check("one that wakes up with the work is kept at it", p[1].share > 0.35 and p[2].share > 0.45, true)
 	check("and its picture is quicker for it", p[2].mean < 0.0155, true)
+	-- One that goes from 12 to 22 ms a draw and back by itself, as recorded. It is not our
+	-- work that makes its draws longer, and it loses no share for it.
+	local function restless(draw)
+		local clock = 0
+		return function(work)
+			local pace = math.floor(clock / 5) % 2 == 0 and 0.012 or 0.022
+			local took = draw(pace, work)
+			clock = clock + took
+			return took
+		end
+	end
+	local function waits(pace, work) return math.max(pace, 0.004 + work) end
+	p = slow({ 20, restless(waits) }, { 120, restless(waits) })
+	check("a restless one keeps its share", p[1].share > 0.3 and p[2].share > 0.4, true)
+	check("and its pace", p[2].mean < 0.0155 * 1.15, true)
+	p = slow({ 20, restless(function(pace, work) return pace + work end) }, { 120, restless(function(pace, work) return pace + work end) })
+	check("one that our work does slow is given way to", p[2].mean < 0.0155 * 1.25, true)
+	check("and yet it gets on", p[2].share > 0.08, true)
 end
 
 -- A game that opened in a later era counts its turns from there.

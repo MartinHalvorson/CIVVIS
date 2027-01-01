@@ -323,19 +323,24 @@ do
 		-- How long a plan made ahead may work in one draw (`share`), so that the
 		-- person sees none of it. A stretch of 24 draws without any work says how
 		-- long a draw takes here (`calm`) and how many of them come late anyway
-		-- (`rough`); then follow six of 48 with it. If those took a seventh longer
-		-- on average, or more of them came late, the share shrinks at once, and each
-		-- time it takes twice as long until it grows again: a display that waits for
-		-- its beat shows a late draw at once. What was learned holds for the next
-		-- turn as well. Below 45 a second a draw may take a quarter longer, and where
-		-- it waits for the graphics side, most of it is free for this: on a processor 4.5
-		-- times as slow (2027-01-01) a draw took 39 ms with 24 ms of work in each of them
-		-- and 36 to 39 with none. Every plan made ahead saves the person three times as
-		-- much there, so the share starts with a sixth of a draw and grows by half until
-		-- draws first take longer with it (`sure`), or the computer changes its pace.
-		-- `learned` is how long a draw took when the share was last learned afresh.
+		-- (`rough`); then follow six of 48 with it. Once those take a seventh longer
+		-- on average, or more of them come late, the work stops for twelve draws
+		-- (`doubt`). If they are as slow without it, the computer has another pace now:
+		-- a processor 4.5 times as slow went from 12 to 22 ms a draw and back every few
+		-- seconds, and the share, cut each time, ended at nothing (2027-01-01). If not,
+		-- the share shrinks, and each time it takes twice as long until it grows again:
+		-- a display that waits for its beat shows a late draw at once. What was learned
+		-- holds for the next turn as well.
+		--
+		-- Below 45 a second a draw may take a quarter longer, and where it waits for the
+		-- graphics side, most of it is free for this: on that processor a draw took 39 ms
+		-- with 24 ms of work in each of them and 36 to 39 with none. Every plan made ahead
+		-- saves the person three times as much there, so the share starts with a sixth of a
+		-- draw and grows by half until draws first take longer with it (`sure`), or the
+		-- computer has another pace. `learned` is the pace the share was last learned at.
 		local calm, rough, share, held, hold, hush, sure, learned = nil, 0, 0.003, 0, 4, 0.5, false, nil;
-		local seen, stretches = {}, 0;
+		local seen, stretches, doubt = {}, 0, false;
+		local SLOW = 1 / 45;
 		local function measure()
 			local sum, late, count = 0, 0, 0;
 			for i = 2, #seen do -- the first still belongs to the stretch before
@@ -348,53 +353,63 @@ do
 			return mean, late, count;
 		end
 		-- Three fifths of a draw, but 10 ms at least (60 a second and more) and 24 at most.
-		local function cap(draw) return math.max(0.010, math.min(0.024, draw * 0.6)); end
+		local function cap() return math.max(0.010, math.min(0.024, calm * 0.6)); end
+		local function adopt(mean)
+			if learned == nil or mean > learned * 1.3 or mean * 1.3 < learned then
+				learned, held, hold, sure = mean, 0, 4, false;
+				if mean > SLOW then share = math.max(share, mean / 6); end
+			end
+			calm = mean;
+			share = math.min(share, cap());
+		end
 		local function allowance(dt, moving)
 			-- A turn opens with a burst of its own.
-			if hush > 0 then hush, seen = hush - dt, {}; return; end
+			if hush > 0 then hush, seen, doubt = hush - dt, {}, false; return; end
 			seen[#seen + 1] = dt;
-			local resting = calm == nil or stretches >= 6;
-			local slow = calm ~= nil and calm > 1 / 45;
-			if resting and #seen >= 25 then
-				local mean, late, count = measure();
-				if count >= 12 then
-					slow = mean > 1 / 45;
-					if learned == nil or mean > learned * 1.3 or mean * 1.3 < learned then
-						learned = mean;
-						if slow then share, held, hold, sure = math.max(share, mean / 6), 0, 4, false; end
+			local slow = calm ~= nil and calm > SLOW;
+			if calm == nil or stretches >= 6 then
+				if #seen >= 25 then
+					local mean, late, count = measure();
+					if count >= 12 then
+						adopt(mean);
+						rough, stretches = late / count, 0;
 					end
-					calm, rough, stretches, resting = mean, late / count, 0, false;
-					share = math.min(share, cap(calm));
+					seen = {};
 				end
-				seen = {};
-			elseif not resting and #seen > 4 then
+			elseif doubt then
+				if #seen >= 13 then
+					local mean, _, count = measure();
+					if count >= 8 and mean > calm * 1.2 then
+						adopt(mean);
+					else
+						share, held, hold, sure = math.max(0.0015, share * 0.85), hold, math.min(slow and 8 or 64, hold * 2), true;
+					end
+					stretches, seen, doubt = stretches + 1, {}, false;
+				end
+			elseif #seen > 4 then
 				local mean, late, count = measure();
 				local most = math.max(calm * (slow and 1.25 or 1.15), 0.0115);
-				-- Draws are quicker now than without work before: the map is another, or the
-				-- processor clocks up once it has work (22 ms a draw without any, 11 with 8 ms
-				-- of it). That is the new pace, and a share that fitted in before can be what
-				-- the draws wait for now.
 				if calm > 1 / 80 and count >= 12 and mean < calm * 0.85 then
-					calm, seen = mean, {};
-					share = math.min(share * 0.7, cap(calm));
-					return moving and math.min(share, 0.004) or share;
-				end
-				-- Four late ones of 48 are as many as a whole stretch may have.
-				if late > (rough + 0.05) * 48 or (count >= 12 and mean > most * (#seen >= 49 and 1 or 1.05)) then
-					share, held, hold, sure = math.max(0.0015, share * 0.85), hold, math.min(64, hold * 2), true;
-					stretches, seen = stretches + 1, {};
+					-- Draws are quicker now than without work before: the map is another, or
+					-- the processor clocks up once it has work (22 ms a draw without any, 11
+					-- with 8 ms of it). A share that fitted in before can be what the draws
+					-- wait for now.
+					adopt(mean);
+					share, seen = share * 0.7, {};
+				elseif late > (rough + 0.05) * 48 or (count >= 12 and mean > most * (#seen >= 49 and 1 or 1.05)) then
+					-- Four late ones of 48 are as many as a whole stretch may have.
+					doubt, seen = true, {};
 				elseif #seen >= 49 then
 					stretches, seen = stretches + 1, {};
 					if held > 0 then
 						held = held - 1;
 					elseif count >= 12 then
 						sure = sure or mean > calm * 1.08;
-						share = math.min(cap(calm), share + math.max(0.0005, share / (slow and not sure and 2 or 8)));
+						share = math.min(cap(), share + math.max(0.0005, share / (slow and not sure and 2 or 8)));
 					end
 				end
-				resting = stretches >= 6;
 			end
-			if resting then return; end
+			if calm == nil or doubt or stretches >= 6 then return; end
 			return moving and math.min(share, 0.004) or share;
 		end
 		-- Whether the city-states' time is used (`idly`), and whether a rival reads its
