@@ -4353,9 +4353,9 @@ pub(crate) struct SightMemory<'a> {
     pub(crate) explored: &'a mut crate::explored_set::ExploredSet,
     pub(crate) turn_visible: &'a mut crate::explored_set::ExploredSet,
     pub(crate) turn_visible_bits: &'a mut TurnSightBits,
-    pub(crate) turn_units: &'a mut BTreeMap<u32, Unit>,
+    pub(crate) turn_units: &'a mut CowMap<u32, Unit>,
     pub(crate) remembered_tiles: &'a mut TileMemory,
-    pub(crate) remembered_cities: &'a mut BTreeMap<u32, RememberedCity>,
+    pub(crate) remembered_cities: &'a mut CowMap<u32, RememberedCity>,
 }
 
 impl std::ops::Index<usize> for Players {
@@ -8874,7 +8874,7 @@ pub struct PlayerAside {
     /// Rival units last observed during this active player turn. Unlike the
     /// long-term map memory, these contacts survive only until End Turn.
     #[serde(default, deserialize_with = "numbered_keys")]
-    pub turn_units: BTreeMap<u32, Unit>,
+    pub turn_units: CowMap<u32, Unit>,
     /// Per-tile last-known state. Unlike `explored`, this does not update
     /// while a tile is under fog, so improvements, ownership, disasters, and
     /// other changes cannot leak through a player observation.
@@ -8882,7 +8882,7 @@ pub struct PlayerAside {
     pub remembered_tiles: TileMemory,
     /// Last public City Center state observed by this player.
     #[serde(default, deserialize_with = "numbered_keys")]
-    pub remembered_cities: BTreeMap<u32, RememberedCity>,
+    pub remembered_cities: CowMap<u32, RememberedCity>,
     /// The exact Great Person classes Firaxis is offering right now, when a
     /// live mirror supplied that screen. `None` preserves CIVVIS's native
     /// global roster for headless games, older exports, and saved games;
@@ -8997,11 +8997,12 @@ pub struct PlayerAside {
 /// key is only ever a string: the `"5"` that `serde_json` would have turned
 /// into a `u32` stays `"5"` and fails. This reads the keys as text and parses
 /// them, which is what a direct read did.
-fn numbered_keys<'de, D, K, V>(deserializer: D) -> Result<BTreeMap<K, V>, D::Error>
+fn numbered_keys<'de, D, K, V, M>(deserializer: D) -> Result<M, D::Error>
 where
     D: serde::Deserializer<'de>,
     K: std::str::FromStr + Ord,
     V: Deserialize<'de>,
+    M: FromIterator<(K, V)>,
 {
     BTreeMap::<String, V>::deserialize(deserializer)?
         .into_iter()
