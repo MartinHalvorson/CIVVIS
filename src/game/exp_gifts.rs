@@ -707,7 +707,49 @@ impl Game {
         }
     }
 
+    /// A won war without its army: the three cities nearest to the seat's capital, of the
+    /// nearest rival that is not in the test itself and keeps at least three, by the
+    /// game's own capture. Never a capital.
+    fn exp_take_cities(&mut self, pid: usize) {
+        let home = |game: &Self, seat: usize| {
+            let held = game.player_city_ids(seat);
+            let capital = held.iter().find(|city| game.cities[*city].is_capital);
+            capital.or(held.first()).map(|city| game.cities[city].pos)
+        };
+        let Some(from) = home(self, pid) else {
+            return;
+        };
+        let rival = (self.players.iter())
+            .filter(|rival| rival.id != pid && rival.is_major() && rival.alive)
+            .filter(|rival| !rival.counters.contains_key("exp_racer"))
+            .filter(|rival| self.player_city_ids(rival.id).len() >= 6)
+            .filter_map(|rival| Some((self.wdist(from, home(self, rival.id)?), rival.id)))
+            .min();
+        let Some((_, rival)) = rival else {
+            return;
+        };
+        let mut prey: Vec<(i32, u32)> = (self.player_city_ids(rival).into_iter())
+            .filter(|city| !self.cities[city].is_capital)
+            .map(|city| (self.wdist(from, self.cities[&city].pos), city))
+            .collect();
+        prey.sort_unstable();
+        for (_, city) in prey.into_iter().take(3) {
+            self.capture_city(city, pid);
+            if self.do_keep_city(pid, city).is_ok() {
+                self.exp_count(pid, "exp_conquest_taken", 1);
+            }
+        }
+    }
+
     pub(super) fn exp_give_gifts(&mut self, pid: usize) {
+        for (coin, turn) in [("exp_conquest_soon", 80), ("exp_conquest_late", 105)] {
+            if self.turn == turn
+                && self.planning_role == PlanningRole::Off
+                && self.players[pid].counters.contains_key(coin)
+            {
+                self.exp_take_cities(pid);
+            }
+        }
         self.exp_give_late_gifts(pid);
         // Two technologies at once, as Oxford University gives them: a seat learns only
         // one a turn by research, and needs 59 of 77 for the colony on Mars.
@@ -825,6 +867,40 @@ mod tests {
         let after = read(&g);
         assert_eq!((after.0 - before.0, after.1 - before.1), (2.0, 1));
         assert_eq!(g.players[0].counters["exp_parks_given"], 1);
+    }
+
+    /// The seat on the coin takes three cities of its rival on its turn, and no capital.
+    #[test]
+    fn a_free_conquest_takes_three_cities_and_no_capital() {
+        let held = |coin: &str| {
+            let mut g = Game::new_full(2, 44, 26, 91_404, 200, 0, false);
+            for pid in [0, 1] {
+                let settler = (g.player_unit_ids(pid).into_iter())
+                    .find(|unit| g.units[unit].kind == "settler")
+                    .unwrap();
+                g.found_city_for(pid, g.units[&settler].pos, None);
+            }
+            let mut plots: Vec<Pos> = (g.map.tiles.iter())
+                .filter(|(_, tile)| !g.rules.is_water(tile) && g.rules.is_passable(tile))
+                .map(|(pos, _)| *pos)
+                .collect();
+            plots.sort_unstable();
+            for plot in plots {
+                let free = g.cities.values().all(|city| g.wdist(city.pos, plot) >= 4);
+                if free && g.player_city_ids(1).len() < 7 {
+                    g.found_city_for(1, plot, None);
+                }
+            }
+            (g.players[0].counters).insert(coin.to_string(), 1);
+            g.turn = 80;
+            g.exp_give_gifts(0);
+            let capital = (g.player_city_ids(1).iter()).any(|city| g.cities[city].is_capital);
+            assert!(capital, "the rival keeps its capital");
+            [0, 1].map(|pid| g.player_city_ids(pid).len())
+        };
+        assert_eq!(held("none"), [1, 7]);
+        assert_eq!(held("exp_conquest_late"), [1, 7]);
+        assert_eq!(held("exp_conquest_soon"), [4, 4]);
     }
 
     /// What a city makes and what the seat buys reach its ledger, and only where the

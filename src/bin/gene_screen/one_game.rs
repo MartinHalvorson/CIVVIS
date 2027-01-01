@@ -194,6 +194,21 @@ fn deal_one_wonder_each(world: &mut Game, table: &Table<'_>, seating: &Seating) 
             "exp_commit",
             "exp_commit_sooner",
         ];
+        // From seed 1,036,000,000 on, among players with one friend each, what three cities
+        // taken from a neighbour are worth: one seat takes them on turn 80, one on 105.
+        if table.seed >= 1_036_000_000 {
+            for &pid in &seating.majors {
+                (world.players[pid].counters).insert("exp_one_friend".to_string(), 1);
+            }
+            for &pid in &racers {
+                (world.players[pid].counters).insert("exp_racer".to_string(), 1);
+            }
+            let coins = ["exp_conquest_soon", "exp_conquest_late"];
+            for (coin, pid) in coins.into_iter().zip(racers) {
+                (world.players[pid].counters).insert(coin.to_string(), 1);
+            }
+            return;
+        }
         // From seed 1,034,000,000 on no rule: what Production and Gold go into.
         if table.seed >= 1_034_000_000 {
             for pid in racers {
