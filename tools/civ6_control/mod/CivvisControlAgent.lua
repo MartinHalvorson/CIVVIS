@@ -19327,6 +19327,28 @@ CivvisTrade.counterTerms = function(pid, other, into)
 	return into;
 end;
 
+-- Series 5 Games 1–6 and 9–12 sent Gold with 237 of 289 peace proposals
+-- to major rivals. Multiplayer Helper removes those items from a person's
+-- deal screen, but Civ VI still lets a script add them. Keep MAKE_PEACE
+-- itself available. A computer may still make its own offer.
+CivvisTrade.peaceExtraBanned = function(kind, value)
+	local banned = CivvisK.tradeBanned;
+	if banned("DIPLOMATIC_DEAL") then return true; end
+	if kind == DealItemTypes.GOLD then return banned("NO_TRADING_GOLD"); end
+	if kind == DealItemTypes.CITIES then return banned("NO_TRADING_CITIES"); end
+	if kind == DealItemTypes.FAVOR then return banned("NO_TRADING_FAVOR"); end
+	if kind == DealItemTypes.CAPTIVE then return banned("NO_TRADING_CAPTIVES"); end
+	if kind == DealItemTypes.GREATWORK then return banned("NO_TRADING_GREATWORKS"); end
+	if kind == DealItemTypes.RESOURCES then
+		local strategic, luxury = banned("NO_TRADING_STRATEGICS"), banned("NO_TRADING_LUXURIES");
+		if not strategic and not luxury then return false; end
+		local class = try(function() return GameInfo.Resources[value].ResourceClassType; end, nil);
+		return class == nil or (strategic and class == "RESOURCECLASS_STRATEGIC")
+			or (luxury and class == "RESOURCECLASS_LUXURY");
+	end
+	return false;
+end;
+
 -- What a peace package costs us, or nil when it holds anything but mutual
 -- peace, our Gold and towns of ours the rival already occupies. Whatever else
 -- comes from the rival's side is welcome, except another agreement.
@@ -19357,6 +19379,7 @@ end;
 CivvisTrade.PEACE_FAVOR, CivvisTrade.PEACE_GOODS = 100, 3;
 CivvisTrade.peacePrice = function(deal, pid, other, goods)
 	local count, seen = deal:GetItemCount(), 0;
+	local fromSeat = cfg.Hotseat == true and CivvisTrade.seatKind(other) ~= "ai";
 	local peace, price = {}, { gold = 0, gold_per_turn = 0, towns = 0 };
 	if goods then price.favor, price.goods = 0, 0; end
 	for item in deal:Items() do
@@ -19366,6 +19389,9 @@ CivvisTrade.peacePrice = function(deal, pid, other, goods)
 		if kind == DealItemTypes.AGREEMENTS then
 			if item:GetSubType() ~= DealAgreementTypes.MAKE_PEACE or peace[from] then return nil; end
 			peace[from] = true;
+		elseif fromSeat and CivvisTrade.peaceExtraBanned(kind,
+				kind == DealItemTypes.RESOURCES and item:GetValueType() or nil) then
+			return nil;
 		elseif from == pid and kind == DealItemTypes.GOLD then
 			local amount, duration = item:GetAmount(), item:GetDuration();
 			if type(amount) ~= "number" or amount < 1 then return nil; end
@@ -21313,6 +21339,10 @@ end;
 -- Our locked MAKE_PEACE and every item of ours they asked (`terms`), sent as
 -- a proposal. Returns nil once sent, else why not; `row.error` on a throw.
 CivvisTrade.aiPeacePropose = function(pid, subject, terms, row)
+	-- An offer back is our new proposal, even when sent a frame later.
+	for _, term in ipairs(terms) do
+		if CivvisTrade.peaceExtraBanned(term.kind, term.value) then return "trade_banned"; end
+	end
 	local ran, why = pcall(function()
 		DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject);
 		local offer = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, subject);
@@ -23992,7 +24022,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 
 		-- See `CivvisPeaceCityAsk`. A failed ask marks the rival, so the next
 		-- attempt goes out as the white peace rather than failing again.
-		if askCity then
+		local canTradeCities = not CivvisTrade.peaceExtraBanned(DealItemTypes.CITIES);
+		if askCity and canTradeCities then
 			local okAsk, city = pcall(CivvisPeaceCityAsk, deal, pid, subject);
 			deal:Validate();
 			if not okAsk or not deal:IsValid() then
@@ -24012,7 +24043,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 
 		-- See `CivvisPeaceCedeOccupied` (hotseat, never with a city ask). A
 		-- failure marks the rival, so its next ask goes out as before.
-		if cfg.Hotseat == true and not askCity and cfg.PeaceCedesOccupied ~= false
+		if canTradeCities and cfg.Hotseat == true and not askCity and cfg.PeaceCedesOccupied ~= false
 				and not (CivvisK.peaceCedeFailed and CivvisK.peaceCedeFailed[subject])
 				and not CivvisHotseatPeaceUnpaid(pid, subject, turn) then
 			local okCede, ceded = pcall(CivvisPeaceCedeOccupied, deal, pid, subject);
@@ -24043,7 +24074,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		-- ledger counted 142 such tributes at a median 116 Gold, and Civilization
 		-- VI prices a gift at nothing.  A rejected deal transfers nothing.
 		cap = math.max(0, math.floor(tonumber(cap) or 0));
-		if cfg.Hotseat == true and CivvisHotseatPeaceUnpaid(pid, subject, turn) then cap = 0; end
+		local canTradeGold = not CivvisTrade.peaceExtraBanned(DealItemTypes.GOLD);
+		if not canTradeGold or (cfg.Hotseat == true and CivvisHotseatPeaceUnpaid(pid, subject, turn)) then
+			cap = 0;
+		end
 		if asked ~= nil and cap > 0 then
 			local tribute = deal:AddItemOfType(DealItemTypes.GOLD, pid);
 			if tribute ~= nil then
@@ -24068,7 +24102,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		-- See `CivvisPeaceSweetener` (hotseat, never with a city ask). A
 		-- payment the finished deal will not take is withdrawn; a throw marks
 		-- the rival, so its next ask goes out without one.
-		if cfg.Hotseat == true and not askCity and cfg.HotseatPeaceSweetener ~= false
+		if canTradeGold and cfg.Hotseat == true and not askCity and cfg.HotseatPeaceSweetener ~= false
 				and not (CivvisK.peaceSweetFailed and CivvisK.peaceSweetFailed[subject])
 				and not CivvisHotseatPeaceUnpaid(pid, subject, turn) then
 			local okSweet, rate, sweetId = pcall(CivvisPeaceSweetener, deal, pid, player, concession);
