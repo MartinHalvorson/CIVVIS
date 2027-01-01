@@ -542,6 +542,84 @@ fn a_return_to_the_last_picture_does_not_replay_its_paths() {
 }
 
 #[test]
+fn a_long_rewind_keeps_the_return_trip_only_when_asked() {
+    for (simultaneous, span) in [(false, 1), (true, 5)] {
+        let mut page = table_of(7, ["holy", "siege"]);
+        if simultaneous {
+            page.game.turn_structure = crate::setup::TurnStructure::Simultaneous;
+        }
+        let read = |page: &mut Session| {
+            let mut thoughts = page.journal.since(0).thoughts;
+            for thought in &mut thoughts {
+                thought.id = 0;
+            }
+            (world(page), preview(page, span), thoughts)
+        };
+        let mut pictures = vec![read(&mut page)];
+        for _ in 1..33 {
+            assert!(page.take_turn_ahead());
+            pictures.push(read(&mut page));
+        }
+        assert_eq!(page.trail.recent.past.len(), RECENT_TURNS);
+        // A gap longer than the ordinary history and several requests
+        // from a single press. Every opening on either side must agree.
+        page.trail
+            .marks
+            .retain(|mark| mark.turn == 1 || mark.turn == 20);
+        for to in (1..33).rev() {
+            let request = json!({"to": to, "most": 2, "retain": 100});
+            for _ in 0..COARSE_STRIDE {
+                let (answer, _) = page.seek(&request);
+                assert!(answer["error"].is_null());
+                if answer["done"] == true {
+                    break;
+                }
+            }
+            assert_eq!(page.game.turn as usize, to);
+            assert_eq!(read(&mut page), pictures[to - 1], "back to {to}");
+            assert_eq!(page.trail.recent.future.len(), 33 - to + span as usize);
+        }
+        for picture in pictures.iter().skip(1) {
+            assert!(page.take_turn_ahead());
+            assert_eq!(&read(&mut page), picture);
+            assert!(page.trail.preview.is_none());
+        }
+        assert!(page.trail.recent.beyond.is_empty());
+    }
+}
+
+#[test]
+fn a_change_while_rebuilding_a_gap_discards_the_rounds_beyond_it() {
+    let mut page = table_of(7, ["holy", "siege"]);
+    for _ in 1..23 {
+        preview(&mut page, 1);
+        assert!(page.take_turn_ahead());
+    }
+    preview(&mut page, 1);
+    page.trail.marks.truncate(1);
+    go(&mut page, json!({"by":-12, "retain":100}));
+    let (out, _) = page.seek(&json!({"by":-1, "most":1, "retain":100}));
+    assert_eq!(out["done"], false);
+    assert!(!page.trail.recent.beyond.is_empty());
+    page.set_disaster_frequency(10.0).unwrap();
+    assert!(page.trail.recent.beyond.is_empty());
+    assert!(page.trail.changed > page.trail.marks[0].turn);
+}
+
+#[test]
+fn the_return_trip_fits_the_request_and_the_remaining_memory() {
+    let limit = |turns, mib| Recent::return_limit(&json!({"retain":turns}), mib);
+    assert_eq!(limit(0, 50), 0);
+    assert_eq!(limit(30, 100), 37);
+    assert!(limit(30, 140) < 30);
+    assert_eq!(limit(30, 144), 0);
+    assert_eq!(limit(100, 220), 107);
+    assert!(limit(100, 240) < 100);
+    assert_eq!(limit(100, 250), 0);
+    assert_eq!(limit(1000, 50), 0);
+}
+
+#[test]
 fn a_different_setting_or_one_seat_played_breaks_the_chain() {
     let mut table = table(7);
     for _ in 0..5 {

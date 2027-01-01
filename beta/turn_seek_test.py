@@ -261,6 +261,17 @@ class TheTurnButtonsMoveTheSimulation(unittest.TestCase):
         self.assertTrue(all(b - a >= 100 for a, b in zip(frames, frames[1:])))
         self.assertEqual(reads, ["/state?have=x&seek=1"] * len(turns))
 
+    def test_only_a_rewind_asks_for_a_long_return_on_a_roomy_device(self):
+        out = self.play("""
+            const strong = {deviceMemory: 8, hardwareConcurrency: 8};
+            Object.defineProperty(globalThis, 'navigator', {value: strong, configurable: true});
+            press("-1"); await settled(); press("+1"); await settled();
+            console.log(JSON.stringify([engine.asked.map(a => a.retain), [
+              undefined, {deviceMemory: 2}, {deviceMemory: 4}, {...strong, hardwareConcurrency: 2},
+              {...strong, userAgentData: {mobile: true}}, strong].map(seekReturnTurns)]));
+        """)
+        self.assertEqual(out, [[100, 0], [30, 0, 30, 30, 30, 100]])
+
     def test_lightning_arrows_can_move_on_every_paint_in_both_directions(self):
         out = self.play("""
             pace = 0;
