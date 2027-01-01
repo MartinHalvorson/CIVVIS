@@ -127,14 +127,15 @@ end
 -- Nine built-in planners hold 1.3 GB, and all of it is read by a clearing: 0.13 s on a
 -- fast Mac, in one draw, once or twice a round (12-31, turns 146 to 149 of Playtest 12).
 -- So the draws of the rivals' turns share that work, in bites that grow with what has piled
--- up: a whole clearing is 6 GB of them, about 1 ms for 50 MB. Only a completed one sets a
--- new baseline. Leave the shared collector's settings alone.
+-- up: a whole clearing is 6 GB of them, about 1 ms for 50 MB. At 25 draws a second the
+-- pile outgrew four times the first bite, so they grow up to `PILE_KB`. Only a completed
+-- clearing sets a new baseline. Leave the shared collector's settings alone.
 -- clear() still looks after every seat. As long as the bites work it waits for 512 MB,
 -- which they never let pile up (`PILE_KB`); where a game has none of them, for no more
 -- than before.
 local PILE_KB, bites = 8 * CLEAR_KB, false;
 local function bite(size, grown)
-	local whole = collectgarbage("step", size * math.min(4, 1 + math.floor(grown / CLEAR_KB)));
+	local whole = collectgarbage("step", size * math.min(8, 1 + math.floor(grown / CLEAR_KB)));
 	bites = true;
 	if whole then kept = collectgarbage("count"); end
 end

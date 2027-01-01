@@ -1010,7 +1010,8 @@ do
 	-- 100 draws of 64 MB are a whole clearing. A round on a slow computer has 700 draws.
 	bites(17, false); check("a small bite", size, 8 * 1024)
 	bites(64, false); check("larger with more to clear", size, 16 * 1024)
-	bites(400, false); check("but never long", size, 32 * 1024)
+	bites(400, false); check("as long as it grows", size, 56 * 1024)
+	bites(900, false); check("but never long", size, 64 * 1024)
 end
 
 print(string.format("solo_ahead_test: %d checks, %d failures", checks, failures))
