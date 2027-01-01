@@ -60,6 +60,9 @@ struct Terms {
     grow: f64,
     /// Airfields it raises before the Bomber is known.
     fields: usize,
+    /// What a city-state's Aluminum adds to an envoy there; over 0, it also
+    /// buys and settles deposits before an airfield is under way.
+    ore: f64,
 }
 
 fn terms() -> Option<&'static Terms> {
@@ -101,6 +104,7 @@ fn terms() -> Option<&'static Terms> {
                 pay: of("pay", 0.0) > 0.0,
                 grow: of("grow", 0.0),
                 fields: of("fields", 1.0) as usize,
+                ore: of("ore", 0.0),
             })
         })
         .as_ref()
@@ -255,6 +259,32 @@ impl AdvancedAi {
     /// Queues the surge may claim in one turn.
     pub(in crate::ai::advanced) fn surge_claims_a_turn(&self, g: &Game) -> usize {
         self.plays_first_victim(g).map_or(1, |terms| terms.fields.max(1))
+    }
+
+    /// Whether it claims Aluminum from the turn it can see it.
+    pub(in crate::ai::advanced) fn seeks_ore(&self, g: &Game) -> bool {
+        self.plays_first_victim(g).is_some_and(|terms| terms.ore > 0.0)
+    }
+
+    /// What the Aluminum of city-state `minor` is worth to the next envoy there,
+    /// `needed` short of its Suzerain. Zero once the seat holds it safely, or
+    /// while it has Aluminum from elsewhere.
+    pub(in crate::ai::advanced) fn ore_of_the_city_state(&self, g: &Game, pid: usize, minor: usize, needed: i64) -> i64 {
+        let Some(terms) = self.plays_first_victim(g).filter(|terms| terms.ore > 0.0) else { return 0 };
+        let metal = crate::name!("aluminum");
+        if !g.resource_visible_to(pid, "aluminum") {
+            return 0;
+        }
+        let ours = g.suzerain_of(minor) == Some(pid);
+        if !ours && g.strategic_resource_rate(pid, "aluminum") > 0.0 {
+            return 0;
+        }
+        let mined = (g.player_city_ids(minor).into_iter())
+            .flat_map(|cid| g.cities[&cid].owned_tiles.iter())
+            .filter(|pos| g.players[pid].explored.contains(pos))
+            .filter_map(|pos| g.map.get(*pos))
+            .any(|tile| tile.resource == Some(metal) && tile.improvement.is_some() && !tile.pillaged);
+        if mined { terms.ore as i64 / needed.max(1) } else { 0 }
     }
 
     /// Whether the seat sells and slims down before its treasury is empty.

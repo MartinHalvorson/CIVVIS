@@ -156,7 +156,13 @@ impl ConquestSeat {
             })
             .collect();
         ore.sort_unstable();
-        ore.into_iter().take(8).map(|(out, owner, built, pos)| serde_json::json!([out, owner, built, pos.0, pos.1])).collect()
+        (ore.into_iter().take(8))
+            .map(|(out, owner, built, pos)| {
+                let tile = &g.map.tiles[&pos];
+                let on = format!("{:?} {:?} {:?} {:?}", tile.terrain, tile.feature, tile.district, tile.improvement);
+                serde_json::json!([out, owner, built, pos.0, pos.1, on])
+            })
+            .collect()
     }
 
     fn write(&mut self, g: &Game, pid: usize) {

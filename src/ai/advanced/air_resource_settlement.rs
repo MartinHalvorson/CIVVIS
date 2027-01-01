@@ -77,7 +77,7 @@ impl AdvancedAi {
                     .all(|city| {
                         g.suzerain_of(city.owner) == Some(pid) && !g.is_at_war(pid, city.owner)
                     });
-                let defender = g.units.values().any(|unit| {
+                let defender = self.seeks_ore(g) || g.units.values().any(|unit| {
                     let spec = &g.rules.units[unit.kind];
                     unit.owner == pid
                         && unit.hp >= 75

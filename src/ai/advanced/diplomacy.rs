@@ -2322,7 +2322,8 @@ impl AdvancedAi {
                     };
                     // `coalition_before_war_2`: the city-state's place next to
                     // the war desk's target. See `advanced/coalition.rs`.
-                    let coalition = self.coalition_city_state_bonus(g, pid, minor.id, needed);
+                    let coalition = self.coalition_city_state_bonus(g, pid, minor.id, needed)
+                        + self.ore_of_the_city_state(g, pid, minor.id, needed);
                     let score = (alignment + unique_alignment) * 10
                         + type_bonus_value
                         + denial

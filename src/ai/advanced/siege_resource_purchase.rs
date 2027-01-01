@@ -202,7 +202,8 @@ impl AdvancedAi {
                 && matches!(action, Action::BuyPlot { cost, .. } if g.players[pid].gold >= cost + floor + 120.0)
                 && self.settlement_tile_risk(&after, pid, None, pos, &visible)
                     < super::SETTLER_STEP_RISK_LIMIT;
-            if (can_connect || late_strategic_preclaim) && g.apply(pid, &action).is_ok() {
+            let ore = air_resource == Some(resource) && self.seeks_ore(g);
+            if (can_connect || late_strategic_preclaim || ore) && g.apply(pid, &action).is_ok() {
                 return true;
             }
         }
@@ -231,6 +232,7 @@ impl AdvancedAi {
                         || self.air_surge_research_goal(g, pid)
                             == Some(super::air_surge::AIR_SURGE_GOAL_TECH));
                 let field_committed = has_field
+                    || self.seeks_ore(g)
                     || g.cities.values().filter(|c| c.owner == pid).any(|c| {
                         c.queue.iter().any(|item| {
                             matches!(item,
