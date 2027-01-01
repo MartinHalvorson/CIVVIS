@@ -201,6 +201,12 @@ fn deal_one_wonder_each(world: &mut Game, table: &Table<'_>, seating: &Seating) 
                     .counters
                     .insert("exp_ledger".to_string(), 1);
             }
+            // From seed 1,035,000,000 on each player may have one friend or ally.
+            if table.seed >= 1_035_000_000 {
+                for &pid in &seating.majors {
+                    (world.players[pid].counters).insert("exp_one_friend".to_string(), 1);
+                }
+            }
             return;
         }
         let (rules, dealt) = if table.seed >= 1_033_000_000 {

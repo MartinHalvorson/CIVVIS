@@ -871,6 +871,7 @@ impl Game {
                 && self.is_at_war(pid, other))
             || (open_borders && !self.can_open_borders(pid, other))
             || (alliance.is_some() && !self.pacts_open(pid, other))
+            || (alliance.is_some() && self.exp_one_friend_bars(pid, other))
             || (friendship && !self.friendship_open(pid, other))
         {
             return Err("invalid diplomatic deal".into());
@@ -1225,6 +1226,10 @@ impl Game {
         // another civilization."
         if !self.alliance_still_open(deal) {
             return Err("an alliance already in force leaves no room for this one".into());
+        }
+        let binds = deal.friendship || deal.alliance.is_some();
+        if binds && self.exp_one_friend_bars(deal.from, deal.to) {
+            return Err("one of the two has a friend already".into());
         }
         Ok(())
     }
@@ -1853,9 +1858,21 @@ impl Game {
         !(barred(pid) && barred(other))
     }
 
+    /// EXPERIMENT: whether the lobby's house rule, one friend or ally a player, keeps the
+    /// two apart: one of them has another already. Two who are friends may renew it.
+    pub(in crate::game) fn exp_one_friend_bars(&self, pid: usize, other: usize) -> bool {
+        let asked = |seat: usize| self.players[seat].counters.contains_key("exp_one_friend");
+        let taken = |seat: usize, by: usize| {
+            (self.players.iter().filter(|player| player.is_major()))
+                .any(|third| ![seat, by].contains(&third.id) && self.are_friends(seat, third.id))
+        };
+        (asked(pid) || asked(other)) && (taken(pid, other) || taken(other, pid))
+    }
+
     /// Whether the two may declare friendship: neither has denounced the other.
     pub(in crate::game) fn friendship_open(&self, pid: usize, other: usize) -> bool {
         self.pacts_open(pid, other)
+            && !self.exp_one_friend_bars(pid, other)
             && !self.denounced_active(pid, other)
             && !self.denounced_active(other, pid)
     }

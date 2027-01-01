@@ -986,6 +986,42 @@ fn seats_without_pacts_sign_none_with_each_other() {
     game.apply(0, &peace).unwrap();
 }
 
+/// EXPERIMENT: one friend or ally a player. Two offers can wait for one seat, the
+/// second lapses once the first is signed, and the two friends may still become allies.
+#[test]
+fn where_the_lobby_allows_one_friend_the_second_offer_lapses() {
+    let mut game = game_with_contacts(3, 91_107);
+    let offer = |player: usize, alliance: bool| Action::ProposeDeal {
+        player,
+        give_gold: 0.0,
+        give_gpt: 0.0,
+        request_gold: 0.0,
+        request_gpt: 0.0,
+        open_borders: false,
+        friendship: !alliance,
+        peace: false,
+        alliance: alliance.then(|| "military".to_string()),
+    };
+    for seat in 0..3 {
+        (game.players[seat].civics).insert(crate::name!("civil_service"));
+        (game.players[seat].counters).insert("exp_one_friend".to_string(), 1);
+    }
+    for seat in [0, 2] {
+        game.current = seat;
+        game.apply(seat, &offer(1, false)).unwrap();
+    }
+    let offers: Vec<u32> = game.pending_deals.iter().map(|deal| deal.id).collect();
+    game.current = 1;
+    let sign = |deal: u32| Action::AcceptDeal { deal };
+    game.apply(1, &sign(offers[0])).unwrap();
+    assert!(game.apply(1, &sign(offers[1])).is_err());
+    assert!(game.are_friends(0, 1) && !game.are_friends(1, 2));
+    game.current = 2;
+    assert!(game.apply(2, &offer(0, false)).is_err());
+    game.current = 0;
+    game.apply(0, &offer(1, true)).unwrap();
+}
+
 /// `LOC_DIPLOACTION_INVALID_REASON_YOU_HAVE_THIS_ALLIANCE`. Both offers were
 /// good when they were made.
 #[test]
