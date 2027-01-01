@@ -983,6 +983,115 @@ fn atomic_censorship_slots_proactively_without_private_rival_civics() {
         .is_empty());
 }
 
+/// Rome's public view before the turn 82 Economic Alliance in Series 5
+/// Game 15. The game first showed a finish estimate on turn 101.
+fn rome_and_sweden() -> (Game, AdvancedAi) {
+    let mut options = crate::game::GameOptions::new(6, 76, 48, 44_998, 250, 0);
+    options.barbarians = false;
+    options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    let mut g = Game::new_with(options);
+    g.turn = 82;
+    g.world_era = 3;
+    for other in 1..6 {
+        g.record_contact(0, other);
+    }
+    let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
+    stats.entry(0).or_default().domestic_tourists = Some(46);
+    let leader = stats.entry(1).or_default();
+    leader.domestic_tourists = Some(49);
+    leader.foreign_tourists = Some(0);
+    leader.culture_tourists_required = Some(47);
+    leader.culture_turns_to_victory = Some(-1.0);
+    Arc::make_mut(&mut g.observed_tourism_per_turn)
+        .extend([10., 106., 46., 20., 0., 0.].into_iter().enumerate());
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.culture_reads_the_engine_clock = true;
+    (g, ai)
+}
+
+#[test]
+fn the_tourism_lead_precedes_the_first_visitor_and_the_first_forecast() {
+    let (mut g, ai) = rome_and_sweden();
+    assert!(ai.culture_leader_bars_pact(&g, 0, 1));
+    assert!(ai.is_culture_open_borders_threat(&g, 0, 1));
+    assert!(ai.culture_route_bonus(&g, 0, 1, GrandStrategy::Science) < 0.0);
+    assert_eq!(ai.culture_leader_race(&g, 0, 1), None);
+    assert_eq!(ai.rival_culture_pressures(&g)[&1], 0);
+    assert!(ai.culture_trade_threats(&g, 0).is_empty());
+    assert!(ai.culture_defense_cards(&g, 0).is_empty());
+    let theater = Item::District {
+        district: crate::name!("theater_square"),
+        pos: (3, 3),
+    };
+    let bonus =
+        |g: &Game| ai.culture_race_production_bonus(g, 0, &theater, GrandStrategy::Science, 3.0);
+    assert!(bonus(&g) > 0.0);
+    // Another player now sets the target. Keep the route penalty, but
+    // leave the queues alone until the ordinary defense would start.
+    let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
+    stats.get_mut(&0).unwrap().domestic_tourists = Some(45);
+    stats.entry(2).or_default().domestic_tourists = Some(46);
+    assert_eq!(bonus(&g), 0.0);
+    assert!(ai.culture_route_bonus(&g, 0, 1, GrandStrategy::Science) < 0.0);
+}
+
+#[test]
+fn early_bbg_warning_requires_public_evidence_of_both_leads() {
+    let (g, ai) = rome_and_sweden();
+    let quiet = |ai: &AdvancedAi, g: &Game| {
+        assert!(!ai.culture_leader_bars_pact(g, 0, 1));
+        assert_eq!(ai.culture_defense_urgency(g, 0), 0.0);
+        assert_eq!(ai.culture_route_bonus(g, 0, 1, GrandStrategy::Science), 0.0);
+    };
+    let mut off = ai.clone();
+    off.culture_reads_the_engine_clock = false;
+    quiet(&off, &g);
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    quiet(&frozen, &g);
+    for change in [
+        |g: &mut Game| g.base_ruleset = crate::setup::BaseRuleset::Civ6,
+        |g: &mut Game| g.world_era = 2,
+        |g: &mut Game| g.victory_conditions.culture = false,
+        |g: &mut Game| g.barb_pid = Some(5),
+        |g: &mut Game| g.players[1].alive = false,
+        |g: &mut Game| {
+            g.players[0].met.remove(&1);
+        },
+        |g: &mut Game| {
+            g.players[0].met.remove(&5);
+        },
+        |g: &mut Game| {
+            Arc::make_mut(&mut g.observed_tourism_per_turn).remove(&2);
+        },
+        |g: &mut Game| {
+            Arc::make_mut(&mut g.observed_tourism_per_turn).insert(1, 99.);
+        },
+        |g: &mut Game| {
+            Arc::make_mut(&mut g.observed_tourism_per_turn).insert(2, 54.);
+        },
+        |g: &mut Game| {
+            Arc::make_mut(&mut g.observed_tourism_per_turn).insert(0, 54.);
+        },
+        |g: &mut Game| {
+            Arc::make_mut(&mut g.observed_public_empire_stats)
+                .get_mut(&1)
+                .unwrap()
+                .domestic_tourists = Some(46)
+        },
+        |g: &mut Game| {
+            Arc::make_mut(&mut g.observed_public_empire_stats)
+                .get_mut(&1)
+                .unwrap()
+                .culture_tourists_required = None
+        },
+    ] {
+        let mut changed = g.clone();
+        change(&mut changed);
+        quiet(&ai, &changed);
+    }
+}
+
 /// Canada sent a Trader to Egypt on turn 88 of Deity 030424Z. Egypt had
 /// 6 of 49 visitors, 160 domestic tourists and 268 Tourism. The route was
 /// still active at Egypt's Culture victory on turn 111.

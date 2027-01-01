@@ -790,18 +790,28 @@ impl AdvancedAi {
         if !self.victory_planning || !g.victory_conditions.culture {
             return 0.0;
         }
-        let ours = g.domestic_tourists(pid).max(0) as f64;
+        let ours = g.domestic_tourists(pid).max(0);
         self.rival_culture_pressures(g)
             .into_iter()
-            .filter(|(rival, pressure)| {
-                *rival != pid
-                    && !g.same_team(pid, *rival)
-                    && g.has_met(pid, *rival)
-                    && (*pressure >= CULTURE_THREAT_PRESSURE
-                        || self.is_early_large_nobarb_culture_threat(g, *rival, *pressure)
-                        || self.is_early_large_nobarb_bbg_bar_defense(g, *rival, *pressure))
-            })
+            .filter(|&(rival, _)| rival != pid && !g.same_team(pid, rival) && g.has_met(pid, rival))
             .map(|(rival, pressure)| {
+                // Only the seat setting the target gets a head start on
+                // Theater construction and Culture cards. Use the existing
+                // BBG policy threshold locally, leaving the finish estimate
+                // and other seats' production priorities alone.
+                let early = g.base_ruleset.uses_bbg()
+                    && g.observed_culture_target(rival) == Some(ours + 1)
+                    && self.large_no_barbarians_planning_game(g)
+                    && self.runaway_culture_trade_threat(g, pid, rival);
+                if early {
+                    return (f64::from(pressure) / 100.0).max(0.35);
+                }
+                if pressure < CULTURE_THREAT_PRESSURE
+                    && !self.is_early_large_nobarb_culture_threat(g, rival, pressure)
+                    && !self.is_early_large_nobarb_bbg_bar_defense(g, rival, pressure)
+                {
+                    return 0.0;
+                }
                 let bar = g
                     .observed_culture_target(rival)
                     .map(|required| (required - 1).max(1))
@@ -814,7 +824,7 @@ impl AdvancedAi {
                             .unwrap_or(1)
                             .max(1)
                     }) as f64;
-                if ours < bar * 0.75 {
+                if (ours as f64) < bar * 0.75 {
                     0.0
                 } else {
                     pressure as f64 / 100.0
