@@ -6640,3 +6640,44 @@ would not, but it is the page's look. The plates of the unit flags are measured 
 canvas, 40 ms of waiting for the graphics process right after the first picture. With the
 measures in the script the turns came only 12 ms sooner, for the next drawing waits for
 the same process.
+
+## A visit back goes on from the engine the last one kept (2027-01-01)
+
+A visit back draws a world that the visit before had a second engine make ("A visit back opens on a world made ahead").
+Its own engine then made that same world from its seed before it could play the first turn. Where the browser has no
+compiled code for the engine yet, that took 0.1 s on a fast computer and 0.4 s and more on a slow one: as long as the
+first turn itself.
+
+- So the second engine's memory is kept too, beside the world: 19 MB in Cache Storage, as it is right after the world
+  is made and before its answers are written out, after which it would be 31. The next visit's
+  engine is given that memory (`fork: "keep"`, `wakes` and `woken` in `beta/worker.js`) and goes on with turn 2.
+- It is kept only where it is of use (`nextEngineWakes` in `beta/shim.js`). Safari keeps no compiled code of an engine,
+  so there every visit has one for the next. Chrome has that code from a browser's third visit on, and then makes the
+  world again in the time it takes to read its memory; only the first visit keeps one. Firefox starts on the engine's
+  parts each time and keeps none. It was not measured.
+- From the opening of the page to each turn, in ms, before and after. "4 times slower" is the whole browser; its 7
+  pairs of visits were made side by side:
+
+  | | visits | turn 2 | turn 10 | turn 20 | turn 50 |
+  |---|---:|---:|---:|---:|---:|
+  | Safari, every visit back | 6 and 6 | 572, 486 | 922, 825 | 1,334, 1,201 | 2,470, 2,364 |
+  | Chrome, the first visit back | 4 and 4 | 503, 413 | 703, 620 | 901, 842 | 1,671, 1,642 |
+  | the same, 4 times slower | 7 and 7 | 2,026, 1,729 | 2,867, 2,614 | 4,037, 3,686 | 8,085, 8,186 |
+  | the same, 8 times slower | 2 and 2 | 4,907, 4,154 | 7,036, 6,446 | 10,364, 8,967 | 19,033, 18,208 |
+
+  Within a pair turn 2 came 281 ms sooner, give or take 51, and turn 20 310, give or take 76. At turn 50 the pairs
+  differ by more than is gained. On later visits in Chrome there was no difference (33 ms later, give or take 37), which
+  is why nothing is kept for them.
+- The game is the same. Six visits that went on from a kept memory were held against a new engine with the same seed,
+  four of them at the end of the whole game: every part of `/state` that is the engine's own was the same. In Safari
+  the waits between two pictures while the memory is kept are what they were.
+- A memory that is not there, is not read within a second of the engine's start, or is not a whole number of pages is
+  gone without, and the world is made from its seed as before. Its address names the build, so no engine is given the
+  memory of another.
+
+In Safari the picture of a visit back had come 0.1 s later since the page hands the engine its files. The cause is the
+threads on which Safari compiles the engine's busy functions as soon as it runs. With one such thread
+(`JSC_numberOfWasmCompilerThreads`) the picture is back at 310 ms, and turn 2 at 800. A thread that only counts costs
+the picture nothing, nor does reading or compiling the files. So picture and first turn compete for the processor there,
+and holding the engine back would only move the wait. Having less to do before turn 2 helps both a little: the picture
+came at 374 ms in place of 396.

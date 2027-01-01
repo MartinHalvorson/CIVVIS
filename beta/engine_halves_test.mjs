@@ -294,7 +294,7 @@ assert.throws(() => tool.engineOf(Uint8Array.from([...ENGINE.subarray(0, 8), ...
 /// those it started, and `above` is the one that started this one. `slow` keeps
 /// the word that the code is made.
 const ASIDE = process.argv.includes("--aside"), COMPILES_LATE = { userAgentData: {}, hardwareConcurrency: 4 };
-function thread(sends, cached = {}, fast = 1, navigator = ASIDE ? COMPILES_LATE : {}, { above = null, slow = null, WorkerToo = Worker => Worker } = {}) {
+function thread(sends, cached = {}, fast = 1, navigator = ASIDE ? COMPILES_LATE : {}, { above = null, slow = null, WorkerToo = Worker => Worker, caches = null } = {}) {
   const fetched = above ? above.fetched : [], told = [], waiting = new Map(), made = above ? above.made : [], threads = above ? above.threads : [], codes = above ? above.codes : [], grown = new Map();
   const counted = Object.create(WebAssembly, { compile: { value: (bytes) => { made.push(grown.get(bytes) || bytes.length); return WebAssembly.compile(bytes); } } });
   const self = {
@@ -329,7 +329,7 @@ function thread(sends, cached = {}, fast = 1, navigator = ASIDE ? COMPILES_LATE 
   }
   const context = vm.createContext({
     self, performance: { now: () => performance.now() * fast, timeOrigin: 0 }, setTimeout: (run, ms) => ms === 5000 ? setTimeout(run, 2000).unref() : setTimeout(run, 1), clearTimeout, Worker: WorkerToo(Worker), TextEncoder, TextDecoder, URL, WebAssembly: counted, AbortController,
-    Blob, DecompressionStream, Uint8Array, DataView, Map, Response, console,
+    Blob, DecompressionStream, Uint8Array, DataView, Map, Response, console, caches,
     async fetch(address, options) {
       const name = String(address).split("?")[0], from = options.cache === "only-if-cached" ? cached : sends;
       fetched.push([name, options.cache]);
@@ -414,6 +414,57 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
   assert.ok((await copy.post({ fork: "adopt", module, memory })).ok);
   assert.deepEqual([await copy.answer(LONG), await copy.answer()], [{ k: "R", n: 2 }, { k: "C", n: 3 }]);
   assert.deepEqual(copy.fetched, []);
+}
+
+// Its memory, for the engine of the next visit (`shim.js`, "the next visit's
+// world"): that one goes on from there, and not from what came after it.
+{
+  const files = new Map(), looks = [], full = { reason: null };
+  const caches = { open: async (name) => ({
+    async put(url, file) { if (full.reason) throw new Error(full.reason); files.set(`${name} ${url}`, Promise.resolve(await file.arrayBuffer())); },
+    async match(url) { looks.push(url); const file = files.get(`${name} ${url}`); return file && { arrayBuffer: () => file }; },
+  }) };
+  const keeps = { fork: "keep", cache: "worlds", as: "7.memory" }, kept = { kept: "7.memory", cache: "worlds", within: 1000 };
+  const woken = (one) => one.told.filter((told) => told.woken).length;
+  // Kept by an engine that came in its parts, and taken up by a whole one.
+  for (const from of [{ "engine.wasm": ENGINE }, { "first.wasm": first, "second.wasm": second }]) {
+    files.clear();
+    const maker = thread(from, {}, 1, undefined, { caches });
+    if (from["first.wasm"]) { maker.say({ engineHalves: parts() }); await maker.answer(); await allIn(maker); } else await maker.answer();
+    await maker.answer(LONG);
+    const keeping = maker.post(keeps), after = maker.answer();
+    assert.deepEqual([(await keeping).ok, await after, files.size], [true, { k: "C", n: 3 }, 1]);
+    const next = thread({ "engine.wasm": ENGINE }, {}, 1, undefined, { caches });
+    next.say(kept);
+    assert.deepEqual([await next.answer(), await next.answer(LONG), woken(next)], [{ k: "C", n: 3 }, { k: "R", n: 4 }, 1]);
+  }
+  // In Safari the page brings it.
+  const safari = thread({ "engine.wasm": ENGINE }, {}, 1, {}, { caches }), looked = looks.length, memory = await files.get("worlds 7.memory");
+  safari.say({ engineFiles: ["7.memory"] });
+  safari.say(kept);
+  safari.say({ engineFile: "7.memory", bytes: memory.slice(0) });
+  assert.deepEqual([await safari.answer(), woken(safari), looks.length], [{ k: "C", n: 3 }, 1, looked]);
+  // There is none, or it is not read in time, or no memory of an engine: this
+  // one begins at the beginning, and looks no more.
+  for (const [what, file] of [["none"], ["late", new Promise(() => {})], ["lost", { then: (_, no) => no(new Error("gone")) }], ["short", new ArrayBuffer(0)], ["cut", memory.slice(0, -1)]]) {
+    files.clear();
+    if (file) files.set("worlds 7.memory", file);
+    const one = thread({ "engine.wasm": ENGINE }, {}, 1, undefined, { caches });
+    one.say(kept);
+    assert.deepEqual([await one.answer(), await one.answer(), woken(one)], [{ k: "C", n: 1 }, { k: "C", n: 2 }, 0], what);
+  }
+  // An engine that starts on its first part has a world of its own to make.
+  files.set("worlds 7.memory", memory);
+  const begun = thread({ "first.wasm": first, "second.wasm": second }, {}, 1, undefined, { caches });
+  begun.say({ engineHalves: parts() });
+  begun.say(kept);
+  assert.deepEqual([await begun.answer(), woken(begun)], [{ k: "C", n: 1 }, 0]);
+  // No room for it: the page is told, and the engine goes on.
+  full.reason = "no room";
+  const crowded = thread({ "engine.wasm": ENGINE }, {}, 1, undefined, { caches });
+  await crowded.answer();
+  const refused = await crowded.post(keeps);
+  assert.deepEqual([refused.ok, refused.error, await crowded.answer()], [false, "no room", { k: "C", n: 2 }]);
 }
 
 // Its code alone, for another engine from the beginning (`shim.js`, "the next

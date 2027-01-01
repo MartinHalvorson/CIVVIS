@@ -36,10 +36,39 @@ function boot(wasmUrl) {
     ready = download(wasmUrl).then((result) => {
       compiled = result.module;
       engine = result.instance.exports;
-      return engine;
+      return woken();
     });
   }
   return ready;
+}
+
+// An engine with a world on it, as the last visit left it for this one
+// (`shim.js`, "the next visit's world").
+//
+// The world a visit back opens on was made by the visit before, and its engine
+// made the same one again before it could play, which took as long as its first
+// turn. So the memory of the engine that made it is kept as well, and the one
+// that starts goes on from there. It reads that on this thread, unless the page
+// hands it over (`handed`). The memory of another build's engine would be
+// nonsense, so its address names the build. Where there is none, or it is not
+// read `within` so many ms of the engine's start, the world is made as before.
+let kept = null;
+function wakes({ kept: url, cache, within }) {
+  const read = handed.has(url) ? handed.get(url).file
+    : caches.open(cache).then((files) => files.match(url)).then((file) => file && file.arrayBuffer());
+  kept = { url, read: read.catch(() => null), within };
+}
+async function woken() {
+  const own = kept;
+  kept = null;
+  const memory = own && !behind && await Promise.race([own.read, new Promise((resolve) => setTimeout(resolve, own.within, null))]);
+  if (own) handed.delete(own.url);
+  const more = memory ? memory.byteLength - engine.memory.buffer.byteLength : -1;
+  if (more < 0 || more % PAGE_BYTES !== 0) return engine;
+  if (more > 0) engine.memory.grow(more / PAGE_BYTES);
+  new Uint8Array(engine.memory.buffer).set(new Uint8Array(memory));
+  tell({ woken: true });
+  return engine;
 }
 
 // The engine's download, seen through. A first visit draws a baked opening
@@ -1317,6 +1346,10 @@ self.onmessage = async (event) => {
     handOver(event.data);
     return;
   }
+  if (event.data.kept) {
+    wakes(event.data);
+    return;
+  }
   // (What a thread is for that an engine's has started: "code made aside".)
   if (event.data.hand) {
     byHand(event.data.hand);
@@ -1382,6 +1415,13 @@ self.onmessage = async (event) => {
       if (behind) throw new Error("the rest of the engine could not be loaded");
       const answer = leave();
       self.postMessage({ id, ok: true, answer }, [answer.memory]);
+      return;
+    }
+    if (fork === "keep") {
+      // Copied before anything is awaited: the next request changes it.
+      const memory = new Response(engine.memory.buffer.slice(0));
+      await (await caches.open(event.data.cache)).put(event.data.as, memory);
+      self.postMessage({ id, ok: true, answer: null });
       return;
     }
     let answer = await answered([method, path, body, seed]);
