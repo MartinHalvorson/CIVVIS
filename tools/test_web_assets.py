@@ -6497,9 +6497,17 @@ expect(gameStatsButton(world(4, 120)).includes('id="finale-charts"'), "no Charts
 eq(gameStatsButton({...world(4, 120), map: {script: "battlefield"}}), "", "a Tactics battle offers no charts");
 eq(gameStatsButton(world(4, 1)), "", "one turn offers no charts");
 
-// The charts open on a log scale; the switch is remembered either way.
-eq([gameStatsLogScale(), (kept = "0", gameStatsLogScale()), (kept = "1", gameStatsLogScale())], [true, false, true], "the scale they open on");
+// Only an explicit choice of log scale checks the box when the charts open.
+for (const [value, log] of [[null, false], ["0", false], ["1", true], ["invalid", false]]) {
+  kept = value;
+  eq(gameStatsLogScale(), log, "the opening scale");
+  eq(/id="game-stats-log"\s+checked/.test(gameStatsMarkup(world(4, 120))), log, "the log switch");
+}
 kept = null;
+const readScale = localStorage.getItem;
+localStorage.getItem = () => { throw new Error("storage unavailable"); };
+eq(gameStatsLogScale(), false, "linear without browser storage");
+localStorage.getItem = readScale;
 
 // A civilization's lines are its jersey's first colour wherever that shows and
 // is free. The black goes to its other colour. The blue is made lighter, so it
@@ -6577,7 +6585,7 @@ class TheResultScreenIsAScreenOfCharts(unittest.TestCase):
     conveyed cleanly" (read as: end screen, and no scrolling). Since 2026-12-30
     a chart is a measure and not a civilization: "cities, prod, science,
     culture, gpt and fpt on the same chart, and score. then all civs on each
-    graph", "in the color of the civ", on a log scale to begin with.
+    graph", "in the color of the civ". Charts start on a linear scale.
 
     A finished game's card takes the map area. Its verdict is one band across
     the top and the charts share the rest in a fixed arrangement, each drawn

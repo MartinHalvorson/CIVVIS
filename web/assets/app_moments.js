@@ -696,10 +696,8 @@ function announceMoments(events) {
 // the card 3 by 2, so the whole game is on screen at once with nothing to
 // scroll. A chart is drawn for the pixels it is given, on a scale of its own
 // measure, and each line ends in its last figure. The key over the charts
-// names the civilizations and points out one's lines. The charts open on a log
-// scale, where an early game is readable beside a late one (2026-12-30:
-// "default charts to log scale please"); one switch puts every chart on an
-// even scale, and the page remembers it.
+// names the civilizations and points out one's lines. The charts start on a
+// linear scale. One switch changes all six and the page remembers the choice.
 const GAME_STATS_CHARTS = [
   {key: "cities", label: "Cities", about: "How many cities each civilization held", lines: [{key: "cities", label: "Cities"}]},
   {key: "production", label: "Production", unit: "per turn", lines: [{key: "production", label: "Production"}]},
@@ -719,7 +717,7 @@ let gameStatsView = null, gameStatsFrame = null, gameStatsDrawn = "", gameStatsO
 let gameStatsHoverKey = "";
 
 function gameStatsLogScale() {
-  try { return localStorage.getItem(GAME_STATS_LOG_KEY) !== "0"; } catch (e) { return true; }
+  try { return localStorage.getItem(GAME_STATS_LOG_KEY) === "1"; } catch (e) { return false; }
 }
 
 // How many charts across and down: 3 by 2, and on a card that is not wider
