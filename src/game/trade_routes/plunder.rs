@@ -28,24 +28,34 @@ impl Game {
     /// step when its owner's turn ends. `None` on a board that mirrors the host,
     /// which moves the Traders there and shows them as units.
     pub fn trader_position(&self, route: &TradeRoute) -> Option<Pos> {
-        self.trader_after(route, u32::from(route.owner < self.current))
+        self.trader_on_route(route).map(|(_, pos)| pos)
     }
 
-    /// Where it stands when it has taken `stepped` steps since the turn began.
-    pub(super) fn trader_after(&self, route: &TradeRoute, stepped: u32) -> Option<Pos> {
+    /// The Trader's original unit ID, when known, and its current tile.
+    pub(crate) fn trader_on_route(&self, route: &TradeRoute) -> Option<(Option<u32>, Pos)> {
+        let (trader, from, to) = self.trader_step(route)?;
+        Some((trader, if route.owner < self.current { to } else { from }))
+    }
+
+    /// Both ends of this turn's step on the fixed way, including the turn
+    /// back at either city. The road, the map and the trail agree on the tile.
+    pub(super) fn trader_step(&self, route: &TradeRoute) -> Option<(Option<u32>, Pos, Pos)> {
         if !self.host_observed.is_empty() {
             return None;
         }
-        let from = self.cities.get(&route.origin)?.pos;
-        let way = &self.kept_way(route.origin, route.dest)?.tiles;
-        let one_way = way.len() as u32;
+        let home = self.cities.get(&route.origin)?.pos;
+        let way = self.kept_way(route.origin, route.dest)?;
+        let round_trip = 2 * way.tiles.len() as u32;
         // Counted back from its last arrival at home.
-        let to_go = route.ends.saturating_sub(self.turn + stepped) % (2 * one_way);
-        let from_home = to_go.min(2 * one_way - to_go);
-        Some(match from_home {
-            0 => from,
-            steps => way[steps as usize - 1],
-        })
+        let position = |remaining: u32| {
+            let to_go = remaining % round_trip;
+            match to_go.min(round_trip - to_go) {
+                0 => home,
+                steps => way.tiles[steps as usize - 1],
+            }
+        };
+        let left = route.ends.saturating_sub(self.turn);
+        Some((way.trader, position(left), position(left.saturating_sub(1))))
     }
 
     /// Whether nobody may plunder `owner`'s Trader on `pos`.

@@ -2980,7 +2980,7 @@ fn a_branch_begins_on_the_turn_it_is_made_on() {
         // 2026-11-22: "branch b should only ask when branch is selected.
         // not just auto ask rom the start").
         "if (debugAsk && debugSplit !== null) debugAsk = null;",
-        "<button data-dbg-ask=\"seat\" value=\"${escapeAttr(option.value)}\"${busy ? \" disabled\" : \"\"}>",
+        "<button data-dbg-ask=\"seat\" value=\"${escapeAttr(option.value)}\"",
         // One screen and two change places in one move (operator,
         // 2026-11-22: "i do not like the whole transition between ai
         // debugger 1 screen and 2 screens"). The window is held as it
@@ -3014,10 +3014,11 @@ fn a_branch_begins_on_the_turn_it_is_made_on() {
 fn the_timeline_says_click_to_travel_until_it_is_clicked() {
     let page = super::super::EMBEDDED_APP_DEBUGGER_JS;
     for piece in [
-        "<div class=\"dbg-travel\" aria-hidden=\"true\" hidden><i>◀</i>Click to travel<i>▶</i></div>",
+        "class=\"dbg-travel\" data-dbg=\"travel\"",
         "animation: dbg-travel-call 1.6s ease-out infinite;",
         "try { localStorage.setItem(DEBUG_TRAVEL_KEY, \"known\"); } catch (_) {}",
-        "const call = !debugTravelKnown && !!model.travel;",
+        "const DEBUG_TRAVEL_TURN = 50;",
+        "await debugGoToTurn(DEBUG_TRAVEL_TURN);",
         // A slider let go of on another turn has travelled.
         "debugSliderHeld = false;\n      debugTravelLearnt();",
     ] {

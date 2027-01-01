@@ -109,10 +109,11 @@ assert.ok(same(next, layout, new Set([key(next[5].pos)]), 0, 60, 44, 4)); assert
         mini = APP[APP.index("function drawMini() {"):APP.index('mini.addEventListener("click"')]
         order = [mini.index(part) for part in (
             "if (!bgHit) {", "mx2.setTransform(DPR, 0, 0, DPR, 0, 0);",
-            'const looked = canCacheBg && typeof flatMiniLooked === "function" && flatMiniLooked(tiles, layout, visible, chart, miniWidth, miniHeight);',
-            "if (!looked) { mx2.fillStyle", "mx2.rotate(chart);", "if (!looked) drawFlatMiniTiles(tiles, layout, visible);",
+            'const looked = canCacheBg && typeof flatMiniLooked === "function" && flatMiniLooked(tiles, layout, visible, 0, miniWidth, miniHeight);',
+            "if (!looked) { mx2.fillStyle", "if (!looked) drawFlatMiniTiles(tiles, layout, visible);",
             "drawMiniNaturalWonderPerimeters(tiles, layout);", "mx2.drawImage(bg.canvas")]
         self.assertEqual(order, sorted(order))
+        self.assertNotIn("mx2.rotate(", mini)
         # Both ways take their colours from the same places.
         painted = SETUP[SETUP.index("function drawFlatMiniTiles("):]
         painted = painted[:painted.index("\n}")]
