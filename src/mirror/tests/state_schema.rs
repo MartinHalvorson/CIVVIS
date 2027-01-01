@@ -16,7 +16,7 @@ fn tourism_target_and_co2_surcharge_are_read_without_masking_new_fields() {
 #[test]
 fn field_checks_match_whole_names_and_report_each_unknown_path_once() {
     let row = serde_json::json!({
-        "turn": 42, "Turn": 42,
+        "turn": 42, "Turn": 42, "research_due": true, "civic_due": false,
         "cities": [{"production_cost": 3, "production_costs": 4}],
         "units": [{"kind": "A", "Kind": "B"}, {"type": "C", "Kind": "D"}],
         "rivals": [{
