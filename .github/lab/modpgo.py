@@ -26,6 +26,7 @@ HOOK = engine_profile.HOOK
 
 def build(out: Path, level: str, flags: list[str], target: Path, bootstrap: bool = False) -> None:
     cargo = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
+    target.mkdir(parents=True, exist_ok=True)
     words = ["-C", "target-feature=-multivalue,-reference-types", "-C", f"link-arg=-zstack-size={worker.STACK}",
              f"--remap-path-prefix={ROOT}=/civvis", f"--remap-path-prefix={cargo}=/cargo", *flags]
     env = dict(os.environ, CARGO_PROFILE_RELEASE_OPT_LEVEL=level, CARGO_PROFILE_RELEASE_LTO="fat",
