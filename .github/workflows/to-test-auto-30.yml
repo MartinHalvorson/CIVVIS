@@ -270,7 +270,7 @@ jobs:
         run: echo "key=$({ rustc -vV; cat Cargo.lock tools/engine_profile.py; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       # What the compiler is told about a game: which code runs, and how often
       # (tools/engine_profile.py). The newest one this compiler made of these
-      # crates, by engine-profile-auto-daily. A crate more or less gives every
+      # crates, by engine-profile-auto-2h. A crate more or less gives every
       # function of the engine another name, and a record goes by names.
       - name: The newest record of a game this compiler can read
         uses: actions/cache/restore@v4
@@ -279,8 +279,7 @@ jobs:
           key: engine-profile-${{ steps.compiler.outputs.key }}-
           restore-keys: engine-profile-${{ steps.compiler.outputs.key }}-
 
-      # A compiler that came out today has none, and the day's run may be 23
-      # hours away. Rust 1.101 reached this job at 14:30 UTC on 2026-12-24,
+      # A compiler that came out today has none. Rust 1.101 reached this job at 14:30 UTC on 2026-12-24,
       # and both lanes' engines went from 13.6 to 19.5 MB (0.6 MB more to
       # download) with nothing said but a line in the log. So the first
       # publish with a new compiler makes the record it lacks: six minutes,
