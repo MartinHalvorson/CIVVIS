@@ -73,6 +73,81 @@ class RecordedOrders(unittest.TestCase):
             self.assertEqual(["[why] same"] * 2, result.reasons)
             self.assertEqual({"instructions": 200, "cycles": 1}, result.counts)
 
+    def test_historical_opening_includes_its_own_sweep_before_asking(self):
+        rows = [{"kind": "setup"}, {"kind": "state", "turn": 180},
+                {"kind": "tiles", "turn": 180, "chunk": 1},
+                {"kind": "tiles", "turn": 180, "chunk": 2},
+                {"kind": "orders", "turn": 180},
+                {"kind": "tiles", "turn": 180, "frame": 1},
+                {"kind": "state", "turn": 180, "frame": 1},
+                {"kind": "state", "turn": 181},
+                {"kind": "tiles", "turn": 181, "frame": 0, "delta": True}]
+        with gzip.open(self.log, "wt") as log:
+            for row in rows:
+                print(json.dumps(row), file=log)
+        got = speed.measure(Path("worker"), self.log, False, all_frames=True)
+        self.assertEqual([4, 7, 9], [json.loads(line)["orders"][0]["subject"] for line in got.replies])
+
+    def test_only_adjacent_tiles_of_the_opening_board_follow_its_state(self):
+        rows = [{"kind": "state", "turn": 1}, {"kind": "tiles", "turn": 1},
+                {"kind": "tiles", "turn": 1, "frame": 1},
+                {"kind": "state", "turn": 1, "frame": 1},
+                {"kind": "tiles", "turn": 1, "frame": 1},
+                {"kind": "state", "turn": 2}, {"kind": "tiles", "turn": 3},
+                {"kind": "state", "turn": 3}]
+        lines = [json.dumps(row) + "\n" for row in rows]
+        events = io.StringIO()
+        frames = speed.live.growing_frames(lines, events, 2)
+        for expected, length in [((1, 0), 2), ((1, 1), 4), ((2, 0), 6)]:
+            self.assertEqual(next(frames), expected)
+            self.assertEqual(events.getvalue(), "".join(lines[:length]))
+        self.assertEqual(list(frames), [])
+
+    def test_reloaded_opening_flushes_its_own_terrain_before_yielding_even_at_eof(self):
+        rows = [{"kind": "state", "turn": 8}, {"kind": "tiles", "turn": 8},
+                {"kind": "state", "turn": 9, "terminal_snapshot": True},
+                {"kind": "state", "turn": 8}, {"kind": "tiles", "turn": 8}]
+        lines = [json.dumps(row) + "\n" for row in rows]
+        path = self.root / "events.jsonl"
+        with path.open("w") as events:
+            frames = speed.live.growing_frames(lines, events, None, skip_terminal=True)
+            for length in (2, 5):
+                self.assertEqual(next(frames), (8, 0))
+                self.assertEqual(path.read_text(), "".join(lines[:length]))
+            self.assertEqual(list(frames), [])
+
+    def test_terrain_first_recordings_stop_at_each_state_even_if_a_stamp_repeats(self):
+        rows = [{"kind": kind, "turn": 1} for kind in ("tiles", "state", "tiles", "state")]
+        events = io.StringIO()
+        frames = speed.live.growing_frames([json.dumps(r) + "\n" for r in rows], events)
+        for length in (2, 4):
+            self.assertEqual(next(frames), (1, 0))
+            self.assertEqual(len(events.getvalue().splitlines()), length)
+        self.assertEqual(list(frames), [])
+
+    def test_timing_and_visibility_diagnostics_can_precede_a_legacy_sweep(self):
+        rows = [{"kind": "state", "turn": 1}, {"kind": "export_timing", "turn": 1},
+                {"kind": "revealed_api"}, {"kind": "tiles", "turn": 1},
+                {"kind": "tiles_done", "turn": 1}, {"kind": "tiles", "turn": 1}]
+        lines = [json.dumps(row) + "\n" for row in rows]
+        events = io.StringIO()
+        frames = speed.live.growing_frames(lines, events)
+        self.assertEqual(next(frames), (1, 0))
+        self.assertEqual(events.getvalue(), "".join(lines[:4]))
+        self.assertEqual(list(frames), [])
+
+    def test_an_opening_cannot_read_later_or_ambiguous_exports(self):
+        state = '{"kind":"state","turn":1}\n'
+        for item in [{"kind": "orders", "turn": 1}, {"kind": "export_timing", "turn": 2},
+                     {"kind": "revealed_api", "frame": 1}, {"kind": "tiles"},
+                     {"kind": "tiles", "turn": True}, {"kind": "tiles", "turn": 1, "frame": False},
+                     {"kind": "tiles", "turn": 1, "frame": 0.0}]:
+            with self.subTest(item=item):
+                events = io.StringIO()
+                rows = [state, json.dumps(item) + "\n", '{"kind":"tiles","turn":1}\n']
+                self.assertEqual(next(speed.live.growing_frames(rows, events)), (1, 0))
+                self.assertEqual(events.getvalue(), state)
+
     def test_existing_live_limit_includes_its_last_turn_and_keeps_terminal_exports(self):
         events = io.StringIO()
         rows = [json.dumps({"kind": "state", "turn": turn, "terminal_snapshot": turn == 2}) + "\n"
