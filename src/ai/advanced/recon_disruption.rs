@@ -345,7 +345,7 @@ impl AdvancedAi {
                 let distance = g.wdist(here, at);
                 (distance <= 1
                     && self.ready_to_intercept(g, pid, uid)
-                    && (here == at || g.path_to(uid, at).is_some()))
+                    && (here == at || g.path_as_seen(uid, at).is_some()))
                 .then_some((distance, uid, index))
             })
             .min()?;
@@ -492,7 +492,7 @@ impl AdvancedAi {
                     || danger
                         .get_or_insert_with(|| self.danger_field(g, pid, true))
                         .reaches_tile(tile)
-                    || g.path_to(uid, tile).is_none()
+                    || g.path_as_seen(uid, tile).is_none()
                 {
                     return None;
                 }
@@ -670,7 +670,7 @@ impl AdvancedAi {
             if here == block {
                 return Some(false);
             }
-            if g.path_to(uid, block).is_some() && self.base.path_walk_to(g, pid, uid, block) {
+            if g.path_as_seen(uid, block).is_some() && self.base.path_walk_to(g, pid, uid, block) {
                 think!(self.journal(), Military, Decision,
                        "{} {uid} body-blocks rival Settler at {block:?}", g.units[&uid].kind;
                        "deny a frontier landing or contested city site this turn";
@@ -694,7 +694,8 @@ impl AdvancedAi {
                 if here == post {
                     return Some(false);
                 }
-                if g.path_to(uid, post).is_some() && self.base.path_walk_to(g, pid, uid, post) {
+                if g.path_as_seen(uid, post).is_some() && self.base.path_walk_to(g, pid, uid, post)
+                {
                     think!(self.journal(), Military, Decision,
                                "Unit {uid} blocks a Settler's pass at {post:?}";
                                "a visible rival Settler is approaching this choke point; \

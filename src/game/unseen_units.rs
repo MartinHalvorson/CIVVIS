@@ -46,13 +46,27 @@ impl Game {
 
     /// This board without the foreign units `pid` does not see.
     pub(crate) fn without_unseen_units(&self, pid: usize) -> Game {
-        let mut board = self.clone();
+        let mut board = self.speculative_clone();
         board.leave_out_units(
             self.unseen_units(pid, |_| true)
                 .map(|unit| unit.id)
                 .collect(),
         );
         board
+    }
+
+    /// The tiles `uid`'s owner sees as reachable this turn (`aeb988`, `a7e050`).
+    /// On a fogged planning view unseen units are already absent so no copy is
+    /// made; on a whole board, unseen foreign units neither block tiles nor cast
+    /// zones of control.
+    pub(crate) fn reachable_as_seen(&self, uid: u32) -> Vec<Pos> {
+        let Some(owner) = self.units.get(&uid).map(|unit| unit.owner) else {
+            return Vec::new();
+        };
+        if self.unseen_units_hem_in(uid) {
+            return self.without_unseen_units(owner).reachable(uid);
+        }
+        self.reachable(uid)
     }
 
     /// The way `uid`'s owner would send it to `to` this turn. A unit they do not see bends

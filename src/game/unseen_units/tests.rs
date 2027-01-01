@@ -133,3 +133,18 @@ fn leaving_out_the_unseen_units_is_removing_each_of_them() {
     }
     assert_eq!(at_once.reachable(walker), one_by_one.reachable(walker));
 }
+
+#[test]
+fn reachable_as_seen_ignores_unseen_zoc_and_matches_reachable_when_spotted() {
+    let (mut g, walker, enemy, road) = ambush();
+    assert!(!g.reachable(walker).contains(&road[4]));
+    assert!(g.reachable_as_seen(walker).contains(&road[4]));
+
+    let lookout = (g.nbrs(g.units[&enemy].pos).into_iter())
+        .find(|pos| g.wdist(road[2], *pos) == 2 && g.wdist(road[4], *pos) > 1)
+        .unwrap();
+    g.spawn_test_unit("warrior", 0, lookout);
+    g.board_written();
+    assert_eq!(g.reachable_as_seen(walker), g.reachable(walker));
+    assert!(!g.reachable_as_seen(walker).contains(&road[4]));
+}
