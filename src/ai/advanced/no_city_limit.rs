@@ -316,7 +316,34 @@ impl AdvancedAi {
             let cities = g.player_city_ids(pid).len();
             let soldiers = self.counts(g, pid).military;
             Self::no_city_limit_width_for(cities, soldiers)
+                + usize::from(self.points_settles_harder(g))
         })
+    }
+
+    /// EXPERIMENT: one Settler more at a time while the plan runs up the score,
+    /// to turn 45 of 250 (1 and 2) or turn 30 (3).
+    pub(super) fn points_settles_harder(&self, g: &Game) -> bool {
+        let until = match self.points_settlers {
+            0 => return false,
+            3 => 45,
+            _ => 68,
+        };
+        self.plays_for_points
+            && self.victory_target == Some(VictoryTarget::Score)
+            && g.turn < g.standard_duration(until)
+    }
+
+    /// EXPERIMENT (2): a Builder or a district at most half paid gives way too.
+    pub(super) fn points_settler_displaces(&self, g: &Game, pid: usize, cid: u32) -> bool {
+        if self.points_settlers != 2 || !self.points_settles_harder(g) {
+            return false;
+        }
+        let Some(item) = g.cities[&cid].queue.first() else {
+            return true;
+        };
+        let builder = matches!(item, Item::Unit { unit } if *unit == "builder");
+        (builder || matches!(item, Item::District { .. }))
+            && g.item_invested_production(cid, item) <= 0.5 * g.item_cost_for_city(pid, cid, item)
     }
 
     /// See the module: count the free seats that pay and note the lifted

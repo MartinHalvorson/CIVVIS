@@ -8190,6 +8190,8 @@ pub struct AdvancedAi {
     /// gene: peace, then a war for cities, then a sprint to the count. See
     /// `advanced/runs_up_the_score.rs`.
     plays_for_points: bool,
+    /// EXPERIMENT: how hard the plan settles early (`points_settles_harder`).
+    pub points_settlers: u32,
     /// SiegeTheDay's own plan, set by [`AdvancedAi::plan_wars_around_pacts`] and by
     /// no gene: no friendship or alliance that outlasts the peace it wants. See
     /// `advanced/friendship_waits_for_the_war.rs`.

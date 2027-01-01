@@ -389,7 +389,8 @@ impl AdvancedAi {
                     // `advanced/nearly_built_keeps_its_queue.rs`.
                     || self.nearly_built_holds(g, pid, cid)
                     || Self::score_expands_on_the_frontier(g, &frontier, city.pos)
-                    || !Self::queue_head_may_give_way(g, pid, cid)
+                    || !(Self::queue_head_may_give_way(g, pid, cid)
+                        || self.points_settler_displaces(g, pid, cid))
                     || !g.can_produce(pid, cid, &item)
                 {
                     continue;

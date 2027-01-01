@@ -439,6 +439,7 @@ impl PlayerStrategy {
                     row: self,
                     target: None,
                     switches: Vec::new(),
+                    settlers: 0,
                 };
                 let ai = named
                     .planner()
@@ -495,7 +496,7 @@ pub fn find(name: &str) -> Option<&'static PlayerStrategy> {
 /// by.
 pub fn build_named(name: &str) -> Result<(Box<dyn Ai + Send>, String), String> {
     let named = Named::parse(name)?;
-    if named.target.is_none() && named.switches.is_empty() {
+    if named.target.is_none() && named.switches.is_empty() && named.settlers == 0 {
         return Ok((named.row.build(), named.row.id.to_string()));
     }
     Ok((Box::new(named.planner()?), named.written()))
@@ -543,6 +544,8 @@ struct Named<'a> {
     row: &'a PlayerStrategy,
     target: Option<VictoryTarget>,
     switches: Vec<(&'static crate::ai::Gene, bool)>,
+    /// EXPERIMENT: `points_settlers`.
+    settlers: u32,
 }
 
 impl Named<'_> {
@@ -559,6 +562,7 @@ impl Named<'_> {
             .map(|target| target.parse::<VictoryTarget>())
             .transpose()?;
         let mut switches: Vec<(&'static crate::ai::Gene, bool)> = Vec::new();
+        let mut settlers = 0;
         let mut rest = &name[start..];
         while let Some(on) = rest.chars().next().map(|c| c == '+') {
             let body = &rest[1..];
@@ -566,6 +570,11 @@ impl Named<'_> {
             let tag = body[..end].trim();
             rest = &body[end..];
             if tag.is_empty() {
+                continue;
+            }
+            // EXPERIMENT.
+            if let Some(how) = tag.strip_prefix("points-settlers-") {
+                settlers = how.parse().map_err(|_| format!("no gene tagged {tag}"))?;
                 continue;
             }
             let gene = crate::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
@@ -581,6 +590,7 @@ impl Named<'_> {
             row,
             target,
             switches,
+            settlers,
         })
     }
 
@@ -625,6 +635,7 @@ impl Named<'_> {
                 (gene.disable)(&mut ai);
             }
         }
+        ai.points_settlers = self.settlers;
         Ok(seated(ai))
     }
 
