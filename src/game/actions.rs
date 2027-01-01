@@ -2304,7 +2304,7 @@ impl Game {
             return None;
         }
         let venue = (tourism, levels as i32, city.id);
-        if show.may_have_played && self.band_already_played_at(pid, show.band.id, position) {
+        if show.has_played(self, pid, position) {
             return None;
         }
         Some(venue)
