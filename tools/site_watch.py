@@ -48,7 +48,7 @@ AGENT = {"User-Agent": "civvis-site-watch"}
 #: Seconds to wait before each further look at what failed.
 AGAIN_AFTER = (30, 60)
 _SCRIPT = re.compile(r"shim\.js\?v=[0-9a-f]+")
-_ENGINE = re.compile(r"(?:assets/engine-halves/[\w-]+|civvis)\.wasm\?v=[0-9a-f]+")
+_ENGINE = re.compile(r"(?:assets/engine-halves/[\w-]+\.(?:bin|wasm)|civvis\.wasm)\?v=[0-9a-f]+")
 
 
 class _Stay(urllib.request.HTTPRedirectHandler):
