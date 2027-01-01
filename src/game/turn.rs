@@ -860,6 +860,15 @@ impl Game {
             )
         };
         let base_produced = ys.production;
+        if self.players[pid].counters.get("exp_ledger").is_some() {
+            let head = self.cities[&cid].queue.first().cloned();
+            self.exp_ledger(
+                pid,
+                "made",
+                head.as_ref(),
+                base_produced * production_multiplier,
+            );
+        }
         {
             let produced = base_produced * production_multiplier;
             if repair_project {

@@ -3869,6 +3869,7 @@ impl Game {
         }
 
         *currency.purse_of(&mut self.players[pid]) -= cost;
+        self.exp_ledger(pid, currency.name(), Some(&Item::Unit { unit }), cost);
         if let Some((resource, amount)) = strategic_payment {
             self.spend_strategic_resource(pid, resource, amount);
             self.give_off_carbon(pid, resource, amount, Burner::Unit);
@@ -4003,6 +4004,7 @@ impl Game {
             return Err("building purchase failed".into());
         }
         *currency.purse_of(&mut self.players[pid]) -= cost;
+        self.exp_ledger(pid, currency.name(), Some(&item), cost);
         self.finish_purchased_building(cid, &item);
         Ok(())
     }
@@ -4090,6 +4092,12 @@ impl Game {
             return Err("district placement failed".into());
         }
         *currency.purse_of(&mut self.players[pid]) -= cost;
+        self.exp_ledger(
+            pid,
+            currency.name(),
+            Some(&Item::District { district, pos }),
+            cost,
+        );
         Ok(())
     }
 
@@ -4101,6 +4109,7 @@ impl Game {
             return Err("cannot afford".into());
         }
         self.players[pid].gold -= cost;
+        self.exp_ledger(pid, "gold_land", None, cost);
         let bought = self.map.tiles.get_mut(&pos).unwrap();
         bought.change_hands(Some(cid));
         let city = self.cities.get_mut(&cid).unwrap();
@@ -6632,6 +6641,7 @@ impl Game {
 
     pub(super) fn transfer_gold(&mut self, payer: usize, receiver: usize, amount: f64) {
         let paid = amount.min(self.players[payer].gold).max(0.0);
+        self.exp_ledger(payer, "gold_deals", None, paid);
         self.players[payer].gold -= paid;
         self.players[receiver].gold += paid;
     }

@@ -194,6 +194,15 @@ fn deal_one_wonder_each(world: &mut Game, table: &Table<'_>, seating: &Seating) 
             "exp_commit",
             "exp_commit_sooner",
         ];
+        // From seed 1,034,000,000 on no rule: what Production and Gold go into.
+        if table.seed >= 1_034_000_000 {
+            for pid in racers {
+                world.players[pid]
+                    .counters
+                    .insert("exp_ledger".to_string(), 1);
+            }
+            return;
+        }
         let (rules, dealt) = if table.seed >= 1_033_000_000 {
             (&counted[..], 8)
         } else if table.seed >= 1_032_000_000 {

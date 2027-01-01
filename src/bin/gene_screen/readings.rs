@@ -274,6 +274,20 @@ impl<'a> Readings<'a> {
                         }
                     }
                 }
+                // EXPERIMENT: every Great Person and the turn they came, and who was on offer.
+                for person in &game.players[seat].great_people {
+                    let key = format!("gp:{person}");
+                    readings.project_turns.entry(key).or_insert(game.turn);
+                }
+                if counter(game, seat, "exp_ledger") > 0
+                    && game.turn >= 60
+                    && game.turn.is_multiple_of(5)
+                {
+                    for (name, sum) in game.exp_people_report(seat) {
+                        let key = format!("gpo{}:{name}", game.turn);
+                        readings.project_turns.insert(key, sum.max(0.0) as u32);
+                    }
+                }
                 // EXPERIMENT: the turn each step to the Colosseum is done.
                 if counter(game, seat, "exp_colosseum") > 0 && game.turn < 120 {
                     for (step, made) in steps_to_the_colosseum(game, seat) {
@@ -479,6 +493,9 @@ impl<'a> Readings<'a> {
         ] {
             let count = counter(world, seat, name) as u32;
             row.project_turns.insert(name.to_string(), count);
+        }
+        for (key, paid) in world.exp_ledger_lines(seat) {
+            row.project_turns.insert(key, paid.max(0) as u32);
         }
         let holds = (world.player_city_ids(seat).iter())
             .any(|city| (world.cities[city].wonders).contains_key(&civvis::name!("great_library")));

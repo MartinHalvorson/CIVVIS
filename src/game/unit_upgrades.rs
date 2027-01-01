@@ -449,6 +449,7 @@ impl Game {
         let resource = self.rules.units[&target].requires_resource;
         let promoted = self.kind_starts_promoted(&target);
         self.players[pid].gold -= gold;
+        self.exp_ledger(pid, "gold_upgrades", None, gold);
         if let Some(resource) = resource {
             if resources > 0.0 {
                 let held = self.strategic_stockpile(pid, resource);

@@ -166,6 +166,58 @@ impl Game {
             .or_insert(0) += by as i64;
     }
 
+    /// What a seat's Production (`made`) and Gold or Faith went into, by the last turn of
+    /// a band: for the experiment's rows, and only where the table asks for it.
+    pub(super) fn exp_ledger(&mut self, pid: usize, how: &str, item: Option<&Item>, paid: f64) {
+        if self.players[pid].counters.get("exp_ledger").copied() != Some(1) {
+            return;
+        }
+        let (kind, name) = match item {
+            Some(Item::Formation { unit, .. }) => ("formation", unit.as_str()),
+            Some(Item::Unit { unit }) => ("unit", unit.as_str()),
+            Some(Item::Building { building }) => ("building", building.as_str()),
+            Some(Item::District { district, .. }) => ("district", district.as_str()),
+            Some(Item::Wonder { wonder, .. }) => ("wonder", wonder.as_str()),
+            Some(Item::Repair { repair, .. }) => ("repair", repair.as_str()),
+            Some(Item::Project { project }) => ("project", project.as_str()),
+            Some(Item::Product { product }) => ("product", product.as_str()),
+            None => ("nothing", "nothing"),
+        };
+        let band = [60, 80, 100, 120]
+            .into_iter()
+            .find(|&last| self.turn <= last);
+        let key = format!("exp_led:{}:{how}:{kind}:{name}", band.unwrap_or(250));
+        *self.players[pid].counters.entry(key).or_insert(0) += paid.round() as i64;
+    }
+
+    /// All of [`Self::exp_ledger`], for the seat's row.
+    pub fn exp_ledger_lines(&self, pid: usize) -> Vec<(String, i64)> {
+        let mut lines = Vec::new();
+        self.players[pid]
+            .counters
+            .for_each_rule_in_range("exp_led:", "exp_led;", |key, paid| {
+                lines.push((key.to_string(), paid));
+            });
+        lines
+    }
+
+    /// The Great Engineer and Scientist on offer, their price, and the seat's points and
+    /// points a turn: for the experiment's rows.
+    pub fn exp_people_report(&self, pid: usize) -> Vec<(String, f64)> {
+        let income = self.great_person_points_per_turn(pid);
+        let mut told = Vec::new();
+        for kind in ["engineer", "scientist"] {
+            if let Some((id, _)) = self.current_great_person(kind) {
+                told.push((format!("{kind}:on:{id}"), self.gp_cost(pid, kind)));
+            }
+            let held = self.players[pid].gpp.get(kind).copied().unwrap_or(0.0);
+            told.push((format!("{kind}:held"), held));
+            let more = income.get(kind).copied().unwrap_or(0.0);
+            told.push((format!("{kind}:a_turn"), more));
+        }
+        told
+    }
+
     /// Where the seat's Amenities come from, summed over its cities, and what it has
     /// that could bring more. For the experiment's rows.
     pub fn exp_amenity_report(&self, pid: usize) -> Vec<(String, f64)> {
@@ -773,6 +825,37 @@ mod tests {
         let after = read(&g);
         assert_eq!((after.0 - before.0, after.1 - before.1), (2.0, 1));
         assert_eq!(g.players[0].counters["exp_parks_given"], 1);
+    }
+
+    /// What a city makes and what the seat buys reach its ledger, and only where the
+    /// table asks for one.
+    #[test]
+    fn the_ledger_holds_what_was_made_and_bought() {
+        let lines = |asked: bool| {
+            let mut g = Game::new_full(2, 24, 16, 43_252_011, 150, 0, false);
+            let city = g.found_city_for(0, (9, 7), None);
+            g.found_city_for(1, (18, 7), None);
+            if asked {
+                (g.players[0].counters).insert("exp_ledger".to_string(), 1);
+            }
+            g.players[0].gold = 1_000.0;
+            let unit = crate::name!("warrior");
+            g.cities.get_mut(&city).unwrap().queue = vec![Item::Unit { unit }];
+            g.do_buy(0, city, "builder", "gold").unwrap();
+            for pid in [0, 1] {
+                g.apply(pid, &Action::EndTurn).unwrap();
+            }
+            g.exp_ledger_lines(0)
+        };
+        assert!(lines(false).is_empty());
+        let told = lines(true);
+        let paid = |key: &str| (told.iter().find(|(name, _)| name == key)).map(|line| line.1);
+        for key in [
+            "exp_led:60:made:unit:warrior",
+            "exp_led:60:gold:unit:builder",
+        ] {
+            assert!(paid(key).is_some_and(|sum| sum > 0), "{key}: {told:?}");
+        }
     }
 
     /// Two points more reach the family on the coin and no other.

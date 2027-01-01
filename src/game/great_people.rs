@@ -2026,6 +2026,7 @@ impl Game {
                     return Err("cannot patronize with Gold".into());
                 }
                 self.players[pid].gold -= price;
+                self.exp_ledger(pid, "gold_people", None, price);
             }
             Some("faith") => {
                 let price = self
