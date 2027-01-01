@@ -665,6 +665,8 @@
      a child: 70% of whatever size the fitter gives the lines above it. */
   .tagline span.tagline-note { margin-top: 3px; }
   .tagline .tagline-note small { font-size: 70%; }
+  .tagline-note a { color: #a8d8f5; text-decoration: underline; text-underline-offset: .16em; }
+  .tagline-note a:hover, .tagline-note a:focus-visible { color: #fff; }
   /* The site's pages from the top down: the way to battle the agents in
      Civ 6, CIVVIS, AI Debugger, Home, and last Other, the folder of the
      charts and of the thought exercises played on the simulator (operator,
@@ -8028,6 +8030,8 @@
   #phone-name b { display: block; margin-bottom: 6px; font: 650 30px/.95 "Iowan Old Style", "Palatino Linotype", Georgia, serif; letter-spacing: .08em; }
   #phone-name b small { font-size: .58em; letter-spacing: .025em; }
   #phone-name .tagline-note { margin-top: 3px; font-size: 11px; }
+  /* Only the link takes taps. Extend the target into the space below the text. */
+  html:not(.phone-touched) #phone-name a { pointer-events: auto; padding-block: 6px 28px; }
   /* A short screen has a thin sky: the name alone and smaller, and on its
      side beside the globe. */
   @media (max-height: 700px) {
@@ -8355,7 +8359,7 @@
     </button>
     <button id="phone-pause" type="button" aria-label="Pause simulation" title="Pause or resume the live AI simulation">⏸&#xFE0E;</button>
   </div>
-  <p id="phone-name"><b>CIVVIS<small>.ai</small></b><span>A <i><u>Civ</u>ilization <u>VI</u></i> <u>S</u>imulator</span><span>for fixing the Civ AI</span><span class="tagline-note">(fan project, open source, free)</span></p>
+  <p id="phone-name"><b>CIVVIS<small>.ai</small></b><span>A <i><u>Civ</u>ilization <u>VI</u></i> <u>S</u>imulator</span><span>for fixing the Civ AI</span><span class="tagline-note">(fan project, <a href="https://civvis.ai/github" target="_blank" rel="noreferrer">open source</a>, free)</span></p>
   <div id="map-controls-dock">
     <!-- Primary row: collapse the deck, set the map area, face north, zoom in,
          zoom out, let the world turn, and dismiss. The spin sits past the zoom
@@ -8626,7 +8630,7 @@
       </div>
       <div class="brand-copy">
         <h1>CIVVIS<span class="brand-suffix">.ai</span></h1>
-        <div class="tagline"><span>A <i><u>Civ</u>ilization <u>VI</u></i> <u>S</u>imulator</span><span>for fixing the Civ AI</span><span class="tagline-note"><small>(fan project, open source, free)</small></span></div>
+        <div class="tagline"><span>A <i><u>Civ</u>ilization <u>VI</u></i> <u>S</u>imulator</span><span>for fixing the Civ AI</span><span class="tagline-note"><small>(fan project, <a href="https://civvis.ai/github" target="_blank" rel="noreferrer">open source</a>, free)</small></span></div>
       </div>
       <!-- The site's pages, in the order every page of the site lists them
            (operator, 2026-12-25: "first lets have battle civvis... then
