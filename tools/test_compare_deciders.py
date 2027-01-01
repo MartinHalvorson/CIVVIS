@@ -168,6 +168,7 @@ class CompareDecidersTest(unittest.TestCase):
         raw = "\n".join(json.dumps(b) for b in boards) + '\n{"kind":"state","turn":63'
         events.write_text(raw)
         self.assertEqual(compare_deciders.recorded_turns(run), [])
+        self.assertEqual(compare_deciders.board_frames(events), {20: 1, 60: 0})
         self.assertEqual(compare_deciders.whole_games(self.runs, 6, from_events=True), [(run, [20, 60])])
         same = self.decider("repeat", 'echo "turn $4"')
         status, said = self.compare(same, same, "--from-events")

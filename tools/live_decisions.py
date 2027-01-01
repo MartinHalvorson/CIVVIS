@@ -38,7 +38,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from typing import Any, Iterable
+from typing import Any, Iterable, TextIO
 
 from _common import repository_slug
 import lane_force
@@ -128,49 +128,72 @@ def answer_error(answer: Any, turn: int, frame: int) -> str:
     return ""
 
 
+def worker_command(binary: Path, folder: str, lane: str) -> list[str]:
+    command = [str(binary), "--mirror", folder, "--serve", "--fresh-board", "--victory", lane]
+    for gene in live_genes(lane):
+        command += ["--with", gene]
+    return command
+
+
+def growing_frames(recorded: Iterable[str], events: TextIO, last_turn: int = LAST_TURN) -> Iterable[tuple[int, int]]:
+    """Expose the next board only after the worker has answered the previous one."""
+    for line in recorded:
+        event = json.loads(line)
+        state = event.get("kind") == "state"
+        if state and event["turn"] > last_turn:
+            break
+        events.write(line)
+        if state:
+            events.flush()
+            yield event["turn"], event.get("frame") or 0
+
+
+def play(command: list[str], frames: Iterable[tuple[int, int]], said: TextIO,
+         *, full_replies: bool = False) -> tuple[list[Any], str]:
+    """Replay a worker, optionally requiring and keeping its full decision traces."""
+    decisions = []
+    trouble = ""
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=said, text=True) as decider:
+        for turn, frame in frames:
+            try:
+                decider.stdin.write(f"{turn}\n")
+                decider.stdin.flush()
+                line = decider.stdout.readline()
+                answer = json.loads(line)
+            except (BrokenPipeError, ValueError):
+                trouble = f"no answer on turn {turn}"
+                break
+            trouble = answer_error(answer, turn, frame)
+            if trouble:
+                break
+            if full_replies:
+                if "turn" not in answer or "decision" not in answer:
+                    trouble = f"missing decision trace on board {turn}.{frame}"
+                    break
+                decisions.append(line)
+            else:
+                decisions.append([turn, frame, orders_of(answer)])
+        try:
+            decider.stdin.close()
+        except BrokenPipeError:
+            pass
+        if not trouble and decider.stdout.readline():
+            trouble = "extra answer after the last frame"
+    if decider.returncode or trouble:
+        said.seek(0)
+        trouble = "; ".join(filter(None, [trouble, f"exit {decider.returncode}", why_it_ended(said.read())]))[:400]
+    return decisions, trouble
+
+
 def replay(binary: Path, log: Path, last_turn: int = LAST_TURN) -> dict[str, Any]:
     """Decide the game in `log` frame by frame, as the live seat did."""
     lane, tag = log.name.removesuffix(".gz").split("--", 1)
-    decisions: list[list[Any]] = []
-    trouble = ""
     with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryFile("w+") as said:
-        command = [str(binary), "--mirror", folder, "--serve", "--fresh-board", "--victory", lane]
-        for gene in live_genes(lane):
-            command += ["--with", gene]
+        command = worker_command(binary, folder, lane)
         with open(Path(folder) / "events.jsonl", "w", encoding="utf-8") as events, \
-                gzip.open(log, "rt", encoding="utf-8") as recorded, \
-                subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                 stderr=said, text=True) as decider:
-            for line in recorded:
-                event = json.loads(line)
-                state = event.get("kind") == "state"
-                if state and event["turn"] > last_turn:
-                    break
-                events.write(line)
-                if not state:
-                    continue
-                events.flush()
-                try:
-                    decider.stdin.write(f"{event['turn']}\n")
-                    decider.stdin.flush()
-                    answer = json.loads(decider.stdout.readline())
-                except (BrokenPipeError, ValueError):
-                    trouble = f"no answer on turn {event['turn']}"
-                    break
-                frame = event.get("frame") or 0
-                trouble = answer_error(answer, event["turn"], frame)
-                if trouble:
-                    break
-                decisions.append([event["turn"], frame, orders_of(answer)])
-            try:
-                decider.stdin.close()
-            except BrokenPipeError:
-                pass
-            if not trouble and decider.stdout.readline():
-                trouble = "extra answer after the last frame"
-        if decider.returncode or trouble:
-            said.seek(0)
-            trouble = "; ".join(filter(None, [trouble, f"exit {decider.returncode}", why_it_ended(said.read())]))[:400]
+                gzip.open(log, "rt", encoding="utf-8") as recorded:
+            decisions, trouble = play(command, growing_frames(recorded, events, last_turn), said)
     return {"game": tag, "lane": lane, "trouble": trouble, "decisions": decisions}
 
 
