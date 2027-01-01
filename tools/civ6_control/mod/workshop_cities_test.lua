@@ -80,7 +80,7 @@ local info = {
         {ProjectType = "PROJECT_TRAIN_ASTRONAUTS", SpaceRace = false},
         {ProjectType = "PROJECT_DECOMMISSION_COAL_POWER_PLANT", SpaceRace = false},
         {ProjectType = "PROJECT_LAUNCH_EARTH_SATELLITE", SpaceRace = true}, {ProjectType = "PROJECT_LAUNCH_MOON_LANDING", SpaceRace = true},
-        {ProjectType = "PROJECT_CREATE_HERO_HERCULES", SpaceRace = false, MaxPlayerInstances = 1}, {ProjectType = "PROJECT_WAKE_GOLEM", SpaceRace = false},
+        {ProjectType = "PROJECT_CREATE_HERO_HERCULES", SpaceRace = false, MaxPlayerInstances = 1}, {ProjectType = "ANOTHER_MODS_HERO_PROJECT", SpaceRace = false},
         {ProjectType = "PROJECT_DISCOVER_NEXT_HERO", SpaceRace = false}, {ProjectType = "PROJECT_MANHATTAN_PROJECT", SpaceRace = false, MaxPlayerInstances = 1},
         {ProjectType = "PROJECT_REPAIR_OUTER_DEFENSES", SpaceRace = false, OuterDefenseRepair = true}}),
     Units = rows("UnitType", {{UnitType = "UNIT_SETTLER", Combat = 0, FoundCity = true, PopulationCost = 1}, {UnitType = "UNIT_WARRIOR", Combat = 20},
@@ -1575,8 +1575,8 @@ gets({can = {BUILDER, LIBRARY}, land = bare}, {crew = {3}, used = {3}}, BUILDER)
 -- also for a Hero of another mod. Without Heroes & Legends nothing is in it; the tests before this one go without the table.
 do
     info.HeroClasses = rows("HeroClassType", {{HeroClassType = "HEROCLASS_HERCULES", CreationProjectType = "PROJECT_CREATE_HERO_HERCULES"},
-        {HeroClassType = "HEROCLASS_GOLEM", CreationProjectType = "PROJECT_WAKE_GOLEM"}})
-    for _, hero in ipairs({"PROJECT_CREATE_HERO_HERCULES", "PROJECT_WAKE_GOLEM"}) do
+        {HeroClassType = "HEROCLASS_GOLEM", CreationProjectType = "ANOTHER_MODS_HERO_PROJECT"}})
+    for _, hero in ipairs({"PROJECT_CREATE_HERO_HERCULES", "ANOTHER_MODS_HERO_PROJECT"}) do
         gets({now = hero, can = {LIBRARY}}, nil, nil)
         gets({now = hero, can = {LIBRARY}}, {war = 2}, nil)
         gets({now = hero, can = {BUILDER, LIBRARY}, land = bare}, nil, nil)
