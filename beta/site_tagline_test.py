@@ -35,6 +35,9 @@ SIMULATOR = ROOT / "web" / "index.html"
 
 PURPOSE = "for fixing the Civ AI"
 NOTE = "(fan project, open source, free)"
+LINKED_NOTE = NOTE.replace(
+    "open source", '<a href="https://civvis.ai/github" target="_blank" rel="noreferrer">open source</a>'
+)
 # Each wording the tagline has had, newest last: "for AI strategy
 # development" until #5741 (2026-11-23), "for AI reasoning insights" until
 # 2026-11-27, and "for interpretability & forecasting insights", asked for on
@@ -58,10 +61,14 @@ class TheTaglineIsForFixingTheCivAI(unittest.TestCase):
         first_line = "<span>A <i><u>Civ</u>ilization <u>VI</u></i> <u>S</u>imulator</span>"
         self.assertIn(
             f'<div class="tagline">{first_line}'
-            "<span>for fixing the Civ AI</span><span class=\"tagline-note\"><small>(fan project, open source, free)</small></span></div>",
+            f'<span>{PURPOSE}</span><span class="tagline-note"><small>{LINKED_NOTE}</small></span></div>',
             page,
         )
-        self.assertIn(f'<p id="phone-name"><b>CIVVIS<small>.ai</small></b>{first_line}', page)
+        self.assertIn(
+            f'<p id="phone-name"><b>CIVVIS<small>.ai</small></b>{first_line}'
+            f'<span>{PURPOSE}</span><span class="tagline-note">{LINKED_NOTE}</span></p>',
+            page,
+        )
 
     def test_every_page_header_carries_the_same_purpose(self):
         headed = 0
@@ -71,7 +78,7 @@ class TheTaglineIsForFixingTheCivAI(unittest.TestCase):
                 headed += 1
                 self.assertEqual(
                     tagline,
-                    f"<span>An open source Civilization VI Simulator</span> <span>{PURPOSE}</span> <span>{NOTE}</span>",
+                    f"<span>An open source Civilization VI Simulator</span> <span>{PURPOSE}</span> <span>{LINKED_NOTE}</span>",
                     path.name,
                 )
         # Home, Tournaments and the pages of Charts/ all have a header.

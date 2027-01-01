@@ -21,9 +21,15 @@
 //!   each played twice) ended before the limit, half of them by turn 162, and the
 //!   war was never paid back: 2 games won against 11 for the same seat without it.
 //! - **Any other**: at [`POINTS_TURN_SHARE`] of the clock the seat turns to a
-//!   victory ([`AdvancedAi::turn_to_a_victory`]). A seat that never turned won 3
-//!   to 5 of 100 six-player games and 20 to 26 of 100 duels. It is seldom ahead in
-//!   science by then and stays on Science all the same: `science_leaves_for_culture.rs`.
+//!   victory ([`AdvancedAi::turn_to_a_victory`]), or at [`POINTS_SHOP_STANDARD`]
+//!   (turn 60 Online, skipping the shopping window) in a free-for-all of eight
+//!   or more majors without Barbarians where the rivals hold a handicap
+//!   ([`AdvancedAi::points_skips_the_shopping`]: 86 of 1,260 seats won against
+//!   58 at turn 80 across 420 paired calibrated ten-player tables, z +3.13, and
+//!   64 against 41 on 300 out-of-sample tables, z +3.05). A seat that never
+//!   turned won 3 to 5 of 100 six-player games and 20 to 26 of 100 duels. It is
+//!   seldom ahead in science by then and stays on Science all the same:
+//!   `science_leaves_for_culture.rs`.
 //!
 //! ## Why
 //!
@@ -71,6 +77,10 @@ pub(super) const POINTS_SHOP_TURNS: u32 = 12;
 /// The share of the clock after which the seat turns to a victory: turn 80 of
 /// 250.
 const POINTS_TURN_SHARE: f64 = 0.32;
+
+/// How many players make a table where the Score shopping window yields at once
+/// when the rivals hold a handicap and no Barbarians slow the races.
+const LARGE_POINTS_TABLE_PLAYERS: usize = 8;
 
 /// What a rival as strong as us adds to the tiles between us when the prey is
 /// chosen, and the most its strength can add, in multiples of ours.
@@ -187,15 +197,35 @@ impl AdvancedAi {
         })
     }
 
-    /// See the module: from [`POINTS_TURN_SHARE`] of the clock the seat plays for
-    /// a victory. It stays with Score where only Religion or Domination is open
-    /// beside it. Runs once a turn, before the turn reads its target.
+    /// Whether a free-for-all is too large and fast for the twenty-turn Score
+    /// shopping window: [`LARGE_POINTS_TABLE_PLAYERS`] or more majors without
+    /// Barbarians where the rivals hold a handicap. At such a table the races
+    /// end long before the turn limit, so the seat turns to its victory at
+    /// [`POINTS_SHOP_STANDARD`] (turn 60 Online) instead of overwriting its
+    /// Campuses and Workshops with cheap wonders and districts until turn 80.
+    fn points_skips_the_shopping(&self, g: &Game, pid: usize) -> bool {
+        self.large_no_barbarians_planning_game(g)
+            && !Self::on_level_terms(g)
+            && Self::rivals_without_teams(g, pid)
+                .is_some_and(|rivals| rivals + 1 >= LARGE_POINTS_TABLE_PLAYERS)
+    }
+
+    /// See the module: from [`POINTS_TURN_SHARE`] of the clock (or from
+    /// [`POINTS_SHOP_STANDARD`] where [`Self::points_skips_the_shopping`]
+    /// holds) the seat plays for a victory. It stays with Score where only
+    /// Religion or Domination is open beside it. Runs once a turn, before the
+    /// turn reads its target.
     pub(super) fn turn_to_a_victory(&mut self, g: &Game, pid: usize) {
         let clock = g.max_turns.min(g.game_speed.turn_limit());
+        let turn_due = if self.points_skips_the_shopping(g, pid) {
+            g.turn >= g.standard_duration(POINTS_SHOP_STANDARD)
+        } else {
+            f64::from(g.turn) >= POINTS_TURN_SHARE * f64::from(clock)
+        };
         if !self.plays_for_points
             || self.victory_target != Some(VictoryTarget::Score)
             || g.is_arena()
-            || f64::from(g.turn) < POINTS_TURN_SHARE * f64::from(clock)
+            || !turn_due
         {
             return;
         }
