@@ -2874,8 +2874,8 @@
     if (loading.done && enginePlays) enginePlays();
     if (loading.held) engineHeld();
     if (loading.unpatched) report.unpatched = loading.unpatched;
-    if (loading.patched) {
-      report.patched = true;
+    if (loading.patched || loading.joined) {
+      report[loading.patched ? "patched" : "joined"] = true;
       keepWholeEngine();
     }
     engineSay();

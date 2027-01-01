@@ -1422,6 +1422,18 @@ def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
     visit("partsagain")
     assert [(parts["held"], parts["opens"]) for parts in told()[0]] == [(True, False)] and told()[1] == [], told()
     assert not (dev.evaluate("window.__civvisBeta.opening") or {}).get("baked"), dev.evaluate("window.__civvisBeta.opening")
+    # It runs the whole engine, joined of them, and that is fetched for the visit
+    # after, when nothing else is to do: the browser keeps its compiled code there.
+    ahead = "document.querySelector('link[rel=prefetch][as=fetch]')"
+    assert dev.evaluate(f"{ahead} === null")
+    dev.evaluate("window.engineSays = { attempt: 0, done: true, joined: true }, window.releaseRuntime(), true")
+    until(f"{ahead}?.href", f"{site}/civvis.wasm", "the whole engine is fetched ahead")
+    assert dev.evaluate("window.__civvisBeta.joined") is True and dev.evaluate(seen) is None, dev.evaluate(seen)
+    dev.evaluate(f"{ahead}.onload(), true")
+    assert dev.evaluate(seen) == f"{site}/civvis.wasm" and dev.evaluate("window.engineHeldTold") == [f"{site}/civvis.wasm"]
+    visit("partswhole")
+    assert told() == ([], []), told()
+    dev.evaluate("localStorage.removeItem('civvis-engine-seen'), true")
 
     # An older build's parts are the engine this build's is made from.
     forget_the_visits_before(dev, port)

@@ -287,11 +287,11 @@ assert.throws(() => tool.engineOf(Uint8Array.from([...ENGINE.subarray(0, 8), ...
 /// worker.js with a page to talk to. `sends[address]` is what is sent for an
 /// address: the bytes, a status, or a promise of either.
 /// (By a clock that runs `fast` times as fast a line is that much slower.)
-function thread(sends, cached = {}, fast = 1) {
+function thread(sends, cached = {}, fast = 1, navigator = {}) {
   const fetched = [], told = [], waiting = new Map(), made = [];
   const counted = Object.create(WebAssembly, { compile: { value: (bytes) => { made.push(bytes.length); return WebAssembly.compile(bytes); } } });
   const self = {
-    location: { href: "https://civvis.test/" }, navigator: {}, crypto: crypto.webcrypto,
+    location: { href: "https://civvis.test/" }, navigator, crypto: crypto.webcrypto,
     postMessage(message) {
       if (message.loading) told.push(structuredClone(message.loading));
       else { waiting.get(message.id)(message); waiting.delete(message.id); }
@@ -647,6 +647,37 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
   const held = thread({ ...others, "first.wasm": file });
   held.say(said({ held: true, opens: false }));
   assert.deepEqual([await held.after(9), await held.answer(LONG), wants(held), done(held)], [{ k: "C", n: 1 }, { k: "R", n: 2 }, [], 1]);
+  // A browser that can keep compiled code runs the whole engine, joined of them
+  // and held against its address: that is the one the code can be kept for, once
+  // it lies in the cache under that address. Nothing is asked of the network.
+  const chromium = { userAgentData: {} }, url = `engine.wasm?v=${sha256(ENGINE)}`;
+  const go = async (one, extra) => JSON.parse(Buffer.from((await one.post({ ...asked(extra), path: "/n", wasmUrl: url })).answer).toString("utf8"));
+  {
+    const cached = { ...others, "first.wasm": file }, joins = thread({}, cached, 1, chromium);
+    joins.say(said({ held: true, opens: false }));
+    assert.deepEqual([await go(joins), await go(joins, LONG)], [{ k: "C", n: 1 }, { k: "R", n: 2 }]);
+    assert.deepEqual(joins.told, [{ attempt: 0, done: true, joined: true }]);
+    assert.ok(joins.fetched.every(([name, cache]) => cache === "only-if-cached" && name !== "engine.wasm"), String(joins.fetched));
+    cached["engine.wasm"] = ENGINE;
+    joins.say({ engineHeld: url });
+    await settled(new Promise(() => {}), 30);
+    assert.deepEqual(joins.told.at(-1), { codeKept: true });
+    assert.deepEqual(await go(joins), { k: "C", n: 3 }, "the same engine goes on");
+  }
+  // One of them gone from the cache, or another build's there: they are taken as
+  // they come, and there is no one engine to keep code for.
+  const [a_, b_, c_, ...rest_] = tool.halved(tool.engineOf(other), Uint8Array.from([0, 0, 0, 0, 0, 1, 1, 1]), [has, more, more_, more_]).files;
+  const anothers = { "first.wasm": tool.staged([a_, b_, c_]), ...Object.fromEntries(rest_.map((sent, at) => [names[at + 1], sent])) };
+  for (const cached of [{ ...others }, anothers]) {
+    const comes = thread({ ...others, "first.wasm": file }, cached, 1, chromium);
+    comes.say(said({ held: true, opens: false }));
+    assert.deepEqual([await go(comes), await go(comes, LONG)], [{ k: "C", n: 1 }, { k: "R", n: 2 }]);
+    assert.deepEqual([comes.told.at(-1), comes.told.some((told) => told.joined)], [{ behind: true, attempt: 0, held: true }, false]);
+    cached["engine.wasm"] = ENGINE;
+    comes.say({ engineHeld: url });
+    await settled(new Promise(() => {}), 30);
+    assert.ok(!comes.told.some((told) => told.codeKept));
+  }
   const next = Uint8Array.from(ENGINE);
   next[next.length - 2] = 0x33;
   const one = thread({ "delta.bin": make(ENGINE, next) }, { ...others, "first.wasm": file });

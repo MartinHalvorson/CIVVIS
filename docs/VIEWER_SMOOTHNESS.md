@@ -6100,6 +6100,31 @@ slowed four times, turn 50 came at 24.6 s for 22.2 without the paths (two rounds
 - What changes a watched world from outside has to let go of the copy (`Session::trail_parts`), as it always had to for
   going back a turn. It now matters for going on as well: a change that forgets it would be undone at the next turn.
 
+### A visit back takes up compiled code again (2026-12-31)
+
+Chrome keeps the code it compiled for a module only beside a response of its own cache ("A patched engine keeps its
+compiled code" above). An engine in parts is put together here, so since the parts came a browser that held them compiled
+the engine again at every page it opened, and played its first turns on code not yet optimised.
+
+- When all the parts are in the cache the worker joins them to the whole engine, holds that against the SHA-256 in its
+  address and runs it (`joined`, `beta/worker.js`). Once the page is idle the whole file is fetched, as after an update
+  (`keepWholeEngine`), and the code goes with it. From the third page on it is there. Only in Chromium: no other browser
+  would gain by it (`keepCode`).
+- A first visit fetches nothing more. The second fetches the engine once, 4.6 MB, unless the line is slow or asks to save
+  data. That costs it some processor time, about 3 s in the background class.
+- The same browser at the same build, in ms from the navigation, medians of three, before and after:
+
+  | | world plays (turn 2) | turn 20 | turn 50 | processor time |
+  |---|---:|---:|---:|---:|
+  | second visit | 556 → 562 | 1,146 → 1,128 | 2,628 → 2,578 | 21.1 → 21.2 s |
+  | third | 623 → 473 | 1,228 → 925 | 2,761 → 2,108 | 20.3 → 18.0 s |
+  | fourth | 599 → 431 | 1,183 → 888 | 2,589 → 1,915 | 20.5 → 18.1 s |
+
+- With the whole browser in the background class and its page slowed four times the turns came no sooner, for there the
+  drawing is what takes the time (two rounds, and noisy). The third and fourth visits took 10.3 s of processor time for
+  12.4.
+- Tool: `visits/backs.sh` of the rig, two folders in turn.
+
 ## The edge kept the larger copy (2026-12-25)
 
 Every script of the site, and every world a first visit is drawn from, lies in the deployment a second
