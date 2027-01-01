@@ -105,7 +105,7 @@
 //! made 2.7 times the mean Tourism on turn 80 and the filmed best 1.6 times, so
 //! at the series' own 150 Tourism a visitor a chair won by Culture ten turns and
 //! more before any filmed rival had. The marks are read on the lobby the series
-//! plays (`gene_screen --lobby`).
+//! plays (`gene_screen --lobby`), on the ground its map script lays.
 use super::Game;
 use crate::rules::Yields;
 use serde::{Deserialize, Serialize};
@@ -441,13 +441,13 @@ const RHAI_AMONG_TEN: Marks = [
     (30.0, [5.10, 1.80, 0.89]),
     (40.0, [5.80, 1.62, 1.00]),
     (50.0, [6.00, 1.71, 1.01]),
-    (60.0, [6.00, 1.71, 1.07]),
-    (80.0, [7.00, 1.76, 1.05]),
-    (100.0, [8.60, 1.64, 1.22]),
-    (125.0, [10.30, 2.20, 1.76]),
-    (150.0, [11.30, 2.60, 2.28]),
-    (175.0, [11.30, 2.60, 2.28]),
-    (225.0, [11.30, 2.60, 2.28]),
+    (60.0, [6.00, 1.62, 1.05]),
+    (80.0, [7.00, 1.63, 1.01]),
+    (100.0, [8.60, 1.51, 1.16]),
+    (125.0, [10.30, 2.02, 1.68]),
+    (150.0, [11.30, 2.42, 2.16]),
+    (175.0, [11.30, 2.42, 2.16]),
+    (225.0, [11.30, 2.42, 2.16]),
 ];
 
 /// Their Tourism, the same games, read the same way.
@@ -456,12 +456,12 @@ const RHAI_TOURISM_AMONG_TEN: [(f64, f64); 10] = [
     (50.0, 0.37),
     (60.0, 0.47),
     (80.0, 0.49),
-    (100.0, 0.72),
-    (110.0, 1.02),
-    (120.0, 1.32),
-    (130.0, 2.30),
-    (140.0, 3.70),
-    (150.0, 4.80),
+    (100.0, 0.70),
+    (110.0, 0.94),
+    (120.0, 1.16),
+    (130.0, 2.02),
+    (140.0, 3.37),
+    (150.0, 4.50),
 ];
 
 /// What the yields a citizen of RHAI v5 in a two-player game are of the curve
