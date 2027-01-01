@@ -25,6 +25,10 @@
 #
 #   civvis-install-host-automation.sh [--dry-run] [--no-launchctl]
 #                                     [--head-repo PATH] [--replace-wrapper]
+#   civvis-install-host-automation.sh --clean-up-only [--dry-run] [--no-launchctl]
+#   --clean-up-only     install the two retention jobs and nothing else: no lane
+#                       switch, policy, keeper or anything that can start a game.
+#                       For a Mac that plays no ladder; needs no --head-repo
 #   --head-repo PATH    the tree the games fetch, detach-checkout and build in.
 #                       REQUIRED when this tree is attached to branch `main`
 #                       (the supervisor detaches the game tree every cycle and
@@ -37,11 +41,12 @@ set -u
 OPS=${0:A:h}
 REPO=${OPS:h:h}
 
-DRY_RUN=0; NO_LAUNCHCTL=0; REPLACE_WRAPPER=0; HEAD_REPO_OPT=''
+DRY_RUN=0; NO_LAUNCHCTL=0; REPLACE_WRAPPER=0; CLEAN_UP_ONLY=0; HEAD_REPO_OPT=''
 while (( $# )); do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
     --no-launchctl) NO_LAUNCHCTL=1 ;;
+    --clean-up-only) CLEAN_UP_ONLY=1 ;;
     --replace-wrapper) REPLACE_WRAPPER=1 ;;
     --head-repo) shift; HEAD_REPO_OPT=${1:-} ;;
     -h|--help) sed -n '2,/^set -u$/p' "$0" | sed '$d' | sed -E 's/^# ?//'; exit 0 ;;
@@ -58,6 +63,7 @@ RUNS=${CIVVIS_RUNS_DIR:-$HOME/civvis-civ6-runs}
 UID_N=$(id -u)
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 NEW_LABELS=(com.civvis.keepplaying com.civvis.run-prune com.civvis.worktree-prune)
+(( CLEAN_UP_ONLY )) && NEW_LABELS=(com.civvis.run-prune com.civvis.worktree-prune)
 OLD_LABELS=()
 for old_plist in $AGENTS/com.*.civvis-keepplaying.plist(N) $AGENTS/com.*.civvis-run-prune.plist(N); do
   OLD_LABELS+=(${old_plist:t:r})
@@ -96,21 +102,23 @@ if [[ -f "$POLICY" ]]; then
   existing_head=$(sed -nE 's/^[[:space:]]*CIVVIS_HEAD_REPO[[:space:]]*=[[:space:]]*([^#[:space:]]+).*/\1/p' "$POLICY" | tail -n 1)
 fi
 head_repo=${HEAD_REPO_OPT:-$existing_head}
-if [[ -n "$head_repo" ]]; then
+if (( CLEAN_UP_ONLY )); then
+  :  # nothing installed here builds or plays
+elif [[ -n "$head_repo" ]]; then
   [[ -f "$head_repo/Cargo.toml" ]] || refuse "--head-repo $head_repo is not a buildable tree"
   [[ "$(git -C "$head_repo" symbolic-ref --quiet --short HEAD 2>/dev/null || true)" != main ]] \
     || refuse "--head-repo $head_repo is attached to branch main; the supervisor detaches the game tree every cycle — pick a clone or worktree that may sit detached at origin/main"
 elif [[ "$branch" == main ]]; then
   refuse "$REPO is attached to branch main. The supervisor detach-checkouts origin/main in the game tree every cycle and civvis_collab's freshness service needs a main worktree, so the games must run in another tree: pass --head-repo <tree>"
 fi
-if [[ -n "$existing_head" && -n "$HEAD_REPO_OPT" && "$existing_head" != "$HEAD_REPO_OPT" ]]; then
+if (( ! CLEAN_UP_ONLY )) && [[ -n "$existing_head" && -n "$HEAD_REPO_OPT" && "$existing_head" != "$HEAD_REPO_OPT" ]]; then
   refuse "$POLICY already sets CIVVIS_HEAD_REPO=$existing_head; edit the policy yourself rather than have an installer change it"
 fi
 
 say "== CIVVIS host automation from $REPO =="
 (( DRY_RUN )) && say "  (dry run — nothing below is applied)"
 [[ -n "$branch" ]] && say "  tree branch: $branch" || say "  tree: detached HEAD $(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || print -r -- '?')"
-[[ -n "$head_repo" ]] && say "  game tree:   $head_repo" || say "  game tree:   this tree (the wrapper's default)"
+(( CLEAN_UP_ONLY )) || { [[ -n "$head_repo" ]] && say "  game tree:   $head_repo" } || say "  game tree:   this tree (the wrapper's default)"
 
 # --- symlinks ----------------------------------------------------------------
 retire_regular_file() {   # retire_regular_file <file>  — keep an operator's own copy
@@ -124,6 +132,8 @@ retire_regular_file() {   # retire_regular_file <file>  — keep an operator's o
   fi
 }
 
+# Everything from here to the launchd jobs is for a Mac that plays the ladder.
+if (( ! CLEAN_UP_ONLY )); then
 say "symlinks:"
 run mkdir -p "$HOME_BIN"
 retire_regular_file "$HOME_BIN/civvis-games"
@@ -170,6 +180,8 @@ else
   (( DRY_RUN )) || write_policy
 fi
 
+fi
+
 # --- launchd jobs ------------------------------------------------------------
 render() { sed -e "s|__HOME__|$HOME|g" -e "s|__OPS__|$OPS|g" "$REPO/deploy/$1.plist" }
 loaded() { launchctl print "gui/$UID_N/$1" >/dev/null 2>&1 }
@@ -196,12 +208,18 @@ for label in $NEW_LABELS; do
   (( DRY_RUN )) || { loaded "$label" && say "  $label: loaded" || warn "$label did not load; try: launchctl bootstrap gui/$UID_N $plist" }
 done
 for label in $OLD_LABELS; do
+  (( CLEAN_UP_ONLY )) && [[ "$label" != *.civvis-run-prune ]] && continue
   plist="$AGENTS/$label.plist"
   [[ -f "$plist" ]] || continue
   say "  retiring pre-repo job $label"
   (( NO_LAUNCHCTL )) || { loaded "$label" && run launchctl bootout "gui/$UID_N/$label" }
   run mv -- "$plist" "$plist.retired-$STAMP"
 done
+
+if (( CLEAN_UP_ONLY )); then
+  say "done: the clean-up jobs only."
+  exit 0
+fi
 
 # --- the ladder keeper -------------------------------------------------------
 # civvis_collab.install_ladder_supervisor renders com.civvis.ladder-watchdog and,
