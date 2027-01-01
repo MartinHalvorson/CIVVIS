@@ -3901,6 +3901,29 @@ of the blocks of eight by eight texels that are of one tile and bare (no faster)
 filled in columns 96 pixels wide so that a row's texels are still at hand for the next (no
 faster), and builds for size (10 to 15% slower for 0.2 kilobytes). Every run is in #10062.
 
+## One lookup for a tile's colour and markings (2026-12-31)
+
+The software globe draws opaque ground. Clear three bits in the alpha byte to
+say which tiles have a mark, a tint or a dimmed mark. Zero still means unseen.
+The four-pixel fill can now read the four colours together and put them straight
+on the globe when nothing else shows there. It checks for a shared tile only
+where a mark or tint needs one. Both the vector fill and its JavaScript fallback
+restore opaque alpha before blending.
+
+On the same six inputs captured on turns 11, 58 and 112 of game 7 at two sizes,
+every output byte matched. In V8 the vector fill took 12–19% less time at
+1366×768 and 6% less at 1920×1080. Forcing V8 to use only its first compiler
+(`--liftoff-only`) cost about 4% on five of the six inputs.
+
+In Chrome with graphics acceleration off, fourfold CPU slowdown and two cores
+and 2 GB reported to the page, game 7 played through turn 81 twice each way
+on the same engine. Each pair below gives the two runs. Every turn was drawn.
+
+| Window | Median fill before, ms | After, ms | 80 turns before, s | After, s |
+| --- | --- | --- | --- | --- |
+| 1366×768 | 3.9, 3.9 | 3.0, 3.1 | 5.99, 6.07 | 5.60, 5.64 |
+| 1920×1080 | 15.3, 15.7 | 14.6, 14.7 | 10.33, 10.35 | 10.16, 10.13 |
+
 ## Safari copies the whole canvas (2026-12-23)
 
 Every measurement above this one was made in Chrome. The first ones in WebKit (27.2,
@@ -4314,6 +4337,38 @@ Turn time varied between runs. The repeatable gain was in movement between
 turns. The throttle simulates a slower browser and the counts measure page
 draws, before display compositing. `beta/turn_in_two_pictures_test.py` checks
 the 8 ms case, recovery from a stall and the single step of the globe.
+
+### A slow globe shares its paint with the turn (2027-01-01)
+
+At Lightning on the watch page, a turn can already move the globe. When
+the last turn took over 10 ms and moving the globe cost at least a third
+of that, give this paint the animation's 25% of the page thread as well as
+the turn's 40%. Only the globe turning by itself qualifies. A hand on the
+camera, a stopped globe and a slower speed keep their own timing.
+
+Over 22 ms, paint the map and minimap first and the panels on the next
+refresh. Measure the map then, so a change in its cost can take the page
+back to its ordinary rhythm. The panels leave the animation clock running
+instead of forcing another expensive paint. The next turn is still asked
+for only after the panels finish.
+
+In Chrome without GPU acceleration, game 7 with six majors at 1920×1080
+drew every turn through 101. The numbers are means of two runs each, in
+opposite orders on the same engine, with two cores and 2 GB reported to the
+page. Motion counts changes of longitude from turn 10 through 100. The last
+column counts browser tasks of at least 50 ms in that interval.
+
+| Browser | 100 turns | Moves per second | 95th percentile gap | Long tasks |
+|---|---:|---:|---:|---:|
+| Full speed | 3.53 → 3.32 s | 35.2 → 41.1 | 50 → 34 ms | 0 → 0 |
+| 4× CPU throttle | 13.87 → 8.19 s | 11.7 → 12.7 | 135 → 116 ms | 90.5 → 39.5 |
+
+At 1366×768 the globe cost less of a turn. The same comparison gave
+2.93 s both ways at full speed and 7.84 → 7.81 s throttled. With touch
+emulation at 390×844 and two pixels per point, full speed gave 2.61 → 2.70 s
+and about 43 moves per second both ways. At 4× slowdown the same phone
+layout gave 7.00 → 4.69 s and 14.9 → 21.7 moves per second. All runs used
+the same computer.
 
 ### A heavy one in three (2026-12-23)
 

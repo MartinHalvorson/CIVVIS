@@ -40,8 +40,8 @@ const addEventListener = (kind, act) => { on[kind] = act; }, requestAnimationFra
 let state = {seed: 1, turn: 0}, specPending = null, specRestUntil = 0, lastSpecFrameAt = 0, lastSeed2 = 1, tileStore = {}, sel = null, selCity = null;
 let turnGivesWayUntil = 0, lastIdleDraw = 0, lastMiniDraw = 0, dragOwesPaint = false, renderOwesMapPaint = false, drawCost = 2;
 const HAND_TURN_WAIT = 2, HAND_TURN_WAIT_MS = 400, HAND_ON_CAMERA_MS = 150, SPEC = true;
-let worldTurnsAlone = false;
-const handOnCamera = () => false, samePausedSnapshot = () => false, heldFinishedWorld = () => 0, adoptTiles = () => {};
+let worldTurnsAlone = false, touching = false;
+const handOnCamera = () => touching, samePausedSnapshot = () => false, heldFinishedWorld = () => 0, adoptTiles = () => {};
 let MAP = 11, SIDES = 0, PANELS = 10, turn = 0;
 const paint = (what, ms) => { if (broken === what) throw new Error(what); said.push(what); clock += ms; };
 const draw = () => paint('map', MAP), drawMini = () => { minis++; }, drawSoloHud = () => { solos++; }, drawSide = () => paint('side', SIDES);
@@ -81,6 +81,45 @@ class TurnInTwoPictures(unittest.TestCase):
         run = subprocess.run(["node", "-"], input=STAGE + LOOP + STAGE_END + script, text=True, capture_output=True, timeout=30)
         self.assertEqual(run.returncode, 0, run.stderr[-2500:])
         return run.stdout
+
+    def test_pause_and_speed_leave_the_current_picture_to_finish(self):
+        self.run_page("async " + function("setPace") + r"""
+window.__civvisBeta = {};
+let pauseSent = 0, pauseSettled = 0;
+const pauseAtRead = new WeakMap(), posts = [];
+const fetchJSON = async (url, opts) => {
+  const body = JSON.parse(opts.body);
+  posts.push([url, body]);
+  return body.state === false ? null : {seed:1, turn:3, paused:true};
+};
+(async () => {
+  give = {trail:{}, pace:0};
+  refresh(80);
+  assert.equal(refresh(), 'map');
+  const current = state;
+  for (const opts of [{paused:true}, {paused:false}, {ms:500}]) {
+    await setPace(opts);
+    assert.deepEqual(posts.at(-1), ['/pace', {...opts, state:false}]);
+    assert.equal(state, current);
+    assert.equal(panelsOwed, current);
+  }
+  assert.equal(pauseSettled, 2);
+  assert.equal(refresh(), 'panels, turn 2 complete, ask');
+  assert.equal(asked, 3);
+  // A result can be resting and a socket page can be waiting on
+  // another computer. Both still take the reply as their next state.
+  state.over = true;
+  await setPace({paused:true});
+  assert.deepEqual(posts.at(-1), ['/pace', {paused:true}]);
+  assert.equal(state.turn, 3);
+  assert.equal(pauseAtRead.get(state), 3);
+  state.trail = {};
+  delete window.__civvisBeta;
+  await setPace({paused:false});
+  assert.deepEqual(posts.at(-1), ['/pace', {paused:false}]);
+  assert.equal(pauseAtRead.get(state), 4);
+})().catch(error => { console.error(error); process.exitCode=1; });
+""")
 
     def test_the_map_then_the_panels_and_only_then_the_next_turn(self):
         self.run_page(r"""
@@ -184,6 +223,53 @@ for (let i = 0; i < 60; i++) {
 assert.equal(painted.length, 50);
 painted.forEach((line, i) => assert.equal(line, `panels, map, turn ${i + 1} complete, ask`));
 assert.equal(asked, painted.length + 1);
+""")
+
+    def test_a_slow_globe_moves_with_the_turn_and_gives_the_panels_the_next_picture(self):
+        self.run_page(cut("const WATCH_ANIMATION_SHARE =", "\n") + r"""
+window.__civvisBeta = {};
+worldTurnsAlone = true;
+const angles = [], costs = [], spinRunning = () => true;
+const advanceUserCameraMotion = now => angles.push(now);
+const noteDrawCost = ms => costs.push(ms);
+give = {trail: {}, pace: 0};
+Object.assign(specPending, give);
+drawCost = MAP = 28; PANELS = 18;
+turnCost = MAP + PANELS;
+const start = clock, reads = asked;
+assert.equal(refresh(), 'map');
+assert.equal(asked, reads);
+assert.equal(minis, 1);
+assert.equal(refresh(), 'panels, turn 1 complete, ask');
+assert.equal(globes, 0, 'the panels do not force a second map');
+assert.equal(asked, reads + 1);
+assert.deepEqual(costs, [28], 'the map cost is measured even without a second draw');
+assert.equal(refresh(), '', 'the two pictures together still have a budget');
+clock = start + 72; // 46 ms at 65%, earlier than 46 ms at 40%
+assert.equal(refresh(), 'map');
+assert.deepEqual(angles, [start, start + 72]);
+assert.equal(refresh(), 'panels, turn 2 complete, ask');
+assert.equal(asked, reads + 2);
+""")
+
+    def test_a_hand_or_a_stopped_globe_keeps_the_animation_time(self):
+        self.run_page(r"""
+window.__civvisBeta = {};
+worldTurnsAlone = true;
+let spinning = true;
+const spinRunning = () => spinning;
+const advanceUserCameraMotion = () => assert.fail('the hand owns the camera');
+give = {trail: {}, pace: 0};
+Object.assign(specPending, give);
+MAP = drawCost = 24; PANELS = 16; turnCost = 40;
+touching = true;
+const start = clock;
+assert.equal(refresh(), 'panels, map, turn 1 complete, ask');
+clock = start + 70;
+assert.equal(refresh(), '');
+touching = spinning = false;
+assert.equal(refresh(), '');
+assert.equal(refresh(), 'panels, map, turn 2 complete, ask');
 """)
 
     def test_a_turn_uses_this_refreshes_angle_and_the_globe_steps_only_once(self):
@@ -300,7 +386,7 @@ class TheRestOfThePage(unittest.TestCase):
         self.assertEqual(sorted(one), sorted(two))
         self.assertEqual([call for call in one if call not in ("draw", "drawMini")], two[2:])
         # Of three, the second draws what the other two leave out, and the tracker ahead of the standings.
-        self.assertIn("  draw(); if (!sidesOwed) drawMini();\n", function("paintTurnMapFirst"))
+        self.assertIn("  if (!sidesOwed) drawMini();\n", function("paintTurnMapFirst"))
         self.assertIn("  if (!sidesDrawn) { drawSoloHud(); drawSide(false); }\n", function("paintTurnPanels"))
         self.assertIn("  if (!trackerIsDrawn) drawVictoryTracker();\n", function("drawPlayerHud"))
         self.assertEqual(calls(function("paintTurnSides")), ["drawMini", "drawSoloHud", "drawSide", "drawVictoryTracker"])
