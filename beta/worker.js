@@ -73,6 +73,15 @@ const TOLD_EVERY_MS = 250;
 async function download(wasmUrl) {
   const from = engineFrom;
   engineFrom = null;
+  if (halves && halves.held && self.navigator.userAgentData) {
+    try {
+      const result = await joined(wasmUrl, halves.parts);
+      tell({ attempt: 0, done: true, joined: true });
+      return result;
+    } catch (_) {
+      // One of them has gone from the cache: they are taken as they come.
+    }
+  }
   if (halves && halves.start) {
     try {
       return await inHalves(wasmUrl, halves.start);
@@ -749,12 +758,28 @@ async function versionOf(bytes) {
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function patched(wasmUrl, from) {
+// This build's engine, run only if `bytes` are that: its address has the
+// SHA-256 of the file (`v`, beta/cache_bust.py).
+function wantedOf(wasmUrl) {
   const wanted = new URL(wasmUrl, self.location.href).searchParams.get("v") || "";
-  if (!/^[0-9a-f]{64}$/.test(wanted) || !self.crypto || !self.crypto.subtle ||
-      typeof DecompressionStream !== "function") {
-    throw new Error("a patched engine could not be checked here");
+  if (!/^[0-9a-f]{64}$/.test(wanted) || !self.crypto || !self.crypto.subtle) {
+    throw new Error("an engine made here could not be checked");
   }
+  return wanted;
+}
+
+// The whole engine out of its parts, which are all in the browser's cache. It
+// starts no sooner than they do, but it is the engine whose compiled code the
+// browser can keep ("compiled code, for the next visit").
+async function joined(wasmUrl, parts) {
+  const wanted = wantedOf(wasmUrl), bytes = await engineHeld(parts);
+  if (await versionOf(bytes) !== wanted) throw new Error("the joined engine is not this build's");
+  return WebAssembly.instantiate(bytes, {});
+}
+
+async function patched(wasmUrl, from) {
+  const wanted = wantedOf(wasmUrl);
+  if (typeof DecompressionStream !== "function") throw new Error("a difference could not be read here");
   tell({ attempt: 0, patching: true });
   let [old, sent] = await Promise.all([
     engineHeld(from.held),
@@ -783,7 +808,10 @@ async function patched(wasmUrl, from) {
 // (20 ms, nothing compiled twice), and what is compiled from then on is kept
 // as well. Read out of the cache or not at all. Not in Safari or Firefox: they
 // would compile it a second time, and neither has `userAgentData`. Nor of an
-// engine in parts, which is another module than the whole.
+// engine in parts, which is another module than the whole. So a first visit
+// leaves no code; the next finds all the parts in the cache, runs the whole
+// engine joined of them (`joined`) and has it fetched once it is idle; and every
+// visit after that has the code.
 let codeKept = null;
 async function keepCode(wasmUrl) {
   if (codeKept || !compiled || Array.isArray(compiled) || !self.navigator.userAgentData) return;
