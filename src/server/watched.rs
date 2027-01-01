@@ -109,6 +109,16 @@ impl Recent {
         }
     }
 
+    /// Keep the opening before the preview moves past it or is let go.
+    fn keep(&mut self, preview: &UnitPreview, game: &Game, journal: &Journal) {
+        if preview.opened && !self.partial && self.future.len() < Self::limit() {
+            let before = self.future.back().map_or(game, |round| &round.game);
+            if let Some(round) = preview.round(before, journal) {
+                self.future.push_back(round);
+            }
+        }
+    }
+
     fn clear(&mut self) {
         self.past.clear();
         self.future.clear();
@@ -139,15 +149,31 @@ struct UnitPreview {
 
 impl UnitPreview {
     fn new(session: &Session) -> Option<Self> {
-        let mut game = session.game.clone();
+        // A return trip can leave several complete rounds between the
+        // table and the end of its paths. Only play what lies beyond.
+        let future = &session.trail.recent.future;
+        let (game, seats, census, journal) = match future.back() {
+            Some(last) => (&last.game, &last.seats, &last.census, &last.journal),
+            None => (
+                &session.game,
+                &session.ais,
+                &session.simultaneous_census,
+                &session.journal,
+            ),
+        };
+        let mut game = game.clone();
         game.chronicle.unit_move_trails = Default::default();
-        let journal = session.journal.branch();
+        let journal = journal.branch();
         Some(Self {
             game,
-            seats: seated(&session.ais, &journal)?,
-            census: session.simultaneous_census.clone(),
+            seats: seated(seats, &journal)?,
+            census: census.clone(),
             journal,
-            paths: VecDeque::new(),
+            paths: future
+                .iter()
+                .flat_map(|round| &round.paths)
+                .cloned()
+                .collect(),
             said: VecDeque::new(),
             opened: false,
         })
@@ -317,13 +343,7 @@ impl Session {
             // Longer paths cross several openings. Save each one just
             // before playing past it, so a five-turn view still plays
             // only one new round when the table advances.
-            let recent = &mut self.trail.recent;
-            if preview.opened && !recent.partial && recent.future.len() < Recent::limit() {
-                let before = recent.future.back().map_or(&self.game, |round| &round.game);
-                if let Some(round) = preview.round(before, &self.journal) {
-                    recent.future.push_back(round);
-                }
-            }
+            self.trail.recent.keep(preview, &self.game, &self.journal);
             let at = preview.cursor();
             Self::play_seat(
                 &mut preview.game,
@@ -661,7 +681,11 @@ impl Session {
         if count > self.trail.recent.past.len() {
             return false;
         }
-        self.trail.preview = None;
+        // The last round of the visible paths is still on the rolling
+        // copy. Keep it too, or a return to this picture plays it again.
+        if let Some(preview) = self.trail.preview.take() {
+            self.trail.recent.keep(&preview, &self.game, &self.journal);
+        }
         for _ in 0..count {
             let mut round = self.trail.recent.past.pop_back().unwrap();
             round.exchange(self);
