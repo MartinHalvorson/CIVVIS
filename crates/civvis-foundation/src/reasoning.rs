@@ -236,6 +236,34 @@ impl Log {
     }
 }
 
+impl Log {
+    /// Put a thought at the end of the ring, under the next id.
+    fn keep(&mut self, thought: Thought) {
+        self.thoughts.push_back(Thought {
+            id: self.next_id,
+            ..thought
+        });
+        self.next_id += 1;
+        while self.thoughts.len() > RING_CAPACITY {
+            self.thoughts.pop_front();
+            self.dropped += 1;
+        }
+    }
+
+    /// An empty log at the same point of the same turn, but for what has been
+    /// said in it.
+    fn clock(&self) -> Log {
+        Log {
+            turn: self.turn,
+            player: self.player,
+            spent_this_turn: self.spent_this_turn,
+            truncated: self.truncated,
+            ceiling: self.ceiling,
+            ..Log::default()
+        }
+    }
+}
+
 impl Default for Log {
     fn default() -> Log {
         Log {
@@ -382,7 +410,7 @@ impl Journal {
         }
         log.spent_this_turn += 1;
         let thought = Thought {
-            id: log.next_id,
+            id: 0,
             turn: log.turn,
             player: log.player,
             topic,
@@ -391,12 +419,7 @@ impl Journal {
             detail,
             focus,
         };
-        log.next_id += 1;
-        log.thoughts.push_back(thought);
-        while log.thoughts.len() > RING_CAPACITY {
-            log.thoughts.pop_front();
-            log.dropped += 1;
-        }
+        log.keep(thought);
     }
 
     /// Everything recorded after `cursor`, the cursor to ask with next time,
@@ -445,6 +468,60 @@ impl Journal {
         let Ok(mut log) = log.lock() else { return };
         let kept = log.thoughts.partition_point(|thought| thought.turn < turn);
         log.thoughts.truncate(kept);
+    }
+
+    /// A log of its own that goes on as this one would, for agents who play
+    /// ahead of the game on the table. What is thought there is no part of
+    /// this record until the game gets that far ([`Journal::join`]). Silent
+    /// when this one is.
+    pub fn branch(&self) -> Journal {
+        let Some(log) = &self.0 else {
+            return Journal::default();
+        };
+        let Ok(log) = log.lock() else {
+            return Journal::default();
+        };
+        Journal(Some(Arc::new(Mutex::new(Log {
+            said: log.said.clone(),
+            ..log.clock()
+        }))))
+    }
+
+    /// Everything held, taken out of the log: the thoughts in order, and how
+    /// many turns were cut short since this was last asked.
+    pub fn take(&self) -> (Vec<Thought>, u64) {
+        let Some(log) = &self.0 else {
+            return Default::default();
+        };
+        let Ok(mut log) = log.lock() else {
+            return Default::default();
+        };
+        let cut = std::mem::take(&mut log.truncated_turns);
+        (log.thoughts.drain(..).collect(), cut)
+    }
+
+    /// The game has got to where `ahead` ([`Journal::branch`]) had: what was
+    /// thought on the way ([`Journal::take`]) is said here, under the next ids
+    /// of this record, and it goes on from where that one stands.
+    pub fn join(&self, ahead: &Journal, thoughts: impl IntoIterator<Item = Thought>, cut: u64) {
+        let (Some(log), Some(ahead)) = (&self.0, &ahead.0) else {
+            return;
+        };
+        let (Ok(mut log), Ok(ahead)) = (log.lock(), ahead.lock()) else {
+            return;
+        };
+        for thought in thoughts {
+            log.keep(thought);
+        }
+        let said = ahead.said.clone();
+        *log = Log {
+            next_id: log.next_id,
+            dropped: log.dropped,
+            truncated_turns: log.truncated_turns + cut,
+            thoughts: std::mem::take(&mut log.thoughts),
+            said,
+            ..ahead.clock()
+        };
     }
 
     /// How many thoughts the log is currently holding.
@@ -568,6 +645,46 @@ mod tests {
         assert!(!rollout.is_recording());
         assert_eq!(journal.len(), 1);
         assert_eq!(journal.since(0).thoughts[0].headline, "the world");
+    }
+
+    #[test]
+    fn what_was_thought_ahead_joins_the_record_as_if_thought_here() {
+        let (journal, plain) = (Journal::recording(), Journal::recording());
+        let opening = |journal: &Journal| {
+            journal.begin_turn(1, 0);
+            think!(journal, Cities, Detail, "a granary");
+        };
+        // The rest of that seat's turn, and another's that is cut short.
+        let rest = |journal: &Journal| {
+            think!(journal, Cities, Detail, "a granary");
+            think!(journal, Cities, Detail, "a monument");
+            journal.begin_turn(1, 1);
+            for order in 0..=TURN_BUDGET {
+                think!(journal, Military, Detail, "order {order}");
+            }
+        };
+        let after = |journal: &Journal| {
+            think!(journal, Military, Detail, "one more for that seat");
+            journal.begin_turn(2, 0);
+            think!(journal, Cities, Detail, "a granary");
+        };
+        opening(&journal);
+        opening(&plain);
+        let ahead = journal.branch();
+        assert!(ahead.is_empty());
+        rest(&ahead);
+        rest(&plain);
+        assert_eq!(journal.len(), 1, "it is not here before the game is");
+        let (thoughts, cut) = ahead.take();
+        assert!(ahead.is_empty());
+        journal.join(&ahead, thoughts, cut);
+        assert_eq!(journal.since(0), plain.since(0));
+        after(&journal);
+        after(&plain);
+        assert_eq!(journal.since(0), plain.since(0));
+        assert!(ahead.is_empty(), "nobody writes there for this one");
+        // A silent journal has nothing to branch.
+        assert!(!Journal::default().branch().is_recording());
     }
 
     #[test]

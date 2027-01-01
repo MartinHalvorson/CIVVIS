@@ -272,7 +272,7 @@ to be movable.
 | `beta/bake_openings_test.py` | Holds that nothing in the bake or in `shim.js` records a turn or hands one over, the other pages' worlds to the requests `shim.js` posts for them, the watched page's to the eyes it is seen through, and the brotli copies to their files' text. Needs node; no browser, no network. |
 | `beta/engine_delta.mjs` | Writes, at publish, what turns each engine the site has lately served into this lane's, so a browser that holds one downloads the difference in place of the engine, and what turns it into the engine's first part, on which the world plays sooner. `publish.sh` runs it; `CIVVIS_ENGINE_DELTAS=0` leaves it out. |
 | `beta/engine_delta_test.py` | Holds the differences' format (read forwards by `worker.js` itself, backwards by the publisher) and the carrying of a site's engines from build to build. Needs node; no browser, no network. |
-| `beta/engine_halves.mjs` | Writes, at publish, the lane's engine a second time in four parts: a first visit's world plays once the first is in, and the others are fetched behind it, each as the difference from those before. (A lane of an older revision gets three or two, of whole functions.) Which code goes first is counted on the baked worlds. `publish.sh` runs it; `CIVVIS_ENGINE_HALVES=0` leaves it out. |
+| `beta/engine_halves.mjs` | Writes, at publish, the lane's engine a second time in five parts: a first visit's world plays once the first is in, and the others are fetched behind it, each as the difference from those before. The first is in three stages in one file, and the world is made on the first of those while the rest is on its way. (A lane of an older revision gets it in one, or four parts, or three or two of whole functions.) Which code goes first is counted on the baked worlds. `publish.sh` runs it; `CIVVIS_ENGINE_HALVES=0` leaves it out. |
 | `beta/engine_halves_test.py` | Holds, on a small engine of its own, that the parts answer what the engine answers (before the others are in, while they are waited for, after, and when they cannot be had) and make the engine again byte for byte. Needs node; no browser, no network. |
 | `beta/slow_line.py` | A rate-limited relay to the real site, for timing a start as a slow line sees it: the site's own server decides the order, which a browser's throttle cannot show. |
 | `beta/slow_line_test.py` | Holds the relay to its rate and to being one line: two downloads at once share it. No browser, no network. |
@@ -350,8 +350,14 @@ world from the baked answers. The engine is still asked for its world, in the
 same order, so the world it builds is the one on screen, and the next turn is
 its own; it is asked for the rules only if the file does not bring them. The
 gene program, which one closed panel shows, is the engine's to say. So a first visit after each publish shows one of that build's 8
-worlds; once the engine is in the browser's cache, which a returning visit
-loads in well under a second anyway, every world is new again.
+worlds; once the engine is in the browser's cache, every world is new again.
+A visit back draws its world as soon, since the visit before had it made: eight
+seconds after a world plays, a second engine on a thread of its own is asked for
+the opening of a new seed, and the answers are kept in the browser
+(`makeNextWorld` in `shim.js`; Cache Storage, 3.5 MB, one world). It is drawn
+once, by a page of the same build on the same settings, and the engine makes
+that world too, as it does with one of the bank. A visit that finds none, since
+the one before was shorter than that, waits for its engine.
 
 **What a start waits for, and in what order.** The engine is four fifths of
 a first visit's bytes and the first frame needs none of it, so the rest is
@@ -504,46 +510,64 @@ to 2s before the sim starts"):
   is fetched once the page is idle, at the browser's lowest priority, so the
   visit after finds it in the cache with its compiled code; until it has,
   a visit patches again from files it already has. The publisher learns the
-  older engines from the site alone: beside each difference lie the bytes of
-  the old engine it does not use (`<engine>.gaps.gz`, which no browser asks
-  for), so the live engine and the two give the old engine back, and each
-  build takes its differences from the last eight engines of each lane,
-  within 8 MB. An engine that cannot be read back is out of that past for
+  older engines from the site alone: they lie beside the differences
+  (`<engine>.engine.gz`, 6 MB, which no browser asks for), the last twelve of
+  the front page, three days, and the last four of the test lane. A build has
+  the whole differences from the newest of them, within 8 MB. An engine's file
+  is the same in every build, so it is uploaded once. One that cannot be read
+  back is out of that past for
   good, so it is a warning on the run. `engine_delta_test.py` holds the format
   and the carrying from build to build; `engine_download_test.py` the
   browser's half; `verify.py` that the table, the files and the index agree.
 - **A visit back after an update plays on a difference to the first part.**
   A whole difference is as much to wait for as the first part below: 2.0 MB
   of either from one build of the front page to the next (2026-12-31). So
-  each older engine has two more differences beside its own: what turns it
-  into this build's first part (`<engine>.first.bin.gz`, 0.9 MB), and what
-  turns those two into an engine with all the rest that goes on from there
-  (`<engine>.second.bin.gz`, 1.4 MB). The shim's table of them is
+  each older engine has three more differences beside its own: what turns it
+  into this build's first part (`<engine>.first.bin.gz`, 0.7 MB), what turns
+  those two into the second (`<engine>.second.bin.gz`, 0.4 MB), and into an
+  engine with all the rest that goes on from there (`<engine>.third.bin.gz`,
+  1.4 MB). The shim's table of them is
   `ENGINE_STARTS`, and the engine's thread is given them as `start` beside
-  the parts. It runs neither unless its SHA-256 is the one in the table; if
+  the parts. It runs none unless its SHA-256 is the one in the table; if
   the old engine is gone from the cache or a difference is not there, the
   visit goes on as a first one. The whole engine is fetched afterwards, as
   above. A page that opens on no baked world takes the whole difference.
-- **A first visit plays on the first of the engine's four parts.** Its world
+- **So does a visit back after days.** An engine too old for a whole
+  difference has the one to the first part alone (`ENGINE_FIRSTS`; 0.9 to
+  1.1 MB, where the first part is 1.7), and the visit goes on with the parts
+  below. It then lacks nothing of those but the first, which is fetched once
+  the page is idle in place of the whole engine.
+- **A first visit plays on the first of the engine's five parts.** Its world
   was drawn in a second or two and then stood still until all of the engine
-  was in, and of its code a world's first thirty turns run little more than a
-  quarter. `engine_halves.mjs` writes the engine a second time
+  was in, and of its code a world's first ten turns run little more than a
+  fifth. `engine_halves.mjs` writes the engine a second time
   (`assets/engine-halves/`); `civvis.wasm` stays what it was. The first part
   is the engine with everything left out that no opening runs in those turns.
-  The second is an engine on the memory of the first, with whole functions,
-  and the game goes over to it for good; the third takes a baked world from
-  turn 50 to turn 100 and the fourth has the rest. Each after the first is
+  Its file has three stages, one after the other, and `worker.js` reads it as
+  it comes: when 0.8 MB of 1.8 are in it makes the world, at 1.4 the world
+  takes its first turns, and nothing on the page starts before that. On those
+  two only what an opening's page asks by itself is asked (`OPENS`); a press,
+  or another page of the site, waits for the third, which is all of the part.
+  The second is an engine on the memory of the first, with what the openings
+  run by turn 30, and the game goes over to it, unless the third is as good
+  as in: that one has whole functions, and the game stays on it for good. The
+  fourth takes a baked world from turn 50 to turn 100 and the fifth has the
+  rest. Each after the first is
   sent as the difference from those before it. The world plays from the
   moment the first is in, and `worker.js` puts the others in as they come. A
   watched world does not run ahead of them: the turns it can still take are
-  spread over the time the next part needs. Should something left out be
+  spread over the time the next stage or part needs. Should something left out be
   wanted sooner (another map, a press on something no opening uses), the
   engine stops where it would be and nothing is answered: the request waits
   for the rest, and a new engine is asked everything again, which comes to the
   same place. If a
   part cannot be had, the whole engine is fetched in its place. A browser that
   has all the parts has the engine (`civvis-engine-parts`), and the next build
-  comes to it as a difference like any other. Only a visit that opens on a
+  comes to it as a difference like any other. Its next visit to the same build
+  joins them to the whole engine again (`joined`, in Chromium), and has that
+  fetched once the page is idle, as after a difference: the browser keeps
+  compiled code only for a file it was sent, and from the third visit on it is
+  there. Only a visit that opens on a
   baked world starts so, and not CIVVIS: Moneyball, which copies its engine
   before it shows a figure. `engine_halves_test.py` holds the parts,
   `shim_test.py` the page's half, `verify.py` the files.

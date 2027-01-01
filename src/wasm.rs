@@ -177,6 +177,12 @@ fn advance_one_frame(session: &mut Session, held: SpectatorFrame) -> u64 {
     }
     let pace = PACE.with(Cell::get);
     let mut budget: u64 = 0;
+    // A page that shows where the units go next has had this turn played for
+    // it, with the last one's answer.
+    if pace == 0 && session.take_turn_ahead() {
+        FRAME_SEQUENCE.with(|sequence| sequence.set(sequence.get().wrapping_add(1)));
+        return budget;
+    }
     // A turn is one step per seat, so the frame is normally a round away. The
     // cap is not a policy, only a promise that a seat which somehow never
     // completes returns control to the page instead of hanging the tab; it
@@ -459,6 +465,7 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
                 crate::obs::with_whole_map_as_text(held_marks, places, sight_from_tiles, || {
                     session.state()
                 });
+            session.add_unit_paths(target, &mut o);
             if query_value(target, "planet") == Some("1") {
                 if let Some(geometry) = crate::obs::planet_geometry(&session.game) {
                     o["map"]["planet"] = geometry;

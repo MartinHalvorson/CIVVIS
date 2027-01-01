@@ -152,6 +152,53 @@ fn the_ship_stops_when_the_city_it_left_from_falls() {
     assert_eq!(game.exoplanet_speed(0), 1.0);
 }
 
+/// Pillage the Spaceport of `city`, or repair it.
+fn pillage_the_pad(game: &mut Game, city: u32, pillaged: bool) {
+    let pad = game.cities[&city]
+        .districts
+        .0
+        .iter()
+        .find(|(district, _)| **district == crate::name!("spaceport"))
+        .map(|(_, positions)| positions[0])
+        .unwrap();
+    game.map.tiles.get_mut(&pad).unwrap().pillaged = pillaged;
+}
+
+/// Live rhai5-ffa-20261231T135110Z, under BBG: Scotland's Spaceport was pillaged on turn
+/// 157 and Rome's on 163, in cities they still held, and both ships stood still from there.
+#[test]
+fn a_pillaged_spaceport_stops_the_ship_under_bbg_and_a_repair_starts_it_again() {
+    for (base, stopped) in [
+        (crate::setup::BaseRuleset::Bbg, 0.0),
+        (crate::setup::BaseRuleset::Civ6, 3.0),
+    ] {
+        let (mut game, city) = launched();
+        game.base_ruleset = base;
+        game.players[0].science_projects.clear();
+        for done in [
+            "launch_earth_satellite",
+            "launch_moon_landing",
+            "launch_mars_colony",
+        ] {
+            game.players[0].science_projects.insert(done.to_string());
+        }
+        power_the_city(&mut game, city);
+        for project in [
+            "exoplanet_expedition",
+            "lagrange_laser_station",
+            "terrestrial_laser_station",
+        ] {
+            assert!(game.complete_item(0, city, &station(project)));
+        }
+        game.process_power(0);
+        assert_eq!(game.exoplanet_speed(0), 3.0, "{base:?}");
+        pillage_the_pad(&mut game, city, true);
+        assert_eq!(game.exoplanet_speed(0), stopped, "{base:?}");
+        pillage_the_pad(&mut game, city, false);
+        assert_eq!(game.exoplanet_speed(0), 3.0, "{base:?}");
+    }
+}
+
 /// The signal the Science endgame reads to run Industrial Zone Logistics in a
 /// dark pad. Native boards compute it as the host reports it on a live board.
 #[test]

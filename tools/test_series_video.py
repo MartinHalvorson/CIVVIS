@@ -50,6 +50,60 @@ def journal(folder, *rows):
 
 
 class Cut(unittest.TestCase):
+    def test_highlight_space_uses_selected_time_at_double_rate_including_cards(self):
+        spans = [(11, 121), (22000, 22500)]
+        cards = [{"kind": kind} for kind in ("before", "settings", "lineup", "after")]
+        # 610 seconds of play, 36 in the opening and record, two recaps of 12.
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for single, copies in ((True, 1.2), (False, 2)):
+                work = folder / "video"
+                work.mkdir(exist_ok=True)
+                prior = work / "plan.json"
+                prior.write_text("previous cut")
+                need = 3_000_000_000 + copies * 670 * 16_000_000 / 8
+                with patch.object(video.shutil, "disk_usage", return_value=SimpleNamespace(free=need - 1)):
+                    with self.assertRaisesRegex(SystemExit, "GB free"):
+                        video.prepare_video(work, spans, one_copy=single, highlights=True, cards=cards, recaps=2)
+                    self.assertEqual(prior.read_text(), "previous cut")
+                with patch.object(video.shutil, "disk_usage", return_value=SimpleNamespace(free=need)):
+                    with self.assertRaisesRegex(SystemExit, "GB free"):
+                        video.prepare_video(work, [(0, 22500)], one_copy=single)
+                    self.assertTrue(prior.exists())
+                    video.prepare_video(work, spans, one_copy=single, highlights=True, cards=cards, recaps=2)
+                    self.assertEqual(list(work.iterdir()), [])
+
+    def test_highlights_only_replay_the_map_changes_up_to_each_selected_picture(self):
+        store = video.Highlights()
+        town = {"x": 5, "y": 2, "owner": "Rome"}
+        seat = {"name": "Inca", "techs": 7}
+        store.add({"turn": 1, "width": 84, "plots": [town]}, Path("0"))
+        store.add({"turn": 2, "plots": [], "rows": [seat]}, Path("1"))
+        seat["techs"] = 10
+        town["owner"] = "Inca"
+        store.add({"turn": 3, "plots": [town, {"x": 7, "y": 5}]}, Path("2"))
+        store.add({"turn": 4, "plots": [], "rows": [seat], "orders": ["move"]}, Path("3"))
+        store.add({"turn": 5, "plots": [{"x": 8, "y": 2}]}, Path("4"))
+        # One picture can span a cut and an order can add a third field.
+        play = [{"panels": [[0, "1"]]}, {"panels": [[2, "1"], [3, "3", True]]}]
+        with patch.object(video, "Page") as page:
+            store.paint(play)
+        rendered = [call.args for call in page.return_value.draw.call_args_list]
+        self.assertEqual([str(p) for _, p in rendered], ["1", "3"])
+        first, last = [s for s, _ in rendered]
+        self.assertEqual(first["plots"], [{"x": 5, "y": 2, "owner": "Rome"}])
+        self.assertEqual(first["rows"][0]["techs"], 7)
+        self.assertEqual(last["rows"][0]["techs"], 10)
+        self.assertEqual(last["plots"], [town, {"x": 7, "y": 5}])
+        self.assertEqual(last["orders"], ["move"])
+        self.assertEqual(first["width"], 84)
+        page.return_value.close.assert_called_once()
+
+    def test_a_missing_highlight_picture_stops_before_encoding(self):
+        with patch.object(video, "Page") as page, self.assertRaisesRegex(ValueError, "panel"):
+            video.Highlights().paint([{"panels": [[0, "missing"]]}])
+        page.return_value.close.assert_called_once()
+
     def test_a_long_wait_is_cut_down_and_a_short_one_stays(self):
         self.assertEqual(video.lively([0, 3, 6, 100, 104], keep=4), [(0, 8), (98, 104)])
 
@@ -343,6 +397,25 @@ class FieldReports(unittest.TestCase):
             for t in turns for i, (_, civ) in enumerate(LEADERS)))
         return stats
 
+    def test_diplomacy_requires_the_same_draw_and_a_complete_single_game(self):
+        log = self.write(self.run, [1, 9]).with_name("DiplomacySummary.csv")
+        header = "Game Turn, Initiator, Recipient, Action, Details\n"
+        start, war, end = "1, 63, 0, At War, Surprise\n", "5, 1, 0, At War, Formal\n", "9, 2, 0, Met, \n"
+        history = header + start + war + "6, 0, 1, Peace, \n6, 1, 0, At War, Surprise\n" + end
+        log.write_text(history)
+        self.assertEqual(video.war_log(self.board, [self.run]), {5: {(0, 1): [True]}, 6: {(0, 1): [False, True]}})
+        self.assertIsNone(video.war_log(self.board, [self.run, self.run]))
+        for rows in [start + war, war + end, start + war + war + end, start + war + start + end, start + war + "9, 1, 0",
+                     start + "x, 1, 0, Peace, \n" + end, start + "3, 1, 0, Peace, \n" + end]:
+            log.write_text(header + rows)
+            self.assertIsNone(video.war_log(self.board, [self.run]))
+        log.write_text(history)
+        self.board.who[1] = LEADERS[2]
+        self.assertIsNone(video.war_log(self.board, [self.run]))
+        self.board.who[1] = LEADERS[1]
+        self.board.table.won = None
+        self.assertIsNone(video.war_log(self.board, [self.run]))
+
     def test_both_sides_use_the_same_completed_round_and_no_copies_of_corps(self):
         self.write(self.run, [1, 2, 3])
         reports = video.field_reports(self.board, [self.run])
@@ -534,6 +607,39 @@ class News(unittest.TestCase):
     def said(self):
         return [line["text"] for line in self.board.news]
 
+    def test_a_defeated_seat_leaves_the_map_but_can_still_lose_a_named_city(self):
+        # Series 5 Game 12 kept drawing eleven Japanese units and a city after turn 166.
+        town = city("Kawa", 5, 0)
+        self.board.take(0, state(166, [town], [rival(1, units=[dict(id=8, x=1, y=2)])],
+                                 units=[dict(id=7, x=4, y=3)]))
+        self.board.take(2, state(166, [], units=[dict(id=10, x=2, y=3)]))
+        before = self.board.shot()
+        self.assertEqual(sorted(u["o"] for u in before["units"]), [0, 1, 2])
+        self.assertIn(0, before["colors"])
+        self.board.take(0, {"kind": "defeat", "player": 0, "turn": 166})
+        after = self.board.shot()
+        self.assertEqual([u["o"] for u in after["units"]], [2])
+        self.assertEqual(after["cities"], [])
+        self.assertNotIn(0, after["colors"])  # The page caches earlier terrain.
+        self.assertEqual(len(after["rows"]), 3)
+        self.assertTrue(after["rows"][-1]["gone"])
+        self.assertEqual(after["rows"][-1]["colors"], before["colors"][0])
+        self.board.take(2, state(167, [], [rival(1, [town], units=[dict(id=8, x=4, y=5)])]))
+        fresh = self.board.shot()
+        self.assertEqual([(c["name"], c["o"]) for c in fresh["cities"]], [("Kawa", 1)])
+        self.assertEqual(fresh["units"], [dict(x=4, y=5, o=1)])
+        self.assertEqual(self.said(), ["Zulu is eliminated", "Germany takes Kawa from Zulu"])
+
+    def test_defeated_rivals_leave_the_map_even_if_an_observer_remembers_them(self):
+        rival_report = rival(1, [city("Bonn", 7, 1)], units=[dict(id=3, x=5, y=1)])
+        self.board.take(0, state(5, [], [rival_report]))
+        self.board.take(2, {"kind": "defeat", "turn": 5, "player": 1})
+        self.board.take(2, state(6, [], [rival_report]))
+        shot = self.board.shot()
+        self.assertNotIn(1, shot["colors"])
+        self.assertEqual(shot["units"], [])
+        self.assertEqual(shot["cities"], [])
+
     def test_first_sighting_of_a_small_rival_city_is_not_a_founding_date(self):
         # In Series 5 Game 11 a city first seen on turn 123 had production on turn 96.
         self.board.take(0, state(122, [], [rival(1)]))
@@ -562,6 +668,28 @@ class News(unittest.TestCase):
         self.board.take(0, state(49, []))
         self.board.take(0, state(50, [city("Ratumacos", 4, 0, pop=2)]))
         self.assertEqual(self.said(), ["Zulu founds Ratumacos"])
+
+    def test_gathering_storm_uses_the_whole_tree_even_when_the_future_stayed_hidden(self):
+        # Series 5 Game 11 ended with just 70 technologies and 57 civics revealed.
+        seat = dict(kind="seat", local_player=0, ruleset="RULESET_EXPANSION_2", modes=[],
+                    rival_mods=["7c2356d0-dec0-476d-9e7b-02d697dde6b2"])
+        trees = tuple(len(json.loads((video.ROOT / "data" / (key + ".json")).read_text())) for key in ("techs", "civics"))
+        for change, standard in [({}, True), ({"rival_mods": []}, True), ({"ruleset": "RULESET_STANDARD"}, False),
+                                 ({"modes": ["GAMEMODE_RANDOM"]}, False), ({"rival_mods": ["unknown"]}, False),
+                                 ({"modes": None}, False)]:
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as folder:
+                board = video.Board(table(Path(folder)))
+                board.introduce(seat)
+                board.introduce({**seat, **change})
+                board.introduce(seat)
+                board.introduce(state(1, [], research_tree=[{}] * 70, civic_tree=[{}] * 57))
+                panel = board.shot()
+                self.assertEqual((panel["techTotal"], panel["civicTotal"]), trees if standard else (70, 57))
+                self.assertEqual(panel["fullTrees"], standard)
+                board.introduce(state(2, [], research_tree=[{}] * 81))
+                panel = board.shot()
+                self.assertFalse(panel["fullTrees"])
+                self.assertEqual(panel["techTotal"], 81)
 
     def test_tracker_uses_the_host_scale_and_world_rankings(self):
         self.board.introduce(state(1, [], research_tree=[{}] * 77, civic_tree=[{}] * 57))
@@ -610,6 +738,31 @@ class News(unittest.TestCase):
         self.board.take(0, state(31, []))
         self.board.take(2, state(32, [], [rival(1, [city("Kawa", 5, 0)])]))
         self.assertEqual(self.said(), ["Zulu loses Kawa"])
+
+    def test_finished_log_waits_for_contact_or_a_completed_turn(self):
+        self.board.treaties = {5: {(0, 1): [True]}, 6: {(0, 1): [False, True]}}
+        self.board.take(0, state(5, [], [rival(1, at_war=False)]))
+        self.assertEqual(self.said(), [])
+        self.board.take(0, state(5, [], [rival(1, at_war=True)]))
+        self.assertEqual(self.said(), ["War: Zulu and Germany"])
+        self.board.take(2, state(6, [], [rival(1, at_war_with=[])]))
+        self.assertEqual(self.board.wars, {(0, 1)})
+        self.assertEqual(len(self.said()), 1)
+        self.board.take(0, state(7, [], [rival(1, at_war=True)]))
+        self.assertEqual([(r["turn"], r["kind"]) for r in self.board.news], [(5, "war"), (6, "peace"), (6, "war")])
+        self.assertEqual(self.board.wars, {(0, 1)})
+
+    def test_fresh_reports_can_see_both_changes_and_a_third_party(self):
+        self.board.treaties = {2: {(1, 2): [True, False], (0, 2): [True]}}
+        self.board.take(0, state(2, [], [rival(1, at_war_with=[2]), rival(2, at_war=False)]))
+        self.assertEqual(self.board.wars, {(1, 2)})
+        self.board.take(2, state(2, [], [rival(1, at_war=False)]))
+        self.assertEqual(self.board.wars, set())
+        self.board.settle_wars(2)
+        self.assertEqual(self.board.wars, {(0, 2)})
+        self.board.take(-1, {"kind": "defeat", "player": 2})
+        self.assertEqual(self.board.wars, set())
+        self.assertEqual([r["kind"] for r in self.board.news], ["war", "peace", "war", "war"])
 
     def test_war_and_peace(self):
         self.board.take(0, state(10, [], [rival(1)]))
@@ -918,6 +1071,36 @@ assert.deepEqual(recapSummary({turn: 25, since: 0, count: {}, cityTotal: 1}), ['
 """, text=True, capture_output=True, timeout=15)
         self.assertEqual(run.returncode, 0, run.stderr)
 
+    @unittest.skipUnless(shutil.which("node"), "needs Node to check the ranking columns")
+    def test_recap_status_leaves_room_for_the_player_and_rank_change(self):
+        script = Path(video.__file__).with_name("series_cards.html").read_text().split("<script>")[1].split("</script>")[0]
+        run = subprocess.run(["node", "-"], input="""
+const document = {querySelector: () => ({getContext: () => ({
+  beginPath(){}, arc(){}, stroke(){}, fill(){}, roundRect(){}, fillRect(){}
+})})};
+""" + script + """
+const assert = require('node:assert/strict');
+trend = () => {};
+for (const over of [true, false]) {
+  const ranking = [{gone:true}, {met:false}, {met:true,score:1234,moved:2}].map(
+    row => ({...row, name:'Japan', side:'CIVVIS', colors:['white','red']}));
+  const rows = [];
+  text = (x,y,label,size,color,weight,align,width=1700) => {
+    if (label === 'Japan') rows.push({y, cells:[]});
+    if (rows.length && rows.at(-1).y === y)
+      rows.at(-1).cells.push([label, align === 'right' ? x-width : x, align === 'right' ? x : x+width]);
+  };
+  recap({turn:173, over, count:{}, ranking, races:[], events:[]});
+  assert.equal(rows.length,3);
+  for (const [index,{cells}] of rows.entries()) {
+    assert.deepEqual(cells.slice(0,3).map(c=>c[0]), ['Japan','CIVVIS',['eliminated','not met',1234][index]]);
+    for (let i=1; i<cells.length; i++) assert.ok(cells[i][1] - cells[i-1][2] >= 8, JSON.stringify(cells));
+  }
+  assert.equal(rows[2].cells.length,over?3:4);
+}
+""", text=True, capture_output=True, timeout=15)
+        self.assertEqual(run.returncode, 0, run.stderr)
+
     def test_progress_and_ties_follow_the_tracker_in_recaps(self):
         story = video.Story({0: "CIVVIS", 1: "RHAI"})
 
@@ -931,6 +1114,17 @@ assert.deepEqual(recapSummary({turn: 25, since: 0, count: {}, cityTotal: 1}), ['
         self.assertEqual(leader({"launches": 2, "spaceMilestone": "Moon"}, {"techs": 70}), ("P0", "Moon  2/4"))
         self.assertEqual(leader({"launched": True}, {"launches": 3}), ("P0", "Expedition launched"))
         self.assertEqual(leader({"distance": 10, "speed": 2}, {}), ("P0", "10 ly  +2 ly/t"))
+        trip = {"distance": 2, "goal": 25, "speed": 0}
+        self.assertEqual(leader(trip, {}), ("P0", "2/25 ly  0 ly/t  Stalled"))
+        moving = {"launched": True, "distance": 0, "goal": 25, "speed": 1}
+        self.assertEqual(leader(trip, moving), ("P1", "0/25 ly  +1 ly/t"))
+        self.assertEqual(leader(trip | {"distance": 25}, moving)[0], "P0")
+        self.assertEqual(leader(trip, moving | {"speed": None})[0], "P0")
+        self.assertEqual(leader(trip, {"launches": 3, "techs": 77})[0], "P0")
+        self.assertEqual(leader(trip | {"speed": 1}, moving | {"speed": 5})[0], "P0")
+        for update in ({"speed": None}, {"distance": 0, "launched": True}, {"distance": 25},
+                       {"goal": None}, {"speed": 1}):
+            self.assertNotIn("Stalled", leader(trip | update, {})[1])
         fast = {"launches": 4, "distance": 12, "goal": 25, "speed": 7}
         self.assertEqual(leader({"launches": 4, "distance": 6, "goal": 25}, fast), ("P1", "12/25 ly  +7 ly/t"))
         self.assertEqual(leader({"techs": 70}, {"distance": 8, "goal": 25}), ("P1", "8/25 ly"))
@@ -1086,6 +1280,12 @@ const labels = (rows, cities) => civLabels(civSites({rows, cities}), (x, y) => [
 """ + check, text=True, capture_output=True, timeout=15)
         self.assertEqual(run.returncode, 0, run.stderr)
 
+    def test_disabled_victory_still_allows_diplomacy(self):
+        self.check_map("""
+assert.equal(victoryRule({diplomatic: false}), 'Diplomatic victory off');
+assert.equal(victoryRule({diplomatic: true}), 'Diplomatic victory on');
+""")
+
     def test_notices_distinguish_the_tiles_and_omit_unknown_destinations(self):
         self.check_map("""
 const move = {pid: 6, turn: 76, text: 'Scout moves 1 tile'};
@@ -1118,6 +1318,12 @@ const row = {...civ(0, 'Mali'), colors: ['#eeddaa'], techs: 76, launches: 4, lau
 const s = {rows: [row, {...row, id: 1, name: 'Unknown', met: false}, {...row, id: 2, name: 'Gone', gone: true}],
   cityTotal: 80, techTotal: 77, civicTotal: 57, turn: 139, max: 250};
 const late = tracker(s);
+const full = tracker({...s, civicTotal: 61, fullTrees: true});
+for (const title of ['TECHS /77 · SPACE RACE', 'CIVICS /61 · TOURISTS']) {
+  assert.ok(full.includes(title), title);
+  assert.ok(!late.includes(title));
+}
+assert.ok(!late.includes('CIVICS /57'));
 for (const value of ['12/25 ly', '+7 ly/t', 'width:48%', '152/274', '~11t', '35%', '2/3', '20%', '1/3', 'MILITARY'])
   assert.ok(late.includes(value), value);
 for (const value of ['Unknown', 'Gone', 'NaN', 'DIPLOMACY']) assert.ok(!late.includes(value));
@@ -1160,7 +1366,22 @@ for (const diplomatic of [false, true]) {
   assert.ok(html.includes('12/25 ly') && html.includes('+7 ly/t') && html.includes('~2t'));
 }
 const single = (data, over = null) => tracker({...s, rows: [{...rows[0], ...data}], over});
+// Game 12 turn 168. Three stopped ships previously pushed Australia off screen.
+const ships = rows.map((r,i) => ({...r, distance:[6,2,1,1,0][i], speed:[0,0,0,2,1][i]}));
+const ranking = (data) => tracker({...s, rows:data}).split('CULTURE')[0].match(/Player [0-9]/g);
+assert.deepEqual(ranking(ships), ['Player 3','Player 4','Player 0','Player 1']);
+assert.deepEqual(ranking([{...ships[0], distance:25}, ...ships.slice(1)]),
+                 ['Player 0','Player 3','Player 4','Player 1']);
+assert.deepEqual(ranking([...ships.slice(0,4), {...ships[4],speed:null}]),
+                 ['Player 3','Player 0','Player 1','Player 2']);
 assert.ok(single({distance: 0, speed: 1}).includes('~25t'));
+const paused = single({distance: 2, speed: 0});
+for (const word of ['2/25 ly', '0 ly/t', 'Stalled', 'width:8%']) assert.ok(paused.includes(word), word);
+for (const data of [{speed: null}, {distance: 0}, {goal: null}, {distance: null}, {distance: 25},
+                    {distance: 31}, {speed: 2}]) {
+  assert.ok(!single({speed: 0, ...data}).includes('Stalled'));
+}
+assert.ok(single({distance: 2, speed: 2}).includes('~12t'));
 for (const change of [{speed: 0}, {speed: null}, {goal: null}, {distance: null},
                        {distance: 25}, {distance: 31}, {launched: false, distance: 0, launches: 3}]) {
   assert.ok(!single(change).includes('~'));
@@ -1231,6 +1452,15 @@ const complete = standings({...s, field: sample});
 for (const text of ['T59', 'L+S', '600', '350', '>19<', '>12<']) assert(complete.includes(text), text);
 assert(!complete.includes('701') && !complete.includes('>40<') && !complete.includes('UNITS</span><span>MIL'));
 assert.equal(standings(s), current);
+""")
+
+    def test_only_surviving_civilizations_can_lead_a_column(self):
+        self.check_map("""
+const rows = [{...civ(0, 'Mali'), techs: 40, mil: 150}, {...civ(1, 'Japan'), gone: true, techs: 41, mil: 150}];
+for (const r of rows) r.colors = ['#224466', '#ffffff'];
+const [active, gone] = standings({turn: 167, rows}).split('row p gone');
+assert(active.includes('class="best">40<') && active.includes('class="best">150<'));
+assert(gone.includes('eliminated') && !gone.includes('class="best"'));
 """)
 
     def test_civs_follow_known_homes_and_exit_on_defeat(self):

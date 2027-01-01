@@ -11039,6 +11039,15 @@ CIVVIS kept the Lagrange stations' for good, and gave the other two back to whoe
 city. 🟡 No log shows a Lagrange station's city falling, nor a launch city retaken: both rest
 on the code.
 
+**BBG: the Spaceport carries the ship after launch too.** Since 2025-07-07
+`xp2__gathering_storm.sql` puts `BBG_CITY_HAS_DISTRICT_SPACEPORT` on the light year of the
+launch and of each Lagrange station, and the same with Power on that of each Terrestrial
+station. A pillaged one does not count. In `rhai5-ffa-20261231T135110Z` the Spaceports of
+Scotland (turn 157) and Rome (turn 163) were pillaged in cities both still held, and their
+ships stood still from those turns on, at 1 and 6 of 25 light-years. CIVVIS flew on
+(`Game::pad_counts`). 🟡 No log shows a repaired pad under a waiting ship: that it flies on
+rests on the requirement being asked every turn.
+
 ## What a city keeps when it changes hands (2026-12-25)
 
 Read off the frame each city first appears in as ours, 158 of them in 330 logged
@@ -15828,8 +15837,15 @@ orders no computer player picks. In four games of 150 turns, with some 70 kinds 
 Each offer now asks the function that the order itself asks. The save check found one more:
 
 - 🟢 An Oppidum that the rising sea took left its strength behind in the city's record.
-- 🟡 In 2 of the 72 games one unit was gone a round later in the game that played on and not in
-  the one that was loaded (seeds 75045 at turn 200, 75051 at turn 120). The cause is not found.
+- 🟢 Two games differed by one unit a round after a reload (seed 75045 at turn 200 and
+  75051 at turn 120). A storm rolled for units in arrival order, which a save did not
+  keep. Since [#11277](https://civvis.ai/github/pull/11277) units on a tile stand in
+  order of their IDs, including after a reload (`src/game/pos_map.rs`). On 2026-12-31
+  both seeds reached turn 205 with five save comparisons each and no differences.
+
+The checker rotates the save among players every 40 turns. If that player is out,
+another takes the check. Each surviving seat passes at most once on both boards.
+The game line reports `saves_checked` so a missed check is visible.
 
 ## A full stockpile stays full while its income covers the fuel (2026-12-27)
 

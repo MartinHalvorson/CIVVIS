@@ -67,6 +67,13 @@ pub(super) const SCIENCE_ROAD_GOAL: &str = "rocketry";
 /// time The Enlightenment (360 Online Culture) takes at the seat's 35-55
 /// Culture a turn when it is taken next.
 pub(super) const SCIENCE_ROAD_HORIZON: u32 = 24;
+/// Extended standard-turn Eureka horizon for Babylon (`enuma_anu_enlil`),
+/// whose `-50%` city Science makes hard-researching an unboosted tech whose
+/// Eureka is already queued on the board twice as wasteful.
+const BABYLON_EUREKA_HORIZON: u32 = 40;
+/// Wider landing margin for Babylon so partial beakers are not burned right
+/// before a queued Eureka completes the technology.
+const BABYLON_LANDING_MARGIN: f64 = 6.0;
 
 /// A Eureka landing on the turn its technology finishes is lost (the host
 /// completes the research first: civvis-t7-20261125T052420Z finished
@@ -85,9 +92,13 @@ impl AdvancedAi {
     /// On, an active Science target (or adaptive Science seat on large
     /// No-Barbarians planning boards), the lane still open, Rocketry unknown.
     pub(super) fn science_road_active(&self, g: &Game, pid: usize) -> bool {
+        let babylon_kit = self.plays_planning_rules()
+            && g.has_ability(pid, "enuma_anu_enlil")
+            && self.active_victory_target(g) != Some(VictoryTarget::Religion);
         let large_nobarb = self.large_no_barbarians_planning_game(g);
         let target = self.active_victory_target(g);
-        let eligible_lane = target == Some(VictoryTarget::Science)
+        let eligible_lane = babylon_kit
+            || target == Some(VictoryTarget::Science)
             || (large_nobarb
                 && target.is_none()
                 && (self.science_drive_active()
@@ -95,7 +106,7 @@ impl AdvancedAi {
                         .plan
                         .as_ref()
                         .is_some_and(|plan| plan.strategy == GrandStrategy::Science)));
-        (self.science_road_earns_its_eurekas || large_nobarb)
+        (self.science_road_earns_its_eurekas || large_nobarb || babylon_kit)
             && !self.lane_lost
             && eligible_lane
             && !g.players[pid].techs.contains(&crate::name!("rocketry"))
@@ -165,7 +176,12 @@ impl AdvancedAi {
             let remaining = Game::boost_shortfall(have, need)?;
             Self::science_road_count_eta(g, pid, trigger, remaining)
         }?;
-        (eta <= g.standard_duration(SCIENCE_ROAD_HORIZON) as f64)
+        let horizon = if self.plays_planning_rules() && g.has_ability(pid, "enuma_anu_enlil") {
+            BABYLON_EUREKA_HORIZON
+        } else {
+            SCIENCE_ROAD_HORIZON
+        };
+        (eta <= g.standard_duration(horizon) as f64)
             .then(|| (eta, trigger.replace(['_', ':'], " ")))
     }
 
@@ -330,8 +346,12 @@ impl AdvancedAi {
         tech: &str,
     ) -> Option<(f64, String)> {
         let (eta, trigger) = self.science_road_eureka_eta(g, pid, tech)?;
-        (eta + SCIENCE_ROAD_LANDING_MARGIN >= Self::science_road_finish_turns(g, pid, tech))
-            .then_some((eta, trigger))
+        let margin = if self.plays_planning_rules() && g.has_ability(pid, "enuma_anu_enlil") {
+            BABYLON_LANDING_MARGIN
+        } else {
+            SCIENCE_ROAD_LANDING_MARGIN
+        };
+        (eta + margin >= Self::science_road_finish_turns(g, pid, tech)).then_some((eta, trigger))
     }
 
     /// Part 1: the technology to research instead of `pick` on the beeline

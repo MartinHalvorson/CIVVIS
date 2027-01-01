@@ -196,6 +196,27 @@ impl Tile {
         self.pillaged_road = 0;
     }
 
+    /// A number for all that can pay somebody for this tile: for every field but `pos`,
+    /// roads and a passing storm.
+    pub fn paying_key(&self) -> u64 {
+        let still = Tile {
+            road: 0,
+            pillaged_road: 0,
+            storm: None,
+            ..*self
+        };
+        let silt = [
+            still.disaster_faith,
+            still.disaster_food,
+            still.disaster_production,
+        ];
+        let parts = still.packed().into_iter().chain(silt.map(f64::to_bits));
+        let key = parts.fold(0u64, |key, part| {
+            (key.rotate_left(5) ^ part).wrapping_mul(0x517c_c1b7_2722_0a95)
+        });
+        key ^ (key >> 32)
+    }
+
     /// Whether every field but `pos` is the same. Nearly every pair asked about
     /// is, so on a CPU we read all of them before the first branch.
     #[inline]
@@ -409,7 +430,10 @@ fn next_tile_memory_epoch() -> u64 {
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
-const TILE_MEMORY_WRITE_LOG: usize = 64;
+/// How many writes a memory can name. Late in a game a player who shares an ally's sight sees
+/// more than a hundred tiles change from one turn to the next, and a view whose player's
+/// memory cannot name them is built from the whole map.
+const TILE_MEMORY_WRITE_LOG: usize = 512;
 
 /// JSON cannot directly encode tuple-keyed maps. Keep fast position lookup at
 /// runtime while serializing player map memory as a stable list of snapshots.
@@ -1783,6 +1807,17 @@ impl TileGrid {
     fn cell(&self, pos: Pos) -> Option<usize> {
         hex::offset_index(pos, self.bounds.0, self.bounds.1)
     }
+
+    /// A number for every [`Self::STAMPED_TOGETHER`] tiles, in the order of the tile vector.
+    /// Whoever opens one of those tiles for writing changes it, and no other tiles ever have
+    /// it: two grids with the same number there, unless it is 0, have the same tiles there.
+    #[inline]
+    pub fn stamps(&self) -> &[u64] {
+        &self.tiles.chunk_ver
+    }
+
+    /// See [`Self::stamps`].
+    pub const STAMPED_TOGETHER: usize = 64;
 
     /// Where a position sits in the tile vector. Callers that keep their own
     /// per-tile table — a visibility sweep's height cache, say — index it by
@@ -3715,8 +3750,12 @@ impl WorldMap {
         if !self.tiles.contains_key(&a) || !self.tiles.contains_key(&b) {
             return false;
         }
-        self.tiles.get_mut(&a).unwrap().river_edges[there] = present;
-        self.tiles.get_mut(&b).unwrap().river_edges[back] = present;
+        for (at, edge) in [(a, there), (b, back)] {
+            // Who opens a tile for writing tells all that keep something about it.
+            if self.tiles[&at].river_edges[edge] != present {
+                self.tiles.get_mut(&at).unwrap().river_edges[edge] = present;
+            }
+        }
         true
     }
 
@@ -3747,8 +3786,11 @@ impl WorldMap {
         if present && !Self::is_cliff_shore(a_tile, b_tile) {
             return false;
         }
-        self.tiles.get_mut(&a).unwrap().cliff_edges[there] = present;
-        self.tiles.get_mut(&b).unwrap().cliff_edges[back] = present;
+        for (at, edge) in [(a, there), (b, back)] {
+            if self.tiles[&at].cliff_edges[edge] != present {
+                self.tiles.get_mut(&at).unwrap().cliff_edges[edge] = present;
+            }
+        }
         true
     }
 

@@ -49,6 +49,9 @@ struct Model {
     place_scale: f64,
     ramp: f64,
     newcomer: f64,
+    /// What an expedition under way is worth: how sure one arriving this turn is of the
+    /// win, by how many turns that wanes, and by how many the first is ahead of the next.
+    arrival: [f64; 3],
     /// The rating of the game's AI at Prince, and at each level above it.
     levels: Vec<f64>,
     /// By the number of players, how far our agent is above one AI of each level before
@@ -88,6 +91,10 @@ pub struct Figures {
     pub tourists: f64,
     /// And its launches and light years towards a Science win.
     pub space: f64,
+    /// Turns until its expedition arrives at the speed the rankings show. Only of one
+    /// under way.
+    #[serde(default)]
+    pub arrives: Option<f64>,
 }
 
 impl Figures {
@@ -123,7 +130,18 @@ pub struct Seat {
     /// The level of the game's AI, bonuses and all. `None` for the one seat that plays
     /// against it.
     pub level: Option<usize>,
+    /// Whether our agent plays this rival, in place of the game's AI.
+    pub ours: bool,
     pub won: bool,
+}
+
+impl Seat {
+    /// A person, and our agent wherever it sits, wins far more often than the game's AI
+    /// with the same board. In 1,060 games with five rivals of ours the one player that
+    /// was not won twice.
+    fn plays_to_win(&self) -> bool {
+        self.level.is_none() || self.ours
+    }
 }
 
 /// The rating of the game's AI at `level` and the name of the level it is the rating
@@ -137,20 +155,25 @@ pub fn level_elo(level: usize) -> (f64, &'static str) {
 /// Each seat's chance of winning before a turn is played, given the level of each of the
 /// game's AI: how often our agent won the recorded games of that size at that level. The
 /// seat without a level is the one it plays. `None` unless there is one such seat.
-pub fn start(levels: &[Option<usize>]) -> Option<Vec<f64>> {
-    let ours = levels.iter().filter(|level| level.is_none()).count();
+///
+/// A rival comes with whether our agent plays it too. Then it is as good as that seat,
+/// and better by what its level's bonuses are worth.
+pub fn start(seats: &[(Option<usize>, bool)]) -> Option<Vec<f64>> {
+    let people = seats.iter().filter(|(level, _)| level.is_none()).count();
     let [(few, low), (many, high)] = model().start.as_slice() else {
         return None;
     };
-    if ours != 1 || levels.len() < 2 {
+    if people != 1 || seats.len() < 2 {
         return None;
     }
-    let part = libm::log(levels.len() as f64 / few) / libm::log(many / few);
+    let part = libm::log(seats.len() as f64 / few) / libm::log(many / few);
     let part = part.clamp(0.0, 1.0);
-    let worth = levels.iter().map(|level| {
+    let above = |at: usize| (1.0 - part) * low[at] + part * high[at];
+    let worth = seats.iter().map(|(level, ours)| {
         level.map_or(1.0, |level| {
             let at = level.clamp(PRINCE, PRINCE + low.len() - 1) - PRINCE;
-            libm::exp(-((1.0 - part) * low[at] + part * high[at]) / PER_LOGIT)
+            let plays = if *ours { above(0) } else { 0.0 };
+            libm::exp((plays - above(at)) / PER_LOGIT)
         })
     });
     let worth: Vec<f64> = worth.collect();
@@ -204,7 +227,7 @@ pub fn table(turn: f64, seats: &[Seat]) -> Option<Vec<Forecast>> {
     let field = Field {
         seats,
         boards,
-        person,
+        due: arriving(seats),
         phase: turn / (turn + model.half_way),
         ramp: if faced {
             ((turn - 1.0) / model.ramp).clamp(0.0, 1.0)
@@ -224,7 +247,7 @@ pub fn table(turn: f64, seats: &[Seat]) -> Option<Vec<Forecast>> {
         }
     }
     elo[person] = own;
-    let standing = field.price(&model.win, None);
+    let standing = field.settle(field.price(&model.win, None));
     let read = |at: usize| {
         let seat = &seats[at];
         // Whoever wins has played at least as well as the strongest player they beat.
@@ -250,11 +273,31 @@ pub fn table(turn: f64, seats: &[Seat]) -> Option<Vec<Forecast>> {
     Some((0..seats.len()).map(read).collect())
 }
 
+/// How sure each seat is to win by the expedition it has under way. The board says how
+/// far a race has come but not how fast it goes, and nothing short of another victory
+/// stops a ship. In 89 recorded games the first due won 99 times of 100 with a turn to
+/// go, 94 with five and 87 with twelve.
+fn arriving(seats: &[Seat]) -> Vec<f64> {
+    let [sure, wanes, margin] = model().arrival;
+    let turns = |seat: &Seat| {
+        let turns = seat.figures.filter(|_| seat.alive)?.arrives?;
+        Some(turns.max(0.0))
+    };
+    let first = seats.iter().filter_map(turns).fold(f64::INFINITY, f64::min);
+    if first.is_infinite() || seats.iter().any(|seat| seat.won) {
+        return vec![0.0; seats.len()];
+    }
+    let near = |seat: &Seat| turns(seat).map_or(0.0, |turns| libm::exp((first - turns) / margin));
+    let all: f64 = seats.iter().map(near).sum();
+    let due = sure * libm::exp(-first / wanes);
+    seats.iter().map(|seat| due * near(seat) / all).collect()
+}
+
 /// The table's position with everything read that no rating changes.
 struct Field<'a> {
     seats: &'a [Seat],
     boards: Vec<Option<[f64; FIGURES]>>,
-    person: usize,
+    due: Vec<f64>,
     phase: f64,
     ramp: f64,
 }
@@ -287,7 +330,7 @@ impl Field<'_> {
         let price = |(at, row): (usize, &Option<[f64; INPUTS]>)| {
             let Some(row) = row else { return -BEYOND };
             let board = (0..INPUTS).map(|input| weight(input) * (row[input] - middle[input]));
-            let plays = if at == self.person && elo.is_some() {
+            let plays = if self.seats[at].plays_to_win() && elo.is_some() {
                 weight(INPUTS) + weight(INPUTS + 1) * crowd
             } else {
                 0.0
@@ -295,6 +338,23 @@ impl Field<'_> {
             board.sum::<f64>() + plays
         };
         rows.iter().enumerate().map(price).collect()
+    }
+
+    /// What each seat is worth once the expeditions under way are counted: the shares
+    /// of the whole become what they leave open, and theirs.
+    fn settle(&self, worth: Vec<f64>) -> Vec<f64> {
+        let due: f64 = self.due.iter().sum();
+        if due <= 0.0 {
+            return worth;
+        }
+        let share = shares(&worth);
+        // The best keeps what it is worth against a field nobody is about to win.
+        let top = (0..worth.len()).max_by(|a, b| worth[*a].total_cmp(&worth[*b]));
+        let whole = top.map_or(0.0, |top| worth[top] - libm::log(share[top]));
+        let settled = share.iter().zip(&self.due);
+        settled
+            .map(|(share, sure)| (libm::log(sure + (1.0 - due) * share) + whole).max(-BEYOND))
+            .collect()
     }
 
     /// Each seat's chance of winning and the share of the others it finishes ahead of,
@@ -312,7 +372,7 @@ impl Field<'_> {
             let won = seats.iter().map(|seat| f64::from(seat.won)).collect();
             (won, order, 1.0)
         } else {
-            let chance = shares(&self.price(&model.win, Some(elo)));
+            let chance = shares(&self.settle(self.price(&model.win, Some(elo))));
             (chance, self.price(&model.order, Some(elo)), self.ramp)
         };
         let ahead = |at: usize, of: &dyn Fn(usize) -> f64| {
@@ -327,7 +387,8 @@ impl Field<'_> {
                 if over {
                     super::placed_ahead(gap)
                 } else {
-                    sigmoid(gap)
+                    let open = 1.0 - self.due[at] - self.due[other];
+                    self.due[at] + open * sigmoid(gap)
                 }
             });
             [

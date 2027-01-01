@@ -154,7 +154,8 @@ impl AdvancedAi {
         })
     }
 
-    /// Whether a race given up among [`CONGRESS_RIVALS`] goes to Diplomacy: on
+    /// Whether a conquest given up among [`CONGRESS_RIVALS`] goes to Diplomacy (a
+    /// Science seat that trails did too until 2026-12-31, and now stays): on
     /// level terms with every victory open, off a live board. The World Congress
     /// is won first there since its leader outbids (#10525).
     ///

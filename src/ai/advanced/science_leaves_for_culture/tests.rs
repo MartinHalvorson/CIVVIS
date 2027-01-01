@@ -36,69 +36,33 @@ fn after(g: &Game) -> VictoryTarget {
 }
 
 #[test]
-fn a_science_seat_leaves_when_it_does_not_lead() {
-    for players in [4, 6, 8] {
-        let mut g = trailing(players, "prince");
-        // With every victory open, up to six leave for the World Congress.
-        g.victory_conditions.religious = false;
-        assert_eq!(after(&g), VictoryTarget::Culture, "{players} players");
-        // Ahead in science and level in technologies, it stays.
-        makes_science(&mut g, 0, 60.0);
-        assert_eq!(after(&g), VictoryTarget::Science, "it leads");
-        // More science with fewer technologies is no outright lead.
-        g.players[1].techs.insert(crate::name!("mining"));
-        assert_eq!(after(&g), VictoryTarget::Culture, "a technology behind");
+fn with_three_players_or_more_it_stays_whatever_is_closed() {
+    let lobbies = [3, 4, 5, 6, 8, 10].map(|players| (players, "prince"));
+    for (players, rung) in lobbies.into_iter().chain([(3, "king"), (6, "deity")]) {
+        for (religious, diplomatic) in [(true, true), (false, true), (true, false), (false, false)]
+        {
+            let mut g = trailing(players, rung);
+            g.victory_conditions.religious = religious;
+            g.victory_conditions.diplomatic = diplomatic;
+            // Behind in technologies too, at both ends of the duel's window.
+            g.players[1].techs.insert(crate::name!("mining"));
+            for turn in [75, 125] {
+                g.turn = turn;
+                let lobby = format!("{players} players at {rung}, turn {turn}, Religion {religious}, Diplomacy {diplomatic}");
+                assert_eq!(after(&g), VictoryTarget::Science, "{lobby}");
+            }
+        }
     }
 }
 
 #[test]
-fn with_three_to_six_players_it_leaves_for_the_congress() {
-    for players in [4, 5, 6] {
-        let g = trailing(players, "prince");
-        assert_eq!(after(&g), VictoryTarget::Diplomacy, "{players} players");
-    }
-    let eight = trailing(8, "prince");
-    assert_eq!(after(&eight), VictoryTarget::Culture, "eight players");
-    let mut g = trailing(3, "prince");
-    assert_eq!(after(&g), VictoryTarget::Diplomacy, "every victory open");
+fn a_duel_is_not_left_while_it_leads_outright() {
+    let mut g = trailing(2, "prince");
     makes_science(&mut g, 0, 60.0);
     assert_eq!(after(&g), VictoryTarget::Science, "it leads");
-    makes_science(&mut g, 0, 0.0);
-    g.victory_conditions.religious = false;
-    assert_eq!(after(&g), VictoryTarget::Culture, "Religion is closed");
-    g.victory_conditions.religious = true;
-    g.victory_conditions.diplomatic = false;
-    assert_eq!(after(&g), VictoryTarget::Culture, "Diplomacy is closed");
-}
-
-#[test]
-fn with_six_players_and_no_congress_it_stays() {
-    for religion in [true, false] {
-        for (players, victory) in [
-            (3, VictoryTarget::Culture),
-            (4, VictoryTarget::Culture),
-            (6, VictoryTarget::Science),
-            (8, VictoryTarget::Culture),
-        ] {
-            let mut g = trailing(players, "prince");
-            g.victory_conditions.diplomatic = false;
-            g.victory_conditions.religious = religion;
-            assert_eq!(after(&g), victory, "{players} players");
-        }
-    }
-}
-
-#[test]
-fn among_ten_it_stays_whatever_else_is_open() {
-    for closed in ["", "religious", "diplomatic"] {
-        let mut g = trailing(10, "prince");
-        match closed {
-            "religious" => g.victory_conditions.religious = false,
-            "diplomatic" => g.victory_conditions.diplomatic = false,
-            _ => {}
-        }
-        assert_eq!(after(&g), VictoryTarget::Science, "{closed} closed");
-    }
+    // More science with fewer technologies is no outright lead.
+    g.players[1].techs.insert(crate::name!("mining"));
+    assert_eq!(after(&g), VictoryTarget::Diplomacy, "a technology behind");
 }
 
 #[test]
@@ -140,13 +104,13 @@ fn a_trailing_duel_is_left_for_the_congress_or_culture() {
 fn a_seat_told_to_keep_its_assignment_does() {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.set_keeps_its_assignment();
-    let g = trailing(6, "prince");
+    let g = trailing(2, "prince");
     assert_eq!(plays_after(&g, &mut ai), VictoryTarget::Science);
 }
 
 #[test]
 fn it_may_leave_from_turn_75_to_turn_125() {
-    let mut g = trailing(6, "prince");
+    let mut g = trailing(2, "prince");
     for (turn, lane) in [
         (74, VictoryTarget::Science),
         (75, VictoryTarget::Diplomacy),
@@ -168,25 +132,12 @@ fn it_may_leave_from_turn_75_to_turn_125() {
 }
 
 #[test]
-fn elsewhere_it_plays_science_to_the_end() {
-    let stays = |g: &Game, why: &str| assert_eq!(after(g), VictoryTarget::Science, "{why}");
-    for rung in ["king", "immortal", "deity"] {
-        stays(&trailing(6, rung), rung);
-    }
-    stays(&trailing(3, "king"), "three civilizations against a bonus");
-    let mut g = trailing(6, "prince");
-    g.victory_conditions.culture = false;
-    g.victory_conditions.diplomatic = false;
-    stays(&g, "Culture and Diplomacy are closed");
-    let mut g = trailing(6, "prince");
-    g.host_observed = Arc::new([(0, 0)].into());
-    stays(&g, "a live board");
-    // A seat that opened on Science by its own choice, and ProdMaxxer.
-    let g = trailing(6, "prince");
+fn a_seat_that_chose_science_itself_and_hammer_time_stay() {
+    let g = trailing(2, "prince");
     let mut free = AdvancedAi::targeting(VictoryTarget::Science);
     free.chose_its_lane = true;
     assert_eq!(plays_after(&g, &mut free), VictoryTarget::Science);
-    let mut maxxer = AdvancedAi::targeting(VictoryTarget::Science);
-    maxxer.play_industry_first();
-    assert_eq!(plays_after(&g, &mut maxxer), VictoryTarget::Science);
+    let mut hammer = AdvancedAi::targeting(VictoryTarget::Science);
+    hammer.play_industry_first();
+    assert_eq!(plays_after(&g, &mut hammer), VictoryTarget::Science);
 }

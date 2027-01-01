@@ -4231,7 +4231,8 @@
   .spec-controls #restart-sim:not(.human-start) .lbl { display: block; white-space: nowrap; }
   #side[data-type-size="compact"] .spec-controls #specpause { padding-inline: 2px; letter-spacing: 0; }
   #side[data-type-size="compact"] .spec-controls #restart-sim:not(.human-start) { padding-inline: 6px; }
-  /* The speed ceiling is a line of words, thinner than the buttons over it. */
+  /* The path and speed selectors sit between navigation and playback. */
+  label.pace-row { margin-bottom: 6px; }
   .pace-row {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     margin: 6px 0 0; padding: 0 2px; color: var(--muted);
@@ -4242,14 +4243,50 @@
     flex: 0 1 auto; width: auto; min-width: 0; min-height: 24px; height: 24px; margin: 0;
     padding-block: 0; font-size: var(--type-small); font-weight: 800;
   }
-  /* Back on the left, on to the right, the nearest in the middle, and each as
-     wide as its words ask on the narrowest deck. */
-  .seek-row { display: grid; grid-template-columns: 1.4fr 1.2fr 1fr 1fr 1.2fr 1.4fr; gap: 4px; margin-top: 6px; }
+  .unit-paths { container-type: inline-size; gap: 4px; }
+  .unit-paths label { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .unit-paths label > span { border-bottom: 2px solid var(--gold); }
+  .unit-paths label:last-child > span { border-bottom-style: dashed; }
+  .unit-paths select {
+    width: auto; height: 24px; margin: 0; padding: 0 3px;
+    font: inherit; font-weight: 800;
+  }
+  @container (max-width: 270px) {
+    .unit-paths .long-label { display: none; }
+    .unit-paths label { gap: 3px; font-size: 11px; }
+    .unit-paths select { padding-inline: 1px; }
+  }
+  @container (max-width: 195px) {
+    .unit-paths label { position: relative; }
+    .unit-paths select { appearance: none; width: 53px; padding: 0 10px 0 3px; }
+    .unit-paths label::after {
+      content: ""; position: absolute; right: 4px; pointer-events: none;
+      border: 3px solid transparent; border-bottom: 0; border-top: 4px solid currentColor;
+    }
+  }
+  /* Keep all seven stops on one row. Stack the key hints on narrow decks. */
+  #specbar { container-type: inline-size; }
+  .seek-row { display: grid; grid-template-columns: 1.4fr 1.25fr 1fr 1.55fr 1.55fr 1fr 1.25fr; gap: 4px; }
   .seek-row[hidden] { display: none !important; }
   .seek-row button {
     min-width: 0; min-height: 30px; margin: 0; padding: 0; color: #c7ccca;
     font-size: var(--type-secondary); font-weight: 800; font-variant-numeric: tabular-nums;
     letter-spacing: -.01em; white-space: nowrap;
+  }
+  .seek-row button[aria-keyshortcuts] {
+    display: flex; justify-content: center; align-items: center; gap: 3px; line-height: 1;
+  }
+  .seek-row kbd { margin: 0; padding: 0; min-width: 16px; height: 15px; border-radius: 4px; font-size: 12px; }
+  @container (max-width: 279px) {
+    .seek-row { grid-template-columns: 1.5fr 1.35fr 1.2fr .9fr .9fr 1.2fr 1.35fr; gap: 3px; }
+    .seek-row button { font-size: var(--type-small); }
+    .seek-row button[aria-keyshortcuts] { flex-direction: column; gap: 0; }
+    .seek-row kbd { order: 1; height: 12px; border: 0; background: none; box-shadow: none; color: inherit; }
+  }
+  @container (max-width: 209px) {
+    .pace-row > select { padding-inline: 4px; }
+    .seek-row { gap: 2px; }
+    .seek-row button { font-size: 10px; }
   }
   .seek-row button:disabled { opacity: .4; }
   .seek-row button.going { color: #17130c; background: linear-gradient(135deg, #d8b663, #b58435); border-color: #d8b763; }
@@ -8668,7 +8705,8 @@ CIVVIS AI fix</a>
     <details class="sim-guide watch">
       <summary title="Expand or collapse a quick guide to watching and inspecting this live AI simulator">What is this? · How to watch</summary>
       <p>This live browser simulator runs fast <cite>Civilization VI</cite> games to build and test CIVVIS&#8217;s deterministic, no-cheat AI (not an LLM) — proven beating Lv 8 Deity with zero AI bonuses and built 100% offline into CIVVIS&#8217;s free Steam Workshop mod (no rule or unit changes).</p>
-      <p>Click <b>Watch as</b> beside any civilization to see through its fog of war, use <b>−era / −10 / −1 / +1 / +10 / +era</b> and <b>Speed Ceiling</b> to rewind or pace the match, or press <b>Pause</b> and open <b>AI strategy</b> to inspect its turn-by-turn plan. <b>Game setup</b> starts a custom world.</p>
+      <p>Click <b>Watch as</b> beside a civilization to see through its fog of war. Use <b>Start</b> to jump back to the opening turn of this game, or step through turns and eras with the buttons beside it.</p>
+      <p><b>Tail</b> shows where units moved. <b>Future</b> shows their next moves. Set a <b>Speed Ceiling</b> or press <b>Pause</b> and open <b>AI strategy</b> to inspect the plan. <b>Game setup</b> starts a custom world.</p>
       <p class="by-finger">Press and hold a button to read what it does.</p>
       <p><a href="/steam-mod-civvis-ai-fix" target="_top" title="Install the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player (no app required)">Play this AI in Civ 6 (free Steam mod)</a> · <a href="debugger" target="_top" title="Play a turn, rewind to any era, swap AI strategies, and branch timelines">AI Debugger</a> · <a href="/home" target="_top" title="View live ELO Rankings (vs. Firaxis &amp; RomanHoliday&#8217;s AI Rework / RHAI), benchmarks, and showcase videos">Home &amp; Elo</a></p>
     </details>
@@ -8710,6 +8748,51 @@ CIVVIS AI fix</a>
           <button type="button" data-preset-players="4" data-preset-map="tetrahedron" data-preset-shape="tetrahedron" title="Start a new game on a Tetrahedron for 4 civilizations: a four-sided world with flat faces and sharp edges, every face the same board, the edges drawn as mountains or as sea with a few crossings, with the other selected settings"><span class="lbl">4P Tetrahedron</span> <span class="sub">New Game</span></button>
           <button type="button" id="league-game" title="Practice 4v4 in CPL seat order with no difficulty bonuses. Watch simultaneous AI planning or take a seat for sequential turns. Standard map, Online speed, Balanced starts, New world, no Barbarians, minimum disasters and CPL practice rules."><span class="lbl">8P League 4v4</span> <span class="sub">New Game</span></button>
         </div>
+        <div class="seek-row" id="seek-row" role="group" aria-label="Move the simulation to another turn">
+          <button type="button" data-seek-start title="Jump to the first available turn of this game" aria-label="Start of this game">Start</button>
+          <button type="button" data-seek-era="-1" title="Go back to the start of this era or, from there, of the era before">−era</button>
+          <button type="button" data-seek="-10" title="Go back 10 turns">−10</button>
+          <button type="button" data-seek="-1" aria-keyshortcuts="ArrowLeft" title="Go back 1 turn. Hold ← to keep going."><kbd aria-hidden="true">←</kbd>−1</button>
+          <button type="button" data-seek="1" aria-keyshortcuts="ArrowRight" title="Play 1 turn. Hold → to keep going.">+1<kbd aria-hidden="true">→</kbd></button>
+          <button type="button" data-seek="10" title="Play 10 turns">+10</button>
+          <button type="button" data-seek-era="1" title="Play on to the start of the next era">+era</button>
+        </div>
+        <div class="pace-row unit-paths" role="group" aria-label="Unit movement in turns">
+          <label title="Solid lines show where each unit moved over the last turns">
+            <span><span class="long-label">Unit </span>Tail</span>
+            <select id="unittail" aria-label="Unit tail turns">
+              <option value="0">Off</option>
+              <option value="1" selected>1 turn</option>
+              <option value="2">2 turns</option>
+              <option value="3">3 turns</option>
+              <option value="4">4 turns</option>
+              <option value="5">5 turns</option>
+            </select>
+          </label>
+          <label title="Dashed lines show where each unit is expected to move. Watch as a civilization to see only its plans.">
+            <span>Future<span class="long-label"> Path</span></span>
+            <select id="unitfuture" aria-label="Future path turns">
+              <option value="0">Off</option>
+              <option value="1" selected>1 turn</option>
+              <option value="2">2 turns</option>
+              <option value="3">3 turns</option>
+              <option value="4">4 turns</option>
+              <option value="5">5 turns</option>
+            </select>
+          </label>
+        </div>
+        <label class="pace-row" title="The fastest the simulation may play. None is as fast as this computer can; every other choice is a cap, in turns a second down to one and in seconds a turn below it"><span>Speed Ceiling:</span>
+          <select id="specspeed" aria-label="Speed ceiling">
+            <option value="0" selected>None</option>
+            <option value="100">10 turns/s</option>
+            <option value="200">5 turns/s</option>
+            <option value="500">2 turns/s</option>
+            <option value="1000">1 turn/s</option>
+            <option value="2000">2 s/turn</option>
+            <option value="5000">5 s/turn</option>
+            <option value="10000">10 s/turn</option>
+          </select>
+        </label>
         <div class="spec-controls">
           <button id="restart-sim" title="Start a new game with the same settings, on a fresh map"><span class="lbl">New game</span><span class="sub">same settings</span></button>
           <button class="primary" id="specpause" title="Pause or resume the live AI simulation to inspect the map, cities, and AI reasoning">⏸&#xFE0E; Pause</button>
@@ -8726,29 +8809,6 @@ CIVVIS AI fix</a>
                 paused ? "▶ Resume" : "⏸\uFE0E Pause";
           } catch (e) {}
         </script>
-        <!-- Under New game and Pause (operator 2026-12-30): how fast the
-             simulation may play, then the buttons that take it back and on
-             (`TURN_SEEK`, app_setup.js). -->
-        <label class="pace-row" title="The fastest the simulation may play. None is as fast as this computer can; every other choice is a cap, in turns a second down to one and in seconds a turn below it"><span>Speed Ceiling:</span>
-          <select id="specspeed" aria-label="Speed ceiling">
-            <option value="0" selected>None</option>
-            <option value="100">10 turns/s</option>
-            <option value="200">5 turns/s</option>
-            <option value="500">2 turns/s</option>
-            <option value="1000">1 turn/s</option>
-            <option value="2000">2 s/turn</option>
-            <option value="5000">5 s/turn</option>
-            <option value="10000">10 s/turn</option>
-          </select>
-        </label>
-        <div class="seek-row" id="seek-row" role="group" aria-label="Move the simulation to another turn">
-          <button type="button" data-seek-era="-1" title="Go back to the start of this era or, from there, of the era before">−era</button>
-          <button type="button" data-seek="-10" title="Go back 10 turns">−10</button>
-          <button type="button" data-seek="-1" aria-keyshortcuts="ArrowLeft" title="Go back 1 turn (←)">−1</button>
-          <button type="button" data-seek="1" aria-keyshortcuts="ArrowRight" title="Play 1 turn (→)">+1</button>
-          <button type="button" data-seek="10" title="Play 10 turns">+10</button>
-          <button type="button" data-seek-era="1" title="Play on to the start of the next era">+era</button>
-        </div>
       </div>
       <!-- The turn itself is played from the map: End Turn stands in the
            action corner (`#actionpanel`), where Civilization VI keeps it.
@@ -9331,17 +9391,6 @@ CIVVIS AI fix</a>
               <option value="spectator">Spectator - Full Map Visibility</option>
             </select>
           </div>
-          <div class="speed-row"><span>Unit Tail (Turns)</span>
-            <select id="unittail" aria-label="Unit tail turns"
-                    title="How many turns each unit’s walked tile route stays traced on the map — 0 draws no tail">
-              <option value="0">0 (no tail)</option>
-              <option value="1" selected>1</option>
-              <option value="2">2</option>
-              <option value="3">3</option>
-              <option value="4">4</option>
-              <option value="5">5</option>
-            </select>
-          </div>
           <div class="speed-row"><span>Between-game countdown</span>
             <select id="between-game-countdown"
                     title="How long to show a completed game before the next one begins"
@@ -9605,7 +9654,7 @@ CIVVIS AI fix</a>
         <span><kbd>.</kbd>Next unit</span><span><kbd>,</kbd>Previous unit</span>
         <span><kbd>]</kbd>Next city</span><span><kbd>[</kbd>Previous city</span>
         <span><kbd>\</kbd>Capital</span>
-        <span class="shortcut-arrows"><kbd>→</kbd><kbd>←</kbd>Next · previous <span class="shortcut-city">city</span><span class="shortcut-turn">turn</span></span>
+        <span class="shortcut-arrows"><kbd>→</kbd><kbd>←</kbd>Next · previous <span class="shortcut-city">city</span><span class="shortcut-turn">turn (hold to repeat)</span></span>
         <span><kbd>T</kbd>Tech tree</span><span><kbd>C</kbd>Civics tree</span>
         <span><kbd>L</kbd>Religion</span><span><kbd>O</kbd>Great People</span>
         <span><kbd>D</kbd>Quick Deals</span><span><kbd>F7</kbd>Government</span>

@@ -840,12 +840,7 @@ impl Game {
             turn: self.turn,
             path: vec![from, to],
         });
-        // A client draws the last few turns of this list; the whole walking
-        // history of a long game is not worth carrying in every frame.
-        const TRAILS_KEPT: usize = 512;
-        while trails.len() > TRAILS_KEPT {
-            trails.pop_front();
-        }
+        trails.trim();
     }
 
     pub(crate) fn tile_defense_bonus(&self, pos: Pos) -> f64 {
@@ -2309,7 +2304,7 @@ impl Game {
             return None;
         }
         let venue = (tourism, levels as i32, city.id);
-        if show.may_have_played && self.band_already_played_at(pid, show.band.id, position) {
+        if show.has_played(self, pid, position) {
             return None;
         }
         Some(venue)

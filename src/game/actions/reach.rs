@@ -132,6 +132,8 @@ fn fold_dealings(p: &Player, mut watch: u64) -> u64 {
 
 impl Game {
     pub fn apply(&mut self, pid: usize, action: &Action) -> Result<(), String> {
+        let moved = self.on_the_better_plot(pid, action);
+        let action = moved.as_ref().unwrap_or(action);
         let watch = self.watch(pid, action);
         let abroad = self.felt_abroad(pid);
         let steps = matches!(watch, Watch::Step { .. });
@@ -564,6 +566,8 @@ impl Game {
         watch = mix(watch, p.techs.len() as u64);
         watch = mix(watch, p.civics.len() as u64);
         watch = mix(watch, p.counters.len() as u64);
+        // A Spy takes one as its owner's turn begins.
+        watch = mix(watch, p.great_work_pieces.len() as u64);
         watch = mix(watch, p.open_borders_until.len() as u64);
         watch = mix(watch, p.age.len() as u64);
         watch = mix(watch, u64::from(p.anarchy_turns));

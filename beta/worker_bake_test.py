@@ -279,8 +279,10 @@ const geometry = planetGpuMapFaceGeometry(map, bake, 0);
 const scenarios = [
   {{name: "detail-spectator-terrain", scale: 0.72, radius: 420, spectator: true,  visible: null, lens: "terrain", held: []}},
   {{name: "detail-fog-empire",        scale: 0.72, radius: 420, spectator: false, visible: new Set(["0,0", "1,1", "0,2", "2,0"]), lens: "empire", held: ["1,0"]}},
+  {{name: "detail-cutoff",            scale: 0.30, radius: 180, spectator: true,  visible: null, lens: "terrain", held: []}},
   {{name: "survey-no-detail",         scale: 0.20, radius: 120, spectator: true,  visible: null, lens: "terrain", held: []}},
   {{name: "far-below-sky-markers",    scale: 0.15, radius: 40,  spectator: true,  visible: null, lens: "terrain", held: []}},
+  {{name: "tiny-ice-tiles",           scale: 0.03, radius: 18,  spectator: true,  visible: null, lens: "terrain", held: []}},
 ];
 
 for (const sc of scenarios) {{
@@ -289,7 +291,8 @@ for (const sc of scenarios) {{
   TMAP = new Map(tiles.map(t => [key(t.pos), t]));
   mapLens = sc.lens;
   falloutHeld = new Set(sc.held);
-  const entries = planetGpuMapFaceEntries(map, geometry, null);
+  const face = planetGpuMapFaceGeometry(map, {{radius: sc.radius}}, 0);
+  const entries = planetGpuMapFaceEntries(map, face, null);
 
   // Arm A: Main-thread app.js painter (mutating cx)
   const mainLog = [];
@@ -319,6 +322,8 @@ for (const sc of scenarios) {{
     getFalloutGlow: () => glowTag,
   }});
   assert.equal(cx, sentinelCx, "pure shared painter must never touch global cx");
+  assert.ok(mainLog.some(([op, colour]) => op === "fillStyle" && colour === "#e2f0f4"),
+            `${{sc.name}} must still paint the ice`);
   assert.ok(mainLog.length > 0, `${{sc.name}} should emit canvas draw calls`);
   assert.deepEqual(sharedLog, mainLog, `draw-call parity mismatch in scenario ${{sc.name}}`);
 }}

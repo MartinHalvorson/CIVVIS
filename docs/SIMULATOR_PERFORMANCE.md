@@ -6495,6 +6495,7 @@ flat maps and on the globe, line for line.
 | a Trader's routes are looked for when the seat asks about them (#13356) | -2.34% |
 | what holds for a whole empire, tour or review is read once (#13388) | -1.81% |
 | a seat asks only for what it uses (#13384) | -1.75% |
+| a city's rates are kept until its land pays something else, a view takes all but the routes (#13455) | -1.66% |
 | a rival's kept numbers outlive a deal, an ally's cards and a missionary (#13311) | -1.43% |
 | dear questions are asked only where the answer is read (#13247) | -1.60% |
 | a card that pays Amenities reads again only the cities whose mood it moves (#13240) | -1.1% |
@@ -6504,11 +6505,15 @@ flat maps and on the globe, line for line.
 | which cities a regional building reaches is measured once (#13289) | -0.61% |
 | a Settler near home and a soldier after a civilian ask the cheap question first (#13238) | -0.56% |
 | whether a land road exists is asked of the kept land areas first (#13245) | -0.54% |
+| ground without a way out is searched once, a unit's two strengths come from one question (#13433) | -0.53% |
 | what an empire's government and Wonders give is asked once (#13273) | -0.53% |
+| an empire's Luxuries and the plots that may pay Amenities are kept with its land (#13472) | -0.50% |
 | a view changes in place when a city is founded or captured (#13228) | -0.5% |
 | demand for Power reads only the buildings that need some (#13235) | -0.47% |
+| what a city's citizens can work is kept until its ground changes (#13412) | -0.44% |
 | a gun's way to its post is searched toward the post (#13224) | -0.43% |
 | war first, saved work, kept tables: three small questions (#13300) | -0.40% |
+| what a turn has seen is written down from new ground alone (#13404) | -0.30% |
 
 A shared sort that compares through one indirect call instead of three (#13298) shows
 only in WebAssembly: 1.27% to 0.70% of a late turn in the browser.
@@ -6535,7 +6540,7 @@ looks like a loss of its own. Keep new tables behind a pointer.
 
 ### Counted and left out
 
-The first two were built and played the same; the third was only counted.
+The first two were built and played the same; the others were only counted.
 
 - Regional buildings in each city's stamp instead of the empire's (#13319): +0.09%,
   and +1.13% with what holds at a turn's start taken over. Filling the rates a view
@@ -6544,6 +6549,24 @@ The first two were built and played the same; the third was only counted.
   times a view forgets its rivals come to 0.4% at most, before the check.
 - Skipping a policy card's second reading where only Housing or Amenities move:
   about 6,000 of 26,000 come out the same, and proving which costs the reading.
+- What stands around a district, kept and compared with the ground before each use
+  (#13399): -0.08%. The six neighbours were counted 418,017 times instead of
+  1,029,370, but finding and comparing a kept answer costs about 700 instructions,
+  nearly what the count costs.
+- Whole roads kept for any board where the ground, the rules and the unit are the same:
+  4,102 of 58,739 searches, but only 4% of the tiles looked at. Searches that find
+  nothing look at 12% of them, and closed ground is what is kept now (#13433).
+- A rival's kept numbers on a view, city by city (#13470): +0.13%, of which 0.23% is the
+  copy of a `Game` that grew past 8,192 bytes. A rival's city on a view lists its center
+  alone, so working it out costs about 9,000 instructions and checking it 4,000. With
+  it, 2 of 120 random games played with the checks on met a stale number, and without
+  it none more than before; four checked late games had not shown it.
+
+⚠ A kept answer that is compared before each use pays only if it is dear and seldom
+thrown out. The list of tiles a city can work (#13412) cost 0.46% at first and saves
+0.44% now, with the same tiles kept. A seat's view has a `Rules` object of its own, so
+one list for view and board was thrown out by each in turn. And what an owner has learned
+differs between them, though it seldom changes what a tile pays: compare what is paid.
 
 ⚠ How often a kept answer is thrown out for one reason is not what that reason costs.
 Most cities thrown out by an ally's rank change for another reason too: sparing 16% of

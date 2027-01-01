@@ -1011,6 +1011,7 @@ function paintIceSheets(sheets) {
     cx.beginPath();
     for (const shape of shapes) trace(shape.sheet, true);
     cx.fillStyle = "#e2f0f4"; cx.fill();
+    if (!unit) continue;  // A tiny projected cell takes only the fill.
     // Half a pixel over each shared edge: two sheets close without a hairline
     // of sea between them.
     cx.strokeStyle = "#e2f0f4"; cx.lineWidth = .9; cx.stroke();

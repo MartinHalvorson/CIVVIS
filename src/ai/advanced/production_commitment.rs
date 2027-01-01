@@ -16,6 +16,14 @@ impl AdvancedAi {
             if self.replace_unbuildable_city_production(g, pid, cid, plan) {
                 continue;
             }
+            if let Some(item) = self.stopped_ship_pad_repair(g, pid, cid) {
+                if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
+                    think!(self.journal(), Cities, Decision,
+                        "{} repairs its Spaceport", g.cities[&cid].name;
+                        "the expedition is stopped and the one-turn training building has no work invested");
+                    continue;
+                }
+            }
             // Most cities have no paused work. Avoid a menu/scoring pass there.
             if !g.cities[&cid].queue.is_empty()
                 || !g.cities[&cid]
@@ -28,6 +36,63 @@ impl AdvancedAi {
             let counts = self.counts(g, pid);
             self.resume_city_production(g, pid, cid, plan, &counts);
         }
+    }
+
+    /// Stirling on turn 157 had a stopped expedition and a one-turn repair.
+    /// The planner filled the idle city with Barracks. Repair-first deferred
+    /// to a one-turn finish, then the governor swapped the Barracks for a Spy.
+    /// A new training building has no investment to protect in that tie.
+    fn stopped_ship_pad_repair(&self, g: &Game, pid: usize, cid: u32) -> Option<Item> {
+        let city = &g.cities[&cid];
+        let [head @ Item::Building { building }] = city.queue.as_slice() else {
+            return None;
+        };
+        if !(g.building_is_family(*building, crate::name!("barracks"))
+            || g.building_is_family(*building, crate::name!("stable")))
+            || g.host_production_turns(cid, head) != Some(1.0)
+            || g.item_invested_production(cid, head) != 0.0
+            || g.host_saved_work
+                .get(&cid)
+                .is_some_and(|bank| bank.contains_key(&Game::item_progress_key(head)))
+        {
+            return None;
+        }
+        self.urgent_spaceport_repair(g, pid, cid)
+    }
+
+    /// The host offers a safe, one-turn repair while our expedition is stopped.
+    /// Each caller decides which work, if any, can wait for it.
+    pub(super) fn urgent_spaceport_repair(&self, g: &Game, pid: usize, cid: u32) -> Option<Item> {
+        let stats = g.observed_public_empire_stats.get(&pid)?;
+        let distance = stats.science_victory_points?;
+        if stats.science_victory_points_per_turn? != 0.0
+            || !(distance > 0.0 && distance < stats.science_victory_points_needed?)
+            || !g.players[pid]
+                .science_projects
+                .contains("exoplanet_expedition")
+        {
+            return None;
+        }
+        let city = &g.cities[&cid];
+        let district = crate::name!("spaceport");
+        let pos = *city.districts.get(district)?;
+        let offer = Item::District { district, pos };
+        if g.host_production_turns(cid, &offer) != Some(1.0)
+            || g.blocked_production
+                .get(&cid)
+                .is_some_and(|b| b.contains(&Game::production_block_key(&offer)))
+        {
+            return None;
+        }
+        let repair = self.pillaged_repair_item(g, pid, cid)?;
+        (repair
+            == Item::Repair {
+                repair: crate::name!("district"),
+                pos,
+            }
+            && self.science_endgame_vital_repair(g, pid, cid, &repair)
+            && !Self::imminent_city_attack(g, pid, cid, &g.player_vision_frame(pid)))
+        .then_some(repair)
     }
 
     pub(super) fn production_commitment_is_legal(

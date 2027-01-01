@@ -218,7 +218,7 @@ ENGINE_PREFETCH = """<script data-engine-prefetch>
   const keep = (key, value) => { try { localStorage.setItem(key, value); } catch (_) {} };
   let held = null;
   try { held = JSON.parse(kept("civvis-engine-parts")); } catch (_) {}
-  const named = (note) => [note.first, note.second, note.third, note.fourth].filter(Boolean);
+  const named = (note) => [note.first, note.second, note.third, note.fourth, note.fifth].filter(Boolean);
   if (held && (parts.length ? [held.whole, ...named(held)].join() === [url, ...parts].join() : held.whole === url)) return;
   const inParts = parts.length > 0 && kept("civvis-engine-seen") !== url;
   const fetchAhead = ([next, ...rest]) => {
@@ -229,7 +229,7 @@ ENGINE_PREFETCH = """<script data-engine-prefetch>
     hint.href = next;
     hint.onload = () => {
       if (rest.length) fetchAhead(rest);
-      else if (inParts) keep("civvis-engine-parts", JSON.stringify({ whole: url, first: parts[0], second: parts[1], third: parts[2], fourth: parts[3] }));
+      else if (inParts) keep("civvis-engine-parts", JSON.stringify({ whole: url, first: parts[0], second: parts[1], third: parts[2], fourth: parts[3], fifth: parts[4] }));
       else keep("civvis-engine-seen", url);
     };
     document.head.appendChild(hint);
@@ -245,10 +245,11 @@ ENGINE_PREFETCH = """<script data-engine-prefetch>
 
 
 #: The table engine_halves.mjs writes into the shim, as it writes it and as
-#: the minifier leaves it. A lane from before 2026-12-31 has two parts, and one
-#: of that day's morning three.
+#: the minifier leaves it. A lane from before 2026-12-31 has two parts, and those
+#: of that day three and four.
 ENGINE_HALVES = re.compile(r'\bENGINE_HALVES\s*=\s*\{\s*"?first"?:\s*"([^"]+)",\s*"?second"?:\s*"([^"]+)"'
-                           r'(?:,\s*"?third"?:\s*"([^"]+)")?(?:,\s*"?fourth"?:\s*"([^"]+)")?')
+                           r'(?:,\s*"?third"?:\s*"([^"]+)")?(?:,\s*"?fourth"?:\s*"([^"]+)")?'
+                           r'(?:,\s*"?fifth"?:\s*"([^"]+)")?')
 
 
 def engine_parts(lane: pathlib.Path) -> list[str]:

@@ -34,12 +34,14 @@ import functools
 import gzip
 import hashlib
 import http.server
+import itertools
 import json
 import os
 import pathlib
 import re
 import shutil
 import socketserver
+import struct
 import subprocess
 import sys
 import tempfile
@@ -1229,56 +1231,121 @@ def check_engine_deltas(lane: Lane) -> None:
         if hashlib.sha256(packed).hexdigest()[:16] != found.group(2) or gzip.decompress(packed)[:4] != b"CVD1":
             raise Refused(f"the engine difference from {held[:16]} is not the file its address names")
         named.add(file.name)
-    named |= check_engine_starts(lane, table, folder)
+    named |= check_engine_starts(lane, table, folder) | check_engine_firsts(lane, table, folder)
     if named != {path.name for path in folder.glob("*.bin.gz")}:
         raise Refused("the lane carries engine differences its shim does not name")
-    if table:
+    if named:
         index = json.loads((folder / "index.json").read_text(encoding="utf-8"))
         if index.get("engine") != lane.digest("civvis.wasm") or set(index.get("deltas", {})) != set(table):
             raise Refused("the engine differences' index is not this lane's")
+    check_past_engines(folder)
+
+
+def stages(sent: bytes, sizes: int | list[int]) -> list[bytes] | None:
+    """What a file of the engine's first part has in it: its stages, laid end
+    to end behind their number and sizes (`staged` in beta/engine_halves.mjs),
+    or itself where the shim names one size. `None` if the sizes are others."""
+    if not isinstance(sizes, list):
+        return [sent] if len(sent) == sizes else None
+    front = b"CVS1" + struct.pack(f"<B{len(sizes)}I", len(sizes), *sizes)
+    if not sent.startswith(front) or len(sent) != len(front) + sum(sizes):
+        return None
+    ends = list(itertools.accumulate(sizes, initial=len(front)))
+    return [sent[start:end] for start, end in zip(ends, ends[1:])]
+
+
+def first_part_made(lane: Lane, first: str) -> bool:
+    """Whether the part of the engine the lane's shim has first is the one of
+    that version, or begins with it where it is in stages."""
+    halves = lane.shim_table("ENGINE_HALVES", "a start on an engine's first part, and no parts") or {}
+    file = lane.folder / str(halves.get("first")).split("?")[0]
+    made = stages(file.read_bytes(), halves["bytes"][0]) if file.is_file() else None
+    return bool(made) and hashlib.sha256(made[0]).hexdigest() == first
 
 
 def check_engine_starts(lane: Lane, deltas: dict, folder: pathlib.Path) -> set[str]:
-    """The names of the differences to the engine's first part, and from there
-    to all of it, for a browser that holds an older engine: each is the file its
-    address names, for an engine there is a whole difference from, and the first
+    """The names of the differences to the engine's first part, to another that
+    is cut, and from there to all of it, for a browser that holds an older
+    engine: each is the file its address names, for an engine there is a whole difference from, and the first
     part is the one the lane has. A lane whose shim knows of none has none."""
     if "ENGINE_STARTS" not in lane.shim:
         return set()
     starts = lane.shim_table("ENGINE_STARTS", "the published shim does not state its engine's starts once") or {}
     named = set()
     for held, start in starts.get("from", {}).items():
-        if not len(start["parts"]) == len(start["bytes"]) == 2:
-            raise Refused(f"the start from {held[:16]} is not in two parts")
-        for part, address, size in zip(("first", "second"), start["parts"], start["bytes"]):
+        made = sum(len(size) if isinstance(size, list) else 1 for size in start["bytes"])
+        if not (len(start["parts"]) == len(start["bytes"]) and made == len(starts["turns"]) + 1 == len(starts["versions"])):
+            raise Refused(f"the start from {held[:16]} is not in as many parts as it has turns to go on them")
+        for part, address, size in zip(ENGINE_PARTS, start["parts"], start["bytes"]):
             name = f"{held[:16]}.{part}.bin.gz"
             found = re.fullmatch(rf"assets/engine-deltas/{re.escape(name)}\?v=([0-9a-f]{{16}})", address)
             file = folder / name
             if held not in deltas or not found or not file.is_file():
                 raise Refused(f"the {part} part's difference from {held[:16]} is not where the shim says")
             packed = file.read_bytes()
-            sent = gzip.decompress(packed)
-            if hashlib.sha256(packed).hexdigest()[:16] != found.group(1) or sent[:4] != b"CVD1" or len(sent) != size:
+            sent = stages(gzip.decompress(packed), size)
+            if hashlib.sha256(packed).hexdigest()[:16] != found.group(1) or not sent or any(one[:4] != b"CVD1" for one in sent):
                 raise Refused(f"the {part} part's difference from {held[:16]} is not the file its address names")
             named.add(name)
-    if starts:
-        halves = lane.shim_table("ENGINE_HALVES", "a start on an engine's first part, and no parts") or {}
-        if not str(halves.get("first")).endswith(f"?v={starts['versions'][0]}") or len(starts["versions"]) != 2:
-            raise Refused("the engine's starts are not of the first part the shim names")
+    if starts and not first_part_made(lane, starts["versions"][0]):
+        raise Refused("the engine's starts are not of the first part the shim names")
     return named
 
 
+def check_engine_firsts(lane: Lane, deltas: dict, folder: pathlib.Path) -> set[str]:
+    """The names of the differences to the engine's first part alone, for a
+    browser whose engine is some days old: each is the file its address names,
+    for an engine there is no whole difference from, and what they make is the
+    first part the lane has. A shim from before 2026-12-31's evening knows of
+    none."""
+    if "ENGINE_FIRSTS" not in lane.shim:
+        return set()
+    firsts = lane.shim_table("ENGINE_FIRSTS", "the published shim does not state its engine's first parts once") or {}
+    named = set()
+    for held, (version, size) in firsts.get("from", {}).items():
+        file = folder / f"{held}.first.bin.gz"
+        if not re.fullmatch(r"[0-9a-f]{16}", held) or any(whole.startswith(held) for whole in deltas) or not file.is_file():
+            raise Refused(f"the first part's difference from {held} is not where the shim says")
+        packed = file.read_bytes()
+        sent = stages(gzip.decompress(packed), size)
+        if hashlib.sha256(packed).hexdigest()[:16] != version or not sent or any(one[:4] != b"CVD1" for one in sent):
+            raise Refused(f"the first part's difference from {held} is not the file its address names")
+        named.add(file.name)
+    if firsts and not first_part_made(lane, firsts["versions"][0] if "versions" in firsts else firsts["version"]):
+        raise Refused("the differences to the first part alone are not to the one the shim names")
+    return named
+
+
+def check_past_engines(folder: pathlib.Path) -> None:
+    """The older engines a lane carries for the next build to take its
+    differences from: each is the engine it is named for, and there is no
+    other. A lane from before 2026-12-31's evening has none."""
+    index = folder / "index.json"
+    engines = json.loads(index.read_text(encoding="utf-8")).get("engines", {}) if index.is_file() else {}
+    for held, told in engines.items():
+        file = folder / f"{held[:16]}.engine.gz"
+        if told.get("file") != file.name or not file.is_file():
+            raise Refused(f"the older engine {held[:16]} is not where the index says")
+        packed = file.read_bytes()
+        if (hashlib.sha256(packed).hexdigest()[:16] != told.get("v")
+                or hashlib.sha256(gzip.decompress(packed)).hexdigest() != held):
+            raise Refused(f"the older engine {held[:16]} is another")
+    if {f"{held[:16]}.engine.gz" for held in engines} != {path.name for path in folder.glob("*.engine.gz")}:
+        raise Refused("the lane carries older engines its index does not name")
+
+
 #: What the shim calls the parts, in the order they are fetched.
-ENGINE_PARTS = ("first", "second", "third", "fourth")
+ENGINE_PARTS = ("first", "second", "third", "fourth", "fifth")
 
 
 def check_engine_halves(lane: Lane) -> None:
     """The engine in parts (beta/engine_halves.mjs): the shim's addresses, and
     at them the files they name, the first a module and each of the others the
     difference that makes one. A lane published without them (the step failed)
-    has the slot still `null`, and no files. A lane from before 2026-12-31 has
-    two, and one of that day's morning three, and theirs are all modules. That
-    they are the engine, and answer as it does, is proved where they are made."""
+    has the slot still `null`, and no files. The first is in stages, one file of
+    several (`stages`), and before 2026-12-31's evening was not. A lane from
+    before that day has two, and one of its morning three, and theirs are all
+    modules; one of its noon has four. That they are the engine, and answer as it does, is proved where they are made."""
     if "ENGINE_HALVES" not in lane.shim:
         return
     parts = lane.shim_table("ENGINE_HALVES", "the published shim does not state its engine's parts once") or {}
@@ -1291,8 +1358,10 @@ def check_engine_halves(lane: Lane) -> None:
         if file is None or not file.is_file():
             raise Refused(f"the engine's {part} part is not where the shim says")
         sent = file.read_bytes()
-        begins = b"CVD1" if part != "first" and "fourth" in parts else b"\0asm"
-        if (sent[:4] != begins or len(sent) != size or hashlib.sha256(sent).hexdigest() != found.group(3)
+        begins = [b"CVD1" if "fourth" in parts else b"\0asm"] * (len(size) if isinstance(size, list) else 1)
+        if part == "first":
+            begins[0] = b"\0asm"
+        if ([one[:4] for one in stages(sent, size) or ()] != begins or hashlib.sha256(sent).hexdigest() != found.group(3)
                 or not found.group(3).startswith(found.group(2))):
             raise Refused(f"the engine's {part} part is not the file its address names")
         named.append(file.name)

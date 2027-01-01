@@ -125,7 +125,100 @@ impl BasicAi {
                 unit * amount * self.pantheon_effect_reach(g, pid, effect)
             })
             .sum();
-        flat_worth(belief, self.pantheon_for_the_prophet_race) + plots
+        flat_worth(belief, self.pantheon_for_the_prophet_race)
+            + plots
+            + self.holy_site_biome_pantheon_worth(g, pid, belief)
+    }
+
+    /// Price `Dance of the Aurora`, `Desert Folklore`, and `Sacred Path` from
+    /// the best explored Holy Site ring-1..2 cluster around our cities. Without
+    /// this, `spec.effects` is empty on district-adjacency pantheons and
+    /// Russia, Mali, and Brazil rank their signature +6/+10 Work Ethic engines
+    /// at `-2.0` behind generic filler.
+    fn holy_site_biome_pantheon_worth(&self, g: &Game, pid: usize, belief: &str) -> f64 {
+        if !matches!(
+            belief,
+            "dance_of_the_aurora" | "desert_folklore" | "sacred_path"
+        ) {
+            return 0.0;
+        }
+        let explored = &g.players[pid].explored;
+        let matches_biome = |pos: Pos| -> bool {
+            if !explored.contains(&pos) {
+                return false;
+            }
+            let Some(tile) = g.map.get(pos) else {
+                return false;
+            };
+            match belief {
+                "dance_of_the_aurora" => {
+                    matches!(tile.terrain.as_str(), "tundra" | "tundra_hills")
+                }
+                "desert_folklore" => {
+                    matches!(tile.terrain.as_str(), "desert" | "desert_hills")
+                }
+                "sacred_path" => tile
+                    .feature
+                    .is_some_and(|f| matches!(f.as_str(), "jungle" | "rainforest")),
+                _ => false,
+            }
+        };
+        let mut best_site_adj = 0usize;
+        let mut second_site_adj = 0usize;
+        for cid in g.player_city_ids(pid) {
+            let center = g.cities[&cid].pos;
+            let mut city_best = 0usize;
+            for site in g.wdisk(center, 2) {
+                if site == center || !explored.contains(&site) {
+                    continue;
+                }
+                let Some(tile) = g.map.get(site) else {
+                    continue;
+                };
+                if g.rules.is_water(tile)
+                    || !g.rules.is_passable(tile)
+                    || tile.wonder.is_some()
+                    || (tile.owner_city.is_some() && tile.owner_city != Some(cid))
+                {
+                    continue;
+                }
+                let adj = g
+                    .nbrs(site)
+                    .into_iter()
+                    .filter(|&n| matches_biome(n))
+                    .count();
+                city_best = city_best.max(adj);
+            }
+            if city_best >= best_site_adj {
+                second_site_adj = best_site_adj;
+                best_site_adj = city_best;
+            } else if city_best > second_site_adj {
+                second_site_adj = city_best;
+            }
+        }
+        // Require at least a +4 Holy Site cluster so sparse 1-3 tile patches
+        // keep `flat_worth`'s -2.0 penalty.
+        if best_site_adj < 4 {
+            return 0.0;
+        }
+        let kit_synergy = match belief {
+            "dance_of_the_aurora" => {
+                g.has_ability(pid, "mother_russia") || g.players[pid].civ == "Canada"
+            }
+            "desert_folklore" => g.has_ability(pid, "songs_of_the_jeli"),
+            "sacred_path" => g.has_ability(pid, "amazon"),
+            _ => false,
+        } || g.has_ability(pid, "baray")
+            || g.observed_leader_types
+                .get(&pid)
+                .is_some_and(|l| l == "LEADER_THEODORA")
+            || self.pursue_religion;
+        if !kit_synergy && best_site_adj < 6 {
+            return 0.0;
+        }
+        let per_adj = if kit_synergy { 3.6 } else { 2.4 };
+        // Offset the -2.0 `flat_worth` baseline and price the primary + secondary Holy Sites.
+        2.0 + (best_site_adj as f64 + 0.5 * second_site_adj as f64) * per_adj
     }
 
     fn cities_without_fresh_water(g: &Game, pid: usize) -> f64 {
