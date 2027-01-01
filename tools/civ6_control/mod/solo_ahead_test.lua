@@ -167,6 +167,7 @@ local function world(set)
 		port.loaded(not set.blind and a.CivvisSolo.look or nil, a.CivvisSolo.stale)
 		g.seats[id] = seat
 	end
+	g.dead = set.defeated
 	assert(s.start({ 1, 2 }))
 	-- One draw: the scheduler, then the open seat's agent as its poll runs it.
 	function g.draw(dt)
@@ -974,6 +975,24 @@ do
 	check("without memory no early plan", heads(h), "1@60 ahead")
 	h.play(1); h.close(1); h.play(2); h.close(2)
 	check("but one in its turn", heads(h), "1@60 ahead, 2@60")
+	-- Seat 1 keeps its plan in the lineup, but must not take seat 2's
+	-- place in the loading screen's memory budget.
+	h = loaded({ defeated = 1, tables = 1 })
+	check("only the surviving rival needs memory", h.prepared, "1x270")
+	h.draws_(200)
+	check("the survivor can plan ahead", heads(h), "2@60 ahead")
+	check("no idle engine for a defeated rival", h.starts[1], nil)
+	h.play(2); h.close(2)
+	h.dead, h.turn, h.active = nil, 61, 0
+	h.draws_(200)
+	h.play(1)
+	check("a liberated rival starts on its turn", heads(h), "2@60 ahead, 2@61 ahead, 1@61")
+	check("liberation starts one engine", h.starts[1], 1)
+	h.close(1)
+	h = loaded({ defeated = 2, turn = 150 })
+	check("no unused late-game reserve", h.prepared, "1x400")
+	h.draws_(200)
+	check("first rival still plans ahead", heads(h), "1@150 ahead")
 	h = loaded({ turn = 19 })
 	check("not in a young game", h.prepared, nil)
 	h = loaded({ start = 207, turn = 217 })
