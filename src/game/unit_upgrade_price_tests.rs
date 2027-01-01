@@ -282,7 +282,7 @@ fn a_unit_upgrades_straight_to_its_newest_unlocked_successor() {
 
     let (target, gold, niter) = game.unit_upgrade_price(0, "warrior").unwrap();
     assert_eq!(target, musketman);
-    let cost = |kind| game.rules.units[kind].cost;
+    let cost = |kind: Name| game.rules.units[kind].cost;
     assert_eq!(gold, shipped_upgrade_gold(cost(warrior), cost(musketman)));
     assert_eq!(niter, game.rules.units[musketman].resource_cost);
 
