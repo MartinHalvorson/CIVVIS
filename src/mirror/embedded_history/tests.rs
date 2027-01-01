@@ -627,8 +627,8 @@ fn a_cut_moves_long_rows_by_whole_words_and_says_the_same() {
                     "{gone} {shorter}: {row}"
                 );
                 if rows[row].len() > LONG {
-                    assert!((start(row) - at) % 4 == 0 || start(row) - at < 4);
-                    moved += usize::from((start(row) - at) % 4 == 0);
+                    assert!((start(row) - at).is_multiple_of(4) || start(row) - at < 4);
+                    moved += usize::from((start(row) - at).is_multiple_of(4));
                 }
             }
             let (at, end) = cut.row((start(2), start(3) - 1), "\"state\"").unwrap();
