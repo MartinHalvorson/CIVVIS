@@ -455,6 +455,8 @@ impl<'a> Readings<'a> {
             "exp_learn_mid",
             "exp_learn_early",
             "exp_medina",
+            "exp_commit",
+            "exp_commit_sooner",
             "exp_liang",
             "exp_liang_first",
             "exp_park:titles",

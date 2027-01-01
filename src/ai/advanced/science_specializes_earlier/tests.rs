@@ -88,3 +88,34 @@ fn large_multi_major_planning_science_expands_to_two_fifths_of_clock() {
         "frozen rival chair preserves 1/3 specialization clock"
     );
 }
+
+/// EXPERIMENT: by its coins a league Science seat commits at turn 75 or at turn 50, and no
+/// other seat does.
+#[test]
+fn a_league_science_seat_commits_sooner_by_its_coins() {
+    use crate::setup::BaseRuleset;
+    let first = |ruleset: BaseRuleset, target: VictoryTarget, coins: &[&str]| {
+        let mut options = crate::game::GameOptions::new(10, 84, 54, 713_020, 250, 0);
+        options.barbarians = false;
+        options.base_ruleset = ruleset;
+        let mut g = Game::new_with(options);
+        g.current = 0;
+        for coin in coins {
+            (g.players[0].counters).insert(coin.to_string(), 1);
+        }
+        let mut ai = AdvancedAi::targeting(target);
+        ai.enable_science_specializes_earlier();
+        (1..=250).find(|turn| {
+            g.turn = *turn;
+            ai.phase_specialization_active(&g)
+        })
+    };
+    let (league, science) = (BaseRuleset::Bbg, VictoryTarget::Science);
+    let both = ["exp_commit", "exp_commit_sooner"];
+    assert_eq!(first(league, science, &[]), Some(100));
+    assert_eq!(first(league, science, &both[..1]), Some(75));
+    assert_eq!(first(league, science, &both), Some(50));
+    assert_eq!(first(league, science, &both[1..]), Some(100));
+    assert_eq!(first(BaseRuleset::Civ6, science, &both), Some(100));
+    assert_eq!(first(league, VictoryTarget::Religion, &both), Some(125));
+}

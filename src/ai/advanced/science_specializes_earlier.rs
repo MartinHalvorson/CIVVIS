@@ -34,6 +34,9 @@ impl AdvancedAi {
     /// game clock. False with the gene off, for any other lane, or on an
     /// unclocked game.
     pub(super) fn science_buildup(&self, g: &Game) -> bool {
+        if self.commits_to_science_sooner(g) {
+            return true;
+        }
         if !self.science_specializes_earlier
             || self.victory_target != Some(VictoryTarget::Science)
             || g.max_turns == 0
@@ -53,6 +56,23 @@ impl AdvancedAi {
         } else {
             g.turn.saturating_mul(3) >= limit
         }
+    }
+
+    /// EXPERIMENT: a Science seat at a league table of ten, where the race ends near turn
+    /// 150 and not 250, leaves the development half at turn 75, half of that race
+    /// (`exp_commit`), or with `exp_commit_sooner` beside it at turn 50, a third. Asked on
+    /// the seat's own turn, so the player who moves is the seat.
+    fn commits_to_science_sooner(&self, g: &Game) -> bool {
+        let pid = g.current;
+        let held = |coin: &str| {
+            (g.players.get(pid)).is_some_and(|player| player.counters.contains_key(coin))
+        };
+        let from = match (held("exp_commit"), held("exp_commit_sooner")) {
+            (false, _) => return false,
+            (true, false) => 75,
+            (true, true) => 50,
+        };
+        g.turn >= from && self.plays_the_league_space_race(g, pid)
     }
 }
 
