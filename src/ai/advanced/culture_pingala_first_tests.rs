@@ -332,3 +332,38 @@ fn bbg_science_seat_still_opens_pingala_researcher() {
         Some("pingala")
     );
 }
+
+#[test]
+fn large_nobarb_science_keeps_seated_pingala_home_without_delaying_magnus() {
+    let mut options = crate::game::GameOptions::new(6, 74, 46, 9_209, 250, 0);
+    options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    options.barbarians = false;
+    let mut game = Game::new_with(options);
+    game.current = 0;
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    game.players[0]
+        .civics
+        .insert(crate::name!("state_workforce"));
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let opening = plan(&game, GrandStrategy::Expansion);
+    ai.strategic_governors(&mut game, 0, &opening);
+    assert_eq!(roster(&game), ["magnus"]);
+    assert_eq!(
+        ai.culture_pingala_stays_home(&game).map(|(gov, _)| gov),
+        Some("pingala")
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(frozen.culture_pingala_stays_home(&game), None);
+
+    let mut barbs_g = game;
+    barbs_g.barb_pid = Some(6);
+    assert_eq!(ai.culture_pingala_stays_home(&barbs_g), None);
+}
