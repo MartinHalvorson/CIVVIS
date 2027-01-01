@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -51,6 +52,17 @@ class CompareDecidersTest(unittest.TestCase):
         self.assertEqual(status, 0, said)
         self.assertIn("10 decisions of 1 recorded games: 0 differ", said.splitlines())
         self.assertIn("sales=: in 10 replies", said)
+
+    def test_game_limit_counts_only_the_newest_replayable_runs(self):
+        self.record("recent", [70, 80])
+        self.record("older", [60])
+        for stamp, name in enumerate(("older", "long", "recent", "short"), 1):
+            os.utime(self.runs / name, (stamp, stamp))
+        recent, long = self.runs / "recent", self.runs / "long"
+        self.assertEqual(compare_deciders.whole_games(self.runs, 2),
+                         [(recent, [70, 80]), (long, list(range(1, 91)))])
+        sampled = compare_deciders.positions(self.runs, 2, 2)
+        self.assertEqual([run for run, _ in sampled], [recent, recent, long, long])
 
     def test_one_changed_reply_fails_and_is_shown(self):
         turn = compare_deciders.positions(self.runs, 6, 5)[2][1]
@@ -198,7 +210,8 @@ class CompareDecidersTest(unittest.TestCase):
         log.write_text('{"kind":"state","turn":60}\n{"kind":"state","turn":60,"frame":2}\n'
                        '{"kind":"deal_session","turn":60,"state":"open"}\n')
         valid = {"turn": 60, "decision": {"turn": 60, "frame": 2}, "orders": []}
-        for reply in ("not JSON", {}, {"orders": []}, valid | {"orders": [1]},
+        for reply in ("not JSON", {}, {"orders": []}, {"turn": 60, "orders": []},
+                      {"decision": valid["decision"], "orders": []}, valid | {"orders": [1]},
                       valid | {"turn": 59}, valid | {"decision": {"turn": 60, "frame": 0}},
                       valid | {"decision": {"turn": 59, "frame": 2}}):
             with self.subTest(reply=reply):
@@ -218,6 +231,7 @@ class CompareDecidersTest(unittest.TestCase):
         self.assertEqual(status, 2, said)
         self.assertIn("70.0", said)
         self.assertIn("1 usable", said)
+        self.assertIn("1 more had no usable reply", said)
 
     def test_repeating_a_binary_is_visible_even_under_a_second_name(self):
         old = self.decider("old", "echo reply")

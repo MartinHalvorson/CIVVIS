@@ -111,6 +111,12 @@ class TheReplay(unittest.TestCase):
         board = {"turn": 1, "frame": 0}
         reply = {"turn": 1, "decision": board, "orders": []}
         self.assertEqual("", live.answer_error({"orders": []}, 1, 0))  # Older server.
+        self.assertEqual("", live.answer_error(reply, 1, 0, require_trace=True))
+        for key in ("decision", "turn"):
+            partial = reply.copy()
+            del partial[key]
+            self.assertEqual("", live.answer_error(partial, 1, 0))
+            self.assertIn("missing decision trace", live.answer_error(partial, 1, 0, require_trace=True))
         self.assertTrue(live.answer_error(None, 1, 0))
         self.assertTrue(live.answer_error(reply | {"note": live.NO_BOARD + " on replan"}, 1, 0))
         for change in ({"turn": True}, {"turn": 1.0}, {"decision": {"turn": True, "frame": 0}},

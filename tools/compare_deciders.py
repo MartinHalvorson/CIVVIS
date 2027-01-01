@@ -274,8 +274,9 @@ def main(argv: list[str] | None = None) -> int:
             for text in reached:
                 reached[text] += sum(text in reply for reply in valid)
     unanswered = sum(len(request.turns) for request, _ in cases) - answered
+    missing = "no usable reply" if args.from_events else "no reply"
     print(f"{answered} decisions of {len({request.run for request in asked})} recorded games: {different} differ"
-          + (f"; {unanswered} more had no reply from the old build" if unanswered else ""))
+          + (f"; {unanswered} more had {missing} from the old build" if unanswered else ""))
     for text, count in reached.items():
         print(f"  {text}: in {count} replies" + ("" if count else ", so its code is not proved"))
     if different:
