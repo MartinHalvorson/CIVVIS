@@ -735,6 +735,41 @@ impl Game {
                 }
             }
         }
+        // What every city holds and is building now: districts by family, the heads of
+        // the queues, and the district slots its citizens leave free.
+        let mut districts: BTreeMap<String, usize> = BTreeMap::new();
+        let mut heads: BTreeMap<String, usize> = BTreeMap::new();
+        let (mut citizens, mut free_slots, mut theater_less_with_slot) = (0i64, 0usize, 0usize);
+        for cid in &cities {
+            let city = &self.cities[cid];
+            citizens += i64::from(city.pop);
+            for (district, positions) in &city.districts.0 {
+                if !positions.is_empty() && self.rules.districts[district].specialty {
+                    let family = self.district_family(*district).as_str().to_string();
+                    *districts.entry(family).or_default() += positions.len();
+                }
+            }
+            let free = self
+                .city_specialty_district_capacity(city)
+                .saturating_sub(self.city_specialty_district_count(city));
+            free_slots += free;
+            if free > 0 && !self.city_has_district_family(city, crate::name!("theater_square")) {
+                theater_less_with_slot += 1;
+            }
+            let head = match city.queue.first() {
+                None => "idle".to_string(),
+                Some(Item::District { district, .. }) => {
+                    format!("district:{}", self.district_family(*district).as_str())
+                }
+                Some(Item::Building { building }) => format!("building:{}", building.as_str()),
+                Some(Item::Unit { unit }) => format!("unit:{}", unit.as_str()),
+                Some(Item::Formation { unit, .. }) => format!("unit:{}", unit.as_str()),
+                Some(Item::Wonder { .. }) => "wonder".to_string(),
+                Some(Item::Project { project }) => format!("project:{}", project.as_str()),
+                Some(_) => "other".to_string(),
+            };
+            *heads.entry(head).or_default() += 1;
+        }
         let mut works: BTreeMap<String, usize> = BTreeMap::new();
         for housed in self.housed_great_works(pid).values() {
             for (kind, count) in housed {
@@ -778,6 +813,9 @@ impl Game {
         let holds = |civic: Name| player.civics.contains(&civic);
         serde_json::json!({
             "cities": cities.len(), "theaters": theaters, "wonders": wonders,
+            "districts": districts, "heads": heads, "citizens": citizens,
+            "free_slots": free_slots, "theater_less_with_slot": theater_less_with_slot,
+            "gold": player.gold, "policies": player.policies.iter().map(|p| p.as_str()).collect::<Vec<_>>(),
             "buildings": buildings, "works": works, "slots": slots, "sources": sources,
             "tourism": self.tourism_per_turn(pid), "visitors": self.foreign_tourists(pid),
             "bar": bar, "lifetime": player.culture_lifetime, "faith": player.faith,
