@@ -14,7 +14,7 @@ pub struct HostUnitDeath {
     pub opponent: Option<usize>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct HostDeaths(BTreeMap<(usize, i64), HostUnitDeath>);
 
 impl HostDeaths {
@@ -85,7 +85,7 @@ impl HostDeaths {
 
 /// The deaths of a prefix of the kept log. A game has hundreds of blows, and
 /// each board is told of all of them.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Kept {
     deaths: HostDeaths,
     /// Every line that starts before this byte has been observed.

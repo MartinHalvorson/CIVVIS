@@ -18,6 +18,9 @@ use civvis::reasoning::Journal;
 
 use super::*;
 
+#[cfg(target_arch = "wasm32")]
+#[path = "session/ahead.rs"]
+mod ahead;
 #[path = "session/zone_stops.rs"]
 mod zone_stops;
 
@@ -35,10 +38,19 @@ pub(super) struct Session {
     told: u64,
     /// The bytes each answer was read from, for a replay against a log that grew.
     capture: Option<InputCapture>,
+    /// What to go back to if the turn planned ahead opens differently.
+    #[cfg(target_arch = "wasm32")]
+    before: Option<Box<ahead::Before>>,
+    /// The turn whose first orders were planned ahead, until a board shows it.
+    #[cfg(target_arch = "wasm32")]
+    planned: Option<u32>,
+    /// What that plan took for done.
+    #[cfg(target_arch = "wasm32")]
+    foreseen: Option<ahead::Foreseen>,
 }
 
 /// What the host did or showed on an earlier frame that this frame's export leaves out.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct HostMemory {
     discarded_orders: DiscardedOrders,
     attack_cooldowns: HostCityAttackCooldowns,
@@ -117,6 +129,12 @@ impl Session {
             journal,
             told: 0,
             capture,
+            #[cfg(target_arch = "wasm32")]
+            before: None,
+            #[cfg(target_arch = "wasm32")]
+            planned: None,
+            #[cfg(target_arch = "wasm32")]
+            foreseen: None,
         }
     }
 
@@ -181,6 +199,7 @@ impl Session {
         stamp: (u32, u32),
         seat: u32,
         compact: bool,
+        learned: bool,
     ) -> Result<String, String> {
         let (snapshot, mut state) = self
             .options
@@ -191,31 +210,44 @@ impl Session {
         {
             return Err("wrong seat, turn or frame".to_owned());
         }
+        if self.before.is_some() {
+            ahead::open_the_turn(&mut state);
+        } else {
+            state.planned_ahead = self.planned.take() == Some(state.turn);
+        }
+        self.forget_unsent_orders(&state);
         if !compact {
             return Ok(self.answer_frame(snapshot, state));
         }
         let (mut board, verdicts) = self.prepare_frame(&snapshot, &mut state);
-        let mut rows = decision::order_rows(
-            &mut board,
-            &mut self.ai,
-            &snapshot,
-            &state,
-            self.options.arm(),
-            &mut self.memory,
-        );
+        if self.before.is_some() {
+            self.foresee(&mut board, &mut state);
+        }
+        let (ai, arm, memory) = (&mut self.ai, self.options.arm(), &mut self.memory);
+        let mut then = Vec::new();
+        let mut rows = if learned {
+            decision::learned::rows(&mut board, ai, &snapshot, &state, arm, memory)
+        } else {
+            let (rows, planned) =
+                decision::order_rows(&mut board, ai, &snapshot, &state, arm, memory);
+            if self.before.is_some() {
+                then = self.what_comes_next(&mut board, planned, (&snapshot, &state), &rows);
+            }
+            rows
+        };
         board.game.keep_only_who_was_there();
         self.board = Some(board);
-        let issued = rows
+        let issued: Vec<_> = rows
             .iter()
             .filter(|row| !VERDICT_ROW_KINDS.contains(&row.kind))
-            .map(|row| IssuedOrder {
-                kind: row.kind.to_owned(),
-                subject: row.subject,
-                verb: row.verb.clone(),
-                pos: row.pos,
-            })
+            .map(IssuedOrder::of)
             .collect();
+        if self.before.is_some() {
+            let same_turn = &mut self.memory.host_move_refusals;
+            same_turn.keep_issued_production(&issued);
+        }
         self.record_issued(issued, state);
+        rows.extend(then);
         rows.extend(verdicts);
         embedded::tsv(stamp, &rows)
     }
@@ -365,7 +397,11 @@ impl Session {
         self.carry_memory(last.as_ref(), &board, state, upgraded);
         // `gold_per_turn` is read against the last treasury; without it no answer to a
         // bankruptcy ever comes.
-        board.carry_treasury_baseline(last.and_then(|last| last.treasury_baseline()));
+        board.carry_treasury_baseline(last.as_ref().and_then(|last| last.treasury_baseline()));
+        #[cfg(target_arch = "wasm32")]
+        if let Some(before) = &mut self.before {
+            before.board = last;
+        }
         board
     }
 

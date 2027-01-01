@@ -22,7 +22,7 @@ pub(super) fn native_duel(state: &StateSnapshot) -> bool {
         })
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct AluminumBarterHistory {
     pub(super) offset: u64,
     // One captured session only. Retain the turn as a key so a one-turn

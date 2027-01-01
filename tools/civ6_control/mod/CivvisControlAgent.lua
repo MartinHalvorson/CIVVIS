@@ -999,6 +999,7 @@ do
 			chunks[#chunks + 1] = table.concat(out, "", 1, at - 1);
 			out.chunks = chunks;
 			at = 1;
+			if out.rest then out.rest(); end
 		end
 		local known = memo and memo[v];
 		if known then out[at] = known; return at; end
@@ -1056,8 +1057,8 @@ do
 		end
 		return at;
 	end
-	encode = function(v, memo)
-		local out = {};
+	encode = function(v, memo, rest)
+		local out = { rest = rest };
 		-- Lua distinguishes string, number and boolean keys. These
 		-- repeated values share the same event lifetime as quoted names.
 		if memo then memo[true], memo[false], memo[0], memo[1] = "true", "false", "0", "1"; end
@@ -1124,7 +1125,8 @@ local function emit(kind, payload)
 		-- pendingCount also includes watches. Only pushes represent real
 		-- queued requests. Keep the counter out of the worker's journal.
 		local queued = kind == "orders" and CivvisQueue.stats.queued or nil;
-		local accepted = CivvisSolo.channel.emit(kind, payload, encode(payload, memo), queued);
+		-- The state goes out of `exportState` itself. Others can go out inside a pcall.
+		local accepted = CivvisSolo.channel.emit(kind, payload, encode(payload, memo, kind == "state" and CivvisK.breathe or nil), queued);
 		if accepted and remember then remember(); end
 		return;
 	end
@@ -3264,7 +3266,18 @@ end
 --   were ever reached.
 --
 -- Per-iteration pcall costs nothing and makes one bad unit cost one unit.
-local function eachUnit(player, fn)
+-- A board read ahead of its turn (`CivvisSolo.look`) gives the draw back whenever its
+-- share of it is used up: the person is playing. Nothing to do on any other board.
+-- Only where no pcall lies between here and the thread that reads. Returns what it got.
+function CivvisK.early() return CivvisTiles.reading and CivvisTiles.reading.pause; end
+function CivvisK.breathe(...)
+	local pause = CivvisK.early();
+	if pause then pause(); end
+	return ...;
+end
+-- `rest`: such a read can stop after every so many of them (`CivvisSolo.eachSlowly`).
+local function eachUnit(player, fn, rest)
+	if rest and CivvisK.early() then return CivvisSolo.eachSlowly(player, "GetUnits", fn, rest); end
 	CivvisK.guard(function()
 		for _, unit in player:GetUnits():Members() do
 			CivvisK.guard(function() fn(unit); end);
@@ -3272,7 +3285,8 @@ local function eachUnit(player, fn)
 	end);
 end
 
-local function eachCity(player, fn)
+local function eachCity(player, fn, rest)
+	if rest and CivvisK.early() then return CivvisSolo.eachSlowly(player, "GetCities", fn, rest); end
 	CivvisK.guard(function()
 		for _, city in player:GetCities():Members() do
 			CivvisK.guard(function() fn(city); end);
@@ -11014,7 +11028,7 @@ end;
 -- Nothing in here may raise, or the seat would lose its whole turn.
 --
 -- With `at` (`departures`) the cities on those plots are asked first. If they
--- offer a route, the others are not asked at all.
+-- offer a route, the others are not asked at all, and the survey is a `part`.
 function CivvisK.routeSurvey(player, pid, pause, at)
 	local trade, manager;
 	local names = { food = "FOOD", production = "PRODUCTION", gold = "GOLD", science = "SCIENCE", culture = "CULTURE", faith = "FAITH" };
@@ -11082,7 +11096,7 @@ function CivvisK.routeSurvey(player, pid, pause, at)
 		origins = there;
 	end
 	for i = 1, #origins do
-		if i == first + 1 and #survey.options > 0 then break; end
+		if i == first + 1 and #survey.options > 0 then survey.part = true; break; end
 		-- The shortlist can omit a real route, including when a yield read
 		-- fails. Only explicit denials throughout the survey prove an empty menu.
 		origin, options, denied, complete = origins[i], {}, false, true;
@@ -11406,7 +11420,10 @@ function CivvisK.readAhead(player)
 		asked = 0;
 	end
 	if try(function() return player:GetTrade():GetOutgoingRouteCapacity() > active; end, false) then
-		local at = CivvisK.departures(player, active);
+		local seat, turn = read.open.seat, read.open.turn;
+		local own = table.concat(cities, ",");
+		local known = CivvisSolo.offers and CivvisSolo.offers(player, turn, own, active);
+		local at = not known and CivvisK.departures(player, active) or nil;
 		local rStamp = cache and CivvisK.routeStamp(player, open.seat, active, routeBase) or nil;
 		if rStamp ~= nil and at then
 			local plots = {};
@@ -11414,12 +11431,18 @@ function CivvisK.readAhead(player)
 			table.sort(plots);
 			rStamp = rStamp .. "|T" .. table.concat(plots, " ");
 		end
-		if cache and rStamp ~= nil and cache.routeStamp == rStamp and cache.routes ~= nil then
+		if known then
+			read.routes = known;
+		elseif cache and rStamp ~= nil and cache.routeStamp == rStamp and cache.routes ~= nil then
 			read.routes = cache.routes;
 		else
-			local survey, clean = CivvisK.routeSurvey(player, read.open.seat, pause, at);
+			local survey, clean = CivvisK.routeSurvey(player, seat, pause, at);
 			read.routes = survey;
 			asked = 0;
+			-- Later turns may want any city. One from the Traders' cities alone is for now.
+			if not (survey and survey.part) then
+				CivvisSolo.survey = turn and { turn = turn, cities = own, survey = survey } or nil;
+			end
 			if cache and rStamp ~= nil and clean and survey ~= nil then
 				cache.routeStamp, cache.routes = rStamp, survey;
 			end
@@ -11822,6 +11845,7 @@ CivvisExportClock.mark = function(name)
 	local marks = CivvisExportClock.marks;
 	if marks == nil then return; end
 	marks[#marks + 1] = { name = name, at = CivvisExportClock.now() };
+	if name ~= "start" then CivvisK.breathe(); end
 end;
 -- ★ AND WHERE INSIDE `cities` IT GOES. In a 19-city empire (G138,
 -- civvis-20261005T150407Z) an export cost 117 ms, 46% of it `cities`, ~2.8 ms
@@ -12476,6 +12500,7 @@ end
 -- END CivvisGoneCityStates
 
 local function exportState(player, pid, turn, frame, eventKind)
+	if eventKind == nil and cfg.SoloEmbedded == true then pcall(CivvisSolo.newcomers, player, true); end
 	-- Victory uses a marked state export rather than a separate event type.
 	local terminalSnapshot = eventKind == "terminal_snapshot";
 	if terminalSnapshot then eventKind = nil; end
@@ -13488,7 +13513,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			falls_to = loyalFallsTo,
 		};
 		CivvisExportClock.lap("record");
-	end);
+	end, 1);
 
 	-- Empty Great Work slots empire-wide, with the tiles they stand on. See
 	-- `CivvisGreatWorks` for the two defects this replaces: the old
@@ -13779,6 +13804,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			-- Where a queued host path will carry the unit at its next turn
 			-- start (nil when none), and whether it is embarked. See CivvisBoard.
 			queued_dest = try(function()
+				if cfg.SoloEmbedded == true and CivvisSolo.leftPath and CivvisSolo.leftPath(unit:GetID()) then return nil; end
 				local index = UnitManager.GetQueuedDestination(unit);
 				if index == nil then return nil; end
 				local plot = Map.GetPlotByIndex(index);
@@ -13834,7 +13860,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			offered_promotions = CivvisPromotionChoices(unit, name, progress.xp, unitMoves),
 			rock_band_name = name == "UNIT_ROCK_BAND" and try(function() return unit:GetName(); end, nil) or nil,
 		};
-	end);
+	end, 4);
 
 	CivvisK.patrolBases(player, pid, units);
 	CivvisExportClock.mark("units");
@@ -13851,6 +13877,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 	local rivals = {};
 	local diplomacy = try(function() return player:GetDiplomacy(); end);
 	for _, otherId in ipairs(aliveMajors) do
+		CivvisK.breathe();
 		if otherId ~= pid and diplomacy ~= nil
 				and try(function() return diplomacy:HasMet(otherId); end, false) then
 			local other = Players[otherId];
@@ -14451,6 +14478,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 	local minors = {};
 	CivvisExportClock.mark("rivals");
 	for _, minor in ipairs(try(function() return PlayerManager.GetAliveMinors(); end, {})) do
+		CivvisK.breathe();
 		CivvisK.guard(function()
 			local mid = minor:GetID();
 			if diplomacy == nil or not diplomacy:HasMet(mid) then return; end
@@ -15289,11 +15317,13 @@ local function exportState(player, pid, turn, frame, eventKind)
 		civics = civics,
 		research = research,
 		research_progress = research_progress,
+		research_due = CivvisTiles.reading and CivvisTiles.reading.research,
 		research_quotes = research_quotes,
-		research_tree = CivvisMenus.research_tree(ptechs, techVisible),
+		research_tree = CivvisK.breathe(CivvisMenus.research_tree(ptechs, techVisible)),
 		civic = civic,
 		civic_progress = civic_progress,
-		civic_tree = CivvisMenus.civic_tree(pculture, civicVisible),
+		civic_due = CivvisTiles.reading and CivvisTiles.reading.civic,
+		civic_tree = CivvisK.breathe(CivvisMenus.civic_tree(pculture, civicVisible)),
 		government = government,
 		used_governments = used_governments,
 		pantheon = pantheon,
@@ -15932,7 +15962,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		rivals = rivals,
 		-- Hotseat only: the deals other seats have put to us and ours to
 		-- them (`CivvisTrade.seatBoard`); nil, so absent, everywhere else.
-		deals = try(function() return CivvisTrade.seatBoard(player, pid, turn); end, nil),
+		deals = CivvisK.breathe(try(function() return CivvisTrade.seatBoard(player, pid, turn); end, nil)),
 		minors = minors,
 		-- Met city-states since destroyed; see CivvisGoneCityStates.
 		city_states_gone = CivvisGoneCityStates.count(diplomacy),
@@ -16677,7 +16707,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	pcall(function() width, height = Map.GetGridSize(); end);
 	if width <= 0 or height <= 0 then return; end
 
-	local chunk, chunks, index, fresh = {}, 0, 0, 0;
+	local chunk, chunks, index, fresh, uncovered = {}, 0, 0, 0, 0;
 	local function flush()
 		if #chunk == 0 then return; end
 		chunks = chunks + 1;
@@ -16793,6 +16823,10 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	local shared, batchScalars, batchSurface = {}, true, true;
 	-- Nil means the host did not report the flag. Keep a confirmed false.
 	local flag = { [true] = "1", [false] = "0" };
+	-- `sent(key, x, y)`: whether this seat has sent a foggy plot as it is. `note`: what it
+	-- sends now. Both only for the built-in engine (`CivvisSolo.sharedGround`).
+	local sent, note;
+	if cfg.SoloEmbedded == true and CivvisSolo.sharedGround then sent, note = CivvisSolo.sharedGround(width, height, pid, full, field, flag); end
 	local falloutManager = try(function() return Game.GetFalloutManager(); end, nil);
 	-- Most late scans send too few changes to fill even one chunk.
 	-- Check between rows, outside the protected host calls. A frozen
@@ -16811,9 +16845,11 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 		for x = 0, width - 1 do
 			-- Unexplored ground stays a hole in this seat's mirror. Check
 			-- before fetching the plot, especially on early full-map sweeps.
-			if plotRevealed(pid, x, y) then
+			local key = y * width + x;
+			if sent and sent(key, x, y) then
+				visited = visited + .125;
+			elseif plotRevealed(pid, x, y) then
 				visited = visited + 1;
-				local key = y * width + x;
 				local seatKey = seatStart + key;
 				local read, plot = pcall(getPlot, x, y);
 				if not read then
@@ -16889,9 +16925,11 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 					-- weather event, or sight change may require a new payload.
 					-- A modded feature index can exceed 1022. Give it its own
 					-- field so a border change cannot cancel a feature change.
-					mark = field[shared.owner] .. field[shared.feature] .. field[shared.appeal] .. ":"
+					local lay = field[shared.owner] .. field[shared.feature] .. field[shared.appeal] .. ":"
 						.. (flag[shared.lake] or "?") .. (flag[shared.flooded] or "?")
-						.. (flag[shared.submerged] or "?") .. (shared.visible and "1" or "0");
+						.. (flag[shared.submerged] or "?");
+					mark = lay .. (shared.visible and "1" or "0");
+					if note and observed and batchSurface then note(key, lay, shared); end
 					-- Most plots carry none of the following. Leave the entire
 					-- suffix off only when all of its fields have their defaults.
 					if shared.improvement ~= -1 or shared.district ~= -1 or shared.city ~= nil
@@ -16936,6 +16974,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 					and shared.owner == pid and shared.visible and shortfalls[shared.city]
 					and try(function() return plot:IsWater() == false; end, false);
 				if changed or refreshLand then
+					if known[key] == nil then uncovered = uncovered + 1; end
 					known[key] = mark;
 					if not spentSite then resource = resource or knownSite or visibleResourceName(player, plot); end
 					if resource == "RESOURCE_ANTIQUITY_SITE" or resource == "RESOURCE_SHIPWRECK" then
@@ -17118,11 +17157,12 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	if fresh > 0 then
 		emit("tiles_delta", { turn = turn, frame = frame or 0, plots = fresh, chunks = chunks });
 	end
-	return fresh;
+	return fresh, uncovered;
 end
 
 -- The delta alone, whatever the cadence: what this seat revealed or saw
--- change since the last board went out. Returns the plot count.
+-- change since the last board went out. Returns the plot count, and how many
+-- of them this seat had never seen before.
 CivvisTiles.sweep = function(player, pid, turn, frame)
 	return exportTiles(player, pid, turn, frame, true);
 end;
@@ -33916,7 +33956,7 @@ CivvisQueue.holdReserveStrike = function(player, pid, turn, subject, entry, row,
 		-- actions. Count only ticks with the other shot in flight.
 		if not group.killed then
 			if not CivvisFrames.hasStrikeGroup(group) then return false; end
-			entry.shot_wait = (entry.shot_wait or 0) + 1;
+			entry.shot_wait = (entry.shot_wait or 0) + CivvisQueue.tickStep();
 			local cap = tonumber(cfg.OrderQueueMaxTicks) or 240;
 			if entry.shot_wait < grace and CivvisQueue.ticks < cap - 1 then return true; end
 			row._civvis_strike_group = nil;
@@ -34674,7 +34714,7 @@ CivvisQueue.settleReciprocal = function(pid, turn, grace)
 	if q.reciprocal == nil then return; end
 	for i = #q.reciprocal, 1, -1 do
 		local ticket = q.reciprocal[i];
-		ticket.wait = ticket.wait + 1;
+		ticket.wait = ticket.wait + CivvisQueue.tickStep();
 		local landed = true;
 		for _, side in ipairs(ticket) do
 			local unit = liveUnit(pid, side.id);
@@ -34956,8 +34996,8 @@ end;
 
 CivvisQueue.drain = function(player, pid, turn)
 	local q = CivvisQueue;
-	-- See `carriedOut`: an early look is not a tick.
-	local counts = q.early and 0 or 1;
+	-- See `carriedOut`: an early look is not a tick either.
+	local step = q.early and 0 or q.tickStep();
 	q.early = nil;
 	if q.count + q.watching <= 0 then return 0; end
 	-- The host's own `UnitMoveComplete` / `UnitOperationDeactivated` mark a
@@ -34968,14 +35008,18 @@ CivvisQueue.drain = function(player, pid, turn)
 	local bounded_operations = cfg.Hotseat == true or cfg.CivvisDecides == true;
 	q.settleReciprocal(pid, turn, grace);
 	local ran = 0;
+	-- True once Civ VI has done and shown all that was asked: a unit still short of its
+	-- plot then stays there (`CivvisSolo.allDone`).
+	local still = cfg.SoloEmbedded == true and CivvisSolo.allDone ~= nil and CivvisSolo.allDone();
 	for _, subject in ipairs(q.order) do
 		local entry = q.pending[subject];
-		if entry ~= nil and entry.reciprocal == nil then
+		-- An order that went out since the last counted tick may not have been taken up yet.
+		if entry ~= nil and entry.reciprocal == nil and (step > 0 or entry.wait > 0 or entry.expect ~= nil) then
 			local unit = liveUnit(pid, subject);
 			if unit == nil then
 				CivvisQueue.refuseRest(subject, entry, "unit_gone:" .. tostring(subject));
 			else
-				entry.wait = entry.wait + counts;
+				entry.wait = entry.wait + step;
 				local ux = tonumber(try(function() return unit:GetX(); end, -1)) or -1;
 				local uy = tonumber(try(function() return unit:GetY(); end, -1)) or -1;
 				local moves = tonumber(try(function() return unit:GetMovesRemaining(); end, nil));
@@ -35279,7 +35323,7 @@ CivvisQueue.drain = function(player, pid, turn)
 				end
 				-- See `walkStalled`: a walk that stepped and then stood still.
 				local stalled = not spent and entry.wait < grace
-					and CivvisQueue.walkStalled(entry, ux, uy);
+					and (CivvisQueue.walkStalled(entry, ux, uy) or (still and entry.expect ~= nil and not arrived));
 				local stuck_operation = active_operation and entry.expect ~= nil
 					and not arrived and (entry.wait >= grace or cannot_land or stalled);
 				local ready = (entry.ready or arrived or spent or moved_from_origin
@@ -35311,17 +35355,17 @@ CivvisQueue.drain = function(player, pid, turn)
 				if entry.solo_due ~= nil and not arrived and not spent and not moved_from_origin then
 					-- A completion event can lead the plot read. Probe again only
 					-- at the deadline, even if the event arrives in the meantime.
-					ready = (entry.wait >= entry.solo_due or entry.wait >= grace)
+					ready = (entry.wait >= entry.solo_due or entry.wait >= grace or still)
 						and (not active_operation or stuck_operation);
-				elseif ready and not unpathed and entry.wait < grace
+				elseif ready and not unpathed and entry.wait < grace and not still
 						and CivvisQueue.waitsToLand(entry, unit, subject, turn, arrived, spent, ux, uy) then
 					ready = false;
 				end
 				if ready and #entry.rows > 0 then
 					local target = CivvisQueue.warPending(player, pid, entry.rows[entry.next], turn);
 					if target ~= nil then
-						entry.war_wait = (entry.war_wait or 0) + counts;
-						if entry.war_wait == 1 then
+						entry.war_wait = (entry.war_wait or 0) + step;
+						if entry.war_wait == 1 and step > 0 then
 							emit("queue_war_wait", { turn = turn, unit = subject, target = target,
 								verb = tostring(entry.rows[entry.next].verb or "") });
 						end
@@ -35403,8 +35447,8 @@ CivvisQueue.drain = function(player, pid, turn)
 					local ahead = CivvisQueue.moveDepartureState(pid, entry.departure_wait);
 					if ahead ~= "clear" then
 						if ahead == "leaving" or ahead == "unreadable" then
-							entry.departure_ticks = (entry.departure_ticks or 0) + counts;
-							if ahead == "leaving" and entry.departure_ticks == 1 then
+							entry.departure_ticks = (entry.departure_ticks or 0) + step;
+							if ahead == "leaving" and entry.departure_ticks == 1 and step > 0 then
 								entry.departure_clock = CivvisClock.now();
 							end
 						end
@@ -35424,7 +35468,7 @@ CivvisQueue.drain = function(player, pid, turn)
 								entry.departure_grace = true;
 							end
 						end
-						if ahead == "stuck" or expired or limit then
+						if ahead == "stuck" or expired or limit or (still and ahead == "leaving") then
 							emit("queue_move_departure_abandoned", {
 								turn = turn, unit = subject, waited = entry.wait, verb = entry.departure_wait.verb,
 								counted = entry.departure_ticks or 0, ahead = ahead,
@@ -35461,7 +35505,7 @@ CivvisQueue.drain = function(player, pid, turn)
 				-- MOVE_TO -> FORTIFY handoff one additional drain pass; strikes
 				-- and useful actions retain their existing latency.
 				if ready and (entry.settle_passes or 0) > 0 then
-					entry.settle_passes = entry.settle_passes - 1;
+					entry.settle_passes = entry.settle_passes - step;
 					ready = false;
 				end
 				-- See `CivvisBoard.moveNoop`: a leg the host accepted, whose unit
@@ -35551,7 +35595,7 @@ CivvisQueue.drain = function(player, pid, turn)
 							if entry.concert_waits == nil then
 								emit("concert_deferred", { turn = turn, unit = subject, from = "queue" });
 							end
-							entry.concert_waits = (entry.concert_waits or 0) + counts;
+							entry.concert_waits = (entry.concert_waits or 0) + step;
 						elseif CivvisPace.holds(pid, subject, row, ux, uy) then
 							-- `--watch`: a later tick (the camera first, one action at a time).
 						elseif entry.crossing and (turn ~= entry.crossing.turn
@@ -38749,6 +38793,8 @@ CivvisBoard.cancelQueuedPaths = function(player, pid, turn, only)
 		if queued == nil and not activeOperation then return; end
 		if queued == nil then found = found + 1; end
 		if activeOperation then activeOperations = activeOperations + 1; end
+		-- See `CivvisSolo.leavesPath`: most of these requests change nothing.
+		if cfg.SoloEmbedded == true and CivvisSolo.leavesPath and CivvisSolo.leavesPath(id, activeOperation, only ~= nil) then return; end
 		local hash = CMD["UNITCOMMAND_CANCEL"];
 		if hash == nil then return; end
 		local ok = try(function()
@@ -38807,6 +38853,7 @@ CivvisFrames.reset = function()
 	CivvisFrames.reason = nil;
 	CivvisFrames.requested = false;
 	CivvisFrames.contact = nil;
+	CivvisFrames.foreseen, CivvisFrames.news = nil, nil;
 	CivvisFrames.titled = nil;
 	CivvisFrames.peaceShot = nil;
 	-- True once the turn declined its next frame: `settleTurn` is called
@@ -39000,9 +39047,9 @@ CivvisFrames.strikesSettled = function(turn)
 		if shot.turn == turn then pending = pending + 1; end
 	end
 	if pending == 0 then CivvisFrames.strikeWait = 0; return true; end
-	CivvisFrames.strikeWait = (CivvisFrames.strikeWait or 0) + 1;
+	CivvisFrames.strikeWait = (CivvisFrames.strikeWait or 0) + CivvisQueue.tickStep();
 	local waited = CivvisFrames.strikeWait;
-	if waited == 1 then
+	if waited == 1 and CivvisQueue.tickStep() > 0 then
 		emit("strike_frame_wait", { turn = turn, frame = CivvisFrames.current, pending = pending });
 	end
 	-- A missing callback or accepted no-op costs a bounded wait, never turn
@@ -39072,14 +39119,33 @@ end;
 -- seat revealed since the last board went out (sent as a `tiles` delta in the
 -- same breath, so the frame's re-plan has them), and how many units could
 -- still act on them. Pure bookkeeping when frames are off.
-CivvisFrames.observe = function(player, pid, turn)
+-- From this turn on neither new ground nor something new of our own opens a look in
+-- the built-in engine (`patient`, CivvisSoloSeat.lua).
+CivvisFrames.GROUND_LOOKS_TO = 75;
+-- `asking`: no frame is due yet. Without one, a late turn needs no sweep: the
+-- next turn's opening board reports the same plots.
+CivvisFrames.observe = function(player, pid, turn, asking)
 	if CivvisFrames.replanMax() <= 0 then return true; end
+	-- A tribal village can hand a rival a Governor Title after its last look. Unspent, it
+	-- ends the turn by the switch (CivvisSoloMark.lua, `governed`): Norway, turn 51 of a
+	-- Windows game of 2026-12-30, 3.5 s and once 16 s. So a title the last board did not
+	-- have earns one more look. One the planner has seen and kept does not.
+	CivvisFrames.titled = cfg.SoloSeat == true and type(CivvisFrames.titles) == "number"
+		and (tonumber(try(function() return player:GetGovernors():GetGovernorPoints(); end)) or 0) > CivvisFrames.titles;
 	-- Resume a long post-order scan through the same poll as the
 	-- opening board. On re-entry consume its count exactly once,
 	-- including zero, before deciding whether to ask for more orders.
 	if cfg.SoloEmbedded == true then
+		-- Ground that was known opens no look: a unit went by. New ground does, and
+		-- so does something of our own that this turn's last board did not have.
+		local late = turn >= CivvisFrames.GROUND_LOOKS_TO;
+		if late and asking and CivvisFrames.delta == nil and not CivvisTiles.reading and not CivvisFrames.why() then
+			CivvisFrames.revealed, CivvisFrames.movers = 0, 0;
+			return true;
+		end
 		if CivvisFrames.delta == nil and not CivvisTiles.openBoard(function()
-			CivvisFrames.delta = CivvisTiles.sweep(player, pid, turn, CivvisFrames.current + 1) or 0;
+			local changed, uncovered = CivvisTiles.sweep(player, pid, turn, CivvisFrames.current + 1);
+			CivvisFrames.delta = late and 0 or (uncovered or changed or 0) + CivvisSolo.newcomers(player);
 		end, player, pid, turn) then return false; end
 		CivvisFrames.revealed, CivvisFrames.delta = CivvisFrames.delta, nil;
 	else
@@ -39098,12 +39164,6 @@ CivvisFrames.observe = function(player, pid, turn)
 	-- which with five rivals it is for about the first 40 turns.
 	CivvisFrames.costly = cfg.SoloEmbedded == true and CivvisFrames.current > 0
 		and CivvisSolo.channel.costly(turn);
-	-- A tribal village can hand a rival a Governor Title after its last look. Unspent, it
-	-- ends the turn by the switch (CivvisSoloMark.lua, `governed`): Norway, turn 51 of a
-	-- Windows game of 2026-12-30, 3.5 s and once 16 s. So a title the last board did not
-	-- have earns one more look. One the planner has seen and kept does not.
-	CivvisFrames.titled = cfg.SoloSeat == true and type(CivvisFrames.titles) == "number"
-		and (tonumber(try(function() return player:GetGovernors():GetGovernorPoints(); end)) or 0) > CivvisFrames.titles;
 	return true;
 end;
 
@@ -39115,6 +39175,11 @@ CivvisFrames.why = function()
 	local current = CivvisFrames.current;
 	if CivvisFrames.strikes > 0 and current < CivvisFrames.max() then
 		return "strike";
+	end
+	-- This turn's orders were planned ahead of it, and since then something was
+	-- finished, learned or offered that they could not answer.
+	if CivvisFrames.news ~= nil and current == 0 and CivvisFrames.replanMax() > 0 then
+		return "news";
 	end
 	if current < CivvisFrames.replanMax() and not CivvisFrames.costly
 			and CivvisFrames.revealed > 0 and CivvisFrames.movers > 0 then
@@ -39299,6 +39364,11 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 	end
 	CivvisFrames.heldFrameReason = nil;
 	CivvisFrames.current = CivvisFrames.current + 1;
+	if cfg.SoloEmbedded == true and CivvisSolo.onlyLearned then
+		CivvisSolo.channel.learns(turn, CivvisFrames.current, CivvisSolo.onlyLearned(player, turn, reason)
+			and CivvisFrames.revealed == 0 and not CivvisFrames.requested
+			and CivvisFrames.contact == nil and not CivvisFrames.peaceShot);
+	end
 	CivvisFrames.reason = reason;
 	CivvisFrames.settled = false;
 	local strikes, revealed = CivvisFrames.strikes, CivvisFrames.revealed;
@@ -39306,6 +39376,7 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 	CivvisFrames.revealed = 0;
 	awaiting.frame = CivvisFrames.current;
 	CivvisFrames.requested = false;
+	CivvisFrames.news = nil;
 	CivvisFrames.contact = nil;
 	CivvisFrames.titled = nil;
 	CivvisFrames.peaceShot = nil;
@@ -39346,6 +39417,10 @@ CivvisFrames.repairProduction = function(player, pid, turn)
 	-- second repair while the first production request is settling.
 	if cfg.SoloEmbedded == true and CivvisSolo.channel.closing(turn) then return false; end
 	if not cfg.CivvisDecides or (CivvisFrames.productionRepairs or 0) >= 2 then return false; end
+	-- In a late turn of the built-in engine once. Of seven second ones in twenty rounds with nine
+	-- rivals three brought no order and four a single one, and each cost a second or more.
+	if cfg.SoloEmbedded == true and CivvisFrames.productionRepairs == 1
+			and CivvisSolo.patient and CivvisSolo.patient(turn) then return false; end
 	if CivvisQueue.parkingClosedTurn == turn and CivvisQueue.congressHandoffTurn ~= turn then return false; end
 	-- A forced end can already be settling when an empty queue is noticed.
 	-- Wait only while our recent submission is still reported as sent. A
@@ -39769,6 +39844,8 @@ local function applyOrders(player, pid, turn, rows)
 				turn = turn, frame = (CivvisFrames ~= nil and CivvisFrames.current) or 0,
 				policy = "WORLD_RELIGION_CONDEMNS",
 			});
+			table.remove(rows, i);
+		elseif CivvisFrames ~= nil and CivvisFrames.foreseen and CivvisFrames.current == 0 and CivvisSolo.premature(row) then
 			table.remove(rows, i);
 		elseif row.kind == "observe" and row.verb == "AIR_ASSAULT" then
 			-- A failed spotting move or refused sortie changes no sight/damage,
@@ -40415,6 +40492,11 @@ local function applyOrders(player, pid, turn, rows)
 		CivvisK.guard(function() CivvisTrade.aiDealCheck(pid, turn); end);
 		CivvisK.guard(function() CivvisTrade.clearOldHaggles(player, pid, turn); end);
 	end
+	if cfg.SoloEmbedded == true and CivvisSolo.dropPaths then CivvisSolo.dropPaths(pid); end
+	-- An order planned ahead that no longer fits asks for another look.
+	if CivvisFrames.foreseen and (awaiting.frame or 0) == 0 then
+		CivvisFrames.news = CivvisFrames.news or CivvisSolo.leftOpen(player, rows, refused, turn, refusedByKind);
+	end
 	emit("orders", {
 		turn = turn, frame = awaiting.frame or 0, source = "civvis", ui = CivvisClock.stamp(),
 		seen = #rows - deferred - verdicts - shadowRows,
@@ -40696,6 +40778,26 @@ local function reportLostCities(player, pid, turn)
 	lastRoster = now;
 end
 
+-- The opening board: the ground first, then what takes long, then the state that
+-- wakes the planner. `read` is given by a seat that reads it ahead of its turn. If
+-- that turn has opened meanwhile (`late`), only the ground is still wanted.
+function CivvisTiles.publish(player, pid, turn, read)
+	exportTiles(player, pid, turn);
+	if read then
+		read.mapped = true;
+		if read.late then return; end
+	end
+	CivvisK.readAhead(player);
+	exportState(player, pid, turn);
+end
+
+-- Whether the game has answered all that the export itself follows up: a religion
+-- asked for, a city's food focus let go. The export asks again there, which a board
+-- read ahead of the turn must not (planned_turn_test.lua).
+function CivvisTiles.settledOrders()
+	return pendingReligionChoice == nil and not CivvisSolo.lettingGo();
+end
+
 local function beginTurn(player, pid, turn)
 	-- A check game's seat that loses on purpose (`CivvisSeat.diagLose`).
 	if cfg.HotseatDiagLoseSeat ~= nil then pcall(CivvisSeat.diagLose, player, pid, turn); end
@@ -40783,9 +40885,12 @@ local function beginTurn(player, pid, turn)
 	CivvisNameRockBands(player, pid, turn);
 	-- The worker wakes on state. Finish the terrain export before that
 	-- trigger so its captured board cannot contain the previous turn's map.
-	exportTiles(player, pid, turn);
-	CivvisK.readAhead(player);
-	exportState(player, pid, turn);
+	-- A Single Player rival can have planned this turn ahead (CivvisSoloSeat.lua).
+	-- If that plan stands, the board of this moment is read once its orders are
+	-- out, and only when something new asks for it (`CivvisFrames.why`).
+	local foreseen = cfg.SoloEmbedded == true and CivvisSolo.foresaw ~= nil
+		and CivvisSolo.foresaw(player, pid, turn);
+	if not foreseen then CivvisTiles.publish(player, pid, turn); end
 	-- ★★★★ WHAT THE LAST WORLD CONGRESS SESSION DECIDED, AND WHO GAINED FROM IT.
 	--
 	-- Seven Settler games of 2026-08-16 ended early on a rival's DIPLOMATIC
@@ -41115,6 +41220,7 @@ local function beginTurn(player, pid, turn)
 	awaiting.openingPathWait = 0;
 	awaiting.frame = 0;
 	CivvisFrames.reset();
+	if foreseen then CivvisFrames.foreseen, CivvisFrames.news = true, CivvisSolo.news; end
 	CivvisFrames.cityBlowTurn, CivvisFrames.wakeCityBlow = nil, nil;
 	-- Per turn, like everything else in this handshake: a queue that outlived
 	-- its turn is reported and dropped, never carried into a board CIVVIS has
@@ -41170,7 +41276,7 @@ local function settleTurn(player, pid, turn, playFallback)
 		-- draining. Hold the turn for them, bounded — see `CivvisQueue`.
 		if CivvisQueue.pendingCount() > 0 then
 			-- `--watch`: a tick its pace held is not a stalled tick.
-			if not CivvisQueue.early and not (CivvisPace ~= nil and CivvisPace.spare()) then CivvisQueue.ticks = CivvisQueue.ticks + 1; end
+			if not CivvisQueue.early and not (CivvisPace ~= nil and CivvisPace.spare()) then CivvisQueue.ticks = CivvisQueue.ticks + CivvisQueue.tickStep(); end
 			if CivvisQueue.ticks > (tonumber(cfg.OrderQueueMaxTicks) or 240) then
 				CivvisQueue.giveUp(turn);
 				return true;
@@ -41204,11 +41310,14 @@ local function settleTurn(player, pid, turn, playFallback)
 			-- blocked tick. The single final sweep sends the delta before the
 			-- state and keeps the marker's revealed count for the same board.
 			if CivvisFrames.strikes > 0 and CivvisFrames.why() == "strike" then
-				CivvisFrames.begin(player, pid, turn, "strike", true);
-				return false;
+				-- In a late turn of the built-in engine not for its own sake.
+				local late = cfg.SoloEmbedded == true and CivvisSolo.afterStrike(player, pid, turn);
+				if not late then CivvisFrames.begin(player, pid, turn, "strike", true); end
+				if late ~= "over" then return false; end
+				CivvisFrames.strikes = 0;
 			end
 			if CivvisFrames.contactWaits(pid) then return false; end
-			if not CivvisFrames.observe(player, pid, turn) then return false; end
+			if not CivvisFrames.observe(player, pid, turn, true) then return false; end
 			if CivvisFrames.wanted() then
 				CivvisFrames.begin(player, pid, turn);
 				return false;
@@ -44747,7 +44856,7 @@ function CivvisK.checkSavedController()
 	end
 end
 
-local function ensureStarted()
+local function ensureStarted(now)
 	if started then return; end
 	-- Wait for a seat and a started game before doing anything. The game core
 	-- publishes events through most of loading, so the first tick arrives long
@@ -44764,7 +44873,7 @@ local function ensureStarted()
 	if pid == nil or pid < 0 then return; end
 	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
 	if turn == nil or turn < 1 then return; end
-	if ticks < (cfg.StartAfterTicks or 3) then return; end
+	if not now and ticks < (cfg.StartAfterTicks or 3) then return; end
 	started = true;
 	if cfg.CheckSavedController and not cfg.Hotseat then
 		CivvisK.savedBonusError = try(CivvisK.checkSavedController, "Could not read seat 0's saved bonuses.");
@@ -44828,6 +44937,9 @@ local function ensureStarted()
 		CivvisK.guard(rehost);
 	end
 end
+-- A rival's board can be read before its first turn since loading (`CivvisSolo.look`).
+-- The planner is told who it is first. What the seat has to be called is known then too.
+function CivvisK.arrive() ensureStarted(true); end
 
 -- What actually finishes a turn is being called again after each batch of game
 -- core events. A per-frame ContextPtr:SetUpdate does not run in a script-only
@@ -44902,6 +45014,13 @@ CivvisQueue.carriedOut = function()
 	if awaiting.carriedOut or not CivvisQueue.ordersDone() then return false; end
 	awaiting.carriedOut = true;
 	return true;
+end;
+-- A tick between the counted ones, on the peek after Civ VI has shown what it did
+-- (`CivvisSolo.playedBack`). Whatever waits for a plot to change goes on at once, and no
+-- limit counted in ticks runs out any sooner. Only while an answer's orders are out.
+CivvisQueue.tickStep = function() return CivvisSolo ~= nil and CivvisSolo.between == true and 0 or 1; end;
+CivvisQueue.awaitsGame = function()
+	return awaiting.done == true and (CivvisQueue.pendingCount() > 0 or not CivvisFrames.settled);
 end;
 CivvisQueue.ordersLanded = function()
 	if cfg.Play == false or not cfg.CivvisDecides or awaiting.done

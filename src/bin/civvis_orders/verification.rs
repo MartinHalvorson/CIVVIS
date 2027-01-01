@@ -25,6 +25,16 @@ pub(super) struct IssuedOrder {
 }
 
 impl IssuedOrder {
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(super) fn of(row: &Order) -> Self {
+        IssuedOrder {
+            kind: row.kind.to_owned(),
+            subject: row.subject,
+            verb: row.verb.clone(),
+            pos: row.pos,
+        }
+    }
+
     /// Read the orders out of a `decide` reply, verdict rows excluded.
     pub(super) fn from_reply(reply: &str) -> Vec<IssuedOrder> {
         let reply: Value = serde_json::from_str(reply).unwrap_or_default();
@@ -71,6 +81,7 @@ pub(super) struct OrderCheck {
 }
 
 /// Orders sent on one frame, held until a later turn's frame answers them.
+#[derive(Clone)]
 pub(super) struct PendingOrders {
     pub(super) turn: u32,
     /// The frame whose board these orders were decided on: 0 for the opening board, more
@@ -85,7 +96,7 @@ pub(super) struct PendingOrders {
 /// but include it once in the turn's issued and unverifiable counts.
 /// In a Single Player save a Submarine's discarded shot and its retry
 /// were both sent on turn 183. Only the retry could have fired.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct DiscardedOrders(BTreeMap<u32, Vec<IssuedOrder>>);
 
 impl DiscardedOrders {

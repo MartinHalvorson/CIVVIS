@@ -295,7 +295,7 @@ def payload(*, embedded: bool = False) -> dict[str, str]:
                        + 'elseif CivvisControlConfig.SoloNamed == true and CivvisControlConfig.VictoryLane == "civvis" then\n'
                        + "    CivvisSolo.readNamedLane = true;\nend\n"
                        + f'include("{BODY}");\n'
-                       + 'if planner and type(CivvisSettleTurn) == "function" then CivvisSolo.channel.loaded(); end\n'
+                       + 'if planner and type(CivvisSettleTurn) == "function" then CivvisSolo.channel.loaded(CivvisSolo.look, CivvisSolo.stale); end\n'
                        + "end\n"
                        + "local app = CivvisControlConfig.HarnessRun ~= nil and CivvisSoloLive();\n"
                        + 'if app and GameConfiguration.GetValue("CIVVIS_LINEUP") ~= "split" then loadSeat(nil); return; end\n'

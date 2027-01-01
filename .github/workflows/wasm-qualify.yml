@@ -61,8 +61,11 @@ on:
       - src/bin/civvis_orders/embedded.rs
       - src/bin/civvis_orders/host_ledgers.rs
       - src/bin/civvis_orders/host_log.rs
+      - src/bin/civvis_orders/host_refusals/early_orders.rs
       - src/bin/civvis_orders/native_aluminum_barter.rs
       - src/bin/civvis_orders/session.rs
+      - src/bin/civvis_orders/session/ahead.rs
+      - src/bin/civvis_orders/verification.rs
       - src/game/new_game.rs
       - src/game/pathfinding.rs
       - src/game/vision_key.rs

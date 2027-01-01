@@ -73,6 +73,8 @@ do
 	function port.whole() return false; end
 	function port.closing() return stopped; end
 	function port.costly() return false; end
+	-- Single Player asks for a smaller later look here. The rehearsal's planner answers in full.
+	function port.learns() end
 	function port.ready(turn, frame)
 		if answer and turn == answer.turn and frame == answer.frame and owns(turn) then return #answer.rows; end
 	end

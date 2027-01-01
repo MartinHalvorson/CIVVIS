@@ -531,7 +531,51 @@ def require_battle(recording: str, plan: str, actions: set[str]) -> None:
 
 def verify(wasm: Path, native: Path, events: Path, plans: list[str], limit: int, output: str) -> dict:
     with Instance(wasm) as instance:
-        return verify_worker(instance, native, events, plans, limit, output)
+        results = verify_worker(instance, native, events, plans, limit, output)
+        # One plan for each recording, and over all recordings several.
+        names = sorted(results)
+        verify_taken_back(instance, events, names[len(events.name) % len(names)], limit)
+        return results
+
+
+def early_board(board: dict) -> dict:
+    """What a rival might have seen of `board` before its turn: nobody can move, one unit is
+    missing and another stands elsewhere, and what it learns and builds is all but done."""
+    early = json.loads(json.dumps(board))
+    units = early.get("units") or []
+    for unit in units[1:]:
+        unit["moves"] = 0
+    if len(units) > 2:
+        units[1]["x"], units[1]["y"] = units[2]["x"], units[2]["y"]
+        del units[2]
+    for what in ("research", "civic"):
+        early[what + "_due"] = bool(early.get(what))
+    for city in early.get("cities") or []:
+        city["production_turns"] = 1
+    return early
+
+
+def verify_taken_back(instance: Instance, events: Path, plan: str, limit: int) -> int:
+    """Every turn answered as if it had never been planned ahead, when that plan was taken
+    back: also the first, as after loading a save, when it told the map with it."""
+    answers, turns = {}, 0
+    for early in (False, True):
+        last = None
+        for stamp, prefix in frames(events, limit):
+            if last is None:
+                instance.start_match(stamp["seat"])
+            header = dict(stamp, plan=plan, format="tsv")
+            *facts, board = prefix.decode("utf-8", "surrogateescape").rstrip("\n").split("\n")
+            if early and stamp["turn"] != last:
+                ahead = [*facts, json.dumps(early_board(json.loads(board))), ""]
+                instance.ask(dict(header, ahead=True), "\n".join(ahead).encode("utf-8", "surrogateescape"))
+                header["undo"], facts, turns = True, [], turns + 1
+            answer = instance.ask(header, "\n".join([*facts, board, ""]).encode("utf-8", "surrogateescape"))
+            at = stamp["turn"], stamp["frame"]
+            if answers.setdefault(at, answer) != answer:
+                raise ValueError(f"a plan taken back left something behind: {plan} at {at} of {events.name}")
+            last = stamp["turn"]
+    return turns
 
 
 def reply_line(stamp: dict, rows: list[tuple]) -> bytes:

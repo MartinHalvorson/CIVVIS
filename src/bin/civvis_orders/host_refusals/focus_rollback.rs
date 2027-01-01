@@ -7,9 +7,10 @@ use super::citizen_growth;
 use civvis::mirror::{StateCity, StateSnapshot};
 use std::collections::BTreeMap;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Trials(BTreeMap<i64, Trial>);
 
+#[derive(Clone)]
 struct Trial {
     turn: u32,
     frame: u32,

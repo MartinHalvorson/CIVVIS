@@ -66,6 +66,7 @@ type StrikeKey = (i64, (i32, i32));
 
 /// The host canceled a ship's shot before it reached its firing position.
 /// Keep the receipt separate from the melee attack keys.
+#[derive(Clone)]
 pub(super) struct StalledShot {
     turn: u32,
     unit: i64,
@@ -137,7 +138,7 @@ fn strike_key(order: &Order, verb: &str) -> Option<StrikeKey> {
 /// The orders of one unit verb sent so far in one host turn, each with the
 /// frame that first sent it: the ATTACKs, or (a second memory) the
 /// FOUND_CITYs. One memory holds one verb.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Attacks {
     turn: Option<u32>,
     sent: std::collections::BTreeMap<StrikeKey, u32>,

@@ -50,7 +50,7 @@ pub(super) fn reply(
     welcomes: impl Fn(usize, u32, u32) -> bool,
 ) -> Option<Order> {
     let board = state.deals.as_ref()?;
-    if state.frame != 0 || board["v"] != 1 {
+    if !state.shows_the_opening() || board["v"] != 1 {
         return None;
     }
     let offers = board["incoming"].as_array()?;
@@ -177,6 +177,9 @@ mod tests {
         let mut state = observed();
         state.frame = 1;
         blocked(&state);
+        state.planned_ahead = true;
+        assert!(reply(&state, &Default::default(), |_, _, _| true).is_some());
+        state.planned_ahead = false;
         state.frame = 0;
         state.rivals[0].at_war = false;
         blocked(&state);

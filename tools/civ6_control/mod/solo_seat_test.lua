@@ -45,6 +45,7 @@ local function game(refuse, set, X0)
 	-- What the interface asks waits while the game is busy (`busy`, in seconds).
 	local queue = {}
 	hooks.CivvisSoloCheckMark, hooks.CivvisSoloHeard, hooks.CivvisSoloSettle = {}, {}, {}
+	hooks.CivvisSoloDone = {}
 	hooks.move, hooks.attack, hooks.done = {}, {}, {}
 	hooks.moved, hooks.playback = {}, {}
 	hooks.coreEnd, hooks.coreDeactivated = {}, {}
@@ -321,6 +322,7 @@ local function game(refuse, set, X0)
 		GetInterfaceMode = function() return "move" end },
 		GameEvents = { PlayerTurnStarted = event(hooks.started), PlayerTurnStartComplete = event(hooks.complete),
 			CivvisSoloCheckMark = event(hooks.CivvisSoloCheckMark),
+			CivvisSoloDone = event(hooks.CivvisSoloDone),
 			CivvisSoloHeard = event(hooks.CivvisSoloHeard), CivvisSoloSettle = event(hooks.CivvisSoloSettle),
 			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays),
 			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar), CivvisSoloPact = event(hooks.CivvisSoloPact) },
@@ -2357,7 +2359,7 @@ local function cleanup(stays, mode, first)
 	h.noStep = mode == "unavailable"
 	if mode == "done" then h.swept = stays + 9 end
 	frame(limit)
-	assert(h.steps == 1 and h.stepSize == 64 * 1024, "step once at the idle threshold")
+	assert(h.steps == 1 and h.stepSize == (first and 64 or 16) * 1024, "one bite a draw, larger the more there is")
 	frame(limit + 7)
 	assert(h.steps == (mode == "partial" and 2 or 1))
 	h.X.CivvisSoloClose(1, "agent")
@@ -2365,7 +2367,19 @@ local function cleanup(stays, mode, first)
 	frame(first and 192 or 64)
 	assert(h.steps == before)
 	h.X.CivvisSoloRelease()
-	assert(h.cleared == (mode == "done" and 1 or 2))
+	assert(h.cleared == (mode == "unavailable" and 2 or 1), "bites leave nothing to clear in one go")
+	-- Where the bites never come to an end, a whole clearing is still the last resort.
+	local function release(mb)
+		h.X.CivvisSoloOpen = {seat=1, person=0, turn=8}
+		h.memory = stays + mb; h.X.CivvisSoloRelease()
+		return h.cleared
+	end
+	if mode == "partial" then
+		assert(release(511) == 1); assert(release(512) == 2 and h.memory == stays)
+		assert(release(70) == 2)
+	elseif mode == "unavailable" then
+		assert(release(63) == 2); assert(release(64) == 3)
+	end
 end
 for _, stays in ipairs({130, 2040, 4090}) do
 	for _, mode in ipairs({"done", "partial", "unavailable"}) do
@@ -3609,6 +3623,17 @@ g.sessions["1>3"] = 13; g.agent.UI.RequestAction("end")
 while #g.closed == 0 do g.frame(0.05) end
 assert(g.closed[1] == 13 and #g.sent == 0 and g.slot[2] == 3)
 frames(g, 6); assert(g.over == true)
+-- Not before the game says that it is gone, and then a tenth of a second later.
+for _, lost in ipairs({ false, true }) do
+	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+	g.sessions["1>3"] = 13
+	local close = g.shared.DiplomacyManager.CloseSession
+	g.shared.DiplomacyManager.CloseSession = function(...) g.busy = lost and 30 or 0.25; return close(...) end
+	g.agent.UI.RequestAction("end"); while #g.closed == 0 do g.frame(0.02) end
+	local open, n = g.X.CivvisSoloOpen, 0
+	while not open.presses and not open.asked do g.frame(0.02); n = n + 1; assert(n < 80) end
+	if lost then assert(n > 20, n) else assert(n >= 16 and n <= 20 and not g.busy, n) end
+end
 -- A leader's screen in the middle of its turn, first meetings among them: the seat is
 -- marked while it is up, or closing it would end the turn, and nothing is pressed.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); frames(g, 3); assert(g.slot[1] == 3)
@@ -3619,7 +3644,7 @@ fire(g.hooks.shut, 13) -- another pair finishes while the person's screen is sti
 frames(g, 9)
 assert(g.slot[1] == 3 and not g.over, "until the game is done with it")
 assert(#g.sent == 0 and g.slot[2] == 1, "a different screen must not release the seat")
-frames(g, 12); assert(g.over == true and #g.sent > 0 and g.slot[1] == 3)
+frames(g, 13); assert(g.over == true and #g.sent > 0 and g.slot[1] == 3)
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 g.agent.UI.RequestAction("end"); g.frame(0.01); g.frame(0.2); g.close(1); g.open(2)
 assert(g.X.CivvisSoloOpen.seat == 2 and g.slot[1] == 1, "and its turn is ours")
@@ -3796,30 +3821,63 @@ for i, busy in ipairs({ 0.3, 2, 30, 0.3, 2, 30 }) do
 	assert(busy > 2 or table.concat(g.log):find("made=1:2", 1, true))
 	assert(i < 4 or #g.sent > 0, "and does not wait for ever")
 end
+-- Nothing is asked, looked up or closed while the game core works: Civ VI has crashed in
+-- such look-ups, and a tenth of a second after a talk was opened then. Each step of the
+-- deal waits for the core, and one long frame does not use up the time for an answer.
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+local looks, atWork = 0, 0
+for _, name in ipairs({ "FindOpenSessionID", "RequestSession", "CloseSession" }) do
+	local old = g.shared.DiplomacyManager[name]
+	g.shared.DiplomacyManager[name] = function(...)
+		looks = looks + 1; if g.busy then atWork = atWork + 1 end
+		return old(...)
+	end
+end
+g.X.CivvisSoloMail["2:1"] = price(); put(g, g.agent, 1, 2, "accepted", 50)
+looks, atWork = 0, 0; g.busy = 2; frames(g, 19, 0.05); assert(looks == 0 and g.busy)
+g.busy = nil; frames(g, 3, 0.02); assert(#g.talks == 0, "the orders just given show a draw or two later")
+g.busy = 0.5; frames(g, 9, 0.05); assert(#g.talks == 0 and atWork == 0)
+g.validate = function() g.busy = 1.8 end
+while #g.talks == 0 do g.frame(0.05) end
+g.frame(1.5); assert(#g.deals == 1, "one slow frame is not the end of the wait")
+frames(g, 4, 0.05); assert(#g.closed == 0 and g.busy); frames(g, 40, 0.05); assert(#g.closed == 1 and atWork == 0)
+frames(g, 10, 0.05); assert(table.concat(g.log):find("made=1:2", 1, true))
+-- With orders under way for three seconds the person's talks are not looked up either, and
+-- at the end of the turn they are seen in time.
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); frames(g, 3)
+looks = 0
+local find = g.shared.DiplomacyManager.FindOpenSessionID
+g.shared.DiplomacyManager.FindOpenSessionID = function(...) looks = looks + 1; return find(...) end
+g.busy = 3; frames(g, 59, 0.05); assert(looks == 0)
+g.busy = 30; g.sessions["1>0"] = 3; g.agent.UI.RequestAction("end"); frames(g, 60, 0.05)
+assert(looks > 0 and #g.sent == 0 and g.slot[1] == 3 and not g.over)
 -- A second pair may also finish trading while our deal waits in the queue.
 g = game(1000, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 g.agent.UI.RequestAction("end"); g.frame(0.01)
 g.X.CivvisSoloMail["2:1"] = price(); put(g, g.agent, 1, 2, "accepted", 50)
-g.busy = 2; frames(g, 4, 0.05); assert(#g.talks == 1 and #g.deals == 0)
+g.validate = function() g.busy = 2 end
+while #g.talks == 0 do g.frame(0.05) end
 fire(g.hooks.enacted, 1, 2) -- an earlier trade, before this one has been sent
 frames(g, 6, 0.05); assert(#g.deals == 1)
 fire(g.hooks.enacted, 1, 3); fire(g.hooks.enacted, 3, 2)
 frames(g, 10, 0.05); assert(#g.closed == 0, "only the trading pair can confirm a deal")
-frames(g, 30, 0.05); assert(#g.closed == 1 and table.concat(g.log):find("made=1:2", 1, true))
+frames(g, 50, 0.05); assert(#g.closed == 1 and table.concat(g.log):find("made=1:2", 1, true))
 -- DealEnacted can report the pair in either order.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 g.X.CivvisSoloMail["2:1"] = price(); put(g, g.agent, 1, 2, "accepted", 50)
-g.busy = 30; frames(g, 10, 0.05)
-fire(g.hooks.enacted, 2, 1); frames(g, 2, 0.05); assert(#g.closed == 1)
+g.validate = function() g.busy = 30 end; frames(g, 10, 0.05); assert(#g.deals == 1)
+fire(g.hooks.enacted, 2, 1); frames(g, 2, 0.05); assert(#g.closed == 0, "not while the core works")
+g.busy = nil; frames(g, 3, 0.05); assert(#g.closed == 1)
 fire(g.hooks.shut, g.closed[1]); frames(g, 5, 0.05)
 assert(table.concat(g.log):find("made=2:1", 1, true))
 -- A matching deal still has to wait for its own session to close.
 g = game(1000, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 g.agent.UI.RequestAction("end"); g.frame(0.01)
 g.X.CivvisSoloMail["2:1"] = price(); put(g, g.agent, 1, 2, "accepted", 50)
-g.hooks.enacted[#g.hooks.enacted + 1] = function() g.busy = 2 end
+local close = g.shared.DiplomacyManager.CloseSession
+g.shared.DiplomacyManager.CloseSession = function(...) g.busy = 2; return close(...) end
 g.hooks.shut[#g.hooks.shut + 1] = function() assert(#g.sent == 0, "End Turn waits for it") end
-frames(g, 12, 0.05); assert(#g.closed == 1 and g.busy)
+frames(g, 14, 0.05); assert(#g.closed == 1 and g.busy)
 fire(g.hooks.shut, 13)
 frames(g, 12, 0.05)
 assert(#g.sent == 0 and not table.concat(g.log):find("CIVVIS_SOLO deal", 1, true), "another session closed while ours was pending")
@@ -3856,7 +3914,7 @@ assert(not g.agent.DealManager.HasPendingDeal(2, 1) and g.agent.DealManager.HasP
 -- The turn ended under it: nothing is left behind.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 g.X.CivvisSoloMail["2:1"] = price()
-put(g, g.agent, 1, 2, "accepted", 50); frames(g, 3); assert(g.sessions["1>2"] == 92)
+put(g, g.agent, 1, 2, "accepted", 50); frames(g, 5); assert(g.sessions["1>2"] == 92)
 g.close(1); g.open(2); g.frame(0.01)
 assert(g.sessions["1>2"] == nil)
 

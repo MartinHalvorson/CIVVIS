@@ -11,7 +11,7 @@ use civvis::mirror::StateSnapshot;
 /// from an earlier frame. Keep the ledger intact for those frames and
 /// let a verified start clear the old cooldown.
 pub(super) fn can_start(order: &Order, state: &StateSnapshot, reason: &str) -> bool {
-    if order.kind != "produce" || state.frame != 0 {
+    if order.kind != "produce" || !state.shows_the_opening() {
         return false;
     }
     let (Some(id), Some(item), Some(previous)) = (

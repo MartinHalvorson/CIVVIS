@@ -1,0 +1,152 @@
+-- A Single Player rival of the built-in engine goes on as soon as Civ VI shows what it
+-- did, and knows when nothing more is to come (CivvisSoloSeat.lua, `playedBack` and
+-- `allDone`). What the order queue makes of both is in hotseat_queue_stall_test.lua.
+--
+-- Run: lua5.1 tools/civ6_control/mod/solo_playback_test.lua
+local here = arg[0]:match("(.*)/[^/]*$") or "."
+local host = {}
+setmetatable(host, {
+	__index = function() return host end, __call = function() return host end,
+	__newindex = function() end,
+})
+setmetatable(_G, { __index = function() return host end })
+local checks = 0
+local function check(got, want, what)
+	checks = checks + 1
+	assert(got == want, what .. ": " .. tostring(got) .. " instead of " .. tostring(want))
+end
+
+local events, peek, sent, busy = {}, nil, {}, false
+local function game(embedded)
+	events, peek, sent, busy = {}, nil, {}, false
+	Events = setmetatable({}, { __index = function(_, name)
+		return { Add = function(f) events[name] = events[name] or {}; table.insert(events[name], f) end, Remove = function() end }
+	end })
+	LuaEvents = setmetatable({}, { __index = function(_, name)
+		return { Add = function(f) if name == "CivvisControlPeek" then peek = f end end, Remove = function() end }
+	end })
+	UnitManager = { RequestOperation = function() end, RequestCommand = function() end }
+	Game = { GetCurrentGameTurn = function() return 90 end }
+	GameConfiguration = { GetStartTurn = function() return 1 end }
+	UI = { IsGameCoreBusy = function() return busy == "core" end, IsProcessingMessages = function() return busy == "messages" end,
+		RequestPlayerOperation = function(seat, what, order) sent[#sent + 1] = { seat, what, order } end }
+	PlayerOperations = { EXECUTE_SCRIPT = "script" }
+	ExposedMembers = { CivvisSoloOpen = { seat = 3, turn = 90 } }
+	CivvisFrames = { GROUND_LOOKS_TO = 75 }
+	CivvisQueue = { waiting = false, carriedOut = function() return false end, awaitsGame = function() return CivvisQueue.waiting end }
+	CivvisControlConfig = { HotseatSeat = 3, SoloSeat = true, SoloEmbedded = embedded }
+	local file = assert(io.open(here .. "/CivvisSoloSeat.lua")); local text = file:read("*a"); file:close()
+	-- The desktop app's scripts go without the built-in engine's part (install.py).
+	if not embedded then
+		local from, to = text:find("-- BEGIN only for the built-in engine", 1, true), select(2, text:find("-- END only for the built-in engine", 1, true))
+		text = text:sub(1, from - 1) .. text:sub(to + 1)
+	end
+	assert(loadstring(text, "=CivvisSoloSeat.lua"))()
+	CivvisSolo.channel = { live = function() return true end }
+	CivvisSolo.answer = function() end
+	CivvisSolo.played = true
+end
+local function fire(name, ...) for _, f in ipairs(events[name] or {}) do f(...) end end
+-- One draw of the game's: what the agent is woken for, "tick" or "between".
+local function draw()
+	CivvisFrames.wakeHeld = nil
+	peek()
+	return CivvisFrames.wakeHeld and (CivvisSolo.between and "between" or "tick") or nil
+end
+local function draws(n) local out; for _ = 1, n do out = draw() or out end; return out end
+
+game(true)
+CivvisQueue.waiting = true
+check(draws(4), nil, "four peeks of five do nothing")
+check(draw(), "tick", "the fifth is a tick")
+fire("GameCoreEventPlaybackComplete")
+check(draw(), "between", "shown: the next peek goes on, between two ticks")
+check(draws(3), nil, "once for each time")
+check(draw(), "tick", "the ticks keep their pace")
+draws(4); fire("GameCoreEventPlaybackComplete")
+check(draw(), "tick", "a tick that is due counts")
+check(draws(4), nil, "and nothing is left over for later")
+CivvisQueue.waiting = false
+draw(); fire("GameCoreEventPlaybackComplete")
+check(draw(), nil, "nothing is awaited: no extra tick")
+-- `CivvisQueue.carriedOut` with orders still queued is an early look: between two ticks too.
+-- With none queued it is the seat's next step and counts.
+local plain = CivvisQueue.carriedOut
+CivvisQueue.carriedOut = function() CivvisQueue.early = true; return true end
+check(draw(), "between", "an early look at the queue is no tick")
+CivvisQueue.carriedOut = function() return true end
+check(draw(), "tick", "the orders are all done: a tick, and no old mark is left")
+CivvisQueue.carriedOut = plain
+CivvisQueue.early = true
+check(draws(5), "tick", "a mark nobody took is gone with the next draw")
+check(CivvisQueue.early, nil, "for good")
+draws(2)
+CivvisQueue.waiting = true
+CivvisSolo.played = false
+fire("GameCoreEventPlaybackComplete")
+CivvisSolo.played = true
+check(draw(), nil, "another player's events are not this seat's")
+
+-- `allDone`. Ten peeks after the last order one more request goes out, behind all others.
+local function ask() game(true); CivvisQueue.waiting = true; CivvisQueue.orderBeat = 0; return CivvisSolo end
+local solo = ask()
+draws(9)
+check(solo.allDone(), false, "the last order is too young")
+check(#sent, 0, "so nothing is asked")
+draw(); check(solo.allDone(), false, "asked, not answered")
+check(#sent, 1, "one request"); check(sent[1][1], 3, "of this seat"); check(sent[1][2], "script", "a script")
+check(sent[1][3].OnStart, "CivvisSoloDone", "that does nothing but say so"); check(sent[1][3].Turn, 90, "this turn")
+draws(30); check(solo.allDone(), false, "without an answer never")
+check(#sent, 1, "asked once")
+ExposedMembers.CivvisSoloOpen.done = sent[1][3].Id
+check(solo.allDone(), false, "the answer is there, what it did may still show")
+draws(9); check(solo.allDone(), false, "for ten peeks")
+draw(); check(solo.allDone(), true, "all is done")
+busy = "core"; check(solo.allDone(), false, "not with a busy core")
+busy = "messages"; check(solo.allDone(), false, "nor with news on its way"); busy = false
+check(solo.allDone(), true, "still done")
+fire("UnitMoved", 3, 7); check(solo.allDone(), false, "a unit moved: wait again")
+draws(9); check(solo.allDone(), false, "for ten more"); draw(); check(solo.allDone(), true, "and then it is")
+fire("CombatVisBegin"); draws(20); check(solo.allDone(), false, "a fight on the screen holds back what came after it")
+fire("CombatVisEnd"); draws(10); check(solo.allDone(), true, "until it is over")
+UnitManager.RequestOperation("unit", 5)
+check(solo.allDone(), false, "a new order")
+draws(10); check(solo.allDone(), false, "needs a new answer"); check(#sent, 2, "and a new request")
+check(sent[2][3].Id ~= sent[1][3].Id, true, "of its own")
+draws(20); check(solo.allDone(), false, "the old answer does not count")
+ExposedMembers.CivvisSoloOpen.done = sent[2][3].Id
+solo.allDone(); draws(10); check(solo.allDone(), true, "the new one does")
+CivvisQueue.orderBeat = solo.beats
+check(solo.allDone(), false, "a move notes its own beat")
+-- The next turn starts afresh, whatever the last one left behind.
+solo = ask()
+fire("CombatVisBegin"); draws(20)
+check(solo.allDone(), false, "a fight whose end never comes only keeps the old limits")
+ExposedMembers.CivvisSoloOpen = { seat = 3, turn = 91 }
+draws(20); solo.allDone(); check(sent[#sent][3].Turn, 91, "the next turn asks for itself")
+ExposedMembers.CivvisSoloOpen.done = sent[#sent][3].Id
+solo.allDone(); draws(10); check(solo.allDone(), true, "and hears")
+
+-- The game's side: only the seat whose turn it is, and only this turn.
+do
+	local hooks = {}
+	GameEvents = setmetatable({}, { __index = function(_, name) return { Add = function(f) hooks[name] = f end } end })
+	local X = { CivvisSoloOpen = { seat = 3, turn = 90 } }
+	ExposedMembers = X
+	pcall(assert(loadfile(here .. "/CivvisSolo.lua")))
+	local done = assert(hooks.CivvisSoloDone, "the game's side listens")
+	local open = { seat = 3, turn = 90 }
+	X.CivvisSoloOpen = open
+	done(2, { Turn = 90, Id = 1 }); check(open.done, nil, "another seat")
+	done(3, { Turn = 89, Id = 1 }); check(open.done, nil, "another turn")
+	done(3, nil); check(open.done, nil, "no order")
+	done(3, { Turn = 90, Id = 4 }); check(open.done, 4, "this one")
+	X.CivvisSoloOpen = nil; done(3, { Turn = 90, Id = 5 })
+end
+
+-- The desktop app's rivals keep to the fifth peek.
+game(nil)
+CivvisQueue.waiting = true
+check(CivvisSolo.allDone, nil, "the app's rivals have none of it")
+draw(); fire("GameCoreEventPlaybackComplete"); check(draw(), nil, "no extra tick")
+io.write("solo_playback_test: " .. checks .. " checks passed\n")

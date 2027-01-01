@@ -2078,6 +2078,11 @@ pub struct StateSnapshot {
     /// with the units' movement and attacks as they now stand.
     #[serde(default)]
     pub frame: u32,
+    /// The orders of this turn's frame 0 were planned before it opened, so this
+    /// later board is the first to show what happened up to then. Set by the
+    /// session, see `civvis_orders/session/ahead.rs`.
+    #[serde(skip)]
+    pub planned_ahead: bool,
     /// The Single Player controller can still ask twice about empty queues
     /// this turn. Older controllers need the advance production choices.
     #[serde(default)]
@@ -2143,6 +2148,11 @@ pub struct StateSnapshot {
     pub research: Option<String>,
     #[serde(default)]
     pub research_progress: f64,
+    /// Only on a board read ahead of its turn: whether the technology is done when that
+    /// turn opens, by the host's own count of turns. It knows what the last one left over,
+    /// which no figure on the board says.
+    #[serde(default)]
+    pub research_due: Option<bool>,
     /// Own-seat native prices/progress for all unfinished technologies, not
     /// only the active selection. An older exporter leaves the list empty.
     #[serde(default)]
@@ -2156,6 +2166,10 @@ pub struct StateSnapshot {
     pub civic: Option<String>,
     #[serde(default)]
     pub civic_progress: f64,
+    /// The same for the civic, and only on the board of a late turn. No board carries what
+    /// a civic costs.
+    #[serde(default)]
+    pub civic_due: Option<bool>,
     /// Complete revealed prerequisite lists from the host's active civic graph.
     /// Missing on older exporters; hidden future/shuffled nodes are never inferred.
     #[serde(default)]
@@ -2833,4 +2847,12 @@ pub struct StateSnapshot {
     /// look like successful mirroring while serde silently discards it.
     #[serde(skip)]
     pub schema_gaps: Vec<String>,
+}
+
+impl StateSnapshot {
+    /// Whether this is the first look at the turn as it opened: a finished build
+    /// leaves its city idle here, and an offer made in between waits for its answer.
+    pub fn shows_the_opening(&self) -> bool {
+        self.frame == 0 || self.planned_ahead
+    }
 }

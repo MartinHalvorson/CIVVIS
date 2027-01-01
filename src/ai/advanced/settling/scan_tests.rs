@@ -464,3 +464,79 @@ fn more_changed_plots_than_fit_discard_the_small_settling_tables() {
     assert!(entry.settleable_base.is_none());
     assert!(entry.river_neighbor_mask.is_none());
 }
+
+/// A Settler with someone beside it or a guard along: one search of all the ground answers
+/// for every site what a search of its own answers, and leaves the same road kept.
+#[test]
+fn a_guarded_settler_finds_the_sites_that_a_search_for_each_would() {
+    let mut roll = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut next = move |below: u64| {
+        roll ^= roll << 13;
+        roll ^= roll >> 7;
+        roll ^= roll << 17;
+        roll % below
+    };
+    let (mut found, mut out_of_reach) = (0, 0);
+    for _ in 0..40 {
+        let (mut game, uid) = capital_board(4);
+        for tile in game.map.tiles.values_mut() {
+            match next(10) {
+                _ if tile.pos == START => {}
+                0 | 1 => tile.terrain = crate::name!("mountain"),
+                2 => tile.terrain = crate::name!("coast"),
+                _ => {}
+            }
+        }
+        let land: Vec<Pos> = (game.map.tiles.values())
+            .filter(|tile| tile.terrain == "grassland" && game.wdist(tile.pos, START) > 2)
+            .map(|tile| tile.pos)
+            .collect();
+        // Closed borders, a wall across the continent in places.
+        for owner in [1, 2, 3, 1, 2, 3, 1, 2] {
+            let site = land[next(land.len() as u64) as usize];
+            if game.city_at(site).is_none() {
+                game.place_city(owner, site, None);
+            }
+        }
+        let guard = game.spawn_test_unit("warrior", 0, START);
+        game.units.get_mut(&uid).unwrap().linked_to = Some(guard);
+        game.units.get_mut(&guard).unwrap().linked_to = Some(uid);
+        let beside: Vec<Pos> = (game.nbrs(START).into_iter())
+            .filter(|&pos| game.map.tiles[&pos].terrain == "grassland")
+            .collect();
+        for &pos in &beside {
+            if next(3) == 0 {
+                game.spawn_test_unit("warrior", next(3) as usize, pos);
+            }
+        }
+        let near = (game.map.tiles.values()).filter(|tile| game.wdist(tile.pos, START) <= 2);
+        let mut sites: Vec<(Pos, f64)> = (land.iter().copied())
+            .chain(near.map(|tile| tile.pos))
+            .map(|pos| (pos, next(1_000) as f64))
+            .collect();
+        sites.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
+
+        let mut cache = SettlerDecisionCache::default();
+        assert!(cache.route_reachable_for(&game, uid).is_none());
+        let mut left = sites.as_slice();
+        loop {
+            let one_by_one = BasicAi::first_reachable_settle_site(&game, uid, left);
+            assert_eq!(
+                cache.first_reachable_settle_site(&game, uid, left),
+                one_by_one
+            );
+            let Some(site) = one_by_one else { break };
+            // The next step is the same with the road kept and without one.
+            let step = game.route_step(uid, site.0, 0);
+            game.forget_road(uid);
+            assert_eq!(game.route_step(uid, site.0, 0), step);
+            let at = left.iter().position(|row| *row == site).unwrap();
+            (found, out_of_reach) = (found + 1, out_of_reach + at);
+            left = &left[at + 1..];
+        }
+    }
+    assert!(
+        found > 1_000 && out_of_reach > 300,
+        "{found} {out_of_reach}"
+    );
+}
