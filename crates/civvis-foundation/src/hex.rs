@@ -198,17 +198,16 @@ pub fn wdistance(a: Pos, b: Pos, width: i32) -> i32 {
     if cfg!(all(target_arch = "wasm32", feature = "embedded-orders")) {
         return planner_wdistance(a.0, a.1, b.0, b.1, width);
     }
-    // For any integers x and dr, max(|x|, |x + dr|) = (|2x + dr| + |dr|) / 2,
-    // so distance((a.0 + s, a.1), b) = (|dr| + max(|dr|, |2(dq + s) + dr|)) / 2.
-    // All three shifted values share parity with `dr`, so the sum is even.
-    let dq = i64::from(a.0) - i64::from(b.0);
-    let dr = i64::from(a.1) - i64::from(b.1);
-    let rows = dr.abs();
-    let across = ((dq << 1) + dr).abs();
-    // Of the two shifted images, only the shift toward zero can be closer.
-    let other = (across - (i64::from(width).abs() << 1)).abs();
-    let nearest = across.min(other);
-    ((rows + rows.max(nearest)) >> 1) as i32
+    // Double the horizontal coordinate so each row change can cover one
+    // unit across. Only the wrap toward the other tile can shorten the trip.
+    let column = |(q, r): Pos| 2 * i64::from(q) + i64::from(r);
+    let rows = (i64::from(a.1) - i64::from(b.1)).abs();
+    let across = (column(a) - column(b)).abs();
+    let width = i64::from(width.unsigned_abs());
+    let nearest = across.min((across - 2 * width).abs());
+    // Both images have the same parity as the row difference. Every
+    // remaining pair of horizontal units costs one more step.
+    (rows + ((nearest - rows).max(0) >> 1)) as i32
 }
 
 #[inline]

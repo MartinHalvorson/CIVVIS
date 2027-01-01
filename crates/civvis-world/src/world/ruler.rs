@@ -48,9 +48,7 @@ impl Ruler<'_> {
         self.from
     }
 
-    // Repeated measurements in the same loop share the source and shape.
-    // Keep those in the caller, including when it only tests a radius.
-    #[inline(always)]
+    #[inline]
     pub fn to(&self, pos: Pos) -> i32 {
         match &self.shape {
             Shape::Wraps(width) => hex::wdistance(self.from, pos, *width),
@@ -63,10 +61,14 @@ impl Ruler<'_> {
         }
     }
 
-    /// The road search and other repeated measurements use the same [`Self::to`].
+    /// [`Self::to`] for a loop so tight that the call itself tells: on a map that wraps the
+    /// loop keeps what does not change between two tiles.
     #[inline(always)]
     pub fn to_in_loop(&self, pos: Pos) -> i32 {
-        self.to(pos)
+        match self.shape {
+            Shape::Wraps(width) => hex::wdistance(self.from, pos, width),
+            _ => self.to(pos),
+        }
     }
 
     /// The distance to `pos` if that is at most `limit`. On a flat map most
