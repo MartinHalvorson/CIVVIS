@@ -360,11 +360,7 @@ impl<'a, P: Fn(&'a Tile) -> movement::StepPosition<'a>> Walker<'a, P> {
     /// Twice the price in quarters of a way, and one more if it leads aboard or ashore; or
     /// [`NO_WAY`]. It is noted in `known`, by the `number` of the neighbour. The first step of a
     /// road goes by who stands there instead, so neither borders nor cliffs close it here.
-    ///
-    /// This is out of the search's way: most ways it comes to are known. Where they are not it
-    /// is asked thousands of times a turn, so what the search has in hand comes with the way,
-    /// and a closed one is not priced.
-    #[inline(never)]
+    #[inline(always)]
     fn first_look(&self, known: &mut u32, number: usize, way: Way) -> u32 {
         if way.through {
             // No cliff stops a trip through the mountains, but a border does.
@@ -623,22 +619,27 @@ impl Game {
                 1
             };
             let (night, left) = departure(spent, zero, day, whole);
-            // Even a free step cannot arrive before the next departure.
-            let cheapest = RoadCost::new((spent + least_step).max(night - left), steps);
+            let cheapest = RoadCost::new(spent + least_step, steps);
             for (number, &index) in ways.iter().enumerate() {
                 let index = index as usize;
                 let code = known % WAYS;
                 known /= WAYS;
                 debug_assert!(code == 0 || (code == CLOSED) == walker.closed(at, index));
-                if code == CLOSED && !first {
-                    continue;
-                }
                 // The way back to a tile already reached sooner is not looked at.
                 let there = reached[index];
                 if cheapest >= there {
                     continue;
                 }
-                let (cost, shore) = if code == 0 || code == CLOSED {
+                // A known ordinary step needs just its price. A crossing also changes
+                // the allowance. Only a new way or a closed first step needs the map.
+                let (cost, shore) = if (1..CLOSED).contains(&code) {
+                    (code, false)
+                } else if code > CLOSED {
+                    ((code - CLOSED) * ONE_MOVE, true)
+                } else {
+                    if code == CLOSED && !first {
+                        continue;
+                    }
                     let way = Way {
                         at,
                         index,
@@ -651,10 +652,6 @@ impl Game {
                         continue;
                     }
                     (read / 2, read % 2 != 0)
-                } else if code > CLOSED {
-                    ((code - CLOSED) * ONE_MOVE, true)
-                } else {
-                    (code, false)
                 };
                 debug_assert!(
                     code == 0
@@ -678,7 +675,8 @@ impl Game {
                 let left = if shore && pays_for_shores {
                     let room = rooms.on(!aboard, || ask_room(index));
                     left.min(room).saturating_sub(cost)
-                } else if left <= cost + ONE_MOVE {
+                } else if (one_on_all_ground && !shore && left <= whole) || left <= cost + ONE_MOVE
+                {
                     left.saturating_sub(cost)
                 } else if one_on_all_ground && !shore {
                     (left - cost).min(whole)
