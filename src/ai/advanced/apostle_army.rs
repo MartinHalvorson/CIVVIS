@@ -522,18 +522,10 @@ impl AdvancedAi {
         soldiers
             .into_iter()
             .map(|soldier| {
-                let mut capture_tiles = g.threat_reach(soldier.id);
-                capture_tiles.push(soldier.pos);
-                if g.rules.units[soldier.kind].domain.as_deref() == Some("sea") {
-                    capture_tiles
-                        .retain(|pos| g.map.get(*pos).is_some_and(|tile| g.rules.is_water(tile)));
-                }
-                // `sea` stays false: that flag is the Builder's rule, a
-                // raider taking the shore tile from the water beside it.
-                BarbarianCaptureThreat {
-                    capture_tiles,
-                    sea: false,
-                }
+                let mut reach = g.threat_reach(soldier.id);
+                reach.push(soldier.pos);
+                let ship = g.rules.units[soldier.kind].domain.as_deref() == Some("sea");
+                Self::condemning_threat(g, reach, ship)
             })
             .collect()
     }

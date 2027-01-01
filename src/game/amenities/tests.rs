@@ -334,7 +334,7 @@ fn the_tlatoani_counts_the_luxuries_of_his_own() {
         ends: game.turn + 30,
     };
     let (sold, bought) = (deal(0, minor, "silk"), deal(minor, 0, "wine"));
-    game.active_trade_deals = vec![sold, bought];
+    game.active_trade_deals = vec![sold, bought].into();
     assert_eq!(own(&game), [crate::name!("toys")]);
     assert_eq!(helping(&game, crate::name!("wine"), 1), (4, false));
 

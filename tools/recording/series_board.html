@@ -34,8 +34,9 @@ h3{font-size:13px;letter-spacing:2.4px;color:#ffd577;font-weight:700;margin-bott
 #news .notice b{margin-left:10px;color:#9fd8ff;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
 .war{color:#ff9d8f}.peace{color:#8fe6ad}.take{color:#ffc77d}.faith{color:#d9e2ff}.wonder{color:#ffe9a6}.launch{color:#9fd8ff}
 #race h2{height:22px;font-size:14px;font-weight:700;letter-spacing:2px;align-items:center;padding-bottom:2px}
-#clock{width:132px;color:#ffe07a;font-size:13px;letter-spacing:.5px;display:flex;gap:6px;align-items:center}
-#diplo{width:132px;text-align:right;font-size:13px;letter-spacing:.6px;color:#ff9585}
+#clock,#diplo{width:174px;white-space:nowrap}
+#clock{color:#ffe07a;font-size:13px;letter-spacing:.5px;display:flex;gap:6px;align-items:center}
+#diplo{text-align:right;font-size:13px;letter-spacing:.4px;color:#ff9585}
 #grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px;row-gap:4px}
 .c{height:102px;--track:#243042}
 .c .t{font-size:14px;letter-spacing:1.3px;font-weight:700;height:18px;line-height:17px;border-bottom:1px solid #26364a;color:var(--tone)}
@@ -47,6 +48,7 @@ h3{font-size:13px;letter-spacing:2.4px;color:#ffd577;font-weight:700;margin-bott
 .r small{font-size:14px;color:#bfd1dd}.c strong{color:#ffe07a;font-size:13px}
 .r em.winner{color:#ffe07a;font-weight:700}
 .r small.eta{color:var(--tone)}
+.r small.stalled{color:#ffaf86;font-weight:800}
 .r:has(.eta){gap:4px}
 .r:has(.eta) em.long{font-size:14px;letter-spacing:-.3px}
 .meters{position:absolute;left:15px;right:0;bottom:0;display:flex;gap:6px}
@@ -365,15 +367,20 @@ function tracker(s) {
     const flight = ratio(r.distance, r.goal);
     const dots = Array.from({length: 4}, (_, i) => i < r.launches ? '<i class="on"></i>' : '<i></i>').join('');
     const race = flying ? meter(flight) : r.launches == null ? meter(null) : '<span class="dots">' + dots + '</span>';
-    const speed = r.speed == null ? '' : '<small>+' + num(r.speed) + ' ly/t</small>';
+    const speed = r.speed == null ? '' : '<small>' + (r.speed > 0 ? '+' : '') + num(r.speed) + ' ly/t</small>';
     // At the speed reported this turn. Extra lasers and power cuts can change it.
-    const arrival = flight != null && r.speed > 0 ? pace((r.goal - r.distance) / r.speed) : '';
+    const stalled = r.speed === 0 && flight > 0 && flight < 1;
+    const arrival = stalled ? '<small class="eta stalled">Stalled</small>'
+      : flight != null && r.speed > 0 ? pace((r.goal - r.distance) / r.speed) : '';
     const target = flight == null ? '' : '/' + num(r.goal);
     const distance = r.distance == null ? 'Expedition' : num(r.distance) + target + ' ly';
     const stage = r.spaceMilestone ? esc(r.spaceMilestone) + ' ' : '';
     const progress = r.launches == null ? '' : stage + num(r.launches) + '/4';
     const text = flying ? distance + speed + arrival : progress;
-    return [[flying ? 4 : r.launches, flight, r.techs, r.science], stat(r.techs) + text,
+    // At five launches a moving ship can otherwise disappear behind three stalled ones.
+    // As on the recap, keep an arrival first and use distance within each group.
+    const movement = flight >= 1 ? 2 : flying && r.speed > 0 ? 1 : 0;
+    return [[flying ? 4 : r.launches, movement, flight, r.techs, r.science], stat(r.techs) + text,
             meter(ratio(r.techs, s.techTotal)) + race, flight >= 1];
   });
   const culture = lane('Culture', 'CULTURE', '#d59bff', tree('CIVICS', s.civicTotal) + ' · TOURISTS', r => {
@@ -584,11 +591,16 @@ function standings(s) {
     return {...r, prod, units};
   }) : s.rows;
   const note = supplied ? '<span class="source">* T' + (s.turn - 1) + ' · L+S = land and naval units</span>' : '';
-  const best = Object.fromEntries(columns.map(([, k]) => [k, Math.max(...rows.map(r => r[k] ?? -1e9))]));
+  const active = rows.filter(r => !r.gone);
+  const best = Object.fromEntries(columns.map(([, k]) => [k, Math.max(...active.map(r => r[k] ?? -1e9))]));
   return '<div class="row h"><span>#</span><span>CIV</span><span>STATUS</span><span>PLAYER' + note + '</span>' + columns.map(c => `<span>${c[0]}</span>`).join('') + '</div>' +
     rows.map((r, i) => `<div class="row p ${r.gone ? 'gone' : ''}" style="--k:${r.colors[0]};--i:${labelInk(r.colors[0])}"><span>#${i + 1}</span><span>${esc(r.name)}</span>` +
       `<span class="s">${r.won ? '<b style="background:#c79a2b">WINNER</b>' : r.gone ? 'eliminated' : !r.met ? 'not met' : r.war ? '<b>AT WAR</b>' : 'at peace'}</span><span class="who">${esc(r.player)}</span>` +
-      columns.map(([, k, c]) => `<span style="color:${c}" class="${best[k] > 0 && r[k] === best[k] ? 'best' : ''}">${num(r[k])}</span>`).join('') + '</div>').join('');
+      columns.map(([, k, c]) => `<span style="color:${c}" class="${!r.gone && best[k] > 0 && r[k] === best[k] ? 'best' : ''}">${num(r[k])}</span>`).join('') + '</div>').join('');
+}
+
+function victoryRule(s) {
+  return s.diplomatic ? 'Diplomatic victory on' : 'Diplomatic victory off';
 }
 
 function draw(s) {
@@ -604,7 +616,7 @@ function draw(s) {
   mind(s);
   drawNews(s);
   $('clock').innerHTML = 'T' + s.turn + '/' + s.max + meter(s.max ? s.turn / s.max : null);
-  $('diplo').textContent = s.diplomatic ? 'Diplomacy on' : 'Diplomacy off';
+  $('diplo').textContent = victoryRule(s);
   $('diplo').style.color = s.diplomatic ? '#80eabe' : '';
   $('grid').innerHTML = tracker(s);
   $('table').innerHTML = standings(s);

@@ -651,7 +651,7 @@ impl Game {
         {
             return *observed;
         }
-        let level = self.tree_effect(source, "diplomatic_visibility")
+        let level = self.tree_effect(source, crate::name!("diplomatic_visibility"))
             + self.great_person_bonus(source, "great_person:diplomatic_visibility")
             + self.diplomatic_mission_to(source, target).is_some() as u8 as f64
             + self.routes.iter().any(|route| {

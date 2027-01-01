@@ -22,7 +22,7 @@ nothing. A changed order is no fault: this says that it changed, never whether
 it is better. The host's answers are the recorded ones, so an order that
 changes early does not change the board after it.
 
-Exit status of `compare`: 0, or 1 when the new build stopped in a game.
+Exit status of `compare`: 0, or 1 for a failed replay or mismatched boards.
 """
 
 from __future__ import annotations
@@ -109,6 +109,25 @@ def why_it_ended(said: str) -> str:
     return " ".join(lines[panics[0]:panics[0] + 2] if panics else lines[-1:])
 
 
+def answer_error(answer: Any, turn: int, frame: int) -> str:
+    """Check the worker's board before attributing its orders to the request."""
+    if not isinstance(answer, dict):
+        return f"invalid reply on turn {turn}"
+    if str(answer.get("note")).startswith(NO_BOARD):
+        return f"no board on turn {turn}"
+    # As in the live worker, older servers may omit the decision trace.
+    if answer.get("turn", turn) != turn:
+        return f"wrong turn for board {turn}.{frame}"
+    if "decision" in answer:
+        board = answer["decision"]
+        if not isinstance(board, dict) or board.get("turn") != turn or board.get("frame") != frame:
+            return f"reply did not identify board {turn}.{frame}"
+    orders = answer.get("orders")
+    if not isinstance(orders, list) or not all(isinstance(order, dict) for order in orders):
+        return f"invalid orders on board {turn}.{frame}"
+    return ""
+
+
 def replay(binary: Path, log: Path, last_turn: int = LAST_TURN) -> dict[str, Any]:
     """Decide the game in `log` frame by frame, as the live seat did."""
     lane, tag = log.name.removesuffix(".gz").split("--", 1)
@@ -138,14 +157,17 @@ def replay(binary: Path, log: Path, last_turn: int = LAST_TURN) -> dict[str, Any
                 except (BrokenPipeError, ValueError):
                     trouble = f"no answer on turn {event['turn']}"
                     break
-                if str(answer.get("note")).startswith(NO_BOARD):
-                    trouble = f"no board on turn {event['turn']}"
+                frame = event.get("frame") or 0
+                trouble = answer_error(answer, event["turn"], frame)
+                if trouble:
                     break
-                decisions.append([event["turn"], event.get("frame") or 0, orders_of(answer)])
+                decisions.append([event["turn"], frame, orders_of(answer)])
             try:
                 decider.stdin.close()
             except BrokenPipeError:
                 pass
+            if not trouble and decider.stdout.readline():
+                trouble = "extra answer after the last frame"
         if decider.returncode or trouble:
             said.seek(0)
             trouble = "; ".join(filter(None, [trouble, f"exit {decider.returncode}", why_it_ended(said.read())]))[:400]
@@ -160,15 +182,31 @@ def record(binary: Path, games: Path, commit: str, jobs: int) -> dict[str, Any]:
         return {"commit": commit, "games": list(pool.map(lambda log: replay(binary, log), logs))}
 
 
+def frame_error(before: list, after: list) -> str | None:
+    """Reject a partial or shifted replay before counting even its first order."""
+    if len(before) != len(after):
+        return f"expected {len(before)} frames, received {len(after)}"
+    for (turn, frame, _), (now, at, _) in zip(before, after):
+        if turn != now or frame != at:
+            return f"expected board {turn}.{frame}, received {now}.{at}"
+    return None
+
+
 def compare(old: dict, new: dict) -> dict[str, Any]:
     """How many decisions of the games both records hold were changed, and how."""
     before = {game["game"]: game for game in old["games"]}
     out: dict[str, Any] = {"old": old["commit"], "new": new["commit"], "games": 0, "decisions": 0,
                            "changed": 0, "kinds": Counter(), "examples": [], "lanes": {},
-                           "trouble": [(g["game"], g["trouble"]) for g in new["games"] if g["trouble"]]}
+                           "trouble": []}
     for game in new["games"]:
+        if game["trouble"] or not game["decisions"]:
+            out["trouble"].append((game["game"], game["trouble"] or "no decisions"))
+            continue
         earlier = before.get(game["game"])
-        if earlier is None or earlier["trouble"] or game["trouble"]:
+        if earlier is None or earlier["trouble"]:
+            continue
+        if error := frame_error(earlier["decisions"], game["decisions"]):
+            out["trouble"].append((game["game"], error))
             continue
         out["games"] += 1
         lane = out["lanes"].setdefault(game["lane"], [0, 0])
@@ -192,7 +230,7 @@ def compare(old: dict, new: dict) -> dict[str, Any]:
 def line_of(result: dict) -> str:
     """The commit status: GitHub takes 140 characters."""
     if result["trouble"]:
-        return f"civvis_orders stopped or lost the board in {len(result['trouble'])} recorded live games"
+        return f"Live replay failed for {len(result['trouble'])} recorded games"
     if not result["games"]:
         return "First record: no earlier one holds the same games"
     return (f"{result['changed']:,} of {result['decisions']:,} recorded live decisions "
@@ -207,7 +245,7 @@ def say(order: tuple) -> str:
 
 def report(result: dict) -> str:
     out = [f"**{line_of(result)}** ({result['games']} games)", ""]
-    out += [f"- `{game}` stopped: {why}" for game, why in result["trouble"]]
+    out += [f"- `{game}` — {why}" for game, why in result["trouble"]]
     if result["changed"]:
         lanes = ", ".join(f"{lane} {moved} of {of}" for lane, (moved, of) in sorted(result["lanes"].items()))
         kinds = ", ".join(f"`{kind}` {count}" for kind, count in result["kinds"].most_common(10))

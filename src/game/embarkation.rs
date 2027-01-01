@@ -1138,9 +1138,10 @@ impl Game {
         let maintenance_resource = meta.maintenance_resource;
         let any_adj_combat = !tables.adj_combat_units.is_empty();
         let owner = &self.players[u.owner];
+        let (government, government_attacking) = self.government_strengths(u);
         let mut s = base_strength
-            + self.government_strength(u)
-            + self.government_attack_strength(u)
+            + government
+            + government_attacking
             + if u.formation > 0 {
                 self.unit_formation_bonus(u)
             } else {

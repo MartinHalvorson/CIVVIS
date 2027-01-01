@@ -1,0 +1,39 @@
+{
+ "kind": "captured_native_action_pairs_v1",
+ "tag": "free-technologies-count-as-science",
+ "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 28 boards of Series 5 Game 12 (ten players, 2026-12-31), every CIVVIS seat of the one filmed game of 12-29 to 12-31 in which Grace Hopper came on offer: Rome on each turn of her offer (145 to 158), Scotland on turns 155 to 159, and Sumeria, Japan and the Inca on turns 147, 152 and 158, each the seat's own events.jsonl cut right after that turn's first state row. Both arms run one frozen ci-profile civvis_orders --resumed built from this branch with the seat's own forced and withheld genes; the on arm adds --with free-technologies-count-as-science. All 28 completed in both arms. The orders differ on 14: Rome from turn 149 (10) and Scotland from turn 156 (4), each by one added order, the Admiral bought with Faith, and none removed. Of the 14 unchanged boards 11 could not pay her price and three (Rome on 147 and 148, Scotland on 155) could not above the Faith reserve.",
+ "archive": {
+  "path": "docs/eval/2026-12-31-free-technologies-count-as-science.native-queries.tar.xz",
+  "sha256": "a81a226a7f80530d6e4d4001d63605123e33a89f53684d5155e51f7b2334bd79"
+ },
+ "members": [
+  "native-queries/0000/result.json",
+  "native-queries/0001/result.json",
+  "native-queries/0002/result.json",
+  "native-queries/0003/result.json",
+  "native-queries/0004/result.json",
+  "native-queries/0005/result.json",
+  "native-queries/0006/result.json",
+  "native-queries/0007/result.json",
+  "native-queries/0008/result.json",
+  "native-queries/0009/result.json",
+  "native-queries/0010/result.json",
+  "native-queries/0011/result.json",
+  "native-queries/0012/result.json",
+  "native-queries/0013/result.json",
+  "native-queries/0014/result.json",
+  "native-queries/0015/result.json",
+  "native-queries/0016/result.json",
+  "native-queries/0017/result.json",
+  "native-queries/0018/result.json",
+  "native-queries/0019/result.json",
+  "native-queries/0020/result.json",
+  "native-queries/0021/result.json",
+  "native-queries/0022/result.json",
+  "native-queries/0023/result.json",
+  "native-queries/0024/result.json",
+  "native-queries/0025/result.json",
+  "native-queries/0026/result.json",
+  "native-queries/0027/result.json"
+ ]
+}

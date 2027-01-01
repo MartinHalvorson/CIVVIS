@@ -4,6 +4,7 @@
     cargo build --features developer-tools --profile ci --bin gene_screen   # before the change, then after it
     python3 tools/compare_games.py OLD NEW
     python3 tools/compare_games.py OLD NEW --games 200 --jobs 8 --reach "Slotted bastions"
+    python3 tools/compare_games.py OLD NEW --journal-detail --reach "Settler marching to"
 
 For a change to the engine or the AI that should not change play, such as a long
 function split into steps. Both builds play the same games to the end, and what
@@ -32,7 +33,8 @@ is a difference.
 
 A game that never reaches the changed code says nothing about it. `--reach`
 counts the games that write a text, a reason the changed code gives for example,
-and it fails when none does.
+and it fails when none does. For unit steps and candidate scores that appear
+only under a decision, add `--journal-detail` to keep and compare those lines.
 
 Live turns are the other half: `compare_deciders.py`. The cost of a change is
 `speed_ab.py`.
@@ -291,6 +293,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, default=1, help="which games (default: %(default)s)")
     parser.add_argument("--reach", action="append", default=[], metavar="TEXT",
                         help="a text some game must write, repeatable")
+    parser.add_argument("--journal-detail", action="store_true",
+                        help="also compare unit steps and candidate scores under each decision")
     parser.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args(argv)
     old_build, new_build = args.old.resolve(), args.new.resolve()
@@ -318,6 +322,9 @@ def main(argv: list[str] | None = None) -> int:
     refused = set()
     reached = dict.fromkeys(args.reach, 0)
     games = drawn_games(args.games, args.seed, fixed_rules=apart)
+    if args.journal_detail:
+        for options in games:
+            options.append("--journal-detail")
     with ThreadPoolExecutor(args.jobs) as pool:
         for options, old, new in pool.map(both, games):
             if (old.status, old.written) != (new.status, new.written):

@@ -362,9 +362,10 @@ fn send_state(stream: &mut TcpStream, sh: &Shared, target: &str) {
     let wants_reasoning =
         query_value(target, "think").map(|cursor| cursor.parse::<u64>().unwrap_or(0));
     let (mut o, frame) = {
-        let session = lock_or_recover(&sh.session);
+        let mut session = lock_or_recover(&sh.session);
         let frame = spectator_frame(&session.game, sh.frame_sequence.load(Ordering::Relaxed));
         let mut observed = session.state();
+        session.add_unit_paths(target, &mut observed);
         observed["frame_sequence"] = json!(frame.sequence);
         if wants_planet {
             if let Some(geometry) = crate::obs::planet_geometry(&session.game) {

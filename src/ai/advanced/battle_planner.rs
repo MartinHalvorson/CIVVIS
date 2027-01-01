@@ -1508,18 +1508,25 @@ impl DangerField {
     /// blow, because any one hostile can still spend all of its strike on
     /// the unit asked about.
     pub(super) fn share(&mut self, g: &Game) {
-        let ours: Vec<Pos> = g
-            .units
-            .values()
-            .filter(|unit| {
+        if self.reaches.is_empty() && self.hostile_structures.is_empty() {
+            return;
+        }
+        let war_mask = g.war_mask_cached(self.pid);
+        let mut ours: Vec<Pos> = Vec::new();
+        g.units.with_owner_ids(self.pid, |ids| {
+            for &uid in ids {
+                let Some(unit) = g.units.get(&uid) else {
+                    continue;
+                };
                 let spec = &g.rules.units[unit.kind];
-                unit.owner == self.pid
-                    && spec.class == "military"
+                if spec.class == "military"
                     && spec.domain.as_deref() != Some("air")
                     && !g.is_embarked(unit)
-            })
-            .map(|unit| unit.pos)
-            .collect();
+                {
+                    ours.push(unit.pos);
+                }
+            }
+        });
         self.shares = self
             .reaches
             .iter()
@@ -1530,34 +1537,51 @@ impl DangerField {
             .collect();
         // A City Center or an Encampment strikes once a turn too, at one
         // unit within two tiles of it.
+        if war_mask == Some(0) {
+            return;
+        }
         let exposed_within_two = |at: Pos| {
             ours.iter()
                 .filter(|pos| g.wdist(**pos, at) <= 2)
                 .count()
                 .max(1) as f64
         };
-        for city in g.cities.values() {
-            if city.owner == self.pid || !g.is_at_war(self.pid, city.owner) {
+        for player in &g.players {
+            if player.id == self.pid || !player.alive {
                 continue;
             }
-            debug_assert!(
-                city.id < ENCAMPMENT_SOURCE,
-                "city ids stay below the tag bits"
-            );
-            self.shares.insert(
-                STRUCTURE_SOURCE | city.id,
-                1.0 / exposed_within_two(city.pos),
-            );
-            if let Some(at) = g
-                .wdisk(city.pos, 3)
-                .into_iter()
-                .find(|pos| g.encampment_at(*pos) == Some(city.id))
-            {
-                self.shares.insert(
-                    STRUCTURE_SOURCE | ENCAMPMENT_SOURCE | city.id,
-                    1.0 / exposed_within_two(at),
-                );
+            let at_war = match war_mask {
+                Some(mask) if player.id < 64 => (mask & (1u64 << player.id)) != 0,
+                _ => g.is_at_war(self.pid, player.id),
+            };
+            if !at_war {
+                continue;
             }
+            g.cities.with_ids_for_owner(player.id, |cids| {
+                for &cid in cids {
+                    let Some(city) = g.cities.get(&cid) else {
+                        continue;
+                    };
+                    debug_assert!(
+                        city.id < ENCAMPMENT_SOURCE,
+                        "city ids stay below the tag bits"
+                    );
+                    self.shares.insert(
+                        STRUCTURE_SOURCE | city.id,
+                        1.0 / exposed_within_two(city.pos),
+                    );
+                    if let Some(at) = g
+                        .wdisk(city.pos, 3)
+                        .into_iter()
+                        .find(|pos| g.encampment_at(*pos) == Some(city.id))
+                    {
+                        self.shares.insert(
+                            STRUCTURE_SOURCE | ENCAMPMENT_SOURCE | city.id,
+                            1.0 / exposed_within_two(at),
+                        );
+                    }
+                }
+            });
         }
     }
 
@@ -2433,16 +2457,29 @@ fn doomed_shooters(
     field: &mut DangerField,
 ) -> BTreeSet<u32> {
     let mut doomed = BTreeSet::new();
+    let monotonic = candidates
+        .windows(2)
+        .all(|pair| pair[0].shooter <= pair[1].shooter);
+    let mut cursor = 0usize;
     for (index, shooter) in shooters.iter().enumerate() {
+        let own_slice: Option<&[Candidate]> = if monotonic {
+            while cursor < candidates.len() && candidates[cursor].shooter < index {
+                cursor += 1;
+            }
+            let start = cursor;
+            while cursor < candidates.len() && candidates[cursor].shooter == index {
+                cursor += 1;
+            }
+            Some(&candidates[start..cursor])
+        } else {
+            None
+        };
         // `defenders-hold-the-walls`: a threatened city's defender is never
         // doomed by the danger at its stand.
         if shooter.holds_walls {
             continue;
         }
-        let mut any = false;
-        let mut survivable = false;
-        for candidate in candidates.iter().filter(|c| c.shooter == index) {
-            any = true;
+        let check = |candidate: &Candidate, field: &mut DangerField| -> bool {
             let target = &targets[candidate.target];
             let def = effective_strength(candidate.def_base, target.hp);
             let back = if candidate.ranged {
@@ -2452,7 +2489,7 @@ fn doomed_shooters(
             };
             let hp = f64::from(shooter.hp) - back;
             if hp <= 0.0 {
-                continue;
+                return false;
             }
             let kill = candidate.damage_on(&field.probe, def) >= f64::from(target.hp) * KILL_MARGIN;
             let end = if kill && !candidate.ranged {
@@ -2464,11 +2501,23 @@ fn doomed_shooters(
             let dead: &[u32] = if kill { &dead_buf } else { &[] };
             let after =
                 field.upper_danger_without(end, shooter.uid, hp.floor().max(1.0) as i32, dead);
-            if hp - after > 0.0 {
-                survivable = true;
-                break;
+            hp - after > 0.0
+        };
+        let (any, survivable) = match own_slice {
+            Some(slice) => (!slice.is_empty(), slice.iter().any(|c| check(c, field))),
+            None => {
+                let mut any = false;
+                let mut ok = false;
+                for c in candidates.iter().filter(|c| c.shooter == index) {
+                    any = true;
+                    if check(c, field) {
+                        ok = true;
+                        break;
+                    }
+                }
+                (any, ok)
             }
-        }
+        };
         if any && !survivable {
             doomed.insert(shooter.uid);
         }
@@ -3108,31 +3157,55 @@ impl AdvancedAi {
         // Targets: the strongest hostile military unit on each visible tile
         // that is not a City Center or an Encampment — the defender the
         // engine will resolve against, as `fire_plan` reads it.
+        let war_mask = g.war_mask_cached(pid);
+        if war_mask == Some(0) {
+            return (Vec::new(), Vec::new(), Vec::new(), BTreeSet::new());
+        }
         let mut war = crate::ai::WarMemo::new(g, pid);
-        let mut by_tile: BTreeMap<Pos, (u32, f64)> = BTreeMap::new();
-        for unit in g.units.values() {
-            if unit.owner == pid || !war.at_war_with(unit.owner) {
-                continue;
-            }
-            let spec = &g.rules.units[unit.kind];
-            if spec.class != "military"
-                || !g.unit_detected_by(unit, pid)
-                || g.city_at(unit.pos).is_some()
-                || g.defending_district_at(unit.pos).is_some()
-            {
-                continue;
-            }
-            let unit_eff = effective_strength(g.unit_strength(unit, true), unit.hp);
-            match by_tile.get(&unit.pos) {
-                Some(&(current, current_eff))
-                    if current_eff > unit_eff || (current_eff == unit_eff && current < unit.id) => {
-                }
-                _ => {
-                    by_tile.insert(unit.pos, (unit.id, unit_eff));
+        let mut enemy_owners = crate::small_list::SmallList::<usize, 16>::new(0);
+        for player in &g.players {
+            if player.id != pid && player.alive {
+                let at_war = match war_mask {
+                    Some(mask) if player.id < 64 => (mask & (1u64 << player.id)) != 0,
+                    _ => war.at_war_with(player.id),
+                };
+                if at_war {
+                    enemy_owners.push(player.id);
                 }
             }
         }
-        let mut targets: Vec<Target> = by_tile
+        let mut tile_entries: Vec<(Pos, (u32, f64))> = Vec::new();
+        for &enemy_owner in &enemy_owners {
+            g.units.with_owner_ids(enemy_owner, |ids| {
+                for &uid in ids {
+                    let Some(unit) = g.units.get(&uid) else {
+                        continue;
+                    };
+                    let spec = &g.rules.units[unit.kind];
+                    if spec.class != "military"
+                        || !g.unit_detected_by(unit, pid)
+                        || g.city_at(unit.pos).is_some()
+                        || g.defending_district_at(unit.pos).is_some()
+                    {
+                        continue;
+                    }
+                    let unit_eff = effective_strength(g.unit_strength(unit, true), unit.hp);
+                    if let Some((_, entry)) =
+                        tile_entries.iter_mut().find(|(pos, _)| *pos == unit.pos)
+                    {
+                        let (current, current_eff) = *entry;
+                        if unit_eff > current_eff || (unit_eff == current_eff && unit.id < current)
+                        {
+                            *entry = (unit.id, unit_eff);
+                        }
+                    } else {
+                        tile_entries.push((unit.pos, (unit.id, unit_eff)));
+                    }
+                }
+            });
+        }
+        tile_entries.sort_by_key_shared(|(pos, _)| *pos);
+        let mut targets: Vec<Target> = tile_entries
             .into_iter()
             .map(|(pos, (uid, _))| {
                 let unit = &g.units[&uid];
@@ -3210,10 +3283,20 @@ impl AdvancedAi {
                 super::siege_at_the_walls_dies_first::WALL_THREAT_KILL_PREMIUM,
                 super::siege_at_the_walls_dies_first::WALL_THREAT_DAMAGE_PREMIUM);
         }
+        let mut enemy_city_positions = crate::small_list::SmallList::<Pos, 16>::new((0, 0));
+        for &enemy_owner in &enemy_owners {
+            g.cities.with_ids_for_owner(enemy_owner, |cids| {
+                for &cid in cids {
+                    if let Some(city) = g.cities.get(&cid) {
+                        enemy_city_positions.push(city.pos);
+                    }
+                }
+            });
+        }
         let enemy_city_near = |pos: Pos, range: i32| {
-            g.cities.values().any(|city| {
-                city.owner != pid && g.is_at_war(pid, city.owner) && g.wdist(city.pos, pos) <= range
-            })
+            enemy_city_positions
+                .iter()
+                .any(|&city_pos| g.wdist(city_pos, pos) <= range)
         };
         let min_step_at_least_quarter = g.rules.terrains.values().all(|t| t.move_cost >= 0.25);
         let mut ids = g.player_unit_ids(pid);
@@ -3295,8 +3378,11 @@ impl AdvancedAi {
             let shooter_index = shooters.len();
             let mut own: Vec<Candidate> = Vec::new();
             let firing_post = self.defensive_firing_radius(g, pid, uid);
+            let immobile_siege = !spec.is_melee_capable()
+                && spec.sets_up()
+                && !g.siege_may_attack_after_moving(unit);
             let mut stands: Vec<Pos> = vec![unit.pos];
-            if !recovering {
+            if !recovering && !immobile_siege {
                 stands.extend(g.reachable(uid));
             }
             // Tile distance is a metric, so a target farther from the unit
@@ -3331,6 +3417,30 @@ impl AdvancedAi {
                 }
                 let ranged_stand_allowed =
                     firing_post.is_none_or(|(city, radius)| g.wdist(stand, city) <= radius);
+                if stand != unit.pos {
+                    let can_fire_after_move = spec.has_ranged_attack()
+                        && ranged_stand_allowed
+                        && (!spec.sets_up() || g.siege_may_attack_after_moving(unit));
+                    let any_plausible = near.iter().any(|&index| {
+                        let target_pos = targets[index].pos;
+                        let dist = g.wdist(stand, target_pos);
+                        if dist > range {
+                            return false;
+                        }
+                        let ranged_ok = can_fire_after_move
+                            && !g.strike_blocked(uid, target_pos)
+                            && g.unit_has_line_of_sight_from(uid, stand, target_pos);
+                        let melee_ok = spec.is_melee_capable()
+                            && dist == 1
+                            && !g.strike_blocked(uid, target_pos)
+                            && g.unit_can_melee_target_domain(uid, target_pos)
+                            && g.melee_target_territory_open(unit, target_pos);
+                        ranged_ok || melee_ok
+                    });
+                    if !any_plausible {
+                        continue;
+                    }
+                }
                 let read = |board: &Game| -> Vec<Candidate> {
                     let mut found = Vec::new();
                     for &target_index in &near {
@@ -3429,34 +3539,42 @@ impl AdvancedAi {
             }
             // Per target keep the unit's own tile and the safest stands
             // after it, so the search is not spent choosing among tiles
-            // that differ only in exposure.
-            let mut kept: Vec<Candidate> = Vec::new();
-            for (target_index, target) in targets.iter().enumerate() {
-                let mut on_target: Vec<&Candidate> = own
-                    .iter()
-                    .filter(|candidate| candidate.target == target_index)
-                    .collect();
-                if on_target.is_empty() {
-                    continue;
+            // that differ only in exposure. Sort once by `target` and slice
+            // contiguous runs instead of scanning all `targets` per shooter.
+            own.sort_by_key_shared(|candidate| candidate.target);
+            let mut kept: Vec<Candidate> = Vec::with_capacity(own.len());
+            let mut keyed: Vec<(bool, f64, f64, i64, Pos, bool, usize)> = Vec::new();
+            let mut stands_kept: Vec<Pos> = Vec::new();
+            let mut cursor = 0usize;
+            while cursor < own.len() {
+                let target_index = own[cursor].target;
+                let mut end = cursor + 1;
+                while end < own.len() && own[end].target == target_index {
+                    end += 1;
                 }
-                let mut keyed: Vec<(bool, f64, f64, i64, Pos, bool, &Candidate)> = on_target
-                    .drain(..)
-                    .map(|candidate| {
-                        let danger = field.danger(candidate.from, uid);
-                        let damage = candidate
-                            .damage_on(g, effective_strength(candidate.def_base, target.hp));
-                        let cover = -(g.tile_defense_bonus(candidate.from) * 10.0).round() as i64;
-                        (
-                            candidate.from != unit.pos,
-                            danger,
-                            -damage,
-                            cover,
-                            candidate.from,
-                            !candidate.ranged,
-                            candidate,
-                        )
-                    })
-                    .collect();
+                let target = &targets[target_index];
+                let target_eff = effective_strength(own[cursor].def_base, target.hp);
+                keyed.clear();
+                keyed.extend((cursor..end).map(|idx| {
+                    let candidate = &own[idx];
+                    let def = if (candidate.def_base - own[cursor].def_base).abs() == 0.0 {
+                        target_eff
+                    } else {
+                        effective_strength(candidate.def_base, target.hp)
+                    };
+                    let danger = field.danger(candidate.from, uid);
+                    let damage = candidate.damage_on(g, def);
+                    let cover = -(g.tile_defense_bonus(candidate.from) * 10.0).round() as i64;
+                    (
+                        candidate.from != unit.pos,
+                        danger,
+                        -damage,
+                        cover,
+                        candidate.from,
+                        !candidate.ranged,
+                        idx,
+                    )
+                }));
                 keyed.sort_by_shared(|a, b| {
                     a.0.cmp(&b.0)
                         .then_with(|| a.1.total_cmp(&b.1))
@@ -3465,16 +3583,17 @@ impl AdvancedAi {
                         .then_with(|| a.4.cmp(&b.4))
                         .then_with(|| a.5.cmp(&b.5))
                 });
-                let mut stands_kept: Vec<Pos> = Vec::new();
-                for (_, _, _, _, from, _, candidate) in keyed {
+                stands_kept.clear();
+                for &(_, _, _, _, from, _, idx) in &keyed {
                     if !stands_kept.contains(&from) {
                         if stands_kept.len() >= FROM_TILES_PER_PAIR {
                             continue;
                         }
                         stands_kept.push(from);
                     }
-                    kept.push(candidate.clone());
+                    kept.push(own[idx].clone());
                 }
+                cursor = end;
             }
             shooters.push(Shooter {
                 uid,
@@ -3491,12 +3610,12 @@ impl AdvancedAi {
         }
         // The most finishable targets, and the shooters with the heaviest
         // blow, within the search's bounds.
+        let mut has_candidate = vec![false; targets.len()];
+        for candidate in &candidates {
+            has_candidate[candidate.target] = true;
+        }
         let mut target_order: Vec<usize> = (0..targets.len())
-            .filter(|index| {
-                candidates
-                    .iter()
-                    .any(|candidate| candidate.target == *index)
-            })
+            .filter(|&index| has_candidate[index])
             .collect();
         target_order.sort_by_shared(|a, b| {
             // `siege-at-the-walls-dies-first`: wall threats are never the
@@ -3509,9 +3628,13 @@ impl AdvancedAi {
                 .then_with(|| targets[*a].uid.cmp(&targets[*b].uid))
         });
         target_order.truncate(MAX_TARGETS);
+        let mut target_selected = vec![false; targets.len()];
+        for &t in &target_order {
+            target_selected[t] = true;
+        }
         let mut heaviest = vec![0.0_f64; shooters.len()];
         for candidate in &candidates {
-            if target_order.contains(&candidate.target) {
+            if target_selected[candidate.target] {
                 let dmg = candidate.damage_on(
                     g,
                     effective_strength(candidate.def_base, targets[candidate.target].hp),
@@ -3529,26 +3652,29 @@ impl AdvancedAi {
                 .then_with(|| shooters[a].uid.cmp(&shooters[b].uid))
         });
         shooter_order.truncate(MAX_SHOOTERS);
-        let mut target_map: BTreeMap<usize, usize> = BTreeMap::new();
-        let mut shooter_map: BTreeMap<usize, usize> = BTreeMap::new();
-        let mut kept_targets: Vec<Target> = Vec::new();
-        let mut kept_shooters: Vec<Shooter> = Vec::new();
+        let mut target_remap = vec![usize::MAX; targets.len()];
+        let mut shooter_remap = vec![usize::MAX; shooters.len()];
+        let mut kept_targets: Vec<Target> = Vec::with_capacity(target_order.len());
+        let mut kept_shooters: Vec<Shooter> = Vec::with_capacity(shooter_order.len());
         let mut order = target_order;
         order.sort_unstable();
         for index in order {
-            target_map.insert(index, kept_targets.len());
+            target_remap[index] = kept_targets.len();
             kept_targets.push(targets[index].clone());
         }
         shooter_order.sort_unstable();
         for index in shooter_order {
-            shooter_map.insert(index, kept_shooters.len());
+            shooter_remap[index] = kept_shooters.len();
             kept_shooters.push(shooters[index].clone());
         }
         let kept: Vec<Candidate> = candidates
             .into_iter()
             .filter_map(|mut candidate| {
-                let shooter = *shooter_map.get(&candidate.shooter)?;
-                let target = *target_map.get(&candidate.target)?;
+                let shooter = shooter_remap[candidate.shooter];
+                let target = target_remap[candidate.target];
+                if shooter == usize::MAX || target == usize::MAX {
+                    return None;
+                }
                 candidate.shooter = shooter;
                 candidate.target = target;
                 Some(candidate)
@@ -4788,7 +4914,7 @@ impl AdvancedAi {
         group: &ForceGroup,
         city_pos: Pos,
         pool: &BTreeSet<Pos>,
-        by_role: &BTreeMap<SlotRole, Vec<u32>>,
+        by_role: &[Vec<u32>; 4],
         field: &mut DangerField,
         slots: &mut Vec<Slot>,
         taken: &mut BTreeSet<Pos>,
@@ -4845,11 +4971,11 @@ impl AdvancedAi {
             let unit = &g.units[other];
             unit.owner == pid && g.rules.units[unit.kind].class == "military"
         });
-        let n_shooter = by_role.get(&SlotRole::Shooter).map_or(0, Vec::len);
-        let n_front = by_role.get(&SlotRole::Front).map_or(0, Vec::len);
+        let n_shooter = by_role[SlotRole::Shooter as usize].len();
+        let n_front = by_role[SlotRole::Front as usize].len();
 
         if n_shooter > 0 {
-            let range = by_role[&SlotRole::Shooter]
+            let range = by_role[SlotRole::Shooter as usize]
                 .iter()
                 .map(|uid| g.unit_attack_range(*uid).max(1))
                 .min()
@@ -4926,7 +5052,7 @@ impl AdvancedAi {
                 remaining_front -= 1;
             }
             if breach_imminent && !capturers.is_empty() && remaining_front > 0 {
-                let front_units = &by_role[&SlotRole::Front];
+                let front_units = &by_role[SlotRole::Front as usize];
                 let mut blockers: Vec<(usize, f64, i32, i32, Pos)> = pool
                     .iter()
                     .copied()
@@ -5037,7 +5163,7 @@ impl AdvancedAi {
             .filter(|slot| slot.role == SlotRole::Front)
             .map(|slot| slot.tile)
             .collect();
-        let n_support = by_role.get(&SlotRole::Support).map_or(0, Vec::len);
+        let n_support = by_role[SlotRole::Support as usize].len();
         if n_support > 0 {
             let mut candidates: Vec<(bool, usize, f64, i32, Pos)> = pool
                 .iter()
@@ -5306,7 +5432,7 @@ impl AdvancedAi {
             (None, None)
         };
         let mut wounded: Vec<u32> = Vec::new();
-        let mut by_role: BTreeMap<SlotRole, Vec<u32>> = BTreeMap::new();
+        let mut by_role: [Vec<u32>; 4] = Default::default();
         let mut rally_stragglers: Vec<(u32, SlotRole)> = Vec::new();
         for uid in &members {
             let unit = &g.units[uid];
@@ -5325,7 +5451,7 @@ impl AdvancedAi {
                 if is_straggler {
                     rally_stragglers.push((*uid, role));
                 } else {
-                    by_role.entry(role).or_default().push(*uid);
+                    by_role[role as usize].push(*uid);
                 }
             }
         }
@@ -5390,7 +5516,7 @@ impl AdvancedAi {
             );
         } else {
             // Front slots: at depth one, on our side, the best ground first.
-            let n_front = by_role.get(&SlotRole::Front).map_or(0, Vec::len);
+            let n_front = by_role[SlotRole::Front as usize].len();
             if n_front > 0 {
                 let mut candidates: Vec<(f64, i32, Pos)> = pool
                     .iter()
@@ -5435,9 +5561,9 @@ impl AdvancedAi {
             // steps in and fires next turn (measured: four archers and two
             // warriors read −69 ± 29 a seed with the unscreened tile at range
             // taken first). Unscreened at range is the last resort.
-            let n_shooter = by_role.get(&SlotRole::Shooter).map_or(0, Vec::len);
+            let n_shooter = by_role[SlotRole::Shooter as usize].len();
             if n_shooter > 0 {
-                let range = by_role[&SlotRole::Shooter]
+                let range = by_role[SlotRole::Shooter as usize]
                     .iter()
                     .map(|uid| g.unit_attack_range(*uid).max(1))
                     .min()
@@ -5497,9 +5623,9 @@ impl AdvancedAi {
 
             // Siege slots: in range of the objective city, behind a front slot,
             // the furthest standoff first.
-            let n_siege = by_role.get(&SlotRole::Siege).map_or(0, Vec::len);
+            let n_siege = by_role[SlotRole::Siege as usize].len();
             if n_siege > 0 {
-                let range = by_role[&SlotRole::Siege]
+                let range = by_role[SlotRole::Siege as usize]
                     .iter()
                     .map(|uid| g.unit_attack_range(*uid).max(1))
                     .min()
@@ -5543,7 +5669,7 @@ impl AdvancedAi {
             }
 
             // Support slots: beside the most front slots, behind the line.
-            let n_support = by_role.get(&SlotRole::Support).map_or(0, Vec::len);
+            let n_support = by_role[SlotRole::Support as usize].len();
             if n_support > 0 {
                 let mut candidates: Vec<(usize, f64, i32, Pos)> = pool
                     .iter()
@@ -5612,8 +5738,17 @@ impl AdvancedAi {
 
         // Units to slots, a role at a time: rows are the slots, columns the
         // units, so every slot is filled when a unit can take it.
-        for (role, units) in &by_role {
-            let role_slots: Vec<&Slot> = slots.iter().filter(|slot| slot.role == *role).collect();
+        for role in [
+            SlotRole::Front,
+            SlotRole::Shooter,
+            SlotRole::Siege,
+            SlotRole::Support,
+        ] {
+            let units = &by_role[role as usize];
+            if units.is_empty() {
+                continue;
+            }
+            let role_slots: Vec<&Slot> = slots.iter().filter(|slot| slot.role == role).collect();
             if role_slots.is_empty() {
                 continue;
             }

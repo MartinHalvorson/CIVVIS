@@ -2083,10 +2083,11 @@ impl AdvancedAi {
         };
         let (city_exclusion, city_state_exclusion) = &*exclusions.get_or_insert_with(|| {
             (
-                founding_exclusions(g, g.cities.values().map(|city| city.pos)),
+                g.ruled_out_by_the_cities(&g.founding_spacing(4.0)),
                 self.city_state_settlement_exclusion_bits(g, pid),
             )
         });
+        let city_exclusion: &TileBits = city_exclusion;
         // Read the slot once for both exclusions and the tile. A host can
         // also refuse a site that the map and the founding distance allow.
         // Keep eligible slots in grid order without sorting a disk.
@@ -5137,18 +5138,6 @@ impl AdvancedAi {
         }
         None
     }
-}
-
-/// The union of what every city in `cities` rules out at the stock spacing.
-fn founding_exclusions(g: &Game, cities: impl Iterator<Item = Pos>) -> TileBits {
-    let mut bits = TileBits::with_capacity(g.map.tiles.len());
-    let spacing = g.founding_spacing(4.0);
-    for city in cities {
-        g.for_each_excluded_site(&spacing, city, |index| {
-            bits.insert(index);
-        });
-    }
-    bits
 }
 
 fn prefilter_order(left: &(Pos, f64), right: &(Pos, f64)) -> std::cmp::Ordering {

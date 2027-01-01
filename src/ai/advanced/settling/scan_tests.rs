@@ -135,7 +135,7 @@ fn founding_exclusions_match_owned_disks_at_seams_and_borders() {
         let map = &game.map;
         for &center in map.tiles.keys() {
             let cities = [center, *map.tiles.keys().next().unwrap(), center];
-            let bits = founding_exclusions(&game, cities.into_iter());
+            let bits = game.ruled_out_by(&game.founding_spacing(4.0), cities.into_iter());
             let expected: BTreeSet<_> = cities.into_iter().flat_map(|p| map.disk(p, 3)).collect();
             assert_eq!(
                 map.tiles.positions(&bits).collect::<BTreeSet<_>>(),
@@ -149,7 +149,7 @@ fn founding_exclusions_match_owned_disks_at_seams_and_borders() {
         }
         for &center in game.map.tiles.keys().step_by(3) {
             let cities = [center, *game.map.tiles.keys().next().unwrap(), center];
-            let bits = founding_exclusions(&game, cities.into_iter());
+            let bits = game.ruled_out_by(&game.founding_spacing(4.0), cities.into_iter());
             for (i, &p) in game.map.tiles.keys().enumerate() {
                 let expected = cities.iter().any(|&city| game.founding_conflict(city, p));
                 assert_eq!(bits.contains(i), expected, "{center:?} -> {p:?}");

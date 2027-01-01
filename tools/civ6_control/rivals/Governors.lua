@@ -493,8 +493,61 @@ local function chooseGovernors(id, lane, support)
     local victorIdle = maybeAssignIdle("GOVERNOR_THE_DEFENDER")
     if victorIdle then return victorIdle end
 
+    -- 2b. When no titles are waiting to be spent, relocate an already-assigned
+    --     Governor whose high-payoff ability is stranded:
+    --       * Amani (`AssignCityState == 1`) parked in a domestic city (or a
+    --         City-State now at war) when a peaceful met City-State is open.
+    --       * Space-Initiative Pingala (`GOVERNOR_THE_EDUCATOR`) in a city
+    --         without a Spaceport when another unoccupied city has an active Spaceport.
+    if available <= 0 then
+        local amaniRow = GameInfo.Governors.GOVERNOR_THE_AMBASSADOR
+        if amaniRow and amaniRow.Hash ~= nil and amaniRow.Index ~= nil
+            and read(governors, "HasGovernor", false, amaniRow.Hash) == true then
+            local amaniObj = read(governors, "GetGovernor", nil, amaniRow.Hash)
+            local curCity = amaniObj and (tonumber(read(amaniObj, "GetNeutralizedTurns", 0)) or 0) == 0
+                and read(amaniObj, "GetAssignedCity", nil)
+            local curOwner = curCity and read(curCity, "GetOwner", id)
+            local diplo = read(player, "GetDiplomacy")
+            if curCity and (curOwner == id or (diplo and read(diplo, "IsAtWarWith", false, curOwner) == true)) then
+                local targetCity, targetOwner = bestCityForGovernor(player, governors, amaniRow, normalized)
+                if targetCity and targetOwner ~= nil and targetOwner ~= id then
+                    return submitAssign(id, amaniRow, targetOwner, targetCity)
+                end
+            end
+        end
+        local eduRow = normalized == "moonshot" and GameInfo.Governors.GOVERNOR_THE_EDUCATOR or nil
+        local spaceRow = eduRow and GameInfo.GovernorPromotions.GOVERNOR_PROMOTION_EDUCATOR_SPACE_INITIATIVE or nil
+        if eduRow and eduRow.Hash ~= nil and eduRow.Index ~= nil and spaceRow and spaceRow.Hash ~= nil
+            and read(governors, "HasGovernor", false, eduRow.Hash) == true then
+            local eduObj = read(governors, "GetGovernor", nil, eduRow.Hash)
+            local curCity = eduObj and (tonumber(read(eduObj, "GetNeutralizedTurns", 0)) or 0) == 0
+                and read(eduObj, "HasPromotion", false, spaceRow.Hash) == true
+                and read(eduObj, "GetAssignedCity", nil)
+            if curCity and not cityFacts(curCity).spaceport then
+                local cities = read(player, "GetCities")
+                local bestSp, bestScore, bestId = nil, -math.huge, math.huge
+                if cities and cities.Members then
+                    for _, city in cities:Members() do
+                        local cid = read(city, "GetID")
+                        if cid ~= nil and read(governors, "CanAssignGovernor", false, eduRow.Hash, city) == true
+                            and read(governors, "GetAssignedGovernor", nil, city) == nil then
+                            local f = cityFacts(city)
+                            if f.spaceport then
+                                local score = cityScoreForGovernor(eduRow.GovernorType, normalized, f)
+                                if score > bestScore or (score == bestScore and cid < bestId) then
+                                    bestSp, bestScore, bestId = city, score, cid
+                                end
+                            end
+                        end
+                    end
+                end
+                if bestSp then return submitAssign(id, eduRow, id, bestSp) end
+            end
+        end
+        return nil
+    end
+
     -- 3. Spend at most one legally earned unspent title (`available > 0`).
-    if available <= 0 then return nil end
 
     if underThreat then
         for _, step in ipairs(defenseSteps) do
@@ -511,6 +564,9 @@ local function chooseGovernors(id, lane, support)
     local hasCityStates = true
     if PlayerManager and PlayerManager.GetAliveMinorIDs then
         local ok, minors = pcall(PlayerManager.GetAliveMinorIDs)
+        if ok and type(minors) == "table" then hasCityStates = #minors > 0 end
+    elseif PlayerManager and PlayerManager.GetAliveMinors then
+        local ok, minors = pcall(PlayerManager.GetAliveMinors)
         if ok and type(minors) == "table" then hasCityStates = #minors > 0 end
     end
 

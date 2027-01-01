@@ -232,12 +232,26 @@ impl Game {
         if self.observed_strategic_income_adjustments.is_empty() {
             return modeled;
         }
+        self.as_observed(pid, StrategicNames::get().resource_name(res), modeled)
+    }
+
+    /// The `modeled` rate with what the host's own number was found to differ by.
+    fn as_observed(&self, pid: usize, resource: Name, modeled: f64) -> f64 {
         let adjustment = self
             .observed_strategic_income_adjustments
             .get(&pid)
-            .and_then(|rates| rates.get(&StrategicNames::get().resource_name(res)))
+            .and_then(|rates| rates.get(&resource))
             .copied();
         adjustment.map_or(modeled, |delta| (modeled + delta).max(0.0))
+    }
+
+    /// [`Self::strategic_resource_rate`] of each of `resources`.
+    fn strategic_resource_rates(&self, pid: usize, resources: &[Name]) -> Vec<(Name, f64)> {
+        let mut rates = self.modeled_strategic_resource_rates_batch(pid, resources);
+        for (resource, rate) in &mut rates {
+            *rate = self.as_observed(pid, *resource, *rate);
+        }
+        rates
     }
 
     pub(super) fn modeled_strategic_resource_rate(&self, pid: usize, res: &str) -> f64 {
@@ -740,13 +754,14 @@ impl Game {
         });
         let sources = self.rules.parameters.strategic_resources_are_sources;
         let mut accumulated = SmallList::<f64, 16>::filled(0.0, resources.len());
-        for (i, &resource) in resources.iter().enumerate() {
+        let rates = self.strategic_resource_rates(pid, &resources);
+        for (i, (resource, rate)) in rates.into_iter().enumerate() {
             let held = if sources {
                 0.0
             } else {
                 self.strategic_stockpile(pid, resource)
             };
-            accumulated[i] = held + self.strategic_resource_rate(pid, resource.as_str());
+            accumulated[i] = held + rate;
         }
         self.players[pid].strategic_resource_shortages.clear();
         for (i, &resource) in resources.iter().enumerate() {

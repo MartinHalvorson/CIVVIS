@@ -251,7 +251,9 @@ class SetupPage(unittest.TestCase):
         faq = by_type["FAQPage"]["mainEntity"]
         self.assertGreaterEqual(len(faq), 10)
         joined = " ".join(q["name"] + " " + q["acceptedAnswer"]["text"] for q in faq)
-        for fact in ("open-source simulator", "deterministic", "fog of war", "first game", "Standard Rules",
+        for fact in ("open-source simulator", "deterministic", "fog of war", "human player",
+                     "Found a bug or questionable AI move?", "Suggest Feature / Report Issue",
+                     "first game", "Standard Rules",
                      "Quick Deals", "Better Balanced Game (BBG)", "Tech and Civic Shuffle", "CQUI",
                      "first 11 CIVVIS opponents", "RomanHoliday", "CIVVIS partial", "Faster CIVVIS turns"):
             self.assertIn(fact, joined)

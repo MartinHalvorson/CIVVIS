@@ -97,10 +97,11 @@ fn host_successor_and_resource_bill_survive_return_without_bypassing_refusal() {
             ..Default::default()
         },
     );
-    assert_eq!(
-        g.unit_upgrade_target(0, crate::name!("warrior")),
-        Some(g.player_unit_replacement(0, crate::name!("swordsman")))
-    );
+    // The board names the host's successor too, past the Swordsman, and prices it
+    // higher. The host's own bill is the one that counts.
+    let (target, gold, iron) = g.unit_upgrade_price(0, "warrior").unwrap();
+    assert_eq!(target, crate::name!("man_at_arms"));
+    assert!(gold > 60.0 && iron > 10.0);
     for _ in 0..8 {
         assert_eq!(
             ai.domination_upgrade_return_step(&mut g, 0, uid, &plan),

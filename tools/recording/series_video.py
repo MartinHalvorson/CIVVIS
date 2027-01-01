@@ -450,6 +450,7 @@ class Board:
         self.faith: dict[int, str] = {}
         self.wonders: dict[int, int] = {}
         self.wars: set[tuple[int, int]] | None = None
+        self.treaties: dict[int, dict[tuple[int, int], list[bool]]] | None = None
         self.gone: set[int] = set()
         self.names: dict[tuple[int, int], str] = {}              # (player, how many it has then) -> the wonder, for a game without its own logs
         self.built: list[tuple[int, str, int | None, str]] | None = None    # from the game's own logs: every finished wonder
@@ -495,8 +496,9 @@ class Board:
         leader = self.who.get(player, ("", ""))[0]
         return (self.labels.get(leader) or {}).get("label") or leader.replace("LEADER_", "").replace("_", " ").title()
 
-    def tell(self, kind: str, text: str, *who: int, stage: int = 0) -> None:
-        self.news.append({"turn": self.turn, "kind": kind, "text": text, "who": who, "at": self.at, "stage": stage})
+    def tell(self, kind: str, text: str, *who: int, stage: int = 0, turn: int | None = None) -> None:
+        self.news.append({"turn": self.turn if turn is None else turn, "kind": kind, "text": text, "who": who,
+                          "at": self.at, "stage": stage})
 
     def take(self, seat: int, event: dict) -> None:
         if event["kind"] == "tiles":
@@ -509,12 +511,16 @@ class Board:
         elif event["kind"] == "defeat":
             if event["player"] < self.table.count and event["player"] not in self.gone:
                 self.gone.add(event["player"])
+                if self.wars:
+                    self.wars = {pair for pair in self.wars if event["player"] not in pair}
                 self.tell("war", f"{self.civ(event['player'])} is eliminated", event["player"])
         elif event["kind"] == "state":
             self.look(seat, event)
 
     def look(self, seat: int, event: dict) -> None:
         self.turn = max(self.turn, event.get("turn") or 0)
+        if self.treaties is not None:
+            self.settle_wars(self.turn - 1)
         previous = self.state.get(seat, {})
         followed = (event.get("turn") == self.turn and previous.get("cities") is not None
                     and previous.get("turn") in (self.turn - 1, self.turn))
@@ -526,7 +532,7 @@ class Board:
             self.town(seat, city, followed=followed)
         for rival in event.get("rivals") or []:
             player = rival["player"]
-            if player not in self.table.seats:
+            if player not in self.table.seats and player not in self.gone:
                 self.rivals[player] = rival
                 for city in rival.get("cities") or []:
                     self.town(player, city)
@@ -546,6 +552,19 @@ class Board:
         for player in [{**event, "player": seat}] + [r for r in event.get("rivals") or [] if r["player"] not in self.table.seats]:
             self.launch(player["player"], player.get("science_projects"))
             self.turn_faith(player["player"], (player.get("public_stats") or {}).get("city_count"))
+        if self.treaties is not None:
+            if event.get("turn") == self.turn and self.turn in self.treaties:
+                # A missing rival is not a report of peace. The bridge only
+                # lists third parties this particular seat has met.
+                rivals = {r["player"]: r for r in event.get("rivals") or []}
+                seen = {}
+                for a, b in self.treaties[self.turn]:
+                    if seat in (a, b):
+                        seen[a, b] = rivals.get(b if a == seat else a, {}).get("at_war")
+                    elif a in rivals and b in rivals and rivals[a].get("at_war_with") is not None:
+                        seen[a, b] = b in rivals[a]["at_war_with"]
+                self.settle_wars(self.turn, seen)
+            return
         wars = set()
         for s, state in self.state.items():
             for rival in state.get("rivals") or []:
@@ -554,6 +573,40 @@ class Board:
                 if rival["player"] not in self.table.seats:
                     wars |= {tuple(sorted((rival["player"], o))) for o in rival.get("at_war_with") or []
                              if o < self.table.count and o not in self.table.seats}
+        self.change_wars(wars, self.turn)
+
+    def settle_wars(self, through: int, seen: dict | None = None) -> None:
+        """Show a change when witnessed, or when its entire turn has passed.
+
+        The game's diplomacy log has turn numbers but no camera timestamps.
+        Keep both events when a peace and another war occur on the same turn.
+        """
+        if self.treaties is None:
+            return
+        if self.wars is None:
+            self.wars = set()
+        for turn in list(self.treaties):
+            if turn > through:
+                break
+            pairs = self.treaties[turn]
+            while pairs:
+                wars = self.wars.copy()
+                for pair, steps in list(pairs.items()):
+                    if seen is not None and seen.get(pair) != steps[0]:
+                        continue
+                    if steps.pop(0):
+                        wars.add(pair)
+                    else:
+                        wars.discard(pair)
+                    if not steps:
+                        del pairs[pair]
+                self.change_wars(wars, turn)
+                if seen is not None:
+                    break
+            if not pairs:
+                del self.treaties[turn]
+
+    def change_wars(self, wars: set[tuple[int, int]], turn: int) -> None:
         wars = {pair for pair in wars if not self.gone.intersection(pair)}
         if self.wars is not None:
             begun = sorted(wars - self.wars)
@@ -563,9 +616,9 @@ class Board:
                 foes = [a if b == who else b for a, b in begun if who in (a, b)]
                 begun = [pair for pair in begun if who not in pair]
                 pair = [who, *foes] if len(foes) > 1 else sorted([who, *foes])
-                self.tell("war", f"War: {self.civ(pair[0])} and {', '.join(self.civ(p) for p in pair[1:])}", *pair)
+                self.tell("war", f"War: {self.civ(pair[0])} and {', '.join(self.civ(p) for p in pair[1:])}", *pair, turn=turn)
             for a, b in sorted(p for p in self.wars - wars if not self.gone.intersection(p)):
-                self.tell("peace", f"Peace: {self.civ(a)} and {self.civ(b)}", a, b)
+                self.tell("peace", f"Peace: {self.civ(a)} and {self.civ(b)}", a, b, turn=turn)
         self.wars = wars
 
     def town(self, owner: int, city: dict, *, followed: bool = False) -> None:
@@ -682,10 +735,14 @@ class Board:
         table = [self.row(player) for player in range(self.table.count)]
         table.sort(key=lambda r: (r["gone"], not r["met"], -(r["score"] or 0)))
         minor = ["#d9dde0", "#30363c"]
-        units = [{"x": u["x"], "y": u["y"], "o": seat} for seat, state in self.state.items() for u in state.get("units") or []]
+        # An eliminated observer's last report can survive for the rest of
+        # the film. Keep the row and city history for later capture reports.
+        active = {seat: state for seat, state in self.state.items() if seat not in self.gone}
+        units = [{"x": u["x"], "y": u["y"], "o": seat} for seat, state in active.items() for u in state.get("units") or []]
         seen = {(owner["player"], u["id"]): {"x": u["x"], "y": u["y"], "o": owner["player"]}
-                for state in self.state.values() for owner in (state.get("rivals") or []) + (state.get("minors") or [])
-                if owner["player"] not in self.table.seats for u in owner.get("units") or []}
+                for state in active.values() for owner in (state.get("rivals") or []) + (state.get("minors") or [])
+                if owner["player"] not in self.table.seats and owner["player"] not in self.gone for u in owner.get("units") or []}
+        cities = [dict(t, minor=t["o"] >= self.table.count) for t in self.towns.values() if t["o"] not in self.gone]
         era = max([state.get("world_era") or 0 for state in self.state.values()] or [0])
         full = self.standard_trees is True and self.tech_total <= GS_TREES[0] and self.civic_total <= GS_TREES[1]
         techs, civics = GS_TREES if full else (self.tech_total, self.civic_total)
@@ -693,8 +750,9 @@ class Board:
                 "cityTotal": None, "diplomatic": not self.table.no_diplomacy,
                 "techTotal": techs, "civicTotal": civics, "fullTrees": full,
                 "wars": [[self.civ(a), self.civ(b)] for a, b in sorted(self.wars or ())], "news": self.news[-5:][::-1], "over": None,
-                "rows": table, "units": units + list(seen.values()), "cities": [dict(t, minor=t["o"] >= self.table.count) for t in self.towns.values()],
-                "colors": {**{p: minor for p in self.minors}, **{r["id"]: r["colors"] for r in table}}}
+                "rows": table, "units": units + list(seen.values()), "cities": cities,
+                # Cached tiles keep their terrain until a new owner is seen.
+                "colors": {**{p: minor for p in self.minors}, **{r["id"]: r["colors"] for r in table if not r["gone"]}}}
 
 
 def boards(events: list[tuple[float, int, dict]]):
@@ -1135,8 +1193,12 @@ class Story:
         for p, r in self.turns[turn].items():
             if r["gone"] or not r["met"]:
                 continue
-            rows[p] = {**r, "stage": 4 if r["launched"] or (r["distance"] or 0) > 0 else r["launches"],
-                       "flight": ratio(r["distance"], r["goal"]), "visits": ratio(r["tourists"], r["needed"]),
+            flying = r["launched"] or (r["distance"] or 0) > 0
+            flight = ratio(r["distance"], r["goal"])
+            # As in the tracker, arrivals outrank moving ships and then stopped or unconfirmed flights.
+            movement = 2 if (flight or 0) >= 1 else int(flying and (r["speed"] or 0) > 0)
+            rows[p] = {**r, "stage": 4 if flying else r["launches"], "movement": movement,
+                       "flight": flight, "visits": ratio(r["tourists"], r["needed"]),
                        "religion": ratio(r["converted"], r["religionTarget"])}
 
         def best(key, *ties):
@@ -1145,7 +1207,7 @@ class Story:
             return max((p for p in rows if rows[p][key]), key=rank, default=None)
 
         out = []
-        p = best("stage", "flight", "techs", "science")
+        p = best("stage", "movement", "flight", "techs", "science")
         if p is not None:
             r = rows[p]
             if r["stage"] == 4:
@@ -1153,7 +1215,11 @@ class Story:
                 if r["distance"] is not None:
                     target = f"/{round(r['goal'])}" if r["flight"] is not None else ""
                     text = f"{round(r['distance'])}{target} ly"
-                if r["speed"] is not None:
+                if r["speed"] == 0:
+                    text += "  0 ly/t"
+                    if r["flight"] is not None and 0 < r["flight"] < 1:
+                        text += "  Stalled"
+                elif r["speed"] is not None:
                     text += f"  +{round(r['speed'])} ly/t"
             elif r["spaceMilestone"]:
                 text = f"{r['spaceMilestone']}  {r['launches']}/4"
@@ -1408,6 +1474,53 @@ def game_roster(board: Board, logs: Path) -> None:
                 if known and known != name:
                     raise ValueError(f"native draw disagrees with the observed player in seat {p}")
     board.who.update(draw)
+
+
+def war_log(board: Board, runs: list[Path]) -> dict[int, dict[tuple[int, int], list[bool]]] | None:
+    """Use the completed game's own diplomacy history only in the movie.
+
+    Require one uninterrupted log covering the draw through victory. With a
+    restart or incomplete evidence keep using what the seats actually saw.
+    """
+    if not board.table.won or len(runs) != 1:
+        return None
+    logs = runs[0] / "game-logs"
+    stats, history = logs / "Player_Stats.csv", logs / "DiplomacySummary.csv"
+    if not stats.is_file() or not history.is_file():
+        return None
+    changes = {}
+    active = set()
+    count = board.table.count
+    last = 0
+    try:
+        with stats.open(encoding="utf-8-sig", newline="") as source:
+            players = csv.DictReader(source, skipinitialspace=True)
+            for p in range(count):
+                player = next(players)
+                if player["Game Turn"] != "1" or not player["Player"] or player["Player"] != board.who[p][1]:
+                    return None
+        with history.open(encoding="utf-8-sig", newline="") as source:
+            for row in csv.DictReader(source, skipinitialspace=True):
+                turn = int(row["Game Turn"])
+                if (not last and turn != 1) or turn < last or not row["Action"]:
+                    return None
+                last = turn
+                if row["Action"] not in ("At War", "Peace"):
+                    continue
+                a, b = sorted((int(row["Initiator"]), int(row["Recipient"])))
+                if not 0 <= a < b < count:
+                    continue
+                war = row["Action"] == "At War"
+                if war == ((a, b) in active):
+                    return None
+                if war:
+                    active.add((a, b))
+                else:
+                    active.remove((a, b))
+                changes.setdefault(turn, {}).setdefault((a, b), []).append(war)
+    except (csv.Error, KeyError, StopIteration, TypeError, ValueError):
+        return None
+    return changes if changes and last == board.table.won["turn"] else None
 
 
 def player_rounds(path: Path, start: int) -> dict[int, list[dict]]:
@@ -1757,6 +1870,24 @@ def editions(table: Table, args, out: Path) -> list[tuple[bool, str, Path]]:
     return jobs
 
 
+def prepare_video(work: Path, spans: list[tuple[float, float]], *, one_copy: bool, highlights=False, cards=(), recaps=0) -> None:
+    """Check the staging volume before replacing the previous panels."""
+    seconds = sum(b - a for a, b in spans)
+    mbps = MBPS
+    if highlights:
+        # Charge every planned card, including the final recap. The short
+        # edition runs at twice the full game's bitrate.
+        seconds += sum(CARD_SECONDS[c["kind"]] for c in cards) + recaps * CARD_SECONDS["recap"]
+        mbps *= 2
+    need = 3e9 + (1.2 if one_copy else 2) * seconds * mbps * 1e6 / 8
+    # A continuation can be the first run with a film.
+    volume = work.parent if work.parent.is_dir() else work.parent.parent
+    if shutil.disk_usage(volume).free < need:
+        raise SystemExit(f"this video needs {need / 1e9:.1f} GB free")
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+
+
 def main() -> int:
     ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ask.add_argument("tags", nargs="+", metavar="TAG")
@@ -1789,6 +1920,7 @@ def main() -> int:
     for _, _, event in events:
         board.introduce(event)
     game_roster(board, runs[0] / "game-logs")
+    board.treaties = war_log(board, runs)
     reports = field_reports(board, runs, events)
     if args.minutes:
         stop = spans[0][0] + args.minutes * 60
@@ -1803,20 +1935,14 @@ def main() -> int:
     work = args.films / tags[0] / "video"
     out = work if args.minutes else args.out or Path.home() / "Desktop" / f"Series {args.series}"
     jobs = editions(table, args, out)
-    seconds = sum(b - a for a, b in spans)
-    # The staging volume holds the panels, plus either the encoder and
-    # network copies together or one movie with a bitrate allowance.
-    need = 3e9 + (1.2 if args.one_copy else 2) * seconds * MBPS * 1e6 / 8
-    if shutil.disk_usage(args.films).free < need:
-        raise SystemExit(f"this video needs {need / 1e9:.0f} GB free")
-    shutil.rmtree(work, ignore_errors=True)
-    work.mkdir(parents=True)
+    selected = Highlights() if args.only == "highlights" else None
+    if not selected:
+        prepare_video(work, spans, one_copy=args.one_copy)
     ledger = ROOT / "docs/SERIES.md"
     prior = series_history(ledger.read_text() if ledger.exists() else "", args.series, args.game, args.score)
     if prior is None:
         say("The earlier results are incomplete. Showing the supplied series record without a breakdown.")
     cards = card_data(board, args.series, args.game, args.score, prior, preview=bool(args.minutes))
-    opening, closing = draw_cards(work, cards)
     after = cards[-1].get("score", args.score)
     common = {"title": f"Game {args.game}", "series": args.series}
 
@@ -1840,7 +1966,6 @@ def main() -> int:
     steps, panels, first_at, began = dict(boards(events)), [], {}, time.time()
     hold_turns = {}
     moments = sorted(steps.keys() | changes.keys() | brief.keys() | turns.keys() | rounds)
-    selected = Highlights() if args.only == "highlights" else None
     page = None if selected else Page()
     try:
         def put(at: float, shot: dict) -> None:
@@ -1893,7 +2018,8 @@ def main() -> int:
                 say(f"{len(panels)} of about {len(moments)} panels, turn {board.turn}, {(time.time() - began) / len(panels):.2f} s each")
         if not panels:
             raise SystemExit(f"missing opening board for seats {sorted(waiting)}")
-        if closing and table.won and table.won["at"] < spans[-1][1]:
+        if table.won and not args.minutes and table.won["at"] < spans[-1][1]:
+            board.settle_wars(table.won["turn"])
             w, last = table.won, board.shot()
             for row in last["rows"]:
                 row["won"] = row["id"] == w["who"]
@@ -1906,6 +2032,12 @@ def main() -> int:
     say(f"{len(panels)} panels in {time.time() - began:.0f} s")
 
     reels = sorted(film for found in films.values() for film in found)
+    clips = highlights(begins, actions, board.news, spans, gaps + frozen) if any(short for short, _, _ in jobs) else []
+    if selected:
+        # This pass has kept the shots in memory. No pictures have been
+        # written yet, and only now do we know which clips will play.
+        prepare_video(work, clips, one_copy=args.one_copy, highlights=True, cards=cards, recaps=len(recaps))
+    opening, closing = draw_cards(work, cards)
     recaps = draw_recaps(work, recaps, reports)
     whole = [card for at, card in recaps if at == float("inf")]           # how the game went, before the closing record
     recaps = [(at, card) for at, card in recaps if at != float("inf")]
@@ -1925,7 +2057,7 @@ def main() -> int:
     saved = []
     intro = [(0.0, "Series record and setup"), (CARD_SECONDS["before"] + CARD_SECONDS["settings"], "Starting lineup")]
     for short, heading, video in jobs:
-        shown = highlights(begins, actions, board.news, spans, gaps + frozen) if short else spans
+        shown = clips if short else spans
         play = pieces(halved(shown, [at for at, _ in recaps]), reels, panels, gaps)
         if selected:
             selected.paint(play)

@@ -175,11 +175,17 @@ def body_sha256(folder: Path) -> str | None:
     return hashlib.sha256(source.replace(b"\r\n", b"\n")).hexdigest() if source else None
 
 
-def planner_lanes() -> dict[str, str]:
-    """The named deployment plans in the app and the verified Workshop controller."""
+def specialist_lanes() -> dict[str, str]:
+    """The Hot Seat agents the mod offers too, each with its lane. It does not
+    offer RunUpTheScore yet (`strategies::BY_NAME_ONLY`)."""
     import hotseat_options
 
-    return {**hotseat_options.AGENT_LANES, "forward": "civvis", "foundry": "production"}
+    return {agent: lane for agent, lane in hotseat_options.AGENT_LANES.items() if agent != "tally"}
+
+
+def planner_lanes() -> dict[str, str]:
+    """The named deployment plans in the app and the verified Workshop controller."""
+    return {**specialist_lanes(), "forward": "civvis", "foundry": "production"}
 
 
 # These lane additions also change how the UI casts the seat's votes. Culture

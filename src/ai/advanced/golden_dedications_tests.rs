@@ -709,3 +709,106 @@ fn exhausted_scientists_cannot_finance_sky_and_stars() {
     g.players[0].live_great_person_exhausted = Some(["scientist".to_string()].into());
     assert!(!takes_sky(&g), "excess Scientist points turn into Faith");
 }
+
+/// A BBG board of six cities in a Dark Age of `world_era`, with what the last
+/// era did in `tally`.
+fn dark_age_of_six_cities(world_era: usize, tally: &[(&str, i64)]) -> Game {
+    let mut g = Game::new_with(crate::game::GameOptions {
+        base_ruleset: crate::setup::BaseRuleset::Bbg,
+        ..crate::game::GameOptions::new(2, 48, 28, 936_477, 250, 0)
+    });
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for idx in 0..6 {
+        let cid = g.found_city_for(0, offset_to_axial(6 + idx * 5, 10), None);
+        g.cities.get_mut(&cid).unwrap().pop = 5;
+    }
+    g.found_city_for(1, offset_to_axial(40, 20), None);
+    for &(trigger, count) in tally {
+        g.players[0].last_era_triggers.insert(trigger.into(), count);
+    }
+    g.current = 0;
+    g.world_era = world_era;
+    g.players[0].age = "dark".into();
+    g.players[0].dedication_choices = 1;
+    g.board_written();
+    g
+}
+
+fn chosen(mut g: Game) -> String {
+    let mut seat = AdvancedAi::targeting(VictoryTarget::Science);
+    seat.dedicate_the_age(&mut g, 0);
+    assert_eq!(g.players[0].dedications.len(), 1);
+    g.players[0].dedications.iter().next().unwrap().to_string()
+}
+
+#[test]
+fn a_medieval_seat_expects_more_districts_than_it_built_last_era() {
+    // What a seat of Series 5 did in its Classical era. In the Medieval one
+    // these seats completed 8.3 Districts, and 6.9 Eurekas and Science
+    // buildings together.
+    let g = dark_age_of_six_cities(
+        2,
+        &[
+            ("district", 5),
+            ("eureka", 5),
+            ("inspiration", 3),
+            ("culture_building", 2),
+        ],
+    );
+    assert_eq!(chosen(g), "monumentality");
+}
+
+#[test]
+fn an_industrial_seat_with_spies_serves_bodyguard_of_lies() {
+    let board = |spies: i32| {
+        let mut g = dark_age_of_six_cities(4, &[("district", 8)]);
+        // Great Person points in every city: at today's prices they buy about
+        // four people in the era, and nine rivals want the same ones.
+        for cid in g.player_city_ids(0) {
+            let around = g.nbrs(g.cities[&cid].pos);
+            for (name, at) in [
+                "campus",
+                "theater_square",
+                "industrial_zone",
+                "commercial_hub",
+            ]
+            .into_iter()
+            .zip(around)
+            {
+                let district = crate::name::Name::from(name);
+                g.map.tiles.get_mut(&at).unwrap().district = Some(district);
+                let city = g.cities.get_mut(&cid).unwrap();
+                city.districts.insert(district, at);
+            }
+        }
+        for idx in 0..spies {
+            g.spawn_test_unit("spy", 0, offset_to_axial(7 + idx, 12));
+        }
+        g.players[0].host_dedication_choices = Some(
+            ["bodyguard_of_lies", "sky_and_stars"]
+                .into_iter()
+                .map(crate::name::Name::from)
+                .collect(),
+        );
+        g.board_written();
+        g
+    };
+    assert_eq!(chosen(board(2)), "bodyguard_of_lies");
+    assert_eq!(chosen(board(0)), "sky_and_stars");
+}
+
+#[test]
+fn a_bench_game_and_a_live_game_dedicate_alike() {
+    // Only a bench game knows that the last era found a continent. It used to
+    // count on another one and serve Hic Sunt Dracones, which no live game did.
+    let bench = dark_age_of_six_cities(3, &[("district", 8), ("continent_or_wonder", 1)]);
+    let mut live = bench.clone();
+    std::sync::Arc::make_mut(&mut live.host_observed).insert(offset_to_axial(6, 10));
+    live.players[0]
+        .last_era_triggers
+        .remove("continent_or_wonder");
+    live.board_written();
+    assert_eq!(chosen(bench), chosen(live));
+}

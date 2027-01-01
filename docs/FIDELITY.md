@@ -11039,6 +11039,15 @@ CIVVIS kept the Lagrange stations' for good, and gave the other two back to whoe
 city. 🟡 No log shows a Lagrange station's city falling, nor a launch city retaken: both rest
 on the code.
 
+**BBG: the Spaceport carries the ship after launch too.** Since 2025-07-07
+`xp2__gathering_storm.sql` puts `BBG_CITY_HAS_DISTRICT_SPACEPORT` on the light year of the
+launch and of each Lagrange station, and the same with Power on that of each Terrestrial
+station. A pillaged one does not count. In `rhai5-ffa-20261231T135110Z` the Spaceports of
+Scotland (turn 157) and Rome (turn 163) were pillaged in cities both still held, and their
+ships stood still from those turns on, at 1 and 6 of 25 light-years. CIVVIS flew on
+(`Game::pad_counts`). 🟡 No log shows a repaired pad under a waiting ship: that it flies on
+rests on the requirement being asked every turn.
+
 ## What a city keeps when it changes hands (2026-12-25)
 
 Read off the frame each city first appears in as ours, 158 of them in 330 logged
@@ -15828,8 +15837,15 @@ orders no computer player picks. In four games of 150 turns, with some 70 kinds 
 Each offer now asks the function that the order itself asks. The save check found one more:
 
 - 🟢 An Oppidum that the rising sea took left its strength behind in the city's record.
-- 🟡 In 2 of the 72 games one unit was gone a round later in the game that played on and not in
-  the one that was loaded (seeds 75045 at turn 200, 75051 at turn 120). The cause is not found.
+- 🟢 Two games differed by one unit a round after a reload (seed 75045 at turn 200 and
+  75051 at turn 120). A storm rolled for units in arrival order, which a save did not
+  keep. Since [#11277](https://civvis.ai/github/pull/11277) units on a tile stand in
+  order of their IDs, including after a reload (`src/game/pos_map.rs`). On 2026-12-31
+  both seeds reached turn 205 with five save comparisons each and no differences.
+
+The checker rotates the save among players every 40 turns. If that player is out,
+another takes the check. Each surviving seat passes at most once on both boards.
+The game line reports `saves_checked` so a missed check is visible.
 
 ## A full stockpile stays full while its income covers the fuel (2026-12-27)
 
@@ -15890,3 +15906,37 @@ copies all count now. The same count tells who controls no copy, for the Tourism
   one to trade, and that may be what was seen.
 - 🟡 The land an Industry and a Corporation ask for is still counted worked, a city-state's
   too (`controlled_resource_count`). The library's check of it has not been read.
+
+## An upgrade goes to the newest unlocked unit (2026-12-31)
+
+An owner asked why old units were still on the map at the end of a game. One cause was a
+wrong rule: CIVVIS moved a unit one place up its chain per upgrade, so a Warrior had to
+become a Swordsman first, and an empire without Iron kept its Warriors for good. The
+game upgrades it once, to the newest unit it may have.
+
+| Rule | In 44 logged games | CIVVIS did |
+| --- | --- | --- |
+| The upgrade goes to the last of an unbroken run of unlocked units | 2,780 of 2,781 quotes with two or more unlocked | the next one only |
+| It stops at the first locked unit, whatever is unlocked past it | 223 of 223 | the same |
+| A resource the owner lacks does not turn it to a nearer unit: a Warrior is quoted Musketman, "12 more Niter" | 356 of 356 | the next one only |
+| One bill, from the first unit's Production cost to the last one's | 2,799 of 2,806 at the full price or half of it, with a discount card | a bill for each step |
+| The last unit's resource alone, and none if the first unit uses the same | 2,806 of 2,806 | each step's |
+
+The commonest jumps were Warrior to Musketman (482 quotes), Warrior to Man-at-Arms (341)
+and Galley to Ironclad (261). `Game::unit_upgrade_target` holds the rule. Queues,
+production menus and a custom arena's era pool still move one unit at a time
+(`Game::next_unit_in_line`).
+
+The live game was not affected: there the AI reads the game's own offer.
+
+**City-states left their soldiers outside.** An upgrade needs friendly land, and a
+city-state's guard stood two tiles from its city, often past the border. In sixteen worlds
+of the site, sampled every fifth turn, 2,020 of the 4,133 times a city-state's soldier had
+an upgrade open it stood away from home with the Gold in hand. It now comes home first
+(`BasicAi::peacetime_step`), and a city-state saves no Gold from its upgrades: 735 of 2,449.
+What is left is mostly city-states with no Gold at all.
+
+**Some old units are right.** In the same 44 logged games, 16% of the rival soldiers in
+sight at turn 150 were Medieval or older and 7% at turn 175; of city-states' 22% and 5%. In
+those sixteen worlds it is 10% and 4%, and 27% and 14%. The logged rivals have a high
+difficulty's bonuses, so their armies should be the newer ones.

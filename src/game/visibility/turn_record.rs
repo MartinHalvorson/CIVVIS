@@ -76,7 +76,7 @@ impl Game {
             let anew = audits_turn_records().then(|| self.contacts_anew(pid, visible));
             self.record_contacts(pid, visible, span);
             assert!(
-                anew.is_none_or(|anew| anew == self.players[pid].turn_units),
+                anew.is_none_or(|anew| self.players[pid].turn_units == anew),
                 "seat {pid} has other units on record than it sees on turn {}",
                 self.turn
             );

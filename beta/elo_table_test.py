@@ -714,6 +714,8 @@ class Drawn(unittest.TestCase):
         guide_text = self.dev.evaluate("document.querySelector('.fair-elo-guide').textContent")
         for former in ("HolyRoller", "TouristTrap", "ProdMaxxer", "MoonshotMaven"):
             self.assertIn(former, guide_text)
+        self.assertIn("same rules, constraints, and fog-of-war information as a human player", guide_text)
+        self.assertIn("Suggest Feature / Report Issue", guide_text)
         table_js = (BETA / "scoreboard" / "table.js").read_text(encoding="utf-8")
         self.assertIn("tally: ", table_js)
         self.assertIn("RunUpTheScore", table_js)

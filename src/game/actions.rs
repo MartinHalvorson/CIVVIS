@@ -715,11 +715,7 @@ impl Game {
                 (self.units[&peer].moves_left.min(dest_max) - peer_cost).max(0.0)
             } else {
                 let peer_rem = (self.units[&peer].moves_left - peer_cost).max(0.0);
-                if peer_rem > 0.0 || !self.unit_max_moves_positive_fast(peer) {
-                    peer_rem.min(self.unit_max_moves(peer))
-                } else {
-                    0.0
-                }
+                self.at_most_max_moves(peer, peer_rem)
             };
             self.units.update_in_place(&peer, |passenger| {
                 passenger.moves_left = peer_moves;
@@ -758,11 +754,7 @@ impl Game {
             (self.units[&uid].moves_left.min(dest_max) - cost).max(0.0)
         } else {
             let rem = (self.units[&uid].moves_left - cost).max(0.0);
-            if rem > 0.0 || !self.unit_max_moves_positive_fast(uid) {
-                rem.min(self.unit_max_moves(uid))
-            } else {
-                0.0
-            }
+            self.at_most_max_moves(uid, rem)
         };
         self.units.update_in_place(&uid, |mu| {
             mu.moves_left = new_moves;
@@ -840,12 +832,7 @@ impl Game {
             turn: self.turn,
             path: vec![from, to],
         });
-        // A client draws the last few turns of this list; the whole walking
-        // history of a long game is not worth carrying in every frame.
-        const TRAILS_KEPT: usize = 512;
-        while trails.len() > TRAILS_KEPT {
-            trails.pop_front();
-        }
+        trails.trim();
     }
 
     pub(crate) fn tile_defense_bonus(&self, pos: Pos) -> f64 {
@@ -2309,7 +2296,7 @@ impl Game {
             return None;
         }
         let venue = (tourism, levels as i32, city.id);
-        if show.may_have_played && self.band_already_played_at(pid, show.band.id, position) {
+        if show.has_played(self, pid, position) {
             return None;
         }
         Some(venue)
@@ -3707,7 +3694,7 @@ impl Game {
         &self,
         pid: usize,
         cid: u32,
-        unit: &str,
+        unit: impl crate::specmap::SpecKey,
         formation: u8,
         currency: &str,
     ) -> Option<f64> {
@@ -6894,6 +6881,7 @@ impl Game {
         if timed {
             let id = self.next_deal_id;
             self.next_deal_id = self.next_deal_id.saturating_add(1);
+            let ends = self.turn + self.diplomatic_deal_turns();
             self.active_trade_deals.push(ActiveTradeDeal {
                 id,
                 from,
@@ -6901,7 +6889,7 @@ impl Game {
                 offer: timed_offer,
                 request: timed_request,
                 started: self.turn,
-                ends: self.turn + self.diplomatic_deal_turns(),
+                ends,
             });
         }
     }

@@ -133,12 +133,32 @@ pub(crate) struct MovementTables {
     civ_mana_first_mask: u64,
     rules_grant_knarr: bool,
     rules_grant_mana: bool,
-    naval_move_wonders: Box<[(Name, f64)]>,
-    guru_adj_wonders: Box<[(Name, f64)]>,
+    naval_move_wonders: MovementWonders,
+    guru_adj_wonders: MovementWonders,
     strictly_positive_moves_and_costs: bool,
     pub(super) min_non_road_step_cost: f64,
     pub(super) min_road_step_cost: f64,
     pub(super) golden_gate_bridge: Name,
+}
+
+/// The Wonders that add to some units' Movement, and how much each adds.
+#[derive(Default)]
+struct MovementWonders {
+    /// A `wonder_bit` for each.
+    bits: u32,
+    bonuses: Box<[(Name, f64)]>,
+}
+
+impl From<Vec<(Name, f64)>> for MovementWonders {
+    fn from(bonuses: Vec<(Name, f64)>) -> Self {
+        let bits = bonuses
+            .iter()
+            .map(|(name, _)| crate::rules::wonder_bit(*name));
+        Self {
+            bits: bits.fold(0, |bits, bit| bits | bit),
+            bonuses: bonuses.into(),
+        }
+    }
 }
 
 impl MovementTables {
@@ -536,8 +556,8 @@ impl MovementTables {
             civ_mana_first_mask,
             rules_grant_knarr,
             rules_grant_mana,
-            naval_move_wonders: naval_move_wonders.into_boxed_slice(),
-            guru_adj_wonders: guru_adj_wonders.into_boxed_slice(),
+            naval_move_wonders: MovementWonders::from(naval_move_wonders),
+            guru_adj_wonders: MovementWonders::from(guru_adj_wonders),
             strictly_positive_moves_and_costs,
             min_non_road_step_cost,
             min_road_step_cost,
@@ -1224,14 +1244,16 @@ impl GroundWaivers {
 /// or for the host's observation and the terrain model.
 #[derive(Clone, Copy)]
 pub(super) struct StepPosition<'a> {
-    tile: &'a Tile,
+    pub(super) tile: &'a Tile,
     pub(super) embarked: bool,
 }
 
-/// Two units for which this is the same pay the same for every step on one board.
+/// Two units for which this is the same pay the same for every step on one board, and the same
+/// cliffs stop them.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct StepPayer {
     terms: StepTerms,
+    climbs_cliffs: bool,
     embarks: bool,
     /// Where the host saw the unit aboard or ashore against what the ground there says.
     seen_otherwise: Option<(Pos, bool)>,
@@ -1752,10 +1774,11 @@ impl Game {
     }
 
     #[inline]
-    fn eval_movement_wonder_effect(&self, pid: usize, wonders: &[(Name, f64)]) -> f64 {
-        if wonders.is_empty() || !self.cities.player_has_any_wonder(pid) {
+    fn eval_movement_wonder_effect(&self, pid: usize, wonders: &MovementWonders) -> f64 {
+        if self.cities.wonders_held_by(pid) & wonders.bits == 0 {
             return 0.0;
         }
+        let wonders = &*wonders.bonuses;
         self.cities.with_ids_for_owner(pid, |ids| {
             let mut total = 0.0;
             if let [(target, bonus)] = wonders {
@@ -1940,7 +1963,8 @@ impl Game {
         }
     }
 
-    /// All that a step's price reads of `unit`, and whether the step leads across a shore.
+    /// All that a step's price reads of `unit`, whether the step leads across a shore, and
+    /// whether a cliff ends it.
     pub(super) fn step_payer(&self, unit: &Unit) -> StepPayer {
         let tables = movement_tables(&self.rules);
         let embarks = (tables.unit_flags(unit.kind) & MOV_U_EMBARKS) != 0;
@@ -1950,6 +1974,7 @@ impl Game {
         };
         StepPayer {
             terms: self.step_terms_with_tables(unit, tables),
+            climbs_cliffs: self.climbs_cliffs(unit),
             embarks,
             seen_otherwise: (unit.host_embarked)
                 .filter(|&(pos, embarked)| by_the_ground(pos) != Some(embarked)),
@@ -2900,31 +2925,44 @@ impl Game {
     /// VI checks the stacking layer at the end of a move, so a friendly unit
     /// blocks an arrival and not a crossing. Only [`Game::do_move_to`], which
     /// executes a whole path in one action, passes `false`.
-    /// True when `self.unit_max_moves(uid)` is guaranteed strictly positive
-    /// without computing the full allowance, so `(moves_left - cost).max(0.0)`
-    /// equal to `0.0` stays `0.0` after `.min(max_moves)`.
+    /// `left`, what a step leaves of a unit's Movement, or its full allowance if that is
+    /// less.
     #[inline]
-    pub(super) fn unit_max_moves_positive_fast(&self, uid: u32) -> bool {
+    pub(super) fn at_most_max_moves(&self, uid: u32, left: f64) -> f64 {
+        if self.least_max_moves(uid).is_some_and(|least| left <= least) {
+            debug_assert!(left <= self.unit_max_moves(uid));
+            return left;
+        }
+        left.min(self.unit_max_moves(uid))
+    }
+
+    /// What `self.unit_max_moves(uid)` cannot be less than, told by the kinds of the units
+    /// alone: everything else in it only adds.
+    fn least_max_moves(&self, uid: u32) -> Option<f64> {
         let tables = movement_tables(&self.rules);
         if !tables.strictly_positive_moves_and_costs {
-            return false;
+            return None;
         }
         let u = &self.units[&uid];
-        if u.bonus_moves < 0.0 || tables.unit_moves(u.kind) <= 0.0 {
-            return false;
-        }
         if self.further_passengers(u).next().is_some() {
-            return false;
+            return None;
         }
-        if let Some(peer_id) = u.linked_to {
-            let Some(peer) = self.units.get(&peer_id) else {
-                return false;
-            };
-            if peer.bonus_moves < 0.0 || tables.unit_moves(peer.kind) <= 0.0 {
-                return false;
-            }
+        // The kind's own Movement, but 2 aboard and 4 for a chariot that starts in the open.
+        let most = if self.is_embarked(u) { 2.0 } else { 4.0 };
+        let least = |unit: &Unit| {
+            let moves = tables.unit_moves(unit.kind);
+            (unit.bonus_moves >= 0.0 && moves > 0.0).then_some(moves.min(most))
+        };
+        let mut both = least(u)?;
+        if let Some(peer) = u.linked_to {
+            both = both.min(least(self.units.get(&peer)?)?).min(2.0);
         }
-        true
+        // The host's own number may be anything above zero.
+        Some(if self.host_unit_facts.is_empty() {
+            both
+        } else {
+            0.0
+        })
     }
 
     /// `ADJUST_UNIT_ATTACK_AND_MOVE`: of the unit's own kind (Cossack, Voi

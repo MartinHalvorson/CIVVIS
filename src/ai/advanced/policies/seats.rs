@@ -180,9 +180,10 @@ impl AdvancedAi {
             .policies
             .iter()
             .copied()
+            // Whether the slots fit is the cheap question; what two cards are worth is not.
             .filter(|&current| {
-                self.gives_way(g, now, deck, pass, &claim_on(current))
-                    && Self::policy_swap_fits(g, now.pid, &current, card)
+                Self::policy_swap_fits(g, now.pid, &current, card)
+                    && self.gives_way(g, now, deck, pass, &claim_on(current))
             })
             .collect();
         self.keep_what_the_treasury_needs(g, now, deck, pass, card, &mut replaceable);
@@ -205,6 +206,15 @@ impl AdvancedAi {
 
     /// Whether the card in the seat gives it up to the one that asks.
     fn gives_way(&self, g: &Game, now: &Outlook, deck: &Deck, pass: &Pass, claim: &Claim) -> bool {
+        if deck.orders_stay {
+            if claim.current == "religious_orders" {
+                return false;
+            }
+            if claim.card == "religious_orders" {
+                return claim.current != "simultaneum"
+                    && g.rules.policies[&claim.current].slot == "economic";
+            }
+        }
         if Self::outearns_the_claim(now, deck, claim.card, claim.current) {
             return false;
         }
@@ -841,6 +851,11 @@ impl AdvancedAi {
                    "{qualifying} housing-limited cities with 3 or more specialty \
                     districts gain +2 Housing; {} was the Economic card the {} \
                     plan wants least", plain(&current), now.objective.as_str());
+        } else if deck.orders_stay && card == "religious_orders" {
+            think!(self.journal(), Policies, Decision,
+                   "Religious Orders takes the Economic seat of {}", plain(&current);
+                   "religion-seat-keeps-the-orders: our spreaders have charges to use, and \
+                    under this card each is worth more in a foreign city, so it stays");
         } else if self.religion_orders_may_displace(g, now.pid, &deck.cards, card, current.as_str())
         {
             think!(self.journal(), Policies, Decision,

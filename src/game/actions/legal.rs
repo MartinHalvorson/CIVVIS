@@ -2076,7 +2076,7 @@ impl Game {
         &self,
         pid: usize,
         cid: u32,
-        unit: &str,
+        unit: impl crate::specmap::SpecKey,
         currency: &str,
     ) -> Option<f64> {
         self.unit_purchase_cost_for_formation(pid, cid, unit, 0, currency)

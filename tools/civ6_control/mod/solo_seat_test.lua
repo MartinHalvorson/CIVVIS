@@ -939,7 +939,8 @@ end
 -- and its talk closed in one update, and End Turn stays the way out of all the rest.
 for _, embedded in ipairs({true, false}) do
 	for _, mode in ipairs({"quiet", "two", "alone", "met", "society", "societyString", "mission", "deaf", "refused", "late", "words", "talking", "early", "title", "idle",
-		"standard", "unknown", "neutralized", "spentOut", "promotable", "appointable", "missingRow", "drag", "placing", "placingLate", "hiccup"}) do
+		"standard", "unknown", "neutralized", "spentOut", "promotable", "appointable", "missingRow", "drag", "placing", "placingLate", "hiccup",
+		"battle", "pending", "stuck"}) do
 		local settings = embedded and {embedded=true, lineup="site"} or {app=true, age=1, lineup="mixed"}
 		if mode == "standard" then settings.rules = "RULESET_STANDARD" end
 		settings.changes, settings.quiet, settings.society = true, true, (mode == "society" or mode == "societyString")
@@ -1051,8 +1052,18 @@ for _, embedded in ipairs({true, false}) do
 		-- The core is busy for a quarter of a second first, and the Governor comes only after that.
 		if mode == "placingLate" then shared.UI.IsGameCoreBusy = function() return open.close == "agent" and (open.rest or 0) < .25 or idle() end end
 		if slow then shared.UI.IsGameCoreBusy = function() return open.close == "agent" and slow < 2 or idle() end end
+		-- After a battle the core works for over a second, and its news takes a moment more.
+		-- News that never clears, or a core that never rests, still gets End Turn in the end.
+		local worked, news = 0, shared.UI.IsProcessingMessages
+		if mode == "battle" or mode == "stuck" then
+			shared.UI.IsGameCoreBusy = function() return open.close == "agent" and not open.presses and (mode == "stuck" or worked < 1.4) or idle() end
+		end
+		if mode == "battle" or mode == "pending" then
+			shared.UI.IsProcessingMessages = function() return open.close == "agent" and not open.presses and (mode == "pending" or worked < 1.7) or news() end
+		end
 		for _ = 1, 300 do
 			local dt = .01
+			worked = worked + dt
 			if slow and open.rest and slow < 2 then slow = slow + 1; dt = slow == 1 and 1.2 or .01 end
 			h.frame(dt); spent = spent + dt
 			-- The game ends the turn all the same, once it has been given up on.
@@ -1084,10 +1095,11 @@ for _, embedded in ipairs({true, false}) do
 			h.close(1); h.open(2)
 			assert(again(6) and again(7) and #h.talks == 3, "a slow game costs the rival no switch")
 		elseif mode == "quiet" or mode == "two" or mode == "alone" or mode == "met" or mode == "society" or mode == "societyString" or mode == "mission"
-				or mode == "standard" or mode == "neutralized" or mode == "spentOut" or mode == "drag" or mode == "placing" or mode == "placingLate" or mode == "hiccup" then
+				or mode == "standard" or mode == "neutralized" or mode == "spentOut" or mode == "drag" or mode == "placing" or mode == "placingLate" or mode == "hiccup" or mode == "battle" then
 			assert(h.over and switches == 0 and #h.sent == 0 and not open.presses, "no switch: " .. mode)
 			if mode == "placing" or mode == "placingLate" then assert(looks > 3, "asked again after the Governor arrived") end
 			if mode == "hiccup" then assert(spent > 1.2, "the long frame came before the end") end
+			if mode == "battle" then assert(spent > 1.7 and spent < 1.9, "it ended as soon as the core had rested: " .. spent) end
 			assert(repaints == 0 and mixer == 0 and not h.cover and not h.X.CivvisSoloViewer,
 				"quiet handoff disturbed the HUD, resources, yields or mixer: " .. mode)
 			assert(settled == 1 and #h.closed == 1 and h.talks[1] == (mode == "two" and "1>2" or mode == "alone" and "1>1" or mode == "met" and "1>5" or "1>3") .. " MAKE_DEAL" and #h.talks == 1)
@@ -1100,6 +1112,8 @@ for _, embedded in ipairs({true, false}) do
 			assert(open.paired and open.presses == 1 and switches == 2 and h.slot[1] == 3, "End Turn as before: " .. mode)
 			assert(#h.talks == ((mode == "deaf" or mode == "refused") and 1 or 0), mode)
 			if mode == "words" then assert(h.spoke == 1) end
+			if mode == "pending" then assert(spent < 1, "a message that stays pending costs no longer wait: " .. spent) end
+			if mode == "stuck" then assert(spent > 2 and spent < 2.5, "a core that never rests does not hold the turn: " .. spent) end
 			h.changing = nil
 			h.localPlayer = 1; fire(h.hooks.changed, 1)
 			h.localPlayer = 0; fire(h.hooks.changed, 0)

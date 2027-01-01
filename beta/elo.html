@@ -847,13 +847,13 @@ CIVVIS AI fix</a>
     // eight are checked as one against this panel (#1f2733); the four
     // agents past eight repeat a colour with a dotted line, and every line
     // is named at its end. The record draws only the agents Civilization VI
-    // can test (`elo_page.TESTABLE`), six of the roster's twelve; the others
+    // can test (`elo_page.TESTABLE`), seven of the roster's twelve; the others
     // keep their colours here for a record that was written before.
     const COLOURS = {
       moonshot: ["#3987e5", ""], tourist: ["#d95926", ""], swing: ["#199e70", ""], holy: ["#c98500", ""],
-      siege: ["#d55181", ""], jack: ["#0ca30c", ""], forward: ["#9085e9", ""], stock: ["#e66767", ""],
+      siege: ["#d55181", ""], jack: ["#0ca30c", ""], forward: ["#d55181", "2 3"], stock: ["#e66767", ""],
       oldguard: ["#9085e9", "2 3"], wheels: ["#e66767", "2 3"], foundry: ["#0ca30c", "2 3"],
-      tally: ["#d55181", "2 3"],
+      tally: ["#9085e9", ""],
     };
     const SPARE = [["#3987e5", "2 3"], ["#d95926", "2 3"], ["#199e70", "2 3"], ["#c98500", "2 3"]];
     // The Firaxis levels are one ordered family, so one grey in five steps:
@@ -874,7 +874,7 @@ CIVVIS AI fix</a>
       jack: "Reads the map and pivots toward whichever victory path is most open.",
       forward: "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost.",
       foundry: "Builds an Industrial Zone core first, then channels high Production into an open victory (formerly ProdMaxxer).",
-      tally: "Settles wide and adds districts, wonders and people for the highest score at the turn limit (RunUpTheScore).",
+      tally: "Runs up the score with districts and wonders first, then goes for Science. If only Score can win, it takes a neighbour's cities instead (RunUpTheScore).",
       stock: "Lighter balanced baseline strategy used in simulator testing (ByTheBook).",
       oldguard: "Frozen historical CIVVIS reference agent used to track progress over time (OldGuard).",
       wheels: "Gentler scripted opponent designed for a first browser game (TrainingWheels).",

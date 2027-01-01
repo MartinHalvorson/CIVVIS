@@ -11,6 +11,7 @@
 
 use civvis::trade_decider::answer::{self, Answer, Exchange};
 use civvis::trade_decider::board::DealBoard;
+use civvis::trade_decider::limits::TradeLimits;
 use civvis::trade_decider::propose::EngineOffer;
 use civvis::trade_decider::value::Position;
 use std::collections::{BTreeMap, BTreeSet};
@@ -122,6 +123,7 @@ pub(super) fn answer_orders_with_invitations(
     }
     let position = position_for(state, &board, lane);
     let works = own_works(state);
+    let limits = TradeLimits::of(&state.seat);
     let turn = i64::from(state.turn);
     let mut seen: BTreeSet<usize> = BTreeSet::new();
     for deal in &board.incoming {
@@ -152,6 +154,18 @@ pub(super) fn answer_orders_with_invitations(
                 .push(format!("own_price_deal={}:at_war_ignored", deal.from));
             continue;
         }
+        if deal.from_kind != "ai" && limits.bar(&deal.terms) {
+            replies
+                .notes
+                .push(format!("own_price_deal={}:REJECT:lobby_bars_it", deal.from));
+            replies.orders.push(super::Order {
+                kind: "deal",
+                subject: Some(deal.from as i64),
+                verb: Some("REJECT".to_string()),
+                pos: Some((id, 0)),
+            });
+            continue;
+        }
         let mut refused = answer::refused_terms(&board.outcomes, deal.from, turn);
         if board.is_person(deal.from) {
             refused.extend(
@@ -177,6 +191,7 @@ pub(super) fn answer_orders_with_invitations(
         let exchange = Exchange {
             counters_sent: answer::counters_sent(deal, &board.outcomes, turn),
             refused,
+            limits,
         };
         let net = deal
             .terms
@@ -469,6 +484,7 @@ pub(super) fn propose_order(
         i64::try_from(state.seat.players).unwrap_or(0),
         i64::from(state.turn),
     );
+    let limits = TradeLimits::of(&state.seat);
     let refused = refused_offer_items(refusals, state.turn);
     let blocked_partners = refused_propose_partners(refusals, state.turn);
     // Replies and proposals share one snapshot. A bid just accepted can
@@ -491,6 +507,7 @@ pub(super) fn propose_order(
         engine_offers,
         |partner, terms| {
             !blocked_partners.contains(&partner.player)
+                && !limits.bar(terms)
                 && !terms.give.iter().any(|item| {
                     item.class.as_deref() == Some("luxury")
                         && item.name.as_deref().is_some_and(|name| {
@@ -985,6 +1002,57 @@ mod tests {
         let mut bare = state;
         bare.deals = None;
         assert!(propose_order(&bare, None, &Default::default(), &[]).is_none());
+    }
+
+    /// The goods Multiplayer Helper's free-for-all preset takes off the table.
+    fn bar_as_the_series_does(state: &mut civvis::mirror::StateSnapshot) {
+        state.seat.no_trading_gold = Some(true);
+        state.seat.no_trading_favor = Some(true);
+        state.seat.no_trading_strategics = Some(true);
+    }
+
+    #[test]
+    fn a_seat_offers_a_spare_luxury_where_the_lobby_bars_gold() {
+        let mut state = ottoman_with_table();
+        bar_as_the_series_does(&mut state);
+        let ask = |state: &_| {
+            propose_order(state, None, &Default::default(), &[]).and_then(|(order, _)| order.verb)
+        };
+        assert_eq!(
+            ask(&state).as_deref(),
+            Some("PROPOSE;give=OPEN_BORDERS@30;get=OPEN_BORDERS@30"),
+            "without a spare luxury it has only passage to give"
+        );
+        state.luxury_counts = Some([("RESOURCE_WINE".to_string(), 2.0)].into());
+        assert_eq!(
+            ask(&state).as_deref(),
+            Some("PROPOSE;give=RESOURCE_WINE=1@30;get=RESOURCE_FURS=1@30")
+        );
+    }
+
+    #[test]
+    fn a_seat_turns_down_what_the_lobby_bars() {
+        let mut state = canada_with_deals(0);
+        bar_as_the_series_does(&mut state);
+        let (orders, notes) = answer_orders(&state, None);
+        assert_eq!(
+            rendered(&orders),
+            [
+                r#"{"kind":"deal","subject":1,"verb":"REJECT","x":5101,"y":0}"#,
+                r#"{"kind":"deal","subject":0,"verb":"REJECT","x":5100,"y":0}"#,
+            ]
+        );
+        assert!(
+            notes.iter().all(|note| note.ends_with(":lobby_bars_it")),
+            "{notes:?}"
+        );
+        // A computer player's own offer is no person's: it is priced as before.
+        state.deals.as_mut().unwrap()["incoming"] = serde_json::json!([
+            {"from":4,"from_kind":"ai","id":9,"get":[{"type":"GOLD","amount":400,"duration":0}],
+             "give":[{"type":"RESOURCE","name":"RESOURCE_FURS","amount":1,"duration":30,"class":"luxury"}]}
+        ]);
+        let (orders, _) = answer_orders(&state, None);
+        assert_eq!(orders[0].verb.as_deref(), Some("ACCEPT"));
     }
 
     #[test]

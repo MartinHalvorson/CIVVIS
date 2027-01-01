@@ -102,10 +102,12 @@ planner also checks SQLite's clock every 32 checkpoints. It aims to give
 control back after 18 ms of work on fast displays and normally allows up
 to 36 ms when drawing is slow.
 
-If an opponent has spent over 24 seconds planning at fewer than four
-updates per second, a large attack can run out of time waiting for draws.
-While the camera is still and both recent frames were slow, the planner
-can use up to 45 ms and checks the clock more often near that deadline.
+A large attack can run out of time waiting for the map to draw. After
+24 seconds of planning, the planner can use up to 45 ms while the camera
+is still. This requires a working wall clock. The average frame time and
+each of the last two frames must exceed 216 ms. The planner then takes
+at most a sixth of the shorter frame as its target and checks the clock
+more often near that deadline.
 A single step can run longer. The two-minute limit still applies.
 
 When available, SQLite's clock also keeps slow draws out of the estimate

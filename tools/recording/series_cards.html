@@ -238,9 +238,11 @@ function recap(d) {
     text(x+24,y,i+1,23,quiet,700,"right");
     ctx.fillStyle=r.colors[0]; ctx.beginPath(); ctx.arc(x+49,y,9,0,7); ctx.fill(); ctx.strokeStyle=r.colors[1]; ctx.lineWidth=2.5; ctx.stroke(); ctx.lineWidth=1;
     text(x+72,y,r.name,25,r.gone?quiet:white,700,"left",230);
-    text(x+312,y,r.side,20,r.gone?quiet:colors[sides.indexOf(r.side)],700,"left");
-    text(x+476,y,r.gone?"eliminated":!r.met?"not met":r.score??"–",r.gone||!r.met?20:25,r.gone||!r.met?quiet:white,700,"right");
-    if (!r.gone&&r.moved&&!d.over) text(right,y,(r.moved>0?"▲ ":"▼ ")+Math.abs(r.moved),21,r.moved>0?"#8fe6ad":"#ff9d8f",700,"right");
+    text(x+312,y,r.side,20,r.gone?quiet:colors[sides.indexOf(r.side)],700,"left",70);
+    // Eliminated players have no rank change. Give their status the arrow's space.
+    const edge=r.gone?right:x+476;
+    text(edge,y,r.gone?"eliminated":!r.met?"not met":r.score??"–",r.gone||!r.met?20:25,r.gone||!r.met?quiet:white,700,"right",edge-(x+394));
+    if (!r.gone&&r.moved&&!d.over) text(right,y,(r.moved>0?"▲ ":"▼ ")+Math.abs(r.moved),21,r.moved>0?"#8fe6ad":"#ff9d8f",700,"right",66);
   });
   let y=664;
   text(x,y,"CLOSEST TO A VICTORY",25,muted,700,"left");
