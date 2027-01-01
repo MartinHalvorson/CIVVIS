@@ -380,6 +380,7 @@ impl GameOptions {
                 start_position: self.start_position,
                 start_era: self.start_era,
                 world_age: self.world_age,
+                ground: self.map_ground,
                 excluded_natural_wonders: self.excluded_natural_wonders,
                 first_team_west: self.first_team_west(),
                 starts_at_sea: majors
@@ -599,7 +600,22 @@ impl Game {
             ffa::check_land_sites(self, starts);
         }
         premier::coast::balance(self, options, starts);
-        if (options.premier_minor_spacing() || self.duel_trades == Some(DuelTrades::CplFfa))
+        let league = options.map_ground == mapgen::MapGround::League;
+        if league {
+            let bias = |civ: &String| self.rules.civs.get(civ)?.start_bias.as_ref();
+            let desert = starts
+                .iter()
+                .zip(majors)
+                .filter(|(_, civ)| {
+                    bias(civ).is_some_and(|b| b.terrain.iter().any(|t| t.terrain == "desert"))
+                })
+                .map(|(&at, _)| at)
+                .collect();
+            mapgen::settle_league_ground(&mut self.map, &self.rules, starts, &desert, self.seed);
+        }
+        if (league
+            || options.premier_minor_spacing()
+            || self.duel_trades == Some(DuelTrades::CplFfa))
             && options.start_position == StartPosition::Balanced
         {
             mapgen::balance_premier_resources(&mut self.map, &self.rules, starts, self.seed);
