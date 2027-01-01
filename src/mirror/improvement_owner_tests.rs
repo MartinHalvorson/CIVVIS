@@ -53,6 +53,74 @@ fn a_finished_native_nubian_pyramid_is_no_longer_a_builder_job() {
     }
 }
 
+#[test]
+fn old_improvements_are_passed_over_as_by_reading_them() {
+    let row = |x: usize, rest: &str| {
+        format!(r#"{{"kind":"improved","x":{x},"y":1,"im":"IMPROVEMENT_MINE"{rest}}}"#)
+    };
+    let turns = [
+        r#","turn":40"#,
+        r#","turn":49"#,
+        r#","turn":50"#,
+        r#","turn" : 51"#,
+        r#","turn":60"#,
+        r#","turn":61"#,
+        "",
+        r#","turn":null"#,
+        r#","turn":-55"#,
+        r#","turn":55.0"#,
+        r#","turn":"55""#,
+        r#","turn":40,"turn":55"#,
+        r#","turn":55,"turn":40"#,
+        r#","turn":40,"order":{"turn":55}"#,
+        r#","turn":55,"order":{"turn":40}"#,
+        r#","turn":4294967351"#,
+        r#","turn":18446744073709551671"#,
+    ];
+    let mut lines: Vec<String> = (turns.iter().enumerate())
+        .map(|(x, turn)| row(x, turn))
+        .collect();
+    lines.push(r#"{"kind":"improve_refused","why":"improved","turn":55,"x":30,"y":1,"im":"IMPROVEMENT_FARM"}"#.into());
+    let file = std::env::temp_dir().join(format!("civvis-improved-{}", std::process::id()));
+    std::fs::write(&file, lines.join("\n") + "\n").unwrap();
+    let kept = read_events(&file).unwrap();
+    let copy = kept.to_string();
+    for sweep in [0, 1, 50, 51, 55, 61, 70] {
+        for turn in [None, Some(50), Some(60)] {
+            let plots = (0..32)
+                .map(|x| {
+                    let plot = serde_json::json!({"x":x,"y":1,"t":"TERRAIN_GRASS","vis":true});
+                    serde_json::from_value(plot).unwrap()
+                })
+                .collect();
+            let swept = Snapshot::from_chunks(&[TilesChunk {
+                turn: sweep,
+                width: 44,
+                height: 26,
+                chunk: 1,
+                plots,
+            }]);
+            let (mut known, mut read) = (swept.clone(), swept);
+            // Only the log that is kept has its turns at hand. Any other text is read.
+            apply_finished_improvements(&kept, turn, None, &mut known);
+            apply_finished_improvements(&copy, turn, None, &mut read);
+            let mines = |board: &Snapshot| {
+                let mine = |&x: &i32| board.revealed[&(x, 1)].im.is_some();
+                (0..32).filter(mine).collect::<Vec<_>>()
+            };
+            assert_eq!(mines(&known), mines(&read), "swept {sweep}, asked {turn:?}");
+            assert_eq!(mines(&read).contains(&2), sweep <= 50);
+            assert!(!mines(&read).contains(&30));
+        }
+    }
+    let mut rows = line_ranges_containing(&kept, "\"improved\"");
+    let all = rows.len();
+    drop_rows_before(&kept, &mut rows, 50);
+    // Only those of turns 40 and 49 can be of no later turn.
+    assert_eq!((all, rows.len()), (18, 16));
+    std::fs::remove_file(file).unwrap();
+}
+
 fn fixture(owner: Option<i32>, turn: u32) -> (Snapshot, StateSnapshot) {
     let mut state = state_from_json(
         r#"{

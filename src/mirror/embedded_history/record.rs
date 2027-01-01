@@ -72,8 +72,10 @@ impl Record {
             let key = "\"world_era\":";
             let literal = format!("{key}{era}");
             // A board is long, and `memmem` has a form for Lua, which
-            // `str::rfind` has not.
-            if memchr::memmem::find(line.as_bytes(), literal.as_bytes()).is_none() {
+            // `str::rfind` has not. The keys are sorted, so look at the end first.
+            let line = line.as_bytes();
+            let says = |text| memchr::memmem::find(text, literal.as_bytes()).is_some();
+            if !says(&line[line.len().saturating_sub(4096)..]) && !says(line) {
                 if let Some(at) = text.rfind(&literal) {
                     text.insert(at + key.len(), ' ');
                 }
