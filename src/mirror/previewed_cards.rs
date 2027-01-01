@@ -127,7 +127,7 @@ fn board_before(raw: &str, states: &[(usize, usize)]) -> Option<Board> {
 }
 
 /// What the previews of a prefix of the kept log said.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Kept {
     /// The cards a rival's last preview named, with the government it had then.
     named: BTreeMap<(usize, PreviewedCard), String>,

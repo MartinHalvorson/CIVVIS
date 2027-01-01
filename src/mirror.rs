@@ -64,6 +64,10 @@ pub use competition_prizes::CompetitionResults;
 mod dedication_history;
 #[cfg(any(target_arch = "wasm32", test))]
 mod embedded_history;
+#[cfg(any(target_arch = "wasm32", test))]
+mod embedded_rewind;
+#[cfg(any(target_arch = "wasm32", test))]
+pub use embedded_rewind::{mark_embedded_events, rewind_embedded_events, Mark as EmbeddedMark};
 mod embedded_search;
 #[cfg(target_arch = "wasm32")]
 pub use embedded_history::{
@@ -3817,7 +3821,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "production_recheck",
         "science_projects", "science_victory_points", "science_victory_points_per_turn",
         "science_victory_points_needed", "boosted_techs", "boosted_civics", "inspiration_progress",
-        "research_progress", "research_quotes", "research_tree", "civic", "civic_progress", "civic_tree", "government", "used_governments",
+        "research_progress", "research_due", "research_quotes", "research_tree", "civic", "civic_progress", "civic_due", "civic_tree", "government", "used_governments",
         "pantheon", "taken_pantheons",
         "founded_religion", "founded_religions", "religion_beliefs",
         "holy_city", "inquisition_launched",

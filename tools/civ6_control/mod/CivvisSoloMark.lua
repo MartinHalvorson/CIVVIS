@@ -835,7 +835,11 @@ local function closeSessions(open)
 	for _, other in ipairs(PlayerManager.GetAliveMajorIDs()) do
 		if other ~= open.seat and other ~= person() then
 			local session = DiplomacyManager.FindOpenSessionID(open.seat, other);
-			if session ~= nil then DiplomacyManager.CloseSession(session); closed = true; end
+			if session ~= nil then
+				open.shutting = open.shutting or {};
+				open.shutting[session], closed = true, true;
+				DiplomacyManager.CloseSession(session);
+			end
 		end
 	end
 	return closed;
@@ -1105,6 +1109,14 @@ local function pressing(open, dt)
 	return true;
 end
 
+-- The game core changes its lists of open talks and deals as it works. Civ VI has crashed
+-- where one was looked up at that moment (`rested` below), and twice 0.1 s after one was
+-- opened then (hot seat, 2026-12-31). So in a rival's turn all of that waits until the
+-- core rests, for `most` seconds of work without a pause (`open.work`, counted once a
+-- frame): a message can stay pending until End Turn.
+local function working(open, most)
+	return (open.work or 0) < most and (UI.IsGameCoreBusy() or UI.IsProcessingMessages());
+end
 -- The person is in a leader's screen: that rival's session, or nil. Everybody
 -- waits for them, as in any game of Civ VI. With nobody in the seat (a game between
 -- the rivals only) it is closed after a while.
@@ -1150,7 +1162,9 @@ local function blank()
 	return not shows("DiplomacyDealView");
 end
 local function waitForPerson(open, dt)
+	if working(open, 0.5) then return open.talking == true; end
 	local session = talking();
+	open.talking = session ~= nil;
 	if session == nil then talked, unseen, woken = 0, 0, 0; return false; end
 	open.checkingMark = nil;
 	open.ending = 0;
@@ -1281,7 +1295,9 @@ end
 -- Civ VI takes these in turn behind whatever it is busy with, a rival's army on the move
 -- among them. Unmarked by a clock before the session was really closed, the seat lost the
 -- rest of its turn (solo-20261224T082256Z t55, t58), so each step waits for the game to
--- say the one before is done, and goes on without that after `LATE` seconds.
+-- say the one before is done, and goes on without that after `LATE` seconds. And each
+-- waits until the core rests (`working`): four draws of it before the first, for it
+-- begins with a seat's orders only a draw or two after they are given.
 local deal = nil;
 pcall(function()
 	-- Other pairs trade and close their own screens while our requests wait
@@ -1296,7 +1312,12 @@ pcall(function()
 		if session == nil then return; end
 		if deal ~= nil and deal.closing == session then deal.closed = true; end
 		local open = X.CivvisSoloOpen;
-		if type(open) == "table" and open.heldSession == session then open.heldClosed = true; end
+		if type(open) ~= "table" then return; end
+		if open.heldSession == session then open.heldClosed = true; end
+		if open.shutting then
+			open.shutting[session] = nil;
+			if next(open.shutting) == nil then open.shutting, open.shut = nil, true; end
+		end
 	end);
 end);
 local function shut()
@@ -1310,16 +1331,24 @@ local function trade(open, dt)
 	if deal == nil then
 		local ask = nextAsk(open);
 		if ask == nil then return false; end
-		deal = { seat = open.seat, turn = open.turn, to = ask.to, items = ask.items, wait = 0, step = 0 };
+		deal = { seat = open.seat, turn = open.turn, to = ask.to, items = ask.items, wait = 0, calm = 0, step = 0 };
 		return true;
 	end
-	deal.wait = deal.wait + dt;
-	if deal.step == 0 and deal.wait >= 0.15 then
+	if working(open, LATE) then
+		deal.calm = 0;
+		if deal.step == 0 then deal.wait = 0; end
+		return true;
+	end
+	-- One slow frame does not use up the time that the game has for its answer.
+	deal.wait, deal.calm = deal.wait + math.min(dt, 0.1), deal.calm + 1;
+	if deal.step == 0 and deal.wait >= 0.05 and deal.calm >= 4 then
 		deal.step, deal.wait = 1, 0;
 		DiplomacyManager.RequestSession(deal.seat, deal.to, "MAKE_DEAL");
-	elseif deal.step == 1 and (deal.wait > 0.5 or DiplomacyManager.FindOpenSessionID(deal.seat, deal.to) ~= nil) then
+	elseif deal.step == 1 then
+		local there = DiplomacyManager.FindOpenSessionID(deal.seat, deal.to) ~= nil;
+		if not there and deal.wait <= 0.5 then return true; end
 		local ok, laid = false, false;
-		if deal.wait <= 0.5 then ok, laid = pcall(lay, deal.seat, deal.to, deal.items); end
+		if there then ok, laid = pcall(lay, deal.seat, deal.to, deal.items); end
 		-- The game may confirm the deal inside SendWorkingDeal itself.
 		deal.step, deal.wait = 2, 0;
 		deal.sent = ok and laid and pcall(DealManager.SendWorkingDeal, DealProposalAction.ACCEPTED, deal.seat, deal.to);
@@ -1330,8 +1359,7 @@ local function trade(open, dt)
 	elseif deal.step == 4 and deal.wait >= 0.1 then
 		pcall(function()
 			Automation.Log("CIVVIS_SOLO deal seat=" .. deal.seat .. " to=" .. deal.to .. " turn=" .. deal.turn
-				.. " sent=" .. tostring(deal.sent) .. " made=" .. tostring(deal.made)
-				.. " waits=" .. tostring(DealManager.HasPendingDeal(deal.to, deal.seat)) .. "\n");
+				.. " sent=" .. tostring(deal.sent) .. " made=" .. tostring(deal.made) .. "\n");
 		end);
 		deal = nil;
 	end
@@ -1781,7 +1809,14 @@ local function finish(open, dt)
 		return;
 	end
 	if open.marked == nil then
+		-- Marking the next seat looks up what it has open with the person.
 		if open.ending < 0.5 then return; end
+		if working(open, 0.5) then
+			-- `quietly` waits for the same: this is a part of its time, not more of it.
+			local wait = UI.IsGameCoreBusy() and "rest" or "pending";
+			open[wait] = (open[wait] or 0) + math.min(dt, 0.1);
+			return;
+		end
 		open.ending = 0;
 		if ready(open) then
 			if cfg.SoloEmbedded == true and open.close == "agent" and not open.retryMark then
@@ -1795,6 +1830,8 @@ local function finish(open, dt)
 			return;
 		end
 	elseif open.ending < 0.15 then
+		-- The talks that `closeSessions` closed are gone: a tenth of a second from here.
+		if open.shut then open.shut, open.ending = nil, math.max(open.ending, 0.05); end
 		-- On the six opening turns of a Tiny save the core confirmed all
 		-- twelve marks in about 25 ms each. Ask once, on a later frame.
 		-- A dropped check never holds up the original 150 ms deadline.
@@ -1840,6 +1877,7 @@ local function finish(open, dt)
 	-- A warning between two rivals can arrive as the game processes
 	-- End Turn and reopen the turn (parity-late104-20261225T125013Z
 	-- t120). Check again on refusal, before asking the core a second time.
+	if (open.checked ~= (open.presses or 0) or (open.presses or 0) >= 2) and working(open, 0.15) then return; end
 	if open.checked ~= (open.presses or 0) then
 		open.checked = open.presses or 0;
 		if closeSessions(open) then open.ending = -0.35; return; end
@@ -1874,6 +1912,9 @@ end
 -- Civ VI has something to say for it) ends that turn when it closes, and the seats
 -- after it were not ready (solo-20261224T081825Z t35). A marked seat's turn goes on.
 local function hold(open, dt)
+	-- A slow PC can take seconds for a seat's orders. Once it ends its turn the person's
+	-- talk must be seen before End Turn is pressed.
+	if open.marked == nil and working(open, open.close and 0.5 or LATE) then return open.held ~= nil; end
 	local session = open.marked == nil and DiplomacyManager.FindOpenSessionID(open.seat, person());
 	if session then
 		if open.heldSession ~= session or open.gone ~= nil then open.heldClosed = nil; end
@@ -1981,6 +2022,7 @@ ContextPtr:SetUpdate(function(dt)
 		if CivvisEmbedded.advance(open, dt, panning) then since = clock(); end
 	end
 	-- Whatever goes wrong in a talk, the turn is still ended.
+	open.work = (UI.IsGameCoreBusy() or UI.IsProcessingMessages()) and (open.work or 0) + math.min(dt, 0.1) or 0;
 	busy = hold(open, dt) or busy;
 	if not busy then
 		local ok, trading = pcall(trade, open, dt);

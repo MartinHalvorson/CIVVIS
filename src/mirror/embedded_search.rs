@@ -67,6 +67,14 @@ impl Recent {
         }
     }
 
+    /// The log ends earlier again, with `raw`.
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(super) fn rewind(&mut self, raw: &str) {
+        self.earlier = None;
+        let from = self.newest.start.min(raw.len());
+        self.newest.index(raw, from, line_ends(&raw[from..]));
+    }
+
     /// `ends` are the line ends of what was appended, counted from `from`.
     #[cfg(any(target_arch = "wasm32", test))]
     pub(super) fn append(&mut self, raw: &str, from: usize, ends: Vec<usize>) {

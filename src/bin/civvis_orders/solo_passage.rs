@@ -199,7 +199,7 @@ fn reply(mirror: &LiveMirror, state: &StateSnapshot, board: &Value, deal: &Value
 }
 
 pub(super) fn replies(mirror: &LiveMirror, state: &StateSnapshot, out: &mut Vec<Order>) {
-    if !state.seat.computer || state.frame != 0 {
+    if !state.seat.computer || !state.shows_the_opening() {
         return;
     }
     let Some(board) = state.deals.as_ref().filter(|v| v["v"] == 1) else {

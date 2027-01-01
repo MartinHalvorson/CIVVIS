@@ -253,7 +253,7 @@ impl<'a> Table<'a> {
             let rules = civvis::rules::Rules::shared();
             rung.resolve(&self.difficulty, &difficulty_ladder(&rules))
         });
-        let mut world = Game::new_with(tournament_options(GameOptions {
+        let mut options = tournament_options(GameOptions {
             speed: profile.speed.id().to_string(),
             map_script: profile.map,
             randomize_civs: profile.randomize_civs,
@@ -287,7 +287,10 @@ impl<'a> Table<'a> {
                 profile.turns,
                 profile.city_states,
             )
-        }));
+        });
+        profile.lobby.set(&mut options);
+        let mut world = Game::new_with(options);
+        profile.lobby.set_rules(&mut world);
         // ⚠ Set on the world rather than through `GameOptions`, which has no such
         // field. Every game holds its competitions; a profile may still ask for a
         // field without them, to compare with screens from before 2026-12-24.

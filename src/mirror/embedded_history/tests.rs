@@ -798,3 +798,107 @@ fn tell_every_board(decoded: bool) {
     append_embedded_events(seat, "", true);
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+/// The orders of a turn are settled from its boards as they were decoded: their rows are
+/// cut down. A board that an early look has used is there again once that is taken back.
+#[test]
+fn an_early_look_uses_up_no_board() {
+    use crate::mirror::{mark_embedded_events, rewind_embedded_events};
+    let seat = Path::new("/seat/events.jsonl");
+    // As the planner in the game keeps each board that it decides on.
+    let decode = || {
+        let raw = log();
+        let (start, end) = *line_ranges_containing(&raw, "\"state\"").last().unwrap();
+        let state = serde_json::from_str(&raw[start..end]).unwrap();
+        remember(&raw, (start, end), &state);
+    };
+    for turn in 1..=2u32 {
+        for frame in 0..3 {
+            append_embedded_events(seat, &look(turn, frame), turn == 1 && frame == 0);
+            decode();
+            compact_embedded_history(turn, &mut []);
+        }
+    }
+    let settled = || {
+        let raw = log();
+        let boards = line_ranges_containing(&raw, "\"state\"");
+        let known = |&(start, end): &(usize, usize)| {
+            embedded_cached_state(&raw, start, end).map(|known| format!("{known:?}"))
+        };
+        boards.iter().filter_map(known).collect::<Vec<_>>()
+    };
+    let event = |turn: u32| {
+        let rows = look(turn, 0);
+        rows.lines().last().unwrap().to_owned() + "\n"
+    };
+    append_embedded_events(seat, &event(3), false);
+    let mark = mark_embedded_events().unwrap();
+    decode();
+    let early = settled();
+    assert_eq!(early.len(), 4);
+    rewind_embedded_events(mark);
+    assert_eq!(settled(), early[..3]);
+    append_embedded_events(seat, "", true);
+}
+
+/// A rival plans its next turn while the person plays theirs. When that turn
+/// opens differently, its early board leaves the log again, and every board
+/// from then on has to read as if it had never been there.
+#[test]
+fn an_early_board_taken_back_leaves_no_trace() {
+    use crate::mirror::{
+        mark_embedded_events, rewind_embedded_events, snapshot_from_events_at, state_from_events,
+    };
+    let play = |ahead: bool| {
+        let seat = Path::new("/seat/events.jsonl");
+        let told = |turn: u32| {
+            let state = state_from_events(seat, Some(turn)).unwrap();
+            let snapshot = snapshot_from_events_at(seat, Some(turn)).unwrap();
+            format!("{state:#?}\n{snapshot:#?}")
+        };
+        let mut boards = Vec::new();
+        let mut early = 0;
+        for turn in 1..=40u32 {
+            for frame in 0..1 + turn % 3 {
+                let rows = look(turn, frame);
+                let board = rows
+                    .lines()
+                    .rfind(|row| row.contains("\"kind\":\"state\""))
+                    .unwrap();
+                if ahead && turn > 1 && frame == 0 {
+                    // Not the board of the turn: one a turn older, and longer.
+                    let mut event: Value = serde_json::from_str(board).unwrap();
+                    event["world_era"] = 9.into();
+                    event["climate"]["level"] = 7.into();
+                    event["units"] = serde_json::json!([]);
+                    event["rivals"][0]["government"] = "GOVERNMENT_FASCISM".into();
+                    event["padding"] = "early".repeat(4000).into();
+                    let before = log();
+                    append_embedded_events(seat, &format!("{event}\n"), false);
+                    let mark = mark_embedded_events().unwrap();
+                    assert!(told(turn).contains("world_era: Some(\n        9"));
+                    let kept = log();
+                    let (start, end) = *line_ranges_containing(&kept, "\"state\"").last().unwrap();
+                    embedded_ledger_state(&kept, start, end, event).unwrap();
+                    drop(kept);
+                    rewind_embedded_events(mark);
+                    assert_eq!(*log(), *before);
+                    early += 1;
+                }
+                append_embedded_events(seat, &rows, turn == 1 && frame == 0);
+                boards.push((turn, frame, told(turn)));
+                compact_embedded_history(turn, &mut []);
+            }
+        }
+        append_embedded_events(seat, "", true);
+        assert_eq!(early, if ahead { 39 } else { 0 });
+        boards
+    };
+    for (kept, plain) in play(true).into_iter().zip(play(false)) {
+        let place = (kept.0, kept.1);
+        for (kept, plain) in kept.2.lines().zip(plain.2.lines()) {
+            assert_eq!(kept, plain, "turn and look {place:?}");
+        }
+        assert_eq!(kept, plain);
+    }
+}

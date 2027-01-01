@@ -31,7 +31,7 @@ pub(super) fn hold_spent_departures(orders: &mut Vec<Order>, state: &StateSnapsh
     before - orders.len()
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Trip {
     issued: u32,
     departed: Option<u32>,
@@ -41,7 +41,7 @@ struct Trip {
     already_there: BTreeSet<i64>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Posts {
     trips: BTreeMap<i64, Trip>,
     last_turn: Option<u32>,

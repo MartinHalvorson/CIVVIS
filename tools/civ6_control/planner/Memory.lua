@@ -113,6 +113,8 @@ do
         local size = m.size
         if size+24>first then first = size+24 end      -- for the seats to come
         if not m.room or m.room>=(size+8)*page then return m end
+        -- The new table comes in one go as well (`M.grow`).
+        if tick then tick("large") end
         local t = M.exact((size+24)*page)
         if not t then return m end
         t.size, t.limit, t.fuel, t.yield = size, m.limit, 1024, tick
@@ -134,13 +136,29 @@ do
             for i=first,stop-1 do m[i]=0 end
         end
     end
+    -- Tables for `n` seats to come, with room for `pages`: see `foresee` in
+    -- CivvisSoloEmbedded.lua. Returns how many there are.
+    local spare = {}
+    function M.prepare(n,pages)
+        pages = math.min(math.max(pages,initial+72),maximum)
+        for _=1,n do
+            local m,failed = M.exact(pages*page,true)
+            if m or failed then M.sweep(function() end) end
+            if not m then break end
+            spare[#spare+1] = m
+        end
+        return #spare
+    end
     function M.new(tick)
-        first = math.max(first,initial+72)
-        local m,failed = M.exact(first*page,true)
-        -- Even a failed attempt can leave a large stack and string.
-        -- Collect those before growing the ordinary table, including
-        -- when the caller runs without a scheduler.
-        if m or failed then M.sweep(tick or function() end) end
+        local m,failed = table.remove(spare),nil
+        if not m then
+            first = math.max(first,initial+72)
+            m,failed = M.exact(first*page,true)
+            -- Even a failed attempt can leave a large stack and string.
+            -- Collect those before growing the ordinary table, including
+            -- when the caller runs without a scheduler.
+            if m or failed then M.sweep(tick or function() end) end
+        end
         m = m or {}
         m.size, m.limit, m.fuel, m.yield = initial, initial*65536, 1024, tick
         -- Zero gaps and any neighbors a partial write reads. Segments
@@ -172,6 +190,31 @@ do
         local old = m.size
         if n > maximum-old then return 4294967295 end
         if n==0 then return old end
+        -- Past the words its array has place for (`edge`) Lua counts the whole table
+        -- and moves it to a larger array: 5 to 60 ms in one go. Left to the next write
+        -- there, that came up to turns later, and several times over: Lua takes a
+        -- larger array only once every word in front of the edge has a value, and a
+        -- copy of absent words leaves some without anywhere. So give those one, let a
+        -- scheduler choose the moment, and have Lua do it then.
+        while m.yield do
+            local edge = m.edge or m.room
+            if not edge then
+                edge = page
+                while edge<old*page do edge = 2*edge end
+            end
+            if (old+n)*page<=edge then break end
+            for i=0,edge-1,1024 do
+                -- Past the end of the memory an absent word reads as nil.
+                for j=i,i+1023 do if (m[j] or 0)==0 then m[j]=0 end end
+                M.step(m,1024)
+            end
+            local wide = page
+            while wide<=edge do wide = 2*wide end
+            m.edge = wide
+            m.yield("large")
+            -- The first few still find a free slot beside the array.
+            for i=edge,edge+63 do m[i] = 0 end
+        end
         -- Later pages stay absent, so writes have room before Lua doubles
         -- the array at 256 pages. A table made to measure has its zeros.
         if not m.room and old+n<=192 then
@@ -278,6 +321,26 @@ do
             M.step(m,size)
         end
         for i=a,a+n-1 do store8(m,i,v) end
+    end
+
+    -- One value in n words or halfwords, as a loop of stores would do it.
+    function M.fill32(m,a,v,n)
+        local i = a/4
+        repeat
+            local size = n<1024 and n or 1024
+            for j=i,i+size-1 do m[j]=v end
+            i,n = i+size,n-size
+            M.step(m,size)
+        until n==0
+    end
+    function M.fill16(m,a,v,n)
+        if a%4~=0 then
+            store16(m,a,v)
+            a,n = a+2,n-1
+        end
+        local rest = n%2
+        if n>1 then M.fill32(m,a,v%65536*65537,(n-rest)/2) end
+        if rest==1 then store16(m,a+2*(n-1),v) end
     end
 
     -- Keep the registers for unpack outside the common short copies.

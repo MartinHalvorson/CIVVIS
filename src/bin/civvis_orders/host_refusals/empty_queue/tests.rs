@@ -169,6 +169,9 @@ fn an_empty_queue_does_not_override_an_actual_refusal_or_a_carried_menu() {
     assert!(!sent(&state, purchase, SETTLER));
     state.frame = 1;
     assert!(!sent(&state, request(), SETTLER));
+    // After orders planned ahead of the turn, this board is the turn's first.
+    state.planned_ahead = true;
+    assert!(sent(&state, request(), SETTLER));
     state.frame = 0;
     state
         .refused_production

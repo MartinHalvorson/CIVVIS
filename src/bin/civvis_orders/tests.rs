@@ -2493,7 +2493,7 @@ fn the_next_production_hint_survives_the_seat_having_ended_its_turn() {
         .preview_live_production(&prior_bridge_board, 0, cid)
         .expect("the previous bridge preview has a legal choice");
     let hinted =
-        append_next_production_hints(&ai, &planned, &mirror, &state, &mut orders, &mut ours);
+        append_next_production_hints(&ai, &planned, &mirror, &state, &mut orders, &mut ours, None);
     assert_eq!(
         hinted,
         1,
@@ -2530,7 +2530,8 @@ fn the_next_production_hint_survives_the_seat_having_ended_its_turn() {
             &mirror,
             &state,
             &mut inactive,
-            &mut untouched_ledger
+            &mut untouched_ledger,
+            None
         ),
         0
     );
@@ -2650,20 +2651,35 @@ fn a_finishing_crossbow_advanced_by_the_host_keeps_its_queue() {
 
 #[test]
 fn same_turn_production_rushes_keep_their_fallback() {
+    use decision::{rushed_cities, Rushed};
     let (_, mut state) = production_board();
     state.seat.computer = true;
     state.production_recheck = true;
-    let order = |kind, verb: &str| Order {
+    let here = (state.cities[0].x, state.cities[0].y);
+    state.cities.push(civvis::mirror::StateCity {
+        id: 8,
+        x: here.0 + 9,
+        y: here.1,
+        ..Default::default()
+    });
+    let nobody = || Rushed::Cities(Default::default());
+    let only = |id| Rushed::Cities([id].into());
+    let order = |kind, verb: &str, pos| Order {
         kind,
         subject: Some(7),
         verb: Some(verb.to_string()),
-        pos: None,
+        pos,
     };
-    assert!(decision::can_wait_for_production(
-        &state,
-        &[order("unit", "MOVE_TO")],
-        &[]
-    ));
+    let unit = |id, x, y| StateUnit {
+        id,
+        x,
+        y,
+        ..Default::default()
+    };
+    // A builder five tiles from the first city, four from the second.
+    state.units.push(unit(7, here.0 + 5, here.1));
+    let walk = [order("unit", "MOVE_TO", None)];
+    assert_eq!(rushed_cities(&state, &walk, &[]), nobody());
     for verb in [
         "REMOVE_FEATURE",
         "HARVEST_RESOURCE",
@@ -2673,32 +2689,48 @@ fn same_turn_production_rushes_keep_their_fallback() {
         "CONTRIBUTE_DISTRICT",
         "CONTRIBUTE_BUILDING",
     ] {
-        assert!(!decision::can_wait_for_production(
-            &state,
-            &[order("unit", verb)],
-            &[]
-        ));
+        let rush = order("unit", verb, None);
+        assert_eq!(
+            rushed_cities(&state, &[rush], &[]),
+            Rushed::Cities([7, 8].into()),
+            "both cities can own the plot"
+        );
     }
+    // One tile nearer to the second city only that one can.
+    state.units[0].x += 1;
+    let chop = || order("unit", "REMOVE_FEATURE", None);
+    assert_eq!(rushed_cities(&state, &[chop()], &[]), only(8));
+    // It walks to the plot first, or the order itself names the plot.
+    let there = Some((here.0 - 1, here.1));
+    let steps = [order("unit", "MOVE_TO", there), chop()];
+    assert_eq!(
+        rushed_cities(&state, &steps, &[]),
+        Rushed::Cities([7, 8].into())
+    );
+    let steps = [order("unit", "CONTRIBUTE_WONDER", there)];
+    assert_eq!(
+        rushed_cities(&state, &steps, &[]),
+        Rushed::Cities([7, 8].into())
+    );
+    // The board does not show who is to do it.
+    state.units.clear();
+    assert_eq!(rushed_cities(&state, &[chop()], &[]), Rushed::Any);
     for currency in ["purchase", "purchase_faith"] {
-        assert!(!decision::can_wait_for_production(
-            &state,
-            &[order(currency, "UNIT_WARRIOR")],
-            &[]
-        ));
-        assert!(decision::can_wait_for_production(
-            &state,
-            &[order(currency, "UNIT_SCOUT")],
-            &[]
-        ));
+        let build = [order(currency, "UNIT_WARRIOR", None)];
+        assert_eq!(rushed_cities(&state, &build, &[]), only(7));
+        let other = [order(currency, "UNIT_SCOUT", None)];
+        assert_eq!(rushed_cities(&state, &other, &[]), nobody());
     }
     state.units.push(StateUnit {
         great_person: Some(civvis::mirror::StateGreatPerson {
             can_activate: true,
             ..Default::default()
         }),
-        ..Default::default()
+        ..unit(9, here.0 + 9, here.1)
     });
-    assert!(!decision::can_wait_for_production(&state, &[], &[]));
+    assert_eq!(rushed_cities(&state, &[], &[]), only(8));
+    state.production_recheck = false;
+    assert_eq!(rushed_cities(&state, &[], &[]), Rushed::Any);
 }
 
 #[test]
@@ -2717,9 +2749,10 @@ fn a_general_leading_the_army_is_not_about_to_rush_production() {
         ..Default::default()
     };
     state.units.push(general.clone());
+    (state.cities[0].x, state.cities[0].y) = (general.x, general.y);
     let leading = |verb| unit_order(42, verb, None);
     fn waits(state: &StateSnapshot, people: &[Order]) -> bool {
-        decision::can_wait_for_production(state, &[], people)
+        decision::rushed_cities(state, &[], people) == decision::Rushed::Cities(Default::default())
     }
     assert!(!waits(&state, &great_person_orders(&state).0));
     assert!(!waits(&state, &[unit_order(41, "MOVE_TO", None)]));
@@ -2733,11 +2766,10 @@ fn a_general_leading_the_army_is_not_about_to_rush_production() {
     for verb in ["MOVE_TO", "KEEP_GREAT_PERSON"] {
         let post = [leading(verb)];
         assert!(waits(&state, &post));
-        assert!(!decision::can_wait_for_production(
-            &state,
-            &[unit_order(8, "CONTRIBUTE_WONDER", None)],
-            &post
-        ));
+        assert_ne!(
+            decision::rushed_cities(&state, &[unit_order(8, "CONTRIBUTE_WONDER", None)], &post),
+            decision::Rushed::Cities(Default::default())
+        );
         state.production_recheck = false;
         assert!(!waits(&state, &post));
         state.production_recheck = true;

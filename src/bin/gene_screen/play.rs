@@ -342,6 +342,7 @@ impl Header {
                 .as_ref()
                 .map(rival_statue::RivalStatue::id)
                 .unwrap_or_default(),
+            lobby: profile.lobby.id(),
             rival_contests_diplomacy: profile.rival_contests_diplomacy,
             rival_apostle_attacks: profile.rival_apostle_attacks,
             rival_no_era_boosts: profile.rival_no_era_boosts,
