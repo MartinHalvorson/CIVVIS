@@ -6926,3 +6926,52 @@ the new less the old in pairs, mean and its standard error:
 - Closed: the second part played on while the whole is waited for. Turn 10 came 85 ± 19 ms later on a fast computer.
 - Closed: this late change on first visits too. With 4 slow cores turn 10 came 0.23 ± 0.13 s sooner and turn 30 0.33 ± 0.16 later.
 - Closed: three turns played on the copy of the world in place of one. No difference at turns 10 and 20.
+
+## Coming from another page of the site is no slower than coming straight (2027-01-01)
+
+The site's other pages fetch the engine's parts ahead for a visitor who goes on to the simulator (`ENGINE_PREFETCH` in
+`beta/cache_bust.py`). With all of them in the browser's cache the simulator joined them to the whole engine before it did
+anything, and had it make a world of its own. So a visitor who came from `/home/` waited longer for the first turn than one
+who had nothing and came straight:
+
+| civvis.ai/test, over the real line | first turn | turn 2 | turn 10 |
+|---|---|---|---|
+| 4 slow cores, straight | 2.2-2.6 s | 3.1-3.4 s | 5.0-5.2 s |
+| 4 slow cores, from `/home/` | 3.4-4.0 s | 3.9-4.6 s | 5.2-6.2 s |
+| 18 cores, straight | 0.40-0.73 s | 0.63-0.86 s | 0.84-1.06 s |
+| 18 cores, from `/home/` | 0.62-0.92 s | 0.71-1.00 s | 0.92-1.22 s |
+
+**The change.** Such a visit opens as a first one does: on a world of the build's bank, and on the first part, which comes out
+of the cache. Behind it the whole engine is put together of the parts (`near` and `putTogether` in `beta/worker.js`), and the
+world goes over to it as late as it can, as on a visit after an update.
+
+- Who it is for: the page that fetches the parts notes that no simulator has been opened with them (`ahead`, read as
+  `ENGINE_AHEAD` in `beta/shim.js`), and the first simulator to open takes the note off. So a visitor who comes back still gets
+  a world of their own every time, and not one of the bank's.
+- If a part has gone from the cache, or the engine put together is not this build's by its SHA-256, the parts are used as on
+  a first visit. Firefox keeps no code of an engine for the next page, so there the world plays on the parts throughout.
+- A computer that runs two threads at most has none to put the engine together on. There the whole is put together first, and
+  the world's picture is the only thing that comes before it.
+- Moneyball is as it was: it copies the whole engine before it shows its first figure. So is Safari, which fetches nothing ahead.
+
+From `/home/` to the simulator, by turns with the site as it was, a fast line. Medians, and in brackets the new less the old
+in pairs, mean and its standard error:
+
+| | rounds | first turn | turn 2 | turn 10 | turn 20 |
+|---|---|---|---|---|---|
+| 18 cores | 5 | 0.55 → 0.24 s (-0.30 ± 0.01) | 0.62 → 0.35 s (-0.27 ± 0.01) | 0.81 → 0.53 s (-0.27 ± 0.02) | 1.01 → 0.83 s (-0.19 ± 0.02) |
+| 4 slow cores | 7 | 3.78 → 1.83 s (-1.84 ± 0.11) | 4.37 → 2.61 s (-1.58 ± 0.12) | 5.67 → 3.87 s (-1.69 ± 0.16) | 7.43 → 6.47 s (-0.93 ± 0.24) |
+| 2 slow cores | 6 | 5.24 → 2.70 s (-2.54 ± 0.16) | 6.12 → 5.42 s (-0.60 ± 0.08) | 8.86 → 8.41 s (-0.20 ± 0.11) | 12.5 → 11.9 s (-0.25 ± 0.33) |
+
+- The simulator's other pages, 4 slow cores, medians of three: the world is there after 1.6 s in place of 2.5 to 2.7 (`/debugger`,
+  `/doctor-strange`, `/edge-of-tomorrow`, `/at-worlds-end`), 1.4 in place of 2.5 (`/moneyball`) and 1.6 in place of 3.5
+  (`/three-fronts`).
+- With 2 slow cores the first part came first in the trial, too: turn 2 after 4.1 s and not 5.4, and turn 20 after 13.5 s and
+  not 11.9. The browser makes and optimises the code of two engines then, and the world is 1.1 to 1.5 s behind what it was from
+  turn 20 on.
+- With 4 slow cores the whole put together first did worse than the first part: turn 2 after 3.3 s and turn 10 after 4.8.
+- The page after that visit: 0.05 ± 0.02 s later on a fast computer, 0.10 ± 0.09 at turn 10 with 4 slow cores. What makes a
+  world was called in the first part there, and so its code is not among what the browser keeps. A visit of more than 8 s leaves
+  the next page a world already made.
+- The same game: the whole `/state` of such a visit at turns 144 and 173 is, in all its 83 parts, that of a new engine which plays
+  the same seed from its start (but for the countdown to the next game, where the page's had ended).

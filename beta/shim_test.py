@@ -1505,6 +1505,37 @@ def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
     assert told() == ([], []), told()
     dev.evaluate("localStorage.removeItem('civvis-engine-seen'), true")
 
+    # Another page of the site fetched them, and no simulator was opened with them: that
+    # visit opens as a first one does, on a world of the bank's and the first part. The
+    # engine's thread puts the whole together behind it, which lies nowhere. The one after
+    # opens on a world of its own.
+    forget_the_visits_before(dev, port)
+    fetched = json.dumps({"whole": f"{site}/civvis.wasm", **noted, "ahead": True})
+    dev.evaluate(f"localStorage.setItem('civvis-engine-parts', {json.dumps(fetched)}), true")
+    own = dev.evaluate("navigator.hardwareConcurrency")
+    dev.call("Emulation.setHardwareConcurrencyOverride", {"hardwareConcurrency": 4})
+    visit("partsahead")
+    assert told() == ([{**asked, "near": True}], []), told()
+    assert dev.evaluate(kept) == {"whole": f"{site}/civvis.wasm", **noted}, dev.evaluate(kept)
+    dev.evaluate("fetch('/state?painted=&viewer=x&think=0&planet=1'), true")
+    until("window.__civvisBeta.opening?.baked", True, "it opens on a world of the bank's")
+    dev.evaluate("window.releaseRuntime(), window.engineTells({ attempt: 0, done: true }), true")
+    until("window.__civvisBeta.ready", True, "the engine answers on its first part, from the cache")
+    assert dev.evaluate(f"{ahead} === null")
+    dev.evaluate("window.engineTells({ behind: true, held: true, joined: true }), true")
+    until(f"{ahead}?.href", f"{site}/civvis.wasm", "the whole engine is fetched ahead")
+    assert dev.evaluate("window.__civvisBeta.joined") is True and dev.evaluate(seen) is None, dev.evaluate(seen)
+    visit("partsaheadagain")
+    assert [(parts["held"], parts["opens"], "near" in parts) for parts in told()[0]] == [(True, False, False)], told()
+    # Not Moneyball, which wants all of the engine first, nor a computer with no thread to
+    # spare, which opens on a world of the bank's all the same.
+    for name, more, cores, opens in (("partsaheadmoneyball", "&mode=moneyball", 8, False), ("partsaheadfew", "", 2, True)):
+        dev.evaluate(f"localStorage.setItem('civvis-engine-parts', {json.dumps(fetched)}), true")
+        dev.call("Emulation.setHardwareConcurrencyOverride", {"hardwareConcurrency": cores})
+        visit(name, more)
+        assert [(parts["held"], parts["opens"], "near" in parts) for parts in told()[0]] == [(True, opens, False)], (name, told())
+    dev.call("Emulation.setHardwareConcurrencyOverride", {"hardwareConcurrency": own})
+
     # An older build's parts are the engine this build's is made from.
     forget_the_visits_before(dev, port)
     older = {"whole": f"{site}/test/civvis.wasm?v={OLDER_ENGINE}", "first": f"{site}/a.wasm", "second": f"{site}/b.wasm"}
