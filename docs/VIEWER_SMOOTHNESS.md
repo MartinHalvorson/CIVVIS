@@ -6445,7 +6445,7 @@ entries three times over.
 
 A note of 2026-12-12 had Safari's engine play three times slower than Chrome's. It no
 longer does. The same opening of the same engine, in macOS 26.6's own `jsc` and in Node
-24, to the same answers byte for byte, two runs each:
+24, two runs each, with the same checksum of the answers:
 
 | | world made | turn 50 | turn 100 |
 |---|---|---|---|
@@ -6454,6 +6454,6 @@ longer does. The same opening of the same engine, in macOS 26.6's own `jsc` and 
 
 In a `WKWebView` of 1366x768 at two pixels to a point, `/test` had turn 2 on the page 0.93
 s after it was opened on a first visit, turn 10 after 1.3 and turn 50 after 3.0. Visits
-after that had turn 2 after 0.80 to 0.87 s, where Chrome, which keeps the code it
+after that had turn 2 after 0.80 to 0.93 s, where Chrome, which keeps the code it
 compiled, needs about 0.4. Almost all of it is a new world made by code that runs for the
 first time.
