@@ -37,7 +37,7 @@ do
         m.sent, m.sent_at = request, ptr
         local output = F[exports.decide](m,len)
         local result = M.read(m,output,F[exports.output_len](m))
-        m.yield, m.sent = nil, nil
+        m.yield, m.sent = nil, false
         return result
     end
     image.prepare = M.prepare
