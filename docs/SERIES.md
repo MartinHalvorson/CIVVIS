@@ -168,7 +168,15 @@ set.
   all different, because the draft is drawn again until they are. A table that
   leaves the leaders to the game has to switch *No Duplicate Civilizations* on.
 
-**The draft of Series 4 and 5.** Fifty of the 76 leaders are drawn, five for each
+**New games with the nine-strategy rotation.** The ten-player launcher reads
+the general Elo ratings in the game build's `data/strategy_elo.json` and leaves
+out SwingVote because Diplomatic victory is off. It always seats the top three
+eligible strategies. Two more cycle through the other five in rating order,
+wrapping at the end. Each gets two games in five when the ranking holds.
+Run `python3 tools/strategy_roster.py GAME_NUMBER` on the recorded build for
+the five names in seat order. A resumed game uses the saved lineup.
+
+**The original draft of Series 4 and 5.** Fifty of the 76 leaders are drawn, five for each
 seat, and each seat plays one of its five at random. The five CIVVIS seats and who
 sits in which are drawn too. Each of the five strategies plays once: JackOfAllTrades,
 HolyRoller (now LeapOfFaith), TouristTrap (now CultureShock), MoonshotMaven (now MoonshotFactory) and SiegeTheDay. SwingVote sits out, because

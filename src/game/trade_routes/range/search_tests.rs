@@ -179,3 +179,41 @@ fn the_search_finds_what_following_every_trader_finds() {
     assert!(paid > 1_000 && out_of_reach > 1_000 && past_a_post > 100 && longer > 1_000);
     assert!(through > 100, "{through}");
 }
+
+/// A trip begins and ends on land, so the tunnels are other ones once a tile
+/// beside them goes under water or comes out of it.
+#[test]
+fn trips_follow_the_shore_beside_a_tunnel() {
+    let mut game = Game::new_full(2, 24, 16, 742_203, 250, 0, false);
+    let holes: [Pos; 2] = [(3, 4), (8, 5)];
+    for (pos, tile) in &mut game.map.tiles {
+        let wall = pos.1 == 4 || pos.1 == 5;
+        tile.terrain = Name::new(if wall { "mountain" } else { "plains" });
+        tile.improvement = holes
+            .contains(&pos)
+            .then_some(crate::name!("mountain_tunnel"));
+        (tile.feature, tile.district, tile.wonder) = (None, None, None);
+    }
+    let end = game.nbrs(holes[1]).into_iter().find(|pos| pos.1 == 6);
+    let end = end.expect("a tile below the wall");
+    let mut reaches = TradeReaches::default();
+    game.read_trade_ground(&mut reaches);
+    for one_write in [true, false] {
+        for terrain in ["coast", "plains"] {
+            let before = reaches.trips.clone();
+            if one_write {
+                game.map.tiles.get_mut(&end).unwrap().terrain = Name::new(terrain);
+            } else {
+                for (pos, tile) in &mut game.map.tiles {
+                    if pos == end {
+                        tile.terrain = Name::new(terrain);
+                    }
+                }
+            }
+            game.read_trade_ground(&mut reaches);
+            let tunnels = game.tunnels().unwrap();
+            assert_eq!(reaches.trips, game.trader_trips(&tunnels));
+            assert_ne!(reaches.trips, before, "{terrain}, one write: {one_write}");
+        }
+    }
+}

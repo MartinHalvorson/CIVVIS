@@ -1525,8 +1525,8 @@ class AClosedVictoryIsNotPlayedFor(_Harness, unittest.TestCase):
             self.assertEqual(self.lane(lane, off)[0], "civvis")
         self.assertEqual(self.lane("domination", off), ("domination", []))
 
-    def test_every_lane_but_civvis_names_a_victory(self):
-        self.assertEqual(set(climb.LANE_VICTORIES), set(climb.VICTORY_LANES) - {"civvis"})
+    def test_only_the_specialists_name_a_victory(self):
+        self.assertEqual(set(climb.LANE_VICTORIES), set(climb.VICTORY_LANES) - {"civvis", "production", "expansion"})
         self.assertEqual(set(climb.LANE_VICTORIES.values()), set(climb.VICTORY_TYPES))
 
     def played(self, off, argv_extra=()):

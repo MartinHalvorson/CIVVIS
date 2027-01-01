@@ -600,7 +600,7 @@ class EmbeddedController(unittest.TestCase):
             end
             for name, goal in pairs({
                 jack="civvis",forward="civvis",foundry="production",moonshot="science",
-                tourist="culture",siege="domination",holy="religious",swing="diplomatic"
+                tourist="culture",siege="domination",holy="religious",swing="diplomatic",tally="score"
             }) do
                 check(verified,name,name,goal)
                 check(verified,"site",name,goal)

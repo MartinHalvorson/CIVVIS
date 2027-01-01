@@ -116,12 +116,18 @@ class DrawInteroperability(unittest.TestCase):
             for count in range(1, (6 if mode == "split" else 11) + 1):
                 ids = list(range(1, 2 * count, 2)) if mode == "split" else list(range(1, count + 1))
                 for seed in (0, 1, -1, 41, 4294967295):
-                    for mask in range(32):
+                    for mask in range(1 << len(app.RACES)):
                         opened = [k for i, k in enumerate(app.RACES) if mask & 1 << i]
                         for barred in ([], ids, ids[1:], ids[::2]):
                             self.compare(mode, ids, seed, opened, barred)
                             cases += 1
-        self.assertEqual(cases, 17920)
+        self.assertEqual(cases, 35840)
+
+    @patch.object(app.hotseat.Brains, "start_all", lambda _: None)
+    def test_score_keeps_its_identity_after_switching_to_science(self):
+        for mode in ("mixed", "split"):
+            names = self.compare(mode, [1, 3, 5], 0, list(app.RACES), [], {1: "tally|moonshot|160|0"})
+            self.assertEqual(names[1], "tally")
 
     @patch.object(app.hotseat.Brains, "start_all", lambda _: None)
     def test_saved_active_roles_take_precedence_even_on_an_older_app(self):

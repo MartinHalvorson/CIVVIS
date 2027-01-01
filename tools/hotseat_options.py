@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 
 import civ6_play as play
+from strategy_roster import AGENT_HANDLES as AGENT_HANDLES, AGENT_LANES as AGENT_LANES
 from civ6_control import install as modinstall
 from civ6_control import player_mods, rival_mods
 
@@ -32,16 +33,6 @@ CHEAT_PRESETS = ("Prince", "King", "Emperor", "Immortal", "Deity", "Lv 9", "Lv 1
 #: game's own rungs), 5 and 6 in data/cheat_scale.json.
 CHEAT_RUNGS = ("prince", "king", "emperor", "immortal", "deity", "lv9", "lv10")
 TOP_CHEAT_LEVEL = len(CHEAT_PRESETS) - 1
-
-#: Roster agents a live seat can play: each is the deployment chassis with no
-#: genes, so the live decider IS that agent when given the agent's victory lane
-#: (`src/strategies.rs` ROSTER: jack = no target, holy = Religion, ...).
-AGENT_LANES = {"jack": "civvis", "holy": "religious", "tourist": "culture",
-               "moonshot": "science", "siege": "domination", "swing": "diplomatic",
-               "tally": "score"}
-AGENT_HANDLES = {"jack": "JackOfAllTrades", "holy": "LeapOfFaith", "tourist": "CultureShock",
-                 "moonshot": "MoonshotFactory", "siege": "SiegeTheDay", "swing": "SwingVote",
-                 "tally": "RunUpTheScore"}
 
 #: `--cover-sound`: what is heard while the cover is up (CivvisHotseatCover.lua,
 #: `BUSES`); the first is the default.
