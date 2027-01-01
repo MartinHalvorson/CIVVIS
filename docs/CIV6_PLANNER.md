@@ -200,7 +200,8 @@ the rival would begin to think only in its own turn.
 In your turn a plan made before it opened is looked at once: an emergency begins as a turn
 does. When every rival has its plan, one is looked at every half second, each at most every
 five seconds, and after each new plan twice as long after it (`recheck`), since what you do
-breaks plans as well.
+breaks plans as well. Such a look goes on over several draws and keeps no unit of the game's from
+one to the next, for it can be gone by then.
 
 How long the planner works in a draw while another rival's orders are carried out depends on
 the computer (`gap`). The interface's scripts and the core share one lock, and the core needs it

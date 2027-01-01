@@ -769,40 +769,62 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	do
 		local NEAR, HURT, REACH = 4, 10, 8;
 		local reading, plan, checking = nil, nil, nil;
-		local function each(player, list, visit)
+		-- `pause`, if given, can end the draw before each of them. None of the game's own
+		-- lists and units is kept over that: a unit can be gone by the next draw.
+		local function each(player, list, visit, pause)
 			local held = player[list](player);
-			if held ~= nil then for _, thing in held:Members() do visit(thing); end end
+			if held == nil then return; end
+			if not pause then
+				for _, thing in held:Members() do visit(thing); end
+				return;
+			end
+			local ids = {};
+			for _, thing in held:Members() do ids[#ids + 1] = thing:GetID(); end
+			held = nil;
+			for _, id in ipairs(ids) do
+				pause();
+				local thing = player[list](player):FindID(id);
+				if thing ~= nil then visit(thing); end
+			end
+		end
+		-- Ends the draw once `read.limit` seconds are used, or after 32 things without a clock.
+		local function paced(read)
+			return function()
+				local now = CivvisK.wallSeconds();
+				if now and read.slice then
+					if now - read.slice < read.limit then return; end
+				else
+					read.things = (read.things or 0) + 1;
+					if read.things % 32 ~= 0 then return; end
+				end
+				coroutine.yield();
+			end
 		end
 		-- What a plan rests on, as this seat sees it. An error here means no plan.
-		-- `pause` is asked between any two things.
 		local function ground(player, pid, pause)
 			local g = { own = {}, cities = {}, wars = {}, foes = {}, crises = {} };
-			pause = pause or function() end;
 			each(player, "GetUnits", function(unit)
-				pause();
 				local row = GameInfo.Units[unit:GetUnitType()];
 				local kind = row and row.UnitType or "?";
 				-- A Trader walks its route by itself, and a Spy its mission.
 				local errand = kind == "UNIT_SPY" or (row and (row.MakeTradeRoute == true or row.MakeTradeRoute == 1));
 				g.own[unit:GetID()] = { kind = kind, x = unit:GetX(), y = unit:GetY(), hurt = unit:GetDamage(), errand = errand };
-			end);
+			end, pause);
 			each(player, "GetCities", function(city)
 				local x, y = city:GetX(), city:GetY();
 				local center = CityManager.GetDistrictAt(Map.GetPlot(x, y));
 				local hurt = center and (center:GetDamage(DefenseTypes.DISTRICT_GARRISON) or 0)
 					+ (center:GetDamage(DefenseTypes.DISTRICT_OUTER) or 0) or 0;
 				g.cities[city:GetID()] = { x = x, y = y, hurt = hurt };
-			end);
-			local diplomacy = player:GetDiplomacy();
+			end, pause);
 			for id = 0, 63 do
 				local other = id ~= pid and Players[id];
-				if other and other:IsAlive() and (other:IsBarbarian() or diplomacy:IsAtWarWith(id)) then
+				if other and other:IsAlive() and (other:IsBarbarian() or player:GetDiplomacy():IsAtWarWith(id)) then
 					g.wars[id] = true;
 					each(other, "GetUnits", function(unit)
-						pause();
 						local seen, x, y = CivvisUnitVisible(pid, unit);
 						if seen then g.foes[id .. ":" .. unit:GetID()] = { x = x, y = y, hurt = unit:GetDamage() }; end
-					end);
+					end, pause);
 				end
 			end
 			-- A special session of the World Congress starts one between two turns.
@@ -1139,7 +1161,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				read.thread = coroutine.create(function()
 					CivvisK.arrive();
 					read.pause();
-					local early = { turn = turn, ground = ground(player, pid) };
+					local early = { turn = turn, ground = ground(player, pid, paced(read)) };
 					if round > now and close(early.ground, early.ground.foes, REACH) then return; end
 					early.asked, early.finishing = asked(player, pid), finishing(player);
 					read.research = early.finishing.research ~= nil;
@@ -1165,10 +1187,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			if not limit or not checking or checking.plan ~= early then
 				local read = { plan = early };
 				read.thread = coroutine.create(function()
-					return broken(early.ground, ground(Players[pid], pid, limit and function()
-						local now = CivvisK.wallSeconds();
-						if not now or not read.slice or now - read.slice >= read.limit then coroutine.yield(); end
-					end), early.turn);
+					return broken(early.ground, ground(Players[pid], pid, limit and paced(read)), early.turn);
 				end);
 				checking = read;
 			end
@@ -1179,6 +1198,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			CivvisSolo.looking = nil;
 			if ok and coroutine.status(read.thread) == "suspended" then return "more"; end
 			checking = nil;
+			if not ok then CivvisK.noteError(why, "look at a plan"); end
 			return ok and why ~= nil;
 		end
 		-- This seat's turn has opened (`beginTurn`, in the thread that reads its board).

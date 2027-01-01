@@ -940,7 +940,7 @@ end
 for _, embedded in ipairs({true, false}) do
 	for _, mode in ipairs({"quiet", "two", "alone", "met", "society", "societyString", "mission", "deaf", "refused", "late", "words", "talking", "early", "title", "idle",
 		"standard", "unknown", "neutralized", "spentOut", "promotable", "appointable", "missingRow", "drag", "placing", "placingLate", "hiccup",
-		"battle", "pending", "stuck"}) do
+		"battle", "pending", "stuck", "slowEnd", "endless"}) do
 		local settings = embedded and {embedded=true, lineup="site"} or {app=true, age=1, lineup="mixed"}
 		if mode == "standard" then settings.rules = "RULESET_STANDARD" end
 		settings.changes, settings.quiet, settings.society = true, true, (mode == "society" or mode == "societyString")
@@ -964,7 +964,7 @@ for _, embedded in ipairs({true, false}) do
 		end
 		shared.DiplomacyManager.CloseSession = function(id)
 			if id ~= 77 then assert(h.slot[1] == (mode == "deaf" and 3 or 1), "let go in the update that closes the talk") end
-			if mode == "refused" or (mode == "late" and not open.quietOver) then
+			if mode == "refused" or mode == "endless" or ((mode == "late" or mode == "slowEnd") and not open.quietOver) then
 				h.closed[#h.closed + 1] = id
 				for k, v in pairs(h.sessions) do if v == id then h.sessions[k] = nil end end
 			else close(id) end
@@ -1061,9 +1061,16 @@ for _, embedded in ipairs({true, false}) do
 		if mode == "battle" or mode == "pending" then
 			shared.UI.IsProcessingMessages = function() return open.close == "agent" and not open.presses and (mode == "pending" or worked < 1.7) or news() end
 		end
-		for _ = 1, 300 do
+		-- On a slow computer the core is at work for over a second once the talk is closed.
+		local since, longest = 0, mode == "endless" and 99 or 1.6
+		if mode == "slowEnd" or mode == "endless" then
+			shared.UI.IsGameCoreBusy = function() return open.quiet ~= nil and since > 0 and since < longest and not open.presses or idle() end
+		end
+		for _ = 1, mode == "endless" and 500 or 300 do
 			local dt = .01
 			worked = worked + dt
+			if open.quiet == "closed" or since > 0 then since = since + dt end
+			if mode == "slowEnd" and since >= longest then open.quietOver, h.over = true, true end
 			if slow and open.rest and slow < 2 then slow = slow + 1; dt = slow == 1 and 1.2 or .01 end
 			h.frame(dt); spent = spent + dt
 			-- The game ends the turn all the same, once it has been given up on.
@@ -1090,7 +1097,12 @@ for _, embedded in ipairs({true, false}) do
 			h.close(1); h.open(2)
 			return now.presses == nil
 		end
-		if mode == "late" then
+		if mode == "slowEnd" then
+			assert(h.over and switches == 0 and #h.sent == 0 and not open.presses and spent > 1.6 and spent < 1.8, "waited for the core: " .. spent)
+			assert(open.quiet == "closed" and h.slot[1] == 1 and mixer == 0 and repaints == 0 and not h.cover, "and nothing was seen or heard of it")
+			h.close(1); h.open(2)
+			assert(again(6) and #h.talks == 2, "its next turn ends the same way")
+		elseif mode == "late" then
 			assert(h.over and switches == 0 and #h.sent == 0 and not open.presses and spent > 1, "it ended by itself")
 			h.close(1); h.open(2)
 			assert(again(6) and again(7) and #h.talks == 3, "a slow game costs the rival no switch")
@@ -1110,7 +1122,8 @@ for _, embedded in ipairs({true, false}) do
 			if mode == "quiet" then assert(again(6, true) and again(7, true) and again(8) and #h.talks == 4) end
 		else
 			assert(open.paired and open.presses == 1 and switches == 2 and h.slot[1] == 3, "End Turn as before: " .. mode)
-			assert(#h.talks == ((mode == "deaf" or mode == "refused") and 1 or 0), mode)
+			assert(#h.talks == ((mode == "deaf" or mode == "refused" or mode == "endless") and 1 or 0), mode)
+			if mode == "endless" then assert(spent > 3 and spent < 4, "a core that never rests does not hold the end: " .. spent) end
 			if mode == "words" then assert(h.spoke == 1) end
 			if mode == "pending" then assert(spent < 1, "a message that stays pending costs no longer wait: " .. spent) end
 			if mode == "stuck" then assert(spent > 2 and spent < 2.5, "a core that never rests does not hold the turn: " .. spent) end
@@ -3347,6 +3360,26 @@ do
 		assert(not elsewhere:find("open%." .. name .. "%f[^%w_]"), name .. " is somebody else's as well")
 	end
 	assert(count == 4)
+end
+
+-- The planner works less in a draw while the map moves, in the person's own turn as well.
+do
+	local h = game(0, {embedded=true, lineup="site"})
+	fire(h.hooks.loaded)
+	local x, zoom, told = 100, .7, nil
+	h.shared.UI.GetMapLookAtWorldTarget = function() return x, 50 end
+	h.shared.UI.GetMapZoom = function() return zoom end
+	local advance = h.scheduler.advance
+	h.scheduler.advance = function(open, dt, moving)
+		assert(open == nil); told = moving
+		return advance(open, dt, moving)
+	end
+	local function draw(count) for _ = 1, count or 1 do h.frame(1 / 60) end return told end
+	draw(30); assert(not draw(), "the map stands still")
+	x = 101; assert(draw(), "a pan"); assert(draw(5), "its next draws"); assert(not draw(20), "and it rests")
+	zoom = .71; assert(draw(), "a zoom"); assert(not draw(30))
+	h.shared.UI.GetMapLookAtWorldTarget = function() error("no camera") end
+	assert(not draw(), "no camera, no harm")
 end
 
 -- An older named app still owns its earlier handoff protocol.

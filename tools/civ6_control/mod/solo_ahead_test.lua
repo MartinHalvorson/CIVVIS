@@ -22,6 +22,8 @@ local function members(list)
 	return { Members = function()
 		local i = 0
 		return function() i = i + 1; if list[i] then return i, list[i] end end
+	end, FindID = function(_, id)
+		for _, one in ipairs(list) do if one.id == id then return one end end
 	end }
 end
 
@@ -142,7 +144,10 @@ local function world(set)
 			assert(a.Game.GetLocalPlayer() == id)
 			if not seat.arrived then seat.arrived = a.CivvisSolo.looking and "early" or "in its turn"; a.CivvisSolo.channel.emit("seat", { local_player = id }, "who " .. id) end
 		end
-		a.CivvisK = { arrive = arrive, noteError = function(why) g.error = why end, wallSeconds = function() g.now = g.now + (g.slow or 0.0001); return 1000 + g.now end,
+		a.CivvisK = { arrive = arrive, noteError = function(why) g.error = why end, wallSeconds = function()
+			if g.noClock then return nil end
+			g.now = g.now + (g.slow or 0.0001); return 1000 + g.now
+		end,
 			speedMultiplier = function() return g.speed or 5 end }
 		a.CivvisTiles = { settledOrders = function() return not g.unsettled end }
 		function a.CivvisTiles.publish(player, pid, turn, read)
@@ -1011,6 +1016,71 @@ rows = g.play(1)
 check("taken back or made again", rows and rows[1].verb, "NR_" .. #g.asked)
 g.slow = nil
 g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0
+
+-- A look at a plan goes on over several draws. What has died by then is not touched any
+-- more, no draw reads more than its share, and nothing is read while the game is busy.
+do
+	local h = world()
+	local touched, most, before = 0, 0, 0
+	local function crowd(owner, from, count, x, y)
+		local all = {}
+		for id = from, from + count - 1 do
+			local u = h.unit(owner, id, 1, x, y)
+			local kind = u.GetUnitType
+			function u.GetUnitType() assert(not u.dead, "a unit that is gone was asked"); touched = touched + 1; return kind() end
+			function u.GetDamage() assert(not u.dead, "a unit that is gone was asked"); return u.hurt end
+			all[#all + 1] = u
+		end
+		return all
+	end
+	local mine, far = crowd(1, 100, 250, 5, 5), crowd(3, 500, 40, 50, 50)
+	h.unit(2, 41, 1, 60, 60); h.city(1, 21, 5, 5)
+	h.round()
+	h.slow = 0.0005
+	local function draws(count) for _ = 1, count do before = touched; h.draw(); most = math.max(most, touched - before) end end
+	draws(600)
+	h.units[1][9].x = 7
+	draws(900)
+	check("a crowd is planned for, and again", heads(h, 3), "1@11 ahead, 2@11 ahead, 1@11 ahead undo")
+	check("its ground is read over several draws", most > 2 and most <= 32, true)
+	local stale = h.seats[1].env.CivvisSolo.stale
+	-- `meanwhile` gets how many of its units the first part has read.
+	local function look(limit, meanwhile)
+		local from = touched
+		local parts, state = 1, stale(limit)
+		while state == "more" and parts < 1000 do
+			if parts == 2 and meanwhile then meanwhile(touched - from) end
+			parts, state = parts + 1, stale(limit)
+		end
+		return state, parts
+	end
+	local state, parts = look(0.005)
+	check("the plan stands", state, false)
+	check("seen in parts", parts > 20 and parts < 60, true)
+	state = look(0.005, function() local u = table.remove(h.units[3]); u.dead = true end)
+	check("a far enemy that died meanwhile changes nothing", state, false)
+	check("and nobody asked it", h.error, nil)
+	h.noClock = true
+	state, parts = look(0.005)
+	check("without a clock as well", state, false)
+	check("in few parts", parts > 4 and parts < 12, true)
+	h.noClock = nil
+	-- The core is at work on what the person asked for.
+	h.busy = true
+	local all = touched
+	h.draws_(1500)
+	check("nothing is read beside it", touched, all)
+	h.busy = false
+	h.draws_(600)
+	check("but after it", touched > all, true)
+	local asked = #h.asked
+	look(0.005) -- the scheduler's own can be half done
+	state = look(0.005, function(read) local u = table.remove(h.units[1], read + 1); u.dead = true end)
+	check("one of its own that died breaks the plan", state, true)
+	check("nobody asked that one either", h.error, nil)
+	h.draws_(3000)
+	check("and it is made again", heads(h, asked + 1), "1@11 ahead undo")
+end
 
 -- The engine's memory has to grow, which takes longer than a draw: not while the person
 -- plays. The plan waits for the turn of another, or for its own, and the next seat goes on.

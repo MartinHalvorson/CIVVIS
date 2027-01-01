@@ -153,6 +153,17 @@ function gaze.selected()
 	local unit = UI.GetHeadSelectedUnit and UI.GetHeadSelectedUnit();
 	return city and city:GetID() or false, unit and unit:GetID() or false;
 end
+-- Whether the map moves in the person's own turn, or did a quarter of a second ago: a pan
+-- or a zoom shows a late draw more than anything else.
+function gaze.drift(dt)
+	local wx, wy = UI.GetMapLookAtWorldTarget();
+	local zoom = UI.GetMapZoom and UI.GetMapZoom();
+	local was = gaze.own or {};
+	gaze.own = { wx = wx, wy = wy, zoom = zoom, left = math.max(0, (was.left or 0) - dt) };
+	if was.wx and wx and math.abs(wx - was.wx) + math.abs(wy - was.wy) > 0.01
+			or was.zoom and zoom and math.abs(zoom - was.zoom) > 0.0001 then gaze.own.left = 0.25; end
+	return gaze.own.left > 0;
+end
 function gaze.watch(open, dt)
 	gaze.left = math.max(0, gaze.left - dt);
 	if gaze.battle and open and gaze.battle.open ~= open then
@@ -1743,7 +1754,7 @@ local function quietly(open, dt)
 		end
 		open.partner = partner(open);
 		if open.partner == nil then return false; end
-		open.quiet, open.quietFor = "asked", 0;
+		open.quiet, open.quietFor, open.quietIdle = "asked", 0, 0;
 		UI.RequestPlayerOperation(seat, PlayerOperations.EXECUTE_SCRIPT, { OnStart = "CivvisSoloSettle" });
 		DiplomacyManager.RequestSession(seat, open.partner, "MAKE_DEAL");
 		return true;
@@ -1753,17 +1764,20 @@ local function quietly(open, dt)
 		if open.quietFor >= LATE and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then X.CivvisSoloRelease(open); end
 		return true;
 	end
+	-- A core at work is still ending the turn: 1.1 s on a processor 4.5 times as slow,
+	-- 0.3 at most on a fast one (nine rivals, turns 145 to 149).
+	if not UI.IsGameCoreBusy() then open.quietIdle = open.quietIdle + dt; end
 	local session;
 	if open.quiet ~= "closed" and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then
 		session = DiplomacyManager.FindOpenSessionID(seat, open.partner);
 	end
 	if open.quiet == "settled" and session ~= nil then
-		open.quiet, open.quietFor = "closed", 0;
+		open.quiet, open.quietFor, open.quietIdle = "closed", 0, 0;
 		X.CivvisSoloMark(seat, false);
 		DiplomacyManager.CloseSession(session);
 		return true;
 	end
-	if open.quietFor < 1 then return true; end
+	if open.quietIdle < 1 and open.quietFor < 3 then return true; end
 	-- The game kept the turn. Take the seat back before End Turn, and do not
 	-- lose this second again next turn: what kept it can last.
 	beware(open);
@@ -1998,7 +2012,10 @@ ContextPtr:SetUpdate(function(dt)
 	end
 	if told ~= nil and told ~= open then told = nil; Controls.Notice:SetHide(true); end
 	if type(open) ~= "table" then
-		if cfg.SoloEmbedded == true then CivvisEmbedded.advance(nil, dt); end
+		if cfg.SoloEmbedded == true then
+			local ok, moved = pcall(gaze.drift, dt);
+			CivvisEmbedded.advance(nil, dt, ok and moved);
+		end
 		since, seat = nil, nil;
 		if home() == nil then return; end
 		pcall(handedBack, dt);

@@ -537,6 +537,10 @@ do
 			end
 			return true;
 		end
+		local function atWork()
+			local ok, busy = pcall(function() return UI.IsGameCoreBusy() or UI.IsProcessingMessages(); end);
+			return ok and busy;
+		end
 		-- One draw of work for a turn that has not opened yet.
 		-- `current`: the seat whose turn it is, while its orders are carried out.
 		-- `between`: all of ours have had their turn, and `turn` is the next one.
@@ -545,6 +549,8 @@ do
 				if scout and ((scout.turn or turn) >= turn or scout.chosen ~= turn) then scout = nil; end
 				if not scout and not current and not between then
 					asking = asking or unsure(turn);
+					-- The core may be at work on what the person just asked for.
+					if asking and atWork() then return; end
 					if asking and recheck(turn, seconds_) then return true; end
 				end
 				if not scout then
@@ -573,10 +579,7 @@ do
 					if not between then asking = again(turn); end
 					return asking ~= nil;
 				end
-				-- The core may be at work on what the person just asked for.
-				local busy = false;
-				pcall(function() busy = UI.IsGameCoreBusy() or UI.IsProcessingMessages(); end);
-				if busy and not (WHILE_BUSY and (current or between)) then return; end
+				if atWork() and not (WHILE_BUSY and (current or between)) then return; end
 				local w = scout;
 				w.reading = true;
 				local ok, state = pcall(w.look, seconds_, turn);
