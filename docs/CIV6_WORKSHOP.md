@@ -55,6 +55,12 @@ Steam Workshop subscription, with no external app required.
   defeated. One who is liberated later gets it back with the same strategy.
 * With Heroes & Legends, a plan made ahead no longer sends a Hero away from the
   work that the mod gives it.
+* Soldiers with nothing to do rest ten turns at a post before they walk to the
+  next one. In simulated late games an opponent gives about a fifth fewer orders
+  to walk or fortify, and each order is something you wait for.
+* When the World Congress passes World Ideology against an opponent's government,
+  it takes the best one it has not had. In version 20 it could stay in a weak one
+  for the rest of the era.
 * A plan that an opponent's turn interrupted could stop its planner, which then
   started anew. Now that plan ends first.
 * With Zombie Defense, the Builders of opponents in Hot Seat, or of one whose
@@ -811,7 +817,7 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 21. Opponents take less memory, which helps most in long games and on computers with little memory. Defeated opponents take none after loading a save. With Heroes & Legends, opponents no longer send a Hero away from its work. Saves carry over."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 21. Opponents take less memory, which helps most in long games and on computers with little memory. They give fewer needless orders late in the game and recover when the World Congress takes their government. With Heroes & Legends, opponents no longer send a Hero away from its work. Saves carry over."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
