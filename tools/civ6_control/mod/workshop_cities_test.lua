@@ -79,7 +79,10 @@ local info = {
         {ProjectType = "PROJECT_SEND_AID", SpaceRace = false}, {ProjectType = "PROJECT_TRAIN_ATHLETES", SpaceRace = false},
         {ProjectType = "PROJECT_TRAIN_ASTRONAUTS", SpaceRace = false},
         {ProjectType = "PROJECT_DECOMMISSION_COAL_POWER_PLANT", SpaceRace = false},
-        {ProjectType = "PROJECT_LAUNCH_EARTH_SATELLITE", SpaceRace = true}, {ProjectType = "PROJECT_LAUNCH_MOON_LANDING", SpaceRace = true}}),
+        {ProjectType = "PROJECT_LAUNCH_EARTH_SATELLITE", SpaceRace = true}, {ProjectType = "PROJECT_LAUNCH_MOON_LANDING", SpaceRace = true},
+        {ProjectType = "PROJECT_CREATE_HERO_HERCULES", SpaceRace = false, MaxPlayerInstances = 1}, {ProjectType = "PROJECT_WAKE_GOLEM", SpaceRace = false},
+        {ProjectType = "PROJECT_DISCOVER_NEXT_HERO", SpaceRace = false}, {ProjectType = "PROJECT_MANHATTAN_PROJECT", SpaceRace = false, MaxPlayerInstances = 1},
+        {ProjectType = "PROJECT_REPAIR_OUTER_DEFENSES", SpaceRace = false, OuterDefenseRepair = true}}),
     Units = rows("UnitType", {{UnitType = "UNIT_SETTLER", Combat = 0, FoundCity = true, PopulationCost = 1}, {UnitType = "UNIT_WARRIOR", Combat = 20},
         {UnitType = "UNIT_BUILDER", Combat = 0, BuildCharges = 3}, {UnitType = "UNIT_TRADER", Combat = 0},
         {UnitType = "UNIT_SCOUT", Combat = 10, PromotionClass = "PROMOTION_CLASS_RECON"},
@@ -1567,5 +1570,30 @@ end
 -- The charges Work.lua used itself count (3 of 3 here).
 gets({can = {BUILDER, LIBRARY}, land = bare}, {crew = {3}}, LIBRARY)
 gets({can = {BUILDER, LIBRARY}, land = bare}, {crew = {3}, used = {3}}, BUILDER)
+
+-- Only the first civilization to devote a Monument to a Hero gets that Hero: a city at it goes on. HeroClasses names the project,
+-- also for a Hero of another mod. Without Heroes & Legends nothing is in it; the tests before this one go without the table.
+do
+    info.HeroClasses = rows("HeroClassType", {{HeroClassType = "HEROCLASS_HERCULES", CreationProjectType = "PROJECT_CREATE_HERO_HERCULES"},
+        {HeroClassType = "HEROCLASS_GOLEM", CreationProjectType = "PROJECT_WAKE_GOLEM"}})
+    for _, hero in ipairs({"PROJECT_CREATE_HERO_HERCULES", "PROJECT_WAKE_GOLEM"}) do
+        gets({now = hero, can = {LIBRARY}}, nil, nil)
+        gets({now = hero, can = {LIBRARY}}, {war = 2}, nil)
+        gets({now = hero, can = {BUILDER, LIBRARY}, land = bare}, nil, nil)
+        -- The Great Library goes to another city, however long the Hero takes.
+        local science = {science = 30, knows = HISTORY, count = 5}
+        local both = direct({{now = hero, left = 10, can = {GREAT}, shore = {7}, pace = 60}, {now = WALLS, can = {GREAT}, shore = {8}, pace = 45}}, science)
+        assert(not both[1] and both[2] == GREAT .. " 8", "the Hero goes on, the other city builds the wonder")
+        -- The site of a Campus is laid out, and the city is told its Hero again until it is done.
+        local held = {}
+        gets({now = hero, can = {CAMPUS, hero}, tiles = {1, 3}, laid = CAMPUS .. " 3"}, {match = held}, hero)
+        gets({now = hero, can = {hero}}, {turn = 61, match = held}, hero)
+    end
+    -- These give the same later, and wait for a school as before.
+    for _, now in ipairs({GRANTS, "PROJECT_DISCOVER_NEXT_HERO", "PROJECT_MANHATTAN_PROJECT", "PROJECT_REPAIR_OUTER_DEFENSES", AID}) do
+        gets({now = now, can = {LIBRARY}}, nil, LIBRARY)
+    end
+    info.HeroClasses = nil
+end
 
 print("ok: city orders")
