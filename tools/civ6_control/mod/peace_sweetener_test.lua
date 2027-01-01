@@ -153,16 +153,42 @@ DealManager = {
 	ClearWorkingDeal = function() end,
 	SendWorkingDeal = function(action) sent = action end,
 }
-local function peace(d, who, turn, y)
+local function peace(d, who, turn, y, x)
 	DealManager.GetWorkingDeal = function() return d end
 	sent = nil
-	return applyOrder(who, US, { kind = "peace", subject = tostring(RIVAL), y = y }, turn)
+	return applyOrder(who, US, { kind = "peace", subject = tostring(RIVAL), y = y, x = x }, turn)
 end
 local rich = player(50, 10, 500)
 
 -- The rival is one of the computer's: a seat's offer goes out in a session.
 rawget(Players, RIVAL).IsHuman = function() return false end
 CivvisControlConfig.Hotseat = true
+-- The Series 5 lobby bars Gold and cities. The first offer can otherwise
+-- pay each turn even with a zero cap. A later one can add a lump sum too.
+do
+	local switches = { NO_TRADING_GOLD = true, NO_TRADING_CITIES = 1 }
+	local config = rawget(_G, "GameConfiguration")
+	GameConfiguration = { GetValue = function(key) return switches[key] end }
+	local queries, possible = 0, DealManager.GetPossibleDealItems
+	DealManager.GetPossibleDealItems = function(_, _, kind)
+		if kind == DealItemTypes.CITIES then queries = queries + 1 end
+	end
+	local first, retry, city, all = deal(), deal(), deal(), deal()
+	check("white peace is still sent", peace(first, rich, 10), true)
+	check("no payment each turn", #first.gold, 0)
+	check("a retry still goes out", peace(retry, rich, 16, 0, 67), true)
+	check("no payment or tribute on a retry", #retry.gold, 0)
+	switches.NO_TRADING_GOLD = nil
+	check("a city order can still make peace", peace(city, rich, 28, 1), true)
+	check("a barred city request does not become a gift", #city.gold, 0)
+	check("no towns asked for or ceded", queries, 0)
+	switches = { DIPLOMATIC_DEAL = 1 }
+	check("the general trade ban permits peace", peace(all, rich, 34, 0, 67), true)
+	check("without any payment", #all.gold, 0)
+	check("without any city", queries, 0)
+	DealManager.GetPossibleDealItems = possible
+	GameConfiguration = config
+end
 local hot = deal()
 local ok, reason = peace(hot, rich, 49)
 check("hotseat peace submits", ok, true)

@@ -49,8 +49,9 @@ fn connect(game: &mut Game, seat: usize, resource: &str) -> Pos {
 fn sell(game: &mut Game, from: usize, to: usize, resource: &str, copies: i32) {
     let mut offer = DealItems::default();
     offer.resources.insert(resource.to_string(), copies);
+    let id = game.active_trade_deals.len() as u32 + 1;
     game.active_trade_deals.push(ActiveTradeDeal {
-        id: game.active_trade_deals.len() as u32 + 1,
+        id,
         from,
         to,
         offer,

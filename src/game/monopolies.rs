@@ -29,6 +29,34 @@ impl Game {
         })
     }
 
+    /// Copies counted by the Monopolies and Corporations mode (`1c5030`):
+    /// improved copies on `seat`'s own land (`306ae0`, `306c70`) plus every
+    /// non-submerged copy on the land of city-states `seat` is Suzerain of
+    /// (`307580`, `307e30`), once `seat` can see the resource.
+    pub fn monopoly_controlled_resource_count(&self, seat: usize, resource: &str) -> i32 {
+        let Some((&resource, _)) = self.rules.resources.get_key_value(resource) else {
+            return 0;
+        };
+        if !self.resource_visible_to(seat, resource) {
+            return 0;
+        }
+        let tiles = self.map.tiles.values().as_slice();
+        let own = self.connected_resources(seat).of(resource);
+        let clients: i32 = self
+            .suzerained_minors(seat)
+            .into_iter()
+            .map(|minor| {
+                self.deposits_on_land(minor)
+                    .iter()
+                    .filter(|deposit| {
+                        deposit.resource == resource && !tiles[deposit.tile].submerged
+                    })
+                    .count() as i32
+            })
+            .sum();
+        own + clients
+    }
+
     pub fn can_found_corporation(&self, pid: usize, pos: Pos) -> bool {
         if !self.game_mode("monopolies") {
             return false;
@@ -46,7 +74,7 @@ impl Game {
             || tile.improvement.as_deref() != Some("industry")
             || tile.pillaged
             || !self.players[pid].techs.contains(&crate::name!("economics"))
-            || self.controlled_resource_count(pid, resource) < 3
+            || self.monopoly_controlled_resource_count(pid, resource) < 3
             || !self.may_still_have_great_person(pid, "merchant")
             || self.current_great_person("merchant").is_none_or(|_| {
                 self.players[pid]
@@ -62,8 +90,8 @@ impl Game {
         }
         self.corporation_owner(resource).is_none_or(|owner| {
             owner != pid
-                && self.controlled_resource_count(pid, resource)
-                    > self.controlled_resource_count(owner, resource)
+                && self.monopoly_controlled_resource_count(pid, resource)
+                    > self.monopoly_controlled_resource_count(owner, resource)
         })
     }
 

@@ -242,7 +242,7 @@ class ChooseAI(unittest.TestCase):
             brain.connect(root / "db").close()
             table = solo.Table(root, "t", root / "db", root / "bin", ["live-only"],
                                {"science": ["lane-only"]}, mock.Mock(), named=True)
-            for key in (*solo.hotseat_options.AGENT_LANES, "forward", "foundry"):
+            for key in (*solo.MOD_LANES, "forward", "foundry"):
                 with mock.patch.object(solo.hotseat.Brains, "start_all"):
                     table.seat(dict(lineup=key, seats=[1, 3], no_religion=[3]), mock.Mock())
                 workers = table.brains

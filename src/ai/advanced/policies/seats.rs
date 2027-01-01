@@ -180,9 +180,10 @@ impl AdvancedAi {
             .policies
             .iter()
             .copied()
+            // Whether the slots fit is the cheap question; what two cards are worth is not.
             .filter(|&current| {
-                self.gives_way(g, now, deck, pass, &claim_on(current))
-                    && Self::policy_swap_fits(g, now.pid, &current, card)
+                Self::policy_swap_fits(g, now.pid, &current, card)
+                    && self.gives_way(g, now, deck, pass, &claim_on(current))
             })
             .collect();
         self.keep_what_the_treasury_needs(g, now, deck, pass, card, &mut replaceable);

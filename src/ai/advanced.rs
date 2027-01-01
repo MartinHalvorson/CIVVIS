@@ -1458,8 +1458,8 @@ const NUCLEAR_STRATEGIC_TARGET_FLOOR: f64 = 180.0;
 const NUCLEAR_ARSENAL_CAP: i64 = 3;
 
 impl EmpireCounts {
-    fn add_unit(&mut self, g: &Game, name: &str) {
-        match name {
+    fn add_unit(&mut self, g: &Game, kind: Name) {
+        match kind.as_str() {
             "settler" => self.settlers += 1,
             "builder" => self.builders += 1,
             "trader" => self.traders += 1,
@@ -1474,7 +1474,7 @@ impl EmpireCounts {
                 self.melee += 1;
             }
             _ => {
-                let spec = &g.rules.units[name];
+                let spec = &g.rules.units[kind];
                 if spec.class == "military" {
                     self.military += 1;
                     if spec.domain.as_deref() == Some("sea") {
@@ -1517,7 +1517,7 @@ impl EmpireCounts {
     }
 
     fn add_field_unit(&mut self, g: &Game, unit: &crate::game::Unit) {
-        self.add_unit(g, &unit.kind);
+        self.add_unit(g, unit.kind);
         let spec = &g.rules.units[unit.kind];
         if spec.siege && !matches!(spec.domain.as_deref(), Some("sea" | "air")) {
             // Formations/support can keep an older weapon useful. The base
@@ -1531,9 +1531,9 @@ impl EmpireCounts {
 
     fn add_item(&mut self, g: &Game, item: &Item) {
         match item {
-            Item::Unit { unit } => self.add_unit(g, unit),
+            Item::Unit { unit } => self.add_unit(g, *unit),
             Item::Formation { unit, formation } => {
-                self.add_unit(g, unit);
+                self.add_unit(g, *unit);
                 let spec = &g.rules.units[unit];
                 if spec.siege && !matches!(spec.domain.as_deref(), Some("sea" | "air")) {
                     let bonus = if *formation >= 2 { 17.0 } else { 10.0 };
@@ -1587,7 +1587,7 @@ struct SettlementScanShared {
     /// (`city_exclusion`, `city_state_exclusion`), built on first use. One
     /// bit per tile: the scan asks each plot of a disk that can cover the
     /// whole map whether it is excluded, and nothing walks them.
-    exclusions: Option<(TileBits, TileBits)>,
+    exclusions: Option<(Arc<TileBits>, TileBits)>,
     /// Prefilter score per plot, for a scan that prefilters. Only ever asked
     /// by plot.
     prefilter: TileScoreMap,
@@ -2157,6 +2157,12 @@ impl SettlementAtlas {
     /// Make the next lookup restart, which keeps only what it can prove.
     fn expire(&mut self) {
         self.turn = None;
+    }
+
+    /// Whether this is still the atlas that was last found to match `g`, by
+    /// its revision then.
+    fn stands_at(&self, g: &Game, revision: Option<u64>) -> bool {
+        revision == Some(self.revision) && self.turn == Some(g.turn)
     }
 
     fn matches(

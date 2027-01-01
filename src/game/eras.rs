@@ -145,12 +145,12 @@ impl Game {
     /// The era a unit belongs to, taken from the node that unlocks it. Unit
     /// Production policy cards are gated on it: Agoge boosts Ancient and
     /// Classical infantry, not every Infantry ever built.
-    pub(crate) fn unit_era(&self, unit: &str) -> usize {
-        let spec = &self.rules.units[unit];
-        if let Some(tech) = spec.tech.as_deref() {
+    pub(crate) fn unit_era(&self, unit: impl crate::specmap::SpecKey) -> usize {
+        let spec = self.rules.units.get(unit).expect("a unit of the rules");
+        if let Some(tech) = spec.tech {
             return self.rules.techs.get(tech).map(|t| t.era).unwrap_or(0);
         }
-        if let Some(civic) = spec.civic.as_deref() {
+        if let Some(civic) = spec.civic {
             return self.rules.civics.get(civic).map(|c| c.era).unwrap_or(0);
         }
         0
@@ -614,11 +614,9 @@ impl Game {
     pub(crate) fn wonder_era(&self, wonder: &str) -> usize {
         let spec = &self.rules.wonders[wonder];
         spec.tech
-            .as_deref()
             .and_then(|t| self.rules.techs.get(t).map(|node| node.era))
             .or_else(|| {
                 spec.civic
-                    .as_deref()
                     .and_then(|c| self.rules.civics.get(c).map(|node| node.era))
             })
             .unwrap_or(0)
