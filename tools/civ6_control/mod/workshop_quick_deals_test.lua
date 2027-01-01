@@ -1100,6 +1100,14 @@ do
     assert(not agreed(ME, RIVAL), "a row nobody has opened says nothing")
     sale.OnShowDealDetails(RIVAL)
     assert(agreed(ME, RIVAL) and not agreed(ME, RIVAL2))
+    -- Even when C++ DealManager rejects on the second ask and leaves INCOMING empty,
+    -- OUTGOING still carries the exact agreed terms.
+    h.incoming[pair] = h.newDeal()
+    assert(agreed(ME, RIVAL), "empty INCOMING on double-ask REJECTED falls back to agreed OUTGOING")
+    h.drafts[pair].items[2]:SetAmount(21)
+    assert(not agreed(ME, RIVAL), "edited OUTGOING invalidates agreement")
+    h.drafts[pair].items[2]:SetAmount(20)
+    h.incoming[pair] = h.newDeal(h.drafts[pair].items)
     h.incoming[pair].items[2]:SetAmount(21)
     assert(not agreed(ME, RIVAL), "nor about other terms")
     h.incoming[pair].items[2]:SetAmount(20)

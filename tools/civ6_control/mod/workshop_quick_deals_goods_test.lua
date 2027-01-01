@@ -304,6 +304,35 @@ do
     local deal = h.drafts[ME .. ":" .. RIVAL]
     assert(#h.detailsOpened == 1 and deal.items[1]:GetValueType() == WINE and total(deal) == now.OneTimeGold + 30)
 
+    -- Even if an upstream UI updates gold text in-place without re-running PopulateAIOffer,
+    -- clicking DealDetails still opens the updated post-arrow row rather than the pre-arrow closure.
+    local savedPopulate = h.buy.PopulateAIOffer
+    rows = h.look(ITEM_TYPE.LUXURY_RESOURCES)
+    h.buy.PopulateAIOffer = function() end
+    h.buy.OnUpdateMultiTurnGold(RIVAL, 1, h.lines[1])
+    h.buy.PopulateAIOffer = savedPopulate
+    local inplace = h.buy.lastMtgOffer
+    assert(inplace and inplace.MultiTurnGold == 1)
+    click(h.lines[1].DealDetails)
+    assert(#h.detailsOpened == 2 and total(h.drafts[ME .. ":" .. RIVAL]) == inplace.OneTimeGold + 30,
+        "in-place arrow update opens converted terms without needing PopulateAIOffer rebind")
+
+    -- And when an arrow conversion is vetoed, the row keeps its quote and can still open DealDetails cleanly.
+    rows = h.look(ITEM_TYPE.LUXURY_RESOURCES)
+    local preVetoTotal = rows[1].OneTimeGold + rows[1].MultiTurnGold * 30
+    h.civTakes = function() return false end
+    h.buy.lastMtgOffer = nil
+    h.buy.OnUpdateMultiTurnGold(RIVAL, 1, h.lines[1])
+    assert(h.buy.lastMtgOffer == nil
+        or (h.buy.lastMtgOffer.Civvis
+            and h.buy.lastMtgOffer.OneTimeGold + h.buy.lastMtgOffer.MultiTurnGold * 30 == preVetoTotal),
+        "vetoed arrow click never alters the agreed price")
+    h.civTakes = function() return true end
+    click(h.lines[1].DealDetails)
+    assert(#h.detailsOpened == 3 and total(h.drafts[ME .. ":" .. RIVAL]) == preVetoTotal,
+        "vetoed arrow click preserves restored row quote for DealDetails")
+    h.detailsOpened = {RIVAL}
+
     rows = h.look(ITEM_TYPE.LUXURY_RESOURCES)
     h.turn = h.turn + 1
     click(h.lines[2].DealDetails)
