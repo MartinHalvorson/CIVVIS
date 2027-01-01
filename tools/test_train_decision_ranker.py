@@ -968,6 +968,45 @@ class TrainDecisionRankerTests(unittest.TestCase):
             self.assertIn("margin_oof_grid", artifact["training"])
             self.assertIn(artifact["min_margin"], tdr.DEFAULT_MARGIN_GRID)
 
+    def test_diagnostic_round_and_missing_or_stale_evaluation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            dest = work / "ranker.json"
+            report = work / "unseen_eval.json"
+            opts = dict(corpus_bin="decision_corpus", work_dir=work, out_path=dest,
+                        domain="city-site", profile="rhai-5-live", train_span=(100, 8),
+                        val_span=(200, 4), dagger_betas=(1.0,), allow_nonimproving=True,
+                        min_coverage=1.0, tune_margin=False, l2_grid=(0.05,))
+
+            def run(cmd, check=False):
+                if cmd[1] == "collect":
+                    first = int(cmd[cmd.index("--start-seed") + 1])
+                    n = int(cmd[cmd.index("--games") + 1])
+                    _synthetic_city_corpus(Path(cmd[cmd.index("--out") + 1]), seeds=range(first, first + n))
+                # A process can accept an unknown option and write no report.
+                return type("Result", (), {"returncode": 0})()
+
+            summary = tdr.run_dagger_rounds(**opts, runner=run)
+            self.assertFalse(summary["rounds"][0]["gate_pass"])
+            self.assertIsNone(summary["promoted_round"])
+            self.assertEqual(summary["diagnostic_round"], 0)
+            self.assertIsNone(summary["best_val_gated_lift"])
+            json.dumps(summary, allow_nan=False)
+            report.write_text('{"start_seed": 300, "games": 2}')
+            dest.write_text("previous export")
+            with self.assertRaisesRegex(tdr.RankerTrainError, "eval"):
+                tdr.run_dagger_rounds(**opts, runner=run, eval_span=(300, 2))
+            self.assertEqual(dest.read_text(), "previous export")
+
+            def mismatched(cmd, check=False):
+                if cmd[1] == "eval":
+                    Path(cmd[cmd.index("--json") + 1]).write_text('{"start_seed": 100, "games": 2}')
+                return run(cmd, check=check)
+
+            with self.assertRaisesRegex(tdr.RankerTrainError, "seeds"):
+                tdr.run_dagger_rounds(**opts, runner=mismatched, eval_span=(300, 2))
+            self.assertEqual(dest.read_text(), "previous export")
+
     def test_run_dagger_rounds_orchestrates_multi_round_rollouts_and_blocks_seed_leakage(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1014,7 +1053,7 @@ class TrainDecisionRankerTests(unittest.TestCase):
                 argv = list(cmd)
                 calls.append(argv)
                 sub = argv[1]
-                out_idx = argv.index("--out") + 1
+                out_idx = argv.index("--json" if sub == "eval" else "--out") + 1
                 dest = Path(argv[out_idx])
                 if sub == "collect":
                     start = int(argv[argv.index("--start-seed") + 1])
@@ -1046,7 +1085,7 @@ class TrainDecisionRankerTests(unittest.TestCase):
                                 merged_lines.append(line)
                         dest.write_text("\n".join(merged_lines) + "\n", encoding="utf-8")
                 elif sub == "eval":
-                    dest.write_text(json.dumps({"games": 12, "paired_score_lift": 0.04}) + "\n", encoding="utf-8")
+                    dest.write_text(json.dumps({"games": 12, "start_seed": 52000, "paired_score_lift": 0.04}) + "\n", encoding="utf-8")
                 return FakeResult()
 
             summary = tdr.run_dagger_rounds(
@@ -1072,6 +1111,8 @@ class TrainDecisionRankerTests(unittest.TestCase):
             self.assertIn("0.5", calls[2])
             self.assertIn("--city-ranker", calls[3])     # round 2 beta=0.25 attaches promoted ranker
             self.assertEqual(calls[4][1], "eval")
+            self.assertNotIn("--out", calls[4])
+            self.assertEqual(json.loads(Path(summary["unseen_eval_report"]).read_text())["games"], 12)
             self.assertTrue(out.is_file())
             self.assertTrue((work / "dagger_summary.json").is_file())
             self.assertEqual(len(summary["rounds"]), 3)
