@@ -1587,7 +1587,7 @@ struct SettlementScanShared {
     /// (`city_exclusion`, `city_state_exclusion`), built on first use. One
     /// bit per tile: the scan asks each plot of a disk that can cover the
     /// whole map whether it is excluded, and nothing walks them.
-    exclusions: Option<(TileBits, TileBits)>,
+    exclusions: Option<(Arc<TileBits>, TileBits)>,
     /// Prefilter score per plot, for a scan that prefilters. Only ever asked
     /// by plot.
     prefilter: TileScoreMap,
@@ -2157,6 +2157,12 @@ impl SettlementAtlas {
     /// Make the next lookup restart, which keeps only what it can prove.
     fn expire(&mut self) {
         self.turn = None;
+    }
+
+    /// Whether this is still the atlas that was last found to match `g`, by
+    /// its revision then.
+    fn stands_at(&self, g: &Game, revision: Option<u64>) -> bool {
+        revision == Some(self.revision) && self.turn == Some(g.turn)
     }
 
     fn matches(
