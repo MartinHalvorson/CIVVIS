@@ -33,6 +33,8 @@ def shipped() -> str:
 STAGE = """
 const engine = {turn: 30, seed: 7, over: 60, eras: [[1, 0], [20, 1], [45, 2], [55, 3]], asked: [], played: 0};
 const drawn = [], loops = [], errors = [];
+let pace = 500;
+const specPace = () => pace;
 let clock = 0, serial = 0;
 const performance = {now: () => clock}, timers = new Map(), frames = [];
 function setTimeout(fn, ms) { timers.set(++serial, {fn, at: clock + ms}); return serial; }
@@ -61,7 +63,7 @@ const playback = () => ({labels: [], get textContent() { return this.labels.at(-
 const controls = {"seek-row": row, specpause: playback(), collapsepause: playback()};
 const document = {querySelectorAll: () => buttons, getElementById: id => controls[id], querySelector: () => arrows};
 let SPEC = true, newSimulationBusy = false, specFetchGeneration = 0, specFetchAbort = null, specFetching = true, specPending = {}, tileStore = {};
-let state = stateNow(), specPaused = true;
+let state = stateNow(), specPaused = true, panelsOwed = null;
 const syncLiveClockRun = () => {}, paintLiveClock = () => {}, reportSpecStatus = () => {}, setPace = () => {};
 const isBattlefieldMapScript = id => id === "battlefield";
 const worldTransitionPending = () => false, workerGroundBakeCancelPending = () => {}, paintedQuery = () => tileStore ? "?have=x" : "?painted=";
@@ -258,6 +260,37 @@ class TheTurnButtonsMoveTheSimulation(unittest.TestCase):
         self.assertEqual(len(frames), len(turns))
         self.assertTrue(all(b - a >= 100 for a, b in zip(frames, frames[1:])))
         self.assertEqual(reads, ["/state?have=x&seek=1"] * len(turns))
+
+    def test_lightning_arrows_can_move_on_every_paint_in_both_directions(self):
+        out = self.play("""
+            pace = 0;
+            press("-10"); await advance(100);
+            press("+10"); await advance(100);
+            console.log(JSON.stringify([drawn.map(d => d[0]), frames, loops, errors]));
+        """)
+        self.assertEqual(out, [[*range(29, 19, -1), *range(21, 31)], list(range(10, 201, 10)), [20, 30], []])
+
+    def test_press_between_map_and_panels_finishes_the_picture_first(self):
+        out = self.play("""
+            pace = 0;
+            panelsOwed = state;
+            press("-1"); await advance(25);
+            const before = [drawn.length, engine.reads?.length || 0];
+            panelsOwed = null;
+            await settled();
+            console.log(JSON.stringify([before, drawn, loops, errors]));
+        """)
+        self.assertEqual(out, [[0, 0], [[29, True]], [29], []])
+
+    def test_lightning_hold_releases_with_at_most_one_request_under_way(self):
+        out = self.play("""
+            pace = 0;
+            key("ArrowLeft"); await advance(290);
+            const first = state.turn;
+            await advance(55); up("ArrowLeft"); await settled();
+            console.log(JSON.stringify([first, state.turn, loops, timers.size, errors]));
+        """, KEYBOARD)
+        self.assertEqual(out, [29, 24, [24], 0, []])
 
     def test_presses_add_up(self):
         out = self.play("press('+1'); press('+1'); press('+10'); press('-1'); await settled(); const a = state.turn;"

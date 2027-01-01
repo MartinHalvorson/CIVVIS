@@ -65,6 +65,54 @@ pub(super) struct Trail {
     /// The turns whose results the game was played on past, oldest first.
     results: Vec<u32>,
     preview: Option<Box<UnitPreview>>,
+    recent: Recent,
+}
+
+/// When a preview goes on the table, keep the table it replaces. A step
+/// backwards exchanges the two, so going on again costs no AI turns either.
+/// These are consecutive, complete rounds only. Marks still cover the whole game.
+#[derive(Default)]
+struct Recent {
+    past: VecDeque<Box<Round>>,
+    future: VecDeque<Box<Round>>,
+    partial: bool,
+}
+
+/// The world and agents at one end of a round, with the walks and decisions
+/// between its ends. In the past this holds the beginning, in the future the end.
+struct Round {
+    game: Game,
+    seats: Vec<Box<dyn Ai + Send>>,
+    census: SimultaneousCensus,
+    paths: VecDeque<(Cursor, UnitMoveTrail)>,
+    thoughts: Vec<Thought>,
+    cut: u64,
+    journal: Journal,
+}
+
+impl Round {
+    fn exchange(&mut self, session: &mut Session) {
+        std::mem::swap(&mut session.game, &mut self.game);
+        std::mem::swap(&mut session.ais, &mut self.seats);
+        std::mem::swap(&mut session.simultaneous_census, &mut self.census);
+    }
+}
+
+impl Recent {
+    fn limit() -> usize {
+        // Leave headroom for the live world, the older marks and the next
+        // frame. Linear memory can grow but never shrinks.
+        match memory_in_use().unwrap_or(0) >> 20 {
+            0..=255 => 12,
+            256..=383 => 4,
+            _ => 0,
+        }
+    }
+
+    fn clear(&mut self) {
+        self.past.clear();
+        self.future.clear();
+    }
 }
 
 /// The turn and the seat that is up in it.
@@ -107,6 +155,41 @@ impl UnitPreview {
 
     fn cursor(&self) -> Cursor {
         (self.game.turn, self.game.current)
+    }
+
+    /// Keep the round just played, including the state of each agent.
+    /// The copy plays on with its working caches. Its walks start empty,
+    /// so append just this round's walks to those on the table.
+    fn round(&self, before: &Game, journal: &Journal) -> Option<Box<Round>> {
+        if !self.opened || self.game.turn != before.turn.checked_add(1)? || before.is_finished() {
+            return None;
+        }
+        let start = (before.turn, before.current);
+        let paths: VecDeque<_> = self
+            .paths
+            .iter()
+            .filter(|(at, _)| *at >= start)
+            .cloned()
+            .collect();
+        let mut game = self.game.clone();
+        game.chronicle.unit_move_trails = before.chronicle.unit_move_trails.clone();
+        let trails = game.chronicle.unit_move_trails_mut();
+        trails.extend(paths.iter().map(|(_, path)| path.clone()));
+        trails.trim();
+        let said = self.said.iter().filter(|(at, ..)| *at >= start);
+        let cut = said.clone().map(|(.., cut)| cut).sum();
+        let thoughts = said
+            .flat_map(|(_, thoughts, _)| thoughts.iter().cloned())
+            .collect();
+        Some(Box::new(Round {
+            game,
+            seats: seated(&self.seats, journal)?,
+            census: self.census.clone(),
+            paths,
+            thoughts,
+            cut,
+            journal: self.journal.branch(),
+        }))
     }
 
     /// Let go of what was done before the table's `now`.
@@ -207,6 +290,22 @@ impl Session {
         }
         let now = (self.game.turn, self.game.current);
         let end = (now.0.saturating_add(span), now.1);
+        let future = &self.trail.recent.future;
+        if future
+            .get(span as usize - 1)
+            .is_some_and(|last| (last.game.turn, last.game.current) >= end)
+        {
+            self.show_paths(future.iter().flat_map(|round| &round.paths), end, span, out);
+            return;
+        }
+        self.preview_until(end);
+        if let Some(preview) = &self.trail.preview {
+            self.show_paths(&preview.paths, end, span, out);
+        }
+    }
+
+    fn preview_until(&mut self, end: Cursor) {
+        let now = (self.game.turn, self.game.current);
         if self.trail.preview.as_ref().is_none_or(|p| p.cursor() < now) {
             self.trail.preview = UnitPreview::new(self).map(Box::new);
         }
@@ -215,6 +314,16 @@ impl Session {
         };
         preview.forget_before(now);
         while preview.cursor() < end && !preview.game.is_finished() {
+            // Longer paths cross several openings. Save each one just
+            // before playing past it, so a five-turn view still plays
+            // only one new round when the table advances.
+            let recent = &mut self.trail.recent;
+            if preview.opened && !recent.partial && recent.future.len() < Recent::limit() {
+                let before = recent.future.back().map_or(&self.game, |round| &round.game);
+                if let Some(round) = preview.round(before, &self.journal) {
+                    recent.future.push_back(round);
+                }
+            }
             let at = preview.cursor();
             Self::play_seat(
                 &mut preview.game,
@@ -235,9 +344,18 @@ impl Session {
                 break;
             }
         }
+    }
+
+    fn show_paths<'a>(
+        &self,
+        walks: impl IntoIterator<Item = &'a (Cursor, UnitMoveTrail)>,
+        end: Cursor,
+        span: u32,
+        out: &mut Value,
+    ) {
         let mut positions = BTreeMap::new();
         let mut paths = Vec::new();
-        for &(at, ref trail) in &preview.paths {
+        for &(at, ref trail) in walks {
             if at >= end {
                 break;
             }
@@ -259,45 +377,39 @@ impl Session {
     }
 
     /// Go on to the opening of the next turn without playing it, where the
-    /// copy that shows the units' next turn ([`Session::add_unit_paths`]) has
-    /// played it already and stands right there. `false` leaves everything as
+    /// copy showing the units' paths ([`Session::add_unit_paths`]) or a
+    /// previous visit has played it already. `false` leaves everything as
     /// it was, for the seats to play.
     ///
     /// Whatever changes the world or its agents from outside lets go of the
     /// copy, as it does of the marks ahead ([`Session::trail_parts`]).
     pub fn take_turn_ahead(&mut self) -> bool {
-        let now = (self.game.turn, self.game.current);
-        let Some(preview) = &mut self.trail.preview else {
-            return false;
-        };
-        if !preview.opened
-            || preview.game.turn != now.0 + 1
-            || preview.game.is_finished()
-            || self.game.is_finished()
+        let mut round = if let Some(round) = self.trail.recent.future.pop_front() {
+            round
+        } else if let Some(round) = self
+            .trail
+            .preview
+            .as_ref()
+            .and_then(|preview| preview.round(&self.game, &self.journal))
         {
-            return false;
-        }
-        let Some(seats) = seated(&preview.seats, &self.journal) else {
+            round
+        } else {
             return false;
         };
         self.trail_begins();
-        let Some(preview) = &mut self.trail.preview else {
-            return false;
-        };
-        preview.forget_before(now);
-        // The copy plays on, with what it has worked out for itself, and the
-        // table has a copy of it.
-        let mut game = preview.game.clone();
-        game.chronicle.unit_move_trails = std::mem::take(&mut self.game.chronicle.unit_move_trails);
-        let trails = game.chronicle.unit_move_trails_mut();
-        trails.extend(preview.paths.drain(..).map(|(_, path)| path));
-        trails.trim();
-        self.game = game;
-        self.ais = seats;
-        self.simultaneous_census = preview.census.clone();
-        let cut = preview.said.iter().map(|(.., cut)| cut).sum();
-        let thoughts = preview.said.drain(..).flat_map(|(_, thoughts, _)| thoughts);
-        self.journal.join(&preview.journal, thoughts, cut);
+        round.exchange(self);
+        self.journal
+            .join(&round.journal, round.thoughts.iter().cloned(), round.cut);
+        let recent = &mut self.trail.recent;
+        let limit = Recent::limit();
+        if !recent.partial && limit != 0 {
+            while recent.past.len() >= limit {
+                recent.past.pop_front();
+            }
+            recent.past.push_back(round);
+        } else {
+            recent.past.clear();
+        }
         self.trail_turn_opened();
         true
     }
@@ -312,10 +424,22 @@ impl Session {
         }
     }
 
+    /// A single seat is about to move. Its turn can no longer be exchanged
+    /// as a whole, even if the visitor switches back to Lightning mid-round.
+    pub(super) fn trail_seat(&mut self) {
+        self.trail_begins();
+        self.trail.recent.future.clear();
+        self.trail.recent.partial = true;
+    }
+
     /// A turn has just opened. Mark it if it is one to keep.
     pub(super) fn trail_turn_opened(&mut self) {
         if !self.keeps_trail() {
             return;
+        }
+        if self.trail.recent.partial {
+            self.trail.recent.past.clear();
+            self.trail.recent.partial = false;
         }
         let (turn, era) = (self.game.turn, self.game.world_era);
         let dawn = self
@@ -356,6 +480,7 @@ impl Session {
     /// Something was changed that the marks ahead of this turn were played
     /// without, so they are of another game now.
     pub(super) fn trail_parts(&mut self) {
+        self.trail.recent.clear();
         self.trail.preview = None;
         let turn = self.game.turn;
         self.trail.marks.retain(|mark| mark.turn <= turn);
@@ -364,12 +489,16 @@ impl Session {
 
     /// The game goes on past its result, as it would not have by itself.
     pub(super) fn trail_played_on(&mut self) {
+        self.trail.recent.clear();
         self.trail.preview = None;
+        // Coming back across this turn must stop at the original result.
+        self.trail.recent.partial = true;
         self.trail.results.push(self.game.turn);
     }
 
     /// Put a mark on the table: its world, and its agents in their seats.
     fn trail_take(&mut self, at: usize) {
+        self.trail.recent = Recent::default();
         self.trail.preview = None;
         let mark = &self.trail.marks[at];
         self.game = mark.game.clone();
@@ -469,8 +598,22 @@ impl Session {
                 }
             }
         };
-        if let Some(at) = nearest.filter(|at| back || self.trail.marks[*at].turn > turn) {
-            self.trail_take(at);
+        // An arrow asks for the turn next to the one on screen. The
+        // engine may already be a picture or two further on.
+        let exchanged = match goal {
+            Goal::Turn(to) if back => self.rewind_recent(to),
+            Goal::Turn(to) if turn.checked_add(1) == Some(to) => self.take_turn_ahead(),
+            _ => false,
+        };
+        if !exchanged {
+            if let Some(at) = nearest.filter(|at| back || self.trail.marks[*at].turn > turn) {
+                self.trail_take(at);
+            }
+        }
+        // Beyond the recent rounds, play from a mark once. Keep the
+        // intervening rounds as they open for the following arrow presses.
+        if back && !exchanged && !self.trail_reached(goal) && Recent::limit() > 0 {
+            self.trail.preview = UnitPreview::new(self).map(Box::new);
         }
         let most = asked["most"]
             .as_u64()
@@ -486,6 +629,9 @@ impl Session {
         // once the world has got there, and what lies ahead was played under
         // the old one.
         if done {
+            if back {
+                self.trail.preview = None;
+            }
             let dial = self.game.disaster_frequency();
             self.game
                 .set_disaster_frequency(self.params.disaster_frequency);
@@ -508,6 +654,29 @@ impl Session {
         (out, moved)
     }
 
+    /// Put the complete opening at `to` back on the table. Leave everything
+    /// alone if getting there would cross a gap in the recent rounds.
+    fn rewind_recent(&mut self, to: u32) -> bool {
+        let count = (self.game.turn - to) as usize;
+        if count > self.trail.recent.past.len() {
+            return false;
+        }
+        self.trail.preview = None;
+        for _ in 0..count {
+            let mut round = self.trail.recent.past.pop_back().unwrap();
+            round.exchange(self);
+            // A seat may have moved (or won) since this turn opened.
+            // Keep the opening behind it, never a partial round as the
+            // way forward.
+            if !std::mem::take(&mut self.trail.recent.partial) {
+                self.trail.recent.future.push_front(round);
+            }
+        }
+        self.journal.forget_from(to);
+        self.chronicle = ChronicleState::from_game(&self.game);
+        true
+    }
+
     fn trail_reached(&self, goal: Goal) -> bool {
         match goal {
             Goal::Turn(to) => self.game.turn >= to,
@@ -519,6 +688,12 @@ impl Session {
     /// over, or its driver has given it up.
     fn trail_round(&mut self) -> bool {
         let turn = self.game.turn;
+        if self.trail.preview.is_some() && self.trail.recent.future.is_empty() {
+            self.preview_until((turn.saturating_add(1), 0));
+        }
+        if self.take_turn_ahead() {
+            return true;
+        }
         for _ in 0..2 * self.game.players.len() {
             if self.game.is_finished() {
                 return false;
