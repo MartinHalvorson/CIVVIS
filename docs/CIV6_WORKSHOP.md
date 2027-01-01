@@ -45,6 +45,20 @@ Steam Workshop subscription, with no external app required.
 
 ### Version 19 in Single Player
 
+* Civ VI no longer stops when a rival's Spies are at work. After a turn that Civ
+  VI played for a rival, its own "Manage Spy" went on steering that rival's
+  Spies beside our engine, also in saves, and in the end asked for the place of
+  a Spy that was off the map. It no longer starts for a rival CIVVIS plays. In a
+  save from version 18 or older each of a rival's Spies is replaced once by one
+  on the same tile with the same promotions and experience, which ends it. Three
+  saves that stopped the game with version 18 play on, among them one that
+  stopped it as soon as the first rival moved.
+* A rival whose last units are still ready no longer parks them hundreds of
+  times as its turn ends. In one long game with nine rivals that had cost about
+  10 seconds a round from turn 136 on.
+* Between the rivals' turns the mod asks Civ VI about open talks and deals only
+  while its game core rests. A look at the wrong moment stopped the game once
+  while a save was loading.
 * On Windows, rivals decide in Civ VI what the same planner decides everywhere
   else. The game's own Lua there gets comparisons with a NaN wrong, so a tile
   that was not valued yet counted as worth nothing, and rivals could stop
@@ -741,7 +755,7 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 19. Fixed on Windows: a number error inside Civ VI could stop opponents from founding new cities. Works better with other mods: policy slots, governments and trade windows. Less map flicker in late starts. Saves carry over."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 19. Fixed: a crash late in a game when an opponent's Spies were at work; saves stopped by it can be played on. Late rounds are shorter. Fixed on Windows: a number error inside Civ VI could stop opponents from founding new cities. Works better with other mods: policy slots, governments and trade windows. Less map flicker in late starts. Saves carry over."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
