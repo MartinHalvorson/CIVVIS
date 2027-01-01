@@ -80,7 +80,7 @@ pub(super) fn read_requested(
         Some(pair) => pair,
         None => (super::state_from_text(line).ok()?, None),
     };
-    if state.turn != turn {
+    if !state.is_state_event || state.turn != turn {
         return None;
     }
     remember_board(raw, range, &state, record);
