@@ -111,5 +111,20 @@ class Eights(unittest.TestCase):
         self.assertLess(text.index("n=n-1 "), text.index("for ni=1,8 do"))
         self.assertNotIn(LEFT, text)
 
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
+    def test_loops_behind_the_way_out_stay_within_the_locals(self):
+        # 150 registers, seven more names and every loop in the next one's way out.
+        head = Block(count=9, loop=True)
+        text = "s1=s1+1\n"
+        for _ in range(40):
+            text = eights(head, f"s0=s0+1\nif s0%3==0 then\n{text}{LEFT}end\n")
+        self.assertIn("for ni=", text)
+        self.assertIn("n=n-1 ", text)
+        names = ",".join(f"s{i}" for i in range(150))
+        program = f"local function f(m)\nlocal {names}\nlocal x,y,z,n,p,no\ns0,s1,n=0,0,8\n{text}return s0,s1\nend\n"
+        program += "local s0,s1=f({fuel=1e9})\nassert(s0==120 and s1==1, s0)\n"
+        subprocess.run([LUA, "-"], input=program, text=True, check=True)
+
+
 if __name__ == "__main__":
     unittest.main()

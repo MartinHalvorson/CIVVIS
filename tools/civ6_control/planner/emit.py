@@ -142,9 +142,14 @@ def eights(b: Block, body: str) -> str:
     One step of a counted loop takes the place of the four that count a
     round, test the counter and go back to the top. `no` tells a loop that
     was left from one that has done its eight and goes on.
+
+    Lua keeps four of its 200 locals for a counted loop. Where many stand
+    behind the way out, this one counts by hand.
     """
     if fill := filled(body):
         return fill
+    if body.count("for ni=") > 8:
+        return "while 1 do\n" + charge(b) + body.replace(LEFT, "break\n") + "end\n"
     work = 8 * max(8, min(512, b.count))
     left = LEFT in body
     return ("while 1 do\n" + ("no=nil\n" if left else "") + "for ni=1,8 do\n"
