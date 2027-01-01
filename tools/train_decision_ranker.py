@@ -40,12 +40,13 @@ Guarantees:
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import math
 from operator import mul
 from pathlib import Path
 import random
+import subprocess
 import sys
 from typing import Sequence
 
@@ -258,6 +259,7 @@ DOMAIN_SPECS: dict[str, dict[str, object]] = {
 EPSILON = 1e-12
 U64_MASK = (1 << 64) - 1
 DEFAULT_L2_GRID = (0.2, 0.5, 1.5, 4.0, 10.0, 25.0)
+DEFAULT_MARGIN_GRID = (0.04, 0.06, 0.08, 0.10, 0.13, 0.16, 0.20, 0.25, 0.30)
 DEFAULT_MIN_PAYOFF_GAP = 0.03
 DEFAULT_MIN_PROBABILITY = 0.58
 DEFAULT_MIN_MARGIN = 0.10
@@ -297,6 +299,8 @@ class Decision:
     rollout_repeats: int = 1
     scripted_target: int | None = None
     horizon: int = 0
+    round_index: int = 0
+    sample_weight: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -449,17 +453,30 @@ def stable_seed_bucket(seed: int) -> float:
 
 
 def load_corpus(
-    paths: Sequence[str | Path], *, domain: str = "city-site"
+    paths: Sequence[str | Path],
+    *,
+    domain: str = "city-site",
+    round_weights: Sequence[float] | None = None,
+    dedup_dagger: bool = False,
 ) -> tuple[Decision, ...]:
     if domain not in DOMAIN_SPECS:
         raise RankerTrainError(f"unsupported domain {domain!r}")
+    if round_weights is not None:
+        if len(round_weights) != len(paths):
+            raise RankerTrainError(
+                f"round_weights count ({len(round_weights)}) must match corpus file count ({len(paths)})"
+            )
+        for rw in round_weights:
+            if not math.isfinite(rw) or rw <= 0.0:
+                raise RankerTrainError("every round_weight must be finite and strictly positive")
     spec = DOMAIN_SPECS[domain]
     expected_corpus_schema = str(spec["corpus_schema"])
     expected_features: tuple[str, ...] = spec["feature_names"]  # type: ignore[assignment]
     feat_count = len(expected_features)
 
     decisions: list[Decision] = []
-    for raw_path in paths:
+    for file_idx, raw_path in enumerate(paths):
+        sample_w = float(round_weights[file_idx]) if round_weights is not None else 1.0
         path = Path(raw_path)
         if not path.is_file():
             raise RankerTrainError(f"corpus file not found: {path}")
@@ -552,11 +569,51 @@ def load_corpus(
                         rollout_repeats=max(1, int(row.get("rollout_repeats", 1))),
                         scripted_target=scripted_target,
                         horizon=int(row.get("horizon", 0)),
+                        round_index=file_idx,
+                        sample_weight=sample_w,
                     )
                 )
     if not decisions:
         raise RankerTrainError("corpus contains zero multi-candidate decisions")
+    if dedup_dagger:
+        return deduplicate_dagger_decisions(decisions)
     return tuple(decisions)
+
+
+def deduplicate_dagger_decisions(
+    decisions: Sequence[Decision],
+) -> tuple[Decision, ...]:
+    """Deduplicate identical pre-override board states across aggregated DAgger rounds.
+
+    When multiple DAgger rounds replay the same training seeds (e.g. beta_0=1.0,
+    beta_1=0.5, beta_2=0.25), Turn-1 founding or pre-override early turns visit
+    the exact same `(seed, turn, decision_id, candidate_features)` state. Keeping
+    one copy (preferring higher `rollout_repeats`, then the latest `round_index`
+    and its `sample_weight`) prevents pre-override states from being counted R
+    times relative to novel post-override DAgger states.
+    """
+    chosen: dict[tuple[object, ...], tuple[int, Decision]] = {}
+    for order_idx, dec in enumerate(decisions):
+        state_key = (
+            dec.domain,
+            dec.profile,
+            dec.seed,
+            dec.turn,
+            dec.decision_id,
+            tuple((c.label, c.features) for c in dec.candidates),
+        )
+        prev = chosen.get(state_key)
+        if prev is None:
+            chosen[state_key] = (order_idx, dec)
+            continue
+        first_order, prev_dec = prev
+        if (dec.rollout_repeats, dec.round_index) >= (
+            prev_dec.rollout_repeats,
+            prev_dec.round_index,
+        ):
+            chosen[state_key] = (first_order, dec)
+    ordered = sorted(chosen.values(), key=lambda item: item[0])
+    return tuple(dec for _, dec in ordered)
 
 
 def split_by_seed(
@@ -638,7 +695,12 @@ def make_pairs(
                     continue
                 diff_ij = tuple(a - b for a, b in zip(z_rows[i], z_rows[j]))
                 diff_ji = tuple(-d for d in diff_ij)
-                weight = min(1.0 + 2.0 * abs(gap), 3.0)
+                base_w = min(1.0 + 2.0 * abs(gap), 3.0)
+                weight = (
+                    base_w
+                    if dec.sample_weight == 1.0
+                    else dec.sample_weight * base_w
+                )
                 h_diff = cands[i].heuristic_score - cands[j].heuristic_score
                 if gap > 0.0:
                     pairs.append(PairExample(dec.seed, diff_ij, 1.0, weight, h_diff))
@@ -689,7 +751,10 @@ def make_listwise_steps(
             rest_payoffs = [cands[idx].payoff for idx in rem if idx not in tied_set]
             gap = top_p - (sum(rest_payoffs) / len(rest_payoffs))
             rank_decay = 1.0 / (1.0 + float(rank))
-            weight = rank_decay * min(1.0 + 2.0 * max(gap, 0.0), 3.0)
+            base_w = rank_decay * min(1.0 + 2.0 * max(gap, 0.0), 3.0)
+            weight = (
+                base_w if dec.sample_weight == 1.0 else dec.sample_weight * base_w
+            )
             steps.append(
                 ListwiseStep(
                     seed=dec.seed,
@@ -1042,6 +1107,112 @@ def select_l2_and_temperature_listwise(
     return best_l2, temperature, cv_scores
 
 
+def select_min_margin_oof(
+    train_decisions: Sequence[Decision],
+    means: Sequence[float],
+    stds: Sequence[float],
+    *,
+    domain: str,
+    schema: str,
+    feature_names: tuple[str, ...],
+    l2: float,
+    temperature: float,
+    min_payoff_gap: float,
+    min_coverage: float = MIN_VAL_COVERAGE,
+    margin_grid: Sequence[float] = DEFAULT_MARGIN_GRID,
+    fallback_margin: float = DEFAULT_MIN_MARGIN,
+    folds: int = 4,
+    seed: int = 7,
+) -> tuple[float, dict[str, dict[str, float]]]:
+    """Select `min_margin` strictly from training-seed out-of-fold predictions.
+
+    Maximizes OOF `gated_lift_vs_expert` subject to `coverage >= min_coverage`
+    and `gated_lift_vs_expert > 0`, never touching held-out validation seeds.
+    """
+    train_seeds = sorted({d.seed for d in train_decisions})
+    k = min(folds, len(train_seeds))
+    if k < 2 or not margin_grid:
+        return fallback_margin, {}
+
+    rng = random.Random(seed)
+    shuffled = list(train_seeds)
+    rng.shuffle(shuffled)
+    seed_fold = {s: idx % k for idx, s in enumerate(shuffled)}
+
+    # Collect each training decision's OOF (best_index, softmax_margin, expert_payoff, best_payoff).
+    oof_decisions: list[tuple[int, float, float, float]] = []
+    for f in range(k):
+        tr_dec = [d for d in train_decisions if seed_fold[d.seed] != f]
+        va_dec = [d for d in train_decisions if seed_fold[d.seed] == f]
+        if not va_dec:
+            continue
+        try:
+            tr_steps = make_listwise_steps(tr_dec, means, stds, min_payoff_gap)
+        except RankerTrainError:
+            continue
+        w = fit_plackett_luce(tr_steps, l2=l2)
+        probe_model = RankerModel(
+            domain=domain,
+            schema=schema,
+            feature_names=feature_names,
+            feature_means=means,
+            feature_stds=stds,
+            weights=w,
+            bias=0.0,
+            temperature=temperature,
+            min_probability=0.0,
+            min_margin=fallback_margin,
+        )
+        for dec in va_dec:
+            out = probe_model.rank_candidates([c.features for c in dec.candidates], 0)
+            expert_p = dec.candidates[0].payoff
+            sib_idx = out.best_sibling if out.best_sibling is not None else 0
+            sib_p = dec.candidates[sib_idx].payoff
+            oof_decisions.append((out.best_index, out.softmax_margin, expert_p, sib_p))
+
+    if not oof_decisions:
+        return fallback_margin, {}
+
+    n_total = float(len(oof_decisions))
+    grid_summary: dict[str, dict[str, float]] = {}
+    best_margin = fallback_margin
+    best_lift = float("-inf")
+    found_feasible = False
+
+    for raw_m in margin_grid:
+        margin = float(raw_m)
+        if not (0.0 < margin < 1.0 and math.isfinite(margin)):
+            continue
+        overrides = 0
+        lift_sum = 0.0
+        pos_hits = 0
+        neg_hits = 0
+        for best_idx, sm_margin, expert_p, sib_p in oof_decisions:
+            if best_idx != 0 and sm_margin >= margin:
+                overrides += 1
+                diff = sib_p - expert_p
+                lift_sum += diff
+                if diff > 1e-6:
+                    pos_hits += 1
+                elif diff < -1e-6:
+                    neg_hits += 1
+        cov = overrides / n_total
+        mean_lift = lift_sum / n_total
+        grid_summary[f"{margin:g}"] = {
+            "coverage": cov,
+            "gated_lift_vs_expert": mean_lift,
+            "positive_overrides": float(pos_hits),
+            "negative_overrides": float(neg_hits),
+        }
+        if cov >= min_coverage and mean_lift > 0.0:
+            if not found_feasible or mean_lift > best_lift + 1e-12:
+                found_feasible = True
+                best_lift = mean_lift
+                best_margin = margin
+
+    return best_margin, grid_summary
+
+
 def exact_roc_auc(scores: Sequence[float], labels: Sequence[float]) -> float:
     """Exact tie-aware ROC-AUC via average ranks (Mann-Whitney U)."""
     n = len(scores)
@@ -1259,6 +1430,8 @@ def train_and_evaluate(
     min_probability: float = DEFAULT_MIN_PROBABILITY,
     min_margin: float = DEFAULT_MIN_MARGIN,
     min_coverage: float = MIN_VAL_COVERAGE,
+    tune_margin: bool = False,
+    margin_grid: Sequence[float] = DEFAULT_MARGIN_GRID,
     seed: int = 7,
 ) -> tuple[RankerModel, dict[str, object]]:
     if domain not in DOMAIN_SPECS:
@@ -1291,6 +1464,7 @@ def train_and_evaluate(
     train_pairs = make_pairs(train_decisions, means, stds, min_payoff_gap)
     val_pairs = make_pairs(val_decisions, means, stds, min_payoff_gap)
 
+    margin_tuning: dict[str, dict[str, float]] = {}
     if objective == "listwise":
         train_steps = make_listwise_steps(train_decisions, means, stds, min_payoff_gap)
         best_l2, temperature, cv_scores = select_l2_and_temperature_listwise(
@@ -1301,6 +1475,23 @@ def train_and_evaluate(
             min_payoff_gap=min_payoff_gap,
             seed=seed,
         )
+        effective_margin = min_margin
+        if tune_margin:
+            effective_margin, margin_tuning = select_min_margin_oof(
+                train_decisions,
+                means,
+                stds,
+                domain=domain,
+                schema=schema,
+                feature_names=feature_names,
+                l2=best_l2,
+                temperature=temperature,
+                min_payoff_gap=min_payoff_gap,
+                min_coverage=min_coverage,
+                margin_grid=margin_grid,
+                fallback_margin=min_margin,
+                seed=seed,
+            )
         weights = fit_plackett_luce(train_steps, l2=best_l2)
         model = RankerModel(
             domain=domain,
@@ -1312,7 +1503,7 @@ def train_and_evaluate(
             bias=0.0,
             temperature=temperature,
             min_probability=0.0,
-            min_margin=min_margin,
+            min_margin=effective_margin,
             horizon_turns=max(d.horizon for d in train_decisions),
         )
     else:
@@ -1416,6 +1607,7 @@ def train_and_evaluate(
         "temperature": temperature,
         "min_probability": model.min_probability,
         "min_margin": model.min_margin,
+        "tune_margin": tune_margin,
         "min_payoff_gap": min_payoff_gap,
         "cv_oof_loss_by_l2": cv_scores,
         "split": {
@@ -1449,6 +1641,8 @@ def train_and_evaluate(
             {"feature": name, "weight": round(weight, 6)} for name, weight in top_weights
         ],
     }
+    if margin_tuning:
+        report["margin_oof_grid"] = margin_tuning
     return model, report
 
 
@@ -1472,6 +1666,282 @@ def build_artifact(model: RankerModel, report: dict[str, object]) -> dict[str, o
         payload["horizon_turns"] = model.horizon_turns
     payload["training"] = report
     return payload
+
+
+def _parse_seed_span(spec: str) -> tuple[int, int]:
+    """Parse `START:COUNT` into `(start_seed, games)` with strict validation."""
+    start_raw, sep, count_raw = spec.partition(":")
+    if not sep:
+        raise RankerTrainError(
+            f"invalid seed span {spec!r}; expected START:COUNT (for example 910000:24)"
+        )
+    try:
+        start = int(start_raw.strip())
+        count = int(count_raw.strip())
+    except ValueError as exc:
+        raise RankerTrainError(f"invalid integer in seed span {spec!r}") from exc
+    if start < 0 or count <= 0:
+        raise RankerTrainError(f"seed span {spec!r} requires start >= 0 and count > 0")
+    return start, count
+
+
+def _ranker_cli_flag_for_domain(domain: str) -> str:
+    if domain == "city-site":
+        return "--city-ranker"
+    if domain in ("early-prod-queue", "mid-late-prod-queue"):
+        return "--prod-ranker"
+    if domain == "war-go-no-go":
+        return "--war-ranker"
+    if domain == "peace-timing":
+        return "--peace-ranker"
+    raise RankerTrainError(f"unsupported DAgger ranker domain {domain!r}")
+
+
+def run_dagger_rounds(
+    *,
+    corpus_bin: str | Path,
+    work_dir: str | Path,
+    out_path: str | Path,
+    domain: str,
+    profile: str,
+    train_span: tuple[int, int],
+    val_span: tuple[int, int],
+    eval_span: tuple[int, int] | None = None,
+    dagger_betas: Sequence[float] = (1.0, 0.5, 0.25),
+    round_decay: float = 0.75,
+    jobs: int = 6,
+    rollout_repeats: int = 1,
+    turns: int | None = None,
+    horizon: int | None = None,
+    tune_margin: bool = True,
+    min_margin: float = DEFAULT_MIN_MARGIN,
+    min_coverage: float = MIN_VAL_COVERAGE,
+    min_payoff_gap: float = DEFAULT_MIN_PAYOFF_GAP,
+    l2_grid: Sequence[float] = DEFAULT_L2_GRID,
+    seed: int = 7,
+    allow_nonimproving: bool = False,
+    runner=subprocess.run,
+) -> dict[str, object]:
+    """Execute multi-round DAgger collection, deduplicated aggregation, and screening.
+
+    1. Verifies strict pairwise seed disjointness across `train_span`,
+       `val_span`, and optional `eval_span`.
+    2. Collects a clean expert validation corpus (`beta=1.0`) once on `val_span`.
+    3. Iterates `beta_r` across `dagger_betas`:
+       - Collects `round_{r}.jsonl` on `train_span` with the latest accepted
+         ranker attached and `--dagger-beta beta_r`.
+       - Deduplicates identical pre-override board states across `round_0..round_r`
+         and applies geometric recency weights `round_decay ** (r - j)`.
+       - Trains and evaluates a listwise v2 ranker on the fixed held-out
+         validation corpus, promoting the round's ranker when `gate_pass` holds
+         and held-out `gated_lift_vs_expert` improves or matches.
+    4. Optionally runs `decision_corpus eval` on disjoint `eval_span` for the
+       best promoted ranker.
+    """
+    if not dagger_betas:
+        raise RankerTrainError("dagger_betas must contain at least one round")
+    for beta in dagger_betas:
+        if not (0.0 <= beta <= 1.0 and math.isfinite(beta)):
+            raise RankerTrainError(f"every DAgger beta must be in [0, 1]; got {beta}")
+    if not (0.0 < round_decay <= 1.0 and math.isfinite(round_decay)):
+        raise RankerTrainError("round_decay must be in (0, 1]")
+
+    tr_start, tr_count = train_span
+    va_start, va_count = val_span
+    tr_set = set(range(tr_start, tr_start + tr_count))
+    va_set = set(range(va_start, va_start + va_count))
+    if len(tr_set) < 4 or len(va_set) < 2:
+        raise RankerTrainError("DAgger requires >= 4 training seeds and >= 2 validation seeds")
+    if not tr_set.isdisjoint(va_set):
+        raise RankerTrainError("train_span and val_span overlap (seed leakage forbidden)")
+    if eval_span is not None:
+        ev_start, ev_count = eval_span
+        ev_set = set(range(ev_start, ev_start + ev_count))
+        if not ev_set.isdisjoint(tr_set) or not ev_set.isdisjoint(va_set):
+            raise RankerTrainError("eval_span overlaps train_span or val_span")
+
+    bin_path = Path(corpus_bin)
+    work = Path(work_dir)
+    work.mkdir(parents=True, exist_ok=True)
+
+    def _common_collect_flags(start: int, games: int, out_jsonl: Path) -> list[str]:
+        cmd = [
+            str(bin_path),
+            "collect",
+            "--domain",
+            domain,
+            "--profile",
+            profile,
+            "--start-seed",
+            str(start),
+            "--games",
+            str(games),
+            "--jobs",
+            str(jobs),
+            "--rollout-repeats",
+            str(rollout_repeats),
+            "--out",
+            str(out_jsonl),
+        ]
+        if turns is not None:
+            cmd.extend(["--turns", str(turns)])
+        if horizon is not None:
+            cmd.extend(["--horizon", str(horizon)])
+        return cmd
+
+    val_jsonl = work / "val_expert.jsonl"
+    res_val = runner(_common_collect_flags(va_start, va_count, val_jsonl), check=False)
+    if getattr(res_val, "returncode", 1) != 0:
+        raise RankerTrainError(f"decision_corpus validation collect failed (rc={res_val.returncode})")
+    val_decisions = load_corpus([val_jsonl], domain=domain)
+
+    round_files: list[Path] = []
+    round_summaries: list[dict[str, object]] = []
+    active_ranker_path: Path | None = None
+    best_artifact: dict[str, object] | None = None
+    best_round: int | None = None
+    best_lift = float("-inf")
+    ranker_flag = _ranker_cli_flag_for_domain(domain)
+
+    for r_idx, beta in enumerate(dagger_betas):
+        round_jsonl = work / f"train_round_{r_idx}.jsonl"
+        cmd = _common_collect_flags(tr_start, tr_count, round_jsonl)
+        if active_ranker_path is not None and beta < 1.0:
+            cmd.extend([ranker_flag, str(active_ranker_path), "--dagger-beta", f"{beta:g}"])
+        res_tr = runner(cmd, check=False)
+        if getattr(res_tr, "returncode", 1) != 0:
+            raise RankerTrainError(
+                f"decision_corpus round {r_idx} collect failed (rc={res_tr.returncode})"
+            )
+        round_files.append(round_jsonl)
+        weights_by_round = tuple(
+            round_decay ** (r_idx - j) for j in range(len(round_files))
+        )
+        raw_total = sum(len(load_corpus([p], domain=domain)) for p in round_files)
+        agg_train = load_corpus(
+            round_files,
+            domain=domain,
+            round_weights=weights_by_round,
+            dedup_dagger=True,
+        )
+        model, report = train_and_evaluate(
+            agg_train,
+            val_decisions,
+            domain=domain,
+            objective="listwise",
+            l2_grid=l2_grid,
+            min_payoff_gap=min_payoff_gap,
+            min_margin=min_margin,
+            min_coverage=min_coverage,
+            tune_margin=tune_margin,
+            seed=seed,
+        )
+        report["dagger_round"] = {
+            "round": r_idx,
+            "beta": beta,
+            "round_weights": list(weights_by_round),
+            "raw_decisions": raw_total,
+            "deduped_decisions": len(agg_train),
+            "duplicates_removed": raw_total - len(agg_train),
+            "parent_ranker": str(active_ranker_path) if active_ranker_path else None,
+        }
+        round_ranker_path = work / f"ranker_round_{r_idx}.json"
+        artifact = build_artifact(model, report)
+        gate_ok = bool(report["gate_pass"])
+        val_lift = float(report["val_decisions"]["gated_lift_vs_expert"])  # type: ignore[index]
+        promoted = False
+        if gate_ok or allow_nonimproving:
+            round_ranker_path.write_text(
+                json.dumps(artifact, indent=2) + "\n", encoding="utf-8"
+            )
+        if gate_ok and val_lift >= best_lift - 1e-12:
+            best_lift = val_lift
+            best_round = r_idx
+            best_artifact = artifact
+            active_ranker_path = round_ranker_path
+            promoted = True
+        elif active_ranker_path is None and allow_nonimproving:
+            best_round = r_idx
+            best_artifact = artifact
+            active_ranker_path = round_ranker_path
+
+        round_summaries.append(
+            {
+                "round": r_idx,
+                "beta": beta,
+                "raw_decisions": raw_total,
+                "deduped_decisions": len(agg_train),
+                "gate_pass": gate_ok,
+                "promoted": promoted,
+                "min_margin": model.min_margin,
+                "val_auc": report["val_pairwise"]["auc"],  # type: ignore[index]
+                "val_coverage": report["val_decisions"]["coverage"],  # type: ignore[index]
+                "val_gated_lift": val_lift,
+            }
+        )
+
+    if best_artifact is None:
+        summary_fail = {
+            "domain": domain,
+            "profile": profile,
+            "promoted_round": None,
+            "rounds": round_summaries,
+        }
+        (work / "dagger_summary.json").write_text(
+            json.dumps(summary_fail, indent=2) + "\n", encoding="utf-8"
+        )
+        raise RankerTrainError(
+            "no DAgger round cleared the held-out validation quality gate"
+        )
+
+    dest = Path(out_path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(dest.name + ".tmp")
+    tmp.write_text(json.dumps(best_artifact, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(dest)
+
+    eval_report_path: str | None = None
+    if eval_span is not None:
+        ev_start, ev_count = eval_span
+        ev_out = work / "unseen_eval.json"
+        ev_cmd = [
+            str(bin_path),
+            "eval",
+            "--profile",
+            profile,
+            "--start-seed",
+            str(ev_start),
+            "--games",
+            str(ev_count),
+            "--jobs",
+            str(jobs),
+            ranker_flag,
+            str(dest),
+            "--out",
+            str(ev_out),
+        ]
+        if turns is not None:
+            ev_cmd.extend(["--turns", str(turns)])
+        res_ev = runner(ev_cmd, check=False)
+        if getattr(res_ev, "returncode", 1) != 0:
+            raise RankerTrainError(
+                f"decision_corpus unseen eval failed (rc={res_ev.returncode})"
+            )
+        eval_report_path = str(ev_out)
+
+    summary = {
+        "domain": domain,
+        "profile": profile,
+        "promoted_round": best_round,
+        "best_val_gated_lift": best_lift,
+        "out_ranker": str(dest),
+        "unseen_eval_report": eval_report_path,
+        "rounds": round_summaries,
+    }
+    (work / "dagger_summary.json").write_text(
+        json.dumps(summary, indent=2) + "\n", encoding="utf-8"
+    )
+    return summary
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1516,6 +1986,35 @@ def build_parser() -> argparse.ArgumentParser:
         help="comma-separated L2 penalties for inner seed-grouped CV",
     )
     parser.add_argument(
+        "--tune-margin",
+        action="store_true",
+        help="select listwise min_margin via leak-free training-seed OOF lift maximization",
+    )
+    parser.add_argument(
+        "--round-weights",
+        help="optional comma-separated per-file weights matching --train-data/--data order",
+    )
+    parser.add_argument(
+        "--dedup-dagger",
+        action="store_true",
+        help="deduplicate identical pre-override board states across multi-round DAgger files",
+    )
+    parser.add_argument(
+        "--dagger-betas",
+        help="run multi-round DAgger collection & training with comma-separated betas (e.g. 1.0,0.5,0.25)",
+    )
+    parser.add_argument("--corpus-bin", help="path to compiled decision_corpus binary for --dagger-betas")
+    parser.add_argument("--work-dir", help="working directory for --dagger-betas corpora and round artifacts")
+    parser.add_argument("--profile", default="rhai-5-live", help="Deity profile for --dagger-betas")
+    parser.add_argument("--train-seeds", help="START:COUNT training seed span for --dagger-betas")
+    parser.add_argument("--val-seeds", help="START:COUNT disjoint validation seed span for --dagger-betas")
+    parser.add_argument("--eval-seeds", help="optional START:COUNT disjoint unseen eval seed span")
+    parser.add_argument("--round-decay", type=float, default=0.75, help="geometric recency weight across DAgger rounds")
+    parser.add_argument("--jobs", type=int, default=6, help="worker threads for decision_corpus in --dagger-betas")
+    parser.add_argument("--rollout-repeats", type=int, default=1, help="CRN rollout repeats for --dagger-betas")
+    parser.add_argument("--turns", type=int, help="optional game turn cap for --dagger-betas")
+    parser.add_argument("--horizon", type=int, help="optional rollout horizon override for --dagger-betas")
+    parser.add_argument(
         "--allow-nonimproving",
         action="store_true",
         help="emit a diagnostic artifact even when held-out validation fails the gate",
@@ -1528,6 +2027,58 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
+        l2_grid = tuple(
+            float(tok.strip()) for tok in args.l2_grid.split(",") if tok.strip()
+        )
+        if not l2_grid:
+            raise RankerTrainError("--l2-grid must contain at least one value")
+
+        if args.dagger_betas:
+            if not (args.corpus_bin and args.work_dir and args.train_seeds and args.val_seeds):
+                raise RankerTrainError(
+                    "--dagger-betas requires --corpus-bin, --work-dir, --train-seeds, and --val-seeds"
+                )
+            betas = tuple(
+                float(tok.strip()) for tok in args.dagger_betas.split(",") if tok.strip()
+            )
+            summary = run_dagger_rounds(
+                corpus_bin=args.corpus_bin,
+                work_dir=args.work_dir,
+                out_path=args.out,
+                domain=args.domain,
+                profile=args.profile,
+                train_span=_parse_seed_span(args.train_seeds),
+                val_span=_parse_seed_span(args.val_seeds),
+                eval_span=_parse_seed_span(args.eval_seeds) if args.eval_seeds else None,
+                dagger_betas=betas,
+                round_decay=args.round_decay,
+                jobs=args.jobs,
+                rollout_repeats=args.rollout_repeats,
+                turns=args.turns,
+                horizon=args.horizon,
+                tune_margin=args.tune_margin,
+                min_margin=args.min_margin,
+                min_coverage=args.min_coverage,
+                min_payoff_gap=args.min_payoff_gap,
+                l2_grid=l2_grid,
+                seed=args.seed,
+                allow_nonimproving=args.allow_nonimproving,
+            )
+            if args.json:
+                print(json.dumps(summary, indent=2, sort_keys=True))
+            else:
+                print(
+                    f"DAgger [{args.domain}/{args.profile}]: promoted round {summary['promoted_round']} "
+                    f"(val gated_lift={summary['best_val_gated_lift']:+.4f}) -> {summary['out_ranker']}"
+                )
+            return 0
+
+        round_weights: tuple[float, ...] | None = None
+        if args.round_weights:
+            round_weights = tuple(
+                float(tok.strip()) for tok in args.round_weights.split(",") if tok.strip()
+            )
+
         if args.train_data or args.val_data:
             if not (args.train_data and args.val_data):
                 raise RankerTrainError(
@@ -1537,10 +2088,20 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise RankerTrainError(
                     "do not combine --data with --train-data/--val-data"
                 )
-            train_decisions = load_corpus(args.train_data, domain=args.domain)
+            train_decisions = load_corpus(
+                args.train_data,
+                domain=args.domain,
+                round_weights=round_weights,
+                dedup_dagger=args.dedup_dagger,
+            )
             val_decisions = load_corpus(args.val_data, domain=args.domain)
         elif args.data:
-            all_decisions = load_corpus(args.data, domain=args.domain)
+            all_decisions = load_corpus(
+                args.data,
+                domain=args.domain,
+                round_weights=round_weights,
+                dedup_dagger=args.dedup_dagger,
+            )
             train_decisions, val_decisions = split_by_seed(
                 all_decisions, args.val_fraction
             )
@@ -1548,12 +2109,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise RankerTrainError(
                 "supply --data or both --train-data and --val-data"
             )
-
-        l2_grid = tuple(
-            float(tok.strip()) for tok in args.l2_grid.split(",") if tok.strip()
-        )
-        if not l2_grid:
-            raise RankerTrainError("--l2-grid must contain at least one value")
 
         model, report = train_and_evaluate(
             train_decisions,
@@ -1565,6 +2120,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             min_probability=args.min_probability,
             min_margin=args.min_margin,
             min_coverage=args.min_coverage,
+            tune_margin=args.tune_margin,
             seed=args.seed,
         )
         gate_pass = bool(report["gate_pass"])
