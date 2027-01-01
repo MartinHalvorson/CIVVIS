@@ -3508,6 +3508,8 @@ struct StepTerms {
     amphibious: f64,
     /// `unit_ignores_shores(unit)`, for a unit that embarks.
     ignores_shores: bool,
+    /// `Game::cut_at_the_shore`.
+    cut_at_the_shore: bool,
 }
 
 /// The terms of `Game::unit_base_max_moves_at` that do not read the tile.

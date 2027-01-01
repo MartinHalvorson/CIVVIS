@@ -541,7 +541,7 @@ impl Game {
             climbs_cliffs: self.climbs_cliffs(unit),
             position: self.step_on_tile(unit),
         };
-        let pays_for_shores = walker.terms.amphibious <= 0.0 && !walker.terms.ignores_shores;
+        let cut_at_the_shore = walker.terms.cut_at_the_shore;
 
         roads.begin(tiles.len(), day);
         let zero = roads.zero;
@@ -659,7 +659,7 @@ impl Game {
                 };
                 // No tile leaves a unit more than it would have there after a night, and one
                 // that goes aboard or ashore pays for that out of what it would have there.
-                let left = if shore && pays_for_shores {
+                let left = if shore && cut_at_the_shore {
                     let room = rooms.on(!aboard, || ask_room(index));
                     left.min(room).saturating_sub(cost)
                 } else if left <= cost + ONE_MOVE {
