@@ -254,7 +254,6 @@ def _summarize_idle_gaps(records: list[dict], *, long_gap_s: float = LONG_IDLE_G
         if isinstance(start_ep, (int, float)) and isinstance(finish_ep, (int, float)) and finish_ep >= start_ep:
             spans.append((float(start_ep), float(finish_ep)))
     spans.sort(key=lambda pair: (pair[0], pair[1]))
-    active_s = sum(end - start for start, end in spans)
     gaps: list[float] = []
     prev_end: float | None = None
     for start, end in spans:
@@ -262,7 +261,9 @@ def _summarize_idle_gaps(records: list[dict], *, long_gap_s: float = LONG_IDLE_G
             gaps.append(max(0.0, start - prev_end))
         prev_end = max(prev_end, end) if prev_end is not None else end
     idle_gap_s = sum(gaps)
-    total_s = active_s + idle_gap_s
+    # Parallel games contribute wall time once, even when one spans another.
+    total_s = prev_end - spans[0][0] if prev_end is not None else 0.0
+    active_s = total_s - idle_gap_s
     return {
         "measured_games": len(spans),
         "measured_gaps": len(gaps),
@@ -338,6 +339,8 @@ def recent_screen_activity(
 
             rows = live_status.parse_rows(results_blob.decode("utf-8", "replace"))
             counted = live_status.games(rows)
+            if since:
+                counted = [game for game in counted if launched_from({"tag": game["key"]}, since)]
             newest = sorted(
                 counted,
                 key=lambda game: str(live_status.last_segment(game).get("utc") or ""),
@@ -345,25 +348,43 @@ def recent_screen_activity(
             )[: out["window"]]
             for game in newest:
                 last = live_status.last_segment(game)
-                tag = str(last.get("tag") or game["key"])
-                summary_blob = _git_readonly(repo, "show", f"{ref}:runs/{tag}/summary.json")
-                if summary_blob is None:
+                # As in read_games, the launch owns the deal and the last
+                # segment supplies the finish. A reload can omit the arms.
+                clean_arms: dict[str, str] = {}
+                tags = {str(row.get("tag") or game["key"]) for row in game["runs"]}
+                final_tag = str(last.get("tag") or game["key"])
+                tags.add(game["key"])
+                start = None
+                final = None
+                for tag in sorted(tags, key=lambda t: (live_status.segment(t), t)):
+                    if live_status.segment(tag) > live_status.segment(final_tag):
+                        break
+                    blob = _git_readonly(repo, "show", f"{ref}:runs/{tag}/summary.json")
+                    if blob is None:
+                        continue
+                    try:
+                        summary = json.loads(blob)
+                    except ValueError:
+                        continue
+                    if not isinstance(summary, dict):
+                        continue
+                    if tag == game["key"]:
+                        start = summary.get("started_utc")
+                    if tag == final_tag:
+                        final = summary
+                    arms = summary.get("screen_arms") or {summary.get("screen_gene"): summary.get("screen_arm")}
+                    for rule, arm in arms.items():
+                        if rule and arm in ("on", "off"):
+                            clean_arms.setdefault(str(rule), arm)
+                if final is None:
                     continue
-                try:
-                    summary = json.loads(summary_blob.decode("utf-8", "replace"))
-                except ValueError:
-                    continue
-                arms = summary.get("screen_arms") or (
-                    {summary["screen_gene"]: summary.get("screen_arm")} if summary.get("screen_gene") else {}
-                )
-                clean_arms = {str(k): str(v) for k, v in arms.items() if k and v in ("on", "off")}
-                clean_idle = {str(k): str(v) for k, v in (summary.get("screen_idle") or {}).items()}
+                clean_idle = {str(k): str(v) for k, v in (final.get("screen_idle") or {}).items()}
                 records.append({
                     "tag": game["key"],
                     "arms": clean_arms,
                     "idle": clean_idle,
-                    "started_epoch": _parse_utc_epoch(summary.get("started_utc") or game["key"]),
-                    "finished_epoch": _parse_utc_epoch(summary.get("finished_utc") or str(last.get("utc") or "")),
+                    "started_epoch": _parse_utc_epoch(start or game["key"]),
+                    "finished_epoch": _parse_utc_epoch(final.get("finished_utc") or str(last.get("utc") or "")),
                 })
             out["available"] = True
             out["source"] = f"ref:{ref}"
@@ -1049,9 +1070,11 @@ def plan_refill(
     completed_tags: set[str] = set()
     if retire_completed:
         observed_counts = arm_counts
-        if observed_counts is None and (cache is not None or ref is not None):
+        if observed_counts is None:
             act = recent_screen_activity(cache=cache, ref=ref, repo=repo, window=10000, since=since)
-            observed_counts = act.get("dealt_rules") or {}
+            if not act["available"]:
+                raise ValueError("--retire-completed requires a readable --cache or --ref")
+            observed_counts = act["dealt_rules"]
         if observed_counts:
             for tag, counts in observed_counts.items():
                 n_on = int((counts or {}).get("on", 0))
@@ -1557,7 +1580,7 @@ def main(argv: list[str] | None = None) -> int:
     hl.add_argument("--cache", type=Path, default=None, help="optional local pulled runs cache for idle-streak check (no network)")
     hl.add_argument("--ref", default=None, help="optional local git ledger ref (e.g. refs/remotes/origin/ledger) for idle-streak check")
     hl.add_argument("--window", type=int, default=HEALTH_WINDOW, help=f"newest finished games to inspect (default: {HEALTH_WINDOW})")
-    hl.add_argument("--since", default=None, help="optional UTC day floor when reading --cache")
+    hl.add_argument("--since", default=None, help="first UTC launch day to count from --cache or --ref")
     hl.add_argument("--idle-streak-alert", type=int, default=IDLE_STREAK_ALERT,
                     help=f"idle streak threshold that marks health as idle (default: {IDLE_STREAK_ALERT})")
     hl.add_argument("--top", type=int, default=10, help="number of ranking candidates to include (default: 10)")
@@ -1582,7 +1605,7 @@ def main(argv: list[str] | None = None) -> int:
                     help=f"per-arm ON and OFF sample floor for --retire-completed (default: {DEFAULT_MIN_ARM_GAMES})")
     rf.add_argument("--cache", type=Path, default=None, help="local pulled runs cache for --retire-completed")
     rf.add_argument("--ref", default=None, help="local git ledger ref for --retire-completed")
-    rf.add_argument("--since", default=None, help="optional UTC day floor when counting --cache arm games")
+    rf.add_argument("--since", default=None, help="first UTC launch day to count from --cache or --ref")
     rf.add_argument("--json", action="store_true", help="emit JSON output")
 
     for name, words in (("read", "each dealt rule's effect"), ("power", "games the grade needs against wins")):
