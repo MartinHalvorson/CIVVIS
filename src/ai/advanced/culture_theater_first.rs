@@ -216,6 +216,11 @@ impl AdvancedAi {
     /// (matching `culture_other_campuses_cover_foundation`) or reached Flight,
     /// further Theater Squares are no longer held behind a third Campus.
     pub(super) fn theaters_trail_campuses(g: &Game, pid: usize) -> bool {
+        // Trial only (`TRIAL_PRICE` 8): the seat named `ours` holds no Theater Square
+        // behind a Campus.
+        if g.trial_pays(pid, 8) {
+            return true;
+        }
         let holds = |city: &crate::game::City, family: &str| {
             g.city_has_district_family(city, Name::new(family))
                 || city.queue.iter().any(|item| {

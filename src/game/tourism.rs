@@ -690,7 +690,9 @@ fn at_population(citizens: i32, ten: f64, twenty: f64) -> f64 {
 /// Trial only, set once by `clock_export --price`: what the seat named `ours` in a roster
 /// is handed. 1: no seat answers its Culture race with a refused pact or a war. 2, 3 and 5:
 /// half as much Tourism again, twice, four times. 4: its Tourism counts Open Borders and a
-/// Trade Route with everybody.
+/// Trade Route with everybody. 6: what the three creators' policy cards pay, unslotted.
+/// 7: twice the points for Artists, Musicians and Writers. 8: no Theater Square waits
+/// for a Campus.
 pub static TRIAL_PRICE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 impl Game {
@@ -812,6 +814,7 @@ impl Game {
             "cities": cities.len(), "theaters": theaters, "wonders": wonders,
             "districts": districts, "heads": heads, "citizens": citizens,
             "free_slots": free_slots, "theater_less_with_slot": theater_less_with_slot,
+            "gpp": self.great_person_points_per_turn(pid),
             "gold": player.gold, "policies": player.policies.iter().map(|p| p.as_str()).collect::<Vec<_>>(),
             "buildings": buildings, "works": works, "slots": slots, "sources": sources,
             "tourism": self.tourism_per_turn(pid), "visitors": self.foreign_tourists(pid),
