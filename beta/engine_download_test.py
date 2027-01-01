@@ -69,8 +69,10 @@ WORKER = (HERE / "worker.js").read_text(encoding="utf-8")
 STALL_LINE = "const STALL_MS = 15000;"
 assert STALL_LINE in WORKER, "worker.js no longer names its stall limit as this test expects"
 FAST_WORKER = WORKER.replace(STALL_LINE, "const STALL_MS = 1500;")
-# The response itself, not a `new Response` around its bytes: see above.
-assert "WebAssembly.instantiateStreaming(response, imports)" in WORKER and "new Response(" not in WORKER, \
+# The response itself, not a `new Response` around its bytes: see above. (The
+# one it makes is of an engine's memory, for the browser to keep.)
+assert "WebAssembly.instantiateStreaming(response, imports)" in WORKER and \
+    "new Response(" not in WORKER.replace("new Response(engine.memory.buffer.slice(0))", "", 1), \
     "worker.js must hand the compiler the network's own response, or the browser cannot keep the compiled engine"
 ENGINE = toy_engine()
 ENGINE_VERSION = hashlib.sha256(ENGINE).hexdigest()

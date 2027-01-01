@@ -355,9 +355,12 @@ A visit back draws its world as soon, since the visit before had it made: eight
 seconds after a world plays, a second engine on a thread of its own is asked for
 the opening of a new seed, and the answers are kept in the browser
 (`makeNextWorld` in `shim.js`; Cache Storage, 3.5 MB, one world). It is drawn
-once, by a page of the same build on the same settings, and the engine makes
-that world too, as it does with one of the bank. A visit that finds none, since
-the one before was shorter than that, waits for its engine.
+once, by a page of the same build on the same settings. In a browser that has no
+compiled code for the engine, the memory of the second engine with that world on
+it is kept as well (19 MB, `nextEngineWakes`), and the visit's own engine goes on
+from there (`woken` in `worker.js`). Any other visit's engine makes that world
+too, as it does with one of the bank. A visit that finds no world, since the one
+before was shorter than that, waits for its engine.
 
 **What a start waits for, and in what order.** The engine is four fifths of
 a first visit's bytes and the first frame needs none of it, so the rest is
