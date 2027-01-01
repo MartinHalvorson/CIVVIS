@@ -4,6 +4,9 @@
     home_rankings.py <source_tree>              print the rankings as JSON
     home_rankings.py <source_tree> <page.html>  write them into the page
 
+Home's series records come from the finished games in docs/SERIES.md.
+The site shows them apart from the ladder and the Firaxis video archives.
+
 The rankings stood on the home page until 2026-11-22, when the operator moved
 them to Charts ("move 2 charts on home/ to charts/"): Win Analytics
 (`beta/research.html`) carries one empty slot,
@@ -737,6 +740,76 @@ def videos(source: pathlib.Path) -> dict | None:
     return {"fastest": fastest}
 
 
+#: In display order. The first video of the shared playlist is a Series 2
+#: game. Open it directly, since the playlist also contains discarded games.
+SERIES_PLAYLISTS = {
+    4: "playlist?list=PLc7LyQ8hb0Es",
+    5: "playlist?list=PLStlJHLSl0ZY",
+    3: "playlist?list=PLJHTWO7j-qpY",
+    6: "playlist?list=PLKTlu_X5Laeo",
+    2: "watch?v=O1Krd3ulljA&list=PLFgHzFIVy5gw",
+}
+SERIES_SLOT = page_slot.named("series-data")
+
+
+def series_records(source: pathlib.Path) -> list[dict] | None:
+    """Home's free-for-alls, counted from the lane's game log, including games without a film."""
+    import elo_page
+
+    log = source / "docs" / "SERIES.md"
+    if not log.is_file():
+        return None
+    text = log.read_text(encoding="utf-8")
+    # The comparison table supplies the settings. Follow its column headings
+    # even if another series is added, and never read a score from the prose.
+    settings = {}
+    numbers = []
+    for line in text.splitlines():
+        if line.startswith("| | [Series "):
+            numbers = [int(n) for n in re.findall(r"\[Series (\d+)\]", line)]
+        elif numbers and line.startswith(("| Dates ", "| Players |", "| Map |", "| RHAI level |")):
+            key, *values = [cell.strip() for cell in line.strip("| ").split("|")]
+            if len(numbers) != len(values):
+                raise ValueError(f"Missing or extra series setting in {key}")
+            settings[key.split(" (")[0]] = dict(zip(numbers, values))
+        elif numbers and not line.startswith("|"):
+            break
+
+    games: dict[int, dict[int, str]] = {number: {} for number in SERIES_PLAYLISTS}
+    series = None
+    for line in text.splitlines():
+        if line.startswith("#"):
+            heading = re.fullmatch(r"### Series (\d+)", line.strip())
+            series = int(heading[1]) if heading else None
+        elif series in games and line.startswith("|"):
+            cells = [cell.strip() for cell in line.strip("| ").split("|")]
+            if not cells[0].isdigit():
+                continue
+            game = int(cells[0])
+            winner = re.match(r"(CIVVIS|RHAI)\b", cells[-1])
+            if not winner or game in games[series]:
+                raise ValueError(f"Missing winner or duplicate in Series {series} Game {game}")
+            games[series][game] = winner[1]
+
+    rows = []
+    for number, playlist in SERIES_PLAYLISTS.items():
+        results = games[number]
+        if not results or set(results) != set(range(1, len(results) + 1)):
+            raise ValueError(f"Incomplete game log for Series {number}")
+        level = int(settings["RHAI level"][number].split(",")[0])
+        players = sum(int(n) for n in re.findall(r"\d+", settings["Players"][number]))
+        wins = sum(winner == "CIVVIS" for winner in results.values())
+        rows.append({
+            "series": number, "playlist": "https://www.youtube.com/" + playlist,
+            "ongoing": settings["Dates"][number].startswith("since "),
+            "wins": wins, "losses": len(results) - wins,
+            "level": level, "difficulty": CIV6_RUNGS[level - 1].title(),
+            "stars": elo_page.mod_cheat("rhai-5", level),
+            "players": players, "map": settings["Map"][number].split()[-1],
+        })
+    return rows
+
+
 #: The home page's slot for the Firaxis Civ 6 AI benchmark, over its videos.
 BENCHMARK_SLOT = page_slot.named("home-benchmark")
 #: The files it is worked out from, beside the run ledger.
@@ -837,6 +910,14 @@ def main(argv: list[str]) -> int:
         data = for_page(text, rankings(source))
         text = fill(text, data)
         shown += [name for name, value in data.items() if value] or ["no rankings"]
+    if SERIES_SLOT.search(text):
+        try:
+            records = series_records(source)
+        except (OSError, KeyError, ValueError, IndexError) as error:
+            print(f"home_rankings: cannot read docs/SERIES.md ({error})", file=sys.stderr)
+            records = None
+        text = page_slot.fill(SERIES_SLOT, text, records)
+        shown.append("series records" if records else "no series records")
     # The home page's fastest game, on the page that has its slot.
     if VIDEOS_SLOT.search(text):
         records = videos(source)

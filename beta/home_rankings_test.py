@@ -670,6 +670,67 @@ class HomeRankings(unittest.TestCase):
         self.assertIn("if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button) return;", LANDING)
         self.assertNotIn("innerHTML", LANDING)
 
+    def test_series_follow_finished_games_in_the_lane_even_when_no_video_exists(self):
+        records = home_rankings.series_records(ROOT)
+        self.assertEqual([(r["series"], r["level"], r["stars"], r["players"], r["map"]) for r in records], [
+            (4, 7, 4, 10, "Pangaea"), (5, 6, 3, 10, "Pangaea"), (3, 6, 3, 6, "Continents"),
+            (6, 4, 1, 10, "Pangaea"), (2, 4, 1, 6, "Continents"),
+        ])
+        self.assertEqual([r["series"] for r in records if r["ongoing"]], [5])
+        self.assertEqual([(r["wins"], r["losses"]) for r in records if not r["ongoing"]],
+                         [(0, 3), (9, 1), (3, 0), (11, 0)])
+        log = (ROOT / "docs/SERIES.md").read_text(encoding="utf-8")
+        series = log.split("### Series 5\n")[1].split("### Series 6\n")[0]
+        winners = re.findall(r"^\| \d+ .*?\| (CIVVIS|RHAI)\b", series, re.M)
+        self.assertEqual((records[1]["wins"], records[1]["losses"]), (winners.count("CIVVIS"), winners.count("RHAI")))
+
+        with tempfile.TemporaryDirectory() as scratch:
+            tree = pathlib.Path(scratch)
+            path = tree / "docs" / "SERIES.md"
+            path.parent.mkdir()
+            game = f"| {len(winners) + 1} | build | seed | seats | CIVVIS, Culture, turn 120 (no film) |\n"
+            path.write_text(log.replace(series, series.rstrip() + "\n" + game + "\n"), encoding="utf-8")
+            records[1]["wins"] += 1
+            self.assertEqual(home_rankings.series_records(tree), records)
+            path.write_text(path.read_text(encoding="utf-8").replace(game, game + game), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                home_rankings.series_records(tree)
+
+    def test_home_shows_the_series_above_the_shortcuts_and_links_the_seven_playlists(self):
+        from pages_draw_test import browser, opened
+
+        dev = browser(self)
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "home.html"
+            page.write_text(LANDING, encoding="utf-8")
+            self.assertEqual(home_rankings.main(["home_rankings.py", str(ROOT), str(page)]), 0)
+            rows = json.loads(home_rankings.SERIES_SLOT.search(page.read_text(encoding="utf-8"))[2])
+            for width in (305, 390, 760, 1280):
+                opened(dev, f"{page.as_uri()}?{width}", width, phone=width < 760)
+                shown = dev.evaluate("""(() => {
+                  const s = document.getElementById('series');
+                  return {
+                    fits: s.offsetHeight > 0 && s.getBoundingClientRect().bottom <= document.querySelector('.start-here').getBoundingClientRect().top
+                      && [...s.querySelectorAll('*'), s].every(x => !x.clientWidth || x.scrollWidth <= x.clientWidth + 1),
+                    total: s.querySelector('.series-total').innerText,
+                    records: [...s.querySelectorAll('tbody tr')].map(tr => [
+                      tr.querySelector('b').innerText, tr.querySelector('.series-active').offsetHeight > 0,
+                      ...[...tr.cells].slice(1, 5).map(cell => cell.innerText)]),
+                    links: [...s.querySelectorAll('a[href*="youtube.com"]')].map(a => a.href)
+                  };
+                })()""")
+                self.assertTrue(shown["fits"], width)
+                wins, total = sum(r["wins"] for r in rows), sum(r["wins"] + r["losses"] for r in rows)
+                self.assertEqual(shown["total"], f"{wins} wins in {total} games")
+                self.assertEqual(shown["records"], [
+                    [f"Series {r['series']}", r["ongoing"], f"Lv {r['level']} {r['difficulty']}", "★" * r["stars"],
+                     f"{r['wins']}–{r['losses']}", f"{int(100 * r['wins'] / (r['wins'] + r['losses']) + .5)}%"]
+                    for r in rows])
+                self.assertEqual(shown["links"], ["https://www.youtube.com/" + target for target in (
+                    "playlist?list=PLc7LyQ8hb0Es", "playlist?list=PLStlJHLSl0ZY", "playlist?list=PLJHTWO7j-qpY",
+                    "playlist?list=PLKTlu_X5Laeo", "watch?v=O1Krd3ulljA&list=PLFgHzFIVy5gw",
+                    "playlist?list=PLWcKlP8e8iy4", "playlist?list=PLecirlzIUSSo")])
+
     def test_publishing_keeps_the_featured_video_independent_of_the_single_game_record(self):
         self.assertNotIn('id="home-videos"', LANDING)
         self.assertNotIn("iHlUWPIqr5g", LANDING)
@@ -696,10 +757,10 @@ class HomeRankings(unittest.TestCase):
 
     def test_the_firaxis_benchmark_stands_at_the_bottom_of_tournaments_as_win_analytics_has_it(self):
         # Moved from Home to the bottom of Tournaments on 2026-12-13.
-        # Home opens on the ELO Leaderboard, then the two play modes,
+        # Home opens on the series, then the ELO Leaderboard, play modes,
         # game counts and six videos.
         home_main = LANDING[LANDING.index('<main class="shell">'):LANDING.index("</main>")]
-        self.assertEqual(re.findall(r"<section [^>]*\bid=\"([\w-]+)\"", home_main), ["elo", "games", "watch"])
+        self.assertEqual(re.findall(r"<section [^>]*\bid=\"([\w-]+)\"", home_main), ["series", "elo", "games", "watch"])
         self.assertNotIn('id="bench"', LANDING)
         self.assertNotIn('id="home-benchmark"', LANDING)
 

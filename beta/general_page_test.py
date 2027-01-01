@@ -435,9 +435,9 @@ class Pages(unittest.TestCase):
     def test_home_stacks_six_total_rows_between_elo_and_videos(self):
         main = HOME[HOME.index('<main class="shell">'):HOME.index("</main>")]
         sections = re.findall(r'<section class="[^"]*" id="([^"]+)"', main)
-        # ELO Leaderboard first, then the vertically stacked game-count
+        # Series, ELO Leaderboard, then the vertically stacked game-count
         # rows (five primary rows + one indented subrow), then the six videos.
-        self.assertEqual(sections, ["elo", "games", "watch"])
+        self.assertEqual(sections, ["series", "elo", "games", "watch"])
         games = main[main.index('<section class="home-games"'):main.index("</section>", main.index('<section class="home-games"'))]
         self.assertIn('<section class="home-games" id="games" aria-label="Games played" hidden>', games)
         self.assertIn('<h2 class="res-side-title">Games played</h2>', games)

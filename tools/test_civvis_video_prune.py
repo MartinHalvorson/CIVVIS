@@ -19,6 +19,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent / "ops"))
 
 import civvis_video_prune as pruner  # noqa: E402
+import mac_job  # noqa: E402
 
 DAY = 86400.0
 BIG = pruner.MIN_VIDEO_BYTES
@@ -206,36 +207,40 @@ class Notice(Case):
 
 
 class Install(Case):
-    def launchd(self, code: int = 0):
+    """`mac_job`, which installs this tool and the one for the Trash."""
+
+    def install(self, code: int = 0, branch: str = "main"):
         calls = []
 
         def run(*args):
-            calls.append(args)
+            calls.append(args[0])
             return subprocess.CompletedProcess(args, code if args[0] == "bootstrap" else 0, "", "disabled")
-        return calls, run
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+            done = mac_job.install(self.home, pruner.LABEL, Path(pruner.__file__), pruner.EVERY_SECONDS,
+                                   run, lambda script: branch)
+        return done, calls, err.getvalue(), self.home / f"Library/LaunchAgents/{pruner.LABEL}.plist"
 
-    def test_the_job_runs_a_copy_that_outlives_the_checkout(self):
-        calls, run = self.launchd()
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(pruner.install(self.home, run), 0)
-        plist = self.home / f"Library/LaunchAgents/{pruner.LABEL}.plist"
+    def test_the_job_runs_the_tracked_file(self):
+        done, calls, _, plist = self.install()
+        self.assertEqual((done, calls), (0, ["bootout", "bootstrap"]))
         job = plistlib.loads(plist.read_bytes())
-        program = Path(job["ProgramArguments"][1])
-        self.assertEqual(program.read_bytes(), Path(pruner.__file__).read_bytes())
-        self.assertTrue(str(program).startswith(str(self.home)))
-        shown = subprocess.run([sys.executable, str(program), "--help"], capture_output=True, text=True)
-        self.assertEqual(shown.returncode, 0, shown.stderr)
-        self.assertEqual([c[0] for c in calls], ["bootout", "bootstrap"])
+        self.assertEqual(job["ProgramArguments"][1], str(Path(pruner.__file__).resolve()))
+        self.assertEqual(job["StandardOutPath"], str(self.home / "Library/Logs/civvis-video-prune.log"))
         with contextlib.redirect_stdout(io.StringIO()):
-            pruner.uninstall(self.home, run)
-        self.assertFalse(plist.exists() or program.exists())
+            mac_job.uninstall(self.home, pruner.LABEL, lambda *args: None)
+        self.assertFalse(plist.exists())
+
+    def test_a_task_checkout_installs_nothing(self):
+        for branch in ("agent/m/a/task", ""):
+            done, calls, said, plist = self.install(branch=branch)
+            self.assertEqual((done, calls, plist.exists()), (1, [], False))
+            self.assertIn("holds main", said)
 
     def test_a_job_somebody_switched_off_is_reported_and_not_switched_on(self):
-        calls, run = self.launchd(code=5)
-        with contextlib.redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(pruner.install(self.home, run), 1)
-        self.assertIn("disabled", err.getvalue())
-        self.assertNotIn("enable", [c[0] for c in calls])
+        done, calls, said, _ = self.install(code=5)
+        self.assertEqual(done, 1)
+        self.assertIn("disabled", said)
+        self.assertNotIn("enable", calls)
 
 
 if __name__ == "__main__":

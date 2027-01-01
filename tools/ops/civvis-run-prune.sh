@@ -12,6 +12,7 @@
 # ladder.json — the ladder's memory), or any run a process still has open.
 # Every direct child directory is a run: callers choose their own tags, so a
 # name prefix is not a safe way to distinguish an old game from a legacy run.
+# A file named KEEP in a run's directory keeps that run.
 #
 # ⚠ This removes WHOLE run directories, events.jsonl included. The harness's own
 # retention (civ6_play.prune_old_run_screenshots, #2684) drops only PNGs after
@@ -79,6 +80,7 @@ fi
 
 n=0
 for d in "${old_dirs[@]}"; do
+  [[ -e "$d/KEEP" ]] && continue
   if [[ -n "$(lsof +D "$d" -Fn 2>/dev/null | head -n 1)" ]]; then
     print -r -- "$(stamp) skip in-use $d" >> "$LOG"
     continue
