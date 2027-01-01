@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "recording"))
 import series_video as video  # noqa: E402
+from strategy_roster import AGENT_HANDLES  # noqa: E402
 
 LEADERS = [("LEADER_SHAKA", "CIVILIZATION_ZULU"), ("LEADER_LUDWIG", "CIVILIZATION_GERMANY"), ("LEADER_TRAJAN", "CIVILIZATION_ROME")]
 
@@ -1256,6 +1257,12 @@ class SeriesCards(unittest.TestCase):
         self.assertIsNone(video.series_history(self.ledger.replace("| 2 | b", "| 9 | b"), 5, 3, (1, 1)))
         with self.assertRaisesRegex(ValueError, "score"):
             video.series_history(self.ledger, 5, 3, (2, 0))
+
+    def test_every_strategy_of_the_rotation_is_counted_under_its_name(self):
+        self.assertEqual({key: names[-1] for key, names in video.STRATEGIES.items()}, AGENT_HANDLES)
+        for key, name in AGENT_HANDLES.items():
+            ledger = f"### Series 5\n| 1 | a | 1 | seats | CIVVIS {name}, Science, turn 150 |\n"
+            self.assertEqual(video.series_history(ledger, 5, 2, (1, 0)), [("CIVVIS", key, "Science")])
 
     def test_card_durations_are_part_of_the_chapter_clock(self):
         opening, closing = video.card_pieces(Path("/cards"), self.cards())
