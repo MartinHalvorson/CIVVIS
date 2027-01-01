@@ -8898,7 +8898,7 @@ async function setPace(opts) {
     // The watched browser already asks for the next picture, including
     // while paused. A second, whole map here can overtake a turn between
     // its map and its panels, or land in the middle of an arrow press.
-    const watching = window.__civvisBeta && SPEC && state?.trail && !gameFinished(state) &&
+    const watching = SPEC && state?.trail && window.__civvisBeta && !gameFinished(state) &&
       (change || opts.ms !== undefined);
     const frame = await fetchJSON("/pace", { method: "POST",
       headers: {"Content-Type": "application/json"},
