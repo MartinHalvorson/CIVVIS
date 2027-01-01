@@ -1121,7 +1121,49 @@ do
 	-- One that waits for its graphics card: half of its draw is free.
 	held(6000, function(work) return math.max(1 / 30, 0.012 + work) end)
 	most = held(400, function(work) return math.max(1 / 30, 0.012 + work) end)
-	check("a slow graphics card leaves room", most > 0.015 and most < 0.0185, true)
+	check("a slow graphics card leaves room", most > 0.018 and most < 0.0215, true)
+end
+
+-- A slow computer in the first turn after loading. Most wait for the graphics side: a draw
+-- takes as long with work in it as without. There nearly two thirds of it are used soon. Where
+-- the work does make a draw longer, it is a quarter at most, and that is found in a second.
+do
+	local function slow(...)
+		local h = world()
+		h.unit(1, 11, 1, 5, 5); h.unit(2, 12, 1, 9, 9)
+		h.round()
+		h.work = 10 ^ 9
+		local parts, last = {}, nil
+		for _, part in ipairs({ ... }) do
+			local seconds_, took = part[1], part[2]
+			local draws, work, time, worst, long, since = 0, 0, 0, 0, 0, h.now
+			while h.now - since < seconds_ do
+				local at, dt = h.now, last or took(0)
+				h.draw(dt)
+				local w = h.now - at - dt
+				last = took(w)
+				draws, work, time, worst = draws + 1, work + w, time + last, math.max(worst, last)
+				if last > took(0) * 1.3 then long = long + 1 end
+			end
+			parts[#parts + 1] = { share = work / time, mean = time / draws, worst = worst, long = long }
+		end
+		return parts
+	end
+	local function card(draw) return function(work) return math.max(draw, 0.005 + work) end end
+	local function chip(draw) return function(work) return draw + work end end
+	local p = slow({ 12, card(0.039) }, { 30, card(0.039) })
+	check("the graphics side: a good part at once", p[1].share > 0.25, true)
+	check("then more than half of the time", p[2].share > 0.5 and p[2].share < 0.62, true)
+	check("no draw is longer for it", p[1].worst < 0.0391 and p[2].worst < 0.0391, true)
+	p = slow({ 12, chip(0.039) }, { 120, chip(0.039) })
+	check("the processor: a quarter longer", p[1].mean < 0.039 * 1.26 and p[2].mean < 0.039 * 1.26, true)
+	check("and but one draw more, where a plan begins", p[1].long <= 1 and p[2].long == 0, true)
+	check("there as well it gets on", p[2].share > 0.1, true)
+	-- The same computer with a fan that keeps up again, and then a hot one.
+	p = slow({ 40, card(0.039) }, { 6, card(0.012) }, { 20, card(0.012) }, { 20, card(0.039) })
+	check("a quicker one is not held back for long", p[2].mean < 0.0165, true)
+	check("nor later", p[3].mean < 0.012 * 1.2 and p[3].share > 0.3, true)
+	check("and a slower one is used again", p[4].share > 0.35, true)
 end
 
 -- A game that opened in a later era counts its turns from there.

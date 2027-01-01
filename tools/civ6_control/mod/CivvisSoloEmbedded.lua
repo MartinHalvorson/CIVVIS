@@ -328,9 +328,12 @@ do
 		-- time it takes twice as long until it grows again: a display that waits for
 		-- its beat shows a late draw at once. What was learned holds for the next
 		-- turn as well. Below 45 a second a draw may take a quarter longer, and where
-		-- it waits for the graphics card, half of it is free for this. On such a
-		-- computer every plan made ahead saves the person three times as much.
-		local calm, rough, share, held, hold, hush = nil, 0, 0.003, 0, 4, 0.5;
+		-- it waits for the graphics side, most of it is free for this: on a processor 4.5
+		-- times as slow (2027-01-01) a draw took 39 ms with 24 ms of work in each of them
+		-- and 36 to 39 with none. Every plan made ahead saves the person three times as
+		-- much there, so the share starts with a sixth of a draw and grows by half until
+		-- draws first take longer with it (`sure`), or the computer changes its pace.
+		local calm, rough, share, held, hold, hush, sure = nil, 0, 0.003, 0, 4, 0.5, false;
 		local seen, stretches = {}, 0;
 		local function measure()
 			local sum, late, count = 0, 0, 0;
@@ -351,21 +354,32 @@ do
 			local slow = calm ~= nil and calm > 1 / 45;
 			if resting and #seen >= 25 then
 				local mean, late, count = measure();
-				if count >= 12 then calm, rough, stretches, resting = mean, late / count, 0, false; end
+				if count >= 12 then
+					slow = mean > 1 / 45;
+					if slow and (calm == nil or mean > calm * 1.3 or mean * 1.3 < calm) then
+						share, held, hold, sure = math.max(share, mean / 6), 0, 4, false;
+					end
+					calm, rough, stretches, resting = mean, late / count, 0, false;
+					share = math.min(share, slow and math.min(0.024, calm * 0.6) or 0.010);
+				end
 				seen = {};
 			elseif not resting and #seen > 4 then
 				local mean, late, count = measure();
 				local most = math.max(calm * (slow and 1.25 or 1.15), 0.0115);
+				-- Draws are quicker now than without work before: measure again, for the
+				-- share that fitted in then can be what they wait for now.
+				if slow and count >= 12 and mean < calm * 0.85 then stretches, seen = 6, {}; return; end
 				-- Four late ones of 48 are as many as a whole stretch may have.
 				if late > (rough + 0.05) * 48 or (count >= 12 and mean > most * (#seen >= 49 and 1 or 1.05)) then
-					share, held, hold = math.max(0.0015, share * 0.85), hold, math.min(64, hold * 2);
+					share, held, hold, sure = math.max(0.0015, share * 0.85), hold, math.min(64, hold * 2), true;
 					stretches, seen = stretches + 1, {};
 				elseif #seen >= 49 then
 					stretches, seen = stretches + 1, {};
 					if held > 0 then
 						held = held - 1;
 					elseif count >= 12 then
-						share = math.min(slow and math.min(0.020, calm / 2) or 0.010, share + math.max(0.0005, share / 8));
+						sure = sure or mean > calm * 1.08;
+						share = math.min(slow and math.min(0.024, calm * 0.6) or 0.010, share + math.max(0.0005, share / (slow and not sure and 2 or 8)));
 					end
 				end
 				resting = stretches >= 6;
