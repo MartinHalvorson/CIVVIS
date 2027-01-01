@@ -1392,6 +1392,9 @@ impl AdvancedAi {
         /// disembark units already at sea. Native tournament games leave this
         /// disabled so their recorded ladders stay comparable.
         base.come_ashore => enable_come_ashore, disable_come_ashore;
+        /// Opt-in gene `idle-patrols-rest`: a soldier with nothing to do rests ten turns at
+        /// its post. See `BasicAi::rests_at_its_post`.
+        base.idle_patrols_rest => enable_idle_patrols_rest, disable_idle_patrols_rest;
         /// Price a fogged objective city from its last sighting instead of treating
         /// unseen ground as empty. Native tournament games leave this disabled so
         /// their recorded ladders stay comparable.

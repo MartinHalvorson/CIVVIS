@@ -180,6 +180,11 @@ From that turn on a unit that stays where it is gets no order to skip its turn o
 stand guard either. The end of a rival's turn uses up all moves at once, and in a real
 late game each order took Civ VI about 10 ms on a fast Mac.
 
+A soldier with nothing to do rests ten turns at its post before it walks to the next
+one (`idle-patrols-rest`, on for the rivals of a Single Player game only). Walking on
+every turn, such patrols were a third of all walks from turn 80 on, nearly all with no
+enemy in sight, and each walk is an order that Civ VI carries out in a draw of its own.
+
 While the city-states and barbarians play after the last rival, the first rivals
 already plan the next turn, on a board read for it (`BETWEEN`). A rival with an enemy or
 barbarian within 8 tiles does not: those move first, and in simulated late turns half of
