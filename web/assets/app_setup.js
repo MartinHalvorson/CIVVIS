@@ -190,14 +190,21 @@ function waitForTurnSeek(ms) {
     TURN_SEEK.wake = wake;
   });
 }
+// Ask for a longer return trip only when the visitor actually goes
+// back. The engine also limits it by how much memory the world uses.
+function seekReturnTurns(device) {
+  if (device?.deviceMemory <= 2) return 0;
+  return device?.deviceMemory >= 8 && device.hardwareConcurrency >= 4 && !device.userAgentData?.mobile ? 100 : 30;
+}
 // Rebuilding an earlier turn can take several requests from a distant
 // mark. Finish just that turn, even on Pause. Never show the rebuild.
 async function seekOneTurn(to, seed, mine) {
+  const retain = to < state.turn ? seekReturnTurns(globalThis.navigator) : 0;
   let at;
   do {
     at = await fetchJSON("/seek", {method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({to, most: SEEK_REPLAY_LIMIT})}, 60000);
+      body: JSON.stringify({to, most: SEEK_REPLAY_LIMIT, retain})}, 60000);
     if (!mine() || state?.seed !== seed) return;
     if (at.error) throw new Error(at.error);
     if (at.seed !== seed) return;
