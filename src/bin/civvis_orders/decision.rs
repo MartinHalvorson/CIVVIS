@@ -72,7 +72,7 @@ pub(super) fn decide(
 /// serializing and parsing a diagnostic trace just to recover those actions,
 /// and do not list every legal action twice for a note that nobody reads.
 /// With them comes the board as the plan leaves it.
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 pub(super) fn order_rows(
     mirror_state: &mut LiveMirror,
     ai: &mut AdvancedAi,

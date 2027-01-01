@@ -64,7 +64,7 @@ pub(in super::super) struct Next {
 /// Made on the board that the plan began with, they scored 0.7 +/- 0.3% less.
 pub(in super::super) fn next(
     mirror: &mut LiveMirror,
-    planned: Game,
+    mut planned: Game,
     ai: &AdvancedAi,
     (snapshot, state): (&Snapshot, &StateSnapshot),
     arm: DecisionArm<'_>,
@@ -75,6 +75,8 @@ pub(in super::super) fn next(
     let Some(civic_due) = state.civic_due else {
         return (nexts, orders);
     };
+    // The plan ended the seat's turn there.
+    planned.current = 0;
     let as_it_is = std::mem::replace(&mut mirror.game, planned);
     for civic in [true, false] {
         if civic && !civic_due {
@@ -279,7 +281,7 @@ mod tests {
         comes_next_on(due, also, |_| {})
     }
 
-    /// The same where the plan leaves another board than it began with.
+    /// The same where `plan` changes the board that the plan leaves.
     fn comes_next_on(
         due: Option<bool>,
         also: &[&'static str],
@@ -299,11 +301,13 @@ mod tests {
                 pos: None,
             })
             .collect();
-        let memory = DecisionMemory::default();
-        let mut planned = mirror.game.clone();
+        // The board of a real plan: there it is another player's turn by now.
+        let (mut ai, mut memory) = (agent(), DecisionMemory::default());
+        let (_, mut planned) =
+            order_rows(&mut mirror, &mut ai, &snapshot, &state, ARM, &mut memory);
         plan(&mut planned);
         let told = (&snapshot, &state);
-        let next = next(&mut mirror, planned, &agent(), told, ARM, &memory, &rows);
+        let next = next(&mut mirror, planned, &ai, told, ARM, &memory, &rows);
         let seat = &mirror.game.players[0];
         assert_eq!(seat.civic.as_deref(), Some("craftsmanship"), "as it was");
         assert_eq!(seat.research.as_deref(), Some("pottery"), "as it was");
