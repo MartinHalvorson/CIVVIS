@@ -1,5 +1,6 @@
 use super::*;
 use crate::ai::VictoryTarget;
+use crate::mirror::StateSnapshot;
 use crate::trade_decider::answer::{answer, Answer, Exchange};
 use crate::trade_decider::board::{DealOutcome, IncomingDeal, OutgoingDeal};
 use crate::trade_decider::fixtures::{board, CANADA_T32, OTTOMAN_T32};
