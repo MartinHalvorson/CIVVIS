@@ -3901,6 +3901,29 @@ of the blocks of eight by eight texels that are of one tile and bare (no faster)
 filled in columns 96 pixels wide so that a row's texels are still at hand for the next (no
 faster), and builds for size (10 to 15% slower for 0.2 kilobytes). Every run is in #10062.
 
+## One lookup for a tile's colour and markings (2026-12-31)
+
+The software globe draws opaque ground. Clear three bits in the alpha byte to
+say which tiles have a mark, a tint or a dimmed mark. Zero still means unseen.
+The four-pixel fill can now read the four colours together and put them straight
+on the globe when nothing else shows there. It checks for a shared tile only
+where a mark or tint needs one. Both the vector fill and its JavaScript fallback
+restore opaque alpha before blending.
+
+On the same six inputs captured on turns 11, 58 and 112 of game 7 at two sizes,
+every output byte matched. In V8 the vector fill took 12–19% less time at
+1366×768 and 6% less at 1920×1080. Forcing V8 to use only its first compiler
+(`--liftoff-only`) cost about 4% on five of the six inputs.
+
+In Chrome with graphics acceleration off, fourfold CPU slowdown and two cores
+and 2 GB reported to the page, game 7 played through turn 81 twice each way
+on the same engine. Each pair below gives the two runs. Every turn was drawn.
+
+| Window | Median fill before, ms | After, ms | 80 turns before, s | After, s |
+| --- | --- | --- | --- | --- |
+| 1366×768 | 3.9, 3.9 | 3.0, 3.1 | 5.99, 6.07 | 5.60, 5.64 |
+| 1920×1080 | 15.3, 15.7 | 14.6, 14.7 | 10.33, 10.35 | 10.16, 10.13 |
+
 ## Safari copies the whole canvas (2026-12-23)
 
 Every measurement above this one was made in Chrome. The first ones in WebKit (27.2,
