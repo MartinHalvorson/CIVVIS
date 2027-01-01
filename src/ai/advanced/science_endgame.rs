@@ -52,8 +52,7 @@ impl AdvancedAi {
     /// completed Earth Satellite into an abandoned Moon Landing.
     pub(super) fn science_endgame_production_committed(&self, g: &Game, pid: usize) -> bool {
         self.science_endgame_lane_committed(g, pid)
-            && (self.raced_target() == Some(VictoryTarget::Science)
-                || (self.large_no_barbarians_planning_game(g) && self.victory_target.is_none()))
+            && (self.raced_target() == Some(VictoryTarget::Science))
             && LAUNCHES.iter().any(|project| {
                 g.players[pid].science_projects.contains(*project)
                     || Self::science_project_is_queued(g, pid, project)
