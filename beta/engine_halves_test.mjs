@@ -4,6 +4,7 @@
 // `fetch` sends what a check says, when it says.
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -288,18 +289,46 @@ assert.throws(() => tool.engineOf(Uint8Array.from([...ENGINE.subarray(0, 8), ...
 /// worker.js with a page to talk to. `sends[address]` is what is sent for an
 /// address: the bytes, a status, or a promise of either.
 /// (By a clock that runs `fast` times as fast a line is that much slower.)
-function thread(sends, cached = {}, fast = 1, navigator = {}) {
-  const fetched = [], told = [], waiting = new Map(), made = [];
-  const counted = Object.create(WebAssembly, { compile: { value: (bytes) => { made.push(bytes.length); return WebAssembly.compile(bytes); } } });
+/// Every check is made twice, the second time in a browser where the parts are
+/// brought and their code made on threads of their own (`ASIDE`): `threads` are
+/// those it started, and `above` is the one that started this one. `slow` keeps
+/// the word that the code is made.
+const ASIDE = process.argv.includes("--aside"), COMPILES_LATE = { userAgentData: {}, hardwareConcurrency: 4 };
+function thread(sends, cached = {}, fast = 1, navigator = ASIDE ? COMPILES_LATE : {}, { above = null, slow = null, WorkerToo = Worker => Worker } = {}) {
+  const fetched = above ? above.fetched : [], told = [], waiting = new Map(), made = above ? above.made : [], threads = above ? above.threads : [], codes = above ? above.codes : [], grown = new Map();
+  const counted = Object.create(WebAssembly, { compile: { value: (bytes) => { made.push(grown.get(bytes) || bytes.length); return WebAssembly.compile(bytes); } } });
   const self = {
     location: { href: "https://civvis.test/" }, navigator, crypto: crypto.webcrypto,
     postMessage(message) {
-      if (message.loading) told.push(structuredClone(message.loading));
+      if (above) above.hears(message);
+      else if (message.loading) told.push(structuredClone(message.loading));
       else { waiting.get(message.id)(message); waiting.delete(message.id); }
     },
+    close() { if (above) above.ends(); },
   };
+  class Worker {
+    constructor(href) {
+      assert.equal(href, self.location.href);
+      const its = { does: null, over: false, ended: false };
+      threads.push(its);
+      this.its = its;
+      const hears = async (data) => {
+        // (A module goes to another thread as it is, and nothing that runs does.)
+        structuredClone({ ...data, one: { ...data.one, module: null } });
+        if (slow && data.poked && its.does === "poke") await slow;
+        // What it said before it closed itself is heard, and nothing after it was ended.
+        setTimeout(() => { if (!its.ended) this.onmessage({ data }); });
+      };
+      this.thread = thread(sends, cached, fast, navigator, { slow, above: { fetched, made, threads, codes, hears, ends: () => { its.over = true; } } });
+    }
+    postMessage(data) {
+      this.its.does = Object.keys(data)[0];
+      setTimeout(() => this.thread.say(data));
+    }
+    terminate() { this.its.over = this.its.ended = true; }
+  }
   const context = vm.createContext({
-    self, performance: { now: () => performance.now() * fast }, setTimeout: (run) => setTimeout(run, 1), clearTimeout, TextEncoder, TextDecoder, URL, WebAssembly: counted, AbortController,
+    self, performance: { now: () => performance.now() * fast, timeOrigin: 0 }, setTimeout: (run, ms) => ms === 5000 ? setTimeout(run, 2000).unref() : setTimeout(run, 1), clearTimeout, Worker: WorkerToo(Worker), TextEncoder, TextDecoder, URL, WebAssembly: counted, AbortController,
     Blob, DecompressionStream, Uint8Array, DataView, Map, Response, console,
     async fetch(address, options) {
       const name = String(address).split("?")[0], from = options.cache === "only-if-cached" ? cached : sends;
@@ -310,6 +339,14 @@ function thread(sends, cached = {}, fast = 1, navigator = {}) {
     },
   });
   vm.runInContext(WORKER, context, { filename: "worker.js" });
+  // (One more table, which its code is made by: it counts as the part it is.)
+  const { pokable } = context;
+  context.pokable = (part, start, only) => {
+    const code = pokable(part, start, only);
+    codes.push([part.length, only && [...only], [...code.wants]]);
+    grown.set(code.bytes, part.length);
+    return code;
+  };
   let ids = 0;
   const post = (message) => new Promise((done) => {
     waiting.set(++ids, done);
@@ -322,10 +359,13 @@ function thread(sends, cached = {}, fast = 1, navigator = {}) {
   };
   // A watched world, asked for the turn after this one.
   const after = (turn) => answer("", `/state?have=1:${turn}:0:0`);
-  return { fetched, told, made, post, say, answer, after };
+  return { fetched, told, made, threads, codes, context, post, say, answer, after };
 }
 const parts = (more = {}) => ({ parts: ["first.wasm", "second.wasm"], bytes: [first.length, second.length], turns: [30], held: false, ...more });
 const later = () => { let done; const promise = new Promise((resolve) => { done = resolve; }); return { promise, done }; };
+/// Until the page is told that all of it is in, which another thread says a
+/// moment after the last of it was put to work.
+const allIn = async (one) => { while (!one.told.some((told) => told.held)) await new Promise((done) => setTimeout(done, 5)); };
 const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((done) => setTimeout(done, ms, "waiting"))]);
 
 // The engine plays before its second part has come, and is whole once it has.
@@ -428,6 +468,7 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
     assert.equal(await settled(last), "waiting");
     third.done(c);
     assert.deepEqual([await last, await one.answer(LONG)], [{ k: "C", n: 6 }, { k: "R", n: 7 }], "on the same engine");
+    await allIn(one);
     assert.deepEqual([one.told.filter((told) => told.held), wants(one)], [[{ behind: true, attempt: 0, held: true }], [true, false, true, false]]);
   }
   // The turns before that are spread over the time the next part will take, by
@@ -438,6 +479,7 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
     one.say({ engineHalves: { ...inThree, bytes: [a.length, 2 * a.length, 1], turns: [5, 9] } });
     setTimeout(first_.done, 120, a);
     assert.deepEqual(await one.after(1), { k: "C", n: 1 }, "the first at once");
+    if (ASIDE) await settled(new Promise(() => {}), 5);        // how long the next will be is told right after it
     const began = performance.now(), took = [];
     for (const turn of [2, 3]) { await one.after(turn); took.push(performance.now() - began); }
     // Twice the first's size is 240 ms and more, for the three turns from 2 on:
@@ -523,7 +565,7 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
     d.done(four.files[3]);
     await ended(one);
     assert.deepEqual([(await third).k, (await one.answer(LONG)).k], ["C", "R"]);
-    assert.deepEqual(one.made, soon ? sizes.slice(1) : sizes);
+    assert.deepEqual(one.made.slice(1), soon ? sizes.slice(1) : sizes);
     // A copy is made without the second.
     const { answer: { module, memory } } = await one.post({ fork: "leave" }), copy = thread({});
     assert.equal(module.length, 3);
@@ -532,7 +574,7 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
   }
   const held = thread(Object.fromEntries(names.map((name, at) => [name, four.files[at]])));
   held.say(inFour([1e6, 1, 8e6, 1], { held: true }));
-  assert.deepEqual([await held.after(9), await held.answer(LONG), wants(held), held.made], [{ k: "C", n: 1 }, { k: "R", n: 2 }, [], sizes.slice(1)]);
+  assert.deepEqual([await held.after(9), await held.answer(LONG), wants(held), held.made.slice(1)], [{ k: "C", n: 1 }, { k: "R", n: 2 }, [], sizes.slice(1)]);
   // The third is gone, and the second was not put in: the whole engine.
   const gone = thread({ a: four.files[0], b: four.files[1], c: 404, "engine.wasm": ENGINE });
   gone.say(inFour([1e9, 1, 1, 1]));
@@ -580,7 +622,7 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
     late.done(rest[0]);
     await made(one);
     assert.deepEqual([await one.answer(LONG), one.fetched.map(([name]) => name)], [{ k: "R", n: 8 }, names]);
-    assert.deepEqual(one.made.slice(0, 2), sizes.slice(1, 3), "each is put to work on a slow line");
+    assert.deepEqual(one.made.slice(0, 3), sizes.slice(0, 3), "each is put to work on a slow line");
     // What is said of the file once the world plays is said of all that is to come.
     const after = one.told.slice(one.told.findIndex((told) => told.done) + 1).filter((told) => told.bytes);
     assert.ok(after.every((told) => told.behind && told.of === b.length + c.length + rest.reduce((sum, part) => sum + part.length, 0)));
@@ -610,7 +652,7 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
     sent.to(file.length);
     assert.deepEqual([await world, await first_, done(one), wants(one)], [{ k: "C", n: 1 }, { k: "C", n: 2 }, 1, []]);
     await made(one);
-    assert.deepEqual(one.made.slice(0, 1), [sizes[2]]);
+    assert.deepEqual(one.made.slice(0, 2), [sizes[0], sizes[2]]);
     assert.deepEqual(await one.answer(LONG), { k: "R", n: 3 });
   }
   // The line breaks between two stages: the file is asked for again, and the
@@ -797,6 +839,7 @@ const back = tool.comesBack(engine, Buffer.concat([has, more_])), lies = stretch
     assert.equal(await settled(next), "waiting", "a turn the first part was not made for");
     rest.done(pack(toSecond));
     assert.deepEqual([await next, await one.answer(LONG)], [{ k: "C", n: 3 }, { k: "R", n: 4 }]);
+    await allIn(one);
     assert.deepEqual(one.told.filter((told) => told.held), [{ behind: true, attempt: 0, held: true, patched: true }]);
     assert.deepEqual(one.fetched.filter(([, cache]) => cache === "default").map(([name]) => name), ["to-first", "to-second", "to-third"]);
     // A copy of it plays on.
@@ -818,6 +861,7 @@ const back = tool.comesBack(engine, Buffer.concat([has, more_])), lies = stretch
     assert.equal(await settled(next), "waiting", "a turn the first part was not made for");
     rest.done(four.files[1]);
     assert.deepEqual([await next, await one.answer(LONG)], [{ k: "C", n: 3 }, { k: "R", n: 4 }]);
+    await allIn(one);
     assert.deepEqual(one.told.filter((told) => told.held || told.unpatched), [{ behind: true, attempt: 0, held: true, patched: true }]);
     assert.deepEqual(one.fetched.filter(([, cache]) => cache === "default").map(([name]) => name), ["to-first", ...names]);
   }
@@ -835,6 +879,7 @@ const back = tool.comesBack(engine, Buffer.concat([has, more_])), lies = stretch
     const one = thread({ "to-first": toFirst, "to-second": toSecond, "to-third": toThird, "first.wasm": first, "second.wasm": second, ...sends }, held ?? { "elder.wasm": elder });
     one.say({ engineHalves: parts({ start: start(more) }) });
     assert.deepEqual([await one.answer(), await one.answer(LONG)], [{ k: "C", n: 1 }, { k: "R", n: 2 }]);
+    await allIn(one);
     assert.ok(one.told.some((told) => told.unpatched) && !one.told.some((told) => told.patched));
     assert.deepEqual(one.told.filter((told) => told.held), [{ behind: true, attempt: 0, held: true }]);
   }
@@ -843,6 +888,128 @@ const back = tool.comesBack(engine, Buffer.concat([has, more_])), lies = stretch
     one.say({ engineHalves: parts({ start: start({ versions }) }) });
     assert.deepEqual([await one.answer(), await one.answer(LONG)], [{ k: "C", n: 1 }, { k: "R", n: 2 }]);
     assert.ok(one.told.some((told) => told.behind && told.whole && told.held));
+  }
+}
+
+// The parts brought and their code made on threads of their own ("code made
+// aside"). All that is above is checked so as well, by `--aside`.
+if (ASIDE) {
+  const [a, b, c, d] = four.files, sends = { "a.wasm": a, "b.wasm": b, "c.wasm": c, "d.wasm": d }, names = Object.keys(sends);
+  const said = (more = {}) => ({ engineHalves: { parts: names, bytes: [a.length, b.length, 1e9, 1e9], turns: [3, 5, 7], cut: 2, held: false, ...more } });
+  const does = (one) => one.threads.map((its) => its.does), wants = (one) => one.told.filter((told) => told.wanted !== undefined).map((told) => told.wanted);
+  // One that is in is put to work when its code is made, and the world goes on
+  // meanwhile; or when it can go no further without, and then nobody is told
+  // that anything waits. (`slow` keeps the word that it is made.)
+  for (const at_last of [false, true]) {
+    const slow = later(), third = later(), one = thread({ ...sends, "c.wasm": third.promise }, {}, 1, COMPILES_LATE, { slow: slow.promise });
+    one.say(said());
+    assert.deepEqual([await one.after(1), await settled(new Promise(() => {})), await one.after(2)], [{ k: "C", n: 1 }, "waiting", { k: "C", n: 2 }]);
+    const before = vm.runInContext("behind.turns[0]", one.context);
+    if (!at_last) {
+      slow.done();
+      await settled(new Promise(() => {}), 30);
+    }
+    assert.deepEqual([before, vm.runInContext("behind.turns[0]", one.context)], [3, at_last ? 3 : 5], "the part is put to work once its code is made");
+    third.done(c);
+    assert.deepEqual([await one.after(4), wants(one)], [{ k: "C", n: 3 }, []]);
+    slow.done();
+    await allIn(one);
+    assert.deepEqual([await one.answer(LONG), await one.after(9)], [{ k: "R", n: 4 }, { k: "C", n: 5 }]);
+    assert.deepEqual([does(one), one.fetched.map(([name]) => name)], [["hand", "poke", "poke"], names], "one brings them, and one makes the code of each that is an engine");
+    const [[, , of_b]] = one.codes;
+    assert.deepEqual(one.codes, [[four.parts[1].length, null, of_b], [four.parts[2].length, of_b, of_b]], "the whole engine has what the one before it was found to want");
+  }
+  // (Nor is it the next that lets it go: that is still to come.)
+  {
+    const slow = later(), third = later(), one = thread({ ...sends, "c.wasm": third.promise }, {}, 1, COMPILES_LATE, { slow: slow.promise });
+    one.say(said({ cut: 1, bytes: [a.length, b.length, 1, 1] }));
+    assert.deepEqual([await one.after(1), await settled(new Promise(() => {})), await one.after(4), wants(one)], [{ k: "C", n: 1 }, "waiting", { k: "C", n: 2 }, []]);
+    slow.done();
+    third.done(c);
+    await allIn(one);
+  }
+  // A request that needs all of it waits for the code of none of them, and no
+  // more does a copy or an engine from the beginning.
+  {
+    const slow = later(), one = thread(sends, {}, 1, COMPILES_LATE, { slow: slow.promise });
+    one.say(said());
+    assert.deepEqual([await one.answer(), await one.answer(LONG), await one.answer()], [{ k: "C", n: 1 }, { k: "R", n: 2 }, { k: "C", n: 3 }]);
+    for (const fork of ["leave", "fresh"]) {
+      const other = thread(sends, {}, 1, COMPILES_LATE, { slow: slow.promise });
+      other.say(said());
+      assert.deepEqual(await other.answer(), { k: "C", n: 1 });
+      assert.equal((await other.post({ fork })).ok, true, fork);
+    }
+    slow.done();
+  }
+  // The next is asked for with one that will be passed over, and only then.
+  for (const [bytes, together] of [[[1e9, 2, 3, 4], true], [[a.length, b.length, 1e9, 4], false]]) {
+    const second_ = later(), one = thread({ ...sends, "b.wasm": second_.promise });
+    one.say(said({ bytes, turns: [30, 30, 30] }));
+    await one.answer();
+    await settled(new Promise(() => {}), 30);
+    assert.deepEqual(one.fetched.map(([name]) => name), names.slice(0, together ? 3 : 2));
+    second_.done(b);
+    await allIn(one);
+    assert.deepEqual([one.fetched.map(([name]) => name), await one.answer(LONG)], [names, { k: "R", n: 2 }], "and each once");
+  }
+  // No such thread in a browser that compiles all of it beforehand, on a
+  // computer that runs no more than two, or where there is none to be had. One
+  // that stops before a world plays leaves it to the engine's, and one that
+  // stops later to the whole engine.
+  const none = () => class { constructor() { throw new Error("no thread"); } };
+  const stops = (after) => (Worker) => class extends Worker {
+    constructor(href) { super(href); setTimeout(() => { if (this.its.does !== "hand") return; this.terminate(); this.onerror({ message: "it stopped" }); }, after); }
+  };
+  for (const [navigator, WorkerToo] of [[{}], [{ hardwareConcurrency: 8 }], [{ userAgentData: {}, hardwareConcurrency: 2 }], [{ userAgentData: {} }], [COMPILES_LATE, none], [COMPILES_LATE, stops(0)]]) {
+    const one = thread(sends, {}, 1, navigator, WorkerToo ? { WorkerToo } : {});
+    one.say(said());
+    assert.deepEqual([await one.answer(), await one.answer(LONG)], [{ k: "C", n: 1 }, { k: "R", n: 2 }]);
+    await allIn(one);
+    assert.deepEqual([does(one).filter((what) => what === "hand").length, one.told.some((told) => told.whole)], [WorkerToo && WorkerToo !== none ? 1 : 0, false]);
+  }
+  {
+    const one = thread({ ...sends, "b.wasm": later().promise, "engine.wasm": ENGINE }, {}, 1, COMPILES_LATE, { WorkerToo: stops(60) });
+    one.say(said());
+    assert.deepEqual([await one.answer(), await one.answer(LONG), await one.answer()], [{ k: "C", n: 1 }, { k: "R", n: 2 }, { k: "C", n: 3 }]);
+    assert.match(one.told.find((told) => told.whole).why, /it stopped/);
+  }
+  // What is called: each function the first had not or had less of, the longest
+  // first, or those it is told; on a memory that is empty and stays as small as
+  // it is, which every number it is given lies beyond.
+  const heard = [], { context } = thread({}, {}, 1, {}, { above: { hears: (data) => heard.push(data), codes: [] } }), [start, next, whole_] = four.parts, body = (part, which) => lengths(part)[which];
+  const bodyOf = (part, which) => {
+    const code = new Reader(part, sections(part).find((one) => one.id === 10).from);
+    code.number();
+    for (; ; which--) { const size = code.number(); if (!which) return part.subarray(code.at, code.at + size); code.at += size; }
+  };
+  assert.equal(four.parts.length, 4);
+  const changed = [...lengths(start).keys()].filter((which) => !Buffer.from(bodyOf(start, which)).equals(Buffer.from(bodyOf(next, which)))), { wants: found, bytes, first: of_first } = context.pokable(next, start, null), takes = [...of_first];
+  assert.ok(changed.length > 1 && changed.length < lengths(start).length, String(changed));
+  assert.deepEqual([...found], changed);
+  assert.ok(WebAssembly.validate(bytes));
+  assert.deepEqual(takes.map(({ kind }) => kind).sort(), WebAssembly.Module.imports(new WebAssembly.Module(next)).map(({ kind }) => kind).sort());
+  for (const [part, only, count] of [[next, null, changed.length], [whole_, [...found], changed.length], [whole_, [changed[0]], 1]]) {
+    const code = context.pokable(part, start, only), runs = await alone(start), { pokes, ...others_ } = await alone(code.bytes, { first: runs }), plain_ = await alone(part, { first: runs });
+    assert.equal(pokes.length, count);
+    assert.deepEqual(Object.keys(others_), Object.keys(plain_), "nothing else is another");
+    const order = Array.from({ length: count }, (_, at) => body(part, Number(pokes.get(at).name)));
+    assert.deepEqual(order, [...order].sort((one, other) => other - one));
+  }
+  {
+    const seen = [], called = [], given = [];
+    context.WebAssembly = Object.create(WebAssembly, { instantiate: { value: async (module, { first: has_ }) => {
+      seen.push(has_);
+      const { exports } = await WebAssembly.instantiate(module, { first: has_ });
+      return { exports: { pokes: { length: exports.pokes.length, get: (at) => (...numbers) => { called.push(at); given.push(...numbers); return exports.pokes.get(at)(...numbers); } } } };
+    } } });
+    await context.poke({ module: new WebAssembly.Module(bytes), first: of_first });
+    const memory = Object.values(seen[0]).find((one) => one instanceof WebAssembly.Memory), end = memory.buffer.byteLength;
+    assert.deepEqual(heard.map(({ poked }) => poked), [true]);
+    assert.deepEqual(called, changed.map((_, at) => at), "each once, whatever becomes of the one before it");
+    assert.ok(given.length && given.every((one) => one === String(end)));
+    assert.throws(() => memory.grow(1), RangeError);
+    assert.deepEqual(Object.values(seen[0]).filter((one) => one instanceof WebAssembly.Global).map((one) => Number(one.value) <= 0), takes.filter(({ kind }) => kind === "global").map(() => true), "its stack is at 0, or below");
   }
 }
 
@@ -1071,3 +1238,7 @@ const back = tool.comesBack(engine, Buffer.concat([has, more_])), lies = stretch
 }
 
 console.log("the engine's parts: the same answers, before the others have come, while they are waited for and after; and the engine again");
+
+// And all of it again in a browser where the parts are brought aside.
+// (Ended after a minute, or one that waits for ever would outlive this.)
+if (!ASIDE) process.exitCode = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--aside"], { stdio: "inherit", timeout: 60000 }).status ?? 1;

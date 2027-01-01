@@ -72,11 +72,11 @@ def recorded_turns(run: Path) -> list[int]:
     return sorted(turns)
 
 
-def board_turns(events: Path) -> list[int]:
-    """The worker reads the last state of each requested turn, including replans."""
+def board_frames(events: Path) -> dict[int, int]:
+    """The last frame of each turn in the complete file, excluding terminal boards."""
     if not events.is_file():
-        return []
-    turns: set[int] = set()
+        return {}
+    frames = {}
     with events.open("rb") as stream:
         for line in stream:
             if b'"state"' not in line:
@@ -91,10 +91,15 @@ def board_turns(events: Path) -> list[int]:
             if type(turn) is not int or turn < 0:
                 continue
             if event.get("terminal_snapshot"):
-                turns.discard(turn)
+                frames.pop(turn, None)
             else:
-                turns.add(turn)
-    return sorted(turns)
+                frames[turn] = event.get("frame") or 0
+    return frames
+
+
+def board_turns(events: Path) -> list[int]:
+    """The worker reads the last state of each requested turn, including replans."""
+    return sorted(board_frames(events))
 
 
 def whole_games(root: Path, games: int, *, from_events: bool = False) -> list[tuple[Path, list[int]]]:

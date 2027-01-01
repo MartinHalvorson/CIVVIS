@@ -205,8 +205,8 @@ export CARGO_ENCODED_RUSTFLAGS="$(engine_flags ${inline_args[@]+"${inline_args[@
 # Which code a game runs, and how often, from two games played in an engine
 # that counts (tools/engine_profile.py). Told that, the compiler makes an
 # engine that takes 7% less time and is 13% smaller, and it plays the same
-# games. It is made once a day, apart from any publish
-# (engine-profile-auto-daily), of the tree and with the command below.
+# games. It is made every two hours, apart from any publish
+# (engine-profile-auto-2h), of the tree and with the command below.
 if [ -n "$profile_out" ]; then
   [ -n "$commit_ref" ] || { echo "--make-engine-profile needs --commit: it writes to the tree it compiles" >&2; exit 2; }
   python3 "$repo_root/tools/engine_profile.py" make --tree "$engine_tree" --out "$profile_out" -- "${engine_build[@]}"

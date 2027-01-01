@@ -68,7 +68,8 @@ mod embedded_history;
 mod embedded_search;
 #[cfg(target_arch = "wasm32")]
 pub use embedded_history::{
-    compact_embedded_history, embedded_cached_state, embedded_ledger_state,
+    compact_embedded_history, embedded_cached_state, embedded_cached_state as cached_ledger_state,
+    embedded_ledger_state, embedded_ledger_state as ledger_state,
 };
 mod era_history;
 pub use era_history::EraClock;
@@ -89,6 +90,10 @@ mod odd_rows;
 mod plot_index;
 mod previewed_cards;
 mod products;
+#[cfg(not(target_arch = "wasm32"))]
+mod receipt_states;
+#[cfg(not(target_arch = "wasm32"))]
+pub use receipt_states::{cached_ledger_state, ledger_state};
 mod royal_society;
 pub use great_people_used::UsedGreatPeople;
 pub use native_builder_denials::BuilderWorkVerb;
@@ -1135,6 +1140,9 @@ struct EventsRead {
     /// only if it independently read the same bytes and asked for the same
     /// turn. Do not retain an `Rc` of the log just to identify this prefix.
     requested_state: Option<RequestedStateDecode>,
+    /// Allocated only for a native reader that verifies previous orders.
+    #[cfg(not(target_arch = "wasm32"))]
+    receipt_states: Option<receipt_states::Recent>,
 }
 
 struct RequestedStateDecode {
@@ -1269,6 +1277,8 @@ pub fn append_embedded_board(path: &std::path::Path, lines: &str, reset: bool, t
                 prizes: None,
                 dedications: Default::default(),
                 requested_state: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                receipt_states: None,
             });
         }
         slot.as_mut().unwrap().append(lines, turn);
@@ -1387,6 +1397,8 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             prizes: None,
             dedications: Default::default(),
             requested_state: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            receipt_states: None,
         })
     });
     Ok(text)
@@ -1880,7 +1892,8 @@ fn requested_state(raw: &str, turn: u32) -> Option<((usize, usize), StateSnapsho
             #[cfg(target_arch = "wasm32")]
             let state = embedded_history::read_requested(raw, (start, end), turn)?;
             #[cfg(not(target_arch = "wasm32"))]
-            let state = event_board(&raw[start..end]).filter(|s| s.turn == turn)?;
+            let state = receipt_states::read_requested(raw, (start, end), turn)
+                .filter(|s| s.is_state_event)?;
             Some(((start, end), state))
         })
 }
@@ -4189,10 +4202,22 @@ pub fn state_from_json(line: &str) -> serde_json::Result<StateSnapshot> {
 }
 
 fn state_from_text(line: &str) -> serde_json::Result<StateSnapshot> {
-    let value: serde_json::Value = serde_json::from_str(line)?;
+    state_from_value(line, serde_json::from_str(line)?, |_| {})
+}
+
+/// Only a strict decode is evidence for the order ledger. The planner
+/// can also use a recovered board and attaches its own diagnostics.
+fn state_from_value(
+    line: &str,
+    value: serde_json::Value,
+    on_exact: impl FnOnce(&StateSnapshot),
+) -> serde_json::Result<StateSnapshot> {
     let mut schema_gaps = state_schema_gaps(&value);
     let mut state = match serde_json::from_value::<StateSnapshot>(value) {
-        Ok(state) => state,
+        Ok(state) => {
+            on_exact(&state);
+            state
+        }
         Err(error) => {
             let (state, odd) = odd_rows::read::<StateSnapshot>(line, "state").ok_or(error)?;
             schema_gaps.extend(odd.iter().map(|name| format!("schema:odd state.{name}")));
