@@ -749,6 +749,7 @@ SERIES_PLAYLISTS = {
     6: "playlist?list=PLKTlu_X5Laeo",
     2: "watch?v=O1Krd3ulljA&list=PLFgHzFIVy5gw",
 }
+SERIES_SETTINGS = {"none": "Firaxis Defaults", "BBG, BBM, MPH": "CPL FFA"}
 SERIES_SLOT = page_slot.named("series-data")
 
 
@@ -767,11 +768,11 @@ def series_records(source: pathlib.Path) -> list[dict] | None:
     for line in text.splitlines():
         if line.startswith("| | [Series "):
             numbers = [int(n) for n in re.findall(r"\[Series (\d+)\]", line)]
-        elif numbers and line.startswith(("| Dates ", "| Players |", "| Map |", "| RHAI level |")):
+        elif numbers and line.startswith("|") and not line.startswith("|---"):
             key, *values = [cell.strip() for cell in line.strip("| ").split("|")]
             if len(numbers) != len(values):
                 raise ValueError(f"Missing or extra series setting in {key}")
-            settings[key.split(" (")[0]] = dict(zip(numbers, values))
+            settings[key] = dict(zip(numbers, values))
         elif numbers and not line.startswith("|"):
             break
 
@@ -799,13 +800,18 @@ def series_records(source: pathlib.Path) -> list[dict] | None:
         level = int(settings["RHAI level"][number].split(",")[0])
         players = sum(int(n) for n in re.findall(r"\d+", settings["Players"][number]))
         wins = sum(winner == "CIVVIS" for winner in results.values())
+        dates = settings["Dates"][number]
+        release = settings["RHAI release"][number]
         rows.append({
             "series": number, "playlist": "https://www.youtube.com/" + playlist,
-            "ongoing": settings["Dates"][number].startswith("since "),
+            "ongoing": dates.startswith("since "), "dates": dates.replace("since ", "Since "),
+            "version": settings["CIVVIS base releases"][number],
+            "release": release, "opponentVersion": re.sub(r" \([^)]*\)", "", release).replace(" Beta, ", " / "),
             "wins": wins, "losses": len(results) - wins,
             "level": level, "difficulty": CIV6_RUNGS[level - 1].title(),
             "stars": elo_page.mod_cheat("rhai-5", level),
             "players": players, "map": settings["Map"][number].split()[-1],
+            "settings": SERIES_SETTINGS[settings["League mods"][number]],
         })
     return rows
 
