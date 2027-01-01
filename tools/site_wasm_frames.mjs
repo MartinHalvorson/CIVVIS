@@ -7,6 +7,12 @@
 //   curl -o /tmp/civvis.wasm https://www.civvis.ai/test/civvis.wasm
 //   node tools/site_wasm_frames.mjs /tmp/civvis.wasm --turns 100 --seed 7
 //   node tools/site_wasm_frames.mjs /tmp/civvis.wasm --turns 200 --split
+//   node tools/site_wasm_frames.mjs /tmp/civvis.wasm --turns 100 --arrows --paths 5 --rewind 100
+//
+// `--arrows` uses tile sight and one turn of unit paths as on the page.
+// `--rewind 30` or `--rewind 100` adds a longer round trip as on a
+// smaller or larger machine. `--paths N` chooses a longer preview.
+// With no options the workload stays comparable to earlier profiles.
 //
 // By hand only: it needs a built or downloaded module, and a CI runner's clock
 // is not a laptop's. Compare two modules with the same seed, in both orders,
@@ -41,12 +47,24 @@ const flag = (name, fallback) => {
   return at >= 0 && args[at + 1] !== undefined ? Number(args[at + 1]) : fallback;
 };
 if (!file) {
-  console.error("usage: site_wasm_frames.mjs civvis.wasm [--turns N] [--seed N] [--split] [--warm]");
+  console.error("usage: site_wasm_frames.mjs civvis.wasm [--turns N] [--seed N] [--split] [--warm] [--arrows] [--paths 1..5] [--rewind 30|100]");
   process.exit(2);
 }
 const TURNS = flag("--turns", 100);
 const SEED = flag("--seed", 7);
 const SPLIT = args.includes("--split");
+const REWIND = flag("--rewind", args.includes("--rewind") ? NaN : 0);
+if (args.includes("--rewind") && ![30, 100].includes(REWIND)) {
+  console.error("--rewind needs 30 or 100");
+  process.exit(2);
+}
+const ARROWS = args.includes("--arrows") || REWIND > 0;
+const PATHS = flag("--paths", args.includes("--paths") ? NaN : 1);
+if (!Number.isInteger(PATHS) || PATHS > 5 || PATHS < 1) {
+  console.error("--paths needs a number from 1 to 5");
+  process.exit(2);
+}
+const view = ARROWS || args.includes("--paths") ? `&sight=tiles&paths=${PATHS}` : "";
 const WARM = args.includes("--warm");
 const BANDS = [[1, 10], [11, 25], [26, 50], [51, 75], [76, 100], [101, 150], [151, 200], [201, Infinity]];
 
@@ -57,7 +75,7 @@ function session() {
   const { exports } = new WebAssembly.Instance(module_, {});
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
-  return (method, path, body) => {
+  const ask = (method, path, body) => {
     const request = encoder.encode(JSON.stringify({ method, path, body: body ?? "", seed: SEED }));
     const at = exports.civvis_alloc(request.length);
     new Uint8Array(exports.memory.buffer, at, request.length).set(request);
@@ -67,12 +85,13 @@ function session() {
     exports.civvis_free(answer, length + 4);
     return text;
   };
+  return {ask, memory: exports.memory};
 }
 
 function play(label) {
-  const ask = session();
+  const {ask, memory} = session();
   ask("POST", "/pace", JSON.stringify({ ms: 0, paused: false }));
-  let state = JSON.parse(ask("GET", "/state?painted=&viewer=h&think=0"));
+  let state = JSON.parse(ask("GET", `/state?painted=&viewer=h&think=0${view}`));
   const seed = state.seed;
   let cursor = state.ai_reasoning?.cursor ?? 0;
   const held = (st) => `${seed}:${st.turn}:${st.finished ? 1 : 0}:${st.frame_sequence}`;
@@ -82,7 +101,7 @@ function play(label) {
   while (state.turn <= TURNS && !state.finished) {
     const band = bands[BANDS.findIndex(([first, last]) => state.turn >= first && state.turn <= last)];
     const before = performance.now();
-    const text = ask("GET", `/state?painted=&viewer=h&have=${held(state)}&think=${cursor}`);
+    const text = ask("GET", `/state?painted=&viewer=h&have=${held(state)}&think=${cursor}${view}`);
     band.frame += performance.now() - before;
     const next = JSON.parse(text);
     if (next.turn === state.turn && next.frame_sequence === state.frame_sequence) {
@@ -96,7 +115,7 @@ function play(label) {
     if (SPLIT) {
       ask("POST", "/pace", JSON.stringify({ ms: 0, paused: true }));
       const again = performance.now();
-      ask("GET", `/state?painted=&viewer=h&have=${held(next)}&think=${cursor}`);
+      ask("GET", `/state?painted=&viewer=h&have=${held(next)}&think=${cursor}${view}`);
       band.document += performance.now() - again;
       ask("POST", "/pace", JSON.stringify({ ms: 0, paused: false }));
     }
@@ -120,6 +139,47 @@ function play(label) {
         `, ${per(band.bytes / 1024)} KB, ${per(band.units)} units, ${per(band.cities)} cities, ${band.frames} frames`,
     );
   });
+  if (ARROWS) {
+    const mib = () => (memory.buffer.byteLength / 1048576).toFixed(1);
+    const before = mib();
+    arrows(ask, state, held, cursor);
+    if (REWIND) console.log(`  WebAssembly memory including the save checks: ${before} MiB before, ${mib()} MiB after`);
+  }
+}
+
+// Time the steps the buttons send, with a state read for every single
+// turn. Exclude the saves and comparisons from both clocks. A win can
+// happen within a round, so only test a return to an open turn.
+function arrows(ask, state, held, cursor) {
+  if (state.finished || state.turn < 2) throw new Error("--arrows needs an open turn after the first");
+  const at = state.turn, paths = JSON.stringify(state.unit_future_paths);
+  const save = ask("GET", "/save");
+  if (REWIND >= at) throw new Error(`--rewind ${REWIND} needs at least ${REWIND} turns of play`);
+  for (const steps of REWIND ? [1, 10, REWIND] : [1, 10]) {
+    if (steps >= at) continue;
+    const times = [];
+    for (const by of [-1, 1]) {
+      const start = performance.now();
+      for (let i = 0; i < steps; i++) {
+        const to = state.turn + by;
+        let reply;
+        do {
+          const last = reply?.turn ?? 0;
+          reply = JSON.parse(ask("POST", "/seek", JSON.stringify({ to, most: 4, retain: by < 0 ? REWIND : 0 })));
+          if (reply.error || reply.finished || (!reply.done && reply.turn <= last))
+            throw new Error(reply.error || `could not reach turn ${to}`);
+        } while (!reply.done);
+        state = JSON.parse(ask("GET", `/state?painted=&viewer=h&have=${held(state)}&think=${cursor}${view}&seek=1`));
+        if (state.turn !== to || state.unit_future_turns !== PATHS)
+          throw new Error(`expected turn ${to} with ${PATHS} turns of paths`);
+        cursor = state.ai_reasoning?.cursor ?? cursor;
+      }
+      times.push((performance.now() - start).toFixed(1));
+    }
+    if (state.turn !== at || ask("GET", "/save") !== save || JSON.stringify(state.unit_future_paths) !== paths)
+      throw new Error(`different world or unit paths on return to turn ${at}`);
+    console.log(`  ${steps} back in ${times[0]} ms, forward in ${times[1]} ms, same save and paths at turn ${at}`);
+  }
 }
 
 play("cold");

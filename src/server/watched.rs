@@ -30,6 +30,8 @@ use crate::simultaneous::SimultaneousCensus;
 
 /// A mark is taken on every turn this divides, counted from the first.
 const STRIDE: u32 = 5;
+/// Ten steps and room for the engine to have read ahead.
+const RECENT_TURNS: usize = 12;
 /// This many marks up to the turn on the table are kept at [`STRIDE`], wherever
 /// in the game that is, so going back a turn at a time plays few of them again.
 const DENSE_MARKS: usize = 4;
@@ -64,6 +66,9 @@ pub(super) struct Trail {
     eras: Vec<(u32, usize)>,
     /// The turns whose results the game was played on past, oldest first.
     results: Vec<u32>,
+    /// Only rejoin a replay to the previous line from a mark taken
+    /// after the last change to the world or the agents.
+    changed: u32,
     preview: Option<Box<UnitPreview>>,
     recent: Recent,
 }
@@ -75,6 +80,9 @@ pub(super) struct Trail {
 struct Recent {
     past: VecDeque<Box<Round>>,
     future: VecDeque<Box<Round>>,
+    /// On a long rewind the steps already taken lie beyond the mark
+    /// being replayed. They cannot be used until its last round is known.
+    beyond: VecDeque<Box<Round>>,
     partial: bool,
 }
 
@@ -103,15 +111,38 @@ impl Recent {
         // Leave headroom for the live world, the older marks and the next
         // frame. Linear memory can grow but never shrinks.
         match memory_in_use().unwrap_or(0) >> 20 {
-            0..=255 => 12,
+            0..=255 => RECENT_TURNS,
             256..=383 => 4,
             _ => 0,
+        }
+    }
+
+    /// Space for the return trip, only when the visitor actually goes
+    /// back. Leave room for a read ahead and five turns of paths. As the
+    /// heap fills, let go of the far end before the usual limits kick in.
+    fn return_limit(asked: &Value, mib: usize) -> usize {
+        let (turns, ceiling): (usize, usize) = match asked["retain"].as_u64() {
+            Some(100) => (100, 250),
+            Some(30) => (30, 144),
+            _ => return 0,
+        };
+        (turns + 7).min(ceiling.saturating_sub(mib) * 6)
+    }
+
+    /// Keep the opening before the preview moves past it or is let go.
+    fn keep(&mut self, preview: &UnitPreview, game: &Game, journal: &Journal) {
+        if preview.opened && !self.partial && self.future.len() < Self::limit() {
+            let before = self.future.back().map_or(game, |round| &round.game);
+            if let Some(round) = preview.round(before, journal) {
+                self.future.push_back(round);
+            }
         }
     }
 
     fn clear(&mut self) {
         self.past.clear();
         self.future.clear();
+        self.beyond.clear();
     }
 }
 
@@ -139,15 +170,31 @@ struct UnitPreview {
 
 impl UnitPreview {
     fn new(session: &Session) -> Option<Self> {
-        let mut game = session.game.clone();
+        // A return trip can leave several complete rounds between the
+        // table and the end of its paths. Only play what lies beyond.
+        let future = &session.trail.recent.future;
+        let (game, seats, census, journal) = match future.back() {
+            Some(last) => (&last.game, &last.seats, &last.census, &last.journal),
+            None => (
+                &session.game,
+                &session.ais,
+                &session.simultaneous_census,
+                &session.journal,
+            ),
+        };
+        let mut game = game.clone();
         game.chronicle.unit_move_trails = Default::default();
-        let journal = session.journal.branch();
+        let journal = journal.branch();
         Some(Self {
             game,
-            seats: seated(&session.ais, &journal)?,
-            census: session.simultaneous_census.clone(),
+            seats: seated(seats, &journal)?,
+            census: census.clone(),
             journal,
-            paths: VecDeque::new(),
+            paths: future
+                .iter()
+                .flat_map(|round| &round.paths)
+                .cloned()
+                .collect(),
             said: VecDeque::new(),
             opened: false,
         })
@@ -284,11 +331,33 @@ impl Session {
             return;
         };
         let span = span.min(5);
+        let beyond = std::mem::take(&mut self.trail.recent.beyond);
         if span == 0 || !self.keeps_trail() || self.game.is_finished() {
             self.trail.preview = None;
             return;
         }
         let now = (self.game.turn, self.game.current);
+        // A backwards step from X to X-1 may have had to start at a
+        // mark. Its first turn of paths plays back to X. Only then are
+        // the saved rounds from X+1 onwards consecutive with the table.
+        if beyond
+            .front()
+            .is_some_and(|first| now.0.checked_add(2) == Some(first.game.turn))
+            && self.trail.recent.future.is_empty()
+            && !self.trail.recent.partial
+        {
+            self.preview_until((now.0 + 1, 0));
+            if let Some(next) = self
+                .trail
+                .preview
+                .as_ref()
+                .and_then(|p| p.round(&self.game, &self.journal))
+            {
+                self.trail.preview = None;
+                self.trail.recent.future.push_back(next);
+                self.trail.recent.future.extend(beyond);
+            }
+        }
         let end = (now.0.saturating_add(span), now.1);
         let future = &self.trail.recent.future;
         if future
@@ -317,13 +386,7 @@ impl Session {
             // Longer paths cross several openings. Save each one just
             // before playing past it, so a five-turn view still plays
             // only one new round when the table advances.
-            let recent = &mut self.trail.recent;
-            if preview.opened && !recent.partial && recent.future.len() < Recent::limit() {
-                let before = recent.future.back().map_or(&self.game, |round| &round.game);
-                if let Some(round) = preview.round(before, &self.journal) {
-                    recent.future.push_back(round);
-                }
-            }
+            self.trail.recent.keep(preview, &self.game, &self.journal);
             let at = preview.cursor();
             Self::play_seat(
                 &mut preview.game,
@@ -401,7 +464,12 @@ impl Session {
         self.journal
             .join(&round.journal, round.thoughts.iter().cloned(), round.cut);
         let recent = &mut self.trail.recent;
-        let limit = Recent::limit();
+        // Across a gap one replay covers the whole interval between
+        // marks, even when the page asks for it in several pieces.
+        let limit = match Recent::limit() {
+            RECENT_TURNS if !recent.beyond.is_empty() => COARSE_STRIDE as usize,
+            normal => normal,
+        };
         if !recent.partial && limit != 0 {
             while recent.past.len() >= limit {
                 recent.past.pop_front();
@@ -429,6 +497,7 @@ impl Session {
     pub(super) fn trail_seat(&mut self) {
         self.trail_begins();
         self.trail.recent.future.clear();
+        self.trail.recent.beyond.clear();
         self.trail.recent.partial = true;
     }
 
@@ -483,6 +552,9 @@ impl Session {
         self.trail.recent.clear();
         self.trail.preview = None;
         let turn = self.game.turn;
+        if !self.trail.marks.is_empty() {
+            self.trail.changed = self.trail.changed.max(turn);
+        }
         self.trail.marks.retain(|mark| mark.turn <= turn);
         self.trail.eras.retain(|(first, _)| *first <= turn);
     }
@@ -493,6 +565,7 @@ impl Session {
         self.trail.preview = None;
         // Coming back across this turn must stop at the original result.
         self.trail.recent.partial = true;
+        self.trail.changed = self.trail.changed.max(self.game.turn);
         self.trail.results.push(self.game.turn);
     }
 
@@ -605,9 +678,31 @@ impl Session {
             Goal::Turn(to) if turn.checked_add(1) == Some(to) => self.take_turn_ahead(),
             _ => false,
         };
-        if !exchanged {
+        if back && exchanged {
+            // An exchange adds no worlds. Keep the rounds just rebuilt
+            // until another gap needs space, even if that rebuild made
+            // the heap grow. Always allow ten steps and their previews.
+            let limit = Recent::return_limit(asked, 0).max(RECENT_TURNS + 5);
+            self.trail.recent.future.truncate(limit);
+        } else if !exchanged {
             if let Some(at) = nearest.filter(|at| back || self.trail.marks[*at].turn > turn) {
+                let retain = Recent::return_limit(asked, memory_in_use().unwrap_or(0) >> 20);
+                let mark = &self.trail.marks[at];
+                let recent = &mut self.trail.recent;
+                let beyond = if retain > RECENT_TURNS
+                    && matches!(goal, Goal::Turn(to) if to.checked_add(1) == Some(turn))
+                    && !recent.partial
+                    && !self.game.is_finished()
+                    && mark.turn > self.trail.changed
+                    && mark.seats.iter().all(Option::is_some)
+                {
+                    recent.future.truncate(retain - 1);
+                    std::mem::take(&mut recent.future)
+                } else {
+                    VecDeque::new()
+                };
                 self.trail_take(at);
+                self.trail.recent.beyond = beyond;
             }
         }
         // Beyond the recent rounds, play from a mark once. Keep the
@@ -661,7 +756,11 @@ impl Session {
         if count > self.trail.recent.past.len() {
             return false;
         }
-        self.trail.preview = None;
+        // The last round of the visible paths is still on the rolling
+        // copy. Keep it too, or a return to this picture plays it again.
+        if let Some(preview) = self.trail.preview.take() {
+            self.trail.recent.keep(&preview, &self.game, &self.journal);
+        }
         for _ in 0..count {
             let mut round = self.trail.recent.past.pop_back().unwrap();
             round.exchange(self);

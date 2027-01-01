@@ -5121,16 +5121,14 @@ const GREAT_PERSON_PREFIX: &str = "great";
 /// units beside them (`mirror/great_commanders.rs`), and the orders of a live seat
 /// move them.
 fn is_great_person(civ6: &str) -> bool {
-    if GREAT_PERSON_UNIQUES.contains(&civ6) {
-        return true;
-    }
-    civ6.strip_prefix("UNIT_")
-        .map(|base| base.to_ascii_lowercase())
-        .and_then(|base| {
-            base.split_once('_')
-                .map(|(qualifier, _)| qualifier == GREAT_PERSON_PREFIX)
-        })
-        .unwrap_or(false)
+    let qualifier = civ6.strip_prefix("UNIT_").and_then(|base| {
+        let (head, tail) = base
+            .as_bytes()
+            .split_at_checked(GREAT_PERSON_PREFIX.len())?;
+        (tail.first() == Some(&b'_')).then_some(head)
+    });
+    qualifier.is_some_and(|head| head.eq_ignore_ascii_case(GREAT_PERSON_PREFIX.as_bytes()))
+        || GREAT_PERSON_UNIQUES.contains(&civ6)
 }
 
 /// Great People whose Civilization VI name does not start with `UNIT_GREAT_`.
@@ -8540,29 +8538,48 @@ fn foreign_structure_sites<'a>(
     snapshot: &'a Snapshot,
     rules: &'a crate::rules::Rules,
 ) -> impl Iterator<Item = crate::Pos> + 'a {
+    let is_foreign_district = move |d: &str| {
+        !matches!(d, "DISTRICT_CITY_CENTER" | "DISTRICT_WONDER")
+            && civvis_node(&rules.districts, d, "DISTRICT_").is_none()
+    };
+    let is_foreign_improvement = move |im: &str| {
+        !matches!(
+            im,
+            "IMPROVEMENT_GOODY_HUT"
+                | "IMPROVEMENT_BARBARIAN_CAMP"
+                | "IMPROVEMENT_METEOR_GOODY"
+                | "IMPROVEMENT_CITY_RUINS"
+        ) && {
+            let short = civvis_improvement_name(im);
+            !rules.improvements.contains_key(short.as_str())
+        }
+    };
+    // Hundreds of plots hold a dozen kinds of them: each kind is looked up once.
+    let (mut districts, mut improvements) = (Vec::new(), Vec::new());
     snapshot
         .revealed
         .values()
-        .filter(|plot| {
-            let unmapped_district = plot.d.as_deref().is_some_and(|d| {
-                !matches!(d, "DISTRICT_CITY_CENTER" | "DISTRICT_WONDER")
-                    && civvis_node(&rules.districts, d, "DISTRICT_").is_none()
-            });
-            let unmapped_improvement = plot.im.as_deref().is_some_and(|im| {
-                !matches!(
-                    im,
-                    "IMPROVEMENT_GOODY_HUT"
-                        | "IMPROVEMENT_BARBARIAN_CAMP"
-                        | "IMPROVEMENT_METEOR_GOODY"
-                        | "IMPROVEMENT_CITY_RUINS"
-                ) && {
-                    let short = civvis_improvement_name(im);
-                    !rules.improvements.contains_key(short.as_str())
-                }
-            });
-            unmapped_district || unmapped_improvement
+        .filter(move |plot| {
+            let (district, improvement) = (plot.d.as_deref(), plot.im.as_deref());
+            district.is_some_and(|d| told_once(&mut districts, d, is_foreign_district))
+                || improvement
+                    .is_some_and(|im| told_once(&mut improvements, im, is_foreign_improvement))
         })
         .map(|plot| crate::hex::offset_to_axial(plot.x, plot.y))
+}
+
+/// What `ask` says of `name`, asked the first time only.
+fn told_once<'a>(
+    told: &mut Vec<(&'a str, bool)>,
+    name: &'a str,
+    ask: impl FnOnce(&str) -> bool,
+) -> bool {
+    if let Some((_, answer)) = told.iter().find(|(known, _)| *known == name) {
+        return *answer;
+    }
+    let answer = ask(name);
+    told.push((name, answer));
+    answer
 }
 
 fn step_refused_site_blocks(ctx: &mut HostStepCtx<'_>) {

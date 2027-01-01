@@ -253,7 +253,7 @@ do
 		local clock = (UI and UI.GetElapsedTime) or (os and os.clock) or function() return 0; end;
 		-- Even when the clock only advances between callbacks, slow
 		-- frames shorten the next slice. Keep a hard cap in either case.
-		local slice, slowSlice = 0.024, 0.036;
+		local slice, slowSlice, stillSlice = 0.024, 0.036, 0.060;
 		local limit, charged, draw = 512, nil, 0;
 		local lastDraw, priorDraw = 0, 0;
 		local olderDraw, oldestDraw, quietFrames = 0, 0, 0;
@@ -741,13 +741,19 @@ do
 			local wall = seconds();
 			local busyFrame = math.min(dt, lastFrame or 0);
 			local window = math.max(0.018, math.min(slowSlice, math.max(draw, busyFrame / 2)));
+			-- On a PC with 4 GB a draw took 25 ms of every 57 while a rival
+			-- was thinking. With a still camera let the planner work for two
+			-- quiet draws: nine rivals' rounds took 547 s in place of 651.
+			if wall and not moving and draw > 0.020 then
+				window = math.max(window, math.min(stillSlice, 2 * draw));
+			end
 			-- A 200 ms draw plus planning can time out a large attack.
 			-- After 24 s, allow a sixth of the shorter of the last two
 			-- frames, up to 45 ms. Require both frames and the average
 			-- to leave more than the usual 36 ms at that fraction.
 			local slowFrame = 6 * slowSlice;
 			longWait = wall and not moving and working > 24 and working > frames * slowFrame and busyFrame > slowFrame;
-			if longWait then window = math.min(0.045, busyFrame / 6); end
+			if longWait then window = math.max(window, math.min(0.045, busyFrame / 6)); end
 			nextProbe = limit - 32;
 			-- Give a moving map more frequent draws on a responsive
 			-- display. A long drag on a large board can otherwise use

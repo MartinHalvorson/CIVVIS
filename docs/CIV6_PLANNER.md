@@ -102,6 +102,13 @@ planner also checks SQLite's clock every 32 checkpoints. It aims to give
 control back after 18 ms of work on fast displays and normally allows up
 to 36 ms when drawing is slow.
 
+When a quiet draw takes more than 20 ms and the camera is still, the planner
+works for as long as two of those draws, at most 60 ms. On a Windows PC with
+4 GB of memory, drawing had taken almost half of the time a rival spent
+thinking. Rounds with nine rivals on a Large map became about 13% shorter.
+Scrolling the map brings the shorter pauses back at once. This also needs a
+working wall clock.
+
 A large attack can run out of time waiting for the map to draw. After
 24 seconds of planning, the planner can use up to 45 ms while the camera
 is still. This requires a working wall clock. The average frame time and
