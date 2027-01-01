@@ -1136,6 +1136,10 @@ do
 		local parts, last = {}, nil
 		for _, part in ipairs({ ... }) do
 			local seconds_, took = part[1], part[2]
+			if part[3] then -- the person's next turn
+				local seat = h.active
+				h.active = 1; h.draws_(3); h.active = seat
+			end
 			local draws, work, time, worst, long, since = 0, 0, 0, 0, 0, h.now
 			while h.now - since < seconds_ do
 				local at, dt = h.now, last or took(0)
@@ -1159,6 +1163,8 @@ do
 	check("the processor: a quarter longer", p[1].mean < 0.039 * 1.26 and p[2].mean < 0.039 * 1.26, true)
 	check("and but one draw more, where a plan begins", p[1].long <= 1 and p[2].long == 0, true)
 	check("there as well it gets on", p[2].share > 0.1, true)
+	p = slow({ 120, chip(0.039) }, { 12, chip(0.039), true }, { 12, card(0.039), true })
+	check("what was learned holds in the next turn", p[2].mean < 0.039 * 1.26 and p[2].long <= 1, true)
 	-- The same computer with a fan that keeps up again, and then a hot one.
 	p = slow({ 40, card(0.039) }, { 6, card(0.012) }, { 20, card(0.012) }, { 20, card(0.039) })
 	check("a quicker one is not held back for long", p[2].mean < 0.0165, true)

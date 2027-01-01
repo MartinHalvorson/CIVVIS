@@ -333,7 +333,8 @@ do
 		-- and 36 to 39 with none. Every plan made ahead saves the person three times as
 		-- much there, so the share starts with a sixth of a draw and grows by half until
 		-- draws first take longer with it (`sure`), or the computer changes its pace.
-		local calm, rough, share, held, hold, hush, sure = nil, 0, 0.003, 0, 4, 0.5, false;
+		-- `learned` is how long a draw took when the share was last learned afresh.
+		local calm, rough, share, held, hold, hush, sure, learned = nil, 0, 0.003, 0, 4, 0.5, false, nil;
 		local seen, stretches = {}, 0;
 		local function measure()
 			local sum, late, count = 0, 0, 0;
@@ -356,8 +357,9 @@ do
 				local mean, late, count = measure();
 				if count >= 12 then
 					slow = mean > 1 / 45;
-					if slow and (calm == nil or mean > calm * 1.3 or mean * 1.3 < calm) then
-						share, held, hold, sure = math.max(share, mean / 6), 0, 4, false;
+					if learned == nil or mean > learned * 1.3 or mean * 1.3 < learned then
+						learned = mean;
+						if slow then share, held, hold, sure = math.max(share, mean / 6), 0, 4, false; end
 					end
 					calm, rough, stretches, resting = mean, late / count, 0, false;
 					share = math.min(share, slow and math.min(0.024, calm * 0.6) or 0.010);
@@ -632,6 +634,16 @@ do
 			if not (ok and busy) then return 0.018; end
 			return open and hasty(open) and 0.010 or 0.004;
 		end
+		-- What the person's turn was good for, in the log of an automated game: its draws, how
+		-- long one took without work, the share at the end, and the seconds worked in all.
+		local early = nil;
+		local function tell()
+			local e = early;
+			early = nil;
+			pcall(function()
+				Automation.Log(string.format("CIVVIS_SOLO early turn=%d draws=%d draw=%.4f share=%.4f worked=%.3f\n", e.turn, e.draws, calm or 0, share, e.worked));
+			end);
+		end
 		local function idly(open, dt, moving)
 			if not order[1] then return; end
 			if open then
@@ -648,6 +660,7 @@ do
 				local turn, me = Game.GetCurrentGameTurn(), Game.GetLocalPlayer();
 				local known = type(turn) == "number" and me and me >= 0 and not workers[me];
 				if not known or not Players[me]:IsTurnActive() then
+					if early then tell(); end
 					calm, hush = nil, 0.5;
 					-- City-states and barbarians play now: 3 s a round on a fast Mac, 9 on
 					-- one three times slower. The person waits already, so the first rivals
@@ -663,7 +676,13 @@ do
 					return;
 				end
 				local time = allowance(dt, moving);
-				if time then ahead(turn, time); end
+				early = early or { turn = turn, draws = 0, worked = 0 };
+				early.draws = early.draws + 1;
+				if time then
+					local from = seconds();
+					ahead(turn, time);
+					early.worked = early.worked + (from and (seconds() or from) - from or 0);
+				end
 			end
 			-- What this leaves behind is cleared in small bites as well.
 			if X.CivvisSoloTidy then pcall(X.CivvisSoloTidy, not open); end
