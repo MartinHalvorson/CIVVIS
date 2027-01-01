@@ -37,7 +37,7 @@ impl Drop for Fixture {
 }
 
 #[test]
-fn one_board_and_its_refusals_share_one_read() {
+fn one_board_still_records_a_read_for_each_refusal_reader() {
     let fixture = Fixture::new();
     let source = fixture.0.join("events.jsonl");
     let capture = fixture.capture();
@@ -49,7 +49,7 @@ fn one_board_and_its_refusals_share_one_read() {
     assert_eq!(state.refused_strikes, [(7, 5, 6)].into());
     assert_eq!(
         request.finish()["reads"],
-        serde_json::json!([{"snapshot_id":0,"count":1}])
+        serde_json::json!([{"snapshot_id":0,"count":16}])
     );
 
     // A later request must still read the new tail, even on the same turn.
@@ -62,8 +62,65 @@ fn one_board_and_its_refusals_share_one_read() {
     assert_eq!(state.refused_strikes, [(8, 5, 6)].into());
     assert_eq!(
         request.finish()["reads"],
-        serde_json::json!([{"snapshot_id":1,"count":1}])
+        serde_json::json!([{"snapshot_id":1,"count":16}])
     );
+}
+
+#[test]
+fn repeated_reads_see_growth_rewrites_and_replacement_in_order() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("events.jsonl");
+    let mut log = crate::mirror::EventLog::new(&source);
+    let capture = fixture.capture();
+    let request = capture.begin().unwrap();
+
+    fixture.write("a\n");
+    let old = log.read().unwrap();
+    assert_eq!(log.read().unwrap(), old);
+    assert_eq!(log.read().unwrap(), old);
+    fixture.write("a\nb\n");
+    assert_eq!(log.read().unwrap().as_str(), "a\nb\n");
+    fixture.write("c\nd\n");
+    assert_eq!(log.read().unwrap().as_str(), "c\nd\n");
+    // Same length, different file. Leave the old inode open on purpose.
+    let moved = fixture.0.join("old.jsonl");
+    std::fs::rename(&source, &moved).unwrap();
+    fixture.write("e\nf\n");
+    assert_eq!(log.read().unwrap().as_str(), "e\nf\n");
+    assert_eq!(log.read().unwrap().as_str(), "e\nf\n");
+    assert_eq!(old.as_str(), "a\n");
+    assert_eq!(
+        request.finish()["reads"],
+        serde_json::json!([
+            {"snapshot_id":0,"count":3},
+            {"snapshot_id":1,"count":1},
+            {"snapshot_id":2,"count":1},
+            {"snapshot_id":3,"count":2}
+        ])
+    );
+}
+
+#[test]
+fn a_long_file_is_checked_again_even_when_the_handle_is_kept() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("events.jsonl");
+    let mut log = crate::mirror::EventLog::new(&source);
+    let prefix = "record\n".repeat(1_000);
+    let first = format!("{prefix}one\n");
+    let second = format!("{prefix}two\n");
+    fixture.write(&first);
+    assert_eq!(*log.read().unwrap(), first);
+    assert_eq!(*log.read().unwrap(), first);
+    fixture.write(&second);
+    // Simulate a file system whose clock did not tick between the writes.
+    // Even a matching identity cannot stand in for the actual tail bytes.
+    #[cfg(unix)]
+    {
+        log.open.as_mut().unwrap().1 = std::fs::metadata(&source).unwrap();
+    }
+    assert_eq!(*log.read().unwrap(), second);
+    fixture.write("short\n");
+    assert_eq!(log.read().unwrap().as_str(), "short\n");
 }
 
 #[test]

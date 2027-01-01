@@ -20,15 +20,14 @@ fn one_air_refusal_does_not_blacklist_a_valid_later_same_turn_retry() {
         ),
     )
     .unwrap();
-    let raw = read_events(&path).unwrap();
-    let refused = refused_strikes_on(&raw, 196);
+    let refused = refused_strikes_on(&mut EventLog::new(&path), 196);
     assert!(!refused.contains(&(9306136, 33, 16)));
     assert!(!refused.contains(&(100, 26, 20)));
     assert_eq!(
         refused,
         [(101, 33, 16), (102, 33, 16), (103, 33, 16)].into()
     );
-    assert!(refused_strikes_on(&raw, 197).is_empty());
+    assert!(refused_strikes_on(&mut EventLog::new(&path), 197).is_empty());
     std::fs::remove_file(path).unwrap();
     std::fs::remove_dir(dir).unwrap();
 }
