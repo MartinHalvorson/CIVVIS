@@ -110,6 +110,13 @@ class Eights(unittest.TestCase):
         self.assertEqual((text.count("for ni=1,8 do"), text.count("n=n-1 ")), (1, 1))
         self.assertLess(text.index("n=n-1 "), text.index("for ni=1,8 do"))
         self.assertNotIn(LEFT, text)
+        # Short inner loops end before their eighth round and tell of nothing:
+        # the game still gets its chance to draw, from the loop around them.
+        self.assertIn(f"n=m.fuel-{8*(8 + 4*8)} ", text)
+        inner.count, inner.index = 300, 2
+        text = Flow(0, [first, outer, inner, after, end]).text
+        self.assertIn(f"n=m.fuel-{8*(8 + 4*300)} ", text)
+        self.assertIn(f"no=m.fuel-{8*300} ", text)
 
     @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_loops_behind_the_way_out_stay_within_the_locals(self):

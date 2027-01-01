@@ -124,14 +124,19 @@ def reached(blocks: list[Block]) -> list[Block]:
     return [c for b in blocks if b in seen for c in own.get(b) or [b]]
 
 
-def charge(b: Block) -> str:
+def weight(b: Block) -> int:
+    return max(8, min(512, b.count))
+
+
+def charge(b: Block, inside: int = 0) -> str:
     """Every eighth round of a loop tells the turn controller, for all eight.
 
     This is M.step written out: late in a game a turn comes here millions of
     times, and the call cost more than the work. The counter holds what is
-    left of the budget while it is not counting.
+    left of the budget while it is not counting. `inside` is the work of the
+    loops in this one that do not tell of their last rounds.
     """
-    work = 8 * max(8, min(512, b.count))
+    work = 8 * (weight(b) + inside)
     return f"n=n-1 if n==0 then n=m.fuel-{work} if n>0 then m.fuel=n else M.tick(m) end n=8 end\n"
 
 
@@ -150,7 +155,7 @@ def eights(b: Block, body: str) -> str:
         return fill
     if body.count("for ni=") > 8:
         return "while 1 do\n" + charge(b) + body.replace(LEFT, "break\n") + "end\n"
-    work = 8 * max(8, min(512, b.count))
+    work = 8 * weight(b)
     left = LEFT in body
     return ("while 1 do\n" + ("no=nil\n" if left else "") + "for ni=1,8 do\n"
             + body.replace(LEFT, "no=1\nbreak\n") + "end\n" + ("if no then break end\n" if left else "")
@@ -318,6 +323,12 @@ class Flow:
         self.loops = loops
         # Those with another loop inside keep their own counter.
         self.eights = set(loops) - {head for b in loops for head in self.around[b] if head is not b}
+        # They tell of every whole eight. The loop around them answers for the
+        # rest, four rounds on average: most end before their eighth.
+        self.untold = defaultdict(int)
+        for b in self.eights:
+            for outer in self.around[b][1:2]:
+                self.untold[outer] += 4 * weight(b)
         self.inside = defaultdict(list)     # behind a block's own branches
         self.behind = defaultdict(list)     # behind the end of a loop
         self.level = {blocks[0]: None}      # the loop whose text a block stands in
@@ -380,7 +391,7 @@ class Flow:
             raise TooDeep
         text = ""
         if b in self.loops and b not in self.eights:
-            text = charge(b)
+            text = charge(b, self.untold[b])
         if b.lines:
             text += "\n".join(b.lines) + "\n"
         if b.switch:
