@@ -32,7 +32,9 @@
 //! delegated governor's rescoring leaves the claimed Theater alone
 //! ([`AdvancedAi::culture_theater_holds`]).
 //!
-//! Off, or for a seat not aiming at Culture, nothing changes.
+//! A seat defending against a Culture leader can also claim the district
+//! and its buildings. Its Campuses always limit that investment. See
+//! [`AdvancedAi::needs_theater_chain`].
 //!
 //! **Version two, `culture-seat-theater-first-2`, balances the claim against
 //! the Campuses.** A city claims its first Theater Square only while the
@@ -89,7 +91,7 @@ impl AdvancedAi {
     ) -> Option<CultureSiteReservation> {
         if !self.theater_first_active(g)
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
-            || (self.theater_first_active(g) && !Self::theaters_trail_campuses(g, pid))
+            || (self.theater_first_active(g) && !self.theaters_trail_campuses(g, pid))
             || g.players[pid].civ != "Greece"
             || !g.players[pid]
                 .civics
@@ -215,7 +217,9 @@ impl AdvancedAi {
     /// four or more cities has funded its two-Campus science foundation
     /// (matching `culture_other_campuses_cover_foundation`) or reached Flight,
     /// further Theater Squares are no longer held behind a third Campus.
-    pub(super) fn theaters_trail_campuses(g: &Game, pid: usize) -> bool {
+    /// Only the offense lifts that limit. Defenders keep at most one
+    /// priority Theater per Campus, with a first one before any Campus.
+    fn theaters_trail_campuses(&self, g: &Game, pid: usize) -> bool {
         let holds = |city: &crate::game::City, family: &str| {
             g.city_has_district_family(city, Name::new(family))
                 || city.queue.iter().any(|item| {
@@ -229,16 +233,17 @@ impl AdvancedAi {
             theaters += usize::from(holds(city, "theater_square"));
             campuses += usize::from(holds(city, "campus"));
         }
-        if (campuses >= 2 && cities >= 4) || g.players[pid].techs.contains(&crate::name!("flight"))
+        if self.active_victory_target(g) == Some(VictoryTarget::Culture)
+            && ((campuses >= 2 && cities >= 4)
+                || g.players[pid].techs.contains(&crate::name!("flight")))
         {
             return true;
         }
         theaters < campuses.max(1)
     }
 
-    /// The first Theater Square `cid` would claim and its build turns: a
-    /// Culture seat's unthreatened city of ours with none standing or queued.
-    /// `None` with the gene off or for another victory target.
+    /// A safe city with no Theater standing or queued can claim its
+    /// first one, either for Culture or to defend against it.
     pub(super) fn culture_theater_item(
         &self,
         g: &Game,
@@ -247,11 +252,9 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> Option<(Item, f64)> {
         if !self.theater_first_active(g)
-            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+            || !self.needs_theater_chain(g, pid)
+            || !self.theaters_trail_campuses(g, pid)
         {
-            return None;
-        }
-        if self.theater_first_active(g) && !Self::theaters_trail_campuses(g, pid) {
             return None;
         }
         let city = g.cities.get(&cid)?;
@@ -285,9 +288,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
-        if !self.theater_first_active(g)
-            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
-        {
+        if !self.theater_first_active(g) || !self.needs_theater_chain(g, pid) {
             return false;
         }
         if self.culture_faith_source_holds(g, pid, cid, plan, item) {
@@ -424,9 +425,7 @@ impl AdvancedAi {
     /// Claim each eligible city's first Theater Square, allowing one early
     /// Campus alongside the Theater economy when both claims are enabled.
     pub(super) fn claim_culture_theaters(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !self.theater_first_active(g)
-            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
-        {
+        if !self.theater_first_active(g) || !self.needs_theater_chain(g, pid) {
             return;
         }
         let at_major_war = g.at_war_with_a_major(pid);
@@ -487,8 +486,13 @@ impl AdvancedAi {
             )
             .is_ok()
             {
+                let goal = if self.active_victory_target(g) == Some(VictoryTarget::Culture) {
+                    "for the Culture victory"
+                } else {
+                    "to keep more tourists at home"
+                };
                 think!(self.journal(), Cities, Decision,
-                       "{name} claims its {} for the Culture victory", Self::plain_item(&theater);
+                       "{name} claims its {} {goal}", Self::plain_item(&theater);
                        "culture-seat-theater-first: {turns:.1} turns, ahead of {}",
                        head.map_or_else(|| "an idle queue".to_string(), |item| format!(
                            "{} (it keeps its progress)", Self::plain_item(&item))));
@@ -517,7 +521,7 @@ impl AdvancedAi {
         if !g.victory_conditions.culture
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
             || g.players[pid].techs.contains(&crate::name!("flight"))
-            || Self::theaters_trail_campuses(g, pid)
+            || self.theaters_trail_campuses(g, pid)
         {
             return;
         }

@@ -870,7 +870,7 @@ fn balanced_theater_policy_does_not_buy_a_site_ahead_of_its_campus_gap() {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
     ai.enable_culture_seat_theater_first_2();
     let plan = ai.assess(&game, 0);
-    assert!(!AdvancedAi::theaters_trail_campuses(&game, 0));
+    assert!(!ai.theaters_trail_campuses(&game, 0));
     assert!(ai
         .culture_acropolis_site_purchase(&mut game, 0, &plan)
         .is_none());

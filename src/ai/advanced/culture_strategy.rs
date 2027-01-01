@@ -36,6 +36,66 @@ pub(super) const CULTURE_THREAT_MIN_TOURISTS: i64 = 25;
 pub(super) const CULTURE_ATOMIC_CENSORSHIP_PRESSURE: i32 = 60;
 
 impl AdvancedAi {
+    /// A solo seat in a simulated Culture race with at least three
+    /// majors. Live seats, frozen opponents and BBG keep their own plans.
+    pub(super) fn plays_culture_free_for_all(&self, g: &Game, pid: usize) -> bool {
+        self.plays_planning_rules()
+            && g.victory_conditions.culture
+            && !self.plays_as_a_live_seat(g, pid)
+            && !g.base_ruleset.uses_bbg()
+            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
+    }
+
+    fn can_press_for_culture(&self, g: &Game, pid: usize, plan: &StrategicPlan) -> bool {
+        self.active_victory_target(g) == Some(VictoryTarget::Culture)
+            && !self.lane_lost
+            && plan.threatened_city.is_none()
+            && self.plays_culture_free_for_all(g, pid)
+    }
+
+    /// Nationalism opens the Faith reserve for Rock Bands. A distant war
+    /// can leave that Faith in the treasury through the end of the game.
+    /// Use the Culture economy for this turn only, leaving the military
+    /// targets and the stored assessment intact.
+    pub(super) fn keep_culture_plan(&self, g: &Game, pid: usize, plan: &mut StrategicPlan) {
+        if plan.strategy != GrandStrategy::Culture
+            && g.players[pid].civics.contains(&crate::name!("nationalism"))
+            && self.can_press_for_culture(g, pid, plan)
+        {
+            plan.strategy = GrandStrategy::Culture;
+        }
+    }
+
+    /// Once Universities and Markets are open, invest in factories and
+    /// keep Archers upgradeable to Crossbowmen. Reach Radio and Computers
+    /// before doubling the Tourism from Writing. A city under threat keeps
+    /// the usual wartime research order.
+    pub(super) fn culture_tourism_research(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> Option<&'static str> {
+        let known = &g.players[pid].techs;
+        if !known.contains(&crate::name!("education"))
+            || !known.contains(&crate::name!("currency"))
+            || !self.can_press_for_culture(g, pid, plan)
+        {
+            return None;
+        }
+        [
+            "industrialization",
+            "machinery",
+            "flight",
+            "radio",
+            "computers",
+            "printing",
+            "steel",
+        ]
+        .into_iter()
+        .find(|tech| !known.contains(&Name::new(tech)))
+    }
+
     /// After the core tourism technologies, Culture stops compulsory Campus
     /// investment. Ordinary production scoring can still choose science.
     pub(super) fn culture_releases_science_claims(&self, g: &Game, pid: usize) -> bool {

@@ -1785,3 +1785,136 @@ fn cpl_practice_earliest_culture_prioritizes_opera_ballet_hegemony_and_early_def
         "8-player 150-Tourism CPL board must flag a 40% / 16-tourist Renaissance contender"
     );
 }
+
+fn recovering(g: &Game) -> StrategicPlan {
+    StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: Some(1),
+        target_city: g.player_city_ids(1).first().copied(),
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+    }
+}
+
+#[test]
+fn the_tourism_road_starts_after_the_university_unlock() {
+    let mut g = board();
+    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    let plan = recovering(&g);
+    let next = |game: &Game| ai.culture_tourism_research(game, 0, &plan);
+    g.players[0].techs.insert(crate::name!("currency"));
+    assert_eq!(next(&g), None);
+    g.players[0].techs.insert(crate::name!("education"));
+    for tech in [
+        "industrialization",
+        "machinery",
+        "flight",
+        "radio",
+        "computers",
+        "printing",
+        "steel",
+    ] {
+        assert_eq!(next(&g), Some(tech));
+        g.players[0].techs.insert(Name::new(tech));
+    }
+    assert_eq!(next(&g), None);
+}
+
+#[test]
+fn culture_carries_on_in_a_distant_war_but_defends_a_city_in_danger() {
+    let mut g = board();
+    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    let mut plan = recovering(&g);
+    g.players[0]
+        .techs
+        .extend([crate::name!("education"), crate::name!("currency")]);
+    ai.keep_culture_plan(&g, 0, &mut plan);
+    assert_eq!(plan.strategy, GrandStrategy::Recovery);
+    g.players[0].civics.insert(crate::name!("nationalism"));
+    let mut town = plan.clone();
+    town.threatened_city = g.player_city_ids(0).first().copied();
+    ai.keep_culture_plan(&g, 0, &mut town);
+    assert_eq!(town.strategy, GrandStrategy::Recovery);
+    assert_eq!(ai.culture_tourism_research(&g, 0, &town), None);
+    ai.keep_culture_plan(&g, 0, &mut plan);
+    assert_eq!(plan.strategy, GrandStrategy::Culture);
+    assert_eq!(plan.target_player, Some(1));
+    assert_eq!(plan.target_city, town.target_city);
+    assert!(ai.culture_tourism_research(&g, 0, &plan).is_some());
+}
+
+#[test]
+fn a_live_or_frozen_seat_keeps_the_assessed_plan() {
+    let mut g = board();
+    g.players[0].civics.insert(crate::name!("nationalism"));
+    g.players[0]
+        .techs
+        .extend([crate::name!("education"), crate::name!("currency")]);
+    let unaffected = |ai: &AdvancedAi, game: &Game| {
+        let mut plan = recovering(game);
+        ai.keep_culture_plan(game, 0, &mut plan);
+        assert_eq!(plan.strategy, GrandStrategy::Recovery);
+        assert_eq!(ai.culture_tourism_research(game, 0, &plan), None);
+    };
+    let mut live = AdvancedAi::targeting(VictoryTarget::Culture);
+    live.set_keeps_its_assignment();
+    unaffected(&live, &g);
+    let mut frozen = AdvancedAi::targeting(VictoryTarget::Culture);
+    frozen.set_rival_rules_frozen();
+    unaffected(&frozen, &g);
+    unaffected(&AdvancedAi::targeting(VictoryTarget::Science), &g);
+    let mut lost = AdvancedAi::targeting(VictoryTarget::Culture);
+    lost.lane_lost = true;
+    unaffected(&lost, &g);
+    let mut team = g.clone();
+    team.players[0].team = Some(0);
+    team.players[2].team = Some(0);
+    unaffected(&AdvancedAi::targeting(VictoryTarget::Culture), &team);
+    let mut bbg = g.clone();
+    bbg.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    unaffected(&AdvancedAi::targeting(VictoryTarget::Culture), &bbg);
+    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    let pos = g.cities[&g.player_city_ids(0)[0]].pos;
+    Arc::make_mut(&mut g.host_observed).insert(pos);
+    unaffected(&ai, &g);
+    Arc::make_mut(&mut g.host_observed).clear();
+    g.victory_conditions.culture = false;
+    unaffected(&ai, &g);
+}
+
+#[test]
+fn a_free_for_all_can_start_flight_before_printing() {
+    let mut g = board();
+    g.turn = 115;
+    g.world_era = 4;
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.skip_opening_book();
+    g.players[0].techs.extend(
+        g.rules
+            .techs
+            .iter()
+            .filter(|(_, spec)| spec.era < 3)
+            .map(|(id, _)| *id),
+    );
+    g.players[0].techs.extend(
+        g.rules.tech_ancestors["flight"]
+            .iter()
+            .map(|tech| Name::new(tech)),
+    );
+    g.players[0].techs.remove(&crate::name!("printing"));
+    g.players[0].research = None;
+    g.board_written();
+    let mut plan = recovering(&g);
+    plan.strategy = GrandStrategy::Culture;
+    let available = g.available_techs(0);
+    assert!(available.contains(&crate::name!("printing")));
+    assert!(available.contains(&crate::name!("flight")));
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(g.players[0].research.as_deref(), Some("flight"));
+
+    // A change in priorities leaves research in progress alone.
+    g.players[0].research = Some("printing".to_owned());
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(g.players[0].research.as_deref(), Some("printing"));
+}
