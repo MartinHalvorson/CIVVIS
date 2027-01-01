@@ -268,6 +268,21 @@ local function contextOf(from, to)
     return Price.position(seen), {military = read(read(partner, "GetStats"), "GetMilitaryStrength", 0)}, partner
 end
 
+-- A captured Spy ("OTHER") or a Corporation's Product that the rival would get has no price here. Counted as nothing it was refused
+-- at any sum. The game decides, unless the rival gives goods that do have a price: 20 Favor for a Spy and 1 Gold stay unfair.
+local function gameDecides(give, get)
+    local found = false
+    for _, item in ipairs(get) do
+        found = found or item.type == "OTHER" or (item.type == "GREATWORK" and not Price.has(item))
+    end
+    if not found then return false end
+    for _, item in ipairs(give) do
+        if item.type == "PACT" or (item.type ~= "GOLD" and Price.has(item)) then return false end
+    end
+    return true
+end
+
+-- Whether the deal is fair, whether every item has a price, and whether the game's own answer stands.
 local function evaluate(p, give, get, other)
     if #give == 0 then return true, true, false end
     local ours, unpriced = Price.priced(give)
@@ -289,6 +304,7 @@ local function evaluate(p, give, get, other)
     end
     local free = (hasPact and not giveGood) and pactCost or 0
     if p.credit and hasTimed(theirs) and lentOf(p, ours, theirs, other) > p.credit then return false, false, false end
+    if gameDecides(give, get) then return true, false, true end
     return Price.net(p, ours, theirs, other) + free >= Price.margin(p, ours, theirs, other), false, false
 end
 
