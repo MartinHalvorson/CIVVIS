@@ -189,23 +189,25 @@ impl Session {
         });
     }
 
-    /// What the seat does next if a civic or a technology is done when the turn opens
-    /// ([`decision::learned::next`]). The control mod sends these orders only if it is.
+    /// What the seat does next if a civic or a technology is done when the turn that was
+    /// planned ahead opens ([`decision::learned::next`]). The control mod sends these
+    /// orders only if it is.
     pub(super) fn what_comes_next(
         &mut self,
         board: &mut LiveMirror,
-        planned: civvis::game::Game,
+        snapshot: &Snapshot,
         state: &StateSnapshot,
         rows: &[Order],
     ) -> Vec<Order> {
-        let (ai, memory) = (&self.ai, &mut self.memory);
-        let Some((next, then)) = decision::learned::next(ai, board, planned, state, memory, rows)
-        else {
+        let Some(foreseen) = self.foreseen.as_mut().filter(|_| self.before.is_some()) else {
             return Vec::new();
         };
-        if let Some(foreseen) = &mut self.foreseen {
-            foreseen.next = Some(next);
-        }
+        let (ai, arm, memory) = (&self.ai, self.options.arm(), &self.memory);
+        let next = decision::learned::next(board, ai, snapshot, state, arm, memory, rows);
+        let Some((next, then)) = next else {
+            return Vec::new();
+        };
+        foreseen.next = Some(next);
         then
     }
 

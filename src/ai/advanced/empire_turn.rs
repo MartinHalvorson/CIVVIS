@@ -114,8 +114,8 @@ impl AdvancedAi {
         let production_stands = std::mem::take(&mut self.production_stands);
         let spending_begins = g.log.len();
         self.advanced_research(g, pid, plan);
-        if self.learns != Learns::Nothing {
-            if self.learns == Learns::Civic {
+        if let Some(learned) = self.learns {
+            if learned == Learned::Civic {
                 self.govern(g, pid, plan);
                 self.strategic_policies(g, pid, self.policy_lane(plan));
             }

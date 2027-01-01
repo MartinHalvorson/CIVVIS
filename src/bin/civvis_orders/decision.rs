@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use civvis::ai::finishing::WarFinishingVolley;
-use civvis::ai::{AdvancedAi, GunResourceWant, HostFrameMovement, PlanReport};
+use civvis::ai::{AdvancedAi, GunResourceWant, HostFrameMovement, Learned, PlanReport};
 use civvis::game::{Action, Game};
 use civvis::hex;
 use civvis::mirror::{self, LiveMirror, Snapshot, StateSnapshot};
@@ -71,8 +71,7 @@ pub(super) fn decide(
 /// The in-game dispatcher needs only the ordered actions. Avoid allocating,
 /// serializing and parsing a diagnostic trace just to recover those actions,
 /// and do not list every legal action twice for a note that nobody reads.
-/// With them comes the board as the plan leaves it.
-#[cfg(any(target_arch = "wasm32", test))]
+#[cfg(target_arch = "wasm32")]
 pub(super) fn order_rows(
     mirror_state: &mut LiveMirror,
     ai: &mut AdvancedAi,
@@ -80,9 +79,8 @@ pub(super) fn order_rows(
     state: &StateSnapshot,
     arm: DecisionArm<'_>,
     memory: &mut DecisionMemory,
-) -> (Vec<Order>, Game) {
-    let turn = play_turn(mirror_state, ai, snapshot, state, arm, memory, false);
-    (turn.orders, turn.planned)
+) -> Vec<Order> {
+    play_turn(mirror_state, ai, snapshot, state, arm, memory, false).orders
 }
 
 /// Without `told`, the figures that only the reply's note shows are not worked out.
@@ -112,7 +110,7 @@ fn play_turn<'a>(
     let scope = Scope {
         told,
         roster_plan: arm.roster_plan,
-        learned: false,
+        learned: None,
     };
     let mut turn = Turn::plan(mirror_state, ai, snapshot, state, memory, scope);
     let work = turn.cross_the_plan(arm.withheld);
@@ -212,7 +210,7 @@ struct Scope {
     /// A named roster plays, which keeps back what its plots cost.
     roster_plan: bool,
     /// Only what a civic, a technology or a Governor title has brought: [`learned`].
-    learned: bool,
+    learned: Option<Learned>,
 }
 
 /// A turn on its way to the host.
@@ -360,9 +358,9 @@ impl<'a> Turn<'a> {
         // as for a seat of the simulator. See `Game::keep_rival_yields`.
         planned.keep_rival_yields(true);
         planned.keep_own_yields(true);
-        let (finishers, planned_from, air_assault_resumed) = if scope.learned {
+        let (finishers, planned_from, air_assault_resumed) = if let Some(learned) = scope.learned {
             let planned_from = planned.log.len();
-            ai.plan_what_was_learned(&mut planned, 0, true);
+            ai.plan_what_was_learned(&mut planned, 0, learned);
             (WarFinishingVolley::default(), planned_from, false)
         } else {
             let assault = &mut memory.air_assault_continuation;
@@ -1781,7 +1779,7 @@ mod tests {
     const WHOLE: Scope = Scope {
         told: false,
         roster_plan: false,
-        learned: false,
+        learned: None,
     };
 
     #[test]
