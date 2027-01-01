@@ -15,6 +15,7 @@ from .lower import I64, Block, Function, negate
 from .ordering import ASSIGN, compare_keys
 from .reuse import Graph, share
 
+LEFT = "\0"            # where a loop in eights is left
 REGISTER = re.compile(r"\b[qstuvw]\d+\b")
 DIRECT_RETURN = re.compile(r"(?m)^s0=([qstuvw]?\d+)\nreturn s0$")
 
@@ -34,6 +35,30 @@ ROSTER_SLOT = re.compile(
     r"(?m)^([vs]\d+),([wt]\d+)=N\.mul64\(([vswt]\d+),0,2135587861,2654435769\)\n"
     r"([vs]\d+)=N\.masked_xor\(([vswt]\d+),(?:\1,\2|\2,\1)\)$"
 )
+
+# A loop that stores one value in place after place. Neither the address nor
+# the count wraps, or the translator would say so: the count is at least one.
+FILL = re.compile(
+    r"(?:m\[(?P<word>v\d+)/4\]=(?P<value>[stuvw]?\d+)\n"
+    r"|z=(?P<half>v\d+)%4\nx=\((?P=half)-z\)/4\ny=m\[x\]\nif z==0 then "
+    r"m\[x\]=y-y%65536\+(?P<low>[stuvw]?\d+)%65536 else m\[x\]=y%65536\+(?P=low)%65536\*65536 end\n)"
+    r"(?P<at>v\d+)=\((?P=at)\+(?P<size>[24])\)\n"
+    r"(?P<left>v\d+)=\((?P=left)-1\)\n"
+    r"if (?P=left)==0 then\n(?P<then>(?:(?!if |else|end|while |for |return)[^\n\0]*\n)*)\0end\n"
+)
+
+
+def filled(body: str) -> str | None:
+    """The same stores by one of the two fills of Memory.lua."""
+    found = FILL.fullmatch(body)
+    if not found:
+        return None
+    wide = found["word"] is not None
+    at, left, value = found["at"], found["left"], found["value"] if wide else found["low"]
+    if at != (found["word"] or found["half"]) or found["size"] != "24"[wide] or len({at, left, value}) < 3:
+        return None
+    return (f"M.fill{32 if wide else 16}(m,{at},{value},{left})\n"
+            f"{at}=({at}+({left}*{found['size']}))\n{left}=0\n{found['then']}")
 
 
 def roster_slot(match: re.Match[str]) -> str:
@@ -108,6 +133,23 @@ def charge(b: Block) -> str:
     """
     work = 8 * max(8, min(512, b.count))
     return f"n=n-1 if n==0 then n=m.fuel-{work} if n>0 then m.fuel=n else M.tick(m) end n=8 end\n"
+
+
+def eights(b: Block, body: str) -> str:
+    """A loop with no other loop in it takes its rounds in eights. (The way
+    out of it may stand in its text and hold loops of its own.)
+
+    One step of a counted loop takes the place of the four that count a
+    round, test the counter and go back to the top. `no` tells a loop that
+    was left from one that has done its eight and goes on.
+    """
+    if fill := filled(body):
+        return fill
+    work = 8 * max(8, min(512, b.count))
+    left = LEFT in body
+    return ("while 1 do\n" + ("no=nil\n" if left else "") + "for ni=1,8 do\n"
+            + body.replace(LEFT, "no=1\nbreak\n") + "end\n" + ("if no then break end\n" if left else "")
+            + f"no=m.fuel-{work} if no>0 then m.fuel=no else M.tick(m) end\nend\n")
 
 
 def diamonds(blocks: list[Block]) -> list[Block]:
@@ -269,6 +311,8 @@ class Flow:
         graph = Graph(blocks)
         loops, ways, above, self.around = graph.loops, graph.ways, graph.above, graph.around
         self.loops = loops
+        # Those with another loop inside keep their own counter.
+        self.eights = set(loops) - {head for b in loops for head in self.around[b] if head is not b}
         self.inside = defaultdict(list)     # behind a block's own branches
         self.behind = defaultdict(list)     # behind the end of a loop
         self.level = {blocks[0]: None}      # the loop whose text a block stands in
@@ -317,7 +361,8 @@ class Flow:
         if t is loop if again else self.level[t] is loop:
             return ("" if t is after else f"p={number}\n"), {t}
         self.left[loop].add(t)
-        return ("break\n" if t is broken else f"p={number}\nbreak\n"), set()
+        leave = LEFT if loop in self.eights else "break\n"
+        return (leave if t is broken else f"p={number}\n" + leave), set()
 
     def leaf(self, t: Block, after, broken, loop, deep) -> tuple[str, set]:
         if t in self.inline and not (loop is not None and t in self.around[loop]):
@@ -329,7 +374,7 @@ class Flow:
         if deep > 200:
             raise TooDeep
         text = ""
-        if b in self.loops:
+        if b in self.loops and b not in self.eights:
             text = charge(b)
         if b.lines:
             text += "\n".join(b.lines) + "\n"
@@ -382,13 +427,15 @@ class Flow:
                     body += more
                 if not rest <= {b}:
                     raise AssertionError("a path misses the end of its loop")
-                out.append("while 1 do\n" + ("p=0\n" if "if p" in body else "") + body + "end\n")
+                body = ("p=0\n" if "if p" in body else "") + body
+                out.append(eights(b, body) if b in self.eights else "while 1 do\n" + body + "end\n")
                 rest = set(self.left[b])
                 # Some go on to leave the loop around this one as well.
                 far = {t for t in rest if (t is not loop if loop and t in self.around[loop]
                                            else self.level[t] is not loop)}
                 if far:
-                    out.append("break\n" if far == rest else f"if p>{self.again[loop]} then break end\n")
+                    leave = LEFT if loop in self.eights else "break\n"
+                    out.append(leave if far == rest else f"if p>{self.again[loop]} then\n{leave}end\n")
                     self.left[loop] |= far
                     rest -= far
             else:
@@ -536,6 +583,9 @@ class Output:
         if rest:
             head += "local " + ",".join(rest) + "\n"
         jumps = parts or re.search(r"\bp[<>=]", code)
+        if "for ni=" in code:
+            head += "local no\n"
+        loops = "n=n-1 " in code
         if loops and jumps:
             head += "local n,p=8,0\n"
         elif loops:
