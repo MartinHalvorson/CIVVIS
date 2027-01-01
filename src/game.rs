@@ -10899,6 +10899,8 @@ pub struct GameOptions {
     /// The lobby's Resources. A free-for-all of the private league plays
     /// Abundant whatever this says. Read once, likewise.
     pub resources: mapgen::ResourceProfile,
+    /// Whose Pangaea is laid: the game's own, or the league map mod's.
+    pub map_ground: mapgen::MapGround,
     /// A preset can leave specific natural wonders out of map generation.
     /// No need to save this list once the world exists.
     pub excluded_natural_wonders: &'static [&'static str],
@@ -11160,6 +11162,7 @@ impl GameOptions {
             start_position: StartPosition::default(),
             world_age: WorldAge::default(),
             resources: mapgen::ResourceProfile::default(),
+            map_ground: mapgen::MapGround::default(),
             excluded_natural_wonders: &[],
             difficulty: default_difficulty(),
             barbarian_difficulty: default_barbarian_difficulty(),
