@@ -9,6 +9,12 @@
 // The protocol is the module's own: UTF-8 JSON in, UTF-8 JSON out, with the
 // answer's byte length as a little-endian `u32` in front of it.
 
+// A published page starts this thread with its own first lines, before the shim
+// that has this file's text for it is in (beta/thread_first.js). `ahead` is what
+// it began with: the address a thread of this one's own is started from, and on
+// a first visit the engine's first part, asked for there and then (`url`, `at`,
+// `stop`, `response`).
+const ahead = self.civvisAhead || {}, SCRIPT = ahead.script || self.location?.href;
 const UTF8_ENCODER = new TextEncoder();
 const UTF8_DECODER = new TextDecoder();
 
@@ -150,6 +156,10 @@ async function download(wasmUrl) {
 // goes: when this try began, how much of it is in, when the last of that came,
 // and how often it was asked for before.
 async function arrived(url, imports = {}, about = {}, keep = false, coming = {}) {
+  if (ahead.url && ahead.url !== url) {
+    ahead.url = null;
+    ahead.stop.abort();
+  }
   for (let attempt = 0; ; attempt += 1) {
     try {
       return { ...await downloadOnce(url, attempt, imports, about, keep || !imports, coming), attempt };
@@ -180,9 +190,13 @@ function retryable(error) {
 }
 
 async function downloadOnce(wasmUrl, attempt, imports, about, keep, came) {
-  const since = performance.now();
+  // What was asked for ahead is this file, or is not wanted after all.
+  const asked = ahead.url === wasmUrl ? { ...ahead } : null;
+  if (ahead.url && !asked) ahead.stop.abort();
+  ahead.url = null;
+  const since = asked ? asked.at : performance.now();
   Object.assign(came, { since, bytes: 0, at: since, attempt });
-  const abort = new AbortController();
+  const abort = asked ? asked.stop : new AbortController();
   let stalled = false;
   let timer = 0;
   const watch = () => {
@@ -202,7 +216,7 @@ async function downloadOnce(wasmUrl, attempt, imports, about, keep, came) {
       // At low priority: the engine is megabytes, and a first visit's world
       // is drawn from a baked opening while it comes down, so the little
       // that drawing needs is sent first.
-      response = await fetch(wasmUrl, {
+      response = asked ? await asked.response : await fetch(wasmUrl, {
         signal: abort.signal, cache: attempt ? "reload" : "default", priority: "low",
       });
     } catch (error) {
@@ -574,7 +588,7 @@ async function brought(sent, about, put) {
 }
 
 function aside(sent, about, put) {
-  const hand = new Worker(self.location.href);
+  const hand = new Worker(SCRIPT);
   return new Promise((resolve, reject) => {
     const made = new Map();
     let last = Promise.resolve();
@@ -603,7 +617,7 @@ function aside(sent, about, put) {
 // That thread. It stays until the last code is made.
 async function byHand(sent) {
   const { cut = 1 } = sent, codes = new Map();
-  let wants = null, poker = null, poking = null, made = null, spare = new Worker(self.location.href);
+  let wants = null, poker = null, poking = null, made = null, spare = new Worker(SCRIPT);
   const put = ({ due, ...one }) => {
     if (due) {
       dueAt = () => clock() + due();
@@ -618,7 +632,7 @@ async function byHand(sent) {
       poker.terminate();
       made();
     }
-    poker = spare || new Worker(self.location.href);
+    poker = spare || new Worker(SCRIPT);
     spare = null;
     poking = new Promise((resolve) => { made = poker.onmessage = poker.onerror = resolve; }).then(() => self.postMessage({ poked: one.at }));
     poker.postMessage({ poke: { module: one.module, first: code.first } });

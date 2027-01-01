@@ -290,7 +290,11 @@
 
   // `let`: Doctor Strange's split closed onto a world with an engine of its
   // own makes that engine the page's (`adoptHome`).
-  let worker = PANE === null ? new Worker(ENGINE_SCRIPT) : null;
+  // A published page's first lines have started its thread already, and it waits
+  // for its text (beta/thread_first.js).
+  const THREAD_FIRST = WORKER_SOURCE === null ? null : window.civvisThread || null;
+  let worker = PANE === null ? THREAD_FIRST || new Worker(ENGINE_SCRIPT) : null;
+  if (THREAD_FIRST) THREAD_FIRST.postMessage({ text: WORKER_SOURCE, script: ENGINE_SCRIPT });
   // Said before the engine is first asked for anything.
   if (worker && ENGINE_FROM) worker.postMessage({ engineFrom: ENGINE_FROM });
   // What this browser holds of this engine, or of the one that will be made into

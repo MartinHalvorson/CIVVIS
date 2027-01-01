@@ -37,6 +37,10 @@ def replace_regex_once(text: str, pattern: str, replacement, label: str) -> str:
     return text[:m.start()] + body + text[m.end():]
 
 
+#: The address of the engine's first part, in the table engine_halves.mjs fills.
+FIRST_PART_RE = re.compile(r"""\bENGINE_HALVES\s*=\s*\{\s*"?first"?\s*:\s*["'](assets/engine-halves/[\w.-]+\?v=[0-9a-f]+)["']""")
+#: What starts the engine's thread from the page's first lines.
+THREAD_FIRST = pathlib.Path(__file__).resolve().with_name("thread_first.js")
 WORKER_SOURCE_RE = re.compile(r"(const\s+|,\s*)WORKER_SOURCE\s*=\s*null(?=[;,])")
 
 
@@ -59,6 +63,20 @@ def carry_worker(shim: str, worker: str) -> str:
     space = " " if prefix.startswith("const") else ""
     replacement = f"{prefix}WORKER_SOURCE{space}={space}{json.dumps(worker)}"
     return shim[:m.start()] + replacement + shim[m.end():]
+
+
+def start_thread_first(page: str, shim: str) -> str:
+    """Put `thread_first.js` into the page, ahead of the shim, for a shim that
+    takes the thread it starts and has the worker's text to send it."""
+    if "civvisThread" not in shim or re.search(r"\bWORKER_SOURCE\s*=\s*\"", shim) is None:
+        return page
+    script = THREAD_FIRST.read_text(encoding="utf-8")
+    first = FIRST_PART_RE.search(shim)
+    if first:
+        script = replace_once(script, "const FIRST_PART = null;", f"const FIRST_PART = {json.dumps(first.group(1))};",
+                              "first part in thread_first.js")
+    at = min(found for found in (page.find('<link rel="preload" href="shim.js'), page.find('<script src="shim.js')) if found >= 0)
+    return f"{page[:at]}<script data-thread-first>\n{script}</script>\n{page[at:]}"
 
 
 def replace_once(text: str, needle: str, replacement: str, label: str) -> str:
@@ -163,6 +181,7 @@ def version_lane(lane: pathlib.Path) -> None:
             f'href="shim.js?v={shim_version}"',
             "shim preload in index.html",
         )
+    page = start_thread_first(page, shim)
     page_path.write_text(page, encoding="utf-8")
 
     # The viewer's scripts carry the atlas references now. Version them inside
