@@ -509,6 +509,45 @@ class HealthAndRefillGuard(unittest.TestCase):
                 self.assertEqual(item["on_menu"], item["tag"] in listed, item)
                 self.assertEqual(item["needs_menu_entry"], item["tag"] not in listed, item)
 
+    def test_overlap_does_not_extend_the_measured_wall_clock(self):
+        gaps = screen._summarize_idle_gaps([
+            {"started_epoch": a, "finished_epoch": b}
+            for a, b in [(0, 60), (20, 40), (45, 70), (100, 120)]
+        ])
+        self.assertEqual(gaps["active_s"], 90)
+        self.assertEqual(gaps["idle_gap_s"], 30)
+        self.assertEqual(gaps["idle_share"], 0.25)
+
+    def test_ledger_rotation_uses_launch_window_and_original_deal_on_reload(self):
+        old = "game-20261229T152000Z"
+        root = "game-20261230T100000Z"
+        resumed = root + "-cont1"
+        rows = [
+            {"tag": old, "outcome": "win", "utc": "2026-12-30T12:00:00Z"},
+            {"tag": root, "outcome": "unfinished", "utc": "2026-12-30T10:08:00Z"},
+            {"tag": resumed, "outcome": "win", "utc": "2026-12-30T10:15:00Z"},
+        ]
+        def read(repo, command, path):
+            if path == "ledger:results.jsonl":
+                return "\n".join(map(json.dumps, rows)).encode()
+            tag = path.split("/")[1]
+            if tag == resumed:
+                return b'{"started_utc":"2026-12-30T10:10:00Z"}'
+            return json.dumps({"screen_arms": {"walls-first": "off" if tag == old else "on"}}).encode()
+
+        with mock.patch.object(screen, "_git_readonly", side_effect=read):
+            recent = screen.recent_screen_activity(ref="ledger", since="2026-12-30", window=1)
+            self.assertEqual(recent["dealt_rules"], {"walls-first": {"on": 1, "off": 0}})
+            self.assertEqual(recent["idle_gaps"]["active_s"], 900)
+            self.assertEqual(screen.recent_screen_activity(ref="ledger", since="2026-12-31")["games"], 0)
+
+    def test_retirement_needs_a_readable_sample(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for opts in ({}, {"cache": Path(tmp) / "missing"}, {"ref": "missing-ledger"}):
+                with self.subTest(opts=opts), self.assertRaisesRegex(ValueError, "retire"):
+                    screen.plan_refill(retire_completed=True, environ={}, slot_path=Path(tmp) / "slot",
+                                       rules=RULES, **opts)
+
     def test_retire_completed_rotates_sample_complete_rules_and_surfaces_host_idle_gaps(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
