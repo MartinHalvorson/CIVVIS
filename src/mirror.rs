@@ -914,6 +914,23 @@ pub fn retain_possible_turns(raw: &str, lines: &mut Vec<(usize, usize)>, turns: 
     });
 }
 
+/// Drop the rows that are of a turn before `oldest` and of no other, as
+/// [`retain_possible_turns`] does: a row that may be later stays, and the
+/// caller still checks the turn it parses.
+fn drop_rows_before(raw: &str, lines: &mut Vec<(usize, usize)>, oldest: u32) {
+    // The turn of a row is the integer it spells, or 0 if that is none.
+    let late = |turn: &str| {
+        turn.parse::<u64>()
+            .map_or(true, |turn| turn as u32 >= oldest)
+    };
+    EVENTS_READ.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if let Some(read) = slot.as_mut().filter(|r| r.is_current_text(raw)) {
+            lines.retain(|&range| read.turn_may_be(range, late));
+        }
+    });
+}
+
 const TURN: &str = "\"turn\"";
 
 /// The digit ranges the existing turn_may_be_any scan treats as integer
@@ -1078,6 +1095,11 @@ struct RequestedStateDecode {
 
 impl EventsRead {
     fn possible_turn(&mut self, range: (usize, usize), wanted: &[String]) -> bool {
+        self.turn_may_be(range, |turn| wanted.iter().any(|want| turn == want))
+    }
+
+    /// Whether one of the integer turns the row spells is `wanted`, or it spells none.
+    fn turn_may_be(&mut self, range: (usize, usize), wanted: impl Fn(&str) -> bool) -> bool {
         let raw = &self.text;
         #[cfg(any(target_arch = "wasm32", test))]
         let places = || self.recent.places(raw, range, TURN);
@@ -1087,10 +1109,7 @@ impl EventsRead {
             .turn_hints
             .entry(range)
             .or_insert_with(|| integer_turn_ranges(&raw[range.0..range.1], range.0, places()));
-        hints.is_empty()
-            || hints
-                .iter()
-                .any(|&(start, end)| wanted.iter().any(|want| &raw[start..end] == want))
+        hints.is_empty() || hints.iter().any(|&(start, end)| wanted(&raw[start..end]))
     }
 
     /// The lines of the kept text that contain `needle`.
@@ -5331,11 +5350,13 @@ fn refused_strikes_on(
         return refused;
     };
     // Both streams feed a set, so a line naming both needles is harmless.
-    // Reuse the log's indexes instead of scanning every past board again.
-    for line in
-        lines_containing(&raw, "range_attack_refused").chain(lines_containing(&raw, "war_refused"))
-    {
-        let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
+    // Reuse the log's indexes instead of scanning every past board again,
+    // and read this turn's refusals only.
+    let mut lines = line_ranges_containing(&raw, "range_attack_refused");
+    lines.extend(line_ranges_containing(&raw, "war_refused"));
+    retain_possible_turns(&raw, &mut lines, &[turn]);
+    for (start, end) in lines {
+        let Ok(event) = serde_json::from_str::<serde_json::Value>(&raw[start..end]) else {
             continue;
         };
         if !matches!(
