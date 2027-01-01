@@ -932,8 +932,10 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		-- finished and chooses what comes next (`foresee` in session/ahead.rs). Below 0 the
 		-- game sees no end to a build (CityPanel.lua:388), and neither does the planner.
 		--
-		-- Not a civic: with it and its policy cards foreseen as well, seats scored 1.5 +/-
-		-- 0.6% less on 1,351 simulated maps than with one more look at the true board.
+		-- `civic`: whether the turn's culture completes the civic. The plan does not take it
+		-- for finished: seats that did, and chose its policy cards, scored 1.5 +/- 0.6% less on
+		-- 1,351 simulated maps. In a late turn the planner says beside the plan what would
+		-- come next (`what_comes_next` in session/ahead.rs, `premature`).
 		local function finishing(player)
 			local at = {};
 			each(player, "GetCities", function(city)
@@ -947,6 +949,12 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				if studied >= 0 and techs:GetResearchCost(studied) - techs:GetResearchProgress(studied) <= techs:GetScienceYield() then
 					at.research = studied;
 				end
+			end);
+			pcall(function()
+				local culture = player:GetCulture();
+				local studied = culture:GetProgressingCivic();
+				at.civic = studied >= 0
+					and culture:GetCultureCost(studied) - culture:GetCulturalProgress(studied) <= culture:GetCultureYield();
 			end);
 			return at;
 		end
@@ -974,9 +982,27 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		-- An order planned before the turn for a city, or for a next technology, on the
 		-- word that what is under way there would be done by now. It is not. Or a blow at an
 		-- enemy who has left, where no city or district stands either.
+		--
+		-- `then_research`, `then_civic` and the like come beside the plan, for the case that
+		-- the technology or the civic is done by now. They become plain orders if it is.
+		-- A Governor title spent that way needs no look of its own.
 		function CivvisSolo.premature(row)
 			local waiting = CivvisSolo.unfinished;
 			if waiting == nil then return false; end
+			local kind = string.match(row.kind, "^then_(.+)$");
+			if kind then
+				local player = Players[CivvisSolo.seat];
+				local ok, current = pcall(ASKED[kind == "research" and kind or "civic"], player);
+				if not ok or type(current) ~= "number" or current >= 0 then return true; end
+				row.kind = kind;
+				if string.find(kind, "^governor") and type(CivvisFrames.titles) == "number" then
+					CivvisFrames.titles = CivvisFrames.titles + 1;
+					if CivvisFrames.news == "titles" and not CivvisSolo.wide and CivvisFrames.titles >= ASKED.titles(player) then
+						CivvisFrames.news = nil;
+					end
+				end
+				return false;
+			end
 			if row.kind == "unit" then
 				if row.verb ~= "ATTACK" and row.verb ~= "CAPTURE" then return false; end
 				local x, y = tonumber(row.x), tonumber(row.y);
@@ -989,12 +1015,13 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		-- What the orders of a plan made ahead leave open: `research` or `civic` where none is
 		-- under way and none of them begins one, and in an early turn an order that the game
 		-- refused. (A city without a build has a look of its own, `CivvisFrames.repairProduction`.)
-		function CivvisSolo.leftOpen(player, rows, refused, turn)
+		-- `by`: the refusals of each kind.
+		function CivvisSolo.leftOpen(player, rows, refused, turn, by)
 			if refused > 0 and not patient(turn) then return "refused"; end
 			for _, key in ipairs({ "research", "civic" }) do
 				local ok, current = pcall(ASKED[key], player);
 				local begun = not ok or type(current) ~= "number" or current >= 0;
-				for _, row in ipairs(rows) do begun = begun or row.kind == key; end
+				for _, row in ipairs(rows) do begun = begun or row.kind == key and not (by and by[key]); end
 				if not begun then return key; end
 			end
 		end
@@ -1095,6 +1122,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 					local early = { turn = turn, ground = ground(player, pid) };
 					if round > now and close(early.ground, early.ground.foes, REACH) then return; end
 					early.asked, early.finishing = asked(player, pid), finishing(player);
+					if patient(turn) then read.civic = early.finishing.civic; end
 					read.pause();
 					CivvisTiles.publish(player, pid, turn, read);
 					if not read.late then plan = early; end

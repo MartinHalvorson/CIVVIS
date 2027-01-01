@@ -223,29 +223,31 @@ impl Session {
         if self.before.is_some() {
             self.foresee(&mut board, &mut state);
         }
-        let (ai, arm) = (&mut self.ai, self.options.arm());
+        let (ai, arm, memory) = (&mut self.ai, self.options.arm(), &mut self.memory);
+        let mut then = Vec::new();
         let mut rows = if learned {
-            decision::learned::rows(&mut board, ai, &snapshot, &state, arm, &mut self.memory)
+            decision::learned::rows(&mut board, ai, &snapshot, &state, arm, memory)
         } else {
-            decision::order_rows(&mut board, ai, &snapshot, &state, arm, &mut self.memory)
+            let (rows, planned) =
+                decision::order_rows(&mut board, ai, &snapshot, &state, arm, memory);
+            if self.before.is_some() {
+                then = self.what_comes_next(&mut board, planned, &state, &rows);
+            }
+            rows
         };
         board.game.keep_only_who_was_there();
         self.board = Some(board);
         let issued: Vec<_> = rows
             .iter()
             .filter(|row| !VERDICT_ROW_KINDS.contains(&row.kind))
-            .map(|row| IssuedOrder {
-                kind: row.kind.to_owned(),
-                subject: row.subject,
-                verb: row.verb.clone(),
-                pos: row.pos,
-            })
+            .map(IssuedOrder::of)
             .collect();
         if self.before.is_some() {
             let same_turn = &mut self.memory.host_move_refusals;
             same_turn.keep_issued_production(&issued);
         }
         self.record_issued(issued, state);
+        rows.extend(then);
         rows.extend(verdicts);
         embedded::tsv(stamp, &rows)
     }

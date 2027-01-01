@@ -65,7 +65,8 @@ local function world(set)
 			GetUnits = function() return members(g.units[id]) end, GetCities = function() return members(g.cities[id]) end,
 			GetTechs = function() return { GetResearchingTech = function() return g.research[id] end, GetResearchCost = function() return 100 end,
 				GetResearchProgress = function() return g.studied or 0 end, GetScienceYield = function() return 10 end } end,
-			GetCulture = function() return { GetProgressingCivic = function() return g.civic or 4 end } end,
+			GetCulture = function() return { GetProgressingCivic = function() return g.civic or 4 end, GetCultureCost = function() return 80 end,
+				GetCulturalProgress = function() return g.cultured or 0 end, GetCultureYield = function() return 5 end } end,
 			GetInfluence = function() return { GetTokensToGive = function() return g.envoys or 0 end } end,
 			GetGovernors = function() return { GetGovernorPoints = function() return g.titles or 0 end } end,
 			GetDiplomacy = function() return {
@@ -387,6 +388,8 @@ do
 	g.research[1], g.civic = 5, -1
 	left("no civic", "civic", { kind = "research" })
 	left("one in the plan too", nil, { kind = "civic" })
+	check("the game refused it", seat.CivvisSolo.leftOpen(seat.Players[1], { { kind = "civic" } }, 1, at, { civic = { no = 1 } }), "civic")
+	check("it refused another order", seat.CivvisSolo.leftOpen(seat.Players[1], { { kind = "civic" } }, 1, at, { unit = { no = 1 } }), nil)
 	g.civic, refused = 4, 1
 	left("late, an order that the game refused", nil)
 	at = seat.CivvisFrames.GROUND_LOOKS_TO - 1

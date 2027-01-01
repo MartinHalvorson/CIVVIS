@@ -25,6 +25,121 @@ const ANSWERS: [&str; 8] = [
     "envoy",
 ];
 
+/// What is chosen for the case that a civic or a technology is done when the turn opens
+/// ([`next`]), and the kind it goes out as: the control mod carries these out only then
+/// (`premature` in `CivvisSoloSeat.lua`).
+const THEN: [(&str, &str); 6] = [
+    ("research", "then_research"),
+    ("civic", "then_civic"),
+    ("government", "then_government"),
+    ("policy_deck", "then_policy_deck"),
+    ("governor_appoint", "then_governor_appoint"),
+    ("governor_promote", "then_governor_promote"),
+];
+
+/// The orders for the case that the civic or the technology `under_way` is done when the
+/// turn opens.
+#[derive(Clone)]
+pub(in super::super) struct Next {
+    pub(in super::super) civic: bool,
+    pub(in super::super) under_way: String,
+    pub(in super::super) orders: Vec<IssuedOrder>,
+}
+
+/// What a seat does next if a civic or a technology is done when a late turn opens, beside
+/// the orders `rows` of that turn's plan and on the board `planned` as they leave it. Left
+/// to a later look that kept the person waiting for a second, three or four times in a
+/// round of nine rivals.
+///
+/// Where the turn's culture completes the civic: the next one, the government, the policy
+/// cards, which the host lets a seat change for free on that turn alone, and the Governor
+/// title that some civics bring. Over 14 recorded games that reckoning was right for 359 of
+/// 387. Else the next technology, for the one that a Eureka completes (78 of 533).
+///
+/// Nothing remembers these orders but the caller. The host is told of them in the second
+/// part of the answer, under names of their own.
+pub(in super::super) fn next(
+    ai: &AdvancedAi,
+    mirror: &mut LiveMirror,
+    mut planned: Game,
+    state: &StateSnapshot,
+    memory: &mut DecisionMemory,
+    rows: &[Order],
+) -> Option<(Next, Vec<Order>)> {
+    let civic = state.civic_due?;
+    let chosen: &[&str] = if civic {
+        &["civic", "government", "policy_deck"]
+    } else {
+        &["research"]
+    };
+    if rows.iter().any(|row| chosen.contains(&row.kind)) {
+        return None;
+    }
+    let game = &mut mirror.game;
+    let under_way = if civic { &state.civic } else { &state.research }.clone()?;
+    let seat = &game.players[0];
+    let name = if civic { &seat.civic } else { &seat.research };
+    let name = civvis::name::Name::new(name.as_deref()?);
+    let finish = if civic {
+        Game::foresee_finished_civic
+    } else {
+        Game::foresee_finished_research
+    };
+    if !finish(&mut planned, 0, name) || !finish(game, 0, name) {
+        return None;
+    }
+
+    let mut ai = ai.clone();
+    planned.current = 0;
+    let planned_from = planned.log.len();
+    planned.keep_rival_yields(true);
+    planned.keep_own_yields(true);
+    ai.plan_what_was_learned(&mut planned, 0, civic);
+    let mut orders = Vec::new();
+    planned_actions::append(
+        &ai,
+        mirror,
+        state,
+        &planned,
+        planned_from,
+        &mut memory.ours.clone(),
+        &mut BTreeMap::new(),
+        &mut orders,
+        &mut Vec::new(),
+    );
+    // The plan moves a Governor: no title goes out behind that.
+    let moves = rows.iter().any(|row| row.kind == "governor_assign");
+    orders.retain(|order| match order.kind {
+        "research" => !civic,
+        "civic" | "government" | "policy_deck" => civic,
+        kind => civic && !moves && kind.starts_with("governor_"),
+    });
+    let mut orders = within_limits(orders, state, memory);
+    orders.retain(|order| order.kind != "governor_assign");
+    let next = Next {
+        civic,
+        under_way,
+        orders: orders.iter().map(IssuedOrder::of).collect(),
+    };
+    for order in &mut orders {
+        let then = THEN.iter().find(|(kind, _)| *kind == order.kind);
+        order.kind = then.expect("only these are kept").1;
+    }
+    Some((next, orders))
+}
+
+/// What the host has not refused time and again, and no more at once than it takes.
+fn within_limits(
+    orders: Vec<Order>,
+    state: &StateSnapshot,
+    memory: &mut DecisionMemory,
+) -> Vec<Order> {
+    let refusals = &mut memory.host_order_refusals;
+    let orders = withhold_refused_orders_sparing(orders, state, refusals, |_, _| false).0;
+    let orders = defer_governor_followups(orders, state.seat.lines_up_titles).0;
+    bound_envoy_orders(orders).0
+}
+
 /// The orders of such a look. The agent is only read: it plans on a copy, so what it
 /// remembers of the turn's first look stands.
 pub(in super::super) fn rows(
@@ -62,9 +177,7 @@ pub(in super::super) fn rows(
         .host_move_refusals
         .suppress_same_turn_replays(&mut turn.orders, state, &mut memory.ours);
     memory.governor_exchange.prepare(state, &mut turn.orders);
-    let refusals = &mut memory.host_order_refusals;
-    let orders = std::mem::take(&mut turn.orders);
-    withhold_refused_orders_sparing(orders, state, refusals, |_, _| false).0
+    within_limits(std::mem::take(&mut turn.orders), state, memory)
 }
 
 #[cfg(test)]
@@ -133,6 +246,75 @@ mod tests {
         // And no build is remembered that nobody ordered.
         assert_eq!(memory.ours[&7], "BUILDING_MONUMENT");
         assert_eq!(memory.last_look, None);
+    }
+
+    /// A seat whose Craftsmanship and Pottery are under way, and the board that its plan
+    /// for the turn leaves.
+    fn studying(due: Option<bool>) -> (AdvancedAi, LiveMirror, Game, StateSnapshot, Vec<Order>) {
+        let (_, snapshot, mut state) = board();
+        state.civic = Some("CIVIC_CRAFTSMANSHIP".to_owned());
+        state.civic_progress = 30.0;
+        state.civics = vec!["CIVIC_CODE_OF_LAWS".to_owned()];
+        state.research = Some("TECH_POTTERY".to_owned());
+        state.civic_due = due;
+        let mut mirror = LiveMirror::new(&snapshot, &state, 2, 1, 500, 0);
+        let (mut ai, mut memory) = (agent(), DecisionMemory::default());
+        let (rows, planned) = order_rows(&mut mirror, &mut ai, &snapshot, &state, ARM, &mut memory);
+        (ai, mirror, planned, state, rows)
+    }
+
+    fn comes_next(due: Option<bool>, also: &[&'static str]) -> Option<(Next, Vec<Order>)> {
+        let (ai, mut mirror, planned, state, mut rows) = studying(due);
+        // This board's first government and its card are another matter.
+        rows.retain(|row| !["government", "policy_deck"].contains(&row.kind));
+        rows.extend(also.iter().map(|kind| Order {
+            kind,
+            subject: None,
+            verb: None,
+            pos: None,
+        }));
+        let memory = &mut DecisionMemory::default();
+        next(&ai, &mut mirror, planned, &state, memory, &rows)
+    }
+
+    #[test]
+    fn what_a_finished_civic_brings_goes_out_under_its_own_names() {
+        let (next, orders) = comes_next(Some(true), &[]).expect("Craftsmanship is due");
+        assert!(next.civic);
+        assert_eq!(next.under_way, "CIVIC_CRAFTSMANSHIP");
+        let kinds: Vec<_> = orders.iter().map(|row| row.kind).collect();
+        assert!(kinds.contains(&"then_civic"), "{kinds:?}");
+        assert!(!kinds.contains(&"then_research"), "{kinds:?}");
+        assert!(kinds.iter().all(|kind| kind.starts_with("then_")));
+        // The session notes them as what they are.
+        for (noted, sent) in next.orders.iter().zip(&orders) {
+            assert_eq!(format!("then_{}", noted.kind), sent.kind);
+            assert_eq!((noted.subject, &noted.verb), (sent.subject, &sent.verb));
+        }
+        assert_eq!(next.orders.len(), orders.len());
+        let craft = Some("CIVIC_CRAFTSMANSHIP");
+        assert!(orders.iter().all(|row| row.verb.as_deref() != craft));
+    }
+
+    #[test]
+    fn a_eureka_that_may_come_has_the_next_technology_ready() {
+        let (next, orders) = comes_next(Some(false), &[]).expect("Pottery is under study");
+        assert!(!next.civic);
+        assert_eq!(next.under_way, "TECH_POTTERY");
+        let kinds: Vec<_> = orders.iter().map(|row| row.kind).collect();
+        assert_eq!(kinds, ["then_research"]);
+        assert_ne!(orders[0].verb.as_deref(), Some("TECH_POTTERY"));
+    }
+
+    #[test]
+    fn nothing_comes_next_where_the_plan_has_chosen_or_the_turn_is_early() {
+        assert!(comes_next(None, &[]).is_none());
+        for kind in ["civic", "government", "policy_deck"] {
+            assert!(comes_next(Some(true), &[kind]).is_none(), "{kind}");
+        }
+        assert!(comes_next(Some(false), &["research"]).is_none());
+        let (_, orders) = comes_next(Some(true), &["governor_assign"]).unwrap();
+        assert!(!(orders.iter()).any(|row| row.kind.starts_with("then_governor")));
     }
 
     #[test]

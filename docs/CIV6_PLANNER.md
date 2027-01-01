@@ -140,7 +140,12 @@ carried out (`ahead` in `CivvisSoloEmbedded.lua`).
    `session/ahead.rs`), and thinks. A city's next build is so chosen before any unit
    moves, as in a turn of its own; chosen afterwards, rivals trained too many
    Builders and soldiers. Orders that rest on something not finished after all are
-   dropped (`premature`). A civic is not foreseen: it cost rivals 1.5% of their score.
+   dropped (`premature`). The plan does not rest on a civic being done: that cost rivals
+   1.5% of their score. From turn 75 on the planner adds what it would do next if one is
+   (`next` in `decision/learned.rs`): the next civic, the government, the cards and a
+   Governor title, or the next technology in case a Eureka completes the one under
+   study. These orders have names of their own (`then_civic`, `then_research`) and are
+   carried out only if the civic or technology is done when the turn opens.
 2. When the rival's turn opens, the agent compares what the plan rests on
    (`CivvisSolo.foresaw`): war and peace, its units and cities and their health,
    and every enemy within four tiles of them. From turn 75 on, of the enemies only

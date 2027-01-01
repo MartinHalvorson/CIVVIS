@@ -95,6 +95,56 @@ impl Game {
         true
     }
 
+    /// The same for the civic that the culture of the turn completes. The host lets its
+    /// owner change policy cards at no cost on that turn alone, so the seat chooses the
+    /// next civic, its government and its deck together.
+    pub fn foresee_finished_civic(&mut self, pid: usize, civic: Name) -> bool {
+        if self.players[pid].civic.as_deref() != Some(civic.as_str()) {
+            return false;
+        }
+        let player = &mut self.players[pid];
+        player.civic = None;
+        player.civic_progress = 0.0;
+        player.boosted_civics.remove(&civic);
+        let first = player.civics.insert(civic);
+        self.apply_tree_completion(pid, false, &civic, first);
+        let known = &self.players[pid].civics;
+        let opened: Vec<Name> = (self.rules.civics.iter())
+            .filter(|(name, spec)| {
+                !known.contains(*name)
+                    && spec.requires.contains(&civic)
+                    && spec.requires.iter().all(|parent| known.contains(parent))
+            })
+            .map(|(name, _)| *name)
+            .collect();
+        if let Some(rows) = Arc::make_mut(&mut self.host_civic_eligibility).get_mut(&pid) {
+            for name in opened {
+                if let Some(can) = rows.get_mut(&name) {
+                    *can = true;
+                }
+            }
+            rows.insert(civic, false);
+        }
+        let rules = Arc::clone(&self.rules);
+        if let Some(cards) = self.host_policy_choices.get_mut(&pid) {
+            for unlock in &rules.civics[&civic].unlocks {
+                if unlock.kind == "policy" {
+                    let card = Name::new(&unlock.id);
+                    for old in &rules.policies[&card].replaces {
+                        cards.remove(old);
+                    }
+                    cards.insert(card);
+                }
+            }
+        }
+        if let Some(window) = self.host_policy_windows.get_mut(&pid) {
+            window.open = true;
+        }
+        self.query_memo.producible.borrow_mut().clear();
+        self.board_written();
+        true
+    }
+
     /// The buildings that `cid` could begin if its host had said nothing about them.
     fn buildings_the_rules_allow(&mut self, pid: usize, cid: u32) -> Vec<Item> {
         let menus = self.host_buildable.clone();

@@ -71,7 +71,8 @@ pub(super) fn decide(
 /// The in-game dispatcher needs only the ordered actions. Avoid allocating,
 /// serializing and parsing a diagnostic trace just to recover those actions,
 /// and do not list every legal action twice for a note that nobody reads.
-#[cfg(target_arch = "wasm32")]
+/// With them comes the board as the plan leaves it.
+#[cfg(any(target_arch = "wasm32", test))]
 pub(super) fn order_rows(
     mirror_state: &mut LiveMirror,
     ai: &mut AdvancedAi,
@@ -79,8 +80,9 @@ pub(super) fn order_rows(
     state: &StateSnapshot,
     arm: DecisionArm<'_>,
     memory: &mut DecisionMemory,
-) -> Vec<Order> {
-    play_turn(mirror_state, ai, snapshot, state, arm, memory, false).orders
+) -> (Vec<Order>, Game) {
+    let turn = play_turn(mirror_state, ai, snapshot, state, arm, memory, false);
+    (turn.orders, turn.planned)
 }
 
 /// Without `told`, the figures that only the reply's note shows are not worked out.
@@ -360,7 +362,7 @@ impl<'a> Turn<'a> {
         planned.keep_own_yields(true);
         let (finishers, planned_from, air_assault_resumed) = if scope.learned {
             let planned_from = planned.log.len();
-            ai.plan_what_was_learned(&mut planned, 0);
+            ai.plan_what_was_learned(&mut planned, 0, true);
             (WarFinishingVolley::default(), planned_from, false)
         } else {
             let assault = &mut memory.air_assault_continuation;

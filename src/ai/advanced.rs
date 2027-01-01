@@ -2270,7 +2270,7 @@ pub struct AdvancedAi {
     production_kept: bool,
     /// This look decides only what a finished civic or technology, or a new
     /// Governor title, has brought. See [`AdvancedAi::plan_what_was_learned`].
-    learns: bool,
+    learns: Learns,
     /// Whether this seat's planning views keep city yields between passes,
     /// and how many they have answered that way; see `player::ViewYields`.
     pub(crate) view_yields: crate::ai::player::ViewYieldKeeping,
@@ -25778,14 +25778,28 @@ impl AdvancedAi {
         self.note_frame_declarations(g, pid, frame_log_start);
     }
 
-    /// Plan only the next technology and civic, the government with its cards and the
-    /// Governors, on a disposable board where all else of this turn is decided. What the
-    /// agent then remembers fits no whole turn: call this on a copy.
-    pub fn plan_what_was_learned(&mut self, g: &mut Game, pid: usize) {
-        self.learns = true;
+    /// Plan only the next technology and civic and, where `civic` says that one was
+    /// finished or a title came, the government with its cards and the Governors. All else
+    /// of this turn is decided on that disposable board. What the agent then remembers fits
+    /// no whole turn: call this on a copy.
+    pub fn plan_what_was_learned(&mut self, g: &mut Game, pid: usize, civic: bool) {
+        self.learns = if civic {
+            Learns::Civic
+        } else {
+            Learns::Technology
+        };
         self.plan_observed_turn(g, pid);
-        self.learns = false;
+        self.learns = Learns::Nothing;
     }
+}
+
+/// What [`AdvancedAi::plan_what_was_learned`] plans for; a whole turn has learned nothing.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Learns {
+    #[default]
+    Nothing,
+    Technology,
+    Civic,
 }
 
 /// Shared `#[cfg(test)]` helpers for the gene submodules' own `tests` blocks,

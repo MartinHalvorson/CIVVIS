@@ -25,6 +25,16 @@ pub(super) struct IssuedOrder {
 }
 
 impl IssuedOrder {
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(super) fn of(row: &Order) -> Self {
+        IssuedOrder {
+            kind: row.kind.to_owned(),
+            subject: row.subject,
+            verb: row.verb.clone(),
+            pos: row.pos,
+        }
+    }
+
     /// Read the orders out of a `decide` reply, verdict rows excluded.
     pub(super) fn from_reply(reply: &str) -> Vec<IssuedOrder> {
         let reply: Value = serde_json::from_str(reply).unwrap_or_default();

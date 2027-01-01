@@ -95,13 +95,13 @@ CivvisTiles.publish = publish
 -- What the orders of a plan made ahead leave open. The part of `applyOrders` is run as it is.
 local piece = assert(source:match("\n(\t%-%- An order planned ahead that no longer fits asks for another look%.\n.-\n\tend\n)"))
 local function news(foreseen, frame, already)
-	local env = { refused = 2, rows = { "rows" }, player = "player", turn = 9, awaiting = { frame = frame },
+	local env = { refused = 2, refusedByKind = "kinds", rows = { "rows" }, player = "player", turn = 9, awaiting = { frame = frame },
 		CivvisFrames = { foreseen = foreseen, news = already },
-		CivvisSolo = { leftOpen = function(player, rows, refused, turn) return table.concat({ player, rows[1], refused, turn }, " ") end } }
+		CivvisSolo = { leftOpen = function(player, rows, refused, turn, by) return table.concat({ player, rows[1], refused, turn, by }, " ") end } }
 	setfenv(assert(loadstring(piece)), env)()
 	return env.CivvisFrames.news
 end
-check("a planned turn asks what is open", news(true, 0), "player rows 2 9")
+check("a planned turn asks what is open", news(true, 0), "player rows 2 9 kinds")
 check("an ordinary turn has its own rules", news(nil, 0), nil)
 check("so has a later look", news(true, 1), nil)
 check("what was new stays", news(true, 0, "units"), "units")
@@ -155,6 +155,39 @@ do
 	check("a blow of a later look", blow("ATTACK", 5, 6), false)
 	F.current, CivvisSolo.vacated = 0, {}
 	check("an enemy who stayed", blow("ATTACK", 5, 6), false)
+	-- What was chosen for the case that the technology or the civic is done by now.
+	local studied, civic, points = 7, 9, 3
+	Players = { [2] = "two" }
+	ASKED = { research = function(player) return player == "two" and studied end, civic = function() return civic end,
+		titles = function() return points end }
+	CivvisSolo.seat = 2
+	local function then_(kind, verb)
+		local order = { kind = kind, verb = verb }
+		return (held(order) == true and "dropped " or "sent ") .. order.kind
+	end
+	check("a technology under study", then_("then_research", "TECH_WRITING"), "dropped then_research")
+	check("a civic under way", then_("then_civic", "CIVIC_GUILDS"), "dropped then_civic")
+	check("its cards", then_("then_policy_deck", "POLICY_GOD_KING"), "dropped then_policy_deck")
+	check("its title", then_("then_governor_promote"), "dropped then_governor_promote")
+	studied = -1
+	check("a technology that is done", then_("then_research", "TECH_WRITING"), "sent research")
+	check("says nothing of the civic", then_("then_civic", "CIVIC_GUILDS"), "dropped then_civic")
+	studied, civic = 7, -1
+	check("a civic that is done", then_("then_civic", "CIVIC_GUILDS"), "sent civic")
+	check("its government", then_("then_government", "GOVERNMENT_MONARCHY"), "sent government")
+	check("and its cards", then_("then_policy_deck", "POLICY_GOD_KING"), "sent policy_deck")
+	check("say nothing of the technology", then_("then_research", "TECH_WRITING"), "dropped then_research")
+	local function titles(had, has, news, wide)
+		F.titles, points, F.news, CivvisSolo.wide = had, has, news, wide
+		return then_("then_governor_appoint", "GOVERNOR_THE_EDUCATOR") .. " " .. F.titles .. " " .. tostring(F.news)
+	end
+	check("its title needs no look", titles(2, 3, "titles"), "sent governor_appoint 3 nil")
+	check("one more title does", titles(2, 4, "titles"), "sent governor_appoint 3 titles")
+	check("so does what else is new", titles(2, 3, "beliefs", true), "sent governor_appoint 3 beliefs")
+	check("or was new with it", titles(2, 3, "titles", true), "sent governor_appoint 3 titles")
+	civic = nil
+	check("a civic that cannot be read", then_("then_civic"), "dropped then_civic")
+	F.titles, F.news, CivvisSolo.wide, ASKED, Players = nil, nil, nil, nil, nil
 	F.foreseen, F.current, CivvisSolo.unfinished = nil, 0, nil
 	check("nothing was foreseen", CivvisSolo.premature(row), false)
 end

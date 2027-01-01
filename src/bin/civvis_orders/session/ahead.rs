@@ -12,10 +12,11 @@
 //! never planned ahead, to the byte.
 //!
 //! A build with one turn to go is taken for finished ([`foresee`]), and so is a
-//! technology that the turn's science completes ([`foresee_research`]). What else
-//! was finished, offered or refused in between needs no prediction: the early
-//! board still shows it under way, the plan leaves it alone, and the control mod
-//! asks for a later look at the true board.
+//! technology that the turn's science completes ([`foresee_research`]). A civic is not:
+//! the plan leaves it alone, and in a late turn what it brings is chosen once the plan is
+//! made ([`Session::what_comes_next`]). What else was finished, offered or refused in
+//! between needs no prediction: the early board still shows it under way, and the
+//! control mod asks for a later look at the true board.
 
 use super::*;
 
@@ -119,6 +120,7 @@ pub(super) struct Foreseen {
     turn: u32,
     builds: Vec<Build>,
     learned: Option<String>,
+    next: Option<decision::learned::Next>,
 }
 
 /// A city whose `build` was taken for finished, and what its queue was last `asked` for.
@@ -183,13 +185,35 @@ impl Session {
             turn: state.turn,
             builds: done.into_iter().map(asked).collect(),
             learned: foresee_research(board, state),
+            next: None,
         });
+    }
+
+    /// What the seat does next if a civic or a technology is done when the turn opens
+    /// ([`decision::learned::next`]). The control mod sends these orders only if it is.
+    pub(super) fn what_comes_next(
+        &mut self,
+        board: &mut LiveMirror,
+        planned: civvis::game::Game,
+        state: &StateSnapshot,
+        rows: &[Order],
+    ) -> Vec<Order> {
+        let (ai, memory) = (&self.ai, &mut self.memory);
+        let Some((next, then)) = decision::learned::next(ai, board, planned, state, memory, rows)
+        else {
+            return Vec::new();
+        };
+        if let Some(foreseen) = &mut self.foreseen {
+            foreseen.next = Some(next);
+        }
+        then
     }
 
     /// The first board after the early look: where a build taken for finished is still
     /// under way, the control mod sent no order. Forget that one was given, or the city
     /// would be taken off a build with a turn to go and the host blamed for a refusal.
-    /// The same goes for a technology that is still under study.
+    /// The same goes for a technology that is still under study. What was chosen for the
+    /// case that one or a civic is done was sent if it is ([`Session::what_comes_next`]).
     ///
     /// That board can be the early one of the next turn, so an early look that is taken
     /// back leaves this to the one that follows it.
@@ -222,6 +246,15 @@ impl Session {
                 None => self.memory.ours.remove(&city),
             };
             unsent("produce", Some(city));
+        }
+        let Some(next) = foreseen.next else {
+            return;
+        };
+        let now = [&state.research, &state.civic][usize::from(next.civic)];
+        let mut frames = self.pending.iter_mut();
+        let frame = frames.find(|frame| (frame.turn, frame.frame) == (foreseen.turn, 0));
+        if let Some(frame) = frame.filter(|_| now.as_ref() != Some(&next.under_way)) {
+            frame.orders.extend(next.orders);
         }
     }
 

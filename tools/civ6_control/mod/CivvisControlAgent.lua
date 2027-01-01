@@ -15321,6 +15321,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		research_tree = CivvisK.breathe(CivvisMenus.research_tree(ptechs, techVisible)),
 		civic = civic,
 		civic_progress = civic_progress,
+		civic_due = CivvisTiles.reading and CivvisTiles.reading.civic,
 		civic_tree = CivvisK.breathe(CivvisMenus.civic_tree(pculture, civicVisible)),
 		government = government,
 		used_governments = used_governments,
@@ -40425,7 +40426,7 @@ local function applyOrders(player, pid, turn, rows)
 	if cfg.SoloEmbedded == true and CivvisSolo.dropPaths then CivvisSolo.dropPaths(pid); end
 	-- An order planned ahead that no longer fits asks for another look.
 	if CivvisFrames.foreseen and (awaiting.frame or 0) == 0 then
-		CivvisFrames.news = CivvisFrames.news or CivvisSolo.leftOpen(player, rows, refused, turn);
+		CivvisFrames.news = CivvisFrames.news or CivvisSolo.leftOpen(player, rows, refused, turn, refusedByKind);
 	end
 	emit("orders", {
 		turn = turn, frame = awaiting.frame or 0, source = "civvis", ui = CivvisClock.stamp(),
