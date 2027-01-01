@@ -1,77 +1,28 @@
-diff --git a/src/game/amenities.rs b/src/game/amenities.rs
-index 88046dacc0..6468dc3414 100644
---- a/src/game/amenities.rs
-+++ b/src/game/amenities.rs
-@@ -959,6 +959,7 @@ impl Game {
+diff --git a/src/game/city/citizens.rs b/src/game/city/citizens.rs
+index 938cd72c01..c02147a764 100644
+--- a/src/game/city/citizens.rs
++++ b/src/game/city/citizens.rs
+@@ -872,7 +872,23 @@ impl Game {
+             }
          }
-         let locals = self.local_amenities_of(pid, &cities);
-         self.keep_local_amenities_batch(pid, &locals);
-+        let diag_locals = locals.clone();
-         // The queue starts in the order of the empire's own list of cities.
-         let surpluses = locals.iter().zip(&cities).map(|(&(cid, local), city)| {
-             let surplus = self.surplus_before_luxuries(city, local);
-@@ -966,7 +967,63 @@ impl Game {
-         });
-         let mut queue: Vec<_> = surpluses.collect();
-         queue.sort_by_key_shared(|&(place, _)| place);
--        split_luxuries(queue.into_iter().map(|(_, city)| city), &helpings)
-+        let split = split_luxuries(queue.into_iter().map(|(_, city)| city), &helpings);
-+        self.diag_split(pid, &cities, &diag_locals, &split);
-+        split
-+    }
-+
-+    fn diag_split(&self, pid: usize, cities: &[&City], locals: &[(u32, i64)], split: &BTreeMap<u32, i64>) {
-+        use std::hash::{Hash, Hasher};
-+        if self.turn < 110 || self.query_memo.auditing_rival_yields.get() {
-+            return;
-+        }
-+        fn of<T: Hash>(it: &T) -> u64 {
-+            let mut h = std::collections::hash_map::DefaultHasher::new();
-+            it.hash(&mut h);
-+            h.finish()
-+        }
-+        type Seen = std::collections::HashMap<(usize, u64), [u64; 4]>;
-+        thread_local! {
-+            static LAST: std::cell::RefCell<(Seen, Seen)> = std::cell::RefCell::default();
-+        }
-+        let player = &self.players[pid];
-+        let cards: Vec<&str> = player.policies.iter().map(|card| card.as_str()).collect();
-+        let needs: Vec<(u32, i32)> = cities.iter().map(|city| (city.id, city.pop)).collect();
-+        let kinds: Vec<Name> = self.amenity_kinds(pid).iter().copied().collect();
-+        let kinds: Vec<&str> = kinds.iter().map(|kind| kind.as_str()).collect();
-+        let now = [of(&kinds), of(&locals), of(&needs), of(split)];
-+        let (any, decked) = LAST.with(|last| {
-+            let mut last = last.borrow_mut();
-+            (
-+                last.0.insert((pid, 0), now),
-+                last.1.insert((pid, of(&cards)), now),
-+            )
-+        });
-+        let same = |old: Option<[u64; 4]>| -> String {
-+            old.map_or("new".into(), |old| {
-+                (0..4).map(|i| if old[i] == now[i] { "klps".as_bytes()[i] as char } else { '-' }).collect()
-+            })
-+        };
-+        let memo = &self.query_memo;
-+        let trace = std::backtrace::Backtrace::force_capture().to_string();
-+        let frames: Vec<&str> = trace
-+            .lines()
-+            .map(str::trim)
-+            .filter(|line| !line.starts_with("at ") && line.contains("civvis"))
-+            .filter_map(|line| line.split_once(": ").map(|it| it.1))
-+            .skip(2)
-+            .take(26)
-+            .map(|name| {
-+                let name = name.split("::<").next().unwrap_or(name);
-+                name.rsplit("::").find(|part| !part.contains("closure") && !part.is_empty()).unwrap_or(name)
-+            })
-+            .collect();
-+        eprintln!(
-+            "LX t{} cur{} pid{} n{} any={} deck={} keeps{} acting{} reads{} | {}",
-+            self.turn, self.current, pid, cities.len(), same(any), same(decked),
-+            u8::from(memo.keeps_rival_yields.get()), memo.acting.get(),
-+            u8::from(memo.policy_reads_on.get()), frames.join("<")
-+        );
-     }
  
-     /// Amenities supplied to this city before subtracting its population need
++        let was_kept = self.memo.housing.get(&city.id).is_some();
+         let housing_headroom = self.city_housing(city) - city.pop as f64;
++        if self.turn >= 110 {
++            let (fresh, coastal) = self.city_water(city);
++            let parts = self.city_housing_sources(city);
++            let h = housing_headroom;
++            eprintln!(
++                "HSG {} {} {} w{} b{} d{} i{} c{} o{} pop{} own{} reads{} acting{}",
++                u8::from(was_kept),
++                if h >= 5.0 { 2 } else if h > 1.0 { 1 } else { 0 },
++                h,
++                Game::city_housing_floor(fresh, coastal, false),
++                parts.buildings, parts.districts, parts.improvements, parts.civics, parts.other,
++                city.pop, city.owned_tiles.len(), u8::from(self.query_memo.policy_reads_on.get()),
++                u8::from(self.current == city.owner)
++            );
++        }
+         let room_to_grow = housing_headroom > 1.0;
+         // The policy deck also consumes the record of the cards read by
+         // this stage. Keep that record even when Housing settles the choice.
