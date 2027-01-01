@@ -42,6 +42,8 @@ import time
 from pathlib import Path
 from typing import Any, Iterable
 
+from strategy_roster import AGENT_HANDLES as AGENT_DISPLAY_NAMES, AGENT_LANES as AGENT_TO_VICTORY
+
 #: Default live scoreboard snapshot path (read-only).
 DEFAULT_SCOREBOARD = Path.home() / ".civvis-scoreboard-live.json"
 #: Default maximum allowed scoreboard snapshot age (seconds) before
@@ -140,27 +142,6 @@ COLUMN_SPECS: dict[str, dict[str, Any]] = {
         ),
         "disabled_agents": frozenset({"moonshot", "tourist", "holy", "swing"}),
     },
-}
-
-#: Mapping from scoreboard CIVVIS agent id to `CIVVIS_SEAT_VICTORY_MIX` lane.
-AGENT_TO_VICTORY: dict[str, str] = {
-    "jack": "civvis",
-    "siege": "domination",
-    "moonshot": "science",
-    "tourist": "culture",
-    "holy": "religious",
-    "swing": "diplomatic",
-    "tally": "score",
-}
-
-AGENT_DISPLAY_NAMES: dict[str, str] = {
-    "jack": "JackOfAllTrades",
-    "siege": "SiegeTheDay",
-    "moonshot": "MoonshotFactory",
-    "tourist": "CultureShock",
-    "holy": "LeapOfFaith",
-    "swing": "SwingVote",
-    "tally": "RunUpTheScore",
 }
 
 #: Civ VI difficulty identifier for each rung. Levels 9 and 10 sit above Deity

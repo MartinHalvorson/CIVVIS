@@ -78,6 +78,7 @@ on:
       - tools/civ6_env.py
       - tools/civ6_hotseat.py
       - tools/hotseat_options.py
+      - tools/strategy_roster.py
       - tools/civ6_solo.py
       - tools/engine_item.py
       - tools/start_with_civ.py

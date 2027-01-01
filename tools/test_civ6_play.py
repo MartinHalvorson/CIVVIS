@@ -4494,7 +4494,7 @@ class VictoryLaneListTests(unittest.TestCase):
         # `civvis` is not a target — it is the absence of one — so it leads the
         # list and is not expected among the enum's spellings.
         self.assertEqual(civ6_play.VICTORY_LANES[0], "civvis")
-        self.assertEqual(sorted(civ6_play.VICTORY_LANES[1:]), sorted(spellings))
+        self.assertEqual(sorted(civ6_play.VICTORY_LANES[1:]), sorted([*spellings, "production", "expansion"]))
 
     def test_no_launcher_in_the_chain_keeps_its_own_copy(self):
         """`climb --victory` → `play --civvis-victory` → `brain --victory` →

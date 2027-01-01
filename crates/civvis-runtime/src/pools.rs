@@ -25,22 +25,21 @@ use std::ptr;
 
 /// Sizes are rounded up to a multiple of this. It is also the alignment of
 /// every pooled block.
-const STEP: usize = 16;
-/// The Workshop mod's planner. Lua takes four bytes for each byte this memory
-/// ever grew to, and a rival keeps its own for the whole game, so there room
-/// counts for more than a few calls. See `lib.rs` for the browser's side.
-const IN_LUA: bool = cfg!(feature = "embedded-orders");
-/// The largest block a pool serves. A pooled block is never joined to its
-/// neighbours, so one of the wrong size stays idle: with 2,048 a recorded game
-/// had 2.5 MB of its 5.75 MB of slabs idle, most of it left by the rules as
-/// they were read. At 256 bytes the pools still answer twelve requests of thirteen.
-const LARGEST: usize = if IN_LUA { 256 } else { 2048 };
-const POOLS: usize = LARGEST / STEP;
-/// What the allocator underneath is asked for when a list is empty and the
-/// slab in hand cannot fit the block.
-const SLAB: usize = if IN_LUA { 64 * 1024 } else { 256 * 1024 };
+pub const STEP: usize = 16;
+/// Default browser pool count (`2,048` bytes largest pooled block).
+pub const BROWSER_POOLS: usize = 2048 / STEP;
+/// Default browser slab request (`256` KiB).
+pub const BROWSER_SLAB: usize = 256 * 1024;
+/// Embedded Lua Workshop planner pool count (`256` bytes largest pooled block).
+/// Lua takes four bytes for each byte linear memory ever grew to, and a rival
+/// keeps its own for the whole game: with `2,048` a recorded game had 2.5 MB of
+/// its 5.75 MB of slabs idle, whereas at `256` bytes the pools still answer
+/// twelve requests of thirteen.
+pub const LUA_POOLS: usize = 256 / STEP;
+/// Embedded Lua Workshop planner slab request (`64` KiB).
+pub const LUA_SLAB: usize = 64 * 1024;
 
-struct Lists {
+struct Lists<const POOLS: usize> {
     /// The first free block of each size; a free block's first word is the
     /// next one.
     free: [*mut u8; POOLS],
@@ -50,19 +49,24 @@ struct Lists {
 }
 
 /// An allocator that pools small blocks over the allocator `under` it.
-pub struct Pooled<A> {
-    lists: UnsafeCell<Lists>,
+///
+/// The raw pointers inside keep this type `!Sync` everywhere; only single-thread
+/// targets (`src/lib.rs`) wrap it in a global allocator static.
+pub struct Pooled<A, const POOLS: usize = BROWSER_POOLS, const SLAB: usize = BROWSER_SLAB> {
+    lists: UnsafeCell<Lists<POOLS>>,
     under: A,
 }
 
-// SAFETY: sound only where there is one thread, which is what this is gated
-// to: wasm32 without the threads proposal. Everywhere else the raw pointers
-// inside keep the type `!Sync`, and it cannot be a `static`.
-#[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
-unsafe impl<A: Sync> Sync for Pooled<A> {}
+impl<A: GlobalAlloc> Pooled<A, BROWSER_POOLS, BROWSER_SLAB> {
+    pub const fn new(under: A) -> Self {
+        Self::with_sizes(under)
+    }
+}
 
-impl<A: GlobalAlloc> Pooled<A> {
-    pub const fn new(under: A) -> Pooled<A> {
+impl<A: GlobalAlloc, const POOLS: usize, const SLAB: usize> Pooled<A, POOLS, SLAB> {
+    const LARGEST: usize = POOLS * STEP;
+
+    pub const fn with_sizes(under: A) -> Self {
         Pooled {
             lists: UnsafeCell::new(Lists {
                 free: [ptr::null_mut(); POOLS],
@@ -76,7 +80,7 @@ impl<A: GlobalAlloc> Pooled<A> {
     /// Which list serves this layout, if one does.
     #[inline]
     fn pool(layout: Layout) -> Option<usize> {
-        (layout.size() <= LARGEST && layout.align() <= STEP)
+        (layout.size() <= Self::LARGEST && layout.align() <= STEP)
             .then(|| (layout.size().max(1) - 1) / STEP)
     }
 
@@ -87,7 +91,7 @@ impl<A: GlobalAlloc> Pooled<A> {
     /// its 12.8 MB of slabs on lists nobody asked. Whatever is left of a slab
     /// too short for a block is let go: at most one block's worth in each.
     #[cold]
-    unsafe fn cut(&self, lists: &mut Lists, size: usize) -> *mut u8 {
+    unsafe fn cut(&self, lists: &mut Lists<POOLS>, size: usize) -> *mut u8 {
         if lists.left < size {
             // The list of `size` itself is the one before these. The rest of a
             // block from the list at `spare` belongs on the list at `spare`.
@@ -121,7 +125,9 @@ impl<A: GlobalAlloc> Pooled<A> {
 // while it is out. `dealloc` and `realloc` are told the layout the block was
 // made with, which names the list it belongs to. Everything else is passed
 // to `under` unchanged.
-unsafe impl<A: GlobalAlloc> GlobalAlloc for Pooled<A> {
+unsafe impl<A: GlobalAlloc, const POOLS: usize, const SLAB: usize> GlobalAlloc
+    for Pooled<A, POOLS, SLAB>
+{
     #[inline]
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let Some(pool) = Self::pool(layout) else {
@@ -181,6 +187,10 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Pooled<A> {
 mod tests {
     use super::*;
     use std::alloc::System;
+
+    const POOLS: usize = BROWSER_POOLS;
+    const LARGEST: usize = POOLS * STEP;
+    const SLAB: usize = BROWSER_SLAB;
 
     fn layout(size: usize) -> Layout {
         Layout::from_size_align(size, 8).unwrap()

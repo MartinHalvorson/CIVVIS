@@ -17,7 +17,7 @@ lists 80 times and changes the war operations, behaviour trees, unit roles,
 28 yield weights and 9 global parameters). So each table is:
 
 - seats 0 and 1: CIVVIS, LeapOfFaith and the #2 of the deal (CultureShock,
-  SiegeTheDay, JackOfAllTrades, RunUpTheScore in turn), playing as hot seat humans
+  then each other strategy in turn, skipping SwingVote with Diplomacy off), playing as hot seat humans
   (`civ6_hotseat.py --civvis-seats 2`), each by its own decider, with no AI
   bonuses (`--agent-cheat-level` is not given);
 - seats 2-5: Civ VI's own AI, all four playing the deal's test: Firaxis'
@@ -37,12 +37,11 @@ lists 80 times and changes the war operations, behaviour trees, unit roles,
 - every seat at Prince, where the game hands nobody anything; 6P Continents,
   Small, Online speed, the speed's 250 turns, random leaders.
 
-The deal goes round a cycle of 112: the test changes every game (Firaxis AI,
-Real Strategy, RHAI v3, AI+, RHAI v5, then v3 and v5 without their bonuses),
-the victory switches every seven (every victory,
-Diplomatic off, Diplomatic and Religious off, Diplomatic off: 1/4, 1/2,
-1/4), and the #2 every game. Every (test, switches, #2) is in it once, and
-the next deal is the first in the cycle with the fewest finished tables, so
+The 203 deals cycle through seven tests (Firaxis AI, Real Strategy,
+RHAI v3, AI+, RHAI v5, then v3 and v5 without their bonuses). Each test
+pairs every eligible #2 with every victory enabled, Diplomatic off twice,
+and Diplomatic and Religious off. SwingVote plays only with Diplomacy on.
+The next deal is the first in the cycle with the fewest finished tables, so
 a table that did not finish is dealt again. In every second round of the
 cycle the #2 takes seat 0 and LeapOfFaith seat 1, so neither agent always
 moves first.
@@ -89,6 +88,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from civ6_control import rival_mods  # noqa: E402
+from strategy_roster import AGENT_HANDLES as HANDLES  # noqa: E402
 
 #: The tournament's tag prefix (`data/tournaments.json`).
 PREFIX = "civvis-t13-"
@@ -128,10 +128,7 @@ VICTORY_MIX = ((), ("VICTORY_DIPLOMATIC",), ("VICTORY_DIPLOMATIC", "VICTORY_RELI
 #: The CIVVIS agents (`civ6_hotseat.AGENT_HANDLES`): LeapOfFaith at every
 #: table, the #2 in turn.
 FIRST = "holy"
-SECONDS = ("tourist", "siege", "jack", "tally")
-HANDLES = {"jack": "JackOfAllTrades", "holy": "LeapOfFaith", "tourist": "CultureShock",
-           "moonshot": "MoonshotFactory", "siege": "SiegeTheDay", "swing": "SwingVote",
-           "tally": "RunUpTheScore"}
+SECONDS = ("tourist", "siege", "jack", "tally", "moonshot", "forward", "foundry", "swing")
 FORMER_HANDLES = {"HolyRoller": "holy", "TouristTrap": "tourist", "MoonshotMaven": "moonshot"}
 #: The table every game is played at.
 PLAYERS = 6
@@ -169,16 +166,14 @@ class Deal:
 
 
 def cycle() -> list[Deal]:
-    """Every (test, switches, #2) once, in the order they are dealt: the test
-    every game, the switches every `len(TESTS)` games, the #2 every game, so a
-    short run of tables is already a spread of all three."""
+    """Interleave tests, switches and partners, skipping ineligible pairs."""
     tests, mixes, seconds = len(TESTS), len(VICTORY_MIX), len(SECONDS)
     deals = []
     for i in range(tests * mixes * seconds):
         j, block = i % (tests * mixes), i // (tests * mixes)
         deals.append(Deal(TESTS[j % tests], VICTORY_MIX[(j // tests) % mixes],
                           SECONDS[(j + block) % seconds]))
-    return deals
+    return [d for d in deals if d.second != "swing" or "VICTORY_DIPLOMATIC" not in d.victories_off]
 
 
 def finished_keys(records: list[dict]) -> dict[tuple, int]:

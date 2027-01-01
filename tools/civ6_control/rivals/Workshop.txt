@@ -21,7 +21,7 @@
 [*][b]CIVVIS + Firaxis[/b] — Alternate CIVVIS and stock Firaxis AI on one map (with at least two computer opponents).
 [*][b]Firaxis (original AI)[/b] — Turn CIVVIS off for this game without unsubscribing.
 [/list]
-Or pick any of the [url=https://civvis.ai/battle-civvis-ai-in-civ-6/#strategies]8 named playbooks[/url] directly: [b]JackOfAllTrades[/b] (Balanced), [b]ForwardSettle[/b] (Expansion), [b]HammerTime[/b] (Industry), [b]MoonshotFactory[/b] (Science), [b]CultureShock[/b] (Culture), [b]LeapOfFaith[/b] (Religion), [b]SwingVote[/b] (Diplomacy), or [b]SiegeTheDay[/b] (Domination). (Watching older videos? [b]LeapOfFaith[/b] was HolyRoller, [b]CultureShock[/b] was TouristTrap, and [b]HammerTime[/b] was ProdMaxxer.)
+Or pick any of the [url=https://civvis.ai/battle-civvis-ai-in-civ-6/#strategies]9 named playbooks[/url] directly: [b]JackOfAllTrades[/b] (Balanced), [b]ForwardSettle[/b] (Expansion), [b]HammerTime[/b] (Industry), [b]RunUpTheScore[/b] (Score), [b]MoonshotFactory[/b] (Science), [b]CultureShock[/b] (Culture), [b]LeapOfFaith[/b] (Religion), [b]SwingVote[/b] (Diplomacy), or [b]SiegeTheDay[/b] (Domination). (Watching older videos? [b]LeapOfFaith[/b] was HolyRoller, [b]CultureShock[/b] was TouristTrap, and [b]HammerTime[/b] was ProdMaxxer.)
 
 In Single Player and Hot Seat, hover over the portrait of a CIVVIS leader you’ve met to see their strategy and bonus tier (including “Prince, no bonuses” for zero-cheat games). [b]Show CIVVIS strategies[/b] is on by default; uncheck to keep plans secret.
 

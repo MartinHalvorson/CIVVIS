@@ -829,7 +829,7 @@ DEFAULT_CIVVIS_STRATEGY = ""
 # not merely hide three options — it made three victory conditions impossible to
 # play for, whatever else was configured.
 VICTORY_LANES = ["civvis", "science", "culture", "religious", "diplomatic",
-                 "domination", "score"]
+                 "domination", "score", "production", "expansion"]
 
 # The ladder, weakest first. These are the game's own handicap type names; the
 # ladder is climbed in this order and each rung is only claimed by a win.

@@ -181,7 +181,7 @@ class ScreensTest(unittest.TestCase):
         self.assertIn("Elo 1620", strongest)
         self.assertIn("zero AI cheats", strongest)
         mix = window.opponents_note("mix")
-        for handle in ("JackOfAllTrades", "LeapOfFaith", "CultureShock", "MoonshotFactory", "SiegeTheDay"):
+        for handle in ("RunUpTheScore", "LeapOfFaith", "CultureShock", "MoonshotFactory", "SiegeTheDay"):
             self.assertIn(handle, mix)
         self.assertEqual(window.opponents_note(window.EACH), "")
 
@@ -952,7 +952,7 @@ class SeatPickerTest(unittest.TestCase):
             self.assertEqual(window.seat_text(choices[0][1], setup), choices[0][1])
         self.assertEqual(window.seat_text(choices[-1][1], window.SINGLE_SETUP), choices[-1][1])
         unrated = window.seat_choices(lanes, handles, {})
-        self.assertEqual(unrated[0][1], "Lv 4 (Prince) CIVVIS LeapOfFaith · religion", "no rating, no number")
+        self.assertEqual(unrated[0][1], "Lv 4 (Prince) CIVVIS ForwardSettle · expansion", "no rating, no number")
         published = window.published_ratings(window.PUBLISHED_ELO)
         self.assertLessEqual(set(window.AGENTS), set(published), "the roster is rated")
 
@@ -978,7 +978,7 @@ class SeatPickerTest(unittest.TestCase):
             self.assertNotIn("--front-seats", flags, opponents)
         self.assertNotIn("--agents", window.Options(window.EACH).flags(), "jack everywhere")
         self.assertEqual(window.Options("mix", seats=["siege"] * 5).seat_plan(),
-                         ["jack", "holy", "tourist", "moonshot", "siege"],
+                         ["tally", "holy", "tourist", "moonshot", "siege"],
                          "a preset, not the picker, while a preset is chosen")
 
     def test_the_picked_seats_are_kept(self):

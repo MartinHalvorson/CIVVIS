@@ -6404,7 +6404,14 @@ impl BasicAi {
         // the obsolete unit it already owns; keep only the wartime emergency
         // reserve until the local quality gap closes.
         let barbarian_gap = Self::barbarian_military_gap(g, pid);
-        let floor = if at_war || barbarian_gap { 30.0 } else { 120.0 };
+        let floor = if g.players[pid].is_city_state() {
+            // Its upgrades cost the minimum bill, and it saves for nothing else.
+            0.0
+        } else if at_war || barbarian_gap {
+            30.0
+        } else {
+            120.0
+        };
         Self::modernize_army(g, pid, floor, 0.0);
         Self::use_opportunistic_unit_tools(g, pid);
     }

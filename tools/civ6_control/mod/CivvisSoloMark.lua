@@ -26,7 +26,7 @@ local function plans()
 	pcall(function() DB.Query("DETACH DATABASE civvisplans"); end);
 	if not ok or type(rows) ~= "table" or not rows[1] then return; end
 	local found = {};
-	local valid = { holy = true, tourist = true, moonshot = true, swing = true, siege = true };
+	local valid = { holy = true, tourist = true, moonshot = true, swing = true, siege = true, tally = true };
 	for _, row in ipairs(rows) do
 		local seat = tonumber(row.seat);
 		if seat and valid[row.plan] then found[seat] = row.plan; end
@@ -2241,7 +2241,7 @@ local function announce(list, lineup, agents)
 	pcall(function()
 		local open = {};
 		local victories = GameInfo and GameInfo.Victories;
-		for _, victory in ipairs({ "TECHNOLOGY", "CULTURE", "RELIGIOUS", "DIPLOMATIC", "CONQUEST" }) do
+		for _, victory in ipairs({ "TECHNOLOGY", "CULTURE", "RELIGIOUS", "DIPLOMATIC", "CONQUEST", "SCORE" }) do
 			local key = "VICTORY_" .. victory;
 			local enabled = (victories == nil or victories[key] ~= nil) and Game.IsVictoryEnabled(key);
 			if not enabled and victory == "CONQUEST"

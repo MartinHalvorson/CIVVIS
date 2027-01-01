@@ -67,6 +67,7 @@ HOTSEAT_RELEVANT_PATHS: tuple[str, ...] = (
     "tools/hotseat_app",
     "tools/civ6_hotseat.py",
     "tools/hotseat_options.py",
+    "tools/strategy_roster.py",
     "tools/civ6_env.py",
     "tools/civ6_brain.py",
     "tools/civ6_solo.py",

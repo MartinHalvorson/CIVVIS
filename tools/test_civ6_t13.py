@@ -46,17 +46,18 @@ REAL = t13.Deal(t13.TESTS[1], ("VICTORY_DIPLOMATIC",), "tourist")
 class DealTest(unittest.TestCase):
     def test_the_cycle_holds_every_deal_once(self) -> None:
         deals = t13.cycle()
-        self.assertEqual(len(deals), len(t13.TESTS) * len(t13.VICTORY_MIX) * len(t13.SECONDS))
+        self.assertEqual({t13.FIRST, *t13.SECONDS}, set(hotseat.AGENT_LANES))
+        self.assertFalse(any(d.second == "swing" and d.victories_off for d in deals))
         keys = Counter((d.test.name, d.victories_off, d.second) for d in deals)
         # VICTORY_MIX names Diplomatic off twice: half the games.
         self.assertEqual(set(keys.values()) | {1}, {1, 2})
-        self.assertEqual(sum(keys.values()), 112)
+        self.assertEqual(sum(keys.values()), 203)
 
-    def test_the_mix_is_a_quarter_a_half_and_a_quarter(self) -> None:
+    def test_the_mix_skips_swing_vote_when_diplomacy_is_off(self) -> None:
         mix = Counter(d.victories_off for d in t13.cycle())
-        self.assertEqual(mix[()], 28)
-        self.assertEqual(mix[("VICTORY_DIPLOMATIC",)], 56)
-        self.assertEqual(mix[("VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS")], 28)
+        self.assertEqual(mix[()], 56)
+        self.assertEqual(mix[("VICTORY_DIPLOMATIC",)], 98)
+        self.assertEqual(mix[("VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS")], 49)
 
     def test_the_test_rotates_every_game_and_each_test_meets_every_second(self) -> None:
         deals = t13.cycle()
@@ -64,7 +65,9 @@ class DealTest(unittest.TestCase):
                          ["stock", "real-strategy", "rhai", "ai-plus", "rhai-5", "rhai-fair", "rhai-5-fair"])
         self.assertEqual(len({d.second for d in deals[:4]}), 4, "the #2 rotates game by game")
         pairs = Counter((d.test.name, d.second) for d in deals)
-        self.assertEqual(set(pairs.values()), {4})
+        for test in t13.TESTS:
+            for second in t13.SECONDS:
+                self.assertEqual(pairs[test.name, second], 1 if second == "swing" else 4)
 
     def test_every_test_gives_the_ai_no_bonus_but_the_marked_one(self) -> None:
         # Operator: "No strategy should be utlizing cheating". On 2026-12-10,

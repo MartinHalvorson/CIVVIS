@@ -509,6 +509,98 @@ class HealthAndRefillGuard(unittest.TestCase):
                 self.assertEqual(item["on_menu"], item["tag"] in listed, item)
                 self.assertEqual(item["needs_menu_entry"], item["tag"] not in listed, item)
 
+    def test_retire_completed_rotates_sample_complete_rules_and_surfaces_host_idle_gaps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            slot_file = root / "slot"
+            local_force = root / "local-force"
+            repo_force = root / "repo-force"
+            menu_file = root / "menu.txt"
+            cache_dir = root / "cache"
+
+            slot_file.write_text("walls-first,ask-friends\n", encoding="utf-8")
+            repo_force.write_text("", encoding="utf-8")
+            menu_file.write_text(
+                "walls-first = city production\n"
+                "ask-friends = diplomacy\n"
+                "sell-iron = trade deals\n"
+                "march = army orders\n"
+                "gifts = gold purchases\n"
+                "walls-last = city production\n",
+                encoding="utf-8",
+            )
+            # 6 games where walls-first has 3 on + 3 off (reaches min_arm_games=3!),
+            # ask-friends has 4 on + 2 off (stays active because off < 3!),
+            # and inter-game timestamps include a 2-hour unattended idle gap!
+            runs: dict[str, dict] = {}
+            stamps = [
+                ("20261223T000000Z", "2026-12-23T00:20:00Z", "on", "on"),
+                ("20261223T002200Z", "2026-12-23T00:42:00Z", "off", "on"),
+                ("20261223T024200Z", "2026-12-23T03:02:00Z", "on", "on"),  # 2h idle gap before start!
+                ("20261223T030400Z", "2026-12-23T03:24:00Z", "off", "on"),
+                ("20261223T032600Z", "2026-12-23T03:46:00Z", "on", "off"),
+                ("20261223T034800Z", "2026-12-23T04:08:00Z", "off", "off"),
+            ]
+            for stamp, finished, w_arm, a_arm in stamps:
+                runs[f"civvis-{stamp}"] = {
+                    "outcome": {"kind": "victory", "won": True},
+                    "last_turn": 160,
+                    "finished_utc": finished,
+                    "screen_arms": {"walls-first": w_arm, "ask-friends": a_arm},
+                }
+            self._write_cache(cache_dir, runs)
+
+            # Check idle-gap breakdown in health & inline_health_summary
+            rep = screen.health(
+                slot_path=slot_file,
+                local_force_path=local_force,
+                repo_force_path=repo_force,
+                menu_path=menu_file,
+                environ={},
+                cache=cache_dir,
+                window=20,
+                live_arm=seatable,
+            )
+            gaps = rep["recent"]["idle_gaps"]
+            self.assertEqual(gaps["measured_games"], 6)
+            self.assertEqual(gaps["measured_gaps"], 5)
+            self.assertEqual(gaps["long_idle_gaps"], 1)
+            self.assertAlmostEqual(gaps["max_gap_s"], 7200.0, places=1)
+            self.assertGreater(gaps["idle_share"], 0.45)
+            self.assertIn("host_idle=", screen.format_health(rep))
+
+            inline = screen.inline_health_summary(
+                slot_path=slot_file,
+                local_force_path=local_force,
+                repo_force_path=repo_force,
+                menu_path=menu_file,
+                environ={},
+                cache=cache_dir,
+                live_arm=seatable,
+            )
+            self.assertIn("host idle", "\n".join(screen.format_inline_health(inline)))
+
+            # Plan refill with --retire-completed --min-arm-games 3:
+            # walls-first (3 on, 3 off) retires, freeing city production for walls-last,
+            # while ask-friends (4 on, 2 off) stays and slot fills to 4/4 orthogonal rules!
+            plan = screen.plan_refill(
+                slot_path=slot_file,
+                local_force_path=local_force,
+                repo_force_path=repo_force,
+                menu_path=menu_file,
+                environ={},
+                retire_completed=True,
+                min_arm_games=3,
+                cache=cache_dir,
+                live_arm=seatable,
+            )
+            self.assertIsNone(plan["error"])
+            self.assertEqual(list(plan["retired"]), ["walls-first"])
+            self.assertNotIn("walls-first", plan["after"])
+            self.assertIn("ask-friends", plan["after"])
+            self.assertEqual(len(plan["after"]), 4)
+            self.assertEqual(plan["after"], ["ask-friends", "sell-iron", "march", "gifts"])
+
 
 if __name__ == "__main__":
     unittest.main()
