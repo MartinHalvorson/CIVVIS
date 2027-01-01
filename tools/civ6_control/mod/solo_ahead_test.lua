@@ -81,7 +81,7 @@ local function world(set)
 	end
 	local shared = {
 		ExposedMembers = X, Players = Players,
-		Game = { GetLocalPlayer = function() return 0 end, GetCurrentGameTurn = function() return g.turn end,
+		Game = { GetLocalPlayer = function() return g.me or 0 end, GetCurrentGameTurn = function() return g.turn end,
 			GetEmergencyManager = function() return { GetEmergencyInfoTable = function(_, id) return g.crises and g.crises[id] or {} end } end,
 			GetWorldCongress = function() return { GetMeetingStatus = function() return { TurnsLeft = g.congress or 30 } end } end },
 		GameConfiguration = { IsAnyMultiplayer = function() return false end, GetStartTurn = function() return (set.start or 0) + 1 end,
@@ -110,7 +110,7 @@ local function world(set)
 		mark.CivvisPlanner = { version = 1, module = "m", prepare = function(count, pages)
 			g.prepared = count .. "x" .. pages
 			return math.min(count, set.tables or count)
-		end, new = function(seat)
+		end, release = function() g.prepared = nil end, new = function(seat)
 			g.starts[seat] = (g.starts[seat] or 0) + 1
 			return { decide = function(_, input, tick)
 				local head = input:match("^[^\n]+")
@@ -128,6 +128,7 @@ local function world(set)
 	end
 	run("CivvisSoloEmbedded.lua", mark)
 	local s = mark.CivvisEmbedded
+	g.planner = s
 	g.seats = {}
 	for id = 1, 2 do
 		local hear = setmetatable({}, { __index = function() return { Add = function() end } end })
@@ -970,6 +971,18 @@ do
 	h.turn, h.active = 61, 0
 	h.draws_(200)
 	check("the next round goes on", heads(h, 3), "1@61 ahead, 2@61 ahead")
+
+	-- Civ VI plays the person's seat (AutoPlay): the local player is an observer then.
+	h = loaded()
+	h.me = 1000; h.draws_(50)
+	check("an observer has no turn to plan in", #h.asked, 0)
+	h.me = nil; h.draws_(200)
+	check("and the planner is still there afterwards", heads(h), "1@60 ahead, 2@60 ahead")
+	-- A planner that stops gives the memory back that no engine has taken yet.
+	h = loaded()
+	check("set aside", h.prepared, "2x270")
+	h.planner.shutdown()
+	check("given back", h.prepared, nil)
 
 	-- Broken before its turn: the engine takes it back and keeps the map.
 	h = loaded()

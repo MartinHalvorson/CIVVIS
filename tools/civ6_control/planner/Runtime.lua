@@ -40,7 +40,7 @@ do
         m.yield, m.sent = nil, false
         return result
     end
-    image.prepare = M.prepare
+    image.prepare, image.release = M.prepare, M.release
     function image.new(seat,tick)
         local m = M.new(tick)
         globals(m)

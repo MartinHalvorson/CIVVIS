@@ -188,6 +188,8 @@ do
 			for _, w in pairs(workers) do
 				w.engine, w.events, w.answer, w.ahead = nil, {}, nil, nil;
 			end
+			-- No engine takes the tables that `foresee` set aside any more.
+			if code.release then code.release(); end
 			if reason then
 				diagnostic(reason);
 				local open = X.CivvisSoloOpen;
@@ -505,7 +507,9 @@ do
 				ahead(open.turn, gap(open), open.seat);
 			else
 				local turn, me = Game.GetCurrentGameTurn(), Game.GetLocalPlayer();
-				local known = type(turn) == "number" and me and me >= 0 and not workers[me];
+				-- While Civ VI plays the person's seat itself, the local player is an
+				-- observer, whose id has no player behind it.
+				local known = type(turn) == "number" and me and me >= 0 and Players[me] and not workers[me];
 				if not known or not Players[me]:IsTurnActive() then
 					calm, hush = nil, 0.5;
 					-- City-states and barbarians play now: 3 s a round on a fast Mac, 9 on
