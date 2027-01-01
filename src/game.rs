@@ -870,6 +870,10 @@ mod waiting_beliefs;
 /// The war log: war records, fronts, participants, losses and moments.
 /// See `game/war_log.rs`.
 mod war_log;
+/// Which seats are at war, with a row of bits for each. See
+/// `game/war_pairs.rs`.
+mod war_pairs;
+pub use war_pairs::WarPairs;
 /// What fighting costs a people, and which cities pay it. See
 /// `game/war_weariness.rs`.
 mod war_weariness;
@@ -2671,7 +2675,7 @@ struct ThreatReachStamp {
     game_speed: GameSpeed,
     plays_to_the_last_civ: bool,
     barb_pid: Option<usize>,
-    at_war: BTreeSet<(usize, usize)>,
+    at_war: WarPairs,
     /// Of the trade deals, only the open-border grants: the flood reads deals
     /// through [`Game::has_open_borders`] alone, which asks who grants whom
     /// open borders and until when. Comparing every deal in full (luxury
@@ -12636,7 +12640,7 @@ pub struct Game {
     pub units: Units,
     pub spies: CowMap<u32, Spy>,
     pub cities: Cities,
-    pub at_war: BTreeSet<(usize, usize)>,
+    pub at_war: WarPairs,
     /// The turn each peace treaty runs until, keyed by signatory pair. War
     /// cannot be declared again before it expires — the shipped
     /// `DIPLOMACY_PEACE_MIN_TURNS`.
