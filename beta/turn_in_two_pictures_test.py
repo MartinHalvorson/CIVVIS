@@ -82,6 +82,45 @@ class TurnInTwoPictures(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr[-2500:])
         return run.stdout
 
+    def test_pause_and_speed_leave_the_current_picture_to_finish(self):
+        self.run_page("async " + function("setPace") + r"""
+window.__civvisBeta = {};
+let pauseSent = 0, pauseSettled = 0;
+const pauseAtRead = new WeakMap(), posts = [];
+const fetchJSON = async (url, opts) => {
+  const body = JSON.parse(opts.body);
+  posts.push([url, body]);
+  return body.state === false ? null : {seed:1, turn:3, paused:true};
+};
+(async () => {
+  give = {trail:{}, pace:0};
+  refresh(80);
+  assert.equal(refresh(), 'map');
+  const current = state;
+  for (const opts of [{paused:true}, {paused:false}, {ms:500}]) {
+    await setPace(opts);
+    assert.deepEqual(posts.at(-1), ['/pace', {...opts, state:false}]);
+    assert.equal(state, current);
+    assert.equal(panelsOwed, current);
+  }
+  assert.equal(pauseSettled, 2);
+  assert.equal(refresh(), 'panels, turn 2 complete, ask');
+  assert.equal(asked, 3);
+  // A result can be resting and a socket page can be waiting on
+  // another computer. Both still take the reply as their next state.
+  state.over = true;
+  await setPace({paused:true});
+  assert.deepEqual(posts.at(-1), ['/pace', {paused:true}]);
+  assert.equal(state.turn, 3);
+  assert.equal(pauseAtRead.get(state), 3);
+  state.trail = {};
+  delete window.__civvisBeta;
+  await setPace({paused:false});
+  assert.deepEqual(posts.at(-1), ['/pace', {paused:false}]);
+  assert.equal(pauseAtRead.get(state), 4);
+})().catch(error => { console.error(error); process.exitCode=1; });
+""")
+
     def test_the_map_then_the_panels_and_only_then_the_next_turn(self):
         self.run_page(r"""
 // The loop's own first run, as the page loads, asked for the first turn.
