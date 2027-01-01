@@ -187,6 +187,9 @@
   // and a fast one has time for six.
   const PAUSED_POLL_MS = 1000;
   const pausedWaits = new Set();
+  // If Pause asked for no copy of the world, the next read still
+  // owes the viewer that picture. Only the idle polls after it wait.
+  let pausedPictureDue = false;
   // While the world is paused and untouched, every 1 s poll asks for the same
   // unchanged snapshot. Keep a clean copy so idle polls do not wake the worker
   // or serialize, transfer, decode, and JSON.parse ~450 KB every second.
@@ -205,6 +208,7 @@
     });
   }
   function endPausedHolds() {
+    pausedPictureDue = false;
     pausedAnswer = null;
     for (const letGo of [...pausedWaits]) letGo();
   }
@@ -2385,6 +2389,7 @@
       // A page that changed how it watches may ask differently from here on,
       // so a read-ahead that had stopped guessing starts again.
       aheadMispredicted = 0;
+      pausedPictureDue = paused && parsed.state === false;
       return json(withAlwaysPlayOn(await ask("POST", "/pace", body)));
     }
 
@@ -2396,7 +2401,10 @@
     const sought = /[?&]seek=1/.test(target);
     const wantsNextTurn = !sought && path === "/state" && /[?&]have=/.test(target);
     if (wantsNextTurn) report.paints++;
-    if (wantsNextTurn && paused) await pausedHold();
+    if (wantsNextTurn && paused) {
+      if (!pausedPictureDue) await pausedHold();
+      pausedPictureDue = false;
+    }
 
     const started = performance.now();
     const worldRead = method === "GET" && path === "/state";

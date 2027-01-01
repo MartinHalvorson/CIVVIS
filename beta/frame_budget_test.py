@@ -651,6 +651,10 @@ class TheUnknownsDrawings(unittest.TestCase):
         self.assertLess(answered.index("window.CIVVIS_ENGINE_LOADING = false"), answered.index("worldPlaying();"))
 
 
+def route_ink() -> str:
+    return cut("app_setup.js", ACTIVE_TAILS, "function unitMovementRoutes(")
+
+
 @unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
 class TailRoutes(unittest.TestCase):
     STAND_IN = r"""
@@ -665,29 +669,28 @@ class TailRoutes(unittest.TestCase):
       restore() { [matrix, this.lineWidth, this.strokeStyle, this.globalAlpha] = saved.pop(); },
       transform(a, b, c, d, e, f) { matrix = mul(matrix, [a, b, c, d, e, f]); },
       beginPath() { path = []; }, moveTo(x, y) { path.push(apply(matrix, [x, y])); }, lineTo(x, y) { path.push(apply(matrix, [x, y])); },
+      quadraticCurveTo(x, y, endX, endY) { path.push({control: apply(matrix, [x, y]), end: apply(matrix, [endX, endY])}); },
       stroke() { const scale = Math.hypot(matrix[0], matrix[1]);
                  const g = this.strokeStyle; const [x0, y0, x1, y1] = g.axis;
                  strokes.push({path, width: this.lineWidth * scale, alpha: this.globalAlpha, stops: g.stops,
                                axis: [...apply(matrix, [x0, y0]), ...apply(matrix, [x1, y1])]}); },
     };
-    let strokePlanetTailRoute = function (points, color, trim, alpha) { originals.push(points.length); };
     """
 
     def strokes(self, steps: str):
-        return node(self.STAND_IN + cut("app_setup.js", TAILS, GAUGE) + "\n" + steps +
+        fallback = "let strokePlanetTailRoute = points => originals.push(points.length);\n"
+        return node(self.STAND_IN + fallback + route_ink() + cut("app_setup.js", TAILS, GAUGE) + "\n" + steps +
                     "\nconsole.log(JSON.stringify({made: made.length, strokes, originals}));\n")
 
-    def test_each_stroke_lands_where_it_did_with_its_ramp_from_head_to_tail(self):
-        out = self.strokes("strokePlanetTailRoute([{x: 100.5, y: 40}, {x: 112, y: 52.25}, {x: 131, y: 49}], '#c03030', '#ffe08a', .6);")
+    def test_both_colours_round_the_same_corner_under_one_fade(self):
+        out = self.strokes("strokePlanetTailRoute([{x: 5, y: 0}, {x: 45, y: 0}, {x: 45, y: 20}], '#c03030', '#ffe08a', .6);")
         trim, tint = out["strokes"]
-        for stroke, width, colour in ((trim, 2.6, "#ffe08a"), (tint, 1.3, "#c03030")):
-            for got, want in zip(stroke["path"], [[100.5, 40], [112, 52.25], [131, 49]]):
-                self.assertAlmostEqual(got[0], want[0], places=9); self.assertAlmostEqual(got[1], want[1], places=9)
+        for stroke, width, colour, alpha in ((trim, 3.4, "#ffe08a", .6), (tint, 2, "#c03030", .75)):
+            self.assertEqual(stroke["path"], [[5, 0], [40, 0], {"control": [45, 0], "end": [45, 5]}, [45, 20]])
             self.assertAlmostEqual(stroke["width"], width, places=9)
-            for got, want in zip(stroke["axis"], [100.5, 40, 131, 49]):
-                self.assertAlmostEqual(got, want, places=9)
+            self.assertEqual(stroke["axis"], [5, 0, 45, 20])
             self.assertEqual(stroke["stops"], [[0, colour + "66"], [1, colour + "e6"]])
-            self.assertEqual(stroke["alpha"], .6)
+            self.assertEqual(stroke["alpha"], alpha)
 
     def test_future_uses_screen_dashes_and_fades_in_the_other_direction(self):
         out = self.strokes("""
@@ -696,9 +699,57 @@ const points = [{x: 20, y: 10}, {x: 20, y: 40}];
 strokePlanetTailRoute(points, '#c03030', '#ffe08a', .75, true);
 strokePlanetTailRoute(points, '#c03030', '#ffe08a', .75);
 """)
-        self.assertEqual(out["originals"], [[4, 5]])
+        self.assertEqual(out["originals"], [[6, 7]])
+        path = out["strokes"][0]["path"]
+        self.assertEqual(path[::2], [[20, 40]] * 3)  # both wings and the first dash
+        self.assertLess(path[1][1], 40)
+        self.assertAlmostEqual(path[1][0] + path[3][0], 40)
+        self.assertEqual(path[-1], [20, 10])
         self.assertEqual(out["strokes"][0]["axis"], [20, 40, 20, 10])
         self.assertEqual(out["strokes"][2]["axis"], [20, 10, 20, 40])
+
+    def test_no_tip_at_the_limb_or_on_foreshortened_steps(self):
+        out = self.strokes("""
+cx.setLineDash = () => {};
+for (const [x, tip] of [[40, false], [8, true]]) {
+  strokePlanetTailRoute([{x:0, y:0}, {x, y:0}], '#c03030', '#ffe08a', .75, true, tip);
+}
+""")
+        self.assertEqual([s["path"] for s in out["strokes"][::2]], [[[40, 0], [0, 0]], [[8, 0], [0, 0]]])
+
+    def test_flat_route_keeps_its_drop_and_caps_the_width_at_either_zoom_extreme(self):
+        out = node(self.STAND_IN + route_ink()
+                   + cut("app.js", "const trailPointXY =", "// The globe has no in-flight") + """
+const cam = {};
+cx.translate = (x, y) => cx.transform(1, 0, 0, 1, x, y);
+cx.setLineDash = () => {};
+for (const scale of [.2, 1, 4]) {
+  cam.scale = scale;
+  strokeUnitTailRoute([[0,0], [40,0], [40,40]], '#c03030', '#ffe08a', .75, true);
+}
+console.log(JSON.stringify(strokes));
+""")
+        for stroke, zoom, width in zip(out[1::2], [.2, 1, 4], [1.2, 2, 3]):
+            self.assertAlmostEqual(stroke["width"] * zoom, width)
+            self.assertEqual(stroke["axis"], [0, 7, 40, 47])
+            self.assertEqual(stroke["path"][0], [40, 47])
+            self.assertEqual(stroke["path"][-1], [0, 7])
+            self.assertEqual(stroke["path"][-2]["control"], [40, 7])
+
+    def test_only_the_final_forecast_tile_gets_a_tip_across_a_portal(self):
+        out = node(function("app.js", "hexDistUI") + "\n}\n"
+                   + function("app_camera.js", "portalTrailSegments") + "\n}\n"
+                   + route_ink() + """
+const cam = {x:0, y:0, scale:1}, state = {map:{zones:[]}};
+const unitMovementRoutes = () => [{path:[[0,0],[1,0],[20,0],[21,0]], alpha:.75, owner:0, future:true}];
+const pcol = () => '#c03030', pcol2 = () => '#ffe08a', unitMapPoint = ([x,y]) => ({x,y}), mapPointToView = p => [p.x,p.y];
+let drawUnitMovementTails, seen = [];
+const strokeUnitTailRoute = (points, color, trim, alpha, future, tip) => seen.push([points.slice(), future, tip]);
+""" + cut("app_setup.js", "{\n  let keptFlat = null;", "// ── what each tile is worth") + """
+drawUnitMovementTails(1);
+console.log(JSON.stringify(seen));
+""")
+        self.assertEqual(out, [[[[0, 0], [1, 0]], True, False], [[[20, 0], [21, 0]], True, True]])
 
     def test_windows_follow_each_seat_across_the_turn_boundary(self):
         script = function("app_setup.js", "unitMovementRoutes") + "\n}\n"
@@ -1665,7 +1716,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const appendHexPath = () => { hexAppends++; };\n"
             "const appendMiniHexPath = () => { miniAppends++; };\n"
             "const cx = {strokeStyle: '', fillStyle: '', lineWidth: 0, globalAlpha: 1, lineCap: '', lineJoin: '',\n"
-            "  save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {},\n"
+            "  save() {}, restore() {}, translate() {}, beginPath() {}, moveTo() {}, lineTo() {},\n"
             "  stroke() { cxStrokes++; }, fill() { cxFills++; }};\n"
             "const mx2 = {fillStyle: '', globalAlpha: 1, beginPath() {}, fill() { mxFills++; }};\n"
             "const cam = {x: 0, y: 0, scale: 1};\n"
@@ -1682,7 +1733,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "]};\n"
         )
         out = node(
-            stand_in + function("app_setup.js", "unitMovementRoutes") + "\n}\n" + cut("app_setup.js", FLAT_BATCHING, DEFERRED_INIT) + "\n"
+            stand_in + route_ink() + function("app_setup.js", "unitMovementRoutes") + "\n}\n" + cut("app_setup.js", FLAT_BATCHING, DEFERRED_INIT) + "\n"
             "const onscreen = Array.from({length: 100}, (_, i) => [i, i, {pos: [i, 0], c: i % 2 ? '#111' : '#222', owner: i < 60 ? 0 : (i < 80 ? 9 : null)}]);\n"
             "strokeFlatHexBatch(onscreen, '#00000038');\n"
             "const gridStrokes = cxStrokes;\n"
@@ -2458,7 +2509,7 @@ console.log(JSON.stringify({layers, ice: colour(ice), sea: colour(sea)}));
         setup_src = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
         tail_start = setup_src.index("{\n  const fallback = drawPlanetUnitMovementTails;")
         tail_end = setup_src.index("// ---- Lean small health bars", tail_start)
-        tail_block = function("app_setup.js", "unitMovementRoutes") + "\n}\n" + setup_src[tail_start:tail_end]
+        tail_block = route_ink() + function("app_setup.js", "unitMovementRoutes") + "\n}\n" + setup_src[tail_start:tail_end]
         out = node(
             # 1. ledgerRouteBetween O(1) index & looped-route semantics
             function("app.js", "ledgerRouteBetween") + "\n}\n"

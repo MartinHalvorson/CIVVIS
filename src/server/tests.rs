@@ -897,12 +897,12 @@ fn browser_does_not_shade_tiles_based_on_unit_presence() {
 fn browser_paints_every_movement_trail_in_its_owners_jersey() {
     for contract in [
         "function strokeUnitTrail(points, color, trim, alpha) {",
-        "function strokeUnitTailRoute(points, color, trim, alpha, future = false) {",
-        "function strokePlanetTailRoute(points, color, trim, alpha, future = false) {",
+        "function strokeUnitTailRoute(points, color, trim, alpha, future = false, tip = true) {",
+        "function strokePlanetTailRoute(points, color, trim, alpha, future = false, tip = true) {",
         "strokeUnitTrail(trailPoints, pcol(u.owner), pcol2(u.owner),",
         "strokeUnitTailRoute(points, pcol(trail.owner), pcol2(trail.owner),",
         "const color = pcol(trail.owner), trim = pcol2(trail.owner);",
-        "if (run.length > 1) strokePlanetTailRoute(run, color, trim, alpha, trail.future);",
+        "if (run.length > 1) strokePlanetTailRoute(run, color, trim, alpha, trail.future, tip);",
         // Both layers ride the same head-to-tail ramp, so a fading route
         // stays two jersey colours instead of collapsing to its outline.
         "function trailRamp(points, hex, from, to) {",

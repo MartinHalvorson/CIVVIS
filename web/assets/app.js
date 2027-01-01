@@ -8400,14 +8400,14 @@ addEventListener("pointermove", event => { if (event.buttons) handDragAt = perfo
 const TURN_FITS_MS = 10; // the browser's own share of a sixtieth of a second is left over
 const TURN_FITS_TWO_MS = 22; // past this, two pictures are longer than two refreshes each
 // In a browser the simulation runs on this computer too. At maximum speed
-// budget 40% of the main thread for complete turns, including their panels.
+// start with 40% of the main thread for complete turns, including their panels.
 // The wait overlaps the next turn's computation and never discards a frame.
 const WATCH_TURN_SHARE = .4;
 // An 8 ms turn earns another slot 20 ms later. On a 60 Hz screen that
 // slot opens between refreshes. Charge the next turn from the slot it
 // used, carrying at most one 60 Hz refresh of spare time across a stall.
 const WATCH_SPARE_MS = 1000 / 60;
-let watchBudgetFrom = -Infinity;
+let watchBudgetFrom = -Infinity, panelsWithoutMap = false;
 // The first world is drawn before it is shown (`exhibition-boot`, app_setup.js), and a
 // turn drawn in between would keep it out of sight for as long as that takes.
 let stageHeld = false;
@@ -8424,8 +8424,9 @@ function completeTurn() {
     // A world let go of in between has nothing to complete.
     if (sides) paintTurnSides(); else if (st === state) paintTurnPanels(st);
   } catch (e) { tileStore = null; panelsOwed = null; }
-  // `animTick`, next in this same picture, moves the globe whatever its clock says.
-  lastIdleDraw = -Infinity;
+  // Normally the panels get a new angle too. When the map itself is the
+  // expensive part, leave its next paint to the ordinary animation clock.
+  if (!panelsWithoutMap) lastIdleDraw = -Infinity;
   turnCost += performance.now() - began;
   if (panelsOwed) return; // the standings are still to come
   turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * turnCost);
@@ -8445,7 +8446,14 @@ function completeTurn() {
   const began = performance.now();
   const lightning = st.trail && window.__civvisBeta && st.pace === 0 && !st.paused && !st.finished &&
       st.seed === state?.seed && st.turn > state.turn;
-  const nextTurnAt = lightning ? watchBudgetFrom + Math.min(250, turnCost / WATCH_TURN_SHARE) : began;
+  const spinning = lightning && worldTurnsAlone && spinRunning() && !handOnCamera(began);
+  // If the globe alone costs at least a third of a slow turn, let the
+  // turn do the animation's work too. It uses the two existing shares
+  // together and restarts the animation clock with its own map.
+  const shared = spinning && turnCost > TURN_FITS_MS && turnCost <= 3 * drawCost &&
+      (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch");
+  const nextTurnAt = lightning ? watchBudgetFrom + Math.min(250,
+      turnCost / (WATCH_TURN_SHARE + (shared ? WATCH_ANIMATION_SHARE : 0))) : began;
   if (began < nextTurnAt) return;
   if (began < turnGivesWayUntil && (handOnCamera(began) || began - handDragAt < HAND_ON_CAMERA_MS)) return;   // this frame is the hand's
   specPending = null;
@@ -8463,14 +8471,15 @@ function completeTurn() {
       ? Math.max(nextTurnAt, began - WATCH_SPARE_MS) : began;
     // This refresh is already painting the map. Show the globe at this
     // refresh's angle, even when the previous refresh drew it too.
-    if (lightning && worldTurnsAlone && spinRunning() && !handOnCamera(began)) advanceUserCameraMotion(now);
-    mapFirst = turnTakesTwoPictures();
+    if (spinning) advanceUserCameraMotion(now);
+    panelsWithoutMap = shared && turnCost > TURN_FITS_TWO_MS;
+    mapFirst = panelsWithoutMap || turnTakesTwoPictures();
     try { render(st); } finally { mapFirst = false; if (typeof workerGroundBakeDropReady === "function") workerGroundBakeDropReady(); }
     turnCost = performance.now() - began;
     if (panelsOwed) return;
     // The globe's clock starts at this picture's start, as `animTick` reads it, and
     // not when the painting ended: from there the next picture is always too soon.
-    if (turnCost > 3 * drawCost) lastIdleDraw = now;
+    if (shared || turnCost > 3 * drawCost) lastIdleDraw = now;
     turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * turnCost);
     if (fresh) { sel = null; selCity = null; } // new game
     specFetch(); // acknowledge this complete frame, then ask for the next turn
@@ -8895,9 +8904,15 @@ function updateBetweenGameCountdownControl(st) {
 async function setPace(opts) {
   const change = typeof opts.paused === "boolean" ? ++pauseSent : 0;
   try {
+    // The watched browser already asks for the next picture, including
+    // while paused. A second, whole map here can overtake a turn between
+    // its map and its panels, or land in the middle of an arrow press.
+    const watching = SPEC && state?.trail && window.__civvisBeta && !gameFinished(state) &&
+      (change || opts.ms !== undefined);
     const frame = await fetchJSON("/pace", { method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify(opts) });
+      body: JSON.stringify(watching ? {...opts, state:false} : opts) });
+    if (watching) return;
     if (change) pauseAtRead.set(frame, change);
     // A pace reply has no preview. Keep the one for this exact frame,
     // including when the page sets its countdown on the opening turn.
@@ -9791,8 +9806,13 @@ function finishTurnPicture(st, newWorld) {
 }
 function paintTurnMapFirst(st) {
   renderOwesMapPaint = false;
-  sidesOwed = turnCost > TURN_FITS_TWO_MS; sidesDrawn = false;
-  draw(); if (!sidesOwed) drawMini();
+  sidesOwed = !panelsWithoutMap && turnCost > TURN_FITS_TWO_MS; sidesDrawn = false;
+  // With no extra globe paint next frame, measure this one. Otherwise
+  // the estimate can stay high even after the map becomes cheap again.
+  const began = performance.now();
+  draw();
+  if (panelsWithoutMap) noteDrawCost(performance.now() - began);
+  if (!sidesOwed) drawMini();
   lastMiniDraw = lastIdleDraw = performance.now();
   dragOwesPaint = false;
   panelsOwed = st;
@@ -25189,60 +25209,37 @@ function strokeUnitTrail(points, color, trim, alpha) {
   const tint = trailRamp(points, color, "00", "e0");
   const edge = trailRamp(points, trim, "00", "e0");
   cx.save();
+  cx.translate(0, 7);
   cx.globalAlpha = alpha;
   cx.lineCap = "round"; cx.lineJoin = "round";
-  cx.strokeStyle = edge; cx.lineWidth = 5.4;   // the jersey trim, proud of the fill
   cx.beginPath();
-  points.forEach(([px, py], index) => index ? cx.lineTo(px, py + 7) : cx.moveTo(px, py + 7));
-  cx.stroke();
-  cx.strokeStyle = tint; cx.lineWidth = 3;
-  cx.beginPath();
-  points.forEach(([px, py], index) => index ? cx.lineTo(px, py + 7) : cx.moveTo(px, py + 7));
-  cx.stroke();
+  traceUnitRoute(cx, points, flatRouteScale(), false, false);
+  cx.strokeStyle = edge; cx.lineWidth = 5.4; cx.stroke();
+  cx.strokeStyle = tint; cx.lineWidth = 3; cx.stroke();
   cx.restore();
 }
-// Both spans use the owner's colors. The dashed preview fades away
-// from the token, and the solid tail fades toward its oldest tile.
-function strokeUnitTailRoute(points, color, trim, alpha, future = false) {
+// Put the gradient and the path in the same coordinate system, including
+// the drop to the ground on the flat map.
+function strokeUnitTailRoute(points, color, trim, alpha, future = false, tip = true) {
   if (points.length < 2 || alpha <= 0) return;
+  cx.save();
+  cx.translate(0, 7);
+  strokeRouteGradient(points, color, trim, alpha, future, tip, flatRouteScale());
+  cx.restore();
+}
+function strokePlanetTailRoute(points, color, trim, alpha, future = false, tip = true) {
+  if (points.length < 2 || alpha <= 0) return;
+  cx.save();
+  strokeRouteGradient(points, color, trim, alpha, future, tip, 1);
+  cx.restore();
+}
+function strokeRouteGradient(points, color, trim, alpha, future, tip, scale) {
   const from = future ? "e6" : "66", to = future ? "66" : "e6";
   const tint = trailRamp(points, color, from, to);
   const edge = trailRamp(points, trim, from, to);
-  cx.save();
-  const scale = Math.max(1, .55 / cam.scale);
-  if (future) cx.setLineDash([4 * scale, 5 * scale]);
-  cx.globalAlpha = alpha;
-  cx.lineCap = "round";
-  cx.lineJoin = "round";
-  cx.strokeStyle = edge; cx.lineWidth = 2.8 * scale;  // the jersey trim, proud of the fill
   cx.beginPath();
-  points.forEach(([px, py], index) => index ? cx.lineTo(px, py + 7) : cx.moveTo(px, py + 7));
-  cx.stroke();
-  cx.strokeStyle = tint; cx.lineWidth = 1.4 * scale;
-  cx.stroke();
-  cx.restore();
-}
-
-// The globe's own tail stroke. Planet points are screen-space cell centers
-// under a pixel transform, so the widths are literal pixels rather than the
-// flat map's zoom-scaled world units, and there is no ground drop to apply.
-function strokePlanetTailRoute(points, color, trim, alpha, future = false) {
-  if (points.length < 2 || alpha <= 0) return;
-  const from = future ? "e6" : "66", to = future ? "66" : "e6";
-  const tint = trailRamp(points, color, from, to);
-  const edge = trailRamp(points, trim, from, to);
-  cx.save();
-  if (future) cx.setLineDash([4, 5]);
-  cx.globalAlpha = alpha;
-  cx.lineCap = "round";
-  cx.lineJoin = "round";
-  cx.strokeStyle = edge; cx.lineWidth = 2.6;  // the jersey trim, proud of the fill
-  cx.beginPath();
-  points.forEach((p, index) => index ? cx.lineTo(p.x, p.y) : cx.moveTo(p.x, p.y));
-  cx.stroke();
-  cx.strokeStyle = tint; cx.lineWidth = 1.3;
-  cx.stroke();
-  cx.restore();
+  traceUnitRoute(cx, points, scale, future, tip);
+  strokeRouteInk(tint, edge, alpha, scale, future);
 }
 
 // The globe has no in-flight unit animation, but the walked-route ledger is
@@ -25255,16 +25252,16 @@ function drawPlanetUnitMovementTails(cellByKey, onSheet, unitAlpha) {
     const alpha = unitAlpha * trail.alpha;
     const color = pcol(trail.owner), trim = pcol2(trail.owner);
     let run = [];
-    const flush = () => {
-      if (run.length > 1) strokePlanetTailRoute(run, color, trim, alpha, trail.future);
+    const flush = tip => {
+      if (run.length > 1) strokePlanetTailRoute(run, color, trim, alpha, trail.future, tip);
       run = [];
     };
     for (const pos of trail.path) {
       const cell = cellByKey.center ? cellByKey.center(key(pos)) : cellByKey.get(key(pos));
-      if (!cell || cell.center.z < (onSheet ?? .025)) { flush(); continue; }
+      if (!cell || cell.center.z < (onSheet ?? .025)) { flush(false); continue; }
       run.push(cell.center);
     }
-    flush();
+    flush(true);
   }
 }
 
