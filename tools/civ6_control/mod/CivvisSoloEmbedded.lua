@@ -494,7 +494,8 @@ do
 			if open then
 				-- Its agent reads its own board in these draws.
 				if open.reading then return; end
-				-- As long as a rival's own planning may take of a draw (`window`). A
+				-- No more of a draw than a rival's own planning takes on a fast display
+				-- (`window`): here orders and the next turn's start wait for the draws. A
 				-- person whose turns take ten seconds leaves most plans to this part.
 				ahead(open.turn, gap(open), open.seat);
 			else
