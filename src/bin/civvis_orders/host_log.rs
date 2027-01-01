@@ -1,4 +1,4 @@
-//! What the host logged about our orders: the lines of `events.jsonl` that count as
+//! What the host logged about issued orders: the lines of `events.jsonl` that count as
 //! proof, and what each of them proves.
 
 use super::*;
@@ -56,7 +56,7 @@ pub(super) fn refresh_events<L: Default, const N: usize>(
     if indexed_events(ledger, events, &markers, cursor, read) {
         return;
     }
-    use std::io::{Seek, SeekFrom};
+    use std::io::{BufRead, BufReader, Seek, SeekFrom};
     let Ok((mut file, length)) = open_events(events) else {
         return;
     };
@@ -66,40 +66,19 @@ pub(super) fn refresh_events<L: Default, const N: usize>(
     if file.seek(SeekFrom::Start(*cursor(ledger))).is_err() {
         return;
     }
+    let mut reader = BufReader::new(file);
+    let mut row = Vec::new();
+    // Compile each search once. Most of the bytes belong to large boards.
     let needles = markers.map(memchr::memmem::Finder::new);
-    complete_rows(std::io::BufReader::with_capacity(64 * 1024, file), |row| {
-        *cursor(ledger) += row.len() as u64;
-        if needles.iter().any(|needle| needle.find(row).is_some()) {
-            read(ledger, row);
-        }
-    });
-}
-
-/// Most rows fit entirely in one block. Only a row crossing a block
-/// boundary needs its own buffer, including a marker split across blocks.
-fn complete_rows(mut input: impl std::io::BufRead, mut visit: impl FnMut(&[u8])) {
-    let mut partial = Vec::new();
     loop {
-        let block = match input.fill_buf() {
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) | Ok([]) => return,
-            Ok(bytes) => bytes,
-        };
-        let mut start = 0;
-        for end in memchr::memchr_iter(b'\n', block) {
-            let row = &block[start..=end];
-            if partial.is_empty() {
-                visit(row);
-            } else {
-                partial.extend_from_slice(row);
-                visit(&partial);
-                partial.clear();
-            }
-            start = end + 1;
+        row.clear();
+        if reader.read_until(b'\n', &mut row).is_err() || row.last() != Some(&b'\n') {
+            return;
         }
-        partial.extend_from_slice(&block[start..]);
-        let used = block.len();
-        input.consume(used);
+        *cursor(ledger) += row.len() as u64;
+        if needles.iter().any(|needle| needle.find(&row).is_some()) {
+            read(ledger, &row);
+        }
     }
 }
 

@@ -1,6 +1,6 @@
 //! Compare the Workshop's indexed receipt rows with a sequential host reader.
 
-use super::{complete_rows, indexed_events, refresh_events, BarterShortLedger, MissingLength};
+use super::{indexed_events, refresh_events, BarterShortLedger, MissingLength};
 use std::path::Path;
 
 #[derive(Default)]
@@ -33,18 +33,22 @@ impl Reader {
 }
 
 #[test]
-fn block_boundaries_never_split_or_complete_a_row() {
-    let log = b"\n\xff_refused\r\nunit_lost\n\r\nboth_refused unit_lost\npart_refused\r";
-    let expected: Vec<_> = log
-        .split_inclusive(|&b| b == b'\n')
-        .filter(|line| line.ends_with(b"\n"))
-        .collect();
-    for size in 1..=log.len() + 1 {
-        let mut got = Vec::new();
-        let input = std::io::BufReader::with_capacity(size, &log[..]);
-        complete_rows(input, |row| got.push(row.to_vec()));
-        assert_eq!(got, expected, "buffer size {size}");
-    }
+fn invalid_utf8_does_not_shift_a_native_cursor() {
+    let file = std::env::temp_dir().join(format!("ledger-bytes-{}.jsonl", std::process::id()));
+    let raw = b"\n\xff_refused\r\nunit_lost\n\r\nboth_refused unit_lost\n";
+    std::fs::write(&file, raw).unwrap();
+    let mut reader = Reader::default();
+    reader.stream(&file);
+    assert_eq!(reader.offset, raw.len() as u64);
+    assert_eq!(
+        reader.rows,
+        [
+            b"\xff_refused\r\n".as_slice(),
+            b"unit_lost\n",
+            b"both_refused unit_lost\n"
+        ]
+    );
+    std::fs::remove_file(file).unwrap();
 }
 
 #[test]
