@@ -647,43 +647,65 @@ fn plan_now(ai: &mut AdvancedAi, game: &mut Game, pid: usize, turn: u32) {
     let left = Left::of(&view, pid);
     let learned = view.players[pid].civics.len() > civics;
     // `sooner`: from the turn on that `stop` names, what a civic brings that will be done
-    // by then is chosen now, by a copy of the seat's mind on the board as the plan leaves it.
-    let sooner = rolled
-        .filter(|_| stop().is_some_and(|end| turn + 1 >= end) && !view.is_finished())
-        .map(|(opened, envoys)| {
-            let mut mind = ai.clone();
-            let to = &mut view.players[pid];
+    // by then is chosen now, by a copy of the seat's mind on the board as the plan leaves
+    // it. Where none will be, the same for the technology under study, in case that an
+    // Eureka completes it.
+    let late = told("sooner") && stop().is_some_and(|end| turn + 1 >= end) && !view.is_finished();
+    let studied = (view.players[pid].research.clone()).filter(|_| {
+        let mut chosen = orders.iter().filter(|(seat, _)| *seat == pid);
+        !chosen.any(|(_, action)| matches!(action, Action::Research { .. }))
+    });
+    let sooner = (late && (rolled.is_some() || studied.is_some())).then(|| {
+        let mut mind = ai.clone();
+        let civic = rolled.is_some();
+        let to = &mut view.players[pid];
+        if let Some((opened, envoys)) = rolled {
             to.civics = opened.civics.clone();
             to.civic = None;
             to.civic_progress = opened.civic_progress;
             to.civic_overflow = opened.civic_overflow;
             to.envoys_free = (to.envoys_free as i64 + envoys).max(0) as _;
-            view.board_written();
-            view.current = pid;
-            view.turn = turn + 1;
-            mind.policy_window.open(&mut view, pid);
-            mind.expect_standing_production(true);
-            (mind.look_ahead.light, mind.look_ahead.tiny) = (true, true);
-            let mapped = view.units.keys().map(|id| (*id, i64::from(*id))).collect();
-            begin_player_turn(&mut mind, &mut view, pid, &mapped);
-            let begin = plan_ordinary(&mut mind, &mut view, pid);
-            count_ground("sooner: planned", game.turn);
-            view.log
-                .since(begin)
-                .filter(|(seat, _)| *seat == pid)
-                // Its Envoys, and a new Governor title, are left to the turn.
-                .filter(|(_, action)| {
-                    matches!(
-                        action,
-                        Action::Civic { .. }
-                            | Action::Government { .. }
-                            | Action::SlotPolicy { .. }
-                            | Action::UnslotPolicy { .. }
-                    )
-                })
-                .cloned()
-                .collect()
-        });
+        } else if let Some(studied) = studied {
+            to.techs.insert(crate::name::Name::new(&studied));
+            to.research = None;
+            to.research_progress = 0.0;
+        }
+        view.board_written();
+        view.current = pid;
+        view.turn = turn + 1;
+        mind.policy_window.open(&mut view, pid);
+        mind.expect_standing_production(true);
+        (mind.look_ahead.light, mind.look_ahead.tiny) = (true, true);
+        let mapped = view.units.keys().map(|id| (*id, i64::from(*id))).collect();
+        begin_player_turn(&mut mind, &mut view, pid, &mapped);
+        let begin = plan_ordinary(&mut mind, &mut view, pid);
+        count_ground(
+            if civic {
+                "sooner: planned a civic"
+            } else {
+                "sooner: planned a technology"
+            },
+            game.turn,
+        );
+        let mut title = false;
+        view.log
+            .since(begin)
+            .filter(|(seat, _)| *seat == pid)
+            // Its Envoys are left to the turn, and of the Governors all but one title.
+            .filter(|(_, action)| match action {
+                Action::Research { .. } => !civic,
+                Action::Civic { .. }
+                | Action::Government { .. }
+                | Action::SlotPolicy { .. }
+                | Action::UnslotPolicy { .. } => civic,
+                Action::AppointGovernor { .. } | Action::PromoteGovernor { .. } => {
+                    civic && !std::mem::replace(&mut title, true)
+                }
+                _ => false,
+            })
+            .cloned()
+            .collect()
+    });
     drop(view);
     let mut kept_notes = None;
     if let Some(memory) = memory {
@@ -1013,36 +1035,40 @@ pub(super) fn play(
         };
         let mut left = quiet(game.turn).then(|| open(game)).flatten();
         if left == Some("open: research, civic") && stop().is_some_and(|end| game.turn >= end) {
-            let learns = game.players[pid].civic.is_none();
-            match &plan.sooner {
-                Some(orders) if learns => {
-                    let deck = game.players[pid].policies.clone();
-                    let (_, stepped) = execute_past_refusals(
-                        game,
-                        pid,
-                        orders.iter().collect(),
-                        false,
-                        &mut Vec::new(),
-                        refused,
-                        &mut ai.refused_city_sites,
-                    );
-                    ai.policy_window.note(game, pid, &deck);
-                    left = open(game);
-                    count_ground(
-                        match (left.is_some(), stepped.is_empty()) {
-                            (true, _) => "sooner: something is open yet",
-                            (false, true) => "sooner: stood",
-                            (false, false) => "sooner: stood, with a refusal",
-                        },
-                        game.turn,
-                    );
-                }
-                Some(_) => count_ground("sooner: not done yet", game.turn),
-                None if learns => count_ground("sooner: not foreseen", game.turn),
-                None => {}
+            let me = &game.players[pid];
+            let (studies, learns) = (me.research.is_none(), me.civic.is_none());
+            let orders: Vec<_> = (plan.sooner.iter().flatten())
+                .filter(|(_, action)| match action {
+                    Action::Research { .. } => studies,
+                    _ => learns,
+                })
+                .collect();
+            if orders.is_empty() {
+                count_ground("sooner: not foreseen", game.turn);
+            } else {
+                let deck = game.players[pid].policies.clone();
+                let (_, stepped) = execute_past_refusals(
+                    game,
+                    pid,
+                    orders,
+                    false,
+                    &mut Vec::new(),
+                    refused,
+                    &mut ai.refused_city_sites,
+                );
+                ai.policy_window.note(game, pid, &deck);
+                left = open(game);
+                count_ground(
+                    match (left.is_some(), stepped.is_empty()) {
+                        (true, _) => "sooner: something is open yet",
+                        (false, true) => "sooner: stood",
+                        (false, false) => "sooner: stood, with a refusal",
+                    },
+                    game.turn,
+                );
             }
         } else if plan.sooner.is_some() {
-            count_ground("sooner: dropped", game.turn);
+            count_ground("sooner: not needed", game.turn);
         }
         for (why, is) in [
             ("why: struck", changed),
