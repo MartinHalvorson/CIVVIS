@@ -527,6 +527,7 @@ impl AdvancedAi {
             || !self.stalled_conquest_takes_science
             || self.victory_target != Some(VictoryTarget::Domination)
             || self.on_a_neighbour_campaign()
+            || self.conquest_stays(g)
         {
             return;
         }

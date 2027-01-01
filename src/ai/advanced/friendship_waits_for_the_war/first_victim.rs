@@ -14,6 +14,8 @@ pub(in crate::ai::advanced) struct Victim {
     since: u32,
     at_war: bool,
     cities: usize,
+    /// The neighbour it turns to afterwards, while this war is on.
+    after: Option<usize>,
 }
 
 /// The numbers under test.
@@ -44,6 +46,14 @@ struct Terms {
     buy: f64,
     /// Turns of fuel a banked Bomber must have for the wing to count on it.
     bank: f64,
+    /// Whether a war at peace waits for the Bombers.
+    waits: bool,
+    /// Turns between two victims.
+    rest: u32,
+    /// Whether the next victim gets no new pact while this war is on.
+    next: bool,
+    /// The turn before which it does not give conquest up.
+    stay: u32,
 }
 
 fn terms() -> Option<&'static Terms> {
@@ -70,6 +80,7 @@ fn terms() -> Option<&'static Terms> {
                     local: of("local", 1.3),
                     surprise: of("surprise", 1.0) > 0.0,
                     patience: of("press", 12.0) as u32,
+                    wing: of("wing", 0.0) as usize,
                 },
                 train: of("train", 0.0) as usize,
                 tech: of("tech", 1.0) > 0.0,
@@ -77,6 +88,10 @@ fn terms() -> Option<&'static Terms> {
                 air_from: of("airfrom", 50.0) as u32,
                 buy: of("buy", 0.0),
                 bank: of("bank", 0.0),
+                waits: of("waits", 0.0) > 0.0,
+                rest: of("rest", 10.0) as u32,
+                next: of("next", 0.0) > 0.0,
+                stay: of("stay", 0.0) as u32,
             })
         })
         .as_ref()
@@ -88,6 +103,11 @@ impl AdvancedAi {
             self.plans_wars_around_pacts
                 && self.active_victory_target(g) == Some(VictoryTarget::Domination)
         })
+    }
+
+    /// Whether it keeps to conquest this turn whatever else is open.
+    pub(in crate::ai::advanced) fn conquest_stays(&self, g: &Game) -> bool {
+        self.plays_first_victim(g).is_some_and(|terms| g.turn < terms.stay)
     }
 
     /// Runs once a turn, before the plan is made.
@@ -108,6 +128,9 @@ impl AdvancedAi {
                 || cities == 0
                 || g.turn.saturating_sub(victim.since) > terms.patience;
             if !over {
+                victim.after = (terms.next && at_war)
+                    .then(|| self.nearest_prey(g, pid, terms, Some(victim.rival)))
+                    .flatten();
                 self.victim = Some(victim);
                 return;
             }
@@ -115,17 +138,34 @@ impl AdvancedAi {
                    "Done with {}", g.players[victim.rival].civ;
                    "first-victim: {cities} cities left, {} turns since the last change",
                    g.turn.saturating_sub(victim.since));
-            self.victim_rests_until = g.turn + 10;
+            self.victim_rests_until = g.turn + terms.rest;
         }
         if g.turn < terms.from.max(self.victim_rests_until) || g.turn > terms.last {
             return;
         }
+        let Some(rival) = self.nearest_prey(g, pid, terms, None) else { return };
+        think!(self.journal(), Strategy, Strategy,
+               "{} is the next to conquer", g.players[rival].civ;
+               "first-victim: {} tiles away, power {:.0} against our {:.0}",
+               Self::tiles_between(g, pid, rival), self.steady_rival_power(g, rival),
+               g.military_power(pid));
+        self.victim = Some(Victim {
+            rival,
+            since: g.turn,
+            at_war: g.is_at_war(pid, rival),
+            cities: g.player_city_ids(rival).len(),
+            after: None,
+        });
+    }
+
+    /// The neighbour that is nearest and weakest: whoever attacks it, first.
+    fn nearest_prey(&self, g: &Game, pid: usize, terms: &Terms, not: Option<usize>) -> Option<usize> {
         let attacker = (0..g.players.len()).find(|&id| {
-            id != pid && g.players[id].alive && g.players[id].is_major() && g.is_at_war(pid, id)
+            id != pid && Some(id) != not && g.players[id].alive && g.players[id].is_major() && g.is_at_war(pid, id)
         });
         let mut best: Option<(f64, usize)> = None;
         for rival in self.order_of_wars(g, pid) {
-            if attacker.is_some_and(|enemy| enemy != rival) {
+            if Some(rival) == not || attacker.is_some_and(|enemy| enemy != rival) {
                 continue;
             }
             let tiles = Self::tiles_between(g, pid, rival);
@@ -137,23 +177,12 @@ impl AdvancedAi {
                 best = Some((value, rival));
             }
         }
-        let Some((_, rival)) = best else { return };
-        think!(self.journal(), Strategy, Strategy,
-               "{} is the next to conquer", g.players[rival].civ;
-               "first-victim: {} tiles away, power {:.0} against our {:.0}",
-               Self::tiles_between(g, pid, rival), self.steady_rival_power(g, rival),
-               g.military_power(pid));
-        self.victim = Some(Victim {
-            rival,
-            since: g.turn,
-            at_war: g.is_at_war(pid, rival),
-            cities: g.player_city_ids(rival).len(),
-        });
+        best.map(|(_, rival)| rival)
     }
 
     /// Whether `other` is the neighbour it is conquering: it signs nothing with it.
     pub(super) fn is_the_victim(&self, other: usize) -> bool {
-        self.victim.as_ref().is_some_and(|victim| victim.rival == other)
+        self.victim.as_ref().is_some_and(|victim| victim.rival == other || victim.after == Some(other))
     }
 
     pub(in crate::ai::advanced) fn fist_terms(
@@ -172,7 +201,8 @@ impl AdvancedAi {
         let rival = self.victim.as_ref()?.rival;
         let ready = g.is_at_war(pid, rival)
             || self.campaign_target_legal(g, pid, rival)
-                && g.military_power(pid) >= terms.edge * self.steady_rival_power(g, rival);
+                && g.military_power(pid) >= terms.edge * self.steady_rival_power(g, rival)
+                && (!terms.waits || Self::fist_wing(g, pid).len() >= terms.fist.wing.max(1));
         ready.then_some(rival)
     }
 

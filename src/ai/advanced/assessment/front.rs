@@ -82,6 +82,10 @@ impl AdvancedAi {
         // rival. In particular, this gives hostile city-states an explicit
         // city objective that the force-group planner can actually consume.
         if field.at_war() {
+            let fist = self.fist_objective().and_then(|cid| g.cities.get(&cid)).map(|city| city.owner);
+            if let Some(rival) = fist.filter(|&owner| owner != pid && g.is_at_war(pid, owner)) {
+                return Some(rival);
+            }
             return self.warring_rival(g, pid, field, claims);
         }
         // `capital-prey-opens-a-front-2`: at peace too, a collapsed

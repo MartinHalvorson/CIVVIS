@@ -104,6 +104,7 @@ impl AdvancedAi {
     /// over by then is not one it wants. `None` where it plays conquest to the end.
     fn turn_conquest_is_given_up(&self, g: &Game, pid: usize) -> Option<u32> {
         (self.stalled_conquest_takes_science
+            && !self.conquest_stays(g)
             && !self.conquers_for_points()
             && !Self::holds_a_rival_capital(g, pid)
             && self.stalled_conquest_lane(g, pid).is_some())

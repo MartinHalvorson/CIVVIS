@@ -28,6 +28,8 @@ pub(in crate::ai::advanced) struct FistTerms {
     pub(in crate::ai::advanced) surprise: bool,
     /// Turns of war without progress before it lets go.
     pub(in crate::ai::advanced) patience: u32,
+    /// Bombers from which it also leads any war already on; 0 turns that off.
+    pub(in crate::ai::advanced) wing: usize,
 }
 
 /// A soldier under this health leaves the fist to heal.
@@ -117,6 +119,16 @@ impl AdvancedAi {
             .filter(|uid| land_soldier(g, *uid) || breaker(g, *uid))
             .filter(|uid| !self.guard_is_reserved_for_civilian(*uid))
             .collect();
+        // Who stands at a city of ours with an enemy at hand defends it.
+        let attacked: Vec<Pos> = (g.player_city_ids(pid).into_iter())
+            .map(|cid| g.cities[&cid].pos)
+            .filter(|pos| !hostiles_near(g, pid, *pos, 4).is_empty())
+            .collect();
+        let objective = self.fist_objective().and_then(|cid| g.cities.get(&cid)).map(|city| city.pos);
+        members.retain(|uid| {
+            let here = g.units[uid].pos;
+            objective.is_some_and(|at| g.wdist(at, here) <= 5) || attacked.iter().all(|pos| g.wdist(*pos, here) > 2)
+        });
         let capital = (g.player_city_ids(pid).into_iter())
             .map(|cid| &g.cities[&cid])
             .max_by_key(|city| (city.is_capital, std::cmp::Reverse(city.id)))
@@ -126,6 +138,17 @@ impl AdvancedAi {
                 .filter(|uid| land_soldier(g, *uid))
                 .min_by_key(|uid| (g.wdist(g.units[uid].pos, home), *uid));
             members.retain(|uid| Some(*uid) != guard);
+        }
+        // A city just taken keeps one soldier while an enemy is near it.
+        for cid in g.player_city_ids(pid) {
+            let city = &g.cities[&cid];
+            if city.captured_from.is_none() || hostiles_near(g, pid, city.pos, 4).is_empty() {
+                continue;
+            }
+            let stays = (members.iter().copied())
+                .filter(|uid| land_soldier(g, *uid) && g.wdist(g.units[uid].pos, city.pos) <= 2)
+                .min_by_key(|uid| (g.wdist(g.units[uid].pos, city.pos), g.units[uid].hp, *uid));
+            members.retain(|uid| Some(*uid) != stays);
         }
         members
     }
@@ -149,6 +172,7 @@ impl AdvancedAi {
             .map(|uid| g.unit_strength(&g.units[uid], false))
             .fold(0.0, f64::max);
         let explored = &g.players[pid].explored;
+        let wing = self.fist_terms(g).is_some_and(|terms| terms.wing > 0 && Self::fist_wing(g, pid).len() >= terms.wing);
         let mut best: Option<(f64, u32, Pos)> = None;
         for cid in g.player_city_ids(rival) {
             let city = &g.cities[&cid];
@@ -170,7 +194,8 @@ impl AdvancedAi {
             let cost = f64::from(walk)
                 + (g.city_strength(cid) - best_melee).max(-15.0) / 2.0
                 + if city.wall_hp > 0 { 6.0 } else { 0.0 }
-                - if city.is_capital { 3.0 } else { 0.0 };
+                - if city.is_capital { 3.0 } else { 0.0 }
+                + if wing && !Self::air_surge_in_range(g, pid, city.pos) { 40.0 } else { 0.0 };
             if best.is_none_or(|(least, _, _)| cost < least) {
                 best = Some((cost, cid, rally));
             }
@@ -178,9 +203,67 @@ impl AdvancedAi {
         best.map(|(_, cid, rally)| (cid, rally))
     }
 
+    /// The Bombers that stand ready.
+    pub(in crate::ai::advanced) fn fist_wing(g: &Game, pid: usize) -> Vec<u32> {
+        (g.player_unit_ids(pid).into_iter())
+            .filter(|uid| Self::air_surge_is_bomber(g, g.units[uid].kind) && g.units[uid].hp >= 50)
+            .collect()
+    }
+
+    /// The rival to fight with the wing: the one the army is already at, or
+    /// the enemy whose city in the Bombers' range costs the army least.
+    fn wing_war(&self, g: &Game, pid: usize, terms: &FistTerms) -> Option<usize> {
+        if terms.wing == 0 || Self::fist_wing(g, pid).len() < terms.wing {
+            return None;
+        }
+        let enemies: Vec<usize> = (0..g.players.len())
+            .filter(|&id| id != pid && g.players[id].alive && g.players[id].is_major() && g.is_at_war(pid, id))
+            .collect();
+        let fought = (self.fist.as_ref())
+            .and_then(|fist| g.cities.get(&fist.city))
+            .map(|city| city.owner)
+            .filter(|owner| enemies.contains(owner));
+        fought.or_else(|| {
+            let members = self.fist_members(g, pid);
+            let middle = Self::fist_middle(g, &members)?;
+            (enemies.into_iter())
+                .filter_map(|rival| {
+                    let (city, _) = self.fist_aim(g, pid, rival, &members, None)?;
+                    let city = &g.cities[&city];
+                    Self::air_surge_in_range(g, pid, city.pos).then(|| (g.wdist(middle, city.pos), rival))
+                })
+                .min()
+                .map(|(_, rival)| rival)
+        })
+    }
+
+    /// The Bombers open the city the army stands before, then hit its defenders.
+    fn fist_bombs(&mut self, g: &mut Game, pid: usize, cid: u32) {
+        for uid in Self::fist_wing(g, pid) {
+            let Some(city) = g.cities.get(&cid).filter(|city| city.owner != pid) else { return };
+            let at = city.pos;
+            let open = city.wall_hp <= 0 && city.hp <= 1;
+            let mut marks: Vec<Pos> = if open { Vec::new() } else { vec![at] };
+            let mut foes: Vec<(i32, i32, Pos)> = (hostiles_near(g, pid, at, 2).into_iter())
+                .filter_map(|pos| strongest_hostile_at(g, pid, pos).map(|foe| (g.wdist(pos, at), g.units[&foe].hp, pos)))
+                .filter(|(out, _, _)| *out > 0)
+                .collect();
+            foes.sort_unstable();
+            marks.extend(foes.into_iter().map(|(_, _, pos)| pos));
+            for target in marks {
+                if g.apply(pid, &Action::AirStrike { unit: uid, target }).is_ok() {
+                    break;
+                }
+            }
+        }
+    }
+
     /// Runs at the start of the turn, before any other order.
     pub(in crate::ai::advanced) fn lead_the_fist(&mut self, g: &mut Game, pid: usize) {
-        let marching = self.fist_terms(g).zip(self.victim_to_march_on(g, pid));
+        let marching = self.fist_terms(g).and_then(|terms| {
+            let rival = self.victim_to_march_on(g, pid);
+            rival.or_else(|| self.wing_war(g, pid, &terms)).map(|rival| (terms, rival))
+        });
         let Some((terms, rival)) = marching else {
             self.fist = None;
             return;
@@ -331,6 +414,18 @@ impl AdvancedAi {
             .filter(|uid| land_soldier(g, *uid) && g.units[uid].hp >= FIST_HEALS_UNDER)
             .filter(|uid| g.wdist(g.units[uid].pos, at) <= FIST_FIELD)
             .collect();
+        // The rest comes up to the rally first.
+        let mut coming: Vec<u32> = (members.iter().copied())
+            .filter(|uid| breaker(g, *uid) || g.units[uid].hp >= FIST_HEALS_UNDER)
+            .filter(|uid| (FIST_FIELD + 1..=25).contains(&g.wdist(g.units[uid].pos, at)))
+            .collect();
+        coming.sort_by_key_shared(|uid| (g.wdist(g.units[uid].pos, at), *uid));
+        for uid in coming {
+            let goals: FastSet<Pos> = (g.wdisk(fist.rally, 3).into_iter())
+                .filter(|pos| dry(g, *pos) && g.unit_ids_at(*pos).is_empty())
+                .collect();
+            self.fist_walks(g, pid, uid, &goals, None);
+        }
         if force.is_empty() {
             return;
         }
@@ -345,14 +440,26 @@ impl AdvancedAi {
         let rams = (members.iter().copied())
             .filter(|uid| breaker(g, *uid) && breach_support_works(g, *uid, fist.city))
             .collect::<Vec<u32>>();
+        let wing = self.fist_terms(g).is_some_and(|terms| terms.wing > 0 && Self::fist_wing(g, pid).len() >= terms.wing)
+            && Self::air_surge_in_range(g, pid, at);
         let opens = city.wall_hp <= 0
+            || wing
             || rams.iter().any(|uid| g.wdist(g.units[uid].pos, at) <= 5)
             || force.iter().any(|uid| arm_of(g, *uid) == Arm::Siege && g.wdist(g.units[uid].pos, at) <= 4);
         let front = match () {
             () if !opens => 3,
-            () if body <= 4 || near >= 4 && near * 5 >= out.len() * 2 => 1,
+            () if body <= 4 && (near >= 3 || !wing) || near >= 4 && near * 5 >= out.len() * 2 => 1,
             () => (body - 2).max(3),
         };
+        // The Bombers wait for a soldier who can walk in this turn.
+        let walks_in = |uid: &u32| {
+            let unit = &g.units[uid];
+            let spec = &g.rules.units[unit.kind];
+            spec.is_melee_capable() && !spec.has_ranged_attack() && f64::from(g.wdist(unit.pos, at)) <= unit.moves_left.max(1.0)
+        };
+        if wing && front == 1 && force.iter().any(walks_in) {
+            self.fist_bombs(g, pid, fist.city);
+        }
         for ram in &rams {
             self.fist_ram(g, pid, *ram, at, &force);
         }
