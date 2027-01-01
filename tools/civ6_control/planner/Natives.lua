@@ -1,3 +1,24 @@
+-- planner_wdistance takes five signed i32s as unsigned words. Of the
+-- two shifts by twice the width, only the shift toward zero can help.
+-- All sums are exact and the doubled column has the parity of the row.
+function X.planner_wdistance(m,aq,ar,bq,br,width)
+    if aq >= 2147483648 then aq = aq - 4294967296 end
+    if ar >= 2147483648 then ar = ar - 4294967296 end
+    if bq >= 2147483648 then bq = bq - 4294967296 end
+    if br >= 2147483648 then br = br - 4294967296 end
+    if width >= 2147483648 then width = 4294967296 - width end
+    local rows = ar - br
+    local across = (aq - bq) * 2 + rows
+    if rows < 0 then rows = -rows end
+    if across < 0 then across = -across end
+    if across > width then
+        across = across - 2 * width
+        if across < 0 then across = -across end
+    end
+    if across <= rows then return rows end
+    return (rows + across) * 0.5 % 4294967296
+end
+
 -- Text searches of the planner's libraries, written for Lua. The originals
 -- compare a machine word at a time with carries and masks, which is the one
 -- thing Lua is worst at. Each keeps the original's arguments and results.

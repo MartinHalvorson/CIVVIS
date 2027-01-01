@@ -23,6 +23,7 @@
 
 pub mod answer;
 pub mod board;
+pub mod limits;
 pub mod propose;
 pub mod value;
 

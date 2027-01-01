@@ -1702,12 +1702,16 @@ local function quietly(open, dt)
 				or not Players[seat]:IsTurnActiveComplete() or open.turn < (wary[seat] or 0) then return false; end
 		-- A Governor appointed with the last orders gets its city only when the
 		-- core comes to it, so ask again before giving up on this seat.
-		local busy = UI.IsGameCoreBusy() or UI.IsProcessingMessages();
-		if busy or not trusted(open) then
-			-- Counted apart: a core that was busy first must not use up the Governor's wait.
-			local wait = busy and "rest" or "placing";
+		-- A message can stay pending until End Turn, but a core at work comes to rest, and
+		-- End Turn has to wait for that too. After a battle on a 4 GB PC it was still busy
+		-- at 0.52 s, and the switch it then got took 7.4 s in place of 0.4 (v26std t171).
+		local core = UI.IsGameCoreBusy();
+		local pending = not core and UI.IsProcessingMessages();
+		if core or pending or not trusted(open) then
+			-- Counted apart: a core that was busy first must not use up the other waits.
+			local wait = core and "rest" or pending and "pending" or "placing";
 			open[wait] = (open[wait] or 0) + dt;
-			return open[wait] < (busy and 0.5 or 0.2);
+			return open[wait] < (core and 2 or pending and 0.5 or 0.2);
 		end
 		open.partner = partner(open);
 		if open.partner == nil then return false; end

@@ -27,8 +27,12 @@ for asked in sys.stdin:
     if int(asked) == {blind}:
         print(json.dumps({{"orders": [], "note": "{no_board}"}}), flush=True)
         continue
-    seen = len(open(folder + "/events.jsonl").readlines())
-    print(json.dumps({{"orders": [
+    with open(folder + "/events.jsonl") as log:
+        lines = log.readlines()
+    seen = len(lines)
+    frame = 0 if {stale} else json.loads(lines[-1]).get("frame", 0)
+    board = {{"turn": int(asked), "frame": frame}}
+    print(json.dumps({{"turn": int(asked), "decision": board, "orders": [
         {{"kind": "order_verified", "subject": seen}},
         {{"kind": "unit", "verb": "MOVE_TO", "subject": 7, "x": seen, "y": 1}},
         {{"kind": "produce", "verb": lane, "subject": 1}}]}}), flush=True)
@@ -76,9 +80,10 @@ class TheReplay(unittest.TestCase):
         with gzip.open(self.folder / "science--g.gz", "wt") as log:
             log.writelines(json.dumps(event) + "\n" for event in events)
 
-    def decider(self, stop: int = -1, blind: int = -1) -> Path:
+    def decider(self, stop: int = -1, blind: int = -1, stale: bool = False) -> Path:
         path = self.folder / f"decider{stop}{blind}"
-        path.write_text(DECIDER.format(python=sys.executable, stop=stop, blind=blind, no_board=live.NO_BOARD))
+        path.write_text(DECIDER.format(python=sys.executable, stop=stop, blind=blind,
+                                       no_board=live.NO_BOARD, stale=stale))
         path.chmod(0o755)
         return path
 
@@ -102,6 +107,30 @@ class TheReplay(unittest.TestCase):
         source = (live.REPO / "src/bin/civvis_orders/session.rs").read_text(encoding="utf-8")
         self.assertIn(live.NO_BOARD, source, "the decider words it otherwise now")
 
+    def test_the_answer_must_match_the_board_and_supply_orders(self):
+        board = {"turn": 1, "frame": 0}
+        reply = {"turn": 1, "decision": board, "orders": []}
+        self.assertEqual("", live.answer_error({"orders": []}, 1, 0))  # Older server.
+        self.assertTrue(live.answer_error(None, 1, 0))
+        self.assertTrue(live.answer_error(reply | {"note": live.NO_BOARD + " on replan"}, 1, 0))
+        for change in ({"turn": 2}, {"decision": {"turn": 2, "frame": 0}},
+                       {"decision": {"turn": 1, "frame": 1}}, {"decision": None},
+                       {"orders": None}, {"orders": [42]}):
+            with self.subTest(change=change):
+                self.assertTrue(live.answer_error(reply | change, 1, 0))
+
+    def test_the_opening_board_cannot_answer_a_replan(self):
+        game = live.record(self.decider(stale=True), self.folder, "new", 1)["games"][0]
+        self.assertIn("2.1", game["trouble"])
+        self.assertEqual(2, len(game["decisions"]))
+
+    def test_a_duplicate_last_answer_is_not_a_complete_replay(self):
+        worker = self.decider()
+        with worker.open("a") as source:
+            source.write("print('{}')\n")
+        game = live.record(worker, self.folder, "new", 1)["games"][0]
+        self.assertIn("extra", game["trouble"])
+
     def test_a_panic_is_named_and_not_the_line_after_it(self):
         said = ("warming up\n\nthread 'main' panicked at src/game/pathfinding.rs:2306:13:\n"
                 "assertion failed: the two agree\nnote: run with `RUST_BACKTRACE=1` environment variable\n")
@@ -116,6 +145,36 @@ class TheReplay(unittest.TestCase):
 
 
 class TheCount(unittest.TestCase):
+    def test_neither_end_of_a_replay_can_silently_disappear(self):
+        old = made("old", [MOVE], [MOVE])
+        for other in (made("new"), made("new", [STAY]), made("new", [STAY], [MOVE], [MOVE])):
+            with self.subTest(game=other):
+                result = live.compare(old, other)
+                self.assertEqual((0, 0, 0), (result["games"], result["decisions"], result["changed"]))
+                self.assertEqual("g", result["trouble"][0][0])
+                self.assertIn(result["trouble"][0][1], live.report(result))
+
+    def test_shifted_turns_and_replans_cannot_count_as_equal_orders(self):
+        for board in ([3, 0], [2, 1]):
+            new = made("new", [STAY], [MOVE])
+            new["games"][0]["decisions"][1][:2] = board
+            result = live.compare(made("old", [MOVE], [MOVE]), new)
+            self.assertTrue(result["trouble"])
+            self.assertEqual((0, 0), (result["decisions"], result["changed"]))
+            self.assertIn("2.0", live.report(result))
+
+    def test_an_empty_first_record_preserves_the_reason_for_failure(self):
+        for why in ("", "worker exited before the opening"):
+            result = live.compare({"commit": "", "games": []}, made("new", trouble=why))
+            self.assertEqual([("g", why or "no decisions")], result["trouble"])
+            self.assertIn("failed", live.line_of(result))
+            self.assertIn(why or "no decisions", live.report(result))
+
+    def test_a_decision_with_no_orders_still_counts(self):
+        result = live.compare(made("old", []), made("new", []))
+        self.assertEqual((1, 1, 0), (result["games"], result["decisions"], result["changed"]))
+        self.assertEqual([], result["trouble"])
+
     def test_a_moved_order_is_counted_once_and_shown(self):
         result = live.compare(made("old", [MOVE], [MOVE, STAY]), made("new", [MOVE], [MOVE, MOVE]))
         self.assertEqual((1, 2), (result["changed"], result["decisions"]))
@@ -127,6 +186,15 @@ class TheCount(unittest.TestCase):
         result = live.compare({"commit": "", "games": []}, made("new", [MOVE]))
         self.assertEqual((0, 0), (result["games"], result["decisions"]))
         self.assertIn("First record", live.line_of(result))
+
+    def test_a_failed_game_and_a_new_game_do_not_hide_a_later_change(self):
+        new = made("new", [STAY])
+        template = new["games"][0]
+        new["games"][:0] = [dict(template, game="lost", trouble="no board"),
+                            dict(template, game="recent")]
+        result = live.compare(made("old", [MOVE]), new)
+        self.assertEqual([("lost", "no board")], result["trouble"])
+        self.assertEqual((1, 1, 1), (result["games"], result["decisions"], result["changed"]))
 
     def test_a_stop_fails_the_check(self):
         with tempfile.TemporaryDirectory() as folder:

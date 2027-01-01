@@ -1204,7 +1204,7 @@
   const DEFAULT_FINALE_MS = 5000;
   const ALWAYS_PLAY_ON_KEY = "civvis-always-one-more-turn";
   let openingSettingsSent = false;
-  function openingSettings() {
+  function openingSettings(published = window.CIVVIS_PUBLISHED_SITE) {
     const stored = (key) => {
       try {
         const value = localStorage.getItem(key);
@@ -1219,7 +1219,7 @@
       const kept = stored(WATCH_PACE_KEY);
       const picked = kept === 4000 ? 5000 : kept;
       if (WATCH_PACES_MS.has(picked)) settings.ms = picked;
-      else if (window.CIVVIS_PUBLISHED_SITE) settings.ms = PUBLISHED_SITE_PACE_MS;
+      else if (published) settings.ms = PUBLISHED_SITE_PACE_MS;
     }
     const hold = stored(FINALE_KEY);
     settings.between_game_countdown_ms = FINALE_OPTIONS_MS.has(hold) ? hold : DEFAULT_FINALE_MS;
@@ -1364,11 +1364,14 @@
   //
   // It is good for this engine and these settings only, which its note says
   // (`NEXT_WORLD_KEY`), and the seed in the answers is held against the note's.
+  // The settings are what the visitor chose, without the site's own pace: this
+  // script runs before the page says it is the site's (web/index.html), so the
+  // next visit reads the note not knowing that, and it was written knowing it.
   const NEXT_WORLD_KEY = "civvis-next-world";
   const NEXT_WORLD_AFTER_MS = 8000;
   const NEXT_WORLD_READ_MS = 1000; // how long its file may still take once the engine has answered
   const nextWorldUrl = (seed) => new URL(`next-world/${seed}.json${new URL(WASM_URL).search}`, here).href;
-  const nextWorldNote = (seed) => ({ engine: WASM_URL, settings: JSON.stringify(openingSettings()), seed });
+  const nextWorldNote = (seed) => ({ engine: WASM_URL, settings: JSON.stringify(openingSettings(false)), seed });
   function nextWorldNoted() {
     try {
       const { engine, settings, seed } = JSON.parse(localStorage.getItem(NEXT_WORLD_KEY)) || {};
@@ -1403,7 +1406,7 @@
       const asks = (method, path, body = "") => tell(maker, { method, path, body, wasmUrl: WASM_URL, seed }, [], path, true);
       const [, , state, rules] = await Promise.all([
         tell(maker, { fork: "fresh", module: code.module }, [], "/forks", true),
-        asks("POST", "/pace", JSON.stringify({ ...JSON.parse(note.settings), state: false })),
+        asks("POST", "/pace", JSON.stringify({ ...openingSettings(), state: false })),
         asks("GET", "/state?painted=&viewer=ahead&think=0&planet=1"),
         asks("GET", "/rules"),
       ]);
@@ -1548,6 +1551,11 @@
   let engineHeard;
   const engineCame = new Promise((resolve) => { engineHeard = () => resolve(null); });
 
+  // An opening read without the units' next turns, for which the engine would
+  // play a turn: a file has none to hold against them, and the marks are
+  // answered before the engine comes to that. The first turn's own answer
+  // brings them.
+  const withoutPaths = (target) => target.replace(/&paths=\d+/, "");
   // The engine's answer or the baked one, whichever comes first. (A world made
   // ahead is on this computer: its file is waited for, as it is less to read
   // than the engine's answer, which would still have to be written.) When the
@@ -1558,7 +1566,7 @@
     const name = bakedAnswerFor(method, target);
     if (name === null) return ask(method, target, body);
     const {read, view, ahead} = baked;
-    const check = name === "state" && OPENING_CHECK_WHOLE ? ask(method, target.replace(/&paths=\d+/, ""), body) : null;
+    const check = name === "state" && OPENING_CHECK_WHOLE ? ask(method, withoutPaths(target), body) : null;
     const ready = check ? check.then(() => null, () => null) : ahead ? engineCame.then(() => sleep(NEXT_WORLD_READ_MS)) : engineCame;
     return Promise.race([read, ready]).then((opening) => {
       if (!opening) return check || ask(method, target, body);
@@ -1578,7 +1586,7 @@
         const marks = view == null && world.spectate === true && !world.finished &&
           world.seed === OPENING_SEED && world.turn === 1 && world.frame_sequence === 0 &&
           Number.isSafeInteger(opening.state_bytes) && opening.state_bytes > 0;
-        const path = marks ? target + "&baked=" + world.seed + ":1:0:0" : target;
+        const path = marks ? withoutPaths(target) + "&baked=" + world.seed + ":1:0:0" : target;
         const tiles = world.map?.tiles?.length || 0;
         ask(method, path, body, true).then((answer) => {
           report.fullMapFrames++;
@@ -2866,8 +2874,8 @@
     if (loading.done && enginePlays) enginePlays();
     if (loading.held) engineHeld();
     if (loading.unpatched) report.unpatched = loading.unpatched;
-    if (loading.patched) {
-      report.patched = true;
+    if (loading.patched || loading.joined) {
+      report[loading.patched ? "patched" : "joined"] = true;
       keepWholeEngine();
     }
     engineSay();

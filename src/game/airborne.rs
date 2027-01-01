@@ -13,7 +13,8 @@ const PARADROP_RANGE_FROM_AIRFIELD: i32 = 12;
 const JUMP_RANGE: i32 = 5;
 
 impl Game {
-    /// Whether `pos` holds an Airstrip of `pid` that works.
+    /// Whether `pos` holds an Airstrip of `pid` that works: unpillaged, free
+    /// of fallout, and not occupied by an enemy combat unit (`aed6ec`, `2acecc`).
     fn airstrip_at(&self, pid: usize, pos: Pos) -> bool {
         self.map.get(pos).is_some_and(|tile| {
             let owner = match tile.owner_city {
@@ -23,10 +24,13 @@ impl Game {
             tile.improvement == Some(crate::name!("airstrip"))
                 && !tile.pillaged
                 && owner == Some(pid)
+                && !self.fallout_at(pos)
+                && !self.enemy_holds(pid, pos)
         })
     }
 
-    /// Whether `pos` holds an Aerodrome of `pid` that works.
+    /// Whether `pos` holds an Aerodrome of `pid` that works: unpillaged, free
+    /// of fallout, and not occupied by an enemy combat unit (`aed6ec`, `2acecc`).
     fn aerodrome_at(&self, pid: usize, pos: Pos) -> bool {
         self.map.get(pos).is_some_and(|tile| {
             tile.district.is_some_and(|district| {
@@ -35,19 +39,24 @@ impl Game {
                         .owner_city
                         .and_then(|cid| self.cities.get(&cid))
                         .is_some_and(|city| {
-                            city.owner == pid && self.district_is_active(city, district, pos)
+                            city.owner == pid
+                                && self.district_is_active(city, district, pos)
+                                && !self.fallout_at(pos)
+                                && !self.enemy_holds(pid, pos)
                         })
             })
         })
     }
 
-    /// Whether `pos` is, or touches, ground of `pid` with a slot for aircraft.
-    /// A City Center ships with one, so it counts as an airfield too.
+    /// Whether `pos` is, or touches, ground of `pid` with a working slot for
+    /// aircraft (`bd5ab8`, `aed6ec`). A nuclear-ruined City Center loses its
+    /// aircraft slot and ceases to extend paradrop range.
     fn beside_paradrop_airfield(&self, pid: usize, pos: Pos) -> bool {
         self.wdisk(pos, 1).into_iter().any(|near| {
-            self.city_at(near)
-                .is_some_and(|city| self.cities[&city].owner == pid)
-                || self.aerodrome_at(pid, near)
+            self.city_at(near).is_some_and(|city| {
+                let c = &self.cities[&city];
+                c.owner == pid && !c.center_pillaged && !self.enemy_holds(pid, near)
+            }) || self.aerodrome_at(pid, near)
                 || self.airstrip_at(pid, near)
         })
     }

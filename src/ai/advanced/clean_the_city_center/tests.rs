@@ -97,6 +97,53 @@ fn a_wounded_builder_enters_only_to_clean_at_once() {
 }
 
 #[test]
+fn a_ready_builder_cleans_its_own_center_before_travelling_to_the_capital() {
+    let (mut g, _) = struck();
+    let other = (12, 8);
+    g.found_city_for(0, other, None);
+    g.map.tiles.get_mut(&other).unwrap().fallout_until = g.turn + 10;
+    let here = g.spawn_test_unit("builder", 0, other);
+    let free = g.spawn_test_unit("military_engineer", 0, (13, 8));
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    assert_eq!(ai.center_to_clean(&g, 0, here), Some(HOME));
+    std::sync::Arc::make_mut(&mut g.host_observed).extend([HOME, other]);
+    ai.rival_rules_frozen = true;
+    assert_eq!(ai.center_to_clean(&g, 0, here), Some(HOME));
+    ai.rival_rules_frozen = false;
+    assert_eq!(ai.center_to_clean(&g, 0, here), Some(other));
+    assert_eq!(ai.center_to_clean(&g, 0, free), Some(HOME));
+    let charges = g.units[&here].charges;
+    assert_eq!(ai.clean_the_city_center_step(&mut g, 0, here), Some(true));
+    assert_eq!(g.units[&here].charges, charges - 1);
+    assert_eq!(g.units[&here].pos, other);
+    assert!(!g.fallout_at(other));
+    assert!(g.fallout_at(HOME));
+}
+
+#[test]
+fn an_engineer_cannot_reserve_a_center_it_cannot_clear_now() {
+    let (mut g, _) = struck();
+    let other = (12, 8);
+    g.found_city_for(0, other, None);
+    g.map.tiles.get_mut(&other).unwrap().fallout_until = g.turn + 10;
+    let engineer = g.spawn_test_unit("military_engineer", 0, other);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    std::sync::Arc::make_mut(&mut g.host_observed).extend([HOME, other]);
+    assert_eq!(ai.center_to_clean(&g, 0, engineer), Some(other));
+    g.units.get_mut(&engineer).unwrap().moves_left = 0.0;
+    assert_ne!(ai.center_to_clean(&g, 0, engineer), Some(other));
+    next_turn(&mut g, engineer);
+    ai.set_refused_builder_operations(BTreeMap::from([(
+        engineer,
+        BTreeMap::from([(
+            Some(other),
+            BTreeSet::from([Name::new("clear_contamination")]),
+        )]),
+    )]));
+    assert_eq!(ai.center_to_clean(&g, 0, engineer), None);
+}
+
+#[test]
 fn only_the_nearest_goes_and_a_refused_one_does_not() {
     let (mut g, mut ai) = struck();
     let near = g.spawn_test_unit("builder", 0, (10, 8));

@@ -7,10 +7,10 @@
 
 use super::super::movement::MovementTables;
 use super::{Game, Pos, Rules};
-use crate::world::{Tile, Topology, WorldMap};
+use crate::world::{Tile, TileBits, Topology, WorldMap};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 #[cfg(test)]
 mod tests;
@@ -81,7 +81,14 @@ pub(in crate::game) struct LandAreas {
     /// Names these areas in a cache key: no two divisions share one. Never
     /// persisted, and never part of a game decision.
     stamp: u64,
+    /// The ground that the cities at these places rule out at the rule's own
+    /// spacing. The most recently used last.
+    ruled_out: Mutex<Vec<(Vec<Pos>, Arc<TileBits>)>>,
 }
+
+/// How many sets of cities one division of the land keeps the ground of: two
+/// players who know the same land need not know the same cities.
+const RULED_OUT_KEPT: usize = 4;
 
 /// Room for every major's view and the board itself, on each thread.
 const AREAS_KEPT: usize = crate::game::vision_memo::BOARDS_KEPT;
@@ -126,6 +133,7 @@ impl LandAreas {
             areas,
             labels: Arc::new(labels),
             stamp: NEXT_STAMP.fetch_add(1, Ordering::Relaxed),
+            ruled_out: Mutex::default(),
         }
     }
 
@@ -344,6 +352,56 @@ impl Game {
                 visit(index);
             }
         });
+    }
+
+    /// The slots of all tiles that a city at one of `cities` rules out.
+    pub(crate) fn ruled_out_by(
+        &self,
+        spacing: &FoundingSpacing,
+        cities: impl Iterator<Item = Pos>,
+    ) -> TileBits {
+        let mut bits = TileBits::with_capacity(self.map.tiles.len());
+        for city in cities {
+            self.for_each_excluded_site(spacing, city, |index| bits.insert(index));
+        }
+        bits
+    }
+
+    /// The slots of all tiles that the cities of this board rule out. At the
+    /// rule's own spacing they are kept until a city comes or goes, or the
+    /// land is divided anew.
+    pub(crate) fn ruled_out_by_the_cities(&self, spacing: &FoundingSpacing) -> Arc<TileBits> {
+        let cities = || self.cities.values().map(|city| city.pos);
+        let Some(areas) = &spacing.areas else {
+            return Arc::new(self.ruled_out_by(spacing, cities()));
+        };
+        let kept = || {
+            areas
+                .ruled_out
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        let found = {
+            let mut kept = kept();
+            let at = kept
+                .iter()
+                .position(|(by, _)| by.iter().copied().eq(cities()));
+            at.map(|at| {
+                kept[at..].rotate_left(1);
+                Arc::clone(&kept[kept.len() - 1].1)
+            })
+        };
+        if let Some(bits) = found {
+            debug_assert!(*bits == self.ruled_out_by(spacing, cities()));
+            return bits;
+        }
+        let bits = Arc::new(self.ruled_out_by(spacing, cities()));
+        let mut kept = kept();
+        if kept.len() == RULED_OUT_KEPT {
+            kept.remove(0);
+        }
+        kept.push((cities().collect(), Arc::clone(&bits)));
+        bits
     }
 
     /// Whether one city rules out the other. Only the third ring needs

@@ -4085,6 +4085,12 @@ impl BasicAi {
             if g.wdist(upos, cap) > 2 {
                 return self.step_toward(g, pid, uid, cap);
             }
+            // Two tiles out is often past a city-state's border, where no
+            // upgrade is offered: its Warriors stood guard there for 40 turns
+            // with Swordsmen unlocked and the Gold in hand.
+            if g.players[pid].is_city_state() && self.modernization_step(g, pid, uid) {
+                return true;
+            }
             return self.fortify_or_stop(g, pid, uid);
         }
         if self.barb && self.barbarian_tactics {
@@ -4179,8 +4185,8 @@ impl BasicAi {
     /// modernization pass simply never sees it. Only units whose successor is
     /// already unlocked and paid for make the trip.
     ///
-    /// An embarked unit is included deliberately: it is the case that most
-    /// needs the trip, since no upgrade at all is offered at sea.
+    /// An embarked unit is included deliberately: most of the sea is nobody's,
+    /// so it is the case that most needs the trip.
     pub(super) fn modernization_step(&mut self, g: &mut Game, pid: usize, uid: u32) -> bool {
         let target = {
             let unit = &g.units[&uid];

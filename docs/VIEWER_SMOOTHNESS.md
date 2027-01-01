@@ -6045,6 +6045,85 @@ to start, to make that world and to write it out, 3.5 MB of answers, and then re
   the one kept, every time.
 - It is good for one engine and one set of settings. After a new build a visit has a world of the bank as before, and
   after a change of pace one visit waits for its engine.
+- On the site it did nothing until the evening of that day. The note holds the settings, and the site's own pace is one of
+  them, but `beta/shim.js` runs before the page has said that it is the site's (`CIVVIS_PUBLISHED_SITE`, `web/index.html`).
+  So the note never fitted at the start of a visit and always did later. It now holds only what the visitor chose
+  (`openingSettings(false)`). `beta/shim_test.py` had the flag set before the shim and passed; it sets it after, as the
+  page does, and its banks name the engine pace the site's do.
+
+### What is counted has to be what is asked (2026-12-31)
+
+From 12:05 PT the page asks with every turn for where the units go in the next (`&paths=1`, #13451), and the engine
+plays that turn on a copy of the world. The parts were counted without it. So on `/test` a first visit's first turn
+wanted code the first part had not got: the engine stopped, waited for all five parts and began again. No check saw it,
+for each of them asks as the count does, and it was found by timing the live page against civvis.ai (turn 2 at 1,427 ms
+for 877).
+
+- The openings are counted with the request (`aheadOf`, `beta/engine_halves.mjs`), which puts 21 KB more in the first
+  part. A page of an older revision is counted as it asks.
+- The marks of a map drawn from its file are asked for without it (`withoutPaths`, `beta/shim.js`). That saves the engine
+  nothing: it answers with the marks before it comes to the paths (`src/wasm.rs`).
+- `OPENS` lets the request through on the first stages. A visitor who has two to five turns shown is that much further
+  on in each part (`heldFor`).
+- `beta/engine_halves_test.mjs` makes the page's requests by the page's own code (`paintedQuery`) and holds the count
+  and `OPENS` against them.
+- When a first visit's world is at turn 2, medians of three over one line that everything shares:
+
+  | line | civvis.ai (`b8e54ff98`) | `/test` (`dd5aa8b62`) | with this |
+  |---|---:|---:|---:|
+  | 10 Mbit/s | 3,140 ms | not in 7 s | 2,446 ms |
+  | 100 Mbit/s | 706 ms | 1,425 ms | 669 ms |
+
+### The turn shown ahead is the turn played (2026-12-31)
+
+To show where the units go next, the engine played the next turn on a copy of the world. Then it played that turn again on
+the table, so each turn cost two. The first turns hid it, for there the drawing is what takes the time. On a computer
+slowed four times, turn 50 came at 24.6 s for 22.2 without the paths (two rounds).
+
+- It is the same game by the same agents, so the copy's turn now goes on the table (`Session::take_turn_ahead`,
+  `src/server/watched.rs`): the world, the agents, where the units walked and what the agents thought.
+- The copy is the one that plays on and the table gets the copy of it, so what the engine has worked out for the world
+  is still there for the next turn.
+- The engine's time a turn in ms, three of the front page's worlds, one build (made without the compile record a publish
+  has, so slower than the site's):
+
+  | turns | no paths | one turn ahead | two, still played twice |
+  |---|---:|---:|---:|
+  | 11-30 | 19.4 | 19.0 | 30.3 |
+  | 31-60 | 32.5 | 35.8 | 62.3 |
+  | 61-100 | 64.9 | 71.2 | 122.5 |
+  | 101-150 | 120.7 | 122.9 | 231.8 |
+
+- All 447 answers and the agents' thoughts were the same as without the paths. It costs 3 to 7 MB.
+- It is done at Lightning, where a frame is a turn, and for one turn ahead, which is what a page asks unless the visitor
+  chose another number. Two to five turns still cost a second turn each time; a copy kept for each would end that too.
+- What changes a watched world from outside has to let go of the copy (`Session::trail_parts`), as it always had to for
+  going back a turn. It now matters for going on as well: a change that forgets it would be undone at the next turn.
+
+### A visit back takes up compiled code again (2026-12-31)
+
+Chrome keeps the code it compiled for a module only beside a response of its own cache ("A patched engine keeps its
+compiled code" above). An engine in parts is put together here, so since the parts came a browser that held them compiled
+the engine again at every page it opened, and played its first turns on code not yet optimised.
+
+- When all the parts are in the cache the worker joins them to the whole engine, holds that against the SHA-256 in its
+  address and runs it (`joined`, `beta/worker.js`). Once the page is idle the whole file is fetched, as after an update
+  (`keepWholeEngine`), and the code goes with it. From the third page on it is there. Only in Chromium: no other browser
+  would gain by it (`keepCode`).
+- A first visit fetches nothing more. The second fetches the engine once, 4.6 MB, unless the line is slow or asks to save
+  data. That costs it some processor time, about 3 s in the background class.
+- The same browser at the same build, in ms from the navigation, medians of three, before and after:
+
+  | | world plays (turn 2) | turn 20 | turn 50 | processor time |
+  |---|---:|---:|---:|---:|
+  | second visit | 556 → 562 | 1,146 → 1,128 | 2,628 → 2,578 | 21.1 → 21.2 s |
+  | third | 623 → 473 | 1,228 → 925 | 2,761 → 2,108 | 20.3 → 18.0 s |
+  | fourth | 599 → 431 | 1,183 → 888 | 2,589 → 1,915 | 20.5 → 18.1 s |
+
+- With the whole browser in the background class and its page slowed four times the turns came no sooner, for there the
+  drawing is what takes the time (two rounds, and noisy). The third and fourth visits took 10.3 s of processor time for
+  12.4.
+- Tool: `visits/backs.sh` of the rig, two folders in turn.
 
 ## The edge kept the larger copy (2026-12-25)
 

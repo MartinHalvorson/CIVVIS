@@ -1,6 +1,68 @@
 use super::super::tests::{strategic_wonder_fixture, wonder_plan};
 use super::*;
 
+// At Antium 181 production had been sitting in a Settler for 24 turns.
+// Both it and the broken Spaceport were quoted at one turn.
+#[test]
+fn a_stopped_ship_keeps_the_idle_queue_for_repairs_before_resuming_a_settler() {
+    use std::sync::Arc;
+    let (mut g, mut ai, city, repair, mut plan) = stopped_ship();
+    let c = g.cities.get_mut(&city).unwrap();
+    c.queue.clear();
+    c.pop = 6;
+    let center = c.pos;
+    Arc::make_mut(&mut g.host_observed).insert(center);
+    Arc::make_mut(&mut g.host_buildable)
+        .get_mut(&city)
+        .unwrap()
+        .insert(
+            "unit:settler".into(),
+            crate::game::HostMenuEntry {
+                cost: Some(205.0),
+                turns: Some(1.0),
+            },
+        );
+    Arc::make_mut(&mut g.host_saved_work)
+        .entry(city)
+        .or_default()
+        .insert("unit:settler".into(), 181.0);
+    g.players[0].explored.extend(g.map.tiles.keys().copied());
+    g.players[0].techs.insert(crate::name!("offworld_mission"));
+    plan.desired_cities = 13;
+    ai.enable_banked_settler_resumes();
+    g.board_written();
+
+    let mut underway = g.clone();
+    Arc::make_mut(&mut underway.observed_public_empire_stats)
+        .get_mut(&0)
+        .unwrap()
+        .science_victory_points_per_turn = Some(1.0);
+    underway.board_written();
+    ai.claim_banked_settler(&mut underway, 0, &plan);
+    let settler = AdvancedAi::early_settler_item();
+    assert_eq!(underway.cities[&city].queue.first(), Some(&settler));
+
+    let mut rival = ai.clone();
+    rival.set_rival_rules_frozen();
+    let mut frozen = g.clone();
+    rival.claim_banked_settler(&mut frozen, 0, &plan);
+    assert_eq!(frozen.cities[&city].queue.first(), Some(&settler));
+
+    let mut refused = g.clone();
+    Arc::make_mut(&mut refused.blocked_production)
+        .entry(city)
+        .or_default()
+        .insert("district:spaceport".into());
+    refused.board_written();
+    ai.claim_banked_settler(&mut refused, 0, &plan);
+    assert_eq!(refused.cities[&city].queue.first(), Some(&settler));
+
+    ai.claim_banked_settler(&mut g, 0, &plan);
+    ai.claim_pillaged_repairs(&mut g, 0);
+    assert_eq!(g.cities[&city].queue.first(), Some(&repair));
+    assert_eq!(AdvancedAi::banked_settler_work(&g, city), 181.0);
+}
+
 #[test]
 fn the_pad_tie_requires_a_visible_stop_and_no_investment_or_emergency() {
     use std::sync::Arc;

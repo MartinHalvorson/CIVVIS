@@ -287,11 +287,11 @@ assert.throws(() => tool.engineOf(Uint8Array.from([...ENGINE.subarray(0, 8), ...
 /// worker.js with a page to talk to. `sends[address]` is what is sent for an
 /// address: the bytes, a status, or a promise of either.
 /// (By a clock that runs `fast` times as fast a line is that much slower.)
-function thread(sends, cached = {}, fast = 1) {
+function thread(sends, cached = {}, fast = 1, navigator = {}) {
   const fetched = [], told = [], waiting = new Map(), made = [];
   const counted = Object.create(WebAssembly, { compile: { value: (bytes) => { made.push(bytes.length); return WebAssembly.compile(bytes); } } });
   const self = {
-    location: { href: "https://civvis.test/" }, navigator: {}, crypto: crypto.webcrypto,
+    location: { href: "https://civvis.test/" }, navigator, crypto: crypto.webcrypto,
     postMessage(message) {
       if (message.loading) told.push(structuredClone(message.loading));
       else { waiting.get(message.id)(message); waiting.delete(message.id); }
@@ -647,6 +647,37 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
   const held = thread({ ...others, "first.wasm": file });
   held.say(said({ held: true, opens: false }));
   assert.deepEqual([await held.after(9), await held.answer(LONG), wants(held), done(held)], [{ k: "C", n: 1 }, { k: "R", n: 2 }, [], 1]);
+  // A browser that can keep compiled code runs the whole engine, joined of them
+  // and held against its address: that is the one the code can be kept for, once
+  // it lies in the cache under that address. Nothing is asked of the network.
+  const chromium = { userAgentData: {} }, url = `engine.wasm?v=${sha256(ENGINE)}`;
+  const go = async (one, extra) => JSON.parse(Buffer.from((await one.post({ ...asked(extra), path: "/n", wasmUrl: url })).answer).toString("utf8"));
+  {
+    const cached = { ...others, "first.wasm": file }, joins = thread({}, cached, 1, chromium);
+    joins.say(said({ held: true, opens: false }));
+    assert.deepEqual([await go(joins), await go(joins, LONG)], [{ k: "C", n: 1 }, { k: "R", n: 2 }]);
+    assert.deepEqual(joins.told, [{ attempt: 0, done: true, joined: true }]);
+    assert.ok(joins.fetched.every(([name, cache]) => cache === "only-if-cached" && name !== "engine.wasm"), String(joins.fetched));
+    cached["engine.wasm"] = ENGINE;
+    joins.say({ engineHeld: url });
+    await settled(new Promise(() => {}), 30);
+    assert.deepEqual(joins.told.at(-1), { codeKept: true });
+    assert.deepEqual(await go(joins), { k: "C", n: 3 }, "the same engine goes on");
+  }
+  // One of them gone from the cache, or another build's there: they are taken as
+  // they come, and there is no one engine to keep code for.
+  const [a_, b_, c_, ...rest_] = tool.halved(tool.engineOf(other), Uint8Array.from([0, 0, 0, 0, 0, 1, 1, 1]), [has, more, more_, more_]).files;
+  const anothers = { "first.wasm": tool.staged([a_, b_, c_]), ...Object.fromEntries(rest_.map((sent, at) => [names[at + 1], sent])) };
+  for (const cached of [{ ...others }, anothers]) {
+    const comes = thread({ ...others, "first.wasm": file }, cached, 1, chromium);
+    comes.say(said({ held: true, opens: false }));
+    assert.deepEqual([await go(comes), await go(comes, LONG)], [{ k: "C", n: 1 }, { k: "R", n: 2 }]);
+    assert.deepEqual([comes.told.at(-1), comes.told.some((told) => told.joined)], [{ behind: true, attempt: 0, held: true }, false]);
+    cached["engine.wasm"] = ENGINE;
+    comes.say({ engineHeld: url });
+    await settled(new Promise(() => {}), 30);
+    assert.ok(!comes.told.some((told) => told.codeKept));
+  }
   const next = Uint8Array.from(ENGINE);
   next[next.length - 2] = 0x33;
   const one = thread({ "delta.bin": make(ENGINE, next) }, { ...others, "first.wasm": file });
@@ -990,6 +1021,46 @@ const back = tool.comesBack(engine, Buffer.concat([has, more_])), lies = stretch
   assert.deepEqual(went.splice(0), ["/live-pause", "/spectator-status"], "a world is made, and asked for no turn");
   assert.equal(tool.watched(ask_, 3, "&sight=tiles", worlds[0].play(() => 0)), 3);
   assert.deepEqual(went.slice(2), ["/state?have=5:1:0:0", "/state?have=5:2:0:7&sight=tiles"]);
+  // A page that asks for the units' next turns has the engine play ahead with
+  // every turn it asks for, and its opening's marks without (`withoutPaths`).
+  for (const [said, marks] of [["`&paths=${paths}` withoutPaths", ""], ["`&paths=${paths}`", "&paths=1"]]) {
+    const ahead = tool.openingsOf(`  const OPENING_BANK = ${JSON.stringify(bank)};\n${said}`);
+    assert.ok(ahead.every((world) => world.ahead === "&paths=1") && worlds.every((world) => world.ahead === ""));
+    assert.equal(reads(ahead[0]).at(-1), `/state?painted=&viewer=h&think=0${marks}&planet=1&baked=5:1:0:0`);
+    assert.deepEqual(reads(ahead[2]).slice(-2), ["/state?painted=&viewer=h&think=0&paths=1&planet=1", "/rules"]);
+    went.length = 0;
+    tool.watched(ask_, 3, "&sight=tiles", ahead[0].play(() => 0), () => {}, ahead[0].ahead);
+    assert.deepEqual(went.slice(2), ["/state?have=5:1:0:0&paths=1", "/state?have=5:2:0:7&sight=tiles&paths=1"]);
+  }
+  // What is counted is what the page asks, by its own code: on 2026-12-31 it had
+  // begun to ask for the units' next turns, the engine's first part had none of
+  // the code for that, and every first visit stopped at its first turn until the
+  // whole engine was in. And what it asks is let through on the first stages.
+  {
+    const app = fs.readFileSync(new URL("../web/assets/app.js", import.meta.url), "utf8"), shim = fs.readFileSync(new URL("shim.js", import.meta.url), "utf8");
+    const only = (text, what) => { const all = [...text.matchAll(what)]; assert.equal(all.length, 1, String(what)); return all[0][1]; };
+    const query = new Function("SPEC", "tileStore", "paintedFrame", "VIEWER_ID", "reasoningIsRead", "reasoningLog", "UNIT_FUTURE_TURNS",
+      `${only(app, /^(function paintedQuery\(\) \{[\s\S]*?^\})/gm)} return paintedQuery();`);
+    const asked = "/state" + query(true, null, null, "h", () => false, { cursor: 0 }, only(app, /^let UNIT_FUTURE_TURNS = (\d+);/gm)) + only(app, /openingRead = fetchJSON\("\/state" \+ paintedQuery\(\) \+ "([^"]*)"\)/g);
+    const marks = new Function("target", "world", `const withoutPaths = ${only(shim, /const withoutPaths = (.*);/g)}; return ${only(shim, /const path = marks \? (.*) : target;/g)};`);
+    const next = new Function("have", "think", "sight", "preview", `return ${only(shim, /answer: ask\("GET", (`\/state\?have=.*`), ""\) \};/g)};`);
+    const ahead = /&paths=\d+/.exec(asked)?.[0] ?? "", page = tool.openingsOf(`  const OPENING_BANK = ${JSON.stringify(bank)};\n${shim}`);
+    const opens = new Function(`return ${only(WORKER, /^const OPENS = (new RegExp\([\s\S]*?\));$/gm)};`)();
+    const said = [];
+    page[0].play((method, target, body) => said.push([method, target, body]));
+    went.length = 0;
+    tool.watched(ask_, 3, "&sight=tiles", page[0].play(() => 0), () => {}, page[0].ahead);
+    assert.deepEqual([said.at(-1)[1], ...went.slice(2)], [marks(asked, { seed: 5 }), next("5:1:0:0", null, "", ahead), next("5:2:0:7", null, "&sight=tiles", ahead)]);
+    assert.ok(reads(page[2]).includes(asked), asked);
+    const all = [...said, ...went.map((target) => [target === "/spectator-status" ? "POST" : "GET", target, target === "/spectator-status" ? { paused: false } : undefined])];
+    assert.deepEqual(all.filter(([method, target, body]) => !opens.test(`${method} ${target} ${body ? JSON.stringify(body) : ""}`)), []);
+    assert.ok(!opens.test("GET /state?have=5:1:0:0&paths=3 ") && !opens.test("GET /state?planet=1 "));
+    // With more turns played ahead of each, a part is over that much sooner.
+    const held = new Function("OPENS", "behind", "path", `${only(WORKER, /^(function heldFor\(method, path, body\) \{[\s\S]*?^\})/gm)} return heldFor("GET", path);`);
+    const waits = (turn, ahead) => held(opens, { turns: [10], due: () => 0, gone: 0 }, `/state?have=5:${turn}:0:9&sight=tiles${ahead}`);
+    assert.deepEqual([[9, ""], [9, "&paths=0"], [9, "&paths=1"], [9, "&paths=2"], [7, "&paths=3"], [8, "&paths=3"], [6, "&paths=5"], [5, "&paths=5"]].map((one) => waits(...one)),
+      [0, 0, 0, Infinity, 0, Infinity, Infinity, 0]);
+  }
   assert.ok(!reads(worlds[0]).includes("/rules"));
   assert.deepEqual(reads(worlds[2]).slice(-2), ["/state?painted=&viewer=h&think=0&planet=1", "/rules"]);
   assert.deepEqual(saidOf(worlds[3]).slice(0, 2),

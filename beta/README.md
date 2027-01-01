@@ -563,7 +563,11 @@ to 2s before the sim starts"):
   same place. If a
   part cannot be had, the whole engine is fetched in its place. A browser that
   has all the parts has the engine (`civvis-engine-parts`), and the next build
-  comes to it as a difference like any other. Only a visit that opens on a
+  comes to it as a difference like any other. Its next visit to the same build
+  joins them to the whole engine again (`joined`, in Chromium), and has that
+  fetched once the page is idle, as after a difference: the browser keeps
+  compiled code only for a file it was sent, and from the third visit on it is
+  there. Only a visit that opens on a
   baked world starts so, and not CIVVIS: Moneyball, which copies its engine
   before it shows a figure. `engine_halves_test.py` holds the parts,
   `shim_test.py` the page's half, `verify.py` the files.

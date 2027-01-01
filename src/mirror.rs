@@ -8900,24 +8900,35 @@ fn step_host_climate(ctx: &mut HostStepCtx<'_>) {
     // Apply observations LAST, on both rebuild and sync, before yield calibration.
     // Missing fields retain the legacy phase-derived fallback.
     for plot in ctx.snapshot.revealed.values() {
-        if let Some(tile) = ctx
-            .game
-            .map
-            .tiles
-            .get_mut(&crate::hex::offset_to_axial(plot.x, plot.y))
-        {
-            if let Some(flooded) = plot.flooded {
-                tile.flooded = flooded;
-            }
-            if let Some(submerged) = plot.submerged {
-                tile.submerged = submerged;
-                // The host does not say whether it has changed hands since.
-                tile.still_walked = submerged;
-            }
-            tile.fallout_until = plot.fo.unwrap_or(0);
-            tile.second_growth = plot.fa;
-        }
+        apply_plot_climate(ctx.game, plot);
     }
+}
+
+fn apply_plot_climate(game: &mut crate::game::Game, plot: &Plot) {
+    let pos = crate::hex::offset_to_axial(plot.x, plot.y);
+    let Some(tile) = game.map.tiles.get(&pos) else {
+        return;
+    };
+    // Opening a tile for writing logs a map change even on dry ground.
+    let flooded = plot.flooded.unwrap_or(tile.flooded);
+    let submerged = plot.submerged.unwrap_or(tile.submerged);
+    // The host does not say whether submerged land has changed hands since.
+    let still_walked = plot.submerged.unwrap_or(tile.still_walked);
+    let fallout_until = plot.fo.unwrap_or(0);
+    if tile.flooded == flooded
+        && tile.submerged == submerged
+        && tile.still_walked == still_walked
+        && tile.fallout_until == fallout_until
+        && tile.second_growth == plot.fa
+    {
+        return;
+    }
+    let tile = game.map.tiles.get_mut(&pos).unwrap();
+    tile.flooded = flooded;
+    tile.submerged = submerged;
+    tile.still_walked = still_walked;
+    tile.fallout_until = fallout_until;
+    tile.second_growth = plot.fa;
 }
 
 fn step_record_host_observed(ctx: &mut HostStepCtx<'_>) {
