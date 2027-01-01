@@ -45,10 +45,12 @@ Steam Workshop subscription, with no external app required.
 
 ### Version 21 in Single Player
 
-* Opponents need far less memory. In version 20 two new fields made Lua resize
+* Opponents need less memory. In version 20 two new fields made Lua resize
   each opponent's memory to the next power of two, 128 MB where 63 to 69 MB are
   enough. In one Large game with nine opponents on Windows, all Lua memory of
-  the game fell from about 1,670 to 1,280 MB at turn 100.
+  the game fell from about 1,670 to 1,280 MB at turn 100. In a recorded game
+  one opponent had 86 MB at turn 131 and not 129, and 42 MB from the start, not
+  64. All answers were the same.
 * Loading a save no longer prepares a planner for opponents who are already
   defeated. One who is liberated later gets it back with the same strategy.
 * With Heroes & Legends, a plan made ahead no longer sends a Hero away from the
@@ -809,7 +811,7 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 21. Opponents take much less memory, which matters most in long games and on computers with little memory. Defeated opponents take none after loading a save. With Heroes & Legends, opponents no longer send a Hero away from its work. Saves carry over."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 21. Opponents take less memory, which helps most in long games and on computers with little memory. Defeated opponents take none after loading a save. With Heroes & Legends, opponents no longer send a Hero away from its work. Saves carry over."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
