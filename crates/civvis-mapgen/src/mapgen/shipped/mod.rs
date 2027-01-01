@@ -286,6 +286,15 @@ pub fn rivers_start_at_the_sea(script: StockScript) -> bool {
     matches!(script, StockScript::InlandSea | StockScript::Highlands)
 }
 
+/// Which Pangaea `pangaea_plot_types` draws: the game's own, BBM's with two
+/// teams east and west, or BBM's for everybody.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum PangaeaLayout {
+    Shipped,
+    EastWest,
+    League,
+}
+
 /// Run a stock script as far as `ApplyBaseTerrain`: land and sea, hills and
 /// mountains, and the climate painted over them.
 ///
@@ -299,7 +308,14 @@ pub fn generate(
     scattered_heat: bool,
     rng: &mut Rng,
 ) -> StockWorld {
-    generate_layout(script, grid, age, scattered_heat, false, rng)
+    generate_layout(
+        script,
+        grid,
+        age,
+        scattered_heat,
+        PangaeaLayout::Shipped,
+        rng,
+    )
 }
 
 pub(super) fn generate_layout(
@@ -307,13 +323,13 @@ pub(super) fn generate_layout(
     grid: Grid,
     age: WorldAge,
     scattered_heat: bool,
-    east_west: bool,
+    layout: PangaeaLayout,
     rng: &mut Rng,
 ) -> StockWorld {
     let world_age = world_age(script, age);
     let mut plot_table = match script {
         StockScript::Continents => continents_plot_types(grid, world_age, rng),
-        StockScript::Pangaea => pangaea_plot_types(grid, world_age, east_west, rng),
+        StockScript::Pangaea => pangaea_plot_types(grid, world_age, layout, rng),
         StockScript::SmallContinents => small_continents_plot_types(grid, world_age, rng),
         StockScript::IslandPlates => island_plates_plot_types(grid, world_age, rng),
         StockScript::InlandSea => inland_sea_plot_types(grid, world_age, rng),
@@ -327,6 +343,7 @@ pub(super) fn generate_layout(
     let no_coastal_mountains = script == StockScript::Pangaea;
     let bands = match script {
         StockScript::Primordial => ClimateBands::PRIMORDIAL,
+        StockScript::Pangaea if layout == PangaeaLayout::League => ClimateBands::LEAGUE,
         _ => ClimateBands::STANDARD,
     };
     let climate = if script == StockScript::TiltedAxis && !scattered_heat {
@@ -507,9 +524,19 @@ fn continents_plot_types(grid: Grid, world_age: i32, rng: &mut Rng) -> PlotTable
 /// jungles tend to dominate". It looks for the Pangaea by comparing each
 /// plot's area object with the biggest area's id, which never matches, so
 /// the shift never runs and is not ported; only its one die is thrown.
-fn pangaea_plot_types(grid: Grid, world_age: i32, east_west: bool, rng: &mut Rng) -> PlotTable {
+fn pangaea_plot_types(
+    grid: Grid,
+    world_age: i32,
+    layout: PangaeaLayout,
+    rng: &mut Rng,
+) -> PlotTable {
     let (w, h) = (grid.w, grid.h);
-    let water_percent = if east_west { 51 } else { 58 };
+    let east_west = layout == PangaeaLayout::EastWest;
+    let (water_percent, share) = match layout {
+        PangaeaLayout::Shipped => (58, 0.84),
+        PangaeaLayout::EastWest => (51, 0.84),
+        PangaeaLayout::League => (53, 0.96),
+    };
     let mut plot_types = PlotTable::new();
 
     // "Reject the result until the largest landmass occupies 84% or more of
@@ -550,7 +577,10 @@ fn pangaea_plot_types(grid: Grid, world_age: i32, east_west: bool, rng: &mut Rng
             break;
         }
         let biggest = biggest_land_area(grid, &land);
-        if f64::from(biggest) >= f64::from(total_land) * 0.84 || attempt >= 200 {
+        let placed =
+            layout != PangaeaLayout::League || super::league_ground::lies_mid_map(grid, &land);
+        let whole = f64::from(biggest) >= f64::from(total_land) * share;
+        if (whole && placed) || attempt >= 200 {
             break;
         }
     }
@@ -1721,6 +1751,8 @@ struct ClimateBands {
     snow_latitude: f64,
     tundra_latitude: f64,
     grass_latitude: f64,
+    desert_percent: i32,
+    desert_latitudes: (f64, f64),
 }
 
 impl ClimateBands {
@@ -1729,6 +1761,16 @@ impl ClimateBands {
         snow_latitude: 0.8,
         tundra_latitude: 0.65,
         grass_latitude: 0.1,
+        desert_percent: 25,
+        desert_latitudes: (0.2, 0.5),
+    };
+    /// `BBS_TerrainGenerator.lua`: less Snow, and a Desert of half the width.
+    const LEAGUE: ClimateBands = ClimateBands {
+        snow_latitude: 0.86,
+        tundra_latitude: 0.66,
+        desert_percent: 18,
+        desert_latitudes: (0.4, 0.6),
+        ..Self::STANDARD
     };
     /// `Primordial.lua` passes 6, 0.05, 0.1 and -0.05: more Plains, less of
     /// the all-Grass belt at the equator, and the cold pushed toward the poles.
@@ -1737,6 +1779,7 @@ impl ClimateBands {
         snow_latitude: 0.8 + 0.05,
         tundra_latitude: 0.65 + 0.1,
         grass_latitude: 0.1 - 0.05,
+        ..Self::STANDARD
     };
 }
 
@@ -1760,15 +1803,14 @@ fn generate_terrain_types(
     let flags = grid.fractal_flags();
     let mut climate = vec![Climate::Ocean; (w * h) as usize];
 
-    let desert_percent = 25;
     let ClimateBands {
         plains_percent,
         snow_latitude,
         tundra_latitude,
         grass_latitude,
+        desert_percent,
+        desert_latitudes: (desert_bottom_latitude, desert_top_latitude),
     } = *bands;
-    let desert_bottom_latitude = 0.2;
-    let desert_top_latitude = 0.5;
 
     let grain = 3;
     let deserts = CvFractal::create(rng, w, h, grain, flags, -1, -1);

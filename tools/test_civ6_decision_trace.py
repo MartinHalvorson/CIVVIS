@@ -3,8 +3,9 @@ import hashlib
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import call, patch
 
-from civ6_decision_trace import captured_input, compare_transition, record_decision, validate_input_capture
+from civ6_decision_trace import captured_input, compare_transition, exact_fact, record_decision, validate_input_capture
 
 
 class TraceTests(unittest.TestCase):
@@ -53,6 +54,31 @@ class TraceTests(unittest.TestCase):
             index.write_text("".join(json.dumps(row) + "\n" for row in rows))
             with self.assertRaisesRegex(ValueError, "sequence"):
                 captured_input(capture, 1)
+
+    def test_adjacent_deltas_coalesce_without_crossing_an_unrelated_snapshot(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            rows = [
+                {"id": 0, "parent": None, "offset": 0, "append_bytes": 2, "total_bytes": 2},
+                {"id": 1, "parent": 0, "offset": 2, "append_bytes": 1, "total_bytes": 3},
+                {"id": 2, "parent": None, "offset": 3, "append_bytes": 1, "total_bytes": 1},
+                {"id": 3, "parent": 1, "offset": 4, "append_bytes": 1, "total_bytes": 4},
+                {"id": 4, "parent": 3, "offset": 5, "append_bytes": 1, "total_bytes": 5},
+                {"id": 5, "parent": 4, "offset": 6, "append_bytes": 0, "total_bytes": 5},
+            ]
+            (directory / "snapshots.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+            archive = directory / "bytes.bin"
+            archive.write_bytes(b"abcXde")
+            capture = dict(self.capture(directory), reads=[{"snapshot_id": 5, "count": 1}])
+            original = Path.open
+
+            def open_file(path, *args, **kwargs):
+                return stream if path == archive else original(path, *args, **kwargs)
+
+            with archive.open("rb") as stream, patch.object(Path, "open", open_file):
+                with patch.object(stream, "read", wraps=stream.read) as read:
+                    self.assertEqual(captured_input(capture, 5), b"abcde")
+                    self.assertEqual(read.call_args_list, [call(3), call(2)])
 
     def test_capture_failure_remains_evidence_not_success(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -126,6 +152,22 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(compare_transition(case)["status"], "mismatch")
         case["observed"]["position"] = [1, 2, float("inf")]
         with self.assertRaises(ValueError): compare_transition(case)
+
+    def test_compare_validates_the_whole_payload_once_before_matching_fields(self):
+        payload = {"moves": [{"path": [0, 1, 2]}], "ok": True}
+        other = {"ok": True, "moves": [{"path": [0, 1, 2]}]}
+        with patch.object(json, "dumps", wraps=json.dumps) as encode:
+            self.assertTrue(exact_fact(payload, other))
+            self.assertLessEqual(encode.call_count, 1)
+        for wrong in (True, 1.0, None, "1"):
+            other["moves"][0]["path"][1] = wrong
+            self.assertFalse(exact_fact(payload, other))
+        for invalid in (float("inf"), float("-inf"), float("nan")):
+            other["moves"][0]["extra"] = [invalid]
+            with self.assertRaises(ValueError):
+                exact_fact({}, other)
+            with self.assertRaises(ValueError):
+                exact_fact(other, [])
 
     def test_boolean_frame_is_not_a_decision_frame(self):
         payload = {"turn": 12, "orders": [], "decision": {"schema": 1, "turn": 12, "frame": True, "native_actions": []}}

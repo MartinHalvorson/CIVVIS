@@ -1256,7 +1256,7 @@ if [ "${CIVVIS_ENGINE_DELTAS:-1}" != "0" ] && command -v node >/dev/null \
   rm -f "$out/shim.js.before-deltas"
 fi
 # What engine_halves.mjs leaves for that step, where it was left out or failed.
-rm -f "$out/assets/engine-halves/stretches"
+rm -f "$out/assets/engine-halves/stretches" "$out/assets/engine-halves/later"
 
 # Strip comments, whitespace and redundant syntax from shim.js, and fully
 # minify worker.js right before cache_bust.py carries worker.js into shim.js
@@ -1337,7 +1337,7 @@ page_files() {
 }
 # What only the packing below needs: the engine's parts.
 engine_part_files() {
-  [ ! -d "$out/assets/engine-halves" ] || find "$out/assets/engine-halves" -type f -name '*.wasm'
+  [ ! -d "$out/assets/engine-halves" ] || find "$out/assets/engine-halves" -type f -name '*.bin'
 }
 # First visits take these parts in place of the whole engine. After a
 # promotion their inputs are often byte-for-byte the ones /test just packed.
@@ -1370,9 +1370,9 @@ if command -v brotli >/dev/null; then
   pids=()
   while IFS= read -r file; do
     [ "$file" = "$out/civvis.wasm" ] && continue
-    case "$file" in *.wasm|*.js|*.json|*.css|*.html) ;; *) continue ;; esac
+    case "$file" in *.wasm|*.bin|*.js|*.json|*.css|*.html) ;; *) continue ;; esac
     case "$file" in
-      "$out"/assets/engine-halves/*.wasm) pack_engine_part "$file" & ;;
+      "$out"/assets/engine-halves/*.bin) pack_engine_part "$file" & ;;
       *) brotli -q 11 --lgwin=24 -f -o "$file.br" "$file" & ;;
     esac
     pids+=($!)
@@ -1581,7 +1581,7 @@ if [ -f "$out/civvis.wasm.br" ]; then
     echo "              $(printf "%'d" "$(wc -c < "$out/civvis.wasm.gz" | tr -d ' ')") bytes gzip, for what does not read brotli"
   fi
 fi
-for part in "$out"/assets/engine-halves/*.wasm.br; do
+for part in "$out"/assets/engine-halves/*.bin.br; do
   [ ! -f "$part" ] || echo "  a part      $(printf "%'d" "$(wc -c < "$part" | tr -d ' ')") bytes brotli, of the engine as a first visit takes it"
 done
 echo "  download    $(printf "%'d" "$download_bytes") bytes for the whole game page"

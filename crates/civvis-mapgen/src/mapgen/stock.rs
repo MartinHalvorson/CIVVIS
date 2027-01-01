@@ -26,7 +26,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::shipped::{self, Climate, Grid, StockScript, PLOT_HILLS, PLOT_MOUNTAIN, PLOT_OCEAN};
+use super::shipped::{
+    self, Climate, Grid, PangaeaLayout, StockScript, PLOT_HILLS, PLOT_MOUNTAIN, PLOT_OCEAN,
+};
 use crate::name::Name;
 use crate::rng::Rng;
 use crate::setup::{MapPoles, MapScript, WorldAge};
@@ -186,7 +188,7 @@ pub(super) fn paint_stock_world(
     script: StockScript,
     poles: MapPoles,
     age: WorldAge,
-    east_west: bool,
+    layout: PangaeaLayout,
     rng: &mut Rng,
 ) -> StockGround {
     let scattered_heat = matches!(poles, MapPoles::Randomized);
@@ -200,7 +202,7 @@ pub(super) fn paint_stock_world(
             wrap_x: wm.wraps_east_west(),
         },
     };
-    let world = shipped::generate_layout(script, grid, age, scattered_heat, east_west, rng);
+    let world = shipped::generate_layout(script, grid, age, scattered_heat, layout, rng);
 
     let pentagons: BTreeSet<Pos> = wm
         .sphere()

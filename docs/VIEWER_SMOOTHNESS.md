@@ -6640,3 +6640,182 @@ would not, but it is the page's look. The plates of the unit flags are measured 
 canvas, 40 ms of waiting for the graphics process right after the first picture. With the
 measures in the script the turns came only 12 ms sooner, for the next drawing waits for
 the same process.
+
+## A visit back goes on from the engine the last one kept (2027-01-01)
+
+A visit back draws a world that the visit before had a second engine make ("A visit back opens on a world made ahead").
+Its own engine then made that same world from its seed before it could play the first turn. Where the browser has no
+compiled code for the engine yet, that took 0.1 s on a fast computer and 0.4 s and more on a slow one: as long as the
+first turn itself.
+
+- So the second engine's memory is kept too, beside the world: 19 MB in Cache Storage, as it is right after the world
+  is made and before its answers are written out, after which it would be 31. The next visit's
+  engine is given that memory (`fork: "keep"`, `wakes` and `woken` in `beta/worker.js`) and goes on with turn 2.
+- It is kept only where it is of use (`nextEngineWakes` in `beta/shim.js`). Safari keeps no compiled code of an engine,
+  so there every visit has one for the next. Chrome has that code from a browser's third visit on, and then makes the
+  world again in the time it takes to read its memory; only the first visit keeps one. Firefox starts on the engine's
+  parts each time and keeps none. It was not measured.
+- From the opening of the page to each turn, in ms, before and after. "4 times slower" is the whole browser; its 7
+  pairs of visits were made side by side:
+
+  | | visits | turn 2 | turn 10 | turn 20 | turn 50 |
+  |---|---:|---:|---:|---:|---:|
+  | Safari, every visit back | 6 and 6 | 572, 486 | 922, 825 | 1,334, 1,201 | 2,470, 2,364 |
+  | Chrome, the first visit back | 4 and 4 | 503, 413 | 703, 620 | 901, 842 | 1,671, 1,642 |
+  | the same, 4 times slower | 7 and 7 | 2,026, 1,729 | 2,867, 2,614 | 4,037, 3,686 | 8,085, 8,186 |
+  | the same, 8 times slower | 2 and 2 | 4,907, 4,154 | 7,036, 6,446 | 10,364, 8,967 | 19,033, 18,208 |
+
+  Within a pair turn 2 came 281 ms sooner, give or take 51, and turn 20 310, give or take 76. At turn 50 the pairs
+  differ by more than is gained. On later visits in Chrome there was no difference (33 ms later, give or take 37), which
+  is why nothing is kept for them.
+- The game is the same. Six visits that went on from a kept memory were held against a new engine with the same seed,
+  four of them at the end of the whole game: every part of `/state` that is the engine's own was the same. In Safari
+  the waits between two pictures while the memory is kept are what they were.
+- A memory that is not there, is not read within a second of the engine's start, or is not a whole number of pages is
+  gone without, and the world is made from its seed as before. Its address names the build, so no engine is given the
+  memory of another.
+
+In Safari the picture of a visit back had come 0.1 s later since the page hands the engine its files. The cause is the
+threads on which Safari compiles the engine's busy functions as soon as it runs. With one such thread
+(`JSC_numberOfWasmCompilerThreads`) the picture is back at 310 ms, and turn 2 at 800. A thread that only counts costs
+the picture nothing, nor does reading or compiling the files. So picture and first turn compete for the processor there,
+and holding the engine back would only move the wait. Having less to do before turn 2 helps both a little: the picture
+came at 374 ms in place of 396.
+
+## What an opening does not read comes after its first turns (2027-01-01)
+
+On a line of 20 Mbit/s or less a first visit waits for the engine and for little else. Of the 819 KB that came before a
+world could be made, 428 KB was not code but what the engine has in its memory from the start: the rules, and the words
+of every panel, notice and city list. Counted on the eight openings, 0.63 MB of its 1.8 is read by turn 10, and that is
+142 KB of the 428. (All in brotli.)
+
+- So the first stage has zeros where nothing is read by turn 10 (`unread` in `beta/engine_halves.mjs`, 1,477 pieces of 32
+  bytes and more), and those bytes are a fourth stage of the first part, after all its code. It is no engine: a module
+  that puts them in the memory and does nothing else, so no code is compiled again for it.
+- What is read is counted by an engine that marks each load from that data and each copy out of it (`marking`), on the
+  openings in three memories.
+- The page asked for the AI's rules with a sentence on each (`/gene-program`) before its world, and they alone were a
+  quarter of what was read. They are for a panel, so they wait for the whole first part by themselves (`AFTERWARDS` in
+  `beta/worker.js`), and what is asked after them goes on.
+- What is in, in KB of the file, where it was three stages and now: a world is made at 819, 516; turn 2 at 1,516, 1,212;
+  turns to 10 at 1,824, 1,536; all of the first part at 1,824, 1,850. The whole engine in its parts is 17 KB more, 5,517.
+  A browser with an engine of a day or two before waits for 770 KB where it was 827, and 606 where it was 647.
+- First visits, each turn in ms from the opening of the page, before and now (Chrome side by side in pairs, Safari in
+  turn):
+
+  | line, computer | visits to each | turn 2 | turn 5 | turn 10 | turn 20 |
+  |---|---:|---:|---:|---:|---:|
+  | 20 Mbit/s, 40 ms | 6 | 1,398, 1,205 | 1,582, 1,416 | 1,782, 1,750 | 2,215, 2,199 |
+  | 8 Mbit/s, 80 ms | 6 | 3,152, 2,703 | 3,586, 3,225 | 4,180, 4,114 | 5,090, 5,036 |
+  | 20 Mbit/s, the whole browser 4 times slower | 5 | 1,962, 1,808 | 2,408, 2,308 | 2,829, 2,756 | 4,528, 4,201 |
+  | 20 Mbit/s, 40 ms, Safari | 4 | 1,518, 1,332 | 1,732, 1,538 | 1,967, 1,788 | 2,443, 2,380 |
+
+  Turn 10 is where a world waits for the second part, which comes when it did.
+- Code that is not there stops the engine, and the request is asked again of all of it. Data that is not there stops
+  nothing and would give a wrong answer. Three things keep that from happening. Until it is in, only what the openings
+  were counted for is asked (`OPENS`), and everything a visitor presses waits, as it did for the whole first part. Each
+  of the 24 openings that were counted is played at the publish to turn 10 without it, and its answers must be the
+  engine's. And it is taken only from where the engine never writes: every counted game, the long one too, says where it
+  changed that memory first, and 16 KB before that is left alone.
+- 320 openings in memories stirred at random, 4,160 answers to turn 10 without that data: all the same as the engine's.
+  `/rules`, `/pedia` and `/gene-program` once it is in: the same for all eight worlds.
+- Closed: the data in the third stage, in front of nothing but behind turn 2. Turn 2 came as soon as now, and turns 4 to
+  10 waited for it.
+
+## A world's file that is a little late is waited for (2027-01-01)
+
+A first visit draws one of the build's eight worlds from a file of 120 KB while its engine is on the way. Should the
+engine answer first, the page asked it for that world instead. Two of five first visits to `/test` went that way, on a
+fast line, and were shown no world until the engine had written one out.
+
+- The file is late where the site's edge does not have it at hand. Of 13 files asked for once on the two lanes, 8 were there
+  and took 0.09 to 0.13 s; the other 5 took 0.24 to 0.63 s, and 0.1 s when asked for again. The engine starts sooner
+  than it did, so it now gets there in between.
+- To write the whole world out takes the engine 0.17 s on a fast computer, and 0.5 s on one 4 times slower. It is also not
+  what the openings were counted for: seven of the eight worlds then need code of a later part by turn 10, one of them
+  before turn 1, and wait for it.
+- So the file has half a second more once the engine has answered (`WORLD_FILE_LATE_MS` in `beta/shim.js`). A file that
+  is lost is known to be, and the engine is asked at once, as before.
+- First visits at 60 Mbit/s and 20 ms, six to each, with the file held back by so much; the middle one's ms from the
+  opening of the page, before and now:
+
+  | file later by | first picture | turn 1 | turn 2 | turn 5 | turn 10 |
+  |---|---:|---:|---:|---:|---:|
+  | 0 | 200, 208 | 311, 317 | 618, 642 | 718, 742 | 876, 888 |
+  | 420 ms | 492, 588 | 1,162, 678 | 1,242, 762 | 1,666, 870 | 1,785, 989 |
+  | 500 ms | 503, 682 | 724, 770 | 809, 849 | 948, 970 | 1,684, 1,080 |
+  | 1,500 ms | 489, 1,010 | 709, 1,162 | 787, 1,245 | 889, 1,351 | 1,627, 1,448 |
+  | 900 ms, the browser 4 times slower | 750, 1,193 | 1,422, 1,594 | 1,745, 2,008 | 2,184, 2,348 | 2,686, 2,863 |
+
+  The last two rows are what the wait costs: a file later than any that was seen. On the slower computer a file 500 ms late
+  is there before the engine, and nothing changes.
+
+## The site's edge keeps the engine's parts (2027-01-01)
+
+Cloudflare keeps a file at its edge by the ending of its address. `.js`, `.gz`, `.bin` and pictures are on its list and
+`.wasm` is not, so every visit's every part of the engine was a run of the site's Worker, and five of a first visit's
+requests counted against its day's 100,000.
+
+- Asked for once in 75 s to 7 minutes, ms to the first byte: the first part 52, 54, 57, 71, 86, and right after 44, 65, 67, 74 and 398; the
+  page, which is the Worker's too, 42 to 55 and once 208; a world, which the edge keeps, 30 to 36. The first part's first answer
+  a few minutes earlier took 424.
+- So the parts are `.bin` (`beta/engine_halves.mjs`). None of them is a module as it lies there. The Worker still
+  answers a `.wasm` part, for a lane from before.
+- A copy of the Worker that has just started has read neither the lane's `build.json` nor the list of what it holds. It
+  read a file and then the list, and for a page its build and then the page. Now it asks for both at once.
+- And the first front page it sends is the word to read what that visit asks for next: the scripts, the engine's
+  parts and the worlds (`readFirstVisit`). A file that nobody near a data center has asked for since the deploy comes from
+  far. `/test`, asked for from one place ten seconds after a publish, each file once and then again, ms to the first byte:
+
+  | file | first | again |
+  |---|---:|---:|
+  | the page | 179 | 50 |
+  | the engine's parts, in order | 374, 343, 206, 230, 324 | 44, 35, 47, 36, 45 |
+  | five worlds | 158, 133, 225, 215, 254 | 25 to 27 |
+
+  A first visit waited for that one after the other: the page, its scripts, the world and the engine's first part, its
+  second. Once for each lane and each copy of the Worker; a page that is only asked about is not one.
+
+## With few cores the engine's helper starts later (2027-01-01)
+
+The thread that makes the code of the engine's parts ahead ("code made aside", `beta/worker.js`) was measured on
+computers with cores to spare. A bench of a slow computer that slows every thread alike has them too. This time all
+the processor time of the page's process on a first visit was counted:
+
+| a browser told of 2 cores and 4 GB, at full speed, ms of processor time | to turn 2 | to turn 10 | to turn 20 |
+|---|---|---|---|
+| Chrome's compilers, and its checks of the engine | 480 | 1,120 | 1,620 |
+| the engine itself, and the other workers | 135 | 320 | 510 |
+| the page: script, layout, tiles | 350 | 510 | 640 |
+
+Most of the first line is the optimising compiler. In Node an opening played to turn 50 takes the engine 1,500 ms with it
+and 1,580 without, and it takes 1,190 ms itself. It pays later in a game. Nothing a page can say holds it back: the
+hint for it is still behind a flag in Chrome 159. So on a computer of few cores anything else that makes code early is
+in the way.
+
+**The change.** With fewer than eight cores (`FEW`) the helper makes no code of the first part's stages, only that of the
+parts after them, and the thread it makes it on starts when there is some. What the last stage wants is still what the
+whole engine's code is made for. With eight or more nothing changes, and with two there is no helper, as before.
+
+First visits in pairs, a browser told of its cores and held to them, the new less the old, in ms, mean and its standard
+error. Slow is 4 to 5 times slower than an M5 Pro:
+
+| | pairs | turn 1 | turn 2 | turn 10 | turn 20 |
+|---|---|---|---|---|---|
+| 4 slow cores, a fast line | 12 | -220 ± 71 | -136 ± 73 | -90 ± 99 | -49 ± 114 |
+| 4 slow cores, 10 Mbit/s | 9 | -100 ± 127 | -349 ± 52 | -502 ± 117 | -574 ± 66 |
+| 4 fast cores, a fast line | 10 | -10 ± 8 | -1 ± 14 | -30 ± 23 | -38 ± 27 |
+| 4 fast cores, 10 Mbit/s | 8 | +3 ± 8 | +12 ± 8 | +3 ± 5 | +16 ± 4 |
+| 6 fast cores, a fast line | 8 | -2 ± 6 | -2 ± 15 | -81 ± 57 | -102 ± 64 |
+| 18 cores, a fast line | 12 | +2 ± 3 | +3 ± 7 | +10 ± 8 | +18 ± 16 |
+
+(The first row and the last are of the code as it is, the others of a trial of the same change.)
+
+- Closed: no helper at all with few cores. With 4 slow ones turn 2 comes 0.42 s sooner and turn 10 0.38 s later.
+- Closed: the whole engine instead of its parts for a slow computer on a fast line. With 2 cores turn 2 comes 0.87 s
+  later and turn 20 1.6 s sooner; with 4 turn 1 comes 0.3 s sooner, turns 2 to 10 the same, turn 20 0.5 s sooner.
+- Closed: a stage passed over where the next is due within 0.8 s and not 0.08, and a part within 3 s and not 0.3:
+  nothing at turn 2, and 0.1 s later at turn 10.
+- Closed: reading a bank's world from a save in place of making it. The save is 24 KB in brotli, but reading it takes
+  as long: 78 ms against 90, and 192 ms of processor time against 212.
+- A part that the game has left is compiled no further.

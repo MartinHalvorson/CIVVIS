@@ -13,7 +13,7 @@ import site_watch as watch  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 PAGES = {
     "": b'<script src="shim.js?v=0a1b"></script>',
-    "shim.js?v=0a1b": b'x="civvis.wasm?v=2c3d",y="assets/engine-halves/4e5f.wasm?v=4e5f"',
+    "shim.js?v=0a1b": b'x="civvis.wasm?v=2c3d",y="assets/engine-halves/4e5f.bin?v=4e5f"',
     "civvis.wasm?v=2c3d": b"\0asm",
     "home/": b'<form id="report-form">',
     watch.DOWNLOADS: " ".join(watch.FILES).encode(),

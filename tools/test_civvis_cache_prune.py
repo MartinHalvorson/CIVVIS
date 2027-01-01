@@ -181,6 +181,33 @@ class CachePruneTests(unittest.TestCase):
             self.assertTrue(fresh_save.is_file())
             self.assertTrue(keep_result.is_file())
 
+    def test_python_environments_and_kept_folders_stay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            runs = home / "civvis-runs"
+            # `uv` signs an environment with the tag every cache folder carries.
+            environment = make_cargo_cache(runs / "study" / "venv")
+            (environment / "pyvenv.cfg").write_text("home = /usr/bin\n", encoding="utf-8")
+            bare_environment = make_cargo_cache(runs / "venv-target")
+            (bare_environment / "pyvenv.cfg").write_text("home = /usr/bin\n", encoding="utf-8")
+            kept = make_cargo_cache(runs / "kept" / "deep" / "target")
+            (runs / "kept" / "KEEP").touch()
+            kept_tree = home / "civvis-series"
+            make_cargo_cache(kept_tree / "target")
+            (kept_tree / "Cargo.toml").touch()
+            (kept_tree / "KEEP").touch()
+            kept_target = home / "civvis-other"
+            make_cargo_cache(kept_target / "target")
+            (kept_target / "Cargo.toml").touch()
+            (kept_target / "target" / "KEEP").touch()
+            goes = make_cargo_cache(runs / "study" / "target")
+            age_tree(home, hours=72.0)
+            self.assertEqual(pruner.prune(home=home, tmp_root=home / "tmp", used_paths=set(),
+                                          free_gb_override=600.0), 0)
+            for path in (environment, bare_environment, kept, kept_tree / "target", kept_target / "target"):
+                self.assertTrue(path.is_dir(), path)
+            self.assertFalse(goes.exists())
+
     def test_removes_idle_clean_hex_and_native_pins_preserving_head_ref(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)

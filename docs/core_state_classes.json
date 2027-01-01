@@ -402,6 +402,7 @@
 "route_ways[*].origin": "core",
 "route_ways[*].share": "core",
 "route_ways[*].tiles[*][*]": "core",
+"route_ways[*].trader": "history",
 "routes[*].dest": "core",
 "routes[*].ends": "core",
 "routes[*].origin": "core",

@@ -122,8 +122,11 @@ mod stand_ins;
 mod state;
 pub use state::*;
 mod strategic_income;
+mod turn_hints;
 pub use host_deaths::HostUnitDeath;
 pub use spy_posting::{StateSpyCity, StateSpyTarget};
+pub use turn_hints::turn_may_be_any;
+use turn_hints::turn_upper_bound;
 mod world;
 use world::*;
 
@@ -918,9 +921,10 @@ fn state_line_can_match_turn(line: &str, turn: Option<u32>) -> bool {
     // is another turn's board and is rejected without the walk. Anything the
     // scan cannot settle — no integer `turn` at all, as in the ambiguous
     // headers below — still goes through the exact parse, as before.
-    if !turn_may_match(line, want) {
-        return false;
-    }
+    turn_may_match(line, want) && header_allows_turn(line, want)
+}
+
+fn header_allows_turn(line: &str, want: u32) -> bool {
     #[derive(Deserialize)]
     struct TurnHeader {
         turn: Option<u32>,
@@ -936,7 +940,7 @@ fn cached_turn_hint(raw: &str, range: (usize, usize), want: u32) -> Option<bool>
     EVENTS_READ.with(|cell| {
         let mut slot = cell.borrow_mut();
         let read = slot.as_mut().filter(|r| r.is_current_text(raw))?;
-        Some(read.possible_turn(range, &[want.to_string()]))
+        Some(read.possible_turn(range, &[want]))
     })
 }
 
@@ -947,25 +951,23 @@ fn state_line_can_match_turn_in_log(raw: &str, range: (usize, usize), turn: Opti
     let Some(want) = turn else {
         return true;
     };
-    if cached_turn_hint(raw, range, want) == Some(false) {
-        return false;
+    let line = &raw[range.0..range.1];
+    match cached_turn_hint(raw, range, want) {
+        Some(possible) => possible && header_allows_turn(line, want),
+        None => state_line_can_match_turn(line, turn),
     }
-    state_line_can_match_turn(&raw[range.0..range.1], turn)
 }
 
 /// Apply [`turn_may_be_any`] to ranges from [`line_ranges_containing`].
 /// The order verifier revisits the same state and receipt lines on each
-/// turn. Reuse the digit offsets already found in this log, including by
+/// turn. Reuse the numbers already read in this log, including by
 /// the board reader. A different or older buffer gets the ordinary scan.
 /// The caller still checks the parsed top-level turn.
 pub fn retain_possible_turns(raw: &str, lines: &mut Vec<(usize, usize)>, turns: &[u32]) {
     EVENTS_READ.with(|cell| {
         let mut slot = cell.borrow_mut();
         if let Some(read) = slot.as_mut().filter(|r| r.is_current_text(raw)) {
-            let mut wanted: Vec<_> = turns.iter().map(u32::to_string).collect();
-            wanted.sort_unstable();
-            wanted.dedup();
-            lines.retain(|&range| read.possible_turn(range, &wanted));
+            lines.retain(|&range| read.possible_turn(range, turns));
         } else {
             lines.retain(|&(start, end)| turn_may_be_any(&raw[start..end], turns));
         }
@@ -976,65 +978,12 @@ pub fn retain_possible_turns(raw: &str, lines: &mut Vec<(usize, usize)>, turns: 
 /// [`retain_possible_turns`] does: a row that may be later stays, and the
 /// caller still checks the turn it parses.
 fn drop_rows_before(raw: &str, lines: &mut Vec<(usize, usize)>, oldest: u32) {
-    // The turn of a row is the integer it spells, or 0 if that is none.
-    let late = |turn: &str| {
-        turn.parse::<u64>()
-            .map_or(true, |turn| turn as u32 >= oldest)
-    };
     EVENTS_READ.with(|cell| {
         let mut slot = cell.borrow_mut();
         if let Some(read) = slot.as_mut().filter(|r| r.is_current_text(raw)) {
-            lines.retain(|&range| read.turn_may_be(range, late));
+            lines.retain(|&range| read.turn_may_be(range, |hint| hint.at_least(oldest)));
         }
     });
-}
-
-const TURN: &str = "\"turn\"";
-
-/// The digit ranges the existing turn_may_be_any scan treats as integer
-/// members. Keep its lexical rules exactly: nesting/duplicate keys are not
-/// interpreted, and ambiguous input still reaches the original parser.
-/// `places` is where the word begins in the line, if that is known already.
-fn integer_turn_ranges(line: &str, base: usize, places: Option<Vec<usize>>) -> Vec<(usize, usize)> {
-    let bytes = line.as_bytes();
-    let key = TURN;
-    let places = places.unwrap_or_else(|| {
-        let finder = memchr::memmem::Finder::new(key.as_bytes());
-        let mut from = 0;
-        std::iter::from_fn(|| {
-            let found = from + finder.find(&bytes[from..])?;
-            from = found + 1;
-            Some(found)
-        })
-        .collect()
-    });
-    let mut out = Vec::new();
-    for found in places {
-        let mut at = found + key.len();
-        while at < bytes.len() && matches!(bytes[at], b' ' | b'\t' | b'\n' | b'\r') {
-            at += 1;
-        }
-        if at >= bytes.len() || bytes[at] != b':' {
-            continue;
-        }
-        at += 1;
-        while at < bytes.len() && matches!(bytes[at], b' ' | b'\t' | b'\n' | b'\r') {
-            at += 1;
-        }
-        let digits = bytes[at..]
-            .iter()
-            .take_while(|b| b.is_ascii_digit())
-            .count();
-        if digits == 0 {
-            continue;
-        }
-        let after = bytes.get(at + digits).copied();
-        if after.is_some_and(|b| matches!(b, b'.' | b'e' | b'E')) {
-            continue;
-        }
-        out.push((base + at, base + at + digits));
-    }
-    out
 }
 
 /// False only when `line` spells at least one integer `"turn"` member and none
@@ -1043,56 +992,6 @@ fn integer_turn_ranges(line: &str, base: usize, places: Option<Vec<usize>>) -> V
 /// owns missing, null, string, escaped and duplicate keys. Nesting is ignored.
 fn turn_may_match(line: &str, want: u32) -> bool {
     turn_may_be_any(line, &[want])
-}
-
-/// [`turn_may_match`] for a set of turns: false only when `line` spells at
-/// least one integer `"turn"` member and none of them is in `turns`. A record
-/// whose top-level `turn` reads as one of `turns` (`as_u64`, or a `u32` field)
-/// must spell it, so a reader that keeps only such records may skip the parse
-/// of everything this rejects.
-pub fn turn_may_be_any(line: &str, turns: &[u32]) -> bool {
-    let bytes = line.as_bytes();
-    let key = "\"turn\"";
-    let wanted: Vec<String> = turns.iter().map(|turn| turn.to_string()).collect();
-    let mut saw_integer = false;
-    // Every occurrence, overlapping included, as the `str::find` walk it
-    // replaces found them; memmem is the SIMD searcher (std's is scalar here).
-    let finder = memchr::memmem::Finder::new(key.as_bytes());
-    let mut from = 0;
-    while let Some(offset) = finder.find(&bytes[from..]) {
-        let found = from + offset;
-        from = found + 1;
-        let mut at = found + key.len();
-        while at < bytes.len() && matches!(bytes[at], b' ' | b'\t' | b'\n' | b'\r') {
-            at += 1;
-        }
-        if at >= bytes.len() || bytes[at] != b':' {
-            continue;
-        }
-        at += 1;
-        while at < bytes.len() && matches!(bytes[at], b' ' | b'\t' | b'\n' | b'\r') {
-            at += 1;
-        }
-        let digits = bytes[at..]
-            .iter()
-            .take_while(|b| b.is_ascii_digit())
-            .count();
-        if digits == 0 {
-            continue;
-        }
-        let after = bytes.get(at + digits).copied();
-        if after.is_some_and(|b| matches!(b, b'.' | b'e' | b'E')) {
-            continue;
-        }
-        if wanted
-            .iter()
-            .any(|want| &bytes[at..at + digits] == want.as_bytes())
-        {
-            return true;
-        }
-        saw_integer = true;
-    }
-    !saw_integer
 }
 
 // ★★★★ ONE READ PER CHANGE OF THE LOG, AND NO LINE-BY-LINE WALK FOR A RARE EVENT.
@@ -1123,9 +1022,8 @@ struct EventsRead {
     recent: embedded_search::Recent,
     #[cfg(any(target_arch = "wasm32", test))]
     history: embedded_history::History,
-    /// Lexical digit offsets, keyed by the enclosing event's line range.
-    /// Prefix offsets survive append-only growth; a full read discards them.
-    turn_hints: crate::fast_map::FastMap<(usize, usize), Vec<(usize, usize)>>,
+    /// Turn numbers already read in each row of this log.
+    turn_hints: crate::fast_map::FastMap<(usize, usize), turn_hints::Hints>,
     /// Exact combat-kind predicate per line; follows the same retained prefix.
     combat_hints: crate::fast_map::FastMap<(usize, usize), bool>,
     tile_boards: TileBoards,
@@ -1155,19 +1053,22 @@ struct RequestedStateDecode {
 }
 
 impl EventsRead {
-    fn possible_turn(&mut self, range: (usize, usize), wanted: &[String]) -> bool {
-        self.turn_may_be(range, |turn| wanted.iter().any(|want| turn == want))
+    fn possible_turn(&mut self, range: (usize, usize), wanted: &[u32]) -> bool {
+        self.turn_may_be(range, |hint| hint.matches(wanted))
     }
 
     /// Whether one of the integer turns the row spells is `wanted`, or it spells none.
-    fn turn_may_be(&mut self, range: (usize, usize), wanted: impl Fn(&str) -> bool) -> bool {
+    fn turn_may_be(
+        &mut self,
+        range: (usize, usize),
+        wanted: impl Fn(turn_hints::Hint) -> bool,
+    ) -> bool {
         let raw = &self.text;
-        let places = || self.recent.places(raw, range, TURN);
-        let hints = self
-            .turn_hints
+        let places = || self.recent.places(raw, range, turn_hints::TURN);
+        self.turn_hints
             .entry(range)
-            .or_insert_with(|| integer_turn_ranges(&raw[range.0..range.1], range.0, places()));
-        hints.is_empty() || hints.iter().any(|&(start, end)| wanted(&raw[start..end]))
+            .or_insert_with(|| turn_hints::Hints::read(&raw[range.0..range.1], places()))
+            .allows(wanted)
     }
 
     /// The lines of the kept text that contain `needle`.
@@ -1230,9 +1131,63 @@ struct NeedleHits {
 /// it (a `--serve` decider between frames); a caller that does keeps the text it
 /// was given, unchanged, and the cache moves to a grown copy.
 pub fn read_events(path: &std::path::Path) -> std::io::Result<std::rc::Rc<String>> {
-    let result = read_events_uncaptured(path);
-    input_capture::observe(path, &result);
-    result
+    EventLog::new(path).read()
+}
+
+/// A board and its refusal readers live for one request. The file may
+/// change between reads. Check its length and tail each time, preserving
+/// the actual bytes and order seen by input capture.
+struct EventLog<'a> {
+    path: &'a std::path::Path,
+    #[cfg(unix)]
+    open: Option<(std::fs::File, std::fs::Metadata)>,
+}
+
+impl<'a> EventLog<'a> {
+    fn new(path: &'a std::path::Path) -> Self {
+        Self {
+            path,
+            #[cfg(unix)]
+            open: None,
+        }
+    }
+
+    fn read(&mut self) -> std::io::Result<std::rc::Rc<String>> {
+        let result = read_events_uncaptured(self);
+        input_capture::observe(self.path, &result);
+        result
+    }
+
+    fn read_from(&mut self, info: &std::fs::Metadata, from: u64) -> std::io::Result<Vec<u8>> {
+        use std::io::{Read, Seek, SeekFrom};
+        let size = info.len() - from;
+        let read = |file: &mut std::fs::File| {
+            file.seek(SeekFrom::Start(from))?;
+            let mut bytes = Vec::with_capacity(size as usize);
+            file.take(size).read_to_end(&mut bytes)?;
+            Ok(bytes)
+        };
+
+        // A live descriptor pins the inode, even across a rename. Check
+        // change time too, and only share regular files. Recorded replays
+        // can supply a different snapshot on every open of a pipe.
+        #[cfg(unix)]
+        if info.is_file() {
+            use std::os::unix::fs::MetadataExt;
+            let identity = |m: &std::fs::Metadata| (m.dev(), m.ino(), m.ctime(), m.ctime_nsec());
+            if let Some((file, was)) = &mut self.open {
+                if identity(info) == identity(was) {
+                    return read(file);
+                }
+            }
+            let mut file = std::fs::File::open(self.path)?;
+            let opened = file.metadata().ok().filter(std::fs::Metadata::is_file);
+            let bytes = read(&mut file)?;
+            self.open = opened.map(|m| (file, m));
+            return Ok(bytes);
+        }
+        read(&mut std::fs::File::open(self.path)?)
+    }
 }
 
 /// Feed one incremental board export to the standalone decision engine.
@@ -1279,7 +1234,8 @@ pub fn append_embedded_board(path: &std::path::Path, lines: &str, reset: bool, t
     });
 }
 
-fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc<String>> {
+fn read_events_uncaptured(log: &mut EventLog<'_>) -> std::io::Result<std::rc::Rc<String>> {
+    let path = log.path;
     // The planner inside the game has no file. Its log is what it was sent.
     #[cfg(any(target_arch = "wasm32", test))]
     if let Some(text) = EVENTS_READ.with(|cell| {
@@ -1291,9 +1247,9 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
         return Ok(text);
     }
 
-    use std::io::{Read, Seek, SeekFrom};
     const TAIL: u64 = 4096;
-    let len = std::fs::metadata(path)?.len();
+    let info = std::fs::metadata(path)?;
+    let len = info.len();
     // Look at the kept text without taking a handle to it: a handle held here
     // would make the append below copy the whole log, as it once did.
     let cached_meta = EVENTS_READ.with(|cell| {
@@ -1305,11 +1261,8 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
     if let Some((have, ends_newline)) = cached_meta {
         if len == have {
             // Same size: unchanged only if the tail still matches.
-            let mut file = std::fs::File::open(path)?;
             let from = have.saturating_sub(TAIL);
-            file.seek(SeekFrom::Start(from))?;
-            let mut tail = Vec::with_capacity((have - from) as usize);
-            file.by_ref().take(have - from).read_to_end(&mut tail)?;
+            let tail = log.read_from(&info, from)?;
             let matched = EVENTS_READ.with(|cell| {
                 cell.borrow()
                     .as_ref()
@@ -1321,11 +1274,8 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
                 return Ok(text);
             }
         } else if len > have && ends_newline {
-            let mut file = std::fs::File::open(path)?;
             let from = have.saturating_sub(TAIL);
-            file.seek(SeekFrom::Start(from))?;
-            let mut bytes = Vec::with_capacity((len - from) as usize);
-            file.by_ref().take(len - from).read_to_end(&mut bytes)?;
+            let bytes = log.read_from(&info, from)?;
             let split = (have - from) as usize;
             let appended = EVENTS_READ.with(|cell| {
                 let mut slot = cell.borrow_mut();
@@ -1864,55 +1814,41 @@ pub(crate) fn latest_state_range(
     Some((range, stamp))
 }
 
+/// A growing file usually ends on the board being requested. Read that
+/// board directly, as the Workshop does. When looking back, later boards
+/// can all name the requested turn in a nested Congress result. Check the
+/// root turn before paying for a full decode of each one.
+fn state_candidates<'a>(
+    raw: &'a str,
+    rows: &'a [(usize, usize)],
+    turn: u32,
+) -> impl Iterator<Item = (usize, usize)> + 'a {
+    rows.iter().rev().copied().filter(move |&range| {
+        if Some(&range) == rows.last()
+            || cfg!(all(target_arch = "wasm32", feature = "embedded-orders"))
+        {
+            if let Some(possible) = cached_turn_hint(raw, range, turn) {
+                return possible;
+            }
+        }
+        state_line_can_match_turn_in_log(raw, range, Some(turn))
+    })
+}
+
 /// A requested turn selects its last valid full board, not the highest frame
 /// number. Walk the retained line index backwards instead of building every
 /// earlier frame that the forward reader was about to replace.
 fn requested_state(raw: &str, turn: u32) -> Option<((usize, usize), StateSnapshot)> {
-    line_ranges_containing_rc(raw, "\"state\"")
-        .iter()
-        .rev()
-        .copied()
-        .filter(|&range| {
-            // The Workshop decodes the whole board immediately below and
-            // checks its required top-level turn. Keep the lexical rejection
-            // (including escaped or nested keys), but avoid walking the entire
-            // board twice just to deserialize that same turn as a header.
-            #[cfg(any(test, all(target_arch = "wasm32", feature = "embedded-orders")))]
-            if let Some(possible) = cached_turn_hint(raw, range, turn) {
-                return possible;
-            }
-            state_line_can_match_turn_in_log(raw, range, Some(turn))
-        })
-        .find_map(|(start, end)| {
-            #[cfg(target_arch = "wasm32")]
-            let state = embedded_history::read_requested(raw, (start, end), turn)?;
-            #[cfg(not(target_arch = "wasm32"))]
-            let state = receipt_states::read_requested(raw, (start, end), turn)
-                .filter(|s| s.is_state_event)?;
-            Some(((start, end), state))
-        })
-}
-
-/// The largest integer `"turn"` member `line` spells that fits a `u32`, read
-/// with [`integer_turn_ranges`]' lexical rules, and whether any spelled member
-/// was larger than that.
-///
-/// A record's top-level `turn`, whenever a parse reads it as an integer, is one
-/// of these members -- the same premise [`state_line_can_match_turn`] already
-/// rejects other turns' boards on (keys are written by `json.dumps`, never
-/// escaped). So the first value is an upper bound on the turn a parse of the
-/// line can return.
-fn turn_upper_bound(line: &str) -> (Option<u32>, bool) {
-    let mut bound: Option<u32> = None;
-    let mut overflow = false;
-    for (start, end) in integer_turn_ranges(line, 0, None) {
-        match line[start..end].parse::<u32>() {
-            Ok(value) => bound = Some(bound.map_or(value, |had| had.max(value))),
-            // All digits, so the only failure is a value past `u32`.
-            Err(_) => overflow = true,
-        }
-    }
-    (bound, overflow)
+    let rows = line_ranges_containing_rc(raw, "\"state\"");
+    let mut candidates = state_candidates(raw, &rows, turn);
+    candidates.find_map(|(start, end)| {
+        #[cfg(target_arch = "wasm32")]
+        let state = embedded_history::read_requested(raw, (start, end), turn)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let state =
+            receipt_states::read_requested(raw, (start, end), turn).filter(|s| s.is_state_event)?;
+        Some(((start, end), state))
+    })
 }
 
 /// Candidate state lines, most promising first: the highest turn bound, and on
@@ -3475,6 +3411,17 @@ pub fn civ6_governor_base_promotion(civvis: &str) -> Option<&'static str> {
         .find_map(|(ours, host)| (*ours == civvis).then_some(*host))
 }
 
+// Each board repeats these names across many cities, units and rivals.
+// A literal match lets the compiler select by length and bytes without a
+// linear scan for every field. The drift tests use the same predicates.
+type FieldCheck = fn(&str) -> bool;
+
+macro_rules! fields {
+    ($($name:literal),+ $(,)?) => {
+        |name| matches!(name, $($name)|+)
+    };
+}
+
 /// The newest `state` event, or the one for `turn` when asked for a specific one.
 ///
 /// ⚠ Newest-wins rather than first-match: the mod re-emits state as a turn is
@@ -3495,7 +3442,7 @@ pub fn civ6_governor_base_promotion(civvis: &str) -> Option<&'static str> {
 ///
 /// ⚠ A superset is correct, not an error. Serde aliases mean one field answers to two
 /// names — `kind` also accepts `type` — and only the export side needs both.
-const CITY_KEYS: &[&str] = &[
+const CITY_KEYS: FieldCheck = fields![
     "no_trade_route",
     "id",
     "name",
@@ -3600,7 +3547,7 @@ const CITY_KEYS: &[&str] = &[
     "incoming_routes",
 ];
 
-const UNIT_KEYS: &[&str] = &[
+const UNIT_KEYS: FieldCheck = fields![
     "id",
     "kind",
     "type",
@@ -3657,7 +3604,7 @@ const UNIT_KEYS: &[&str] = &[
     "patrol_base",
 ];
 
-const PUBLIC_STATS_KEYS: &[&str] = &[
+const PUBLIC_STATS_KEYS: FieldCheck = fields![
     "city_count",
     "population",
     "food",
@@ -3675,7 +3622,7 @@ const PUBLIC_STATS_KEYS: &[&str] = &[
 /// anything else as `schema:rival.<key>`, and
 /// `the_schema_allowlists_cover_every_declared_field` fails if a
 /// `StateRival` field is missing here.
-const RIVAL_KEYS: &[&str] = &[
+const RIVAL_KEYS: FieldCheck = fields![
     "player",
     "civ",
     "leader",
@@ -3797,7 +3744,7 @@ fn declared_fields(struct_name: &str) -> Vec<String> {
 fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
     fn keys(
         value: &serde_json::Value,
-        allowed: &[&str],
+        allowed: FieldCheck,
         path: &str,
         gaps: &mut std::collections::BTreeSet<String>,
     ) {
@@ -3805,14 +3752,14 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
             return;
         };
         for key in object.keys() {
-            if !allowed.contains(&key.as_str()) {
+            if !allowed(key) {
                 gaps.insert(format!("schema:{path}.{key}"));
             }
         }
     }
 
     #[rustfmt::skip]
-    const STATE: &[&str] = &[
+    const STATE: FieldCheck = fields![
         // Wall-clock stamps are telemetry metadata, not mirrored game facts,
         // but they are intentional top-level keys on every live state export.
         // Keep them out of the gap stream so a real state-schema addition is
@@ -3879,8 +3826,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         // decider, not mirrored onto the game.
         "deals",
     ];
-    const CITY: &[&str] = CITY_KEYS;
-    const DISTRICT: &[&str] = &[
+    const DISTRICT: FieldCheck = fields![
         "type",
         "x",
         "y",
@@ -3893,11 +3839,11 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "wall_damage",
         "max_wall_damage",
     ];
-    const WONDER: &[&str] = &["type", "x", "y"];
-    const WORKED: &[&str] = &["x", "y", "yields"];
-    const GREAT_WORK: &[&str] = &["type", "object", "era", "creator", "building", "slot"];
-    const YIELDS: &[&str] = &["food", "production", "gold", "science", "culture", "faith"];
-    const EMERGENCY: &[&str] = &[
+    const WONDER: FieldCheck = fields!["type", "x", "y"];
+    const WORKED: FieldCheck = fields!["x", "y", "yields"];
+    const GREAT_WORK: FieldCheck = fields!["type", "object", "era", "creator", "building", "slot"];
+    const YIELDS: FieldCheck = fields!["food", "production", "gold", "science", "culture", "faith"];
+    const EMERGENCY: FieldCheck = fields![
         "type",
         "name",
         "target",
@@ -3912,10 +3858,9 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "goals",
         "score_sources",
     ];
-    const EMERGENCY_SCORE: &[&str] = &["player", "score", "tier"];
-    const EMERGENCY_OURS: &[&str] = &["member", "target", "score", "tier"];
-    const UNIT: &[&str] = UNIT_KEYS;
-    const ROUTE: &[&str] = &[
+    const EMERGENCY_SCORE: FieldCheck = fields!["player", "score", "tier"];
+    const EMERGENCY_OURS: FieldCheck = fields!["member", "target", "score", "tier"];
+    const ROUTE: FieldCheck = fields![
         "trader",
         "origin",
         "destination",
@@ -3928,7 +3873,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "posts_foreign",
         "yields",
     ];
-    const GOVERNOR: &[&str] = &[
+    const GOVERNOR: FieldCheck = fields![
         "type",
         "city",
         "city_player",
@@ -3941,14 +3886,14 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "promotions",
         "can_earn_embrasure",
     ];
-    const RIVAL_ROUTE: &[&str] = &[
+    const RIVAL_ROUTE: FieldCheck = fields![
         "origin_x",
         "origin_y",
         "destination_x",
         "destination_y",
         "destination_player",
     ];
-    const MINOR: &[&str] = &[
+    const MINOR: FieldCheck = fields![
         "player",
         "civ",
         "score",
@@ -3967,9 +3912,9 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "quests",
         "envoys_by_player",
     ];
-    const QUEST: &[&str] = &["type", "target", "name"];
-    const ENVOY_COUNT: &[&str] = &["player", "envoys"];
-    const CLIMATE: &[&str] = &[
+    const QUEST: FieldCheck = fields!["type", "target", "name"];
+    const ENVOY_COUNT: FieldCheck = fields!["player", "envoys"];
+    const CLIMATE: FieldCheck = fields![
         "level",
         "temperature",
         "co2_total",
@@ -3981,7 +3926,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "flood_pct",
         "drought_pct",
     ];
-    const ROUTE_OPTION: &[&str] = &[
+    const ROUTE_OPTION: FieldCheck = fields![
         "origin",
         "origin_x",
         "origin_y",
@@ -3991,11 +3936,11 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "dest_y",
         "yields",
     ];
-    const RELIGION: &[&str] = &["type", "founder", "beliefs"];
+    const RELIGION: FieldCheck = fields!["type", "founder", "beliefs"];
 
     fn cities(value: Option<&serde_json::Value>, gaps: &mut std::collections::BTreeSet<String>) {
         for city in value.and_then(|v| v.as_array()).into_iter().flatten() {
-            keys(city, CITY, "city", gaps);
+            keys(city, CITY_KEYS, "city", gaps);
             for district in city
                 .get("districts")
                 .and_then(|v| v.as_array())
@@ -4035,7 +3980,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
     }
     fn units(value: Option<&serde_json::Value>, gaps: &mut std::collections::BTreeSet<String>) {
         for unit in value.and_then(|v| v.as_array()).into_iter().flatten() {
-            keys(unit, UNIT, "unit", gaps);
+            keys(unit, UNIT_KEYS, "unit", gaps);
         }
     }
     fn public_stats(
@@ -4085,7 +4030,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         {
             keys(
                 declaration,
-                &["statement", "allowed"],
+                fields!["statement", "allowed"],
                 "war_declaration",
                 &mut gaps,
             );
@@ -4099,7 +4044,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         {
             keys(
                 reason,
-                &["text", "score"],
+                fields!["text", "score"],
                 "rival.opinion_modifier",
                 &mut gaps,
             );
@@ -4235,7 +4180,8 @@ fn event_board(line: &str) -> Option<StateSnapshot> {
 }
 
 pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<StateSnapshot> {
-    let raw = read_events(path).ok()?;
+    let mut log = EventLog::new(path);
+    let raw = log.read().ok()?;
     let ((best_start, _), mut state) = if let Some(want) = turn {
         EVENTS_READ
             .with(|cell| {
@@ -4291,27 +4237,27 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     }
     state.world_era_since = era_history::through(&raw, best_start, &state);
     climate_history::note_rivals(&raw, best_start, &mut state);
-    state.refused_sites = refused_sites_of_kind_through(path, "found_refused", turn);
+    state.refused_sites = refused_sites_of_kind_through(&mut log, "found_refused", turn);
     (state.refused_improves, state.refused_improvement_names) =
-        refused_improvements_through(path, turn);
-    state.refused_trade_routes = refused_trade_routes_through(path, turn);
-    state.refused_policy_names = refused_policies_through(path, turn);
-    state.refused_pantheons = refused_pantheons_through(path, turn);
-    state.refused_districts = refused_districts_through(path, turn);
-    state.host_district_sites = host_district_sites_through(path, state.turn);
-    state.host_wonder_sites = host_wonder_sites_through(path, state.turn);
-    state.refused_wonders = refused_wonders_through(path, turn);
-    state.host_unavailable_wonders = host_unavailable_wonders_through(path, Some(state.turn));
-    state.refused_production = refused_production(path, state.turn);
-    state.refused_purchases = refused_purchases(path, state.turn);
-    state.refused_promotions = refused_promotions_through(path, turn);
-    state.refused_strikes = refused_strikes_on(path, state.turn);
+        refused_improvements_through(&mut log, turn);
+    state.refused_trade_routes = refused_trade_routes_through(&mut log, turn);
+    state.refused_policy_names = refused_policies_through(&mut log, turn);
+    state.refused_pantheons = refused_pantheons_through(&mut log, turn);
+    state.refused_districts = refused_districts_through(&mut log, turn);
+    state.host_district_sites = host_district_sites_through(&mut log, state.turn);
+    state.host_wonder_sites = host_wonder_sites_through(&mut log, state.turn);
+    state.refused_wonders = refused_wonders_through(&mut log, turn);
+    state.host_unavailable_wonders = host_unavailable_wonders_through(&mut log, Some(state.turn));
+    state.refused_production = refused_production_from(&mut log, state.turn);
+    state.refused_purchases = refused_purchases_from(&mut log, state.turn);
+    state.refused_promotions = refused_promotions_through(&mut log, turn);
+    state.refused_strikes = refused_strikes_on(&mut log, state.turn);
     state.refused_builder_sites = native_builder_denials::before(&raw, best_start, &state);
     state.held_builder_steps = native_builder_denials::held_steps::before(&raw, best_start, &state);
     great_people_used::through(path, &raw, best_start).record_on(&mut state);
     competition_prizes::through(path, &raw, best_start).record_on(&mut state);
     state.previewed_cards = previewed_cards::through(&raw, best_start, &state.rivals);
-    state.host_previews = host_previews_on(path, state.turn);
+    state.host_previews = host_previews_on(&mut log, state.turn);
     Some(state)
 }
 
@@ -5193,13 +5139,13 @@ pub(crate) fn grow_frontier(game: &mut crate::game::Game, _snapshot: &Snapshot, 
 /// repeats. Run `civvis-t12-20261220T105534Z` lost that city at turn 55, razed,
 /// and its next Settler circled the plot from turn 61 until it was captured.
 fn refused_sites_of_kind_through(
-    path: &std::path::Path,
+    log: &mut EventLog<'_>,
     kind: &str,
     turn: Option<u32>,
 ) -> std::collections::BTreeSet<crate::Pos> {
-    let refusals = refusals_of_kind_through(path, kind, turn);
+    let refusals = refusals_of_kind_through(log, kind, turn);
     let founded = if kind == "found_refused" && !refusals.is_empty() {
-        founded_plots_through(path)
+        founded_plots_through(log)
     } else {
         Default::default()
     };
@@ -5213,9 +5159,9 @@ fn refused_sites_of_kind_through(
 /// The turn and the plot, AXIAL, of every `found` row: a FOUND_CITY the mod
 /// placed for a Settler that could start it.
 fn founded_plots_through(
-    path: &std::path::Path,
+    log: &mut EventLog<'_>,
 ) -> std::collections::BTreeSet<(Option<u64>, crate::Pos)> {
-    let Ok(raw) = read_events(path) else {
+    let Ok(raw) = log.read() else {
         return Default::default();
     };
     lines_containing(&raw, "\"found\"")
@@ -5242,7 +5188,7 @@ struct Refusal {
 /// blocks that improvement on the tile; one without a name blocks the tile.
 /// See `Game::blocked_improvements`.
 fn refused_improvements_through(
-    path: &std::path::Path,
+    log: &mut EventLog<'_>,
     turn: Option<u32>,
 ) -> (
     std::collections::BTreeSet<crate::Pos>,
@@ -5253,7 +5199,7 @@ fn refused_improvements_through(
         crate::Pos,
         std::collections::BTreeSet<crate::name::Name>,
     > = Default::default();
-    for Refusal { pos, want, .. } in refusals_of_kind_through(path, "improve_refused", turn) {
+    for Refusal { pos, want, .. } in refusals_of_kind_through(log, "improve_refused", turn) {
         match want {
             Some(want) => {
                 named
@@ -5270,9 +5216,9 @@ fn refused_improvements_through(
 }
 
 /// Every refusal of `kind` through `turn`.
-fn refusals_of_kind_through(path: &std::path::Path, kind: &str, turn: Option<u32>) -> Vec<Refusal> {
+fn refusals_of_kind_through(log: &mut EventLog<'_>, kind: &str, turn: Option<u32>) -> Vec<Refusal> {
     let mut refused = Vec::new();
-    let Ok(raw) = read_events(path) else {
+    let Ok(raw) = log.read() else {
         return refused;
     };
     for line in lines_containing(&raw, kind) {
@@ -5364,12 +5310,12 @@ fn refusals_of_kind_through(path: &std::path::Path, kind: &str, turn: Option<u32
 /// retries, max 71**, 318 of them Apostles — which take one promotion at creation
 /// and can never take another.
 fn refused_promotions_through(
-    path: &std::path::Path,
+    log: &mut EventLog<'_>,
     turn: Option<u32>,
 ) -> std::collections::BTreeMap<i64, std::collections::BTreeSet<String>> {
     let mut refused: std::collections::BTreeMap<i64, std::collections::BTreeSet<String>> =
         Default::default();
-    let Ok(raw) = read_events(path) else {
+    let Ok(raw) = log.read() else {
         return refused;
     };
     for line in lines_containing(&raw, "promotion_refused") {
@@ -5415,11 +5361,11 @@ fn refused_promotions_through(
 /// again. The `war_refused` a DeclareWar order raises carries `target` and no
 /// `unit`/`x`/`y`, so it is not a strike and is skipped here.
 fn refused_strikes_on(
-    path: &std::path::Path,
+    log: &mut EventLog<'_>,
     turn: u32,
 ) -> std::collections::BTreeSet<(i64, i32, i32)> {
     let mut refused = std::collections::BTreeSet::new();
-    let Ok(raw) = read_events(path) else {
+    let Ok(raw) = log.read() else {
         return refused;
     };
     // Both streams feed a set, so a line naming both needles is harmless.
@@ -5472,11 +5418,11 @@ fn refused_strikes_on(
 /// `CombatManager.SimulateAttackInto`. A field the host could not read is
 /// absent and lands as zero; an event with no `preview` table is skipped.
 fn host_previews_on(
-    path: &std::path::Path,
+    log: &mut EventLog<'_>,
     turn: u32,
 ) -> std::collections::BTreeMap<(i64, i32, i32, String), crate::game::HostStrikePreview> {
     let mut previews = std::collections::BTreeMap::new();
-    let Ok(raw) = read_events(path) else {
+    let Ok(raw) = log.read() else {
         return previews;
     };
     // Every blow of the game was previewed. Read those of this turn only.
@@ -5565,11 +5511,11 @@ fn host_previews_on(
 const TRADE_ROUTE_REFUSALS_BEFORE_BLOCK: usize = 2;
 
 fn refused_trade_routes_through(
-    path: &std::path::Path,
+    log: &mut EventLog<'_>,
     turn: Option<u32>,
 ) -> std::collections::BTreeSet<(crate::Pos, crate::Pos)> {
     let mut seen: std::collections::BTreeMap<(crate::Pos, crate::Pos), usize> = Default::default();
-    let Ok(raw) = read_events(path) else {
+    let Ok(raw) = log.read() else {
         return Default::default();
     };
     for line in lines_containing(&raw, "trade_route_refused") {
@@ -6502,22 +6448,22 @@ fn seat_live_spies(game: &mut crate::game::Game, state: &StateSnapshot) {
 pub fn refused_districts(
     path: &std::path::Path,
 ) -> std::collections::BTreeMap<i64, std::collections::BTreeSet<String>> {
-    refused_districts_through(path, None)
+    refused_districts_through(&mut EventLog::new(path), None)
 }
 
 fn refused_districts_through(
-    path: &std::path::Path,
+    log: &mut EventLog<'_>,
     turn: Option<u32>,
 ) -> std::collections::BTreeMap<i64, std::collections::BTreeSet<String>> {
-    refused_no_plot_through(path, turn, "district", "DISTRICT_")
+    refused_no_plot_through(log, turn, "district", "DISTRICT_")
 }
 
 /// Wonders the host had no legal plot for, from the same event under its own key.
 fn refused_wonders_through(
-    path: &std::path::Path,
+    log: &mut EventLog<'_>,
     turn: Option<u32>,
 ) -> std::collections::BTreeMap<i64, std::collections::BTreeSet<String>> {
-    refused_no_plot_through(path, turn, "building", "BUILDING_")
+    refused_no_plot_through(log, turn, "building", "BUILDING_")
 }
 
 /// World-unique wonders for which the host found no location at all.
@@ -6529,11 +6475,11 @@ fn refused_wonders_through(
 /// not make a claimed world wonder available again. An absent `offered` belongs to
 /// older telemetry and deliberately keeps the previous city-scoped behaviour.
 fn host_unavailable_wonders_through(
-    path: &std::path::Path,
+    log: &mut EventLog<'_>,
     turn: Option<u32>,
 ) -> std::collections::BTreeSet<String> {
     let mut unavailable = std::collections::BTreeSet::new();
-    let Ok(raw) = read_events(path) else {
+    let Ok(raw) = log.read() else {
         return unavailable;
     };
     for line in lines_containing(&raw, "build_no_plot") {
@@ -6572,18 +6518,18 @@ fn host_unavailable_wonders_through(
 /// result, so a site that ceased to be legal never survives merely because its old
 /// event is still inside the cooldown window.
 fn host_district_sites_through(
-    path: &std::path::Path,
+    log: &mut EventLog<'_>,
     current_turn: u32,
 ) -> BTreeMap<i64, BTreeMap<String, BTreeSet<crate::Pos>>> {
-    host_sites_through(path, current_turn, "district", "DISTRICT_")
+    host_sites_through(log, current_turn, "district", "DISTRICT_")
 }
 
 /// The wonder counterpart of [`host_district_sites_through`].
 fn host_wonder_sites_through(
-    path: &std::path::Path,
+    log: &mut EventLog<'_>,
     current_turn: u32,
 ) -> BTreeMap<i64, BTreeMap<String, BTreeSet<crate::Pos>>> {
-    host_sites_through(path, current_turn, "building", "BUILDING_")
+    host_sites_through(log, current_turn, "building", "BUILDING_")
 }
 
 /// Read the newest fresh, host-approved coordinates for one `build_no_plot` field.
@@ -6591,12 +6537,12 @@ fn host_wonder_sites_through(
 /// A later zero-site response cancels a prior positive response, regardless of
 /// whether that response named a district or a wonder.
 fn host_sites_through(
-    path: &std::path::Path,
+    log: &mut EventLog<'_>,
     current_turn: u32,
     field: &str,
     prefix: &str,
 ) -> BTreeMap<i64, BTreeMap<String, BTreeSet<crate::Pos>>> {
-    let Ok(raw) = read_events(path) else {
+    let Ok(raw) = log.read() else {
         return BTreeMap::new();
     };
     let oldest = current_turn.saturating_sub(PRODUCTION_REFUSAL_TTL);
@@ -6669,14 +6615,14 @@ fn host_sites_through(
 /// and a refused wonder under `building`; a parser that reads only the first drops
 /// the second entirely, which is exactly what happened to 370 of 425 refusals.
 fn refused_no_plot_through(
-    path: &std::path::Path,
+    log: &mut EventLog<'_>,
     turn: Option<u32>,
     field: &str,
     prefix: &str,
 ) -> std::collections::BTreeMap<i64, std::collections::BTreeSet<String>> {
     let mut refused: std::collections::BTreeMap<i64, std::collections::BTreeSet<String>> =
         Default::default();
-    let Ok(raw) = read_events(path) else {
+    let Ok(raw) = log.read() else {
         return refused;
     };
     for line in lines_containing(&raw, "build_no_plot") {
@@ -6795,14 +6741,14 @@ fn refused_no_plot_through(
 const PRODUCTION_REFUSAL_TTL: u32 = 8;
 
 fn recent_host_item_refusals(
-    path: &std::path::Path,
+    log: &mut EventLog<'_>,
     current_turn: u32,
     event_kind: &str,
     accepted_prefixes: &[&str],
 ) -> std::collections::BTreeMap<i64, std::collections::BTreeSet<String>> {
     let mut refused: std::collections::BTreeMap<i64, std::collections::BTreeSet<String>> =
         Default::default();
-    let Ok(raw) = read_events(path) else {
+    let Ok(raw) = log.read() else {
         return refused;
     };
     let oldest = current_turn.saturating_sub(PRODUCTION_REFUSAL_TTL);
@@ -6837,6 +6783,13 @@ pub fn refused_production(
     path: &std::path::Path,
     current_turn: u32,
 ) -> std::collections::BTreeMap<i64, std::collections::BTreeSet<String>> {
+    refused_production_from(&mut EventLog::new(path), current_turn)
+}
+
+fn refused_production_from(
+    log: &mut EventLog<'_>,
+    current_turn: u32,
+) -> std::collections::BTreeMap<i64, std::collections::BTreeSet<String>> {
     // ⚠ `DISTRICT_` belongs here, and its absence made a whole branch of
     // `blocked_production_from` dead code: that function already falls back to
     // `civvis_node_name(&rules.districts, name, "DISTRICT_")`, and
@@ -6859,7 +6812,7 @@ pub fn refused_production(
     // cooldown for "the host will not let this city produce that right now" — a
     // missing prerequisite or a district cap, which changes.
     recent_host_item_refusals(
-        path,
+        log,
         current_turn,
         "civvis_build_unplayable",
         &["UNIT_", "BUILDING_", "PROJECT_", "DISTRICT_"],
@@ -6873,8 +6826,15 @@ pub fn refused_purchases(
     path: &std::path::Path,
     current_turn: u32,
 ) -> std::collections::BTreeMap<i64, std::collections::BTreeSet<String>> {
+    refused_purchases_from(&mut EventLog::new(path), current_turn)
+}
+
+fn refused_purchases_from(
+    log: &mut EventLog<'_>,
+    current_turn: u32,
+) -> std::collections::BTreeMap<i64, std::collections::BTreeSet<String>> {
     recent_host_item_refusals(
-        path,
+        log,
         current_turn,
         "purchase_refused",
         &["UNIT_", "BUILDING_", "DISTRICT_"],
@@ -7125,15 +7085,15 @@ fn host_city_amenity_surplus(city: &StateCity) -> Option<i64> {
 /// nothing — a blocked set full of names no filter can match would look populated and
 /// do nothing, which is the failure mode this bridge specialises in.
 pub fn refused_policies(path: &std::path::Path) -> std::collections::BTreeSet<String> {
-    refused_policies_through(path, None)
+    refused_policies_through(&mut EventLog::new(path), None)
 }
 
 fn refused_policies_through(
-    path: &std::path::Path,
+    log: &mut EventLog<'_>,
     turn: Option<u32>,
 ) -> std::collections::BTreeSet<String> {
     let mut refused: std::collections::BTreeSet<String> = Default::default();
-    let Ok(raw) = read_events(path) else {
+    let Ok(raw) = log.read() else {
         return refused;
     };
     for line in lines_containing(&raw, "obsolete_") {
@@ -7170,15 +7130,15 @@ fn refused_policies_through(
 /// — the mirror seats no rival pantheons, so the same belief was re-derived from
 /// the same board next turn. See `Game::blocked_pantheons`.
 pub fn refused_pantheons(path: &std::path::Path) -> std::collections::BTreeSet<String> {
-    refused_pantheons_through(path, None)
+    refused_pantheons_through(&mut EventLog::new(path), None)
 }
 
 fn refused_pantheons_through(
-    path: &std::path::Path,
+    log: &mut EventLog<'_>,
     turn: Option<u32>,
 ) -> std::collections::BTreeSet<String> {
     let mut refused: std::collections::BTreeSet<String> = Default::default();
-    let Ok(raw) = read_events(path) else {
+    let Ok(raw) = log.read() else {
         return refused;
     };
     for line in lines_containing(&raw, "taken_BELIEF_") {

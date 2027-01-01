@@ -31,8 +31,7 @@ beside what must stay, and then install it.
   civvis_video_prune.py --dry-run     say what would go
   civvis_video_prune.py               delete it
   civvis_video_prune.py --install     do that every six hours on this Mac, from
-                                      a copy that outlives this checkout; again
-                                      after a change to this file
+                                      the checkout that holds main
   civvis_video_prune.py --uninstall   stop
 """
 from __future__ import annotations
@@ -40,7 +39,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import plistlib
 import shutil
 import stat
 import subprocess
@@ -48,6 +46,10 @@ import sys
 import time
 from pathlib import Path
 from typing import Callable, Dict, Iterator, List, Optional, Sequence, Set, Tuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import mac_job  # noqa: E402
 
 RAW_HOURS = 72.0
 IDLE_HOURS = 72.0
@@ -71,8 +73,6 @@ LEFTOVERS_ONLY = (f"{GAMES}/win-clips/mastered",)
 RECEIPTS = "civvis-series5/receipts"
 LABEL = "com.civvis.video-prune"
 EVERY_SECONDS = 6 * 3600
-PROGRAM = "Library/Application Support/civvis/civvis_video_prune.py"
-LOG = "Library/Logs/civvis-video-prune.log"
 TRASH = ("Library/Mobile Documents/.Trash", ".Trash")
 
 
@@ -274,49 +274,6 @@ def prune(*, home: Optional[Path] = None, dry: bool = False, raw_hours: float = 
     return 0
 
 
-def job(home: Path) -> bytes:
-    log = str(home / LOG)
-    return plistlib.dumps({
-        "Label": LABEL,
-        "ProgramArguments": ["/usr/bin/python3", str(home / PROGRAM)],
-        "StartInterval": EVERY_SECONDS,
-        "ProcessType": "Background",
-        "LowPriorityIO": True,
-        "StandardOutPath": log,
-        "StandardErrorPath": log,
-    })
-
-
-def launchctl(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["launchctl", *args], capture_output=True, text=True, timeout=60)
-
-
-def install(home: Path, run: Callable[..., subprocess.CompletedProcess] = launchctl) -> int:
-    program = home / PROGRAM
-    plist = home / "Library" / "LaunchAgents" / f"{LABEL}.plist"
-    for folder in (program.parent, plist.parent, (home / LOG).parent):
-        folder.mkdir(parents=True, exist_ok=True)
-    program.write_bytes(Path(__file__).resolve().read_bytes())
-    plist.write_bytes(job(home))
-    domain = f"gui/{os.getuid()}"
-    run("bootout", f"{domain}/{LABEL}")
-    loaded = run("bootstrap", domain, str(plist))
-    if loaded.returncode:
-        # A job somebody switched off with `launchctl disable` lands here, and stays off.
-        print(f"launchd would not load {LABEL}: {loaded.stderr.strip()}", file=sys.stderr)
-        return 1
-    print(f"{LABEL} runs every {EVERY_SECONDS // 3600} hours; log: {home / LOG}")
-    return 0
-
-
-def uninstall(home: Path, run: Callable[..., subprocess.CompletedProcess] = launchctl) -> int:
-    run("bootout", f"gui/{os.getuid()}/{LABEL}")
-    for path in (home / "Library" / "LaunchAgents" / f"{LABEL}.plist", home / PROGRAM):
-        path.unlink(missing_ok=True)
-    print(f"{LABEL} is gone")
-    return 0
-
-
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ask.add_argument("--dry-run", action="store_true", help="say what would go and delete nothing")
@@ -331,7 +288,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.install or args.uninstall:
         if sys.platform != "darwin":
             ask.error("macOS only")
-        return (install if args.install else uninstall)(Path.home())
+        return (mac_job.install(Path.home(), LABEL, Path(__file__), EVERY_SECONDS) if args.install
+                else mac_job.uninstall(Path.home(), LABEL))
     return prune(dry=args.dry_run, raw_hours=args.raw_hours, idle_hours=args.idle_hours)
 
 

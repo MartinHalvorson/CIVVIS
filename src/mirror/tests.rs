@@ -1420,7 +1420,8 @@ fn the_hosts_taken_pantheons_are_read_from_the_refusals_it_already_writes() {
     );
     // Bounded by turn, the way every per-turn state read asks for it.
     assert!(
-        !refused_pantheons_through(&path, Some(30)).contains("BELIEF_FERTILITY_RITES"),
+        !refused_pantheons_through(&mut EventLog::new(&path), Some(30))
+            .contains("BELIEF_FERTILITY_RITES"),
         "a refusal on turn 40 is not known on turn 30"
     );
 
@@ -1503,7 +1504,7 @@ fn a_refused_wonder_is_read_from_the_building_key_not_the_district_key() {
     )
     .expect("write events");
 
-    let wonders = refused_wonders_through(&path, None);
+    let wonders = refused_wonders_through(&mut EventLog::new(&path), None);
     assert_eq!(
         wonders.get(&65536).map(|set| set.len()),
         Some(1),
@@ -1515,7 +1516,7 @@ fn a_refused_wonder_is_read_from_the_building_key_not_the_district_key() {
         "a refused DISTRICT must not appear in the wonder set"
     );
 
-    let districts = refused_districts_through(&path, None);
+    let districts = refused_districts_through(&mut EventLog::new(&path), None);
     assert!(
         districts[&196610].contains("DISTRICT_THEATER"),
         "the district side must keep working"
@@ -10764,14 +10765,14 @@ fn a_strike_the_host_refused_this_turn_reaches_the_board() {
     )
     .expect("write events");
 
-    let refused = refused_strikes_on(&path, 40);
+    let refused = refused_strikes_on(&mut EventLog::new(&path), 40);
     assert_eq!(
         refused,
         [(3342338, 7, 5), (5111818, 8, 5)].into_iter().collect(),
         "this turn's two named pairs, and neither last turn's nor the DeclareWar refusal"
     );
     assert!(
-        refused_strikes_on(&path, 41).is_empty(),
+        refused_strikes_on(&mut EventLog::new(&path), 41).is_empty(),
         "per turn, not cumulative"
     );
 
@@ -10868,7 +10869,7 @@ fn a_host_strike_preview_reaches_the_board() {
     )
     .expect("write events");
 
-    let previews = host_previews_on(&path, 40);
+    let previews = host_previews_on(&mut EventLog::new(&path), 40);
     assert_eq!(
         previews.len(),
         2,
@@ -10885,7 +10886,7 @@ fn a_host_strike_preview_reaches_the_board() {
         "the frame-1 answer replaces frame 0's, and an absent field lands as zero"
     );
     assert!(
-        host_previews_on(&path, 41).is_empty(),
+        host_previews_on(&mut EventLog::new(&path), 41).is_empty(),
         "per turn, not cumulative"
     );
 
@@ -10968,7 +10969,7 @@ fn a_promotion_the_host_refused_is_not_offered_again() {
     )
     .expect("write events");
 
-    let refused = refused_promotions_through(&path, Some(50));
+    let refused = refused_promotions_through(&mut EventLog::new(&path), Some(50));
     assert_eq!(
         refused.get(&3342338).map(|names| names.len()),
         Some(1),
@@ -10980,7 +10981,7 @@ fn a_promotion_the_host_refused_is_not_offered_again() {
     );
     assert!(refused[&5111818].contains("PROMOTION_ECHELON"));
 
-    let later = refused_promotions_through(&path, Some(120));
+    let later = refused_promotions_through(&mut EventLog::new(&path), Some(120));
     assert_eq!(
         later[&3342338].len(),
         2,

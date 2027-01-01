@@ -198,6 +198,53 @@ class Counted(unittest.TestCase):
         centaurs = general_page.centaur_games(people_rows)
         self.assertEqual(centaurs, [(ago(days=5), 1), (ago(days=2), 1)])
 
+    def test_published_playtests_join_the_ledger_once_on_the_day_play_ended(self):
+        # The four earlier games include both records for Playtest 2.
+        ledger = [
+            {"person": "dev", "turn": 41, "ended": "2026-12-01T09:08:02Z"},
+            {"person": "dev", "turn": 25, "ended": "2026-12-03T14:58:08Z"},
+            {"person": "dev", "turn": 48, "tag": "opening", "ended": "2026-12-06T01:45:39Z"},
+            {"person": "dev", "closer": "jack", "taken_over": {"tag": "opening", "turn": 48},
+             "ended": "2026-12-06T09:22:36Z"},
+            {"person": "dev", "turn": 50, "ended": "2026-12-08T08:26:31Z"},
+        ]
+        to = datetime.datetime(2027, 1, 1, 12, tzinfo=UTC)
+        with mock.patch.object(general_page, "times", return_value={}), \
+                mock.patch.object(home_rankings, "results", return_value=[]), \
+                mock.patch.object(self_play_page, "reports", return_value=[]), \
+                mock.patch.object(general_page, "ledger_jsonl", side_effect=[[], ledger]):
+            data = general_page.general(ROOT, to)
+        dev, centaur = data["dev_playtesting"], data["centaur_games"]
+        self.assertEqual((dev["total"], dev["week"], dev["undated"]), (13, 6, 0))
+        self.assertEqual(dev["daily"][-7:], [2, 0, 1, 1, 1, 0, 1])
+        self.assertEqual((centaur["total"], centaur["week"]), (3, 2))
+        self.assertEqual(centaur["daily"][-7:], [0, 0, 0, 1, 1, 0, 0])
+        self.assertEqual(len(ledger), 5)
+
+        # Reimporting under the same tag or start time cannot add a game.
+        later = [
+            {"person": "dev", "tag": "playtest-4", "turn": 40, "ended": "2026-12-08T23:00:00Z"},
+            {"person": "dev", "tag": "new-tag", "turn": 26, "at": "2026-12-29T05:48:25Z"},
+        ]
+        joined = general_page.record(None, None, to, people_rows=ledger + later + general_page.playtests(ROOT))
+        self.assertEqual(joined["dev_playtesting"]["total"], dev["total"])
+        self.assertEqual(joined["centaur_games"], centaur)
+        self.assertEqual(dev["daily"][7:9], [1, 1])
+        self.assertEqual(joined["dev_playtesting"]["daily"][7:9], [2, 0])
+
+    def test_public_playtest_videos_are_distinct_from_games(self):
+        tests = general_page.playtests(ROOT)
+        videos = {row["video"] for row in tests}
+        self.assertEqual(len(videos), len(tests))
+        for row in tests:
+            self.assertRegex(row["video"], r"^[A-Za-z0-9_-]{11}$")
+            self.assertIsNotNone(general_page.moment(row.get("ended") or row.get("published")))
+        # Playtest 2 has three parts, one of them a centaur. Playtest 3 has one.
+        self.assertEqual(general_page.YOUTUBE_VIDEOS["dev_playtesting"], 4 + len(videos))
+        self.assertEqual(general_page.YOUTUBE_VIDEOS["centaur_games"], 1 + sum("closer" in row for row in tests))
+        self.assertIn("through Playtest 13", PAGE)
+        self.assertIn("Playtests 4, 6 and 7 use upload dates", PAGE)
+
     def test_the_week_is_seven_days_of_24_hours_back_from_the_moment_it_is_read(self):
         second = datetime.timedelta(seconds=1)
         games = [
@@ -435,9 +482,9 @@ class Pages(unittest.TestCase):
     def test_home_stacks_six_total_rows_between_elo_and_videos(self):
         main = HOME[HOME.index('<main class="shell">'):HOME.index("</main>")]
         sections = re.findall(r'<section class="[^"]*" id="([^"]+)"', main)
-        # ELO Leaderboard first, then the vertically stacked game-count
+        # Series, ELO Leaderboard, then the vertically stacked game-count
         # rows (five primary rows + one indented subrow), then the six videos.
-        self.assertEqual(sections, ["elo", "games", "watch"])
+        self.assertEqual(sections, ["series", "elo", "games", "watch"])
         games = main[main.index('<section class="home-games"'):main.index("</section>", main.index('<section class="home-games"'))]
         self.assertIn('<section class="home-games" id="games" aria-label="Games played" hidden>', games)
         self.assertIn('<h2 class="res-side-title">Games played</h2>', games)
@@ -1303,31 +1350,27 @@ class Drawn(unittest.TestCase):
         self.assertEqual((seen["empty"], seen["record"]), (False, True))
         self.assertTrue(all(card["hidden"] for card in seen["cards"]))
 
-    def test_header_buttons_stay_on_single_clean_rows(self):
+    def test_home_header_buttons_share_one_row_above_the_title(self):
         probe = """(() => {
-          const navTops = new Set([...document.querySelectorAll(".site-nav > a, .site-nav > .site-folder")].map((n) => Math.round(n.getBoundingClientRect().top)));
-          const utilItems = [...document.querySelectorAll(".utility-nav > *")];
-          const utilTops = new Set(utilItems.map((n) => Math.round(n.getBoundingClientRect().top)));
+          const buttons = [...document.querySelectorAll(".site-nav > a, .site-folder > a, .utility-nav > *")];
+          const boxes = buttons.map(button => button.getBoundingClientRect());
           const brand = document.querySelector(".site-brand").getBoundingClientRect();
-          const util = document.querySelector(".utility-nav").getBoundingClientRect();
-          const root = document.documentElement;
           return {
-            navRows: navTops.size,
-            utilRows: utilTops.size,
-            besideBrand: util.left >= brand.right - 1 && util.top >= brand.top && util.bottom <= brand.bottom,
-            flushLeft: Math.abs(util.left - brand.left) <= 2,
-            page: [root.scrollWidth, root.clientWidth],
+            count: boxes.length,
+            rows: new Set(boxes.map(box => box.top)).size,
+            heights: new Set(boxes.map(box => box.height)).size,
+            fits: boxes.every(box => box.bottom <= brand.top && box.left >= 0 && box.right <= document.documentElement.clientWidth)
+              && buttons.every(button => button.scrollWidth <= button.clientWidth + 1),
           }; })()"""
-        for width in (1280, 1120, 1024):
+        for width in (390, 760, 860, 960, 1024, 1060, 1140, 1280):
             seen = self.opened("home", width, probe)
-            self.assertEqual((seen["navRows"], seen["utilRows"]), (1, 1), (width, seen))
-            self.assertTrue(seen["besideBrand"], (width, seen))
-            self.assertEqual(seen["page"][0], seen["page"][1], width)
-        # At 960px, top nav is still 1 row and utility buttons sit cleanly flush-left on 1 row.
-        seen_960 = self.opened("home", 960, probe)
-        self.assertEqual((seen_960["navRows"], seen_960["utilRows"]), (1, 1), seen_960)
-        self.assertTrue(seen_960["flushLeft"], seen_960)
-        self.assertEqual(seen_960["page"][0], seen_960["page"][1])
+            self.assertEqual(seen, {"count": 8, "rows": 2 if width == 390 else 1,
+                                    "heights": 1, "fits": True}, width)
+            if width == 760:
+                # Overlay scrollbars on a Mac leave more room than a desktop
+                # scrollbar. Check the same row with that space reserved.
+                self.dev.evaluate('document.querySelector(".site-header").style.maxWidth = "calc(100vw - 16px)"')
+                self.assertEqual(self.dev.evaluate(probe), seen)
 
     def test_daily_table_headers_have_tooltips(self):
         for col in ("Day (UTC)", "Games that day", "Games in the 7 days to it"):

@@ -506,6 +506,31 @@
      the band left over reads as a rendering fault rather than as a frame. */
   body.map-area-inset #map { box-shadow: 0 0 0 1px #ffffff0f, 0 22px 60px #0006; }
   #map:active { cursor: grabbing; }
+  #unit-focus {
+    position: absolute; z-index: 5; margin: 0;
+    left: calc(var(--map-area-left) + var(--panel-edge));
+    top: calc(var(--map-area-top) + var(--panel-edge));
+    max-width: calc(var(--map-area-width) - 2 * var(--panel-edge));
+    align-items: center; gap: 7px; min-height: 36px; padding: 0 13px 0 0;
+    background: #101619ed; border: 1px solid #d6bd8059; border-radius: 10px;
+    color: #f5f2e9; font-size: 13px; letter-spacing: .01em; box-shadow: 0 3px 12px #0005;
+  }
+  #unit-focus:not([hidden]) { display: flex; }
+  #unit-focus:hover { border-color: var(--gold); background: #20282a; transform: none; }
+  #unit-focus .close-focus {
+    flex: none; width: 33px; border-right: 1px solid #ffffff30;
+    font: 400 20px/1 system-ui, sans-serif; color: var(--gold);
+  }
+  #unit-focus .focus-label { color: #ccc8ba; font-weight: 500; }
+  #unit-focus-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #unit-focus-name::before {
+    content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 7px;
+    background: var(--jersey); border: 1px solid #ffffff80; border-radius: 50%;
+  }
+  html.phone-stage body:not(.playing-solo) #unit-focus {
+    top: max(calc(var(--map-area-top) + 6px), calc(var(--phone-top) + var(--phone-strip) + 6px));
+    min-height: 44px;
+  }
 
   /* Command deck */
   #side {
@@ -632,6 +657,7 @@
      and the text fitter shrinks the type into the lane instead of wrapping. */
   .tagline span { display: block; white-space: nowrap; }
   .tagline span + span { color: #d6ddd9; }
+  .tagline u, #phone-name u { text-underline-offset: .14em; }
   /* The note under the purpose sits a little lower and 30% smaller
      (operator, 2026-11-27: "change (fan project, open source, free) to a
      newline ... on civvis, make it a little lower, and smaller. mayb 30%
@@ -639,6 +665,8 @@
      a child: 70% of whatever size the fitter gives the lines above it. */
   .tagline span.tagline-note { margin-top: 3px; }
   .tagline .tagline-note small { font-size: 70%; }
+  .tagline-note a { color: #a8d8f5; text-decoration: underline; text-underline-offset: .16em; }
+  .tagline-note a:hover, .tagline-note a:focus-visible { color: #fff; }
   /* The site's pages from the top down: the way to battle the agents in
      Civ 6, CIVVIS, AI Debugger, Home, and last Other, the folder of the
      charts and of the thought exercises played on the simulator (operator,
@@ -1742,6 +1770,45 @@
     color: var(--track); background: #ffffff03; border-top: 1px solid #ffffff0b;
   }
   .victory-track:first-child { border-top-color: transparent; }
+  /* Play On keeps the result in the path that earned it. Inset edges and
+     the star in the dot gutter leave the measured row sizes unchanged. */
+  .victory-track[data-winner-rank] {
+    position: relative;
+    background: linear-gradient(125deg, color-mix(in srgb, var(--track) 17%, transparent),
+                color-mix(in srgb, var(--track) 4%, transparent));
+    box-shadow: inset 0 0 0 1px var(--track), inset 0 0 12px color-mix(in srgb, var(--track) 12%, transparent);
+  }
+  .victory-track[data-winner-rank]::before {
+    content: "★"; position: absolute; top: 4px; left: 4px; color: var(--track);
+    font-size: calc(.9 * var(--vt-head-type, 11px)); line-height: var(--vt-head, 13px);
+  }
+  .victory-track[data-winner-rank] .victory-heading { padding-left: 4px; }
+  .victory-track[data-play-on] { position: relative; }
+  .victory-track[data-play-on]:not(:only-child) { margin-bottom: 6px; }
+  .victory-track[data-play-on]:not(:only-child)::after {
+    content: ""; position: absolute; inset: auto 2px -5px; height: 1px;
+    background: linear-gradient(90deg, transparent, var(--track) 20% 80%, transparent);
+    opacity: .75;
+  }
+  .domination-shares {
+    display: flex; flex: none; height: 12px; margin: 1px 0 4px;
+    overflow: hidden; border-radius: 4px; background: #050708;
+    box-shadow: 0 0 0 1px #ffffff38, 0 1px 4px #0008;
+  }
+  .domination-shares span {
+    flex-basis: 0; background: linear-gradient(#ffffff26, transparent 50%, #0003), var(--owner);
+    box-shadow: inset 1px 0 #090b0d99, inset 0 1px #ffffff33;
+  }
+  .domination-shares span:hover { filter: brightness(1.25); }
+  .play-on-result { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
+  .play-on-result b {
+    padding: 2px 5px; border-radius: 5px; color: var(--gold-bright);
+    border: 1px solid var(--gold); background: #d7b66a1c;
+  }
+  .play-on-result b:last-child {
+    color: white; border-color: color-mix(in srgb, var(--civ) 68%, white);
+    background: color-mix(in srgb, var(--civ) 32%, #080c11);
+  }
   /* One line per heading: the path on the left, and on the right what the
      figures below it count, directly above them. It used to take two, and every
      path paid that second line whether it said "Techs" or nothing at all. The
@@ -1807,6 +1874,16 @@
   .victory-entry.focus-player .victory-civ-dot {
     box-shadow: 0 0 0 1px var(--gold-bright), 0 0 6px color-mix(in srgb, var(--civ) 70%, transparent);
   }
+  .victory-entry[data-winner] { position: relative; isolation: isolate; padding-inline: 2px; }
+  .victory-entry[data-winner]::before {
+    content: ""; position: absolute; inset: -1px -3px -2px; z-index: -1;
+    border-radius: 5px; pointer-events: none;
+    background: linear-gradient(100deg, color-mix(in srgb, var(--civ) 38%, #080c11),
+                color-mix(in srgb, var(--civ) 12%, #080c11));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--civ) 68%, white);
+  }
+  .victory-entry[data-winner] .victory-civ { font-weight: 800; color: white; text-shadow: 0 1px 2px #000a; }
+  .victory-entry[data-winner] .victory-civ-dot { box-shadow: 0 0 0 1px #ffffff9c; }
   /* The rows are already printed in rank order, so a leading rank number
      spent 13px per line restating the order. In a narrower victory rail that width
      is worth more as civilization name, which is what actually truncates. */
@@ -2190,9 +2267,7 @@
   }
   #skyladder:focus-visible,
   #spin-speed-bar:focus-visible { outline: 2px solid #d7b66a; outline-offset: 3px; }
-  /* The compass reads the map's bearing, so it is an instrument rather than a
-     label: the needle turns with the world and the dial stays put. A
-     civilization that cannot yet find north has the dial and no needle. */
+  /* The needle turns with the camera. The dial stays put. */
   #compass { position: relative; cursor: pointer; }
   #compass::before {
     content: ""; position: absolute; inset: 5px; border-radius: 50%;
@@ -2203,14 +2278,6 @@
     margin: -10.5px 0 0 -3.5px; transform-origin: 50% 50%;
     clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
     background: linear-gradient(#e6eefb 0 50%, #47606f 50% 100%);
-  }
-  #compass:disabled { cursor: default; }
-  #compass:disabled #compass-needle { display: none; }
-  /* An unread dial still turns freely; the pip says the instrument is there
-     and says nothing about where north is. */
-  #compass:disabled::after {
-    content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px;
-    margin: -2px 0 0 -2px; border-radius: 50%; background: #ffffff38;
   }
   /* Its neighbour is the same kind of thing: an instrument rather than a
      label. The button is a small globe, and while the world is turning its
@@ -5056,6 +5123,8 @@
        got 27px each and ran together into one digit run. --hud-stat-gap is the
        gutter that keeps two adjacent numbers from reading as one. */
     --hud-stat-min: 36px;
+    /* Keep B PROD and E PROD whole when the other stats narrow to 33px. */
+    --hud-production-min: 39px;
     --hud-stat-gap: 3px;
     /* Every data column is a *share* of the panel, never a pixel count, so the
        table refills whatever width it is given and a window resize simply
@@ -5177,7 +5246,7 @@
      stylesheet, only in a rect. The heading's padding must track the row's for
      the same reason, which is why the width breakpoints move them together. */
   .ribbon-stat-heading {
-    position: relative; min-height: 12px; display: grid;
+    position: relative; min-height: 22px; display: grid;
     grid-template-columns: var(--hud-tracks);
     align-items: stretch; column-gap: var(--hud-stat-gap, 3px); padding: 0 var(--hud-close-gutter) 0 3px;
     border: 1px solid transparent;
@@ -5206,24 +5275,21 @@
      short enough to stand at its own floor, and each carries a title. */
   .ribbon-stat-heading .hud-head-cell {
     min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap;
-    color: #a9bbb4; font-weight: 950;
+    color: #b7c7c1; font-weight: 800;
     /* The heading strip is where columns are sorted, resized and picked up to
        reorder; the rows below keep native touch scrolling for the panel. */
     touch-action: none;
   }
-  .hud-head-identity {
-    padding-inline: 1px; border-left: 1px solid #ffffff10;
-    font-size: var(--type-micro); letter-spacing: 0;
+  /* Center the labels on the same tracks as their values. Reserve room for
+     the sort line in every cell so changing the sort keeps the row still. */
+  .ribbon-stat-heading .hud-sort-cell {
+    display: grid; place-items: center; padding: 3px 1px;
+    line-height: 1.25; letter-spacing: 0;
   }
-  .player-standings-drag + .hud-head-cell,
-  .ribbon-stat-heading > .hud-head-cell:first-child { border-left-color: transparent; }
-  .ribbon-stat-heading .numeric { text-align: right; }
+  .hud-head-identity { font-size: var(--type-micro); }
   .ribbon-stat-heading .odds-trend-head {
-    color: #738981; font-size: .88em; font-weight: 800; text-align: center;
+    color: #93aaa1; font-size: .88em;
   }
-  /* The stat gutters separate these columns, so the heads do not also need a
-     rule between every pair — twelve hairlines over twelve short words read
-     as a fence. */
   /* A standings heading's meaning, in a box under it while the pointer rests
      there or it has focus (operator 2026-11-26: "expand on hover
      explanations. keep the explanations short and simple"). Built by
@@ -5253,12 +5319,9 @@
   #hudexplain .hud-stat-part em { grid-column: 1 / -1; color: var(--muted); font-size: 10px; font-style: normal; }
   #hudexplain p { margin: 0; }
   #hudexplain p.hud-stat-note { margin-top: 4px; color: var(--muted); }
-  .hud-head-stat {
-    display: grid; place-items: center; border-left: 0;
-    font-size: var(--type-caption); letter-spacing: .015em;
-  }
-  .hud-head-stat.game_elo { text-transform: none; letter-spacing: 0; }
-  .hud-head-watch { display: grid; align-items: center; border-left: 0; padding-inline: 0; }
+  .hud-head-stat { font-size: var(--type-caption); }
+  .hud-head-stat.game_elo { text-transform: none; }
+  .hud-head-watch { display: grid; align-items: center; }
   /* Every data heading is also its sort target. The invisible button keeps the
      compact label's exact footprint; the active direction is a line under the
      word (over it when ascending), where a corner arrow hid the E of SCORE. */
@@ -5274,7 +5337,6 @@
     outline: 1px solid var(--gold-bright); outline-offset: -1px;
   }
   #playerhud .hud-sort-cell[data-hud-sort-active="true"] { color: #ecd37e; }
-  #playerhud .hud-sort-cell[data-hud-sort-active="true"] { padding-block: 3px; }
   #playerhud .hud-sort-head[data-hud-sort-active="true"]::after {
     content: ""; position: absolute; inset-inline: 3px; border-top: 1.5px solid currentColor;
   }
@@ -5328,13 +5390,13 @@
      grab area never widens the line, and it is inert so the visible seam is
      never the thing that swallows a click. */
   .hud-col-grip::before {
-    content: ""; position: absolute; inset: 0 auto 0 4px; width: 1px;
+    content: ""; position: absolute; inset: 8px auto 9px 4px; width: 1px;
     background: #ffffff1f; pointer-events: none;
     transition: background .12s ease, box-shadow .12s ease;
   }
   .hud-col-grip:hover::before, .hud-col-grip:focus-visible::before,
   .hud-col-grip.dragging::before {
-    width: 2px; background: var(--gold-bright);
+    inset-block: 0; width: 2px; background: var(--gold-bright);
     box-shadow: 0 0 6px #d7b66a80;
   }
   .hud-col-grip:hover, .hud-col-grip:focus-visible, .hud-col-grip.dragging {
@@ -5881,7 +5943,7 @@
   .sim-stats-summary { min-width: 0; color: #c7d3ce; font-size: var(--type-label); line-height: 1.5; }
   .sim-stats-summary::first-line { line-height: 1.9; }
   .sim-stats-summary > span { white-space: nowrap; }
-  /* Victory types, Strategies, Civs: one line at every width. The row is
+  /* All three Arena Stats views share one line at every width. The row is
      fitted as one piece (app.js) against the section's width: it is as wide
      as its buttons, which are sized in em from it and never shrink, so its
      run is exactly what the three need. */
@@ -6425,6 +6487,7 @@
     grid-template-columns: var(--turn-plate-width, 168px) minmax(0, 1fr);
     --hud-ident-min: 61px;
     --hud-identity-bias: 1.25; --hud-stat-min: 42px;
+    --hud-production-min: var(--hud-stat-min);
     --hud-row-height: 30px;
   }
 
@@ -6470,6 +6533,16 @@
     border-left: 0; border-top: 1px solid #ffffff0b;
   }
   #maparea #victoryhud[data-type-shape="rail"] .victory-track:first-child { border-top-color: transparent; }
+  #maparea #victoryhud:not([data-type-shape="wide"]) .victory-ribbon:has(> [data-play-on]) {
+    grid-template-rows: calc(var(--vt-band-min, 64px) + var(--play-on-extra));
+    grid-auto-rows: minmax(var(--vt-band-min, 64px), 1fr);
+  }
+  #victoryhud:not([data-type-shape="wide"]) .victory-track[data-play-on] { grid-column: 1 / -1; }
+  #victoryhud[data-type-shape="wide"] .victory-track[data-play-on] { margin: 0 6px 0 0; }
+  #victoryhud[data-type-shape="wide"] .victory-track[data-play-on]::after {
+    inset: 2px -5px 2px auto; width: 1px; height: auto;
+    background: linear-gradient(transparent, var(--track) 20% 80%, transparent);
+  }
   #victoryhud[data-type-size="compact"] > .hud-section-heading { padding-left: 10px; }
 
   /* A dossier's former four-column grid followed the viewport, so a 300px
@@ -8002,6 +8075,8 @@
   #phone-name b { display: block; margin-bottom: 6px; font: 650 30px/.95 "Iowan Old Style", "Palatino Linotype", Georgia, serif; letter-spacing: .08em; }
   #phone-name b small { font-size: .58em; letter-spacing: .025em; }
   #phone-name .tagline-note { margin-top: 3px; font-size: 11px; }
+  /* Only the link takes taps. Extend the target into the space below the text. */
+  html:not(.phone-touched) #phone-name a { pointer-events: auto; padding-block: 6px 28px; }
   /* A short screen has a thin sky: the name alone and smaller, and on its
      side beside the globe. */
   @media (max-height: 700px) {
@@ -8317,6 +8392,11 @@
   <div id="lens-picker" aria-label="Map lenses" hidden></div>
   <div id="site-pick" role="status" hidden><span id="site-pick-text"></span><button type="button" id="site-pick-cancel" title="Cancel tile placement and return to the city view">Back to the city</button></div>
   <div id="map-hint" role="status" hidden></div>
+  <button type="button" id="unit-focus" hidden title="Stop following this unit (Esc)"
+          aria-label="Stop following unit" aria-describedby="unit-focus-name">
+    <span class="close-focus" aria-hidden="true">×</span><span class="focus-label">Focus:</span>
+    <span id="unit-focus-name" aria-live="polite"></span>
+  </button>
   <div id="combat-forecast" aria-live="polite" hidden></div>
   <div id="phonebar">
     <button id="phone-standing" type="button" data-phone-sheet="players" aria-controls="playerhud" aria-expanded="false" title="Player standings">
@@ -8324,7 +8404,7 @@
     </button>
     <button id="phone-pause" type="button" aria-label="Pause simulation" title="Pause or resume the live AI simulation">⏸&#xFE0E;</button>
   </div>
-  <p id="phone-name"><b>CIVVIS<small>.ai</small></b><span>A <i>Civilization VI</i> Simulator</span><span>for fixing the Civ AI</span><span class="tagline-note">(fan project, open source, free)</span></p>
+  <p id="phone-name"><b>CIVVIS<small>.ai</small></b><span>A <i><u>Civ</u>ilization <u>VI</u></i> <u>S</u>imulator</span><span>for fixing the Civ AI</span><span class="tagline-note">(fan project, <a href="https://civvis.ai/github" target="_blank" rel="noreferrer">open source</a>, free)</span></p>
   <div id="map-controls-dock">
     <!-- Primary row: collapse the deck, set the map area, face north, zoom in,
          zoom out, let the world turn, and dismiss. The spin sits past the zoom
@@ -8595,7 +8675,7 @@
       </div>
       <div class="brand-copy">
         <h1>CIVVIS<span class="brand-suffix">.ai</span></h1>
-        <div class="tagline"><span>A <i>Civilization VI</i> Simulator</span><span>for fixing the Civ AI</span><span class="tagline-note"><small>(fan project, open source, free)</small></span></div>
+        <div class="tagline"><span>A <i><u>Civ</u>ilization <u>VI</u></i> <u>S</u>imulator</span><span>for fixing the Civ AI</span><span class="tagline-note"><small>(fan project, <a href="https://civvis.ai/github" target="_blank" rel="noreferrer">open source</a>, free)</small></span></div>
       </div>
       <!-- The site's pages, in the order every page of the site lists them
            (operator, 2026-12-25: "first lets have battle civvis... then

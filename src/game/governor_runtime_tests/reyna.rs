@@ -111,6 +111,7 @@ fn foreign_exchange_counts_each_foreign_arrival_and_crossing_once() {
         ends: g.turn + 10,
     });
     g.route_ways.push(RouteWay {
+        trader: None,
         origin: abroad,
         dest: home,
         tiles: vec![center],
@@ -135,6 +136,7 @@ fn foreign_exchange_counts_each_foreign_arrival_and_crossing_once() {
         ends: g.turn + 10,
     });
     g.route_ways.push(RouteWay {
+        trader: None,
         origin: abroad,
         dest: beyond,
         tiles: vec![center, g.cities[&beyond].pos],

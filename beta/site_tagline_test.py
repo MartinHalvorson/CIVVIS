@@ -35,6 +35,9 @@ SIMULATOR = ROOT / "web" / "index.html"
 
 PURPOSE = "for fixing the Civ AI"
 NOTE = "(fan project, open source, free)"
+LINKED_NOTE = NOTE.replace(
+    "open source", '<a href="https://civvis.ai/github" target="_blank" rel="noreferrer">open source</a>'
+)
 # Each wording the tagline has had, newest last: "for AI strategy
 # development" until #5741 (2026-11-23), "for AI reasoning insights" until
 # 2026-11-27, and "for interpretability & forecasting insights", asked for on
@@ -53,11 +56,17 @@ def pages() -> list[pathlib.Path]:
 
 
 class TheTaglineIsForFixingTheCivAI(unittest.TestCase):
-    def test_the_simulator_reads_the_operators_words(self):
+    def test_the_simulator_underlines_civvis_in_the_sidebar_and_on_phones(self):
         page = SIMULATOR.read_text(encoding="utf-8")
+        first_line = "<span>A <i><u>Civ</u>ilization <u>VI</u></i> <u>S</u>imulator</span>"
         self.assertIn(
-            '<div class="tagline"><span>A <i>Civilization VI</i> Simulator</span>'
-            "<span>for fixing the Civ AI</span><span class=\"tagline-note\"><small>(fan project, open source, free)</small></span></div>",
+            f'<div class="tagline">{first_line}'
+            f'<span>{PURPOSE}</span><span class="tagline-note"><small>{LINKED_NOTE}</small></span></div>',
+            page,
+        )
+        self.assertIn(
+            f'<p id="phone-name"><b>CIVVIS<small>.ai</small></b>{first_line}'
+            f'<span>{PURPOSE}</span><span class="tagline-note">{LINKED_NOTE}</span></p>',
             page,
         )
 
@@ -69,7 +78,7 @@ class TheTaglineIsForFixingTheCivAI(unittest.TestCase):
                 headed += 1
                 self.assertEqual(
                     tagline,
-                    f"<span>An open source Civilization VI Simulator</span> <span>{PURPOSE}</span> <span>{NOTE}</span>",
+                    f"<span>An open source Civilization VI Simulator</span> <span>{PURPOSE}</span> <span>{LINKED_NOTE}</span>",
                     path.name,
                 )
         # Home, Tournaments and the pages of Charts/ all have a header.
