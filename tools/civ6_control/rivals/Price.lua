@@ -118,9 +118,19 @@ local function luxuries(p, changes)
     return luxuryKinds(p, gained, lost) - spares * 5
 end
 
+-- Outside Gathering Storm a deal lends a copy. The first is worth all that the seat needs, the second half of it, the rest 1 Gold.
+local function copies(held, need, change)
+    local after = held + change
+    if after < -1e-9 then return never end
+    local function useful(n) return need * 8 * (math.min(n, 1) + math.max(math.min(n - 1, 1), 0) * 0.5) end
+    local function idle(n) return math.max(n - (need > 0 and 2 or 0), 0) end
+    return (useful(after) - useful(held)) * (change < 0 and 1.25 or 1) + idle(after) - idle(held)
+end
+
 -- What the seat needs over the deal's turns is worth 8 Gold a unit, the rest 1. Nothing fits above the cap.
 local function strategic(p, name, change)
     local stock, need = math.max(p.stock[name] or 0, 0), math.max(p.needs[name] or 0, 0)
+    if p.copies then return copies(stock, need, change) end
     local coming = math.max(p.accrual[name] or 0, 0) * DEAL_TURNS
     if change > 0 then
         local usable = math.min(change, math.max(p.cap - stock, 0))

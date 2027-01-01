@@ -63,7 +63,9 @@ local function positionOf(player, id)
         era = read(Game.GetEras and Game.GetEras(), "GetCurrentEra") or read(player, "GetEra", 0), turnsLeft = left > 0 and left or 100,
         gold = math.max(read(treasury, "GetGoldBalance", 0), 0), income = read(treasury, "GetGoldYield", 0) - read(treasury, "GetTotalMaintenance", 0),
         favor = math.max(read(player, "GetFavor", 0), 0), military = read(stats, "GetMilitaryStrength", 0), tourism = read(stats, "GetTourism", 0),
-        luxuries = {}, stock = {}, accrual = {}, fuel = {}, works = {}, room = {}, cities = {}, cap = 50}
+        luxuries = {}, stock = {}, accrual = {}, fuel = {}, works = {}, room = {}, cities = {}, cap = 50,
+        -- Only Gathering Storm has stockpiles. Elsewhere a deal lends a copy, and the other core has none of the calls below.
+        copies = stock ~= nil and not stock.GetResourceStockpileCap}
     for row in GameInfo.Resources() do
         local name = row.ResourceType
         if row.ResourceClassType == "RESOURCECLASS_LUXURY" then
