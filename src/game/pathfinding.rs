@@ -738,7 +738,6 @@ impl BoardZonesCache {
 
 const BOARD_ZONES_CACHE_CAP: usize = super::vision_memo::BOARDS_KEPT;
 
-#[cfg(not(test))]
 #[derive(Clone, Copy)]
 struct MovementNode {
     score: f64,
@@ -747,16 +746,13 @@ struct MovementNode {
     zoc: u8,
 }
 
-#[cfg(not(test))]
 const MAX_FIRST_ZOC_MASK: u8 = 0x3;
-#[cfg(not(test))]
 const MAX_FIRST_EXPANDED_BIT: u8 = 0x4;
 
 /// Compact 16-byte movement flood node for `MAX_FIRST = true` (Dijkstra
 /// max-remaining-movement order), where each node is expanded at most once so
 /// `expanded` reduces to a single bit instead of an 8-byte `f64` (4 nodes per
 /// 64-byte cache line with zero cache-line splits).
-#[cfg(not(test))]
 #[derive(Clone, Copy)]
 struct MaxFirstNode {
     score: f64,
@@ -764,7 +760,6 @@ struct MaxFirstNode {
     flags: u8,
 }
 
-#[cfg(not(test))]
 #[derive(Default)]
 struct TlsMovementScratch {
     movement_frontier: Vec<usize>,
@@ -795,6 +790,9 @@ thread_local! {
     static RING1_SCRATCH: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
     static ROADS: RefCell<Roads> = RefCell::new(Roads::default());
     static CLOSED_SITES: RefCell<Vec<ClosedSites>> = const { RefCell::new(Vec::new()) };
+    /// A test floods in the checked form unless it asks for the one that plays.
+    #[cfg(test)]
+    static QUICK_FLOODS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static ROUTE_CITY_MASK_CACHE: RefCell<Box<[RouteCityMaskSet]>> = RefCell::new(
         (0..32)
             .map(|_| RouteCityMaskSet::empty())
@@ -807,7 +805,6 @@ thread_local! {
         const { RefCell::new([(0, 0, 0, 0); OWNER_CITY_GEN_FAST_SLOTS]) };
     static BOARD_OWNER_CITY_TILES_CACHE: RefCell<Vec<BoardOwnerCityEntry>> =
         const { RefCell::new(Vec::new()) };
-    #[cfg(not(test))]
     static TLS_MOVEMENT_SCRATCH: RefCell<TlsMovementScratch> =
         RefCell::new(TlsMovementScratch::default());
 }
@@ -2593,7 +2590,14 @@ impl Game {
         let map_tiles = self.map.tiles.values().as_slice();
         let start_embarked = position(&map_tiles[start_index]).embarked;
         let fast_ordinary = self.flood_ordinary_allowance_for(unit, max_moves, start_embarked);
-        if let Some(tunnels) = self.tunnels() {
+        let tunnels = self.tunnels();
+        let tunnels = tunnels.as_deref();
+        #[cfg(test)]
+        let quick = QUICK_FLOODS.get();
+        #[cfg(not(test))]
+        let quick = true;
+        #[cfg(test)]
+        if let (Some(tunnels), false) = (tunnels, quick) {
             return self.relax_movement_indexed_reentrant::<V, P, R, O, MAX_FIRST>(
                 unit,
                 start_index,
@@ -2614,11 +2618,16 @@ impl Game {
                 &mut record_parent_index,
                 output,
                 ring1_out,
-                Some(&tunnels),
+                Some(tunnels),
             );
         }
-        #[cfg(not(test))]
-        {
+        // Beside a tunnel the ends of its trips are more ways on, after the neighbours.
+        let trips = |index: usize| self.tunnel_exits(tunnels?, unit, index);
+        let and_trips = |neighbors: &[u32], ends: &[usize]| -> Vec<u32> {
+            let ends = ends.iter().map(|&end| end as u32);
+            neighbors.iter().copied().chain(ends).collect()
+        };
+        if quick {
             TLS_MOVEMENT_SCRATCH.with(|cell| {
                 if let Ok(mut tls) = cell.try_borrow_mut() {
                     let s = &mut *tls;
@@ -2698,8 +2707,16 @@ impl Game {
                                     neighbors_fallback.as_slice()
                                 }
                             };
-                            for &neighbor_index in neighbors {
-                                let index = neighbor_index as usize;
+                            let joined;
+                            let ways = match trips(cur_index) {
+                                Some(ends) => {
+                                    joined = and_trips(neighbors, &ends);
+                                    joined.as_slice()
+                                }
+                                None => neighbors,
+                            };
+                            for (way, &way_index) in ways.iter().enumerate() {
+                                let index = way_index as usize;
                                 let node = max_nodes[index];
                                 let seen = node.gen == cur_gen;
                                 let previous = if seen { node.score } else { UNSEEN };
@@ -2742,19 +2759,23 @@ impl Game {
                                     continue;
                                 }
                                 let destination = position(dest_tile);
-                                let cost = self.price_step_for_flood(
-                                    terms,
-                                    tables,
-                                    source,
-                                    cur_index,
-                                    cur_road,
-                                    cur_river_check,
-                                    cur_is_ggb,
-                                    &mut cur_embark_fac,
-                                    destination,
-                                    index,
-                                    city_slots,
-                                );
+                                let cost = if way >= neighbors.len() {
+                                    self.trip_price(terms, cur_tile, dest_tile)
+                                } else {
+                                    self.price_step_for_flood(
+                                        terms,
+                                        tables,
+                                        source,
+                                        cur_index,
+                                        cur_road,
+                                        cur_river_check,
+                                        cur_is_ggb,
+                                        &mut cur_embark_fac,
+                                        destination,
+                                        index,
+                                        city_slots,
+                                    )
+                                };
                                 debug_assert!(
                                     cost >= if cur_road > 0 && dest_tile.road > 0 {
                                         min_road
@@ -2962,8 +2983,17 @@ impl Game {
                             Some(table) => table[cur_index],
                             None => self.map.neighbor_indices(cur_index),
                         };
-                        for &neighbor_index in neighbors.as_slice() {
-                            let index = neighbor_index as usize;
+                        let neighbors = neighbors.as_slice();
+                        let joined;
+                        let ways = match trips(cur_index) {
+                            Some(ends) => {
+                                joined = and_trips(neighbors, &ends);
+                                joined.as_slice()
+                            }
+                            None => neighbors,
+                        };
+                        for (way, &way_index) in ways.iter().enumerate() {
+                            let index = way_index as usize;
                             let node = nodes[index];
                             let seen = node.gen == cur_gen;
                             let previous = if seen { node.score } else { UNSEEN };
@@ -3001,19 +3031,23 @@ impl Game {
                                 continue;
                             }
                             let destination = position(dest_tile);
-                            let cost = self.price_step_for_flood(
-                                terms,
-                                tables,
-                                source,
-                                cur_index,
-                                cur_road,
-                                cur_river_check,
-                                cur_is_ggb,
-                                &mut cur_embark_fac,
-                                destination,
-                                index,
-                                city_slots,
-                            );
+                            let cost = if way >= neighbors.len() {
+                                self.trip_price(terms, cur_tile, dest_tile)
+                            } else {
+                                self.price_step_for_flood(
+                                    terms,
+                                    tables,
+                                    source,
+                                    cur_index,
+                                    cur_road,
+                                    cur_river_check,
+                                    cur_is_ggb,
+                                    &mut cur_embark_fac,
+                                    destination,
+                                    index,
+                                    city_slots,
+                                )
+                            };
                             debug_assert!(cost >= min_cost);
                             if (rem < cost && !fresh) || (O::NEEDS_MOVEMENT_LEFT && rem <= cost) {
                                 continue;
@@ -3138,9 +3172,11 @@ impl Game {
                     &mut record_parent_index,
                     output,
                     ring1_out,
-                    None,
+                    tunnels,
                 );
             });
+            #[cfg(test)]
+            return;
         }
         #[cfg(test)]
         {
@@ -5851,8 +5887,7 @@ impl Game {
         );
     }
 
-    /// The same relaxation in its plain form: for a flood asked inside a
-    /// flood, and for a board with tunnels, whose trips are more neighbours.
+    /// The same relaxation in its plain form, for a flood asked inside a flood.
     #[cold]
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
@@ -6758,6 +6793,9 @@ mod cliff_road_tests;
 
 #[cfg(test)]
 mod kept_zones_tests;
+
+#[cfg(test)]
+mod quick_flood_tests;
 
 #[cfg(test)]
 mod reverse_field_tests;
