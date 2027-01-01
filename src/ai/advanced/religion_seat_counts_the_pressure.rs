@@ -59,6 +59,7 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
+use std::cell::OnceCell;
 
 mod planned_spreads;
 
@@ -593,6 +594,7 @@ impl AdvancedAi {
             return plan;
         }
         let charges_left = g.units[&uid].charges.max(0) as u32;
+        let moves_each_turn = OnceCell::new();
         let mut cheapest: Option<(u32, String)> = None;
         for rival in g.players.iter().filter(|rival| {
             rival.id != pid
@@ -654,6 +656,7 @@ impl AdvancedAi {
                         religion,
                         needed,
                         charges_left,
+                        &moves_each_turn,
                         true,
                     );
                     CAMPAIGN_BONUS - needed.min(CHARGE_CAP) as i32 * CHARGE_COST
@@ -697,6 +700,7 @@ impl AdvancedAi {
             religion,
             needed,
             charges_left,
+            &OnceCell::new(),
             false,
         )
     }
@@ -710,6 +714,8 @@ impl AdvancedAi {
         religion: &str,
         needed: u32,
         charges_left: u32,
+        // The unit's, the same toward every city.
+        moves_each_turn: &OnceCell<f64>,
         allow_war: bool,
     ) -> i32 {
         // `quick_flip_value` pays nothing without the charges. Most cities need more than one
@@ -726,7 +732,7 @@ impl AdvancedAi {
         let bonus = quick_flip_value(
             distance,
             unit.moves_left,
-            g.unit_max_moves(uid),
+            *moves_each_turn.get_or_init(|| g.unit_max_moves(uid)),
             needed,
             charges_left,
         );
