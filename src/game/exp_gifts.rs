@@ -839,9 +839,9 @@ mod tests {
                 (g.players[0].counters).insert("exp_ledger".to_string(), 1);
             }
             g.players[0].gold = 1_000.0;
-            let unit = crate::name!("warrior");
-            g.cities.get_mut(&city).unwrap().queue = vec![Item::Unit { unit }];
-            g.do_buy(0, city, "builder", "gold").unwrap();
+            let building = crate::name!("monument");
+            g.cities.get_mut(&city).unwrap().queue = vec![Item::Building { building }];
+            g.do_buy(0, city, "warrior", "gold").unwrap();
             for pid in [0, 1] {
                 g.apply(pid, &Action::EndTurn).unwrap();
             }
@@ -851,8 +851,8 @@ mod tests {
         let told = lines(true);
         let paid = |key: &str| (told.iter().find(|(name, _)| name == key)).map(|line| line.1);
         for key in [
-            "exp_led:60:made:unit:warrior",
-            "exp_led:60:gold:unit:builder",
+            "exp_led:60:made:building:monument",
+            "exp_led:60:gold:unit:warrior",
         ] {
             assert!(paid(key).is_some_and(|sum| sum > 0), "{key}: {told:?}");
         }
