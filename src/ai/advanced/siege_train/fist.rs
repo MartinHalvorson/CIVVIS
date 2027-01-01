@@ -15,6 +15,8 @@ pub(in crate::ai::advanced) struct Fist {
     /// The turn the war last got somewhere, and the city's health then.
     progress: u32,
     health: i32,
+    /// The assault is on: everyone goes to the wall.
+    storming: bool,
 }
 
 /// What the fist is told by `CIVVIS_X_FIRST`.
@@ -30,6 +32,20 @@ pub(in crate::ai::advanced) struct FistTerms {
     pub(in crate::ai::advanced) patience: u32,
     /// Bombers from which it also leads any war already on; 0 turns that off.
     pub(in crate::ai::advanced) wing: usize,
+    /// Whether the melee go for the wall itself once it can be broken,
+    /// past the defenders in the field.
+    pub(in crate::ai::advanced) storm: bool,
+    /// Whether a soldier at war only ever steps nearer the city, by a walk
+    /// that reads its own side's soldiers as passable.
+    pub(in crate::ai::advanced) column: bool,
+    /// Melee that must be able to arrive together before the army leaves its
+    /// ring three tiles out and storms the wall; 0 turns the assault off.
+    pub(in crate::ai::advanced) assault: usize,
+}
+
+fn fist_census() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("CIVVIS_X_FIST").is_some())
 }
 
 /// A soldier under this health leaves the fist to heal.
@@ -65,6 +81,27 @@ fn stand(g: &Game, pid: usize, pos: Pos) -> bool {
             .and_then(|tile| tile.owner_city)
             .and_then(|city| g.cities.get(&city))
             .is_none_or(|city| city.owner == pid || g.has_open_borders(pid, city.owner))
+}
+
+/// What the walk to `city` costs from each land tile within `reach` of it,
+/// whoever stands on the way.
+fn walks_to(g: &Game, city: Pos, reach: i32) -> BTreeMap<Pos, f64> {
+    let mut cost = BTreeMap::from([(city, 0.0)]);
+    let mut queue = std::collections::BTreeSet::from([(0_i64, city)]);
+    while let Some((_, pos)) = queue.pop_first() {
+        let here = cost[&pos];
+        for next in g.nbrs(pos) {
+            if !dry(g, next) || g.wdist(next, city) > reach {
+                continue;
+            }
+            let walk = here + g.step_cost(next, pos).clamp(0.5, 3.0);
+            if cost.get(&next).is_none_or(|least| walk + 1e-9 < *least) {
+                cost.insert(next, walk);
+                queue.insert(((walk * 1000.0) as i64, next));
+            }
+        }
+    }
+    cost
 }
 
 /// Land steps from `from` out to `reach`, over any border.
@@ -301,7 +338,7 @@ impl AdvancedAi {
                    "fist: {} soldiers gather at {rally:?}, {} tiles from it", members.len(),
                    g.wdist(rally, g.cities[&city].pos);
                    g.cities[&city].pos);
-            self.fist = Some(Fist { city, rally, named: g.turn, progress: g.turn, health: 200 });
+            self.fist = Some(Fist { city, rally, named: g.turn, progress: g.turn, health: 200, storming: false });
         }
         let fist = self.fist.clone().unwrap();
         if !at_war {
@@ -460,8 +497,36 @@ impl AdvancedAi {
         if wing && front == 1 && force.iter().any(walks_in) {
             self.fist_bombs(g, pid, fist.city);
         }
+        let walks = walks_to(g, at, FIST_FIELD + 4);
+        let wanted = self.fist_terms(g).map_or(0, |terms| terms.assault);
+        let mut front = front;
+        if wanted > 0 {
+            let close = |tiles: f64| {
+                (force.iter())
+                    .filter(|uid| !shoots(g, **uid) && g.units[uid].hp >= 50)
+                    .filter(|uid| walks.get(&g.units[uid].pos).is_some_and(|walk| *walk <= tiles))
+                    .count()
+            };
+            let slots = (g.wring(at, 1).into_iter())
+                .filter(|pos| dry(g, *pos) && hostiles_near(g, pid, *pos, 0).is_empty())
+                .count();
+            let broken = g.cities[&fist.city].wall_hp <= 0 || rams.iter().any(|uid| g.wdist(g.units[uid].pos, at) <= 4);
+            let was = self.fist.as_ref().is_some_and(|fist| fist.storming);
+            let storming = broken && if was { close(5.0) >= 2 } else { close(4.5) >= wanted.min(slots).max(2) };
+            if let Some(fist) = &mut self.fist {
+                fist.storming = storming;
+            }
+            front = if storming { 1 } else { 3 };
+            if storming {
+                self.fist_storms(g, pid, fist, &mut force, &rams, &walks);
+            }
+        }
         for ram in &rams {
             self.fist_ram(g, pid, *ram, at, &force);
+        }
+        let dawn: Vec<(u32, i32)> = force.iter().map(|uid| (*uid, g.wdist(g.units[uid].pos, at))).collect();
+        if fist_census() {
+            self.fist_counts(g, pid, fist, &force, &rams, front, opens, body);
         }
         force.sort_by_key_shared(|uid| (!shoots(g, *uid), g.wdist(g.units[uid].pos, at), *uid));
         for uid in &force {
@@ -470,10 +535,27 @@ impl AdvancedAi {
         force.sort_by_key_shared(|uid| {
             g.units.get(uid).map_or((true, 99, *uid), |unit| (shoots(g, *uid), g.wdist(unit.pos, at), *uid))
         });
+        // The wall is down, or a ram that breaks it stands with the melee.
+        let storms = self.fist_terms(g).is_some_and(|terms| terms.storm)
+            && front == 1
+            && (g.cities[&fist.city].wall_hp <= 0 || rams.iter().any(|uid| g.units.get(uid).is_some_and(|ram| g.wdist(ram.pos, at) <= 4)));
+        let column = self.fist_terms(g).is_some_and(|terms| terms.column).then(|| walks_to(g, at, FIST_FIELD + 4));
+        if let Some(walks) = &column {
+            // From the front backwards, so that each leaves room for the next.
+            force.sort_by_key_shared(|uid| {
+                let walk = g.units.get(uid).and_then(|unit| walks.get(&unit.pos)).copied().unwrap_or(99.0);
+                ((walk * 1000.0) as i64, *uid)
+            });
+        }
         for pass in 0..2 {
             for uid in force.clone() {
                 let Some(unit) = g.units.get(&uid) else { continue };
+                let foot = pass == 0 && front == 1 && fist_census() && !g.rules.units[unit.kind].has_ranged_attack();
+                let was = unit.pos;
                 if unit.moves_left <= 0.0 || unit.attacks_left <= 0 {
+                    if foot {
+                        eprintln!("FISTWHY {} d{}", if unit.attacks_left <= 0 { "struck" } else { "spent" }, g.wdist(was, at));
+                    }
                     continue;
                 }
                 if g.cities.get(&fist.city).is_none_or(|city| city.owner == pid) {
@@ -482,9 +564,38 @@ impl AdvancedAi {
                 if self.fist_strikes(g, pid, uid, fist.city, &force) {
                     continue;
                 }
-                let goals = self.fist_stands(g, pid, uid, at, front);
+                if let Some(walks) = &column {
+                    self.fist_closes(g, pid, uid, at, front, walks);
+                    if g.units.contains_key(&uid) {
+                        self.fist_strikes(g, pid, uid, fist.city, &force);
+                    }
+                    if pass == 1 && g.units.get(&uid).is_some_and(|unit| unit.moves_left > 0.0) {
+                        let _ = g.apply(pid, &Action::Fortify { unit: uid });
+                    }
+                    continue;
+                }
+                let goals = self.fist_stands(g, pid, uid, at, front, storms);
+                if foot && goals.contains(&was) {
+                    eprintln!("FISTWHY atgoal d{}", g.wdist(was, at));
+                }
                 if !goals.contains(&g.units[&uid].pos) {
                     self.fist_walks(g, pid, uid, &goals, None);
+                    if foot {
+                        let now = g.units.get(&uid).map_or(was, |unit| unit.pos);
+                        let why = match () {
+                            () if now != was => "walked",
+                            () if g.route_step_to_any(uid, &goals).is_none() => "noroute",
+                            () => "stuck",
+                        };
+                        let step = g.route_step_to_any(uid, &goals);
+                        let tile = |pos: Pos| g.map.get(pos).map(|tile| format!("{}/{}{}", tile.terrain, tile.feature.map_or(String::new(), |name| name.to_string()), if tile.hills { "/hill" } else { "" }));
+                        eprintln!(
+                            "FISTWHY {why} d{} t{} u{uid} {} {was:?}>{now:?} left{:.1} next {step:?} {:?} goals{} near{}",
+                            g.wdist(was, at), g.turn, g.units.get(&uid).map_or("dead".to_string(), |unit| unit.kind.to_string()),
+                            g.units.get(&uid).map_or(0.0, |unit| unit.moves_left), step.and_then(tile), goals.len(),
+                            goals.iter().map(|goal| g.wdist(*goal, was)).min().unwrap_or(99),
+                        );
+                    }
                     if g.units.contains_key(&uid) {
                         self.fist_strikes(g, pid, uid, fist.city, &force);
                     }
@@ -497,8 +608,119 @@ impl AdvancedAi {
                 self.fist_ram(g, pid, *ram, at, &force);
             }
         }
+        if fist_census() {
+            let moved: Vec<String> = (dawn.iter())
+                .filter(|(uid, _)| !g.units.get(uid).is_some_and(|unit| g.rules.units[unit.kind].has_ranged_attack()))
+                .map(|(uid, was)| match g.units.get(uid) {
+                    Some(unit) => format!("{was}>{}{}", g.wdist(unit.pos, at), if unit.attacks_left <= 0 { "x" } else { "" }),
+                    None => format!("{was}>dead"),
+                })
+                .collect();
+            eprintln!("FISTEND t{} p{pid} city{} {}", g.turn, fist.city, moved.join(" "));
+        }
         self.fist_heals(g, pid, members, at);
         self.force_groups_dirty = true;
+    }
+
+    /// The assault: all close up, the rams join the melee at the wall, the
+    /// shooters go first, and whoever stands at the wall strikes the city.
+    fn fist_storms(&mut self, g: &mut Game, pid: usize, fist: &Fist, force: &mut Vec<u32>, rams: &[u32], walks: &BTreeMap<Pos, f64>) {
+        let at = g.cities[&fist.city].pos;
+        let shoots = |g: &Game, uid: &u32| g.units.get(uid).is_some_and(|unit| g.rules.units[unit.kind].has_ranged_attack());
+        force.sort_by_key_shared(|uid| {
+            let walk = g.units.get(uid).and_then(|unit| walks.get(&unit.pos)).copied().unwrap_or(99.0);
+            (shoots(g, uid), (walk * 1000.0) as i64, *uid)
+        });
+        let (shooters, melee): (Vec<u32>, Vec<u32>) = force.iter().copied().partition(|uid| shoots(g, uid));
+        // Shooters already in range clear the tiles at the wall before the melee walk.
+        for uid in shooters.clone() {
+            self.fist_strikes(g, pid, uid, fist.city, force);
+        }
+        for uid in force.clone() {
+            self.fist_closes(g, pid, uid, at, 1, walks);
+        }
+        for ram in rams {
+            self.fist_ram(g, pid, *ram, at, force);
+        }
+        for uid in shooters.clone() {
+            self.fist_strikes(g, pid, uid, fist.city, force);
+        }
+        for uid in melee {
+            if g.cities.get(&fist.city).is_none_or(|city| city.owner == pid) {
+                return;
+            }
+            self.fist_strikes(g, pid, uid, fist.city, force);
+        }
+        force.retain(|uid| g.units.contains_key(uid));
+    }
+
+    /// Step to the free tile within this turn's reach that is nearest the city
+    /// by the walk, or stay: never away from it, so nobody circles his own side.
+    fn fist_closes(&mut self, g: &mut Game, pid: usize, uid: u32, at: Pos, front: i32, walks: &BTreeMap<Pos, f64>) {
+        let Some(unit) = g.units.get(&uid) else { return };
+        let here = unit.pos;
+        let shoots = g.rules.units[unit.kind].has_ranged_attack();
+        let reach = g.unit_attack_range(uid).max(1);
+        if unit.moves_left <= 0.0 || shoots && front == 1 && g.wdist(here, at) <= reach {
+            return;
+        }
+        // The wall is for the melee.
+        let nearest = if shoots { front.max(2) } else { front };
+        let now = walks.get(&here).copied().unwrap_or(f64::MAX);
+        let best = (g.reachable(uid).into_iter())
+            .filter(|pos| *pos != here && dry(g, *pos) && g.city_at(*pos).is_none() && g.wdist(*pos, at) >= nearest)
+            .filter_map(|pos| Some((*walks.get(&pos)?, pos)))
+            .filter(|(walk, _)| walk + 1e-9 < now)
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        if let Some((_, dest)) = best {
+            self.base.path_walk_to(g, pid, uid, dest);
+        }
+    }
+
+    /// One line a turn of war: what keeps the melee from the wall.
+    #[allow(clippy::too_many_arguments)]
+    fn fist_counts(&self, g: &Game, pid: usize, fist: &Fist, force: &[u32], rams: &[u32], front: i32, opens: bool, body: i32) {
+        let at = g.cities[&fist.city].pos;
+        let Some(city) = CityView::of(g, fist.city) else { return };
+        let ring = g.wring(at, 1);
+        let dry_ring = ring.iter().filter(|pos| dry(g, **pos)).count();
+        let held = ring.iter().filter(|pos| !hostiles_near(g, pid, **pos, 0).is_empty()).count();
+        let melee: Vec<u32> = (force.iter().copied())
+            .filter(|uid| !g.rules.units[g.units[uid].kind].has_ranged_attack())
+            .collect();
+        let (mut lethal, mut open, mut routed, mut blocked) = (0, 0, 0, 0);
+        for uid in &melee {
+            let tiles: Vec<Pos> = (ring.iter().copied())
+                .filter(|pos| dry(g, *pos) && g.unit_ids_at(*pos).iter().all(|other| {
+                    g.units[other].owner == pid && g.rules.units[g.units[other].kind].class != "military"
+                }))
+                .collect();
+            let (bad, good): (Vec<Pos>, Vec<Pos>) = tiles.into_iter().partition(|pos| self.step_is_lethal(g, pid, *uid, *pos));
+            lethal += bad.len();
+            open += good.len();
+            let goals: FastSet<Pos> = good.into_iter().collect();
+            if !goals.is_empty() {
+                if g.route_step_to_any(*uid, &goals).is_some() { routed += 1 } else { blocked += 1 }
+            }
+        }
+        let blows = |ring: i32| -> f64 {
+            (force.iter()).filter(|uid| g.wdist(g.units[uid].pos, at) <= ring)
+                .map(|uid| { let (walls, health) = blow(g, pid, *uid, &city); walls + health }).sum()
+        };
+        let each = (melee.iter())
+            .filter_map(|uid| {
+                let (att, def) = g.city_melee_exchange_strengths(*uid, fist.city)?;
+                let (walls, health) = blow(g, pid, *uid, &city);
+                Some((walls + health, g.expected_damage(def, att)))
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .unwrap_or((0.0, 0.0));
+        eprintln!(
+            "FIST t{} p{pid} city{} hp{} w{} force{} melee{} front{front} opens{opens} body{body} ramsok{} ramd{} ringdry{dry_ring} ringheld{held} lethal{lethal} open{open} routed{routed} blocked{blocked} blows{:.0} need{} best{:.0} taken{:.0}",
+            g.turn, fist.city, city.hp, city.wall_hp, force.len(), melee.len(), rams.len(),
+            rams.iter().filter_map(|uid| g.units.get(uid)).map(|unit| g.wdist(unit.pos, at)).min().unwrap_or(99),
+            blows(3), (city.hp + city.wall_hp) / 3, each.0, each.1,
+        );
     }
 
     /// A ram or tower goes with the soldier nearest the city.
@@ -547,7 +769,7 @@ impl AdvancedAi {
     }
 
     /// Where `uid` can fight from, no nearer the city than `front`.
-    fn fist_stands(&self, g: &Game, pid: usize, uid: u32, at: Pos, front: i32) -> FastSet<Pos> {
+    fn fist_stands(&self, g: &Game, pid: usize, uid: u32, at: Pos, front: i32, storms: bool) -> FastSet<Pos> {
         let here = g.units[&uid].pos;
         let foes = hostiles_near(g, pid, at, 4);
         let free = |pos: Pos| {
@@ -567,6 +789,13 @@ impl AdvancedAi {
         };
         let marks = foes.iter().copied().chain(std::iter::once(at));
         let mut goals: FastSet<Pos> = FastSet::default();
+        if storms && reach == 1 {
+            goals.extend(g.wring(at, 1).into_iter().filter(|pos| free(*pos)));
+            if goals.contains(&here) || g.route_step_to_any(uid, &goals).is_some() {
+                return goals;
+            }
+            goals.clear();
+        }
         if front == 1 {
             for mark in marks {
                 for pos in g.wring(mark, reach) {
@@ -607,7 +836,8 @@ impl AdvancedAi {
                 walls + health
             })
             .sum();
-        let soon = blows * 3.0 >= f64::from(city.hp + city.wall_hp);
+        let storms = self.fist_terms(g).is_some_and(|terms| terms.storm);
+        let soon = blows * if storms { 5.0 } else { 3.0 } >= f64::from(city.hp + city.wall_hp);
         let frame = g.player_vision_frame(pid);
         let viewers = g.visibility_viewers(pid);
         let reach = if ranged { g.unit_attack_range(uid).max(1) } else { 1 };
@@ -630,6 +860,8 @@ impl AdvancedAi {
                     let taken = g.expected_damage(def, att);
                     if f64::from(city.hp) <= health {
                         offer(1000.0, Action::Attack { unit: uid, target });
+                    } else if self.fist.as_ref().is_some_and(|fist| fist.storming) && hp > taken + 3.0 && dealt > 4.0 {
+                        offer(500.0 + dealt, Action::Attack { unit: uid, target });
                     } else if hp > taken * 1.25 + 10.0 && dealt > 4.0 {
                         let value = dealt * if soon { 1.6 } else { 0.5 } - 0.7 * taken;
                         offer(value, Action::Attack { unit: uid, target });

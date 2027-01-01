@@ -18,6 +18,8 @@ pub(super) struct ConquestSeat {
     gifts: Vec<(u32, String, usize)>,
     upkeep: f64,
     metal: f64,
+    /// The turn on which the nearest rival's cities fall to it for nothing.
+    prize: Option<u32>,
     out: Option<std::fs::File>,
     held: BTreeMap<u32, usize>,
     dawn: Vec<serde_json::Value>,
@@ -104,6 +106,7 @@ impl ConquestSeat {
             seed,
             gifts: if measured { gifts() } else { Vec::new() },
             upkeep: std::env::var("CIVVIS_X_UPKEEP").map_or(0.0, |gold| gold.parse().unwrap()),
+            prize: std::env::var("CIVVIS_X_PRIZE").ok().map(|turn| turn.parse().unwrap()),
             metal: std::env::var("CIVVIS_X_METAL").map_or(0.0, |units| units.parse().unwrap()),
             out,
             held: BTreeMap::new(),
@@ -112,6 +115,20 @@ impl ConquestSeat {
     }
 
     fn give(&mut self, g: &mut Game, pid: usize) {
+        if self.prize.is_some_and(|turn| g.turn >= turn) {
+            self.prize = None;
+            let ours: Vec<Pos> = (g.player_city_ids(pid).iter()).map(|cid| g.cities[cid].pos).collect();
+            let nearest = (g.cities.values())
+                .filter(|city| city.owner != pid && g.players[city.owner].is_major())
+                .filter_map(|city| Some((ours.iter().map(|home| g.wdist(*home, city.pos)).min()?, city.owner)))
+                .min();
+            if let Some((_, rival)) = nearest {
+                let mut cities = g.player_city_ids(rival);
+                cities.sort_by_key(|cid| (g.cities[cid].is_capital, *cid));
+                let fell = cities.into_iter().filter(|cid| g.priced_lever_takes_city(*cid, pid)).count();
+                eprintln!("PRIZE seed{} t{} rival{rival} cities{fell} ours{}", self.seed, g.turn, ours.len());
+            }
+        }
         // Aluminum it did not mine, from the turn it can see the metal.
         let aluminum = civvis::name::Name::new("aluminum");
         if self.metal > 0.0 && g.resource_visible_to(pid, "aluminum") {
