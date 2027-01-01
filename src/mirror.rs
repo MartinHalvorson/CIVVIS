@@ -1766,15 +1766,10 @@ fn requested_state(raw: &str, turn: u32) -> Option<((usize, usize), StateSnapsho
         .rev()
         .copied()
         .filter(|&range| {
-            // The Workshop decodes the whole board immediately below and
-            // checks its required top-level turn. Keep the lexical rejection
-            // (including escaped or nested keys), but avoid walking the entire
-            // board twice just to deserialize that same turn as a header.
-            #[cfg(any(test, all(target_arch = "wasm32", feature = "embedded-orders")))]
-            if let Some(possible) = cached_turn_hint(raw, range, turn) {
-                return possible;
-            }
-            state_line_can_match_turn_in_log(raw, range, Some(turn))
+            // Both readers check the required top-level turn when decoding
+            // the board below. A cached hint saves a second walk for a header.
+            cached_turn_hint(raw, range, turn)
+                .unwrap_or_else(|| state_line_can_match_turn(&raw[range.0..range.1], Some(turn)))
         })
         .find_map(|(start, end)| {
             #[cfg(target_arch = "wasm32")]
