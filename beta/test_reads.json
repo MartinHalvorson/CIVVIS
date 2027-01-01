@@ -94,6 +94,7 @@
   "tools/"
  ],
  "general_page_test.py": [
+  "data/dev_playtests.json",
   "data/evolved/best.json",
   "docs/gene_ledger.json",
   "docs/gene_screens/"
