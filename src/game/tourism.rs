@@ -806,10 +806,72 @@ impl Game {
         )
     }
 
+    /// Trial only: from turn 100, every four turns, each other civilization takes one
+    /// (price 4) or two (price 5) Great Works of a person, where it has room for them.
+    pub(super) fn trial_thefts(&mut self, pid: usize) {
+        let each = match TRIAL_PRICE.load(std::sync::atomic::Ordering::Relaxed) {
+            4 => 1,
+            5 => 2,
+            _ => return,
+        };
+        if self.turn < 100 || !self.turn.is_multiple_of(4) || !self.is_human_seat(pid) {
+            return;
+        }
+        let thieves: Vec<usize> = self
+            .players
+            .iter()
+            .filter(|thief| thief.id != pid && thief.alive && thief.is_major())
+            .map(|thief| thief.id)
+            .collect();
+        for thief in thieves {
+            for _ in 0..each {
+                let cities: Vec<u32> = self.housed_great_works(pid).keys().copied().collect();
+                let open = cities
+                    .into_iter()
+                    .find(|cid| self.spy_city_has_stealable_work(thief, *cid));
+                if let Some(cid) = open {
+                    self.steal_great_work(thief, pid, cid);
+                }
+            }
+        }
+    }
+
     /// Trial only: how `pid` stands in the Culture race. Tourism a turn, the part Great
     /// Works pay, visitors, the most tourists a rival keeps at home, and the Spies of all
-    /// others, in all and in a city of `pid`.
-    pub fn trial_culture(&self, pid: usize) -> [f64; 6] {
+    /// others, in all and in a city of `pid`. Then the Great Works `pid` houses, those the
+    /// others have taken in the game, the thefts under way, and the others with room for one.
+    pub fn trial_culture(&self, pid: usize) -> [f64; 10] {
+        let works = self.housed_great_works(pid);
+        let held: usize = works.values().flat_map(|kinds| kinds.values()).sum();
+        let others: Vec<usize> = self
+            .players
+            .iter()
+            .filter(|other| other.id != pid && other.alive && other.is_major())
+            .map(|other| other.id)
+            .collect();
+        let taken: i64 = others
+            .iter()
+            .filter_map(|other| self.players[*other].counters.get("trial:heists").copied())
+            .sum();
+        let under_way = self
+            .spies
+            .values()
+            .filter(|spy| {
+                spy.owner != pid
+                    && spy
+                        .mission
+                        .as_ref()
+                        .is_some_and(|mission| mission.kind == "great_work_heist")
+            })
+            .count();
+        let with_room = others
+            .iter()
+            .filter(|other| {
+                works
+                    .keys()
+                    .any(|cid| self.spy_city_has_stealable_work(**other, *cid))
+            })
+            .count();
         let spies: Vec<&Spy> = self
             .spies
             .values()
@@ -839,6 +901,10 @@ impl Game {
             bar as f64,
             spies.len() as f64,
             here as f64,
+            held as f64,
+            taken as f64,
+            under_way as f64,
+            with_room as f64,
         ]
     }
 

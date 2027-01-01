@@ -1042,6 +1042,11 @@ impl Game {
                     .position(|piece| piece == taken)
             });
         self.move_great_work(defender, attacker, kind, housed);
+        // Trial only: counted for `trial_culture`.
+        *self.players[attacker]
+            .counters
+            .entry("trial:heists".to_string())
+            .or_insert(0) += 1;
     }
 
     pub(super) fn apply_spy_mission_effect(

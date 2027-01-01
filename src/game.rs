@@ -17330,6 +17330,7 @@ impl Game {
     /// a Cultural Alliance shares, `from_ally`, reaches each of them whole: the
     /// library adds it behind the percentages (0x8e8694).
     fn add_passive_tourism(&mut self, pid: usize, cities: &[tourism::CityTourism], from_ally: f64) {
+        self.trial_thefts(pid);
         // Trial only (`TRIAL_PRICE`): what a person's Great Works send abroad is taken away.
         let kept = self.trial_kept_tourism(pid, cities);
         let cities = kept.as_deref().unwrap_or(cities);
