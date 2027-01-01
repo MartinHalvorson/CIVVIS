@@ -25180,60 +25180,37 @@ function strokeUnitTrail(points, color, trim, alpha) {
   const tint = trailRamp(points, color, "00", "e0");
   const edge = trailRamp(points, trim, "00", "e0");
   cx.save();
+  cx.translate(0, 7);
   cx.globalAlpha = alpha;
   cx.lineCap = "round"; cx.lineJoin = "round";
-  cx.strokeStyle = edge; cx.lineWidth = 5.4;   // the jersey trim, proud of the fill
   cx.beginPath();
-  points.forEach(([px, py], index) => index ? cx.lineTo(px, py + 7) : cx.moveTo(px, py + 7));
-  cx.stroke();
-  cx.strokeStyle = tint; cx.lineWidth = 3;
-  cx.beginPath();
-  points.forEach(([px, py], index) => index ? cx.lineTo(px, py + 7) : cx.moveTo(px, py + 7));
-  cx.stroke();
+  traceUnitRoute(cx, points, flatRouteScale(), false, false);
+  cx.strokeStyle = edge; cx.lineWidth = 5.4; cx.stroke();
+  cx.strokeStyle = tint; cx.lineWidth = 3; cx.stroke();
   cx.restore();
 }
-// Both spans use the owner's colors. The dashed preview fades away
-// from the token, and the solid tail fades toward its oldest tile.
-function strokeUnitTailRoute(points, color, trim, alpha, future = false) {
+// Put the gradient and the path in the same coordinate system, including
+// the drop to the ground on the flat map.
+function strokeUnitTailRoute(points, color, trim, alpha, future = false, tip = true) {
   if (points.length < 2 || alpha <= 0) return;
+  cx.save();
+  cx.translate(0, 7);
+  strokeRouteGradient(points, color, trim, alpha, future, tip, flatRouteScale());
+  cx.restore();
+}
+function strokePlanetTailRoute(points, color, trim, alpha, future = false, tip = true) {
+  if (points.length < 2 || alpha <= 0) return;
+  cx.save();
+  strokeRouteGradient(points, color, trim, alpha, future, tip, 1);
+  cx.restore();
+}
+function strokeRouteGradient(points, color, trim, alpha, future, tip, scale) {
   const from = future ? "e6" : "66", to = future ? "66" : "e6";
   const tint = trailRamp(points, color, from, to);
   const edge = trailRamp(points, trim, from, to);
-  cx.save();
-  const scale = Math.max(1, .55 / cam.scale);
-  if (future) cx.setLineDash([4 * scale, 5 * scale]);
-  cx.globalAlpha = alpha;
-  cx.lineCap = "round";
-  cx.lineJoin = "round";
-  cx.strokeStyle = edge; cx.lineWidth = 2.8 * scale;  // the jersey trim, proud of the fill
   cx.beginPath();
-  points.forEach(([px, py], index) => index ? cx.lineTo(px, py + 7) : cx.moveTo(px, py + 7));
-  cx.stroke();
-  cx.strokeStyle = tint; cx.lineWidth = 1.4 * scale;
-  cx.stroke();
-  cx.restore();
-}
-
-// The globe's own tail stroke. Planet points are screen-space cell centers
-// under a pixel transform, so the widths are literal pixels rather than the
-// flat map's zoom-scaled world units, and there is no ground drop to apply.
-function strokePlanetTailRoute(points, color, trim, alpha, future = false) {
-  if (points.length < 2 || alpha <= 0) return;
-  const from = future ? "e6" : "66", to = future ? "66" : "e6";
-  const tint = trailRamp(points, color, from, to);
-  const edge = trailRamp(points, trim, from, to);
-  cx.save();
-  if (future) cx.setLineDash([4, 5]);
-  cx.globalAlpha = alpha;
-  cx.lineCap = "round";
-  cx.lineJoin = "round";
-  cx.strokeStyle = edge; cx.lineWidth = 2.6;  // the jersey trim, proud of the fill
-  cx.beginPath();
-  points.forEach((p, index) => index ? cx.lineTo(p.x, p.y) : cx.moveTo(p.x, p.y));
-  cx.stroke();
-  cx.strokeStyle = tint; cx.lineWidth = 1.3;
-  cx.stroke();
-  cx.restore();
+  traceUnitRoute(cx, points, scale, future, tip);
+  strokeRouteInk(tint, edge, alpha, scale, future);
 }
 
 // The globe has no in-flight unit animation, but the walked-route ledger is
@@ -25246,16 +25223,16 @@ function drawPlanetUnitMovementTails(cellByKey, onSheet, unitAlpha) {
     const alpha = unitAlpha * trail.alpha;
     const color = pcol(trail.owner), trim = pcol2(trail.owner);
     let run = [];
-    const flush = () => {
-      if (run.length > 1) strokePlanetTailRoute(run, color, trim, alpha, trail.future);
+    const flush = tip => {
+      if (run.length > 1) strokePlanetTailRoute(run, color, trim, alpha, trail.future, tip);
       run = [];
     };
     for (const pos of trail.path) {
       const cell = cellByKey.center ? cellByKey.center(key(pos)) : cellByKey.get(key(pos));
-      if (!cell || cell.center.z < (onSheet ?? .025)) { flush(); continue; }
+      if (!cell || cell.center.z < (onSheet ?? .025)) { flush(false); continue; }
       run.push(cell.center);
     }
-    flush();
+    flush(true);
   }
 }
 
