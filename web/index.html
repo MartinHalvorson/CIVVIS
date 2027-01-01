@@ -5123,6 +5123,8 @@
        got 27px each and ran together into one digit run. --hud-stat-gap is the
        gutter that keeps two adjacent numbers from reading as one. */
     --hud-stat-min: 36px;
+    /* Keep B PROD and E PROD whole when the other stats narrow to 33px. */
+    --hud-production-min: 39px;
     --hud-stat-gap: 3px;
     /* Every data column is a *share* of the panel, never a pixel count, so the
        table refills whatever width it is given and a window resize simply
@@ -5244,7 +5246,7 @@
      stylesheet, only in a rect. The heading's padding must track the row's for
      the same reason, which is why the width breakpoints move them together. */
   .ribbon-stat-heading {
-    position: relative; min-height: 12px; display: grid;
+    position: relative; min-height: 22px; display: grid;
     grid-template-columns: var(--hud-tracks);
     align-items: stretch; column-gap: var(--hud-stat-gap, 3px); padding: 0 var(--hud-close-gutter) 0 3px;
     border: 1px solid transparent;
@@ -5273,24 +5275,21 @@
      short enough to stand at its own floor, and each carries a title. */
   .ribbon-stat-heading .hud-head-cell {
     min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap;
-    color: #a9bbb4; font-weight: 950;
+    color: #b7c7c1; font-weight: 800;
     /* The heading strip is where columns are sorted, resized and picked up to
        reorder; the rows below keep native touch scrolling for the panel. */
     touch-action: none;
   }
-  .hud-head-identity {
-    padding-inline: 1px; border-left: 1px solid #ffffff10;
-    font-size: var(--type-micro); letter-spacing: 0;
+  /* Center the labels on the same tracks as their values. Reserve room for
+     the sort line in every cell so changing the sort keeps the row still. */
+  .ribbon-stat-heading .hud-sort-cell {
+    display: grid; place-items: center; padding: 3px 1px;
+    line-height: 1.25; letter-spacing: 0;
   }
-  .player-standings-drag + .hud-head-cell,
-  .ribbon-stat-heading > .hud-head-cell:first-child { border-left-color: transparent; }
-  .ribbon-stat-heading .numeric { text-align: right; }
+  .hud-head-identity { font-size: var(--type-micro); }
   .ribbon-stat-heading .odds-trend-head {
-    color: #738981; font-size: .88em; font-weight: 800; text-align: center;
+    color: #93aaa1; font-size: .88em;
   }
-  /* The stat gutters separate these columns, so the heads do not also need a
-     rule between every pair — twelve hairlines over twelve short words read
-     as a fence. */
   /* A standings heading's meaning, in a box under it while the pointer rests
      there or it has focus (operator 2026-11-26: "expand on hover
      explanations. keep the explanations short and simple"). Built by
@@ -5320,12 +5319,9 @@
   #hudexplain .hud-stat-part em { grid-column: 1 / -1; color: var(--muted); font-size: 10px; font-style: normal; }
   #hudexplain p { margin: 0; }
   #hudexplain p.hud-stat-note { margin-top: 4px; color: var(--muted); }
-  .hud-head-stat {
-    display: grid; place-items: center; border-left: 0;
-    font-size: var(--type-caption); letter-spacing: .015em;
-  }
-  .hud-head-stat.game_elo { text-transform: none; letter-spacing: 0; }
-  .hud-head-watch { display: grid; align-items: center; border-left: 0; padding-inline: 0; }
+  .hud-head-stat { font-size: var(--type-caption); }
+  .hud-head-stat.game_elo { text-transform: none; }
+  .hud-head-watch { display: grid; align-items: center; }
   /* Every data heading is also its sort target. The invisible button keeps the
      compact label's exact footprint; the active direction is a line under the
      word (over it when ascending), where a corner arrow hid the E of SCORE. */
@@ -5341,7 +5337,6 @@
     outline: 1px solid var(--gold-bright); outline-offset: -1px;
   }
   #playerhud .hud-sort-cell[data-hud-sort-active="true"] { color: #ecd37e; }
-  #playerhud .hud-sort-cell[data-hud-sort-active="true"] { padding-block: 3px; }
   #playerhud .hud-sort-head[data-hud-sort-active="true"]::after {
     content: ""; position: absolute; inset-inline: 3px; border-top: 1.5px solid currentColor;
   }
@@ -5395,13 +5390,13 @@
      grab area never widens the line, and it is inert so the visible seam is
      never the thing that swallows a click. */
   .hud-col-grip::before {
-    content: ""; position: absolute; inset: 0 auto 0 4px; width: 1px;
+    content: ""; position: absolute; inset: 8px auto 9px 4px; width: 1px;
     background: #ffffff1f; pointer-events: none;
     transition: background .12s ease, box-shadow .12s ease;
   }
   .hud-col-grip:hover::before, .hud-col-grip:focus-visible::before,
   .hud-col-grip.dragging::before {
-    width: 2px; background: var(--gold-bright);
+    inset-block: 0; width: 2px; background: var(--gold-bright);
     box-shadow: 0 0 6px #d7b66a80;
   }
   .hud-col-grip:hover, .hud-col-grip:focus-visible, .hud-col-grip.dragging {
@@ -6492,6 +6487,7 @@
     grid-template-columns: var(--turn-plate-width, 168px) minmax(0, 1fr);
     --hud-ident-min: 61px;
     --hud-identity-bias: 1.25; --hud-stat-min: 42px;
+    --hud-production-min: var(--hud-stat-min);
     --hud-row-height: 30px;
   }
 

@@ -141,15 +141,16 @@ def worker_command(binary: Path, folder: str, lane: str) -> list[str]:
     return command
 
 
-def growing_frames(recorded: Iterable[str], events: TextIO, last_turn: int = LAST_TURN) -> Iterable[tuple[int, int]]:
+def growing_frames(recorded: Iterable[str], events: TextIO, last_turn: int | None = LAST_TURN,
+                   *, skip_terminal: bool = False) -> Iterable[tuple[int, int]]:
     """Expose the next board only after the worker has answered the previous one."""
     for line in recorded:
         event = json.loads(line)
         state = event.get("kind") == "state"
-        if state and event["turn"] > last_turn:
+        if state and last_turn is not None and event["turn"] > last_turn:
             break
         events.write(line)
-        if state:
+        if state and not (skip_terminal and event.get("terminal_snapshot")):
             events.flush()
             yield event["turn"], event.get("frame") or 0
 

@@ -198,6 +198,53 @@ class Counted(unittest.TestCase):
         centaurs = general_page.centaur_games(people_rows)
         self.assertEqual(centaurs, [(ago(days=5), 1), (ago(days=2), 1)])
 
+    def test_published_playtests_join_the_ledger_once_on_the_day_play_ended(self):
+        # The four earlier games include both records for Playtest 2.
+        ledger = [
+            {"person": "dev", "turn": 41, "ended": "2026-12-01T09:08:02Z"},
+            {"person": "dev", "turn": 25, "ended": "2026-12-03T14:58:08Z"},
+            {"person": "dev", "turn": 48, "tag": "opening", "ended": "2026-12-06T01:45:39Z"},
+            {"person": "dev", "closer": "jack", "taken_over": {"tag": "opening", "turn": 48},
+             "ended": "2026-12-06T09:22:36Z"},
+            {"person": "dev", "turn": 50, "ended": "2026-12-08T08:26:31Z"},
+        ]
+        to = datetime.datetime(2027, 1, 1, 12, tzinfo=UTC)
+        with mock.patch.object(general_page, "times", return_value={}), \
+                mock.patch.object(home_rankings, "results", return_value=[]), \
+                mock.patch.object(self_play_page, "reports", return_value=[]), \
+                mock.patch.object(general_page, "ledger_jsonl", side_effect=[[], ledger]):
+            data = general_page.general(ROOT, to)
+        dev, centaur = data["dev_playtesting"], data["centaur_games"]
+        self.assertEqual((dev["total"], dev["week"], dev["undated"]), (13, 6, 0))
+        self.assertEqual(dev["daily"][-7:], [2, 0, 1, 1, 1, 0, 1])
+        self.assertEqual((centaur["total"], centaur["week"]), (3, 2))
+        self.assertEqual(centaur["daily"][-7:], [0, 0, 0, 1, 1, 0, 0])
+        self.assertEqual(len(ledger), 5)
+
+        # Reimporting under the same tag or start time cannot add a game.
+        later = [
+            {"person": "dev", "tag": "playtest-4", "turn": 40, "ended": "2026-12-08T23:00:00Z"},
+            {"person": "dev", "tag": "new-tag", "turn": 26, "at": "2026-12-29T05:48:25Z"},
+        ]
+        joined = general_page.record(None, None, to, people_rows=ledger + later + general_page.playtests(ROOT))
+        self.assertEqual(joined["dev_playtesting"]["total"], dev["total"])
+        self.assertEqual(joined["centaur_games"], centaur)
+        self.assertEqual(dev["daily"][7:9], [1, 1])
+        self.assertEqual(joined["dev_playtesting"]["daily"][7:9], [2, 0])
+
+    def test_public_playtest_videos_are_distinct_from_games(self):
+        tests = general_page.playtests(ROOT)
+        videos = {row["video"] for row in tests}
+        self.assertEqual(len(videos), len(tests))
+        for row in tests:
+            self.assertRegex(row["video"], r"^[A-Za-z0-9_-]{11}$")
+            self.assertIsNotNone(general_page.moment(row.get("ended") or row.get("published")))
+        # Playtest 2 has three parts, one of them a centaur. Playtest 3 has one.
+        self.assertEqual(general_page.YOUTUBE_VIDEOS["dev_playtesting"], 4 + len(videos))
+        self.assertEqual(general_page.YOUTUBE_VIDEOS["centaur_games"], 1 + sum("closer" in row for row in tests))
+        self.assertIn("through Playtest 13", PAGE)
+        self.assertIn("Playtests 4, 6 and 7 use upload dates", PAGE)
+
     def test_the_week_is_seven_days_of_24_hours_back_from_the_moment_it_is_read(self):
         second = datetime.timedelta(seconds=1)
         games = [
