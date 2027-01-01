@@ -1,0 +1,1563 @@
+use civvis::ai::{run_game, Ai, BasicAi};
+use civvis::game::{Action, Game, GameOptions};
+use civvis::hex;
+use civvis::name::Name;
+use civvis::rules::Rules;
+use std::cell::OnceCell;
+use std::collections::BTreeSet;
+
+thread_local! {
+    static PRINCE_HUMAN_ZERO: OnceCell<Game> = const { OnceCell::new() };
+    static DEITY_HUMAN_ZERO: OnceCell<Game> = const { OnceCell::new() };
+    static PRINCE_AI_ONLY: OnceCell<Game> = const { OnceCell::new() };
+    static SOLO_FIELD: OnceCell<Game> = const { OnceCell::new() };
+}
+
+fn options(difficulty: &str, speed: &str, human_seats: &[usize]) -> GameOptions {
+    GameOptions {
+        difficulty: difficulty.to_string(),
+        speed: speed.to_string(),
+        human_seats: human_seats.iter().copied().collect::<BTreeSet<_>>(),
+        barbarians: false,
+        ..GameOptions::new(2, 20, 14, 7, 40, 0)
+    }
+}
+
+fn prince_human_zero_game() -> Game {
+    PRINCE_HUMAN_ZERO.with(|cell| {
+        cell.get_or_init(|| Game::new_with(options("prince", "standard", &[0])))
+            .clone()
+    })
+}
+
+fn deity_human_zero_game() -> Game {
+    DEITY_HUMAN_ZERO.with(|cell| {
+        cell.get_or_init(|| Game::new_with(options("deity", "standard", &[0])))
+            .clone()
+    })
+}
+
+fn prince_ai_only_game() -> Game {
+    PRINCE_AI_ONLY.with(|cell| {
+        cell.get_or_init(|| Game::new_with(options("prince", "standard", &[])))
+            .clone()
+    })
+}
+
+fn solo_field_game() -> Game {
+    SOLO_FIELD.with(|cell| {
+        cell.get_or_init(|| Game::new_full(1, 20, 14, 17, 30, 0, false))
+            .clone()
+    })
+}
+
+/// Move a unit by id via save-edit (occ indexes rebuild on load).
+fn teleport(g: &Game, uid: u32, to: civvis::Pos) -> Game {
+    let mut v = serde_json::to_value(g).unwrap();
+    for u in v["units"].as_array_mut().unwrap() {
+        if u["id"] == serde_json::json!(uid) {
+            u["pos"] = serde_json::json!([to.0, to.1]);
+        }
+    }
+    serde_json::from_value(v).unwrap()
+}
+
+/// Add a fresh unit of `kind` at `pos` for player 0 via save-edit.
+fn conjure(g: &Game, kind: &str, pos: civvis::Pos) -> (Game, u32) {
+    let mut v = serde_json::to_value(g).unwrap();
+    let id = v["next_id"].as_u64().unwrap() as u32;
+    v["next_id"] = serde_json::json!(id + 1);
+    v["units"].as_array_mut().unwrap().push(serde_json::json!({
+        "id": id, "type": kind, "owner": 0, "pos": [pos.0, pos.1],
+        "hp": 100, "moves_left": 2.0, "charges": 0,
+    }));
+    (serde_json::from_value(v).unwrap(), id)
+}
+
+/// Above Prince the handicaps land on the AI seats: better yields, a
+/// stronger army, and extra soldiers already on the map at turn one.
+#[test]
+fn deity_hands_its_bonuses_to_the_ai_seats() {
+    let deity = deity_human_zero_game();
+    let prince = prince_human_zero_game();
+    // Seat 0 is the human and is untouched; seat 1 is an AI major.
+    assert_eq!(deity.handicap_combat_strength(0), 0.0);
+    // Native Deity preview: +4 Combat Strength bonus due to difficulty.
+    // Captured source: docs/fidelity/native-deity-combat-2026-11-05.json.
+    assert_eq!(deity.handicap_combat_strength(1), 4.0);
+    assert_eq!(deity.handicap_yield_pct(0).science, 0.0);
+    assert_eq!(deity.handicap_yield_pct(1).production, 100.0);
+    assert_eq!(prince.handicap_yield_pct(0), Default::default());
+    assert_eq!(prince.handicap_yield_pct(1).production, 20.0);
+    assert_eq!(deity.handicap_xp_pct(1), 50.0);
+    let extra_units = |g: &Game, pid: usize| g.player_unit_ids(pid).len();
+    assert_eq!(extra_units(&prince, 1), extra_units(&prince, 0));
+    assert_eq!(
+        extra_units(&deity, 1),
+        // MajorStartingUnits at Deity: 4 Warriors now. 2 Builders and 2
+        // Settlers come with its first two cities.
+        extra_units(&deity, 0) + 4,
+    );
+}
+
+/// Below Prince the same machinery runs the other way, and the bonuses
+/// reach the person at the keyboard instead.
+#[test]
+fn settler_hands_its_bonuses_to_the_human_seat() {
+    let g = Game::new_with(options("settler", "standard", &[0]));
+    assert_eq!(g.handicap_combat_strength(0), 3.0);
+    assert_eq!(g.handicap_xp_pct(0), 45.0);
+    assert_eq!(g.handicap_combat_strength(1), 0.0);
+    assert_eq!(g.handicap_yield_pct(1), Default::default());
+    // With no seat declared human, a headless game stays neutral.
+    let headless = Game::new_with(options("settler", "standard", &[]));
+    assert_eq!(headless.handicap_combat_strength(0), 0.0);
+}
+
+/// ⭐ An exempt seat plays Emperor with none of the rung's bonuses —
+/// yields, strength, XP, start units — while the other majors keep all of
+/// them: the shape the live Civ 6 seat meets, and what the gene screen's
+/// `--handicap rivals` builds. It is not a human seat (below Prince a
+/// human is paid; an exempt seat still is not), and it survives a save.
+#[test]
+fn an_exempt_seat_plays_the_rung_without_its_handicap() {
+    let mut exempt = options("emperor", "standard", &[]);
+    exempt.handicap_exempt = BTreeSet::from([0]);
+    let g = Game::new_with(exempt);
+    let spec = &g.rules.difficulties["emperor"];
+    assert_eq!(g.handicap_yield_pct(0), Default::default());
+    assert_eq!(g.handicap_yield_pct(1), spec.ai_yield_pct);
+    assert!(spec.ai_yield_pct.science > 0.0, "Emperor pays the AI");
+    assert_eq!(g.handicap_combat_strength(0), 0.0);
+    assert_eq!(g.handicap_combat_strength(1), spec.ai_combat_strength);
+    assert_eq!(g.handicap_xp_pct(0), 0.0);
+    assert_eq!(g.handicap_xp_pct(1), spec.ai_xp_pct);
+    // Its Settlers and Builders come later, with its cities.
+    let bonus = spec.ai_bonus_units["warrior"];
+    assert!(bonus > 0, "Emperor hands the AI extra start units");
+    assert_eq!(
+        g.player_unit_ids(1).len(),
+        g.player_unit_ids(0).len() + bonus,
+    );
+    assert!(!g.is_human_seat(0));
+    let restored: Game = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
+    assert_eq!(restored.handicap_exempt, BTreeSet::from([0]));
+    assert_eq!(restored.handicap_yield_pct(0), Default::default());
+    // Below Prince an exempt seat is not paid the human's bonus either,
+    // even when it is also the human's chair.
+    let mut below = options("settler", "standard", &[0]);
+    below.handicap_exempt = BTreeSet::from([0]);
+    let below = Game::new_with(below);
+    assert_eq!(below.handicap_combat_strength(0), 0.0);
+}
+
+/// ⭐ `ai_yield_rung` hands the AI seats a LOWER rung's yield bonus while
+/// every discrete grant — bonus start units, era boosts, combat strength,
+/// experience — stays on the game's rung, an exempt seat stays exempt,
+/// and the setting survives a save. Unset, the game's rung is all of it.
+#[test]
+fn a_yield_rung_moves_the_ai_percentage_and_keeps_the_rungs_grants() {
+    let mut calibrated = options("immortal", "standard", &[]);
+    calibrated.handicap_exempt = BTreeSet::from([0]);
+    calibrated.ai_yield_rung = Some("king".to_string());
+    let g = Game::new_with(calibrated);
+    let immortal = &g.rules.difficulties["immortal"];
+    let king = &g.rules.difficulties["king"];
+    assert_eq!(g.handicap_yield_spec().order, king.order);
+    assert_eq!(g.handicap_yield_pct(1), king.ai_yield_pct);
+    assert!(king.ai_yield_pct.production < immortal.ai_yield_pct.production);
+    assert_eq!(g.handicap_combat_strength(1), immortal.ai_combat_strength);
+    assert!(
+        immortal.ai_combat_strength > 0.0,
+        "Immortal's fight is kept"
+    );
+    assert_eq!(g.handicap_xp_pct(1), immortal.ai_xp_pct);
+    assert_eq!(g.handicap_yield_pct(0), Default::default());
+    // The rival still opens with Immortal's bonus start units.
+    let bonus = immortal.ai_bonus_units["warrior"];
+    assert!(bonus > 0);
+    assert_eq!(
+        g.player_unit_ids(1).len(),
+        g.player_unit_ids(0).len() + bonus
+    );
+    let restored: Game = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
+    assert_eq!(restored.ai_yield_rung.as_deref(), Some("king"));
+    assert_eq!(restored.handicap_yield_pct(1), king.ai_yield_pct);
+    // Unset, the yield bonus is the game's rung, and a save writes nothing.
+    let plain = Game::new_with(options("immortal", "standard", &[]));
+    assert_eq!(plain.handicap_yield_spec().order, immortal.order);
+    assert_eq!(plain.handicap_yield_pct(1), immortal.ai_yield_pct);
+    assert!(!serde_json::to_string(&plain)
+        .unwrap()
+        .contains("ai_yield_rung"));
+}
+
+/// The other shipped table the ladder is transcribed from, and the one
+/// that runs the opposite way. `StartingBuildings` gates exactly one of
+/// its 24 rows on difficulty — `BUILDING_WALLS`, `ERA_ANCIENT`,
+/// `DISTRICT_CITY_CENTER`, `MinorOnly = 1`,
+/// `MinDifficulty = DIFFICULTY_IMMORTAL` — so from Immortal upward it is
+/// the *city-states* that harden, not the AI majors. Every other row is
+/// `MinorOnly = 0` with no `MinDifficulty` at all, which is why no rung
+/// grants a major civilization anything.
+#[test]
+fn each_rung_grants_the_starting_buildings_the_shipped_table_gates_on_it() {
+    let rules = Rules::embedded();
+    let none: Vec<&str> = Vec::new();
+    for (difficulty, city_states) in [
+        ("settler", &[][..]),
+        ("chieftain", &[][..]),
+        ("warlord", &[][..]),
+        ("prince", &[][..]),
+        ("king", &[][..]),
+        ("emperor", &[][..]),
+        ("immortal", &["walls"][..]),
+        ("deity", &["walls"][..]),
+    ] {
+        let spec = &rules.difficulties[difficulty];
+        let granted = |minor_only: bool| -> Vec<&str> {
+            spec.starting_buildings
+                .iter()
+                .filter(|row| row.minor_only == minor_only)
+                .map(|row| row.building.as_str())
+                .collect()
+        };
+        assert_eq!(granted(true), city_states, "{difficulty} city-states");
+        assert_eq!(granted(false), none, "{difficulty} majors");
+    }
+}
+
+/// Speed scales everything bought with a stockpiled yield, and brings its
+/// own turn budget from the shipped turn-length tables.
+#[test]
+fn game_speed_scales_every_cost() {
+    let marathon = Game::new_with(options("prince", "marathon", &[]));
+    let standard = prince_ai_only_game();
+    let online = Game::new_with(options("prince", "online", &[]));
+    assert_eq!(marathon.speed_cost_mult(), 3.0);
+    assert_eq!(online.speed_cost_mult(), 0.5);
+    let item = civvis::game::Item::Unit {
+        unit: civvis::name!("warrior"),
+    };
+    assert_eq!(marathon.item_cost(&item), standard.item_cost(&item) * 3.0);
+    assert_eq!(
+        marathon.tech_cost("mining"),
+        standard.tech_cost("mining") * 3.0
+    );
+    assert_eq!(
+        marathon.civic_cost("code_of_laws"),
+        standard.civic_cost("code_of_laws") * 3.0
+    );
+    let rules = Rules::embedded();
+    assert_eq!(rules.speeds["marathon"].turns, 1500);
+    assert_eq!(rules.speeds["standard"].turns, 500);
+}
+
+/// Every line of the log opens with the civilization it belongs to. A
+/// spectator reads the seats' streams interleaved and an agent reads its
+/// own tail out of context, so "Founded Antium" is an event without an
+/// author. The exception the rule allows for is none: even the shared
+/// war and diplomacy messages name their actor first.
+#[test]
+fn every_event_names_a_civilization_first() {
+    let mut g = Game::new_with(GameOptions::new(4, 32, 20, 77, 400, 2));
+    let mut ais: Vec<BasicAi> = g.players.iter().map(|_| BasicAi::new()).collect();
+    while g.turn < 60 && g.winner.is_none() {
+        let pid = g.current;
+        ais[pid].take_turn(&mut g, pid);
+        if g.winner.is_none() && g.current == pid {
+            let _ = g.apply(pid, &Action::EndTurn);
+        }
+    }
+    let names: Vec<&str> = g.players.iter().map(|player| player.civ.as_str()).collect();
+    let orphans: Vec<&str> = g
+        .chronicle
+        .events
+        .iter()
+        .map(|event| event.text.as_str())
+        .filter(|text| !names.iter().any(|civ| text.starts_with(civ)))
+        .collect();
+    assert!(
+        orphans.is_empty(),
+        "{} log entries name no civilization: {:?}",
+        orphans.len(),
+        &orphans[..orphans.len().min(8)]
+    );
+    // The stream is not trivially empty: sixty turns of four civilizations
+    // found cities, finish research and meet each other.
+    assert!(
+        g.chronicle.events.len() > 20,
+        "only {} events",
+        g.chronicle.events.len()
+    );
+}
+
+/// The setup choices are part of the game, so they survive a save.
+#[test]
+fn difficulty_and_speed_survive_a_save_round_trip() {
+    let g = Game::new_with(options("immortal", "epic", &[0]));
+    let restored: Game = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
+    assert_eq!(restored.difficulty, "immortal");
+    assert_eq!(restored.speed, "epic");
+    assert_eq!(restored.human_seats, BTreeSet::from([0]));
+    assert_eq!(restored.handicap_combat_strength(1), 3.0);
+    // Saves written before difficulty existed still load, at the stock level.
+    let mut raw: serde_json::Value =
+        serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
+    for key in ["difficulty", "speed", "human_seats"] {
+        raw.as_object_mut().unwrap().remove(key);
+    }
+    let legacy: Game = serde_json::from_value(raw).unwrap();
+    assert_eq!(legacy.difficulty, "prince");
+    // The typed speed field predates the compatibility ruleset string and
+    // remains authoritative when that string is absent.
+    assert_eq!(legacy.speed, "epic");
+    assert!(legacy.human_seats.is_empty());
+}
+
+#[test]
+fn hex_math() {
+    assert_eq!(hex::distance((0, 0), (3, -2)), 3);
+    assert_eq!(hex::disk((0, 0), 1).len(), 7);
+    assert_eq!(hex::disk((4, -1), 2).len(), 19);
+    for n in hex::neighbors((2, 5)) {
+        assert_eq!(hex::distance((2, 5), n), 1);
+    }
+}
+
+/// The game is exactly f(seed+params, action_log): re-applying the log of
+/// a finished game to a fresh engine reproduces it bit-for-bit. This is
+/// the desync detector — it fails if any failed apply consumes RNG or any
+/// rules path is nondeterministic.
+#[test]
+fn replay_from_action_log() {
+    let mut g = Game::new(3, 24, 16, 9, 80, 2);
+    let mut ais = BasicAi::fleet(&g);
+    run_game(&mut g, &mut ais);
+    assert!(!g.log.is_empty());
+    let mut r = Game::new(3, 24, 16, 9, 80, 2);
+    // Replay under the same headless observation mode as `run_game`.
+    // Fog memory is a display cache, not an action or gameplay input.
+    r.set_fog_memory(false);
+    r.set_war_ledger(false);
+    for (i, (pid, a)) in g.log.iter().enumerate() {
+        r.apply(*pid, a)
+            .unwrap_or_else(|e| panic!("logged action {i} failed on replay: {e} ({a:?})"));
+    }
+    assert_eq!(
+        serde_json::to_value(&g).unwrap(),
+        serde_json::to_value(&r).unwrap()
+    );
+}
+
+/// legal_actions must be exactly consistent with apply: everything it
+/// generates applies cleanly (spot-checked over the early game).
+#[test]
+fn legal_actions_all_apply() {
+    let mut g = Game::new(2, 20, 14, 13, 40, 1);
+    let mut ais = BasicAi::fleet(&g);
+    while g.winner.is_none() && g.turn < 12 {
+        let pid = g.current;
+        for a in g.legal_actions(pid) {
+            let snap = serde_json::to_value(&g).unwrap();
+            let mut c: Game = serde_json::from_value(snap).unwrap();
+            assert!(
+                c.apply(pid, &a).is_ok(),
+                "legal action failed to apply: {a:?} (turn {})",
+                g.turn
+            );
+        }
+        ais[pid].take_turn(&mut g, pid);
+        if g.winner.is_none() && g.current == pid {
+            let _ = g.apply(pid, &Action::EndTurn);
+        }
+    }
+}
+
+#[test]
+fn determinism_same_seed() {
+    let mut a = Game::new(2, 20, 14, 42, 30, 2);
+    let mut b = Game::new(2, 20, 14, 42, 30, 2);
+    let mut ais_a = BasicAi::fleet(&a);
+    let mut ais_b = BasicAi::fleet(&b);
+    run_game(&mut a, &mut ais_a);
+    run_game(&mut b, &mut ais_b);
+    let ja = serde_json::to_value(&a).unwrap();
+    let jb = serde_json::to_value(&b).unwrap();
+    assert_eq!(ja, jb);
+}
+
+#[test]
+fn selfplay_completes() {
+    let mut g = Game::new(2, 20, 14, 11, 60, 2);
+    let mut ais = BasicAi::fleet(&g);
+    run_game(&mut g, &mut ais);
+    assert!(g.winner.is_some());
+    assert!(g.cities.len() >= 2);
+    for p in &g.players {
+        if p.alive && !p.is_barbarian {
+            assert!(
+                p.techs.len() > 1 || (p.research.is_some() && p.research_progress > 0.0),
+                "player {} ({}) alive={} cities={} ended with {:?}, research {:?} at {:.1}",
+                p.id,
+                p.civ,
+                p.alive,
+                g.player_city_ids(p.id).len(),
+                p.techs,
+                p.research,
+                p.research_progress
+            );
+        }
+    }
+}
+
+/// Planet's world is a different shape, and the rules that walk it — sight
+/// lines, movement, city work, borders — have to survive a map with no
+/// edges and twelve tiles that have five neighbours instead of six. A
+/// played game is the only honest test of that.
+#[test]
+fn a_game_plays_out_on_the_globe() {
+    let size = civvis::setup::MapSize::for_players(2);
+    let (width, height) = size.dimensions(civvis::setup::MapTopology::Planet);
+    let mut g = Game::new_with(civvis::game::GameOptions {
+        map_topology: civvis::setup::MapTopology::Planet,
+        // Exercise forty turns of globe geometry even when improved
+        // movement would enable an earlier culture/religious victory.
+        victory_conditions: civvis::game::VictoryConditions::parse("score").unwrap(),
+        ..civvis::game::GameOptions::new(2, width, height, 4_517, 40, 2)
+    });
+    assert_eq!(
+        g.map.tiles.len(),
+        civvis::sphere::Sphere::tiles_for(size.globe_frequency)
+    );
+    let mut ais = BasicAi::fleet(&g);
+    run_game(&mut g, &mut ais);
+    assert!(g.turn > 30, "the globe reached turn {}", g.turn);
+    assert!(g.cities.len() >= 2);
+    // Nothing fell off the world: every city, unit and owned tile is on a
+    // real tile of the sphere, and every tile is still surrounded.
+    for city in g.cities.values() {
+        assert!(g.map.tiles.contains_key(&city.pos));
+        assert_eq!(g.nbrs(city.pos).len(), 6, "a city sits on a hexagon");
+    }
+    for unit in g.units.values() {
+        assert!(g.map.tiles.contains_key(&unit.pos));
+    }
+    for (pos, _) in g.map.tiles.iter() {
+        let neighbors = g.nbrs(*pos);
+        assert!(matches!(neighbors.len(), 5 | 6), "{pos:?} is on an edge");
+    }
+}
+
+/// A saved globe has to come back a globe. The sphere's geometry is not in
+/// the save — it is a pure function of the subdivision — so what the file
+/// carries is which globe this was, and everything else is rebuilt.
+#[test]
+fn a_saved_globe_reloads_as_the_same_world() {
+    let size = civvis::setup::MapSize::for_players(2);
+    let (width, height) = size.dimensions(civvis::setup::MapTopology::Planet);
+    let g = Game::new_with(civvis::game::GameOptions {
+        map_topology: civvis::setup::MapTopology::Planet,
+        ..civvis::game::GameOptions::new(2, width, height, 8_812, 30, 2)
+    });
+    let restored: Game = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
+    assert_eq!(restored.map.topology, g.map.topology);
+    assert_eq!(restored.map.tiles.len(), g.map.tiles.len());
+    assert!(
+        restored.map.sphere().is_some(),
+        "the globe was rebuilt on load"
+    );
+    for (pos, _) in g.map.tiles.iter() {
+        assert_eq!(
+            *restored.nbrs(*pos),
+            *g.nbrs(*pos),
+            "{pos:?} kept its neighbours"
+        );
+    }
+    let far = *g.map.tiles.keys().last().unwrap();
+    let near = *g.map.tiles.keys().next().unwrap();
+    assert_eq!(restored.wdist(near, far), g.wdist(near, far));
+    // A save written before Planet existed has no topology at all, and is
+    // still the cylinder it always was.
+    let flat = Game::new(2, 44, 26, 8_812, 30, 2);
+    let mut raw = serde_json::to_value(&flat).unwrap();
+    assert!(
+        raw["map"]["topology"].is_null(),
+        "a cylinder writes no topology"
+    );
+    raw["map"].as_object_mut().unwrap().remove("topology");
+    let legacy: Game = serde_json::from_value(raw).unwrap();
+    assert_eq!(legacy.map.topology, civvis::world::Topology::Cylinder);
+    assert!(legacy.map.sphere().is_none());
+}
+
+/// A crowded spawn used to drop its city-state on the floor, so a request
+/// for twelve could seat as few as four and the game played nothing like
+/// the one that was asked for. Every seat also needs a distinct identity:
+/// the roster is indexed by seat, not by spawn.
+#[test]
+fn every_requested_city_state_is_seated_once() {
+    for seed in 7_300..7_312 {
+        let g = Game::new(8, 40, 24, seed, 5, 12);
+        let minors: Vec<&str> = g
+            .players
+            .iter()
+            .filter(|p| p.is_city_state())
+            .map(|p| p.civ.as_str())
+            .collect();
+        assert_eq!(minors.len(), 12, "seed {seed} seated {minors:?}");
+        let distinct: std::collections::BTreeSet<&str> = minors.iter().copied().collect();
+        assert_eq!(distinct.len(), minors.len(), "seed {seed} repeats a name");
+        // Stock Civ VI keeps starts four tiles apart.
+        let capitals: Vec<civvis::Pos> = g.cities.values().map(|c| c.pos).collect();
+        for (i, a) in capitals.iter().enumerate() {
+            for b in &capitals[i + 1..] {
+                assert!(g.wdist(*a, *b) >= 4, "seed {seed} crowds {a:?} and {b:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn city_states_stay_single() {
+    let mut g = Game::new(2, 28, 18, 2, 50, 3);
+    let minors: Vec<usize> = g
+        .players
+        .iter()
+        .filter(|p| p.is_city_state())
+        .map(|p| p.id)
+        .collect();
+    assert!(!minors.is_empty());
+    let mut ais = BasicAi::fleet(&g);
+    run_game(&mut g, &mut ais);
+    for pid in minors {
+        let founded = g
+            .cities
+            .values()
+            .filter(|c| c.original_owner == pid)
+            .count();
+        assert_eq!(founded, 1);
+    }
+}
+
+#[test]
+fn movement_range_and_move_to() {
+    let mut g = Game::new_full(2, 20, 14, 5, 60, 0, false);
+    let uid = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|id| g.units[id].kind == "warrior")
+        .unwrap();
+    let reach = g.reachable(uid);
+    assert!(!reach.is_empty());
+    let start = g.units[&uid].pos;
+    let far = *reach
+        .iter()
+        .max_by_key(|p| civvis::hex::distance(start, **p))
+        .unwrap();
+    g.apply(0, &Action::MoveTo { unit: uid, to: far }).unwrap();
+    assert_eq!(g.units[&uid].pos, far);
+}
+
+#[test]
+fn long_range_route_detours_around_obstacles() {
+    let mut g = solo_field_game();
+    let uid = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|id| g.units[id].kind == "warrior")
+        .unwrap();
+    let start = *g
+        .map
+        .tiles
+        .keys()
+        .find(|p| g.wdisk(**p, 3).len() == 37)
+        .unwrap();
+    let target = (start.0 + 3, start.1);
+
+    // Make a controlled open field, then block every greedy move that
+    // immediately reduces hex distance. A valid route must initially go
+    // sideways or backward around this wedge.
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = civvis::name!("plains");
+        tile.feature = None;
+    }
+    let mut g = teleport(&g, uid, start);
+    let direct: Vec<_> = g
+        .nbrs(start)
+        .into_iter()
+        .filter(|p| g.wdist(*p, target) < g.wdist(start, target))
+        .collect();
+    assert!(!direct.is_empty());
+    for p in direct {
+        g.map.tiles.get_mut(&p).unwrap().terrain = civvis::name!("mountain");
+    }
+
+    let step = g.route_step(uid, target, 0).expect("detour should exist");
+    assert!(g.wdist(step, target) >= g.wdist(start, target));
+    assert!(g.can_move(uid, step));
+    g.apply(
+        0,
+        &Action::Move {
+            unit: uid,
+            to: step,
+        },
+    )
+    .unwrap();
+    assert_eq!(g.units[&uid].pos, step);
+}
+
+/// A wall two tiles from the target with its only gap half the world
+/// away. The old 64-expansion search budget gave up on exactly this
+/// shape, leaving units parked in the pocket forever; the route must now
+/// walk the whole detour and actually arrive.
+#[test]
+fn route_finding_escapes_deep_local_minima() {
+    let mut g = Game::new_full(1, 40, 20, 17, 30, 0, false);
+    let uid = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|id| g.units[id].kind == "warrior")
+        .unwrap();
+    g.map.clear_rivers();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = civvis::name!("plains");
+        tile.feature = None;
+        tile.cliff_edges = [false; 6];
+    }
+    // Wall along row 10, gap only at column 39; unit and target sit
+    // adjacent to the wall's middle on opposite sides.
+    for col in 0..39 {
+        let pos = civvis::hex::offset_to_axial(col, 10);
+        g.map.tiles.get_mut(&pos).unwrap().terrain = civvis::name!("mountain");
+    }
+    let start = civvis::hex::offset_to_axial(20, 11);
+    let target = civvis::hex::offset_to_axial(20, 9);
+    let mut g = teleport(&g, uid, start);
+
+    let mut marched = 0;
+    while g.units[&uid].pos != target {
+        let here = g.units[&uid].pos;
+        let step = g
+            .route_step(uid, target, 0)
+            .expect("route around the wall exists");
+        assert_eq!(g.wdist(here, step), 1);
+        g = teleport(&g, uid, step);
+        marched += 1;
+        assert!(marched < 100, "route must converge on the target");
+    }
+    // The only opening is ~19 columns east; a real detour was taken.
+    assert!(marched > 30, "marched {marched} steps");
+}
+
+/// A target the unit's way of moving can never reach — another island
+/// before embarkation — must be refused, and refused cheaply: the cached
+/// connectivity regions answer without flooding the map per call.
+#[test]
+fn route_finding_refuses_disconnected_targets_until_a_bridge_appears() {
+    let mut g = solo_field_game();
+    let uid = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|id| g.units[id].kind == "warrior")
+        .unwrap();
+    g.map.clear_rivers();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = civvis::name!("coast");
+        tile.feature = None;
+        tile.cliff_edges = [false; 6];
+    }
+    let home = civvis::hex::offset_to_axial(3, 7);
+    let abroad = civvis::hex::offset_to_axial(15, 7);
+    g.map.tiles.get_mut(&home).unwrap().terrain = civvis::name!("plains");
+    g.map.tiles.get_mut(&abroad).unwrap().terrain = civvis::name!("plains");
+    let mut g = teleport(&g, uid, home);
+
+    assert_eq!(g.route_step(uid, abroad, 0), None);
+    assert_eq!(g.route_step(uid, abroad, 1), None);
+    let goals: std::collections::HashSet<civvis::Pos> = [abroad].into_iter().collect();
+    assert_eq!(g.route_step_to_any(uid, &goals), None);
+
+    // Carving a causeway must be seen the same turn: the region cache
+    // keys on the map epoch, not on end-of-turn bookkeeping.
+    for col in 4..15 {
+        let pos = civvis::hex::offset_to_axial(col, 7);
+        g.map.tiles.get_mut(&pos).unwrap().terrain = civvis::name!("plains");
+    }
+    let step = g
+        .route_step(uid, abroad, 0)
+        .expect("causeway opens the route");
+    assert_eq!(g.wdist(home, step), 1);
+    assert!(g.route_step_to_any(uid, &goals).is_some());
+}
+
+#[test]
+fn world_wraps_east_west() {
+    let g = Game::new_full(2, 20, 14, 5, 30, 0, false);
+    let a = civvis::hex::offset_to_axial(0, 4);
+    let b = civvis::hex::offset_to_axial(19, 4);
+    assert_eq!(g.wdist(a, b), 1);
+    assert!(g.nbrs(a).contains(&b));
+    assert_eq!(civvis::hex::canon((b.0 + 1, b.1), 20), a);
+}
+
+#[test]
+fn rivers_freshwater_embark_wonders() {
+    let g = Game::new_full(2, 24, 16, 3, 60, 0, false);
+    // rivers generate
+    assert!(g.map.tiles.values().any(|t| t.has_river()));
+    // embark gated on shipbuilding
+    let mut g2 = Game::new_full(2, 24, 16, 3, 60, 0, false);
+    let uid = g2.player_unit_ids(0)[0];
+    let coast = g2
+        .map
+        .tiles
+        .values()
+        .find(|t| {
+            t.terrain == "coast"
+                && civvis::hex::distance(t.pos, g2.units[&uid].pos) == 1
+                && g2.units_at(t.pos).is_empty()
+        })
+        .map(|t| t.pos);
+    if let Some(c) = coast {
+        // This assertion isolates embarkation. A generated cliff on the
+        // same coast is an independent, valid reason movement can fail.
+        let from = g2.units[&uid].pos;
+        g2.map.tiles.get_mut(&from).unwrap().cliff_edges = [false; 6];
+        g2.map.tiles.get_mut(&c).unwrap().cliff_edges = [false; 6];
+        assert!(!g2.can_move(uid, c));
+        g2.players[0].techs.insert(civvis::name!("shipbuilding"));
+        assert!(g2.can_move(uid, c));
+    }
+    // wonders are world-unique
+    assert!(g2.rules.wonders.contains_key("pyramids"));
+    let cid = {
+        let s = g2
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|id| g2.units[id].kind == "settler")
+            .unwrap();
+        g2.apply(0, &Action::FoundCity { unit: s }).unwrap();
+        g2.player_city_ids(0)[0]
+    };
+    let wonder_pos = g2.cities[&cid].owned_tiles[1];
+    g2.cities
+        .get_mut(&cid)
+        .unwrap()
+        .wonders
+        .insert(civvis::name!("pyramids"), wonder_pos);
+    g2.map.tiles.get_mut(&wonder_pos).unwrap().wonder = Some(civvis::name!("pyramids"));
+    assert!(g2.wonder_built("pyramids"));
+    g2.players[0].techs.insert(civvis::name!("masonry"));
+    assert!(!g2.can_produce(
+        0,
+        cid,
+        &civvis::game::Item::Wonder {
+            wonder: civvis::name!("pyramids"),
+            pos: wonder_pos,
+        }
+    ));
+}
+
+#[test]
+fn civ6_starting_research_and_farms_need_no_agriculture_tech() {
+    let mut g = Game::new_full(1, 20, 14, 29, 40, 0, false);
+
+    // Civ VI Ancient starts know no technologies. The five first-column
+    // technologies are immediately researchable; Agriculture is not a
+    // technology in Civ VI and must not inflate score or era progress.
+    assert!(g.players[0].techs.is_empty());
+    assert!(!g.rules.techs.contains_key("agriculture"));
+    let available: std::collections::BTreeSet<_> = g.available_techs(0).into_iter().collect();
+    assert_eq!(
+        available,
+        [
+            "animal_husbandry",
+            "astrology",
+            "mining",
+            "pottery",
+            "sailing",
+        ]
+        .into_iter()
+        .map(civvis::name::Name::new)
+        .collect()
+    );
+
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|id| g.units[id].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let cid = g.player_city_ids(0)[0];
+    let city_pos = g.cities[&cid].pos;
+    let farm_pos = g.cities[&cid]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|p| *p != city_pos)
+        .expect("city owns a ring tile");
+    {
+        let tile = g.map.tiles.get_mut(&farm_pos).unwrap();
+        tile.terrain = civvis::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.district = None;
+        tile.hills = false;
+    }
+    assert!(g
+        .valid_improvements(0, farm_pos)
+        .iter()
+        .any(|i| i == "farm"));
+
+    // Conjure a builder on the controlled owned tile, then exercise the
+    // real action path rather than only checking rules metadata.
+    let mut saved = serde_json::to_value(&g).unwrap();
+    let builder = saved["next_id"].as_u64().unwrap() as u32;
+    saved["next_id"] = serde_json::json!(builder + 1);
+    saved["units"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "id": builder, "type": "builder", "owner": 0,
+            "pos": [farm_pos.0, farm_pos.1], "hp": 100,
+            "moves_left": 2.0, "charges": 3,
+        }));
+    let mut g: Game = serde_json::from_value(saved).unwrap();
+    let housing_before = g.city_housing(&g.cities[&cid]);
+    g.apply(
+        0,
+        &Action::Improve {
+            unit: builder,
+            improvement: civvis::name!("farm"),
+        },
+    )
+    .unwrap();
+    assert_eq!(g.map.tiles[&farm_pos].improvement.as_deref(), Some("farm"));
+    assert_eq!(g.city_housing(&g.cities[&cid]), housing_before + 0.5);
+    assert_eq!(g.rules.improvements["pasture"].housing, 0.5);
+    assert_eq!(g.rules.improvements["plantation"].housing, 0.5);
+    assert_eq!(g.rules.improvements["camp"].housing, 0.5);
+    assert_eq!(g.rules.improvements["fishing_boats"].housing, 0.5);
+    assert_eq!(g.rules.improvements["mine"].housing, 0.0);
+}
+
+#[test]
+fn citizen_governor_meets_food_target_and_tracks_city_plan() {
+    let mut g = Game::new_full(1, 20, 14, 41, 40, 0, false);
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|id| g.units[id].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let cid = g.player_city_ids(0)[0];
+    let center = g.cities[&cid].pos;
+    let ring: Vec<_> = g.cities[&cid]
+        .owned_tiles
+        .iter()
+        .filter(|p| **p != center)
+        .copied()
+        .collect();
+    assert!(ring.len() >= 4);
+
+    // A controlled housing-capped city needs two food from its two worked
+    // tiles. It also has a culture option and a production option.
+    g.map.clear_rivers();
+    // Natural Wonders just outside the ownership ring can pay adjacent
+    // food into otherwise blank tiles. Remove that external input so the
+    // governor is choosing only among the three yields staged below.
+    for pos in g.wdisk(center, 2) {
+        g.map.tiles.get_mut(&pos).unwrap().feature = None;
+    }
+    for pos in g.cities[&cid].owned_tiles.clone() {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = civvis::name!("desert");
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.district = None;
+        tile.hills = false;
+    }
+    // The initial ownership ring can be smaller than the six adjacent
+    // tiles. Flatten every neighbor so an unowned coast or oasis cannot
+    // silently give this deliberately housing-capped fixture growth room.
+    for pos in g.nbrs(center) {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = civvis::name!("desert");
+        tile.feature = None;
+    }
+    g.map.tiles.get_mut(&ring[0]).unwrap().terrain = civvis::name!("grassland");
+    g.map.tiles.get_mut(&ring[1]).unwrap().hills = true;
+    g.map.tiles.get_mut(&ring[2]).unwrap().resource = Some(civvis::name!("silk"));
+    g.cities.get_mut(&cid).unwrap().pop = 2;
+
+    // Every playable civilization contributes priorities through its
+    // ruleset ability (city-states/custom civs retain the balanced base).
+    g.players[0].civ = "Kabul".to_string();
+    let balanced = g.citizen_strategy(cid).weights;
+    for (civ, food, production, gold, science, culture) in [
+        ("Rome", false, true, false, false, true),
+        ("Egypt", false, true, true, false, false),
+        ("Greece", false, false, false, false, true),
+        ("China", false, true, false, true, true),
+        ("Sumeria", false, true, true, false, false),
+        ("Aztec", true, true, true, false, false),
+        ("Nubia", true, true, false, false, false),
+        ("Scythia", true, true, false, false, false),
+    ] {
+        g.players[0].civ = civ.to_string();
+        let w = g.citizen_strategy(cid).weights;
+        assert_eq!(w.food > balanced.food, food, "{civ} food priority");
+        assert_eq!(
+            w.production > balanced.production,
+            production,
+            "{civ} production priority"
+        );
+        assert_eq!(w.gold > balanced.gold, gold, "{civ} gold priority");
+        assert_eq!(
+            w.science > balanced.science,
+            science,
+            "{civ} science priority"
+        );
+        assert_eq!(
+            w.culture > balanced.culture,
+            culture,
+            "{civ} culture priority"
+        );
+    }
+
+    g.players[0].civ = "Greece".to_string();
+    let greek = g.city_citizen_plan(cid);
+    assert_eq!(greek.worked_tiles.len(), 2);
+    let collected_food = 2.0
+        + greek
+            .worked_tiles
+            .iter()
+            .map(|p| g.rules.tile_yields(&g.map.tiles[p]).food)
+            .sum::<f64>();
+    assert!(collected_food + 1e-9 >= greek.strategy.food_target);
+    assert!(
+        greek.worked_tiles.contains(&ring[0]),
+        "food safety tile not worked"
+    );
+    assert!(
+        greek.worked_tiles.contains(&ring[2]),
+        "Greece should favor culture"
+    );
+
+    // The identical city under Nubia keeps the food tile but switches its
+    // discretionary citizen from culture to production.
+    g.players[0].civ = "Nubia".to_string();
+    let nubian = g.city_citizen_plan(cid);
+    assert!(nubian.worked_tiles.contains(&ring[0]));
+    assert!(
+        nubian.worked_tiles.contains(&ring[1]),
+        "Nubia should favor production"
+    );
+    assert!(!nubian.worked_tiles.contains(&ring[2]));
+
+    let before = g.citizen_strategy(cid);
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .queue
+        .push(civvis::game::Item::Wonder {
+            wonder: civvis::name!("pyramids"),
+            pos: ring[3],
+        });
+    let wonder = g.citizen_strategy(cid);
+    assert_eq!(wonder.focus, "wonder");
+    assert!(wonder.weights.production > before.weights.production);
+
+    // A Civ VI Granary supplies exactly +1 Food. That frees one citizen
+    // for a strategic job, while the other still covers food consumption.
+    g.edit_rules().buildings.get_mut("granary").unwrap().housing = 0.0;
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(civvis::name!("granary"));
+    let fed_by_infrastructure = g.city_citizen_plan(cid);
+    assert!(fed_by_infrastructure.worked_tiles.contains(&ring[0]));
+    assert!(fed_by_infrastructure.worked_tiles.contains(&ring[1]));
+
+    let observed = civvis::obs::observation(&g, 0);
+    let city = observed["cities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == serde_json::json!(cid))
+        .unwrap();
+    assert_eq!(city["citizens"]["focus"], "wonder");
+    assert_eq!(
+        city["citizens"]["worked_tiles"].as_array().unwrap().len(),
+        2
+    );
+
+    // Building slots turn specialty-district yields into real citizen
+    // jobs. The governor compares them directly with tiles and exposes
+    // the assignment in observations.
+    g.map.tiles.get_mut(&ring[1]).unwrap().hills = false;
+    g.map.tiles.get_mut(&ring[2]).unwrap().resource = None;
+    g.map.tiles.get_mut(&ring[3]).unwrap().district = Some(civvis::name!("campus"));
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .districts
+        .insert(civvis::name!("campus"), ring[3]);
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(civvis::name!("library"));
+    g.players[0].civ = "China".to_string();
+    g.cities.get_mut(&cid).unwrap().queue.clear();
+    let specialist_plan = g.city_citizen_plan(cid);
+    assert_eq!(specialist_plan.specialists, vec!["campus"]);
+    assert_eq!(specialist_plan.worked_tiles, vec![ring[0]]);
+
+    let observed = civvis::obs::observation(&g, 0);
+    let city = observed["cities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|city| city["id"] == serde_json::json!(cid))
+        .unwrap();
+    assert_eq!(
+        city["citizens"]["specialists"],
+        serde_json::json!(["campus"])
+    );
+}
+
+#[test]
+fn religion() {
+    let mut g = Game::new_full(2, 24, 16, 9, 200, 0, false);
+    let s = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|id| g.units[id].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: s }).unwrap();
+    let cid = g.player_city_ids(0)[0];
+    // pantheon at 25 faith; beliefs are exclusive
+    assert!(g
+        .apply(
+            0,
+            &Action::ChoosePantheon {
+                belief: civvis::name!("fertility_rites")
+            }
+        )
+        .is_err());
+    g.players[0].faith = 30.0;
+    g.apply(
+        0,
+        &Action::ChoosePantheon {
+            belief: civvis::name!("fertility_rites"),
+        },
+    )
+    .unwrap();
+    assert!(g
+        .apply(
+            0,
+            &Action::ChoosePantheon {
+                belief: civvis::name!("divine_spark")
+            }
+        )
+        .is_err());
+    // prophet + holy site founds a religion with exclusive beliefs
+    let dpos = g.cities[&cid]
+        .owned_tiles
+        .iter()
+        .find(|p| **p != g.cities[&cid].pos)
+        .cloned()
+        .unwrap();
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .districts
+        .insert(civvis::name!("holy_site"), dpos);
+    g.players[0].prophet_pending = true;
+    g.apply(
+        0,
+        &Action::FoundReligion {
+            follower: civvis::name!("choral_music"),
+            founder: civvis::name!("tithe"),
+            third: None,
+            city: None,
+        },
+    )
+    .unwrap();
+    assert!(g.players[0].religion.is_some());
+    // the holy city converts instantly
+    assert_eq!(
+        g.city_religion(&g.cities[&cid]),
+        g.players[0].religion.as_deref()
+    );
+    // follower belief: +2 culture with a shrine in a following city
+    let before = g.city_yields(cid).culture;
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(civvis::name!("shrine"));
+    let after = g.city_yields(cid).culture;
+    assert!((after - before - 2.0).abs() < 1e-9);
+    // missionary spread converts a foreign city
+    let religion = g.players[0].religion.clone().unwrap();
+    let s1 = g
+        .player_unit_ids(1)
+        .into_iter()
+        .find(|id| g.units[id].kind == "settler")
+        .unwrap();
+    let mut g = {
+        // second civ founds far away
+        let far = g
+            .map
+            .tiles
+            .values()
+            .find(|t| {
+                g.wdist(t.pos, g.cities[&cid].pos) >= 6
+                    && !g.rules.is_water(t)
+                    && g.rules.is_passable(t)
+                    && g.units_at(t.pos).is_empty()
+                    && g.cities.values().all(|c| g.wdist(t.pos, c.pos) >= 4)
+            })
+            .map(|t| t.pos)
+            .unwrap();
+        let mut v = serde_json::to_value(&g).unwrap();
+        for u in v["units"].as_array_mut().unwrap() {
+            if u["id"] == serde_json::json!(s1) {
+                u["pos"] = serde_json::json!([far.0, far.1]);
+            }
+        }
+        let g2: Game = serde_json::from_value(v).unwrap();
+        g2
+    };
+    g.apply(0, &Action::EndTurn).unwrap();
+    g.apply(1, &Action::FoundCity { unit: s1 }).unwrap();
+    let their = g.player_city_ids(1)[0];
+    assert_eq!(g.city_religion(&g.cities[&their]), None);
+    let (mut g, m) = conjure(&g, "missionary", g.cities[&their].pos);
+    g.units.get_mut(&m).unwrap().charges = 3;
+    g.apply(1, &Action::EndTurn).unwrap();
+    g.apply(0, &Action::Spread { unit: m }).unwrap();
+    assert_eq!(g.city_religion(&g.cities[&their]), Some(religion.as_str()));
+    // every major majority-following → religious victory
+    assert_eq!(g.winner, Some(0));
+    assert_eq!(g.victory_type.as_deref(), Some("religious"));
+}
+
+#[test]
+fn great_people() {
+    let mut g = Game::new_full(2, 24, 16, 9, 200, 0, false);
+    let s = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|id| g.units[id].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: s }).unwrap();
+    let cid = g.player_city_ids(0)[0];
+    let dpos = g.cities[&cid]
+        .owned_tiles
+        .iter()
+        .find(|p| **p != g.cities[&cid].pos)
+        .cloned()
+        .unwrap();
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .districts
+        .insert(civvis::name!("campus"), dpos);
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(civvis::name!("library"));
+    // campus (+1) + library (+1) scientist points per turn
+    let round = |g: &mut Game| {
+        g.apply(0, &Action::EndTurn).unwrap();
+        while g.current != 0 {
+            let cur = g.current;
+            g.apply(cur, &Action::EndTurn).unwrap();
+        }
+    };
+    round(&mut g);
+    let pts = *g.players[0].gpp.get("scientist").unwrap();
+    assert!(
+        (pts - 2.0).abs() < 1e-9,
+        "expected 2 scientist gpp, got {pts}"
+    );
+    // ⚠ #2377 filled in Gathering Storm's other Classical Great Scientists
+    // (Aryabhata, Euclid, Zhang Heng). `current_great_person` offers the
+    // lowest era first and breaks ties alphabetically, so retire the rest
+    // of the Classical bench: this test is about Hypatia's free Library
+    // being a no-op in a city that has one, and about the market then
+    // stepping to the next *era*, not about her place in the queue.
+    let classical_bench: Vec<String> = g
+        .rules
+        .great_people
+        .iter()
+        .filter(|(id, spec)| spec.kind == "scientist" && spec.era == 1 && id.as_str() != "hypatia")
+        .map(|(id, _)| id.to_string())
+        .collect();
+    g.retired_great_people.extend(classical_bench);
+    let hypatia_cost = g.gp_cost(0, "scientist");
+    // An Ancient world charges nobody for being ahead of it.
+    assert_eq!(hypatia_cost, 60.0);
+    // Reaching the threshold auto-claims Hypatia. Because this Campus
+    // already has a Library, her instant building is a no-op while her
+    // permanent +1 Science to Libraries still applies.
+    g.players[0]
+        .gpp
+        .insert("scientist".to_string(), hypatia_cost - 1.0);
+    let mut boosts = g.players[0].boosted_techs.clone();
+    let science_before = g.city_yields(cid).science;
+    round(&mut g);
+    assert_eq!(g.players[0].gp_claimed.get("scientist"), Some(&1));
+    // Any Great Scientist boosts Education, and hers brings no other.
+    boosts.insert(civvis::name!("education"));
+    assert_eq!(g.players[0].boosted_techs, boosts);
+    assert!((g.city_yields(cid).science - science_before - 1.0).abs() < 1e-9);
+    // The global market advances to the next named Scientist rather than
+    // fabricating a generic doubled threshold, at the next Scientist's own
+    // base price. Abu al-Qasim al-Zahrawi is the first Medieval Scientist the
+    // shipped game offers; before the era chain was filled in the market
+    // skipped an era to Newton.
+    assert_eq!(
+        g.current_great_person("scientist").unwrap().0,
+        "abu_al_qasim_al_zahrawi"
+    );
+    assert_eq!(g.gp_cost(0, "scientist"), 120.0);
+}
+
+#[test]
+fn loyalty_governors_congress() {
+    let mut g = Game::new_full(2, 26, 16, 9, 300, 1, false);
+    let s = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|id| g.units[id].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: s }).unwrap();
+    let cid = g.player_city_ids(0)[0];
+    assert_eq!(g.cities[&cid].loyalty, 100.0);
+    // governor titles come from civic milestones
+    assert_eq!(g.governor_titles(0), 0);
+    g.players[0].civics.insert(civvis::name!("state_workforce"));
+    assert_eq!(g.governor_titles(0), 1);
+    g.apply(0, &Action::AssignGovernor { city: cid }).unwrap();
+    assert!(g.apply(0, &Action::AssignGovernor { city: cid }).is_err());
+    // amenity bonus from the governor
+    assert!(g.players[0].governors.contains(&cid));
+    let round = |g: &mut Game| {
+        let first = g.current;
+        g.apply(first, &Action::EndTurn).unwrap();
+        while g.current != first && g.winner.is_none() {
+            let current = g.current;
+            g.apply(current, &Action::EndTurn).unwrap();
+        }
+    };
+    // World Congress: a Medieval session opens on turn 30, accepts
+    // outcome-and-target ballots for that round, then enacts the result.
+    g.world_era = 2;
+    g.turn = 29; // wraps to 30 after a full round
+    let minor = g
+        .players
+        .iter()
+        .find(|p| p.is_city_state())
+        .map(|p| p.id)
+        .unwrap();
+    g.players[0].envoys = vec![(minor, 3)];
+    round(&mut g);
+    assert!(g.congress.is_some());
+    let (resolution, choice) = {
+        let resolution = &g.congress.as_ref().unwrap().resolutions[0];
+        (resolution.id.clone(), resolution.choices[0].clone())
+    };
+    g.apply(
+        0,
+        &Action::CongressVote {
+            resolution: Name::new(&resolution),
+            choice,
+            votes: 1,
+        },
+    )
+    .unwrap();
+    round(&mut g);
+    assert_eq!(g.players[0].dvp, 1);
+    // At the Modern-era World Leader resolution, 20 points wins.
+    g.players[0].dvp = 18;
+    g.world_era = 5;
+    g.turn = 59;
+    round(&mut g);
+    g.apply(
+        0,
+        &Action::CongressVote {
+            resolution: civvis::name!("world_leader"),
+            choice: "A:0".to_string(),
+            votes: 1,
+        },
+    )
+    .unwrap();
+    round(&mut g);
+    assert_eq!(g.winner, Some(0));
+    assert_eq!(g.victory_type.as_deref(), Some("diplomatic"));
+}
+
+#[test]
+fn leaders_present_and_uniques_gated() {
+    let g = Game::new_full(8, 40, 24, 3, 60, 0, false);
+    // every playable civ has a leader and ability defined
+    for name in civvis::game::CIV_NAMES {
+        let spec = g
+            .rules
+            .civs
+            .get(name)
+            .unwrap_or_else(|| panic!("no leader data for {name}"));
+        assert!(!spec.leader.is_empty());
+        assert!(!spec.ability.is_empty());
+        if let Some(uu) = &spec.unique_unit {
+            let us = &g.rules.units[uu];
+            assert_eq!(
+                us.unique_to.as_deref(),
+                Some(name),
+                "{uu} unique_to mismatch"
+            );
+        }
+    }
+    // this game's eight majors take the head of the roster in order:
+    // 0 Rome .. 7 Scythia. The seats past them are city-states, which are
+    // not seated from the roster at all.
+    let majors = g.players.iter().filter(|p| !p.is_minor).count();
+    assert_eq!(majors, 8);
+    for (i, name) in civvis::game::CIV_NAMES.iter().take(majors).enumerate() {
+        assert_eq!(&g.players[i].civ, name);
+    }
+    // unique units: only their civ builds them; the base is blocked
+    let mut g = g;
+    let greece = 2;
+    let s = g
+        .player_unit_ids(greece)
+        .into_iter()
+        .find(|id| g.units[id].kind == "settler")
+        .unwrap();
+    // clear the current player gate for direct checks
+    g.players[greece]
+        .techs
+        .insert(civvis::name!("bronze_working"));
+    while g.current != greece {
+        let cur = g.current;
+        g.apply(cur, &Action::EndTurn).unwrap();
+    }
+    g.apply(greece, &Action::FoundCity { unit: s }).unwrap();
+    let cid = g.player_city_ids(greece)[0];
+    use civvis::game::Item;
+    assert!(g.can_produce(
+        greece,
+        cid,
+        &Item::Unit {
+            unit: civvis::name!("hoplite")
+        }
+    ));
+    assert!(!g.can_produce(
+        greece,
+        cid,
+        &Item::Unit {
+            unit: civvis::name!("spearman")
+        }
+    ));
+    assert!(!g.can_produce(
+        greece,
+        cid,
+        &Item::Unit {
+            unit: civvis::name!("legion")
+        }
+    ));
+    // Greece: Plato's Republic grants an extra wildcard slot
+    g.players[greece]
+        .civics
+        .insert(civvis::name!("code_of_laws"));
+    g.apply(
+        greece,
+        &Action::Government {
+            government: civvis::name!("chiefdom"),
+        },
+    )
+    .unwrap();
+    let slots = g.gov_slots(greece);
+    assert_eq!(slots.wildcard, 1); // chiefdom normally has none
+
+    // China adds ten points to the base boost percentage.
+    let china = 3;
+    assert!(g.has_ability(china, "dynastic_cycle"));
+    g.players[china]
+        .boosted_techs
+        .insert(civvis::name!("pottery"));
+    while g.current != china {
+        let cur = g.current;
+        g.apply(cur, &Action::EndTurn).unwrap();
+    }
+    g.apply(
+        china,
+        &Action::Research {
+            tech: civvis::name!("pottery"),
+        },
+    )
+    .unwrap();
+    assert_eq!(g.tech_cost("pottery"), 25.0);
+    assert_eq!(g.players[china].research_progress, 12.0);
+    // Rome: founded cities start with a free monument
+    let rome = 0;
+    let s = g
+        .player_unit_ids(rome)
+        .into_iter()
+        .find(|id| g.units[id].kind == "settler")
+        .unwrap();
+    while g.current != rome {
+        let cur = g.current;
+        g.apply(cur, &Action::EndTurn).unwrap();
+    }
+    g.apply(rome, &Action::FoundCity { unit: s }).unwrap();
+    let rc = g.player_city_ids(rome)[0];
+    assert!(g.cities[&rc].buildings.iter().any(|b| b == "monument"));
+}
+
+#[test]
+fn all_leaders_full_game() {
+    // all 8 leaders in one headless game, played to a decision
+    let mut g = Game::new(8, 40, 24, 21, 150, 2);
+    let mut ais = BasicAi::fleet(&g);
+    run_game(&mut g, &mut ais);
+    assert!(g.winner.is_some());
+    assert!(g.victory_type.is_some());
+}
+
+#[test]
+fn serialization_roundtrip() {
+    let mut g = Game::new(2, 18, 12, 4, 25, 1);
+    let mut ais = BasicAi::fleet(&g);
+    run_game(&mut g, &mut ais);
+    let j = serde_json::to_value(&g).unwrap();
+    let g2: Game = serde_json::from_value(j.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&g2).unwrap(), j);
+}
+
+#[test]
+fn spectator_city_detail_is_seat_stable() {
+    let mut g = Game::new(2, 18, 12, 4, 25, 1);
+    let mut ais = BasicAi::fleet(&g);
+    run_game(&mut g, &mut ais);
+    // spectator frames rotate the observed seat every step; city detail
+    // (queue, production) must be present from every seat or the GUI's
+    // bars blink as the seat changes
+    for pid in 0..2 {
+        let o = civvis::obs::observation_spectator(&g, pid);
+        let cities = o["cities"].as_array().unwrap();
+        assert!(!cities.is_empty());
+        for c in cities {
+            assert!(
+                c.get("queue").is_some(),
+                "city {} lacks detail from seat {pid}",
+                c["name"]
+            );
+        }
+        // the fog-of-war view keeps detail private to the observer
+        let o = civvis::obs::observation(&g, pid);
+        for c in o["cities"].as_array().unwrap() {
+            if c["owner"].as_u64() != Some(pid as u64) {
+                assert!(c.get("queue").is_none());
+            }
+        }
+    }
+}
+
+#[test]
+fn spectator_frames_skip_human_only_reachable_pathfinding() {
+    let g = Game::new(1, 18, 12, 41, 25, 0);
+    let uid = g.player_unit_ids(0)[0];
+
+    let human = civvis::obs::observation(&g, 0);
+    let human_unit = human["units"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|unit| unit["id"].as_u64() == Some(uid as u64))
+        .unwrap();
+    assert!(human_unit["reachable"].is_array());
+    assert!(human_unit["reach_steps"].is_array());
+
+    let spectator = civvis::obs::observation_spectator(&g, 0);
+    let spectator_unit = spectator["units"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|unit| unit["id"].as_u64() == Some(uid as u64))
+        .unwrap();
+    assert!(spectator_unit.get("reachable").is_none());
+    assert!(spectator_unit.get("reach_steps").is_none());
+}
+
+/// Every advertised step must stay inside the advertised range: its
+/// origin is the unit's own tile or a reachable one, its target is
+/// reachable (a step never leads out of the range), and the unit's own
+/// tile offers at least one outgoing step whenever it can move at all.
+#[test]
+fn reach_steps_agree_with_reachable() {
+    let g = Game::new(2, 18, 12, 41, 25, 0);
+    let mut units_with_moves = 0;
+    for &uid in &g.player_unit_ids(0) {
+        let unit = &g.units[&uid];
+        let reachable = g.reachable(uid);
+        let steps = g.reach_steps(uid);
+        let mut region: std::collections::BTreeSet<civvis::Pos> =
+            reachable.iter().copied().collect();
+        region.insert(unit.pos);
+        for (from, to) in &steps {
+            assert!(region.contains(from), "step from {from:?} outside range");
+            assert!(region.contains(to), "step to {to:?} outside range");
+            assert_ne!(from, to, "a step crosses an edge");
+        }
+        if !reachable.is_empty() {
+            units_with_moves += 1;
+            assert!(
+                steps.iter().any(|(from, _)| *from == unit.pos),
+                "a unit with reachable tiles offers no step off its own tile"
+            );
+        }
+    }
+    assert!(
+        units_with_moves > 0,
+        "the opening roster has a movable unit"
+    );
+}
+
+#[test]
+fn action_protocol_json() {
+    let a: Action = serde_json::from_str(r#"{"type": "move", "unit": 3, "to": [1, -2]}"#).unwrap();
+    match a {
+        Action::Move { unit, to } => {
+            assert_eq!(unit, 3);
+            assert_eq!(to, (1, -2));
+        }
+        _ => panic!("wrong variant"),
+    }
+    let e = serde_json::to_string(&Action::EndTurn).unwrap();
+    assert_eq!(e, r#"{"type":"end_turn"}"#);
+
+    let promotion: Action =
+        serde_json::from_str(r#"{"type":"promote","unit":7,"promotion":"battlecry"}"#).unwrap();
+    assert!(matches!(
+        promotion,
+        Action::Promote { unit: 7, ref promotion } if promotion == "battlecry"
+    ));
+    assert_eq!(
+        serde_json::to_string(&Action::EncampmentStrike {
+            city: 4,
+            target: (2, -1),
+        })
+        .unwrap(),
+        r#"{"type":"encampment_strike","city":4,"target":[2,-1]}"#
+    );
+}
