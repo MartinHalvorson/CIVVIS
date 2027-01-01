@@ -3257,6 +3257,21 @@ def check_first_branch_hints(bar: Bar) -> None:
     rail = f"document.querySelector('{LANE} .dbg-rail').style.maxWidth"
     bar.ev(f"{rail} = '242px', engine.breaks = [], engine.wait = 8, debugTravelKnown = false, render(engineState()), true")
     assert travel_said(bar)["clear"] and travel_said(bar)["under"] == "travel"
+    # Check every marker position, including those just short of halfway,
+    # where neither side can fit the usual padding on this rail.
+    collisions = bar.ev("""(() => {
+        const lane = debugLanes[""], model = debugLaneModels[""], bad = [];
+        const rail = lane.input.closest(".dbg-rail").getBoundingClientRect();
+        for (let turn = model.lo; turn <= model.hi; turn++) {
+            debugDrawLane("", {...model, turn});
+            const call = lane.travel.getBoundingClientRect(), mark = lane.pill.getBoundingClientRect();
+            if (!call.width || call.left < rail.left || call.right > rail.right ||
+                (call.left <= mark.right && call.right >= mark.left)) bad.push(turn);
+        }
+        debugDrawLane("", model);
+        return bad;
+    })()""")
+    assert not collisions, collisions
     bar.click(".dbg-travel i:last-child")
     bar.until("debugRunning && debugGoal === 50", "a click requests turn 50")
     assert bar.ev(suggested) == []

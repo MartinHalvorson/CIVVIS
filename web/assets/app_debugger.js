@@ -2430,12 +2430,10 @@ function debugDrawLane(key, model) {
     blocks.push([along(era.turn) + 2, along(era.turn) + 6 + debugNameWidth(debugEraName(era))]);
   if (half && tree.forked) blocks.push([along(tree.turn), along(tree.turn) + DEBUG_TREE.run]);
   const callTravel = !!(lane.travel && !debugTravelKnown && model.travel);
-  const travelNoRoom = travel > 0 && travel < 150;
   const travelShort = travel > 0 && travel < 570;
   if (lane.travel) {
     const call = lane.travel;
     if (!call.classList.contains("dbg-travel-gone")) call.hidden = !callTravel;
-    call.classList.toggle("dbg-no-room", travelNoRoom);
     if (callTravel) {
       // Place the button at turn 50, shifting just enough to clear the marker
       // and the ends of the rail. A split or a game past that turn keeps the
@@ -2445,16 +2443,20 @@ function debugDrawLane(key, model) {
       call.setAttribute("aria-hidden", String(!guide));
       call.classList.toggle("dbg-short", travelShort);
       const from = along(shown ?? model.turn), halfWidth = travelShort ? 46 : 96;
-      const ahead = from + halfWidth + 32, behind = from - halfWidth - 32;
-      const target = guide ? along(DEBUG_TRAVEL_TURN) : (from + (from <= travel / 2 ? travel : 0)) / 2;
-      const right = travel - halfWidth + 12, left = halfWidth - 12;
-      const mid = ahead <= right && (target >= from || behind < left)
-        ? Math.min(right, Math.max(ahead, target)) : Math.max(left, Math.min(behind, target));
+      // The slider ends 18px inside the rail. When the marker is near the
+      // middle, use the longer side even if the usual gap has to shrink.
+      const left = halfWidth - 16, right = travel - left, gap = halfWidth + 32;
+      const ahead = from <= travel / 2 || (guide && from + gap <= right);
+      const target = guide ? along(DEBUG_TRAVEL_TURN) : (from + (ahead ? travel : 0)) / 2;
+      const mid = ahead ? Math.min(right, Math.max(from + gap, target))
+        : Math.max(left, Math.min(from - gap, target));
+      const noRoom = travel > 0 && (travel < 150 || Math.abs(mid - from) < halfWidth + 25);
+      call.classList.toggle("dbg-no-room", noRoom);
+      lane.box.classList.toggle("dbg-has-travel-short", travelShort && !noRoom);
       debugPlace(call, `left:${18 + mid}px`);
       if (!travelShort) blocks.push([mid - halfWidth, mid + halfWidth]);
-    }
+    } else lane.box.classList.remove("dbg-has-travel-short");
   }
-  lane.box.classList.toggle("dbg-has-travel-short", callTravel && !travelNoRoom && travelShort);
   debugDrawn(lane.by, debugStretchMarkup(model, at, travel, blocks.sort((one, other) => one[0] - other[0]), model.free !== false));
   lane.box.classList.toggle("dbg-thinned", !!model.kept);
   const kept = model.kept ? `${lo}:${hi}:${model.turns.join()}` : "";
