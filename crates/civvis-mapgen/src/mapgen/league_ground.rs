@@ -16,6 +16,7 @@ use super::shipped::Grid;
 use crate::name::Name;
 use crate::rng::Rng;
 use crate::rules::Rules;
+use crate::shared_sort::SharedSort;
 use crate::world::{Tile, WorldMap};
 use crate::Pos;
 
@@ -44,7 +45,7 @@ pub(super) fn break_clumps(wm: &mut WorldMap, mountain_terrain: &mut BTreeMap<Po
         (5, |m| (0..6).any(|d| m[d] && m[(d + 1) % 6])),
     ];
     let mut order: Vec<Pos> = mountain_terrain.keys().copied().collect();
-    order.sort_by_key(|&pos| {
+    order.sort_by_key_shared(|&pos| {
         let (col, row) = crate::hex::axial_to_offset(pos.0, pos.1);
         (row, col)
     });
