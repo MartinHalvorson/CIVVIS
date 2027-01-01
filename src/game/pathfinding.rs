@@ -1486,7 +1486,6 @@ impl Game {
             }
         };
         let terms = self.step_terms(unit);
-        let pays_the_shore = terms.amphibious <= 0.0 && !terms.ignores_shores;
         let aboard = |pos: Pos| position(&self.map.tiles[&pos]).embarked;
         let mut left = unit.moves_left;
         let mut turn = 0u32;
@@ -1500,7 +1499,7 @@ impl Game {
             }
             // As the search counts it ([`Game::quickest_road`]): going aboard or
             // ashore is paid for out of what the unit would have there.
-            left = if pays_the_shore && aboard(from) != aboard(pos) {
+            left = if terms.cut_at_the_shore && aboard(from) != aboard(pos) {
                 (left.min(whole(pos)) - cost).max(0.0)
             } else {
                 (left - cost).max(0.0).min(whole(pos))
@@ -2852,8 +2851,7 @@ impl Game {
                                     }
                                 };
                                 let preclamp_embark = source.embarked != destination.embarked
-                                    && terms.amphibious <= 0.0
-                                    && !terms.ignores_shores;
+                                    && terms.cut_at_the_shore;
                                 let new_rem = if preclamp_embark {
                                     (rem.min(dest_max) - cost).max(0.0)
                                 } else {
@@ -3106,9 +3104,8 @@ impl Game {
                                     f(destination)
                                 }
                             };
-                            let preclamp_embark = source.embarked != destination.embarked
-                                && terms.amphibious <= 0.0
-                                && !terms.ignores_shores;
+                            let preclamp_embark =
+                                source.embarked != destination.embarked && terms.cut_at_the_shore;
                             let new_rem = if preclamp_embark {
                                 (rem.min(dest_max) - cost).max(0.0)
                             } else {
@@ -3351,9 +3348,8 @@ impl Game {
                             f(destination)
                         }
                     };
-                    let preclamp_embark = source.embarked != destination.embarked
-                        && terms.amphibious <= 0.0
-                        && !terms.ignores_shores;
+                    let preclamp_embark =
+                        source.embarked != destination.embarked && terms.cut_at_the_shore;
                     let new_rem = if preclamp_embark {
                         (rem.min(dest_max) - cost).max(0.0)
                     } else {
@@ -6053,9 +6049,8 @@ impl Game {
                         f(destination)
                     }
                 };
-                let preclamp_embark = source.embarked != destination.embarked
-                    && terms.amphibious <= 0.0
-                    && !terms.ignores_shores;
+                let preclamp_embark =
+                    source.embarked != destination.embarked && terms.cut_at_the_shore;
                 let new_rem = if preclamp_embark {
                     (rem.min(dest_max) - cost).max(0.0)
                 } else {

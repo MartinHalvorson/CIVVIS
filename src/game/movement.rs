@@ -1587,6 +1587,26 @@ impl Game {
         self.player_has_ability_slow(pid, "mana")
     }
 
+    /// Whether going aboard or ashore first cuts the Movement `unit` has left to
+    /// its full Movement on the other side, and only then charges the step.
+    ///
+    /// Everybody who pays for the shore is cut, and so are Norway's units, who do
+    /// not pay: 90 of 90 landings and 29 of 29 boardings in recorded games, 24 of
+    /// which tell the two rules apart. Phoenicia's Settlers land with the 2 extra
+    /// they have at sea (8 of 8). Too few recordings show the others who land for
+    /// free (Redcoats, Indonesia's religious units, the Amphibious promotion), so
+    /// they stay as they were. `docs/FIDELITY.md`, "Going aboard or ashore".
+    #[inline]
+    fn cut_at_the_shore(
+        &self,
+        unit: &Unit,
+        tables: &MovementTables,
+        amphibious: f64,
+        ignores_shores: bool,
+    ) -> bool {
+        amphibious <= 0.0 && (!ignores_shores || self.player_has_knarr(unit.owner, tables))
+    }
+
     fn step_terms_with_tables(&self, unit: &Unit, tables: &MovementTables) -> StepTerms {
         let profiles = &self.memo.movement;
         if let Some(terms) = profiles.peek(&unit.id).and_then(|profile| profile.step) {
@@ -1594,6 +1614,10 @@ impl Game {
         }
         let names = movement_names();
         let uflags = tables.unit_flags(unit.kind);
+        let amphibious = MovementTables::promo_sum(&tables.promo_amphibious, &unit.promotions);
+        let ignores_shores = ((uflags & MOV_U_EMBARKS) != 0 || unit.host_embarked.is_some())
+            && (MovementTables::promo_sum(&tables.promo_ignore_shores, &unit.promotions) > 0.0
+                || self.unit_ignores_shores(unit, tables));
         let terms = StepTerms {
             religious_flat_movement: (uflags & MOV_U_RELIGIOUS) != 0
                 && self.own_religion_effect(unit.owner, names.religious_flat_movement) > 0.0,
@@ -1608,10 +1632,9 @@ impl Game {
             hills_move_cost: tables.unit_hills_move_cost(unit.kind)
                 + MovementTables::promo_sum(&tables.promo_hills_move_cost, &unit.promotions)
                 + self.unit_hills_move_cost_from_modifiers(unit),
-            amphibious: MovementTables::promo_sum(&tables.promo_amphibious, &unit.promotions),
-            ignores_shores: ((uflags & MOV_U_EMBARKS) != 0 || unit.host_embarked.is_some())
-                && (MovementTables::promo_sum(&tables.promo_ignore_shores, &unit.promotions) > 0.0
-                    || self.unit_ignores_shores(unit, tables)),
+            amphibious,
+            ignores_shores,
+            cut_at_the_shore: self.cut_at_the_shore(unit, tables, amphibious, ignores_shores),
         };
         if let Some(mut profiles) = profiles.entries() {
             profiles.entry(unit.id).or_default().step = Some(terms);
@@ -2529,7 +2552,7 @@ impl Game {
         self.formation_moves_at(&self.units[&uid], pos)
     }
 
-    #[inline]
+    #[cfg(test)]
     pub(super) fn unit_ignores_embark_disembark_cost(&self, unit: &Unit) -> bool {
         let tables = movement_tables(&self.rules);
         let uflags = tables.unit_flags(unit.kind);
