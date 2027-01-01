@@ -17,7 +17,7 @@ jobs:
       matrix:
         line: [1]
         # With the audit on every kept number is worked out again and compared.
-        half: [{seed: 63, audit: 0}, {seed: 64, audit: 1}]
+        half: [{seed: 65, audit: 0}, {seed: 66, audit: 1}]
     env:
       CARGO_INCREMENTAL: 0
     steps:
