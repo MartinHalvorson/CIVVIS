@@ -43,6 +43,21 @@ Steam Workshop subscription, with no external app required.
 | **Built-in tools, victory threat alerts & offline Your Elo** | **Independent AI bonuses (zero-bonus Prince to Deity+2)** |
 | ![Built-in tools, victory threat alerts, and offline Your Elo](workshop_gallery/05-in-game-tools-and-alerts.jpg) | ![Independent AI bonuses from zero-bonus Prince to Deity+2](workshop_gallery/06-independent-ai-bonuses.jpg) |
 
+### Version 21 in Single Player
+
+* Opponents need far less memory. In version 20 two new fields made Lua resize
+  each opponent's memory to the next power of two, 128 MB where 63 to 69 MB are
+  enough. In one Large game with nine opponents on Windows, all Lua memory of
+  the game fell from about 1,670 to 1,280 MB at turn 100.
+* Loading a save no longer prepares a planner for opponents who are already
+  defeated. One who is liberated later gets it back with the same strategy.
+* With Heroes & Legends, a plan made ahead no longer sends a Hero away from the
+  work that the mod gives it.
+* A plan that an opponent's turn interrupted could stop its planner, which then
+  started anew. Now that plan ends first.
+* With Zombie Defense, the Builders of opponents in Hot Seat, or of one whose
+  planner rests, leave traps and towers alone.
+
 ### Version 20 in Single Player
 
 * Opponents can start planning while you play. They wait until their turn to
@@ -794,7 +809,7 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 20. Opponents can plan while you play and act on their own turn. RunUpTheScore joins the lineup. MoonshotMaven is now MoonshotFactory. Quick Deals shows individual purchase prices. Your Elo accounts for CIVVIS opponents and approaching space expeditions. Saves carry over."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 21. Opponents take much less memory, which matters most in long games and on computers with little memory. Defeated opponents take none after loading a save. With Heroes & Legends, opponents no longer send a Hero away from its work. Saves carry over."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua

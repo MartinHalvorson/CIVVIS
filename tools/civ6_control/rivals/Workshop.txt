@@ -49,8 +49,8 @@ In Single Player and Hot Seat, hover over the portrait of a CIVVIS leader you’
 [*][b]CIVVIS stopped[/b] — Civ VI takes over unit orders. Reload your save to retry.
 [/list]
 
-[h2]What changed in version 20[/h2]
-Opponents can plan while you play. They check the board again before acting on their own turn. Choose [b]RunUpTheScore[/b] for an opponent that builds districts and wonders for early points. MoonshotMaven is now MoonshotFactory. With Quick Deals, each item has its own price in the Purchase tab. Your Elo accounts for CIVVIS opponents and space expeditions close to arrival. Existing saves keep their opponents.
+[h2]What changed in version 21[/h2]
+Opponents take much less memory: each planner needs about half of what it could take in version 20. This matters most in long games and on computers with little memory. Defeated opponents no longer take any when you load a save. With Heroes & Legends, opponents no longer send a Hero away from its work. Existing saves keep their opponents and settings.
 
 [url=https://civvis.ai/battle-civvis-ai-in-civ-6/]Setup guide and optional app[/url]  •  [url=https://civvis.ai/battle-civvis-ai-in-civ-6/#faq]FAQ[/url]  •  [url=https://civvis.ai/]Watch CIVVIS play[/url]  •  [url=https://civvis.ai/charts/elo-rankings/]Live Elo leaderboard[/url]  •  [url=https://civvis.ai/charts/win-analytics/]AI win rates[/url]
 
