@@ -56,31 +56,145 @@ function animatedUnitMapPoint(unit, now = performance.now()) {
   const movement = anim.moves.get(unit.id);
   return movement ? sampleUnitMove(movement, now) : unitMapPoint(unit.pos);
 }
+// A press belongs to the flag on the last picture. A walker may already have
+// a different destination in the next observation. On a stack the nearest
+// flag wins, and pressing the tile between flags still cycles the stack.
+const unitFlagHits = new Map();
+function flagAt(sx, sy) {
+  let picked = null, best = Infinity;
+  for (const [unit, hit] of unitFlagHits) {
+    let x = hit.x, y = hit.y, r = hit.r;
+    if (hit.flat) {
+      // The flat renderer can slide a cached picture under the walkers.
+      const dx = hit.cx - cam.x, dy = hit.cy - cam.y;
+      x = MAPW / 2 + (x + COSR * dx - SINR * dy) * cam.scale;
+      y = MAPH / 2 + (y + (SINR * dx + COSR * dy) * YS) * cam.scale * cameraTiltProjection();
+      r *= cam.scale;
+    }
+    const d = Math.hypot(x - sx, y - sy);
+    if (d <= Math.max(4, r) && d <= best) { best = d; picked = unit; }
+  }
+  return picked;
+}
 function stopCameraFollow() {
-  cameraFollowUnitId = null; cameraFollowManual = false;
+  if (!cameraFollowManual) return;
+  cameraFollowManual = null;
+  if (cameraZoom?.kind === "focus") cameraZoom = null;
+  document.getElementById("unit-focus").hidden = true;
 }
-function startCameraFollow(unitId) {
-  const unit = state?.units?.find(candidate => candidate.id === unitId);
-  if (!unit) return false;
-  cameraFlight = null; cameraZoom = null; clearCameraInertia();
-  cameraFollowUnitId = unit.id; cameraFollowManual = true;
-  cameraFollowScale = Math.max(cam.scale, 1.12);
-  cameraFollowMotionLast = performance.now();
-  return true;
+function syncCameraFollow(unit) {
+  if (!unit) { stopCameraFollow(); return; }
+  cameraFollowManual = unit;
+  const badge = document.getElementById("unit-focus");
+  const label = civName(unit.owner) + " · " + titleCase(unit.type);
+  const name = document.getElementById("unit-focus-name");
+  if (name.textContent !== label) name.textContent = label;
+  const color = pcol(unit.owner);
+  if (badge.style.getPropertyValue("--jersey") !== color) badge.style.setProperty("--jersey", color);
+  if (badge.hidden) badge.hidden = false;
 }
-function advanceCameraFollow(now = performance.now()) {
-  if (!cameraFollowManual || cameraFollowUnitId === null || dragState) return false;
-  const unit = state?.units?.find(candidate => candidate.id === cameraFollowUnitId);
-  if (!unit) { stopCameraFollow(); return false; }
-  const subject = animatedUnitMapPoint(unit, now);
-  const gx = mobiusMainIsStrip() ? mobiusFace(subject.x) : subject.x, gy = subject.y;
-  const dt = Math.max(1, Math.min(80, now - cameraFollowMotionLast));
-  cameraFollowMotionLast = now;
-  const ease = 1 - Math.pow(.025, dt / 1000);
-  const dx = gx - cam.x, dy = gy - cam.y;
-  cam.x += dx * ease; cam.y += dy * ease;
-  cam.scale += (cameraFollowScale - cam.scale) * ease;
-  return Math.abs(dx) + Math.abs(dy) > .35 || Math.abs(cameraFollowScale - cam.scale) > .001;
+function startCameraFollow(unit) {
+  const entering = !cameraFollowManual;
+  takeCameraControl();
+  if (tetraNetIsOpen()) TETRA_NET.zoom = Math.max(2, TETRA_NET.zoom);
+  else if (mobiusMainIsStrip()) mobiusZoom = Math.max(2, mobiusZoom);
+  else {
+    if (planetMap()) skyReturnHome();
+    if (entering) cam.scale = Math.max(cam.scale, 1.12);
+  }
+  syncCameraFollow(unit);
+  // Road traders have a flag and a route but no unit to ask /intel about.
+  if (typeof unit.id === "number") readUnitIntel(unit.pos, "move", true, unit);
+  else if (clearUnitIntel()) modeline();
+  repaintMap();
+}
+function exitUnitFocus() {
+  stopCameraFollow();
+  if (clearUnitIntel()) modeline();
+  repaintMap();
+}
+
+// Turn steps and asynchronous repaints can draw without an animation tick.
+// Compose at paint time and give the flag exactly the same sample time.
+function advanceCameraFollow() {
+  const unit = cameraFollowManual;
+  return !!unit && (anim.moves.has(unit.id) || anim.slotMoves.has(unit.id));
+}
+function frameFollowedUnit(unit, now) {
+  if (tetraNetIsOpen()) {
+    const marker = tetraNetLayout().tiles.get(key(unit.pos))?.marker;
+    if (marker) {
+      const {x, y, scale} = tetraNetFrame();
+      const step = scale / Math.max(1, PLANET.frequency);
+      const offset = strategicUnitStackPlacement(strategicUnitStackSlots(state.units), unit, Math.max(3, step * .4));
+      TETRA_NET.x = marker[0] + (x + offset.x - MAPW / 2) / scale;
+      TETRA_NET.y = marker[1] + (y + offset.y - MAPH / 2) / scale;
+    }
+    return;
+  }
+  if (mobiusMainIsStrip()) {
+    const p = unitMapPoint(unit.pos);
+    cam.x = mobiusFace(p.x); cam.y = p.y;
+    return;
+  }
+  const slots = strategicUnitStackSlots(mapUnits(), now);
+  const tile = TMAP.get(key(unit.pos));
+  if (planetMap()) {
+    const cell = PLANET?.cells.get(key(unit.pos));
+    if (!cell || !tile) return;
+    // A cell is a direction on the sphere. Blend the same legs (including
+    // interrupted ones) as planetUnitWalk, even across a seam or a pole.
+    const move = anim.moves.get(unit.id);
+    const sample = move && sampleUnitMove(move, now);
+    const weights = move && interruptedWalkOrigin(move, sample);
+    let point = cell.center;
+    if (weights) {
+      point = [0, 0, 0];
+      for (const [id, weight] of weights) {
+        const from = PLANET.cells.get(id)?.center || cell.center;
+        for (let i = 0; i < 3; i++) point[i] += from[i] * weight;
+      }
+    }
+    const [sx, sy] = planetStageCenter();
+    skyLean({id:"earth", point, sx, sy}, 1);
+    const geometry = planetCellEntry(tile, planetCamera(), cam.scale, sx, sy);
+    if (!geometry) return;
+    const radius = planetCellInradius(geometry);
+    const offset = strategicResourceUnitPlacement(tile,
+      strategicUnitStackPlacement(slots, unit, radius), radius, sample);
+    if (offset.x || offset.y || sample)
+      skyLean({id:"earth", point, sx:sx - offset.x,
+               sy:sy - (offset.y - (sample?.hop || 0)) * planetGroundProjection()}, 1);
+    return;
+  }
+  const p = animatedUnitMapPoint(unit, now);
+  const radius = flatStrategicUnitInradius();
+  const offset = strategicResourceUnitPlacement(tile,
+    strategicUnitStackPlacement(slots, unit, radius), radius, p);
+  // Undo the same rotation and dimetric projection as mapPointToView.
+  const dy = (offset.y - p.lift - (p.hop || 0)) / YS;
+  cam.x = p.x + COSR * offset.x + SINR * dy;
+  cam.y = p.y - SINR * offset.x + COSR * dy;
+}
+
+// Four short arcs leave the glyph and its health bar unobstructed.
+function drawUnitFocus(unit) {
+  const hit = unitFlagHits.get(unit);
+  if (!hit) return;
+  const r = Math.max(10, hit.r * (hit.flat ? cam.scale : 1) + 4);
+  cx.save();
+  cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  cx.translate(MAPW / 2, MAPH / 2);
+  cx.lineCap = "round";
+  cx.beginPath();
+  for (let i = 0; i < 4; i++) {
+    const angle = (i + .5) * Math.PI / 2, arc = Math.min(.35, 6 / r);
+    cx.moveTo(r * Math.cos(angle - arc), r * Math.sin(angle - arc));
+    cx.arc(0, 0, r, angle - arc, angle + arc);
+  }
+  cx.strokeStyle = "#15140ede"; cx.lineWidth = 3.5; cx.stroke();
+  cx.strokeStyle = "#ffdf87"; cx.lineWidth = 1.8; cx.stroke();
+  cx.restore();
 }
 
 // Automatic composition for the flat map and globe: whole-world views, the

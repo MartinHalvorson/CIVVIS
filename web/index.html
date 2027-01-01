@@ -506,6 +506,31 @@
      the band left over reads as a rendering fault rather than as a frame. */
   body.map-area-inset #map { box-shadow: 0 0 0 1px #ffffff0f, 0 22px 60px #0006; }
   #map:active { cursor: grabbing; }
+  #unit-focus {
+    position: absolute; z-index: 5; margin: 0;
+    left: calc(var(--map-area-left) + var(--panel-edge));
+    top: calc(var(--map-area-top) + var(--panel-edge));
+    max-width: calc(var(--map-area-width) - 2 * var(--panel-edge));
+    align-items: center; gap: 7px; min-height: 36px; padding: 0 13px 0 0;
+    background: #101619ed; border: 1px solid #d6bd8059; border-radius: 10px;
+    color: #f5f2e9; font-size: 13px; letter-spacing: .01em; box-shadow: 0 3px 12px #0005;
+  }
+  #unit-focus:not([hidden]) { display: flex; }
+  #unit-focus:hover { border-color: var(--gold); background: #20282a; transform: none; }
+  #unit-focus .close-focus {
+    flex: none; width: 33px; border-right: 1px solid #ffffff30;
+    font: 400 20px/1 system-ui, sans-serif; color: var(--gold);
+  }
+  #unit-focus .focus-label { color: #ccc8ba; font-weight: 500; }
+  #unit-focus-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #unit-focus-name::before {
+    content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 7px;
+    background: var(--jersey); border: 1px solid #ffffff80; border-radius: 50%;
+  }
+  html.phone-stage body:not(.playing-solo) #unit-focus {
+    top: max(calc(var(--map-area-top) + 6px), calc(var(--phone-top) + var(--phone-strip) + 6px));
+    min-height: 44px;
+  }
 
   /* Command deck */
   #side {
@@ -8318,6 +8343,11 @@
   <div id="lens-picker" aria-label="Map lenses" hidden></div>
   <div id="site-pick" role="status" hidden><span id="site-pick-text"></span><button type="button" id="site-pick-cancel" title="Cancel tile placement and return to the city view">Back to the city</button></div>
   <div id="map-hint" role="status" hidden></div>
+  <button type="button" id="unit-focus" hidden title="Stop following this unit (Esc)"
+          aria-label="Stop following unit" aria-describedby="unit-focus-name">
+    <span class="close-focus" aria-hidden="true">×</span><span class="focus-label">Focus:</span>
+    <span id="unit-focus-name" aria-live="polite"></span>
+  </button>
   <div id="combat-forecast" aria-live="polite" hidden></div>
   <div id="phonebar">
     <button id="phone-standing" type="button" data-phone-sheet="players" aria-controls="playerhud" aria-expanded="false" title="Player standings">

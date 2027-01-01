@@ -1529,8 +1529,9 @@ function stoppedCameraInertia(extra = {}) {
 }
 let cameraInertia = stoppedCameraInertia();
 let cameraMotionLast = performance.now();
-let cameraFollowMotionLast = performance.now();
-let cameraFollowUnitId = null, cameraFollowManual = false, cameraFollowScale = 1.18;
+let cameraFollowManual = null; // the focused unit in the current observation
+let pressedFlag = null;
+document.getElementById("unit-focus").addEventListener("click", exitUnitFocus);
 // Choosing a civilization to watch is also an explicit request for a living
 // empire portrait. Manual camera input suspends it until another civilization
 // is chosen (or Home is pressed), so the frame remains useful without fighting
@@ -9444,8 +9445,12 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     anim.strike = null; pendingStrike = null;
     sel = null; selCity = null;
   }
+  if (newWorld || viewChanged || st.spectate !== state?.spectate) {
+    stopCameraFollow();
+    clearUnitIntel();
+    pressedFlag = null;
+  }
   if (!sameWorld) {
-    cameraFollowUnitId = null; cameraFollowManual = false;
     cameraFlight = null; cameraZoom = null; clearCameraInertia();
   }
   if (districtLensCache.state && districtLensCache.state !== st && !districtLensDistrict()) districtLensCache = {state:null, rules:null, district:null, planet:null, data:null};
@@ -9463,6 +9468,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   syncKnownWorld(st);
   // A unit being read is a unit still moving. Follow it, or put the reading
   // away once it is gone.
+  if (cameraFollowManual)
+    syncCameraFollow(mapUnits().find(unit => unit.id === cameraFollowManual.id));
   syncUnitIntel();
   // Whether there is an axis to turn about is a property of the world, so the
   // spin control is settled against each observation the same way the compass
@@ -17420,8 +17427,7 @@ function setMapProjectionsSwapped(swapped) {
   if (!mapProjectionsCanSwap()) return;
   const next = Boolean(swapped);
   if (MAP_PROJECTIONS_SWAPPED === next) return;
-  takeCameraControl(true);
-  cameraFlight = null; cameraZoom = null; clearCameraInertia();
+  takeCameraControl();
   skyReturnHome();
   MAP_PROJECTIONS_SWAPPED = next;
   try {
@@ -24280,9 +24286,8 @@ async function askUnitIntel(unit, layer) {
 // One press on a tile. `layer` is the button's question. Pressing the same
 // question on the same unit puts it away again, which is how a viewer gets
 // the map back without having to find empty ground to click on.
-function readUnitIntel(pos, layer, dismissOnMiss = true) {
+function readUnitIntel(pos, layer, dismissOnMiss = true, subject = intelSubjectAt(key(pos))) {
   if (!state) return false;
-  const subject = intelSubjectAt(key(pos));
   // Landing on bare ground puts the reading away — that is how the map comes
   // back — but only for the primary press, which is the selection gesture and
   // means "this instead". A secondary press that misses does nothing at all:
@@ -24824,10 +24829,10 @@ function drawPlanetMap() {
     cx.setTransform(1, 0, 0, 1, 0, 0);
     return true;
   }
-  if (tetraNetIsOpen()) return drawTetraNet();
+  if (tetraNetIsOpen()) return drawTetraNet(anim.flags);
   const camera = planetCamera();
   const scale = cam.scale;
-  const now = performance.now();
+  const now = anim.focusAt ?? performance.now();
   const radius = camera.radius * scale;
   // Home is at the centre of the stage right up until the camera leaves it, so
   // everything below draws around wherever the Earth actually is rather than
@@ -25111,14 +25116,14 @@ function drawPlanetMap() {
   if (!empireLens) drawPlanetUnitMovementTails(cellByKey, onSheet, unitAlpha);
   // The stack and its walker use the same clock as the flat map.
   const showEffects = planetEffectsShown();
-  const planetUnitStacks = strategicUnitStackSlots(visibleUnits, showEffects ? now : null);
+  const planetUnitStacks = strategicUnitStackSlots(visibleUnits, showEffects || cameraFollowManual ? now : null);
   const unitPad = Math.max(120, radius * (PLANET?.reach || .05) * 2.5);
   const grounds = cellByKey.standing ? planetUnitGrounds(visibleUnits) : null;
   for (let i = 0; i < visibleUnits.length; i++) {
     const unit = visibleUnits[i];
     const hit = grounds ? cellByKey.standing(grounds.cells[i], grounds.stands[i]) : cellByKey.get(key(unit.pos));
     if (!hit || hit.center.z < (onSheet ?? .025)) continue;
-    const walking = showEffects ? planetUnitWalk(unit, cellByKey, onSheet, now) : null;
+    const walking = showEffects || unit === cameraFollowManual ? planetUnitWalk(unit, cellByKey, onSheet, now) : null;
     const wx = walking?.x ?? hit.center.x, wy = walking?.y ?? hit.center.y;
     if (cullScreen && (wx < -unitPad || wx > MAPW + unitPad || wy < -unitPad || wy > MAPH + unitPad)) continue;
     const cell = hit.points || (hit.tile && hit._calc) ? hit : cellByKey.get(key(unit.pos));
@@ -25156,6 +25161,7 @@ function drawPlanetMap() {
       if (doClip) { planetPath(cx, clipCell.points); cx.clip(); }
     }
     const style = drawPlanetUnitFlag(unit, ux, uy, r, outline);
+    anim.flags?.set(unit, {x:ux, y:planetGroundScreenY(uy, centerY), r});
     if (unitHasHealth(unit))
       drawStrategicUnitHealth(ux, uy, r, unit.hp, now, style, DPR);
     if (unitAlpha !== 1 || doClip) cx.restore();
@@ -25948,8 +25954,9 @@ function drawFlatOverGround(ground, now0, stood = false) {
   }
   }
   // --- units
-  const now = performance.now();
+  const now = anim.focusAt ?? performance.now();
   retireUnitMoves(now);
+  if (!stood) anim.flags?.clear();
   // Where the page keeps what stands still, those that do not are drawn after it.
   const restless = stood ? flatStand.restless : flatStandAsks(ground) ? restlessUnits(drawnUnits) : null;
   const sorted = (stood ? drawnUnits.filter(u => restless.has(u.id)) : drawnUnits)
@@ -26007,6 +26014,7 @@ function drawFlatOverGround(ground, now0, stood = false) {
     stack = strategicResourceUnitPlacement(TMAP.get(key(u.pos)), stack, flatInradius, moveSample);
     x += stack.x; y += stack.y;
     const rr = stack.r;
+    anim.flags?.set(u, {x, y, r:rr, flat:true, cx:cam.x, cy:cam.y});
     // Stacked command tokens may cross a tile edge slightly. Their stable
     // overlap is more legible than clipping each reduced token back to the hex;
     // singleton sizing and moving-unit behavior remain unchanged.
@@ -26124,7 +26132,12 @@ function draw() {
   if (!state) return;
   const started = performance.now();
   if (anim.blasts.length || falloutHeld.size) settleBlasts(started);
+  anim.flags = SPEC || debuggerView() ? unitFlagHits : null;
+  if (planetMap() || mobiusMainIsStrip()) unitFlagHits.clear();
+  anim.focusAt = cameraFollowManual ? started : null;
+  if (cameraFollowManual) frameFollowedUnit(cameraFollowManual, started);
   drawScene();
+  if (cameraFollowManual) drawUnitFocus(cameraFollowManual);
   recordPerformanceRender(performance.now() - started);
   paintLiveClockWithFrame();
 }
@@ -36083,6 +36096,7 @@ function handOffCameraBounce() {
   }
 }
 function settleCameraBounce(dt) {
+  if (cameraFollowManual) return false;
   const bounds = mapVeilPanBounds();
   if (!bounds) { cameraBounce.vx = cameraBounce.vy = 0; return false; }
   let moving = false;
@@ -36112,9 +36126,8 @@ function clearCameraInertia() {
 function takeCameraControl(preserveZoom = false) {
   watchedEmpireAutoFrame = pangaeaOverviewAutoFrame = false;
   cameraFlight = null;
-  if (!preserveZoom) cameraZoom = null;
+  if (!preserveZoom) { cameraZoom = null; stopCameraFollow(); }
   clearCameraInertia();
-  stopCameraFollow();
 }
 // The map composes at the exact midpoint of the uncovered central stage. On a
 // wide screen its horizontal borders are the command deck's right edge and
@@ -36335,6 +36348,13 @@ function zoomAt(f, sx, sy, skyAnchor = null) {
     draw(); drawMini();
     return;
   }
+  if (cameraFollowManual) {
+    const want = (cameraZoom?.scale || cam.scale) * f;
+    const scale = planetMap() ? planetScaleClamp(want) : flatScaleClamp(want);
+    if (REDUCED_MOTION_QUERY.matches) { cam.scale = scale; cameraZoom = null; repaintMap(); }
+    else cameraZoom = {kind:"focus", scale};
+    return;
+  }
   if (planetMap()) {
     const pending = cameraZoom?.kind === "planet" ? cameraZoom : null;
     const base = pending?.scale || cam.scale;
@@ -36436,7 +36456,13 @@ function advanceUserCameraMotion(now = performance.now()) {
   let active = false;
   if (cameraZoom) {
     const ease = 1 - Math.pow(.012, dt / 1000);
-    if (cameraZoom.kind === "mobius") {
+    if (cameraZoom.kind === "focus") {
+      cam.scale += (cameraZoom.scale - cam.scale) * ease;
+      if (Math.abs(cameraZoom.scale - cam.scale) < .001) {
+        cam.scale = cameraZoom.scale; cameraZoom = null;
+      }
+      active = true;
+    } else if (cameraZoom.kind === "mobius") {
       mobiusZoomStep(ease);
       active = true;
     } else if (cameraZoom.kind === "planet" && cameraZoom.path) {
@@ -36589,6 +36615,7 @@ function advanceUserCameraMotion(now = performance.now()) {
   return active;
 }
 function centerWorld(pos, immediate = false) {
+  stopCameraFollow();
   if (immediate && tetraNetCenterOn(pos)) return;
   if (!immediate) { flyCameraTo(pos); return; }
   const [x, y] = cameraTargetFor(pos);
@@ -36977,7 +37004,7 @@ cv.addEventListener("pointermove", ev => {
         (Math.abs(distance - touchGesture.distance) > 3 ||
          Math.abs(angle - touchGesture.angle) > .025 ||
          Math.abs(mx - touchGesture.mx) + Math.abs(my - touchGesture.my) > 4)) {
-      takeCameraControl(); stopWorldSpin();
+      if (!cameraFollowManual) { takeCameraControl(); stopWorldSpin(); }
       touchGesture.controlled = true; dragMoved = true;
     }
     if (touchGesture.controlled && mobiusMainIsStrip()) {
@@ -36998,7 +37025,9 @@ cv.addEventListener("pointermove", ev => {
       // and this is the ratio it always was.
       const spread = distance / Math.max(12, touchGesture.distance);
       const want = touchGesture.scale * Math.pow(spread, touchGesture.pace || 1);
-      if (planetMap()) {
+      if (cameraFollowManual) {
+        cam.scale = planetMap() ? planetScaleClamp(want) : flatScaleClamp(want);
+      } else if (planetMap()) {
         // A globe has no world plane to anchor a pinch against, and its zoom
         // runs far below the flat map's floor, so it goes through the same path
         // the wheel does and reaches the rest of the system the same way.
@@ -37089,9 +37118,16 @@ cv.addEventListener("pointerup", endMapTouch);
 cv.addEventListener("pointercancel", endMapTouch);
 cv.addEventListener("contextmenu", ev => ev.preventDefault());
 cv.addEventListener("dblclick", ev => {
-  ev.preventDefault(); takeCameraControl();
+  ev.preventDefault(); takeCameraControl(true);
   const r = cv.getBoundingClientRect();
   zoomAt(skyZoomStep(ev.shiftKey ? 1 / 1.8 : 1.8), ev.clientX - r.left, ev.clientY - r.top);
+});
+// Remember the flag under the press even if a turn lands before release.
+cv.addEventListener("pointerdown", ev => {
+  pressedFlag = null;
+  if (ev.button !== 0 || !state || !(SPEC || debuggerView()) || window.civvisSeatLookOnly) return;
+  const r = cv.getBoundingClientRect();
+  pressedFlag = flagAt(ev.clientX - r.left, ev.clientY - r.top);
 });
 cv.addEventListener("click", ev => {
   if (suppressControlClick) { suppressControlClick = false; ev.preventDefault(); return; }
@@ -37130,6 +37166,16 @@ cv.addEventListener("click", ev => {
       return;
     }
   }
+  if (state && (SPEC || debuggerView()) && !window.civvisSeatLookOnly &&
+      !tackMode && !interfaceMode && !sitePick) {
+    const hit = pressedFlag || flagAt(sx, sy);
+    pressedFlag = null;
+    if (hit) {
+      const unit = mapUnits().find(candidate => candidate.id === hit.id);
+      if (unit) startCameraFollow(unit);
+      return;
+    }
+  }
   const pos = pixelToHex(sx, sy);
   if (!pos || !state) return;
   const k = key(pos);
@@ -37142,14 +37188,11 @@ cv.addEventListener("click", ev => {
   // An armed map verb consumes this click before ordinary selection.
   if (window.civvisSeatLookOnly || applyInterfaceMode(pos)) return; // Edge of Tomorrow selects nothing (app_debugger.js)
   if (SPEC || debuggerView()) {
-    const unit = state.units.find(candidate => key(candidate.pos) === k);
-    // A spectator's press on a unit already meant "that one" — the camera has
-    // followed it since long before this reading existed. It still does; the
-    // press now also says how far that unit can reach, which is the same
-    // question asked one step further on.
-    if (unit) { readUnitIntel(pos, "move"); startCameraFollow(unit.id); return; }
-    if (clearUnitIntel()) draw();
-    if (cameraFollowManual) stopCameraFollow();
+    const unit = intelSubjectAt(k);
+    if (unit) { startCameraFollow(unit); return; }
+    stopCameraFollow();
+    if (clearUnitIntel()) modeline();
+    draw();
     const city = state.cities.find(c => c.pos[0] === pos[0] && c.pos[1] === pos[1]);
     selCity = city || null;
     drawSide();
@@ -37533,6 +37576,9 @@ function tileTipLines(t, pos, tileKey) {
     lines.push(`<span class="tip-unit">${civPossessive(civ)} ${titleCase(unit.type)} - ` +
       unitStatus + "</span>");
   }
+  if (lines.length && (SPEC || debuggerView()) && !window.civvisSeatLookOnly &&
+      !sitePick && !tackMode && !interfaceMode && !cameraFollowManual)
+    lines.push("Click a unit to follow it");
   if (state.map?.zones) {
     for (const zone of state.map.zones) {
       const gate = zone.gates.find(g => g.tiles.some(p => key(p) === tileKey));
@@ -39035,6 +39081,7 @@ function exploreHere() {
 // Full-screen map folds away the command deck and frames the whole world.
 let fullscreenMapRestore = null;
 function toggleFullscreenMap() {
+  stopCameraFollow();
   if (fullscreenMapRestore) {
     const restore = fullscreenMapRestore;
     fullscreenMapRestore = null;
@@ -39286,11 +39333,8 @@ document.addEventListener("keydown", ev => {
       return;
     }
     if (clearInterfaceMode()) return;
-    // A reading of somebody else's unit is the lightest thing on the map, so
-    // it unwinds before the camera does: Escape puts the hatching away and
-    // leaves you watching the same unit you were watching.
+    if (cameraFollowManual) { exitUnitFocus(); return; }
     if (clearUnitIntel()) { modeline(); draw(); return; }
-    if (cameraFollowManual) { stopCameraFollow(); return; }
     if (fullscreenMapRestore) { toggleFullscreenMap(); return; }
     // The last Escape in the unwinding is the game's own: nothing is selected
     // and no mode is on, so the only thing left to leave is the game.
