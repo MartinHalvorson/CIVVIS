@@ -98,6 +98,8 @@ impl AdvancedAi {
         };
         let bar = if !friend_when_asked && g.are_friends(pid, partner) {
             ALLIANCE_FRIENDSHIP_STEP_TURNS
+        } else if self.an_ally_would_shield_us(g, pid, partner) {
+            super::friends_become_allies::SHIELD_RETRY
         } else {
             ALLIANCE_REFUSAL_TURNS
         };

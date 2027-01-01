@@ -10328,6 +10328,9 @@ mod apostle_evangelizes_unspent;
 /// and a religious unit steps out of a raider's reach. Two opt-in genes; see
 /// `advanced/missionary_field.rs`.
 mod apostle_evasion;
+/// A stronger friend is asked for an alliance before the friendship ends: see
+/// `advanced/friends_become_allies.rs`.
+mod friends_become_allies;
 /// `friendship-asks-the-embattled`: see
 /// `advanced/friendship_asks_the_embattled.rs`.
 mod friendship_asks_the_embattled;

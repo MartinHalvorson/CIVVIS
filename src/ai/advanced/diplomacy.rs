@@ -874,6 +874,10 @@ impl AdvancedAi {
                         || (deal.from == partner && deal.to == pid))
             })
         };
+        // `friends_become_allies`: the peace is worth more than what these bars keep.
+        let shields: Vec<bool> = (0..g.players.len())
+            .map(|other| other != pid && self.an_ally_would_shield_us(g, pid, other))
+            .collect();
         for (kind, require_friend) in candidates {
             if g.players[pid]
                 .alliances
@@ -900,12 +904,14 @@ impl AdvancedAi {
                                 && !self.campaign_bars_pact(g, pid, other.id)))
                         && !pending_with(g, other.id)
                         && !g.alliance_kind_taken(pid, other.id, kind)
-                        && g.players[pid]
-                            .grievances
-                            .get(&other.id)
-                            .copied()
-                            .unwrap_or(0.0)
-                            < 75.0
+                        && !self.the_friendship_still_holds(g, pid, other.id)
+                        && (shields[other.id]
+                            || g.players[pid]
+                                .grievances
+                                .get(&other.id)
+                                .copied()
+                                .unwrap_or(0.0)
+                                < 75.0)
                         && self.rival_victory_pressure(g, other.id).progress < 82
                         // A rival whose clock the Domination army answers is no
                         // ally: the friendship bundled here makes the denial war
@@ -924,13 +930,14 @@ impl AdvancedAi {
                         // science threat the yield it is winning with, and any
                         // alliance makes the denial war illegal for its whole
                         // term. See `advanced/science_threat_denial.rs`.
-                        && !self.science_denial_refuses_alliance(&science_threats, other.id)
+                        && ((shields[other.id] && kind != research_alliance::ALLY_RESEARCH_KIND)
+                            || !self.science_denial_refuses_alliance(&science_threats, other.id))
                         // `research-alliance-first`: a culture threat, or a
                         // partner inside the cool-down on our last ask. Never off.
-                        && !self.research_alliance_barred(g, pid, other.id)
+                        && (shields[other.id] || !self.research_alliance_barred(g, pid, other.id))
                         // `culture-seat-allies`: nor the science racer, nor the
                         // rival that sets our culture bar. Never off.
-                        && !self.culture_seat_ally_barred(g, pid, other.id)
+                        && (shields[other.id] || !self.culture_seat_ally_barred(g, pid, other.id))
                         // `alliance-remembers-the-refusal`: nor a partner asked
                         // within thirty turns that did not ally. Never off.
                         && !self.alliance_refusal_barred(g, pid, other.id)
@@ -941,7 +948,7 @@ impl AdvancedAi {
                         && !self.faith_war_v2_bars_pact(g, pid, other.id)
                         // Nor a stronger rival tourists have begun to visit. See
                         // `advanced/culture_leader_war.rs`.
-                        && !self.culture_leader_bars_pact(g, pid, other.id)
+                        && (shields[other.id] || !self.culture_leader_bars_pact(g, pid, other.id))
                         // On large No-Barbarians BBG boards from Renaissance+,
                         // non-Culture seats avoid locking secondary alliances
                         // (which automatically grant +25% Open Borders Tourism)
@@ -950,6 +957,7 @@ impl AdvancedAi {
                             && g.base_ruleset.uses_bbg()
                             && !seeking_culture
                             && require_friend
+                            && !shields[other.id]
                             && g.world_era >= 3
                             && g.foreign_tourists(other.id) >= 6
                             && g.tourism_per_turn(other.id) >= 45.0)
@@ -1015,7 +1023,10 @@ impl AdvancedAi {
                         };
                         // `culture-seat-allies`: the nearest partner first. Zero off.
                         let near = self.culture_seat_ally_nearness(g, pid, other);
-                        friendship + connected + complement + science + near
+                        // `friends_become_allies`: the peace that ends first comes
+                        // first. Zero for any other partner.
+                        let shield = self.shield_urgency(g, pid, other);
+                        friendship + connected + complement + science + near + shield
                             - g.players[pid]
                                 .grievances
                                 .get(&other)
