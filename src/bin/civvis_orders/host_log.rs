@@ -203,8 +203,7 @@ pub(super) fn ledger_evidence_and_states(
     lines.sort_unstable();
     lines.dedup();
     for (start, end) in lines {
-        #[cfg(target_arch = "wasm32")]
-        if let Some((event, mut state)) = mirror::embedded_cached_state(&raw, start, end) {
+        if let Some((event, mut state)) = mirror::cached_ledger_state(&raw, start, end) {
             if turns.contains(&state.turn) {
                 arrivals.note(&event, "state", seat.as_ref());
                 if let Some(seat) = &seat {
