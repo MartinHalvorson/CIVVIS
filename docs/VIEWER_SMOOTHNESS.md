@@ -4370,6 +4370,35 @@ and about 43 moves per second both ways. At 4× slowdown the same phone
 layout gave 7.00 → 4.69 s and 14.9 → 21.7 moves per second. All runs used
 the same computer.
 
+### A light globe moves within its share of a refresh (2027-01-01)
+
+Even a light map can move the globe as the turn is drawn. On the watch
+page at Lightning, count that move toward animation if it fits in a quarter
+of the measured refresh interval. This applies only when the globe is moving
+by itself, the turn took over 10 ms and the map cost less than a third of it.
+For a 4 ms map and 16 ms of panels, the turn's 40% share pays for the panels
+in 40 ms at 60 Hz. At 120 Hz a quarter of a refresh is too short for that
+map, so allow 50 ms for the full turn. The hand always gets the full wait.
+
+In Chrome with the GPU on and the CPU slowed fourfold, each run showed
+turns 1 through 101 in order with six majors on a Continents globe at Online
+speed. The table gives medians of eight runs each way in both orders on
+one Mac, changing just `app.js`. Moves count changes of longitude at map draws
+from turn 10 through 100. The phone layout used touch, two pixels per point
+and a report of two threads and 2 GB. These are browser measurements.
+
+| Window | 100 fresh turns | Moves per second | 95th percentile gap | Main thread busy |
+|---|---:|---:|---:|---:|
+| 1440×900, game 7 | 5.36 → 5.04 s | 59.3 → 58.1 | 29.4 → 29.5 ms | 86 → 91% |
+| 1920×1080, game 11 | 6.30 → 5.96 s | 58.0 → 57.3 | 30.2 → 30.6 ms | 85 → 90% |
+| 390×844, game 7 | 3.69 → 3.38 s | 60.0 → 60.0 | 21.4 → 21.2 ms | 69 → 71% |
+
+The page spends more time busy and the globe can lose a move or two a
+second. No task of at least 50 ms began between turns 11 and 101 in these runs.
+At full speed the engine often sets the pace. Without the GPU a map can
+already take more than a quarter of a refresh. Two pairs at full speed and four with software rendering
+showed little change at 1440×900 and 1366×768 respectively.
+
 ### A heavy one in three (2026-12-23)
 
 With two pictures a turn, a slow computer drew exactly two: a turn was ready again as

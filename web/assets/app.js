@@ -8470,10 +8470,16 @@ function completeTurn() {
   // If the globe alone costs at least a third of a slow turn, let the
   // turn do the animation's work too. It uses the two existing shares
   // together and restarts the animation clock with its own map.
-  const shared = spinning && turnCost > TURN_FITS_MS && turnCost <= 3 * drawCost &&
+  const slowSpin = spinning && turnCost > TURN_FITS_MS &&
       (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch");
+  const shared = slowSpin && turnCost <= 3 * drawCost;
+  // When the map fits in the animation's share of a refresh, it would
+  // move between turns anyway. The turn already painted that angle.
+  // Charge only the rest to its own share. Hand input keeps the full cost.
+  const movingMap = slowSpin && !shared && drawCost <= WATCH_ANIMATION_SHARE * animationRefreshMs
+      ? drawCost : 0;
   const nextTurnAt = lightning ? watchBudgetFrom + Math.min(250,
-      turnCost / (WATCH_TURN_SHARE + (shared ? WATCH_ANIMATION_SHARE : 0))) : began;
+      (turnCost - movingMap) / (WATCH_TURN_SHARE + (shared ? WATCH_ANIMATION_SHARE : 0))) : began;
   if (began < nextTurnAt) return;
   if (began < turnGivesWayUntil && (handOnCamera(began) || began - handDragAt < HAND_ON_CAMERA_MS)) return;   // this frame is the hand's
   specPending = null;
