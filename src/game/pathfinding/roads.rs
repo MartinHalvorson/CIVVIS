@@ -52,6 +52,16 @@ impl RoadCost {
 
 const NOT_REACHED: RoadCost = RoadCost::new(u32::MAX, 0);
 
+/// The end of the day a unit can next move and how much movement it has.
+/// On a day boundary every way out starts tomorrow, even a free step.
+#[inline]
+fn departure(spent: u32, zero: u32, day: u32, whole: u32) -> (u32, u32) {
+    let since = spent - zero;
+    let used = if since < day { since } else { since % day };
+    let remaining = day - used;
+    (spent + remaining, if used == 0 { whole } else { remaining })
+}
+
 /// How many kinds of unit keep what is known of their steps across a turn.
 const KEPT_PAYERS: usize = 16;
 
@@ -542,10 +552,11 @@ impl Game {
             tiles,
             cities: self.city_by_pos.slots().as_slice(),
             tables,
-            terms: self.step_terms(unit),
+            // The search has just matched these terms against the kept prices.
+            terms: known.payer.terms,
             ground,
-            climbs_cliffs: self.climbs_cliffs(unit),
-            position: self.step_on_tile(unit),
+            climbs_cliffs: known.payer.climbs_cliffs,
+            position: &position,
         };
         let pays_for_shores = walker.terms.amphibious <= 0.0 && !walker.terms.ignores_shores;
 
@@ -572,12 +583,13 @@ impl Game {
             let steps = reached[at].steps() + 1;
             let first = at == start;
             let from = &tiles[at];
-            let mut uncached;
+            let uncached;
+            let with_exits;
             let mut beside = usize::MAX;
             let mut ways = match adjacent {
                 Some(table) => table[at].as_slice(),
                 None => {
-                    uncached = self.map.neighbor_indices(at).as_slice().to_vec();
+                    uncached = self.map.neighbor_indices(at);
                     uncached.as_slice()
                 }
             };
@@ -595,8 +607,8 @@ impl Game {
                     let exits = exits.as_deref().unwrap_or_default().iter();
                     let ends = exits.map(|&end| end as u32);
                     beside = ways.len();
-                    uncached = ways.iter().copied().chain(ends).collect();
-                    ways = uncached.as_slice();
+                    with_exits = ways.iter().copied().chain(ends).collect::<Vec<_>>();
+                    ways = with_exits.as_slice();
                 } else if from.road == 0 {
                     known_from[at] |= stands * BARE;
                 }
@@ -610,11 +622,9 @@ impl Game {
             } else {
                 1
             };
-            let since = spent - zero;
-            let used = if since < day { since } else { since % day };
-            let left = if used == 0 { 0 } else { day - used };
-            let night = spent + left;
-            let cheapest = RoadCost::new(spent + least_step, steps);
+            let (night, left) = departure(spent, zero, day, whole);
+            // Even a free step cannot arrive before the next departure.
+            let cheapest = RoadCost::new((spent + least_step).max(night - left), steps);
             for (number, &index) in ways.iter().enumerate() {
                 let index = index as usize;
                 let code = known % WAYS;
@@ -657,7 +667,7 @@ impl Game {
                                 first,
                             })
                 );
-                let (night, left) = if left == 0 || (left < cost && left < whole) {
+                let (night, left) = if left < cost && left < whole {
                     // Tomorrow, with all of its movement.
                     (night + day, whole)
                 } else {

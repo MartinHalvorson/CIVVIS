@@ -1252,8 +1252,8 @@ pub(super) struct StepPosition<'a> {
 /// cliffs stop them.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct StepPayer {
-    terms: StepTerms,
-    climbs_cliffs: bool,
+    pub(super) terms: StepTerms,
+    pub(super) climbs_cliffs: bool,
     embarks: bool,
     /// Where the host saw the unit aboard or ashore against what the ground there says.
     seen_otherwise: Option<(Pos, bool)>,
