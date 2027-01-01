@@ -829,6 +829,7 @@ mod tile_swap;
 /// Tourism and Great Works: tourism, tourists and slots. See
 /// `game/tourism.rs`.
 mod tourism;
+pub use tourism::{TRIAL_PRICE, TRIAL_SEATS};
 /// Trade routes: establishing, pricing, running and cancelling them. See
 /// `game/trade_routes.rs`.
 mod trade_routes;

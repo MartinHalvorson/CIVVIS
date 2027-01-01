@@ -535,6 +535,7 @@ fn main() {
         "--time-clocks",
         "--brief",
         "--tell",
+        "--price",
     ];
     let (pairs, remainder) = args[1..].as_chunks::<2>();
     assert!(remainder.is_empty(), "every option needs a value");
@@ -573,6 +574,9 @@ fn main() {
     let brief = option(&args, "--brief", "no") == "yes";
     // What the last holdouts against a faith thought, on standard error.
     let tell = option(&args, "--tell", "no") == "yes";
+    // Trial only: see `civvis::game::TRIAL_PRICE`.
+    let price: u8 = number(&args, "--price", "0");
+    civvis::game::TRIAL_PRICE.store(price, std::sync::atomic::Ordering::Relaxed);
     assert!(games > 0 && jobs > 0 && every > 0 && players >= 2);
     assert!(
         matches!(field.as_str(), "site" | "screen" | "roster"),
@@ -605,6 +609,19 @@ fn main() {
                 && teams == 0),
         "the screen brings its own map, victories and setup"
     );
+    // Trial only: the seat named `ours` at each table, which the price is paid to and
+    // whose road is logged. A roster's majors are the first seats of the game.
+    if let Some(plan) = &roster {
+        let ours: BTreeMap<u64, usize> = plan
+            .tables
+            .iter()
+            .filter_map(|(seed, labels)| {
+                let place = labels.iter().position(|label| label == "ours")?;
+                Some((*seed, place))
+            })
+            .collect();
+        civvis::game::TRIAL_SEATS.set(ours).expect("set once");
+    }
     let speed = GameSpeed::from_id(&speed_id).expect("unknown speed");
     let output = Mutex::new(io::stdout());
     civvis::parallel::map(games, jobs, |index| {
@@ -788,7 +805,16 @@ fn main() {
             }
         }
         let mut faith_trace: Vec<Value> = Vec::new();
+        let mut culture_road: Vec<Value> = Vec::new();
+        let mut road_turn = 0;
         while game.winner.is_none() && game.turn <= game.max_turns {
+            if road_turn != game.turn && game.turn.is_multiple_of(10) {
+                road_turn = game.turn;
+                if let Some(pid) = game.trial_seat() {
+                    assert!(majors.contains(&pid), "the seat named `ours` is a major");
+                    culture_road.push(json!([game.turn, game.trial_culture_road(pid)]));
+                }
+            }
             if faith_turn != Some(game.turn) {
                 faith_turn = Some(game.turn);
                 told.clear();
@@ -928,6 +954,7 @@ fn main() {
             "victory": game.victory_type,
             "alive": majors.iter().map(|&pid| game.players[pid].alive).collect::<Vec<_>>(),
             "pulse": pulse, "samples": samples, "holdouts": faith_trace,
+            "culture_road": culture_road,
             "condemned": majors.iter().map(|&pid| game.players[pid].counters.iter()
                 .filter(|(name, _)| name.starts_with("condemned:"))
                 .map(|(_, n)| *n).sum::<i64>()).collect::<Vec<_>>(),

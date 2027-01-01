@@ -687,7 +687,117 @@ fn at_population(citizens: i32, ten: f64, twenty: f64) -> f64 {
     ten + if citizens >= 20 { twenty } else { 0.0 }
 }
 
+/// Trial only, set once by `clock_export --price`: what the seat named `ours` in a roster
+/// is handed. 1: no seat answers its Culture race with a refused pact or a war. 2 and 3:
+/// half as much Tourism again, or twice. 4: its Tourism counts Open Borders and a Trade
+/// Route with everybody.
+pub static TRIAL_PRICE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Trial only: the seat named `ours` in each game of a roster, by the game's seed.
+pub static TRIAL_SEATS: OnceLock<BTreeMap<u64, usize>> = OnceLock::new();
+
 impl Game {
+    /// Trial only: the seat named `ours`, when this game has one.
+    pub fn trial_seat(&self) -> Option<usize> {
+        TRIAL_SEATS.get()?.get(&self.seed).copied()
+    }
+
+    /// Trial only: whether `pid` is handed `price`.
+    pub fn trial_pays(&self, pid: usize, price: u8) -> bool {
+        TRIAL_PRICE.load(std::sync::atomic::Ordering::Relaxed) == price
+            && self.trial_seat() == Some(pid)
+    }
+
+    /// Trial only: what `pid` has built for the Culture race and how it stands with the
+    /// others, for a line of `clock_export`.
+    pub fn trial_culture_road(&self, pid: usize) -> serde_json::Value {
+        let _memo = self.query_memo();
+        let player = &self.players[pid];
+        let cities = self.player_city_ids(pid);
+        let mut theaters = 0;
+        let mut wonders = 0;
+        let mut buildings: BTreeMap<&str, usize> = BTreeMap::new();
+        for cid in &cities {
+            let city = &self.cities[cid];
+            if self.city_has_district_family(city, crate::name!("theater_square")) {
+                theaters += 1;
+            }
+            wonders += city.wonders.len();
+            for (label, building) in [
+                ("monument", crate::name!("monument")),
+                ("amphitheater", crate::name!("amphitheater")),
+                ("art_museum", crate::name!("art_museum")),
+                ("archaeological_museum", crate::name!("archaeological_museum")),
+                ("broadcast_center", crate::name!("broadcast_center")),
+            ] {
+                if city.buildings.contains(&building) {
+                    *buildings.entry(label).or_default() += 1;
+                }
+            }
+        }
+        let mut works: BTreeMap<String, usize> = BTreeMap::new();
+        for housed in self.housed_great_works(pid).values() {
+            for (kind, count) in housed {
+                *works.entry(kind.clone()).or_default() += *count;
+            }
+        }
+        let mut slots: BTreeMap<String, usize> = BTreeMap::new();
+        for (_, kind) in self.great_work_slots_kept(pid).0.iter() {
+            *slots.entry(kind.clone()).or_default() += 1;
+        }
+        let (paid, _) = self.tourism_by_source(pid);
+        let mut sources: BTreeMap<String, f64> = BTreeMap::new();
+        for (by, amount) in &paid {
+            *sources.entry(format!("{by:?}")).or_default() += *amount;
+        }
+        let (mut met, mut borders, mut routes, mut wars, mut friends, mut allies) =
+            (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
+        let mut bar: i64 = 0;
+        for other in self.players.iter() {
+            if other.id == pid || !other.alive || !other.is_major() {
+                continue;
+            }
+            bar = bar.max(self.domestic_tourists(other.id));
+            if !self.has_met(pid, other.id) {
+                continue;
+            }
+            met += 1;
+            borders += usize::from(self.tourism_open_borders(pid, other.id));
+            routes += usize::from(self.has_tourism_trade_route(pid, other.id));
+            wars += usize::from(self.is_at_war(pid, other.id));
+            friends += usize::from(self.are_friends(pid, other.id));
+            allies += usize::from(self.are_allied(pid, other.id));
+        }
+        let units = |kind: Name| {
+            self.units
+                .values()
+                .filter(|unit| unit.owner == pid && unit.kind == kind)
+                .count()
+        };
+        let knows = |tech: Name| player.techs.contains(&tech);
+        let holds = |civic: Name| player.civics.contains(&civic);
+        serde_json::json!({
+            "cities": cities.len(), "theaters": theaters, "wonders": wonders,
+            "buildings": buildings, "works": works, "slots": slots, "sources": sources,
+            "tourism": self.tourism_per_turn(pid), "visitors": self.foreign_tourists(pid),
+            "bar": bar, "lifetime": player.culture_lifetime, "faith": player.faith,
+            "met": met, "borders": borders, "routes": routes, "wars": wars,
+            "friends": friends, "allies": allies,
+            "bands": units(crate::name!("rock_band")),
+            "naturalists": units(crate::name!("naturalist")),
+            "archaeologists": units(crate::name!("archaeologist")),
+            "techs": player.techs.len(), "civics": player.civics.len(),
+            "printing": knows(crate::name!("printing")), "flight": knows(crate::name!("flight")),
+            "radio": knows(crate::name!("radio")), "computers": knows(crate::name!("computers")),
+            "drama_poetry": holds(crate::name!("drama_poetry")),
+            "humanism": holds(crate::name!("humanism")),
+            "natural_history": holds(crate::name!("natural_history")),
+            "conservation": holds(crate::name!("conservation")),
+            "cultural_heritage": holds(crate::name!("cultural_heritage")),
+            "cold_war": holds(crate::name!("cold_war")),
+        })
+    }
+
     pub(super) fn starting_major_count(&self) -> usize {
         self.players
             .iter()
@@ -851,10 +961,12 @@ impl Game {
     ) -> f64 {
         let mut percent = self.policy_effect(target, crate::name!("incoming_tourism_pct"))
             + self.government_sum(target, |effects| effects.incoming_tourism_pct);
-        if self.tourism_open_borders(source, target) {
+        // Trial only (`TRIAL_PRICE` 4): the seat is counted as having both with everybody.
+        let gifted = self.trial_pays(source, 4);
+        if gifted || self.tourism_open_borders(source, target) {
             percent += 25.0;
         }
-        if self.has_tourism_trade_route(source, target) {
+        if gifted || self.has_tourism_trade_route(source, target) {
             percent += 25.0
                 + self.leader_route_tourism_pct(source)
                 + self.policy_effect(source, crate::name!("trade_partner_tourism_pct"))
@@ -865,7 +977,15 @@ impl Game {
             percent -= self.government_tourism_intolerance(source)
                 + self.government_tourism_intolerance(target);
         }
-        let rate = (1.0 + percent / 100.0).max(0.0);
+        // Trial only (`TRIAL_PRICE` 2 and 3): half as much Tourism again, or twice.
+        let more = if self.trial_pays(source, 2) {
+            1.5
+        } else if self.trial_pays(source, 3) {
+            2.0
+        } else {
+            1.0
+        };
+        let rate = (1.0 + percent / 100.0).max(0.0) * more;
         if religious {
             let [doubters, others] = self.religious_tourism_kept(source, target);
             rate * doubters * others

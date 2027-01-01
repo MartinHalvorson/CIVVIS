@@ -143,6 +143,8 @@ impl AdvancedAi {
     /// duels, where nobody else is there.
     fn answers_the_culture_race_of(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.adaptive_early_victory
+            // Trial only (`TRIAL_PRICE` 1): nobody answers the seat named `ours`.
+            && !g.trial_pays(rival, 1)
             && g.victory_conditions.culture
             && rival != pid
             && g.players[rival].alive
@@ -309,6 +311,9 @@ impl AdvancedAi {
             && g.world_era >= EARLY_CULTURE_ERA
             && g.foreign_tourists(rival) >= EARLY_CULTURE_TOURISTS
             && self.is_culture_threat_at(g, pid, rival, EARLY_CULTURE_PRESSURE);
+        if g.trial_pays(rival, 1) {
+            return false;
+        }
         self.a_person_runs_away(g, pid, rival)
             || self.space_race_bars_pact(g, pid, rival)
             || (g.foreign_tourists(rival) > 0 && self.answers_the_culture_race_of(g, pid, rival))
