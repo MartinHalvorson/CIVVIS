@@ -26,8 +26,9 @@ pub struct Frame {
     ocean: *const u32,
     from: *const i32,
     to: *const i32,
+    /// Zero for unseen ground. Otherwise RGB with the mark and tint flags
+    /// cleared in the high byte. Restore opaque alpha before painting.
     colour: *const u32,
-    kind: *const u8,
     tint: *const u32,
     tinted: *const i32,
     mark_x: *const f32,
@@ -201,6 +202,16 @@ unsafe fn together(
     }
     let (face, size) = (face as usize, f.size as usize);
     let ids = *f.ids.get_unchecked(face);
+    let to = line.add(x as usize);
+    let ocean = || {
+        for i in 0..4 {
+            *to.add(i) = *sea.add(((x + i as i32 - f.left) >> 2) as usize);
+        }
+        true
+    };
+    if ids.is_null() {
+        return ocean();
+    }
     let place = |by: &[i32; 4], i: usize| *f.column.add(*by.get_unchecked(i) as usize) as i32;
     let a = [
         place(across, 0),
@@ -214,42 +225,19 @@ unsafe fn together(
         place(down, 2),
         place(down, 3),
     ];
-    let mut cells = [NOBODY; 4];
-    let mut colours = [0; 4];
-    let mut one = true;
-    if !ids.is_null() {
-        let tile = |i: usize| {
-            *ids.add(((b[i] + 8) >> 4) as usize * size + ((a[i] + 8) >> 4) as usize) as usize
-        };
-        cells = [tile(0), tile(1), tile(2), tile(3)];
-        one = cells[0] == cells[1] && cells[0] == cells[2] && cells[0] == cells[3];
-        let colour = |cell: usize| {
-            if cell == NOBODY {
-                0
-            } else {
-                *f.colour.add(cell)
-            }
-        };
-        colours = if one {
-            [colour(cells[0]); 4]
-        } else {
-            [
-                colour(cells[0]),
-                colour(cells[1]),
-                colour(cells[2]),
-                colour(cells[3]),
-            ]
-        };
+    let tile = |i: usize| {
+        *ids.add(((b[i] + 8) >> 4) as usize * size + ((a[i] + 8) >> 4) as usize) as usize
+    };
+    let cells = [tile(0), tile(1), tile(2), tile(3)];
+    // A missing tile has no colour to read. At an edge the pixels
+    // take the single-pixel path below.
+    if cells[0] == NOBODY || cells[1] == NOBODY || cells[2] == NOBODY || cells[3] == NOBODY {
+        return false;
     }
-    let to = line.add(x as usize);
-    if colours[0] == 0 || colours[1] == 0 || colours[2] == 0 || colours[3] == 0 {
-        if colours[0] | colours[1] | colours[2] | colours[3] != 0 {
-            return false;
-        }
-        for i in 0..4 {
-            *to.add(i) = *sea.add(((x + i as i32 - f.left) >> 2) as usize);
-        }
-        return true;
+    let colour = |i: usize| *f.colour.add(cells[i]);
+    let colours = u32x4(colour(0), colour(1), colour(2), colour(3));
+    if !i32x4_all_true(colours) {
+        return !v128_any_true(colours) && ocean();
     }
     let mut level = 0;
     if f.spread.is_null() {
@@ -278,23 +266,17 @@ unsafe fn together(
         )
     };
     let texels = [look(0), look(1), look(2), look(3)];
-    let bare = v128_load(colours.as_ptr() as *const v128);
+
     let inked = v128_any_true(v128_or(
         v128_or(texels[0], texels[1]),
         v128_or(texels[2], texels[3]),
     ));
-    let whats = if one {
-        [*f.kind.add(cells[0]); 4]
-    } else {
-        [
-            *f.kind.add(cells[0]),
-            *f.kind.add(cells[1]),
-            *f.kind.add(cells[2]),
-            *f.kind.add(cells[3]),
-        ]
-    };
-    let kinds = whats[0] | whats[1] | whats[2] | whats[3];
-    if !inked && kinds == 0 {
+    // The four colours also tell whether any pixel needs a mark
+    // or a tint. Only those groups need to compare tile numbers.
+    let bits = u32x4_shr(v128_not(colours), 24);
+    let flagged = v128_any_true(bits);
+    let bare = v128_or(colours, i32x4_splat(0xff00_0000u32 as i32));
+    if !inked && !flagged {
         v128_store(to as *mut v128, bare);
         return true;
     }
@@ -311,8 +293,21 @@ unsafe fn together(
         low = i16x8_min(blend(pair(sample(0), sample(1)), low), i16x8_splat(255));
         high = i16x8_min(blend(pair(sample(2), sample(3)), high), i16x8_splat(255));
     }
-    let single = one && kinds & 2 == 0;
-    if single && kinds != 0 {
+    let store = |low, high| {
+        let pixels = u8x16_narrow_i16x8(low, high);
+        v128_store(
+            to as *mut v128,
+            v128_or(pixels, i32x4_splat(0xff00_0000u32 as i32)),
+        );
+    };
+    if !flagged {
+        store(low, high);
+        return true;
+    }
+    let one = cells[0] == cells[1] && cells[0] == cells[2] && cells[0] == cells[3];
+    let first = i32x4_extract_lane::<0>(bits) as u8;
+    let single = one && first & 2 == 0;
+    if single {
         // One tile's mark, and one row of it.
         let cell = cells[0];
         let step = *f.mark_step.add(cell);
@@ -351,7 +346,7 @@ unsafe fn together(
                 let row = ((*f.slot_y.add(cell) >> level) + iv) as usize;
                 let column = *f.slot_x.add(cell) >> level;
                 let from = (*f.sheet.get_unchecked(level)).add(row * wide);
-                let dim = if kinds & 4 != 0 { 133 } else { 256 };
+                let dim = if first & 4 != 0 { 133 } else { 256 };
                 // A pixel off the mark is transparent. Never read outside
                 // the slot. Its four fraction bits still give a valid weight.
                 let sample = |i: usize| {
@@ -382,12 +377,14 @@ unsafe fn together(
             }
         }
     }
-    let done = u8x16_narrow_i16x8(low, high);
-    v128_store(
-        to as *mut v128,
-        v128_or(done, i32x4_splat(0xff00_0000u32 as i32)),
-    );
-    if !single && kinds != 0 {
+    store(low, high);
+    if !single {
+        let whats = [
+            first,
+            i32x4_extract_lane::<1>(bits) as u8,
+            i32x4_extract_lane::<2>(bits) as u8,
+            i32x4_extract_lane::<3>(bits) as u8,
+        ];
         for i in 0..4 {
             if whats[i] != 0 {
                 *to.add(i) = marked(f, *to.add(i), cells[i], x + i as i32, y, whats[i]);
@@ -504,6 +501,8 @@ pub unsafe extern "C" fn fill(f: &Frame) {
                     *line.add(pixel as usize) = *sea.add(((pixel - f.left) >> 2) as usize);
                     continue;
                 }
+                let what = (!c >> 24) as u8;
+                c |= 0xff00_0000;
                 // Toward the edge a pixel covers several texels: there it looks
                 // at fewer, larger ones.
                 let (mut level, mut wide, mut p, mut q) = (0usize, size, a, b);
@@ -521,7 +520,6 @@ pub unsafe extern "C" fn fill(f: &Frame) {
                 if v128_any_true(texels) {
                     c = over(texels, p & 15, q & 15, 256, c);
                 }
-                let what = *f.kind.add(cell);
                 if what != 0 {
                     c = marked(f, c, cell, pixel, y, what);
                 }
