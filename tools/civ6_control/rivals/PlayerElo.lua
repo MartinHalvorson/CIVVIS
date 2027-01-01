@@ -456,7 +456,7 @@ do
         Controls.PauseElo:SetHide(true)
     end
     local pauseAttached = false
-    LuaEvents.InGameTopOptionsMenu_Show.Add(function()
+    hear(LuaEvents.InGameTopOptionsMenu_Show, function()
         hidePauseElo()
         if GameConfiguration.IsAnyMultiplayer() then
             -- Hot Seat can open this same menu between players.
@@ -530,4 +530,4 @@ end)
 if GameConfiguration.IsAnyMultiplayer() then
     Events.LocalPlayerChanged.Add(function() Controls.FinalElo:SetHide(true) end)
 end
-LuaEvents.EndGameMenu_Shown.Add(function() endMenu() end)
+hear(LuaEvents.EndGameMenu_Shown, function() endMenu() end)
