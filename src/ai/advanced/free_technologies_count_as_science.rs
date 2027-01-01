@@ -41,7 +41,7 @@ impl AdvancedAi {
         pid: usize,
         kind: &str,
     ) -> bool {
-        self.free_technologies_count_as_science
+        (self.free_technologies_count_as_science || self.large_no_barbarians_planning_game(g))
             && Self::gives_free_technologies(g, pid, kind)
             && Self::space_race_asks_for_a_technology(g, pid)
     }
