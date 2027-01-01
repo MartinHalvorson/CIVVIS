@@ -24,7 +24,7 @@ struct Walked {
     start: Pos,
     class: TraversalClass,
     zones: Arc<Vec<u32>>,
-    territory_access: Vec<bool>,
+    territory_access: Arc<Vec<bool>>,
     steps: Vec<u16>,
 }
 
@@ -102,7 +102,7 @@ impl Game {
         let class = self.unit_traversal_for(unit, movement::movement_tables(&self.rules))?;
         let _memo = self.movement_query_memo();
         let zones = self.routing_zones(class);
-        let territory_access = self.unit_territory_access(unit).as_slice().to_vec();
+        let territory_access = self.unit_territory_access(unit);
         let mut steps = vec![UNREACHED; map_tiles.len()];
         steps[start_index] = 0;
         self.routing
@@ -131,13 +131,19 @@ impl Game {
                 let from = usize::from(from);
                 let further = steps[from] + 1;
                 let from_tile = &map_tiles[from];
-                let mut visit = |index: usize| {
-                    if steps[index] == UNREACHED
-                        && ground.open(self, index)
-                        && !self.cliff_ends_road(uid, from_tile, &map_tiles[index])
-                    {
-                        steps[index] = further;
-                        reached.push(index as u16);
+                // Inline the same check in both loops. Calling it out of line
+                // costs a call for every edge, even to a tile already reached.
+                let mut visit = {
+                    #[inline(always)]
+                    |index: usize| {
+                        let distance = &mut steps[index];
+                        if *distance == UNREACHED
+                            && ground.open(self, index)
+                            && !self.cliff_ends_road(uid, from_tile, &map_tiles[index])
+                        {
+                            *distance = further;
+                            reached.push(index as u16);
+                        }
                     }
                 };
                 // Visit the ordinary edges in map order, then any tunnel exits.
