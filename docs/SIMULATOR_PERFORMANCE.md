@@ -46,6 +46,58 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## Check that play stayed the same
+
+Keep two release builds made with the same compiler, features and rules.
+Use one checkout for the comparisons so both workers receive the same
+deployment settings. Record the two commit IDs, compiler version, seeds and
+the revision of `origin/ledger` alongside the measurements.
+
+For a route change, compare the actions as well as the game summaries.
+Choose `--reach` text produced by the changed code. Each string must appear
+in at least one game.
+
+```sh
+python3 tools/compare_games.py old/gene_screen new/gene_screen \
+  --games 60 --journal-detail --reach 'Settler marching to' \
+  --reach 'Settler begins an escorted expedition'
+```
+
+### Compare workers on recorded boards
+
+On a Mac, select the recordings once into a fresh directory and use that
+directory for all three tests. Each file's name supplies the victory target.
+The two rounds reverse which build goes first on each file.
+
+```sh
+games=$(mktemp -d)
+git rev-parse origin/ledger
+python3 tools/live_decisions.py games --out "$games" --per-lane 2
+python3 tools/speed_deciders.py old/civvis_orders new/civvis_orders \
+  --games "$games" --rounds 2
+python3 tools/speed_deciders.py old/civvis_orders new/civvis_orders \
+  --games "$games" --rounds 2 --all-frames
+python3 tools/speed_deciders.py old/civvis_orders new/civvis_orders \
+  --games "$games" --rounds 2 --complete-file
+```
+
+The first run grows the log a board at a time through turn 170. This
+exercises replanning within a turn. `--all-frames` keeps going through every
+playable board, including late replans and reloads. It retains terminal
+exports in the log and issues no decisions for them.
+
+`--complete-file` gives the worker the entire file up front and asks for
+the last frame of each playable turn. This
+exercises lookups in recorded history. Report each workload separately.
+
+The tool checks the requested turn and frame, the full replies and the
+`[why]` lines before reporting pooled instructions and cycles. A mismatch
+stops the comparison. Also run `tools/compare_deciders.py` with
+`--from-events` on unpacked recordings, first on independent turns and then
+with `--whole-games`. Use `--reach` to check the relevant orders. These tests
+can detect changes in play on the recorded boards. Measuring wins requires
+new games.
+
 ## 2026-12-24: strikes are asked for alone
 
 A commander looking for a shot from a walled city or an Encampment asked for

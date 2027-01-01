@@ -73,6 +73,41 @@ class RecordedOrders(unittest.TestCase):
             self.assertEqual(["[why] same"] * 2, result.reasons)
             self.assertEqual({"instructions": 200, "cycles": 1}, result.counts)
 
+    def test_existing_live_limit_includes_its_last_turn_and_keeps_terminal_exports(self):
+        events = io.StringIO()
+        rows = [json.dumps({"kind": "state", "turn": turn, "terminal_snapshot": turn == 2}) + "\n"
+                for turn in (1, 2, 3)]
+        self.assertEqual(list(speed.live.growing_frames(rows, events, 2)), [(1, 0), (2, 0)])
+        self.assertEqual(events.getvalue(), "".join(rows[:2]))
+
+    def test_all_frames_includes_late_replans_and_reloads_without_playing_finished_games(self):
+        with gzip.open(self.log, "at") as log:
+            for turn, frame in [(201, 1), (201, 2), (155, 0)]:
+                print(json.dumps({"kind": "state", "turn": turn, "frame": frame}), file=log)
+        result = speed.measure(Path("worker"), self.log, False, all_frames=True)
+        self.assertEqual([(1, 0, 2), (1, 1, 3), (200, 0, 4), (201, 1, 6), (201, 2, 7), (155, 0, 8)],
+                         [(r["turn"], r["decision"]["frame"], r["orders"][0]["subject"])
+                          for r in map(json.loads, result.replies)])
+        # The existing live check still stops as soon as the first late board arrives.
+        self.assertEqual(len(speed.measure(Path("worker"), self.log, False).replies), 2)
+
+    def test_all_frames_is_a_separate_workload_and_needs_a_playable_frame(self):
+        old, new = self.root / "old", self.root / "new"
+        old.write_text("old")
+        new.write_text("new")
+        args = [str(old), str(new), "--games", str(self.root), "--all-frames"]
+        with mock.patch.object(sys, "platform", "darwin"), redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(speed.main(args), 0)
+            self.assertIn("all playable frames", out.getvalue())
+            self.assertIn("3 replies and 3 reason lines matched", out.getvalue())
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as failed:
+                speed.main([*args, "--complete-file"])
+            self.assertEqual(failed.exception.code, 2)
+        with gzip.open(self.log, "wt") as log:
+            print(json.dumps({"kind": "state", "turn": 30, "terminal_snapshot": True}), file=log)
+        with self.assertRaisesRegex(ValueError, "no recorded boards"):
+            speed.measure(old, self.log, False, all_frames=True)
+
     def test_bad_replays_and_missing_counters_fail(self):
         for case, error in [("stale", "identify board"), ("incomplete", "missing decision trace"),
                             ("missing-turn", "missing decision trace"),
@@ -80,6 +115,8 @@ class RecordedOrders(unittest.TestCase):
                             ("zero", "missing Mac")]:
             with self.subTest(case=case), self.assertRaisesRegex(ValueError, error):
                 speed.measure(Path(case), self.log, False)
+        with self.assertRaisesRegex(ValueError, "complete file"):
+            speed.measure(Path("worker"), self.log, True, all_frames=True)
         with gzip.open(self.log, "wt"):
             pass
         with self.assertRaisesRegex(ValueError, "no recorded boards"):
@@ -107,6 +144,7 @@ class RecordedOrders(unittest.TestCase):
             with mock.patch.object(sys, "platform", "darwin"), redirect_stdout(out):
                 self.assertEqual(0, speed.main([str(old), str(other), "--games", str(self.root)]))
             self.assertEqual(other == old, "Identical executables" in out.getvalue())
+            self.assertIn("growing logs through turn", out.getvalue())
             self.assertIn("games=1, rounds=1), 2 replies and 2 reason lines matched", out.getvalue())
             self.assertIn("cycles 1 to 1", out.getvalue())
 
@@ -131,8 +169,10 @@ class RecordedOrders(unittest.TestCase):
         with mock.patch.object(speed, "measure", side_effect=samples) as measure, redirect_stdout(out):
             speed.compare(old, new, games, 2, True)
         order = (old, new, new, old, new, old, old, new)
-        self.assertEqual([mock.call(binary, games[(i // 2) % 2], True) for i, binary in enumerate(order)],
+        self.assertEqual([mock.call(binary, games[(i // 2) % 2], True, all_frames=False)
+                          for i, binary in enumerate(order)],
                          measure.call_args_list)
+        self.assertIn("complete files", out.getvalue())
         self.assertIn("instructions 800 to 600 (-25.00% pooled)", out.getvalue())
 
     def test_nothing_to_measure(self):
