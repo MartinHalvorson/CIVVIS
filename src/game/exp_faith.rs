@@ -6,8 +6,9 @@ use std::sync::OnceLock;
 /// The obstacles taken away in this process, one bit each, in the order of [`NAMES`].
 static TAKEN: OnceLock<u32> = OnceLock::new();
 
-const NAMES: [&str; 10] = [
+const NAMES: [&str; 12] = [
     "condemn", "heresy", "theo", "spread", "moves", "faith", "home", "gold1", "gold2", "gold3",
+    "abroad", "proselytizer",
 ];
 pub(crate) const CONDEMN: u32 = 1;
 pub(crate) const HERESY: u32 = 1 << 1;
@@ -18,6 +19,10 @@ pub(crate) const FAITH: u32 = 1 << 5;
 pub(crate) const HOME: u32 = 1 << 6;
 /// A Golden Age in the Classical era; the Medieval and Renaissance ones are the next two bits.
 const GOLD_CLASSICAL: u32 = 1 << 7;
+/// Every Apostle is promoted for work abroad, whatever goes on at home.
+pub(crate) const ABROAD: u32 = 1 << 10;
+/// The same, and Proselytizer before Translator.
+pub(crate) const PROSELYTIZER: u32 = 1 << 11;
 
 /// Take away every obstacle named in `list`, commas between them.
 pub fn take_away(list: &str) -> Result<(), String> {
@@ -36,15 +41,61 @@ impl super::Game {
         TAKEN.get().is_some_and(|bits| bits & obstacle != 0) && self.is_handicap_exempt(pid)
     }
 
+    /// Whether what the seat does is printed: the played game, with `CIVVIS_EXP_AGES` set.
+    pub(crate) fn exp_shown(&self, pid: usize) -> bool {
+        static SHOWN: OnceLock<bool> = OnceLock::new();
+        self.planning_role == super::PlanningRole::Off
+            && self.is_handicap_exempt(pid)
+            && *SHOWN.get_or_init(|| std::env::var_os("CIVVIS_EXP_AGES").is_some())
+    }
+
+    /// What the seat has to spread with, every twenty turns.
+    pub(crate) fn exp_census(&self, pid: usize) {
+        if self.turn < 60 || self.turn % 20 != 0 || !self.exp_shown(pid) {
+            return;
+        }
+        let player = &self.players[pid];
+        let titles: Vec<String> = player
+            .governor_roster
+            .iter()
+            .map(|(name, held)| {
+                let won: Vec<&str> = held.promotions.iter().map(String::as_str).collect();
+                format!("{name}:{}", won.join("+"))
+            })
+            .collect();
+        let wonders: Vec<&str> = self
+            .player_city_ids(pid)
+            .iter()
+            .flat_map(|city| self.cities[city].wonders.keys().map(|name| name.as_str()))
+            .collect();
+        let corps: Vec<String> = self
+            .units
+            .values()
+            .filter(|unit| unit.owner == pid && self.rules.units[unit.kind].class == "religious")
+            .map(|unit| {
+                let won: Vec<&str> = unit.promotions.iter().map(|name| name.as_str()).collect();
+                format!("{}/{}/{}/{}", unit.kind, unit.charges, unit.hp, won.join("+"))
+            })
+            .collect();
+        eprintln!(
+            "CENSUS\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.0}\t{}",
+            self.seed,
+            self.turn,
+            player.government.as_deref().unwrap_or("-"),
+            player.policies.iter().map(|name| name.as_str()).collect::<Vec<_>>().join(","),
+            player.religion_beliefs.iter().map(|name| name.as_str()).collect::<Vec<_>>().join(","),
+            titles.join(","),
+            wonders.join(","),
+            player.faith,
+            corps.join(","),
+        );
+    }
+
     /// Whether `pid` is given the Golden Age of world era `era` for nothing. With
     /// `CIVVIS_EXP_AGES` set, the played game also prints how near it came by itself.
     pub(crate) fn exp_golden_age(&self, pid: usize, era: usize, normal: i64, golden: i64) -> bool {
-        static SHOWN: OnceLock<bool> = OnceLock::new();
         let player = &self.players[pid];
-        if self.planning_role == super::PlanningRole::Off
-            && self.is_handicap_exempt(pid)
-            && *SHOWN.get_or_init(|| std::env::var_os("CIVVIS_EXP_AGES").is_some())
-        {
+        if self.exp_shown(pid) {
             eprintln!(
                 "AGE {} {} {era} {} {} {normal} {golden} {} {}",
                 self.seed,

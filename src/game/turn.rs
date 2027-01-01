@@ -426,6 +426,7 @@ impl Game {
         if self.turn == 1 {
             self.settle_opening_minor(pid);
         }
+        self.exp_census(pid);
         self.forget_districts_finished(pid);
         self.end_the_gifts_of_pillaged_districts(pid);
         self.ask_sunk_land_again(pid);

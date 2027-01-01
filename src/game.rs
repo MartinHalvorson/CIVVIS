@@ -14749,6 +14749,15 @@ impl Game {
         }
         let converted = previous_religion.as_deref() != Some(religion.as_str())
             && self.city_religion(&self.cities[&cid]) == Some(religion.as_str());
+        if self.exp_shown(pid) {
+            let won: Vec<&str> = u.promotions.iter().map(|name| name.as_str()).collect();
+            eprintln!(
+                "SPREAD\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                self.seed, self.turn, u.kind, won.join("+"), u.hp, target_owner,
+                self.players[target_owner].religion.is_some(),
+                previous_religion.as_deref() == Some(religion.as_str()), converted,
+            );
+        }
         if converted {
             self.reward_a_first_conversion(pid, &u, cid, &religion);
             self.break_promises_on_conversion(pid, target_owner);

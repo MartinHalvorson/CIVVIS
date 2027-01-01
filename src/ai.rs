@@ -7026,7 +7026,21 @@ impl BasicAi {
         g: &Game,
         pid: usize,
     ) -> &'static [&'static str] {
-        if self.home_faith_is_contested(g, pid) {
+        if g.exp_free(pid, crate::game::exp_faith::PROSELYTIZER) {
+            return &[
+                "proselytizer",
+                "translator",
+                "orator",
+                "debater",
+                "chaplain",
+                "indulgence_vendor",
+                "pilgrim",
+                "martyr",
+                "heathen_conversion",
+            ];
+        }
+        let abroad = g.exp_free(pid, crate::game::exp_faith::ABROAD);
+        if !abroad && self.home_faith_is_contested(g, pid) {
             // Reconversion. `proselytizer` triples what one spread evicts
             // (`do_spread`'s eviction goes 0.25 -> 0.75), `orator` buys five
             // spreads instead of three, and `debater` matters because the
@@ -7043,7 +7057,7 @@ impl BasicAi {
                 "heathen_conversion",
             ];
         }
-        if self.foreign_faith_unit_near_home(g, pid) {
+        if !abroad && self.foreign_faith_unit_near_home(g, pid) {
             // A fight we are in whether or not we chose it. `debater` is the
             // only promotion that touches `theological_strength`; `chaplain`
             // is what lets a unit survive a second one.

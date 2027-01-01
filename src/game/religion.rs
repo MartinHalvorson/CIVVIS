@@ -1860,6 +1860,17 @@ impl Game {
             .filter(|pid| self.exp_free(*pid, super::exp_faith::HERESY))
             .filter_map(|pid| self.players[pid].religion.clone())
             .collect();
+        for pid in (0..self.players.len()).filter(|pid| self.exp_shown(*pid)) {
+            let ours = self.players[pid].religion.as_deref();
+            let taken = ours.and_then(|faith| self.cities[&cid].pressure.get(faith));
+            if ours != Some(religion) && taken.is_some_and(|amount| *amount > 100.0) {
+                eprintln!(
+                    "HERESY\t{}\t{}\t{}\t{:.0}\t{}",
+                    self.seed, self.turn, inquisitor.owner, taken.unwrap(),
+                    self.city_religion(&self.cities[&cid]) == ours,
+                );
+            }
+        }
         let rows = &mut self.cities.get_mut(&cid).unwrap().pressure;
         for (name, pressure) in rows.iter_mut() {
             if name != religion && !spared.iter().any(|faith| *faith == *name) {
