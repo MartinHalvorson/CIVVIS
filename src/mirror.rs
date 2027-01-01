@@ -1343,7 +1343,7 @@ fn read_events_uncaptured(log: &mut EventLog<'_>) -> std::io::Result<std::rc::Rc
             climate: Default::default(),
             previews: Default::default(),
             prizes: None,
-            dedications: Default::default(),
+            dedications: dedication_history::Kept::file(),
             requested_state: None,
             #[cfg(not(target_arch = "wasm32"))]
             receipt_states: None,

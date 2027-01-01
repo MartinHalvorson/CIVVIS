@@ -11214,6 +11214,9 @@ mod first_capital_before_the_walls;
 /// luxury ahead of an ordinary tile, priced by the Amenities the empire is
 /// short. One opt-in gene; see `advanced/first_luxury.rs`.
 mod first_luxury;
+/// A real board refuses a return to an earlier government. See
+/// `advanced/first_time_government.rs`.
+mod first_time_government;
 /// `korea-mines-beside-the-seowon`: see `advanced/korea_mines_beside_the_seowon.rs`.
 mod korea_mines_beside_the_seowon;
 /// `kristina-builds-the-bibliotheque`: see
@@ -12287,6 +12290,12 @@ impl AdvancedAi {
     /// `BasicAi::adjacent_camp_clear`.
     pub fn adjacent_camp_clear(&self) -> bool {
         self.base.adjacent_camp_clear
+    }
+
+    /// Whether idle soldiers rest at their post: the orders program switches it on for a
+    /// Single Player rival.
+    pub fn idle_patrols_rest_enabled(&self) -> bool {
+        self.base.idle_patrols_rest
     }
 
     /// Whether the gene is on; the live bridge asks before it plans the
@@ -15766,6 +15775,8 @@ impl AdvancedAi {
         // The league's Autocracy pays every Monument. See
         // `advanced/league_autocracy.rs`.
         let choice = self.league_autocracy_choice(g, pid, objective, choice);
+        // A real board refuses every return: the best of the others counts.
+        let choice = first_time_government::within_reach(g, pid, priorities, unlocked, choice);
         if let Some(government) = choice
             .filter(|government| g.players[pid].government.as_deref() != Some(government.as_str()))
         {

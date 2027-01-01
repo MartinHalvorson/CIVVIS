@@ -46,16 +46,56 @@ fn native_dedication_history_counts_observed_completions_once_before_boundary() 
     assert!(!counts.contains_key("city_converted"));
 }
 
-#[test]
-fn native_dedication_history_changes_the_real_choice_after_event_import() {
-    let path = std::env::temp_dir().join(format!(
+fn event_path() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!(
         "civvis-dedication-{}-{}.jsonl",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos()
-    ));
+    ))
+}
+
+#[test]
+fn a_file_resumes_at_the_first_future_board_even_after_a_reload() {
+    use super::super::read_events;
+    let path = event_path();
+    let seen = || EVENTS_READ.with_borrow(|slot| slot.as_ref().unwrap().dedications.seen);
+    let mut rows = history();
+    let boundary = rows.pop().unwrap();
+    let prefix = log(&rows) + "\n";
+    std::fs::write(&path, &prefix).unwrap();
+    let older = read_events(&path).unwrap();
+    assert_eq!(through(&older, 20), None);
+    assert_eq!(seen(), prefix.len());
+
+    // Turn 31 follows turn 61 in the file. It must still see the three
+    // boosts above. At 61 the intervening change of era resets that history.
+    let text = format!("{prefix}{}\n{boundary}\n", state(61, 2));
+    std::fs::write(&path, &text).unwrap();
+    let raw = read_events(&path).unwrap();
+    let expected = through(&text, 31).unwrap();
+    assert_eq!(expected.get("eureka"), Some(&3));
+    assert_eq!(through(&raw, 31), Some(expected.clone()));
+    assert_eq!(seen(), prefix.len());
+    assert_eq!(through(&raw, 61), None);
+    assert_eq!(seen(), raw.len());
+    assert_eq!(through(&raw, 31), Some(expected));
+    assert_eq!(through(&older, 61), None);
+    assert_eq!(seen(), raw.len());
+
+    std::fs::write(&path, log(&history())).unwrap();
+    let replaced = read_events(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(seen(), 0);
+    assert_eq!(through(&replaced, 61), through(&log(&history()), 61));
+    assert_eq!(seen(), replaced.len());
+}
+
+#[test]
+fn native_dedication_history_changes_the_real_choice_after_event_import() {
+    let path = event_path();
     std::fs::write(&path, log(&history())).unwrap();
     let observed = super::super::state_from_events(&path, Some(31)).unwrap();
     std::fs::remove_file(path).unwrap();
