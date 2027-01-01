@@ -2952,7 +2952,7 @@ console.log(JSON.stringify({layers, ice: colour(ice), sea: colour(sea)}));
             "const extraPaints = paints;\n"
             "const h1 = simulationStatsSection(), e1 = escapeCalls;\n"
             "const h2 = simulationStatsSection(), e2 = escapeCalls;\n"
-            "rememberSimStatsView('strategies');\n"
+            "rememberSimStatsView('civs');\n"
             "const h3 = simulationStatsSection(), e3 = escapeCalls;\n"
             "const h4 = simulationStatsSection(), e4 = escapeCalls;\n"
             "folded = true;\n"
