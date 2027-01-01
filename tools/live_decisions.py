@@ -182,14 +182,14 @@ def record(binary: Path, games: Path, commit: str, jobs: int) -> dict[str, Any]:
         return {"commit": commit, "games": list(pool.map(lambda log: replay(binary, log), logs))}
 
 
-def frame_error(before: list, after: list) -> str:
+def frame_error(before: list, after: list) -> str | None:
     """Reject a partial or shifted replay before counting even its first order."""
     if len(before) != len(after):
         return f"expected {len(before)} frames, received {len(after)}"
     for (turn, frame, _), (now, at, _) in zip(before, after):
         if turn != now or frame != at:
             return f"expected board {turn}.{frame}, received {now}.{at}"
-    return ""
+    return None
 
 
 def compare(old: dict, new: dict) -> dict[str, Any]:

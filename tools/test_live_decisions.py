@@ -112,6 +112,7 @@ class TheReplay(unittest.TestCase):
         reply = {"turn": 1, "decision": board, "orders": []}
         self.assertEqual("", live.answer_error({"orders": []}, 1, 0))  # Older server.
         self.assertTrue(live.answer_error(None, 1, 0))
+        self.assertTrue(live.answer_error(reply | {"note": live.NO_BOARD + " on replan"}, 1, 0))
         for change in ({"turn": 2}, {"decision": {"turn": 2, "frame": 0}},
                        {"decision": {"turn": 1, "frame": 1}}, {"decision": None},
                        {"orders": None}, {"orders": [42]}):
@@ -185,6 +186,15 @@ class TheCount(unittest.TestCase):
         result = live.compare({"commit": "", "games": []}, made("new", [MOVE]))
         self.assertEqual((0, 0), (result["games"], result["decisions"]))
         self.assertIn("First record", live.line_of(result))
+
+    def test_a_failed_game_and_a_new_game_do_not_hide_a_later_change(self):
+        new = made("new", [STAY])
+        template = new["games"][0]
+        new["games"][:0] = [dict(template, game="lost", trouble="no board"),
+                            dict(template, game="recent")]
+        result = live.compare(made("old", [MOVE]), new)
+        self.assertEqual([("lost", "no board")], result["trouble"])
+        self.assertEqual((1, 1, 1), (result["games"], result["decisions"], result["changed"]))
 
     def test_a_stop_fails_the_check(self):
         with tempfile.TemporaryDirectory() as folder:
