@@ -23,9 +23,10 @@ by another compiler (its functions have other names there, so it would say
 nothing about any of them). An engine is always built.
 
 A PROFILE CHANGES NO GAME. It says how often, never what: a function it
-knows nothing about, or that has changed since, is compiled as it always was.
-So a profile a day old is a good one, and engine-profile-auto-daily makes one
-a day.
+knows nothing about, or that has changed since, is compiled as it always was,
+and without what the others gain. Names change more than functions do: each
+counts the `impl` blocks above it in its file. So engine-profile-auto-2h makes
+a profile every two hours.
 
 HOW THE COUNTERS ARE READ. The compiler's own runtime writes a file when the
 program ends. There is none for a browser's engine (no files, no end), so
@@ -55,11 +56,9 @@ PLAYER = Path(__file__).with_name("engine_profile_play.mjs")
 FLAGS = "CARGO_ENCODED_RUSTFLAGS"
 
 #: The games a profile is made of. None of them is one the measurements in
-#: docs/VIEWER_SMOOTHNESS.md were taken on. They are played to their end: what
-#: only runs in the last turns, the longest ones, was not in a record of the
-#: first 165 and was compiled as code that no game reaches.
+#: docs/VIEWER_SMOOTHNESS.md were taken on.
 SEEDS = (7701, 7702)
-TURNS = 250
+TURNS = 165
 
 #: Added to the build that counts, for every crate. The sizes of copies are not
 #: recorded: that needs the runtime that is left out.

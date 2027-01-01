@@ -1725,7 +1725,7 @@ Its profile is flat (the largest function is 2%), so there is no one thing left
 to make faster. What was left is how it is compiled: LLVM decides which calls
 to open up in place, and which code to keep small, without knowing what runs.
 
-**The change.** Once a day `engine-profile-auto-daily` compiles the engine with
+**The change.** Every two hours `engine-profile-auto-2h` compiles the engine with
 a counter on every branch, plays two watched games in it and keeps the record
 (`tools/engine_profile.py`). `beta/publish.sh` compiles each lane's engine from
 the newest one. A record says how often and never what, so the games are the
@@ -1782,9 +1782,10 @@ its time cannot be told to within 20%: `node --wasm-sync-tier-up` under `/usr/bi
 (macOS), one process playing a game three times less one playing it once, halved. The first game of
 a process has the compiling in it.
 
-A record need not be fresh. One made of a revision 118 engine commits newer
-than the engine compiled from it (three days, 13,000 lines) still gave -5.3% of
-the engine's time and -2.4% of all cycles, in the same six pairs.
+A record that is not fresh still helps. One made of a revision 118 engine
+commits newer than the engine compiled from it (three days, 13,000 lines) gave
+-5.3% of the engine's time and -2.4% of all cycles, in the same six pairs. But
+see "A record is of the day's engine for two hours", below.
 
 What was tried on the way, against the engine without a record:
 
@@ -1817,6 +1818,52 @@ Tried and left out:
   time in twelve pairs, which is nothing: the record has already said it. With a record made
   while the marks were there it took 3.5% more time and 5.6% more instructions, which is what a
   record costs that does not fit the source.
+
+### A record is of the day's engine for two hours (2027-01-01)
+
+A record goes by the names of functions, and the compiler puts into a method's
+name how many `impl` blocks stand above it in its file. One block more, and every
+function below it has another name. Of a late turn's time in a browser, this much
+was spent in functions that the record of 2026-12-31, 10:27 UTC, knew nothing
+about, or knew as they no longer were:
+
+| the engine published at | of a late turn's time |
+|---|---|
+| 11:12 UTC | 0.6% |
+| 12:18 | 10.2% |
+| 16:14 | 13.5% |
+| 21:12 | 19.5% |
+| 23:41 | 22.1% |
+
+`quickest_road`, the busiest function of all, was among them by the evening. Such
+a function goes without what a record gives, and without most ordinary inlining
+too: `inline_limits` is strict with what a record does not call hot.
+
+One revision, compiled from that record 15 hours later and from one of the same
+day's engine. Each turn's quickest play of eight, in Node, all the same games:
+
+| | turns 50 to 109 | turns 110 to the end | first game, turns 1 to 49 |
+|---|---|---|---|
+| four players, seed 7 | -5.4% | -5.7% | +0.7 s |
+| four players, seed 8 | -5.2% | -4.7% | +0.7 s |
+| six players, seed 7311001 | -4.3% | -5.2% | +0.6 s |
+| six players, seed 7311002 | -3.4% | -2.4% | +0.5 s |
+
+The last column is what a fitting record costs: 4.7% more to download (4.78 MB in
+place of 4.57), and more for the browser to optimise in the first minutes. It is
+counted here on the game's own thread (`--wasm-sync-tier-up`); a browser does that
+work beside the game where it has a core to spare.
+
+So the record is made every two hours, not once a day. It takes ten minutes of a
+runner and nothing waits for it.
+
+Left out: a record of the two games to their end (turns 167 and 194), not to turn
+165. Late turns were as fast as with the shorter record (-4.6% and -4.5%, the
+mean of the four), and the first game's start took 0.2 s longer.
+
+⚠ Pairs of whole games on GitHub's Macs (`wasm-paired-cost`) read from 8% less to
+11% more processor time for the same two engines. They prove the same games, and
+say nothing about a difference under 10%.
 
 ## Cold code kept out of hot functions (2026-12-24)
 

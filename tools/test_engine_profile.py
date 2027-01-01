@@ -237,15 +237,15 @@ class TheJobsAgree(unittest.TestCase):
     def read(self, name: str) -> str:
         return (WORKFLOWS / name).read_text(encoding="utf-8")
 
-    def test_what_is_kept_daily_is_what_the_builds_look_for(self):
-        daily = self.read("engine-profile-auto-daily.yml")
-        self.assertRegex(daily, r'- cron: "\d+ \d+ \* \* \*"')
-        self.assertIn(self.NAMED, daily)
-        self.assertIn("components: llvm-tools\n", daily)
-        self.assertIn('--make-engine-profile "$PWD/engine-profile/engine.profdata"', daily)
+    def test_what_is_kept_is_what_the_builds_look_for(self):
+        often = self.read("engine-profile-auto-2h.yml")
+        self.assertRegex(often, r'- cron: "\d+ \*/2 \* \* \*"')
+        self.assertIn(self.NAMED, often)
+        self.assertIn("components: llvm-tools\n", often)
+        self.assertIn('--make-engine-profile "$PWD/engine-profile/engine.profdata"', often)
         # One made for a pull request is not kept: it would be of a source nobody merged.
         self.assertIn("        if: github.event_name != 'pull_request'\n        uses: actions/cache/save@v4\n        with:\n"
-                      f"          path: engine-profile\n          key: {self.KEY}${{{{ github.run_id }}}}\n", daily)
+                      f"          path: engine-profile\n          key: {self.KEY}${{{{ github.run_id }}}}\n", often)
         for name, builds in (("to-test-auto-30.yml", 2), ("wasm-qualify.yml", 1)):
             with self.subTest(workflow=name):
                 text = self.read(name)
