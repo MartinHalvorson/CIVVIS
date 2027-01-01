@@ -100,6 +100,46 @@ fn mountains_and_unobserved_land_can_connect_two_shores() {
     assert!(game.founding_conflict(HOME, ISLAND));
 }
 
+/// The ground that cities rule out is kept. It is drawn anew when a city comes or goes and
+/// when the land is divided differently, and every player has its own.
+#[test]
+fn the_ground_cities_rule_out_is_kept_until_one_of_them_or_the_land_changes() {
+    let mut game = channel();
+    let ruled_out = |game: &Game| {
+        let spacing = game.founding_spacing(4.0);
+        let kept = game.ruled_out_by_the_cities(&spacing);
+        let cities = game.cities.values().map(|city| city.pos);
+        assert!(*kept == game.ruled_out_by(&spacing, cities));
+        kept
+    };
+    let blocks =
+        |game: &Game, pos: Pos| ruled_out(game).contains(game.map.tiles.index_of(pos).unwrap());
+    assert!(!blocks(&game, HOME));
+    game.place_city(0, HOME, None);
+    let alone = ruled_out(&game);
+    assert!(Arc::ptr_eq(&alone, &ruled_out(&game)));
+    assert!(blocks(&game, HOME) && !blocks(&game, ISLAND));
+
+    let mut settled = game.clone();
+    settled.place_city(1, ISLAND, None);
+    assert!(blocks(&settled, ISLAND));
+    // The board without the second city still finds its own.
+    assert!(Arc::ptr_eq(&alone, &ruled_out(&game)));
+
+    // A bridge joins the two shores, and the third ring closes.
+    for pos in [(3, 6), (4, 6)] {
+        game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("grassland");
+    }
+    assert!(blocks(&game, ISLAND));
+
+    // Another spacing has its own ground, and it is never taken for this one.
+    let near = game.founding_spacing(2.0);
+    let near = game.ruled_out_by_the_cities(&near);
+    assert!(near.contains(game.map.tiles.index_of((3, 6)).unwrap()));
+    assert!(!near.contains(game.map.tiles.index_of((4, 6)).unwrap()));
+    assert!(blocks(&game, (4, 6)));
+}
+
 /// A land walk needs its two ends on one piece of land. Unseen ground may be the bridge, and
 /// is on the piece itself; water is on none.
 #[test]

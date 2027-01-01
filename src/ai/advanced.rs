@@ -1587,7 +1587,7 @@ struct SettlementScanShared {
     /// (`city_exclusion`, `city_state_exclusion`), built on first use. One
     /// bit per tile: the scan asks each plot of a disk that can cover the
     /// whole map whether it is excluded, and nothing walks them.
-    exclusions: Option<(TileBits, TileBits)>,
+    exclusions: Option<(Arc<TileBits>, TileBits)>,
     /// Prefilter score per plot, for a scan that prefilters. Only ever asked
     /// by plot.
     prefilter: TileScoreMap,
