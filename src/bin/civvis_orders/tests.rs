@@ -334,20 +334,22 @@ fn every_orderable_item_round_trips_through_the_host_menu_key() {
     );
 }
 
-/// The lane list is the enum's, in the enum's order, with `civvis` in front.
+/// The lane list starts with the adaptive plan, then every target in
+/// enum order, followed by the two openings without a fixed target.
 ///
 /// ⚠ The usage line and the Python launchers' `choices` are both generated
 /// from this const, so it is the one place the six names are written. If a
 /// seventh `VictoryTarget` is added this fails until the const names it, and
 /// `test_civ6_play.py` then fails until the launchers do.
 #[test]
-fn the_usage_line_offers_exactly_the_targets_the_engine_implements() {
+fn the_usage_line_offers_every_target_and_named_opening() {
     let expected: Vec<&str> = std::iter::once("civvis")
         .chain(
             civvis::ai::VictoryTarget::ALL
                 .iter()
                 .map(|target| target.as_str()),
         )
+        .chain(["production", "expansion"])
         .collect();
     assert_eq!(
         super::VICTORY_LANES.split('|').collect::<Vec<_>>(),

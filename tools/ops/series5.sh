@@ -170,7 +170,7 @@ while [ ! -e "$root/halt" ] && { [ "$last_game" -eq 0 ] || [ "$game" -le "$last_
     fi
     free_seat || continue
     tag=rhai5-ffa-$(date -u +%Y%m%dT%H%M%SZ)
-    agents=$(python3 -c 'import random; a = "jack moonshot siege holy tourist".split(); random.shuffle(a); print(",".join(a))')
+    agents=$(python3 "$runtime/tools/strategy_roster.py" "$game") || exit 2
     rival=${RIVAL:-$(newest_rival)}
     say "$tag, RHAI at $rival_level, on main $(git -C "$runtime" rev-parse --short origin/main), $rival, agents $agents"
     play "$tag" --civvis-seats 5 --players 10 --randomize-seats --free-for-all \

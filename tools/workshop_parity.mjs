@@ -208,9 +208,8 @@ function compare(content, ask, probe, status) {
     assert.deepEqual(differences, [], 'Workshop and site settings differ');
   }
 
-  // ForwardSettle currently plays JackOfAllTrades. The next seats on
-  // the website include calibration opponents, intentionally absent here.
-  const distinct = roster.filter(row => row.name !== 'forward').length;
+  // The site seats calibration opponents only after the deployed handles.
+  const distinct = roster.length;
   const trials = [];
   for (let n = 2; n <= distinct; n++) {
     for (const seed of [1, 2147483648, 4294967295]) trials.push([n, seed]);

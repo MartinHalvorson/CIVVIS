@@ -3708,9 +3708,9 @@ class DuelUnderYourNameTest(unittest.TestCase):
             fit = Path(tmp) / "elo.json"
             # The game's own AI and an agent no live seat plays are not candidates.
             fit.write_text(json.dumps({"ratings": {
-                "civ6:deity": {"elo": 1900}, "forward": {"elo": 1500},
+                "civ6:deity": {"elo": 1900}, "stock": {"elo": 1600}, "forward": {"elo": 1500},
                 "holy": {"elo": 1400}, "tourist": {"elo": 1450}, "jack": {"elo": 1100}}}))
-            self.assertEqual(hotseat.strongest_agent(fit), "tourist")
+            self.assertEqual(hotseat.strongest_agent(fit), "forward")
             self.assertEqual(hotseat.strongest_agent(Path(tmp) / "no-fit.json"), "jack")
         # The repository's own published fit rates a roster agent.
         self.assertIn(hotseat.strongest_agent(), hotseat.AGENT_LANES)
@@ -3740,11 +3740,11 @@ class DuelUnderYourNameTest(unittest.TestCase):
                    "map": "pangaea", "players": 2, "speed": "online", "turns": 250,
                    "victory_conditions": ["science", "culture", "diplomatic", "domination", "score"],
                    "ratings": {"swing": {"elo": 1400}, "holy": {"elo": 900},
-                               "civ6:prince": {"elo": 1500}, "forward": {"elo": 1450}}}
+                               "civ6:prince": {"elo": 1500}, "tally": {"elo": 1450}}}
             profile.write_text(json.dumps(fit))
             with patch.object(hotseat, "PUBLISHED_ELO", general):
                 flags = ("--duel", "--victories-off", "VICTORY_RELIGIOUS")
-                self.assertEqual(self.started_with(*flags).agents, ["swing"])
+                self.assertEqual(self.started_with(*flags).agents, ["tally"])
                 self.assertEqual(self.started_with(*flags, "--agents", "holy").agents, ["holy"])
                 for other in (("--map", "Continents.lua"), ("--max-turns", "249"),
                               ("--speed", "GAMESPEED_STANDARD"), ("--hold-start",),
