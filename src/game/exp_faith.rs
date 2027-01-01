@@ -6,9 +6,9 @@ use std::sync::OnceLock;
 /// The obstacles taken away in this process, one bit each, in the order of [`NAMES`].
 static TAKEN: OnceLock<u32> = OnceLock::new();
 
-const NAMES: [&str; 14] = [
+const NAMES: [&str; 16] = [
     "condemn", "heresy", "theo", "spread", "moves", "faith", "home", "gold1", "gold2", "gold3",
-    "abroad", "proselytizer", "deck", "deckp",
+    "abroad", "proselytizer", "deck", "deckp", "last2", "last6",
 ];
 pub(crate) const CONDEMN: u32 = 1;
 pub(crate) const HERESY: u32 = 1 << 1;
@@ -28,6 +28,10 @@ pub(crate) const PROSELYTIZER: u32 = 1 << 11;
 pub(crate) const DECK: u32 = 1 << 12;
 /// The same, and Proselytizer before Translator.
 pub(crate) const DECK_PROSELYTIZER: u32 = 1 << 13;
+/// A rival whose Inquisitors took the seat's pressure twice waits until the others are
+/// converted; the next bit, six times.
+const LAST_AFTER_TWO: u32 = 1 << 14;
+const LAST_AFTER_SIX: u32 = 1 << 15;
 
 /// Take away every obstacle named in `list`, commas between them.
 pub fn take_away(list: &str) -> Result<(), String> {
@@ -48,10 +52,80 @@ impl super::Game {
 
     /// Whether what the seat does is printed: the played game, with `CIVVIS_EXP_AGES` set.
     pub(crate) fn exp_shown(&self, pid: usize) -> bool {
+        self.planning_role == super::PlanningRole::Off && self.exp_choices_shown(pid)
+    }
+
+    /// The same on the board a seat plans on, where its units choose.
+    pub(crate) fn exp_choices_shown(&self, pid: usize) -> bool {
         static SHOWN: OnceLock<bool> = OnceLock::new();
-        self.planning_role == super::PlanningRole::Off
-            && self.is_handicap_exempt(pid)
+        self.is_handicap_exempt(pid)
             && *SHOWN.get_or_init(|| std::env::var_os("CIVVIS_EXP_AGES").is_some())
+    }
+
+    /// How many cleansings by one rival send it to the end of the list, if any do.
+    pub(crate) fn exp_cleansings_allowed(&self, pid: usize) -> Option<i64> {
+        if self.exp_free(pid, LAST_AFTER_TWO) {
+            Some(2)
+        } else {
+            self.exp_free(pid, LAST_AFTER_SIX).then_some(6)
+        }
+    }
+
+    /// Count an Inquisitor of `owner` that is about to take the seat's pressure in `cid`.
+    pub(super) fn exp_count_cleansing(&mut self, cid: u32, owner: usize, religion: &str) {
+        for pid in 0..self.players.len() {
+            let hit = self.exp_cleansings_allowed(pid).is_some()
+                && self.players[pid].religion.as_deref().is_some_and(|ours| {
+                    ours != religion
+                        && self.cities[&cid].pressure.get(ours).is_some_and(|held| *held > 100.0)
+                });
+            if hit {
+                let key = format!("exp_cleansed:{owner}");
+                *self.players[pid].counters.entry(key).or_insert(0) += 1;
+            }
+        }
+    }
+
+    /// Every city that comes to the seat's faith or leaves it, and the code that did it.
+    pub(super) fn exp_flips(
+        &self,
+        before: &[(u32, Option<String>)],
+        by: &std::panic::Location<'_>,
+    ) {
+        for pid in (0..self.players.len()).filter(|pid| self.exp_shown(*pid)) {
+            let Some(ours) = self.players[pid].religion.as_deref() else {
+                continue;
+            };
+            for (cid, held) in before {
+                let Some(city) = self.cities.get(cid) else {
+                    continue;
+                };
+                let now = self.city_religion(city);
+                let (was, is) = (held.as_deref() == Some(ours), now == Some(ours));
+                if was == is {
+                    continue;
+                }
+                let mine = city.pressure.get(ours).copied().unwrap_or(0.0);
+                let others: f64 = city
+                    .pressure
+                    .iter()
+                    .filter(|(faith, _)| *faith != ours)
+                    .map(|(_, amount)| *amount)
+                    .sum();
+                eprintln!(
+                    "FLIP\t{}\t{}\t{}\t{}\t{}\t{}:{}\t{}\t{mine:.0}\t{others:.0}\t{}",
+                    self.seed,
+                    self.turn,
+                    cid,
+                    city.owner,
+                    if is { "won" } else { "lost" },
+                    by.file().rsplit('/').next().unwrap_or(""),
+                    by.line(),
+                    now.unwrap_or("-"),
+                    city.pop,
+                );
+            }
+        }
     }
 
     /// What the seat has to spread with, every twenty turns.

@@ -331,7 +331,9 @@ impl Game {
     /// city's followers anew after every change of its Pressure and tells the world
     /// when its faith is another one (`0x32db3c`), whatever moved it: a Missionary, a
     /// fight between Apostles, a neighbor's cities.
+    #[track_caller]
     pub(super) fn cities_turned(&mut self, before: &[(u32, Option<String>)]) {
+        self.exp_flips(before, std::panic::Location::caller());
         self.wake_beliefs();
         self.award_conversion_era_score(before);
         self.answer_for_turned_holy_cities(before);

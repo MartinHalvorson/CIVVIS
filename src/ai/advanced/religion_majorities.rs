@@ -312,6 +312,33 @@ impl AdvancedAi {
         Self::religion_campaign_has_converted_civ(g, owner, religion)
     }
 
+    /// Rivals whose Inquisitors keep taking our pressure, while another is left to convert.
+    pub(super) fn exp_rivals_that_wait(&self, g: &Game, pid: usize, religion: &str) -> Vec<usize> {
+        let Some(allowed) = g.exp_cleansings_allowed(pid) else {
+            return Vec::new();
+        };
+        let (late, others): (Vec<usize>, Vec<usize>) = g
+            .players
+            .iter()
+            .filter(|rival| {
+                rival.id != pid
+                    && rival.alive
+                    && rival.is_major()
+                    && !g.same_team(pid, rival.id)
+                    && !self.religion_campaign_releases_civ(g, rival.id, religion)
+            })
+            .map(|rival| rival.id)
+            .partition(|rival| {
+                let taken = g.players[pid].counters.get(&format!("exp_cleansed:{rival}"));
+                taken.is_some_and(|times| *times >= allowed)
+            });
+        if others.is_empty() {
+            Vec::new()
+        } else {
+            late
+        }
+    }
+
     /// Whether an offensive spreader on a Religion seat may target a foreign
     /// city owned by `owner`.
     ///

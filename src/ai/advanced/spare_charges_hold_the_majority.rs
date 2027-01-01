@@ -170,6 +170,7 @@ impl AdvancedAi {
             }
         }
         let (mut owed, mut won) = (BTreeMap::new(), BTreeMap::new());
+        let (waits, mut late) = (self.exp_rivals_that_wait(g, pid, faith), BTreeMap::new());
         for rival in g.players.iter().filter(|rival| {
             rival.id != pid && rival.alive && rival.is_major() && !g.same_team(pid, rival.id)
         }) {
@@ -188,12 +189,17 @@ impl AdvancedAi {
                 );
             } else {
                 open.truncate(Self::cities_short_of_a_majority(g, rival.id, faith) + 1);
-                owed.extend(open.into_iter().map(|(_, needed, cid)| (cid, needed)));
+                let call = if waits.contains(&rival.id) {
+                    &mut late
+                } else {
+                    &mut owed
+                };
+                call.extend(open.into_iter().map(|(_, needed, cid)| (cid, needed)));
             }
         }
-        let asked: i32 = owed.values().sum();
+        let asked: i32 = owed.values().chain(late.values()).sum();
         let mut city_of = BTreeMap::new();
-        for call in [owed, won] {
+        for call in [owed, late, won] {
             Self::answer_a_call(g, &walkers, call, before, &mut city_of);
         }
         CorpsErrands {

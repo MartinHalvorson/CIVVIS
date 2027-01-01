@@ -14752,7 +14752,7 @@ impl Game {
         if self.exp_shown(pid) {
             let won: Vec<&str> = u.promotions.iter().map(|name| name.as_str()).collect();
             eprintln!(
-                "SPREAD\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                "SPREAD\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{uid}",
                 self.seed, self.turn, u.kind, won.join("+"), u.hp, target_owner,
                 self.players[target_owner].religion.is_some(),
                 previous_religion.as_deref() == Some(religion.as_str()), converted,

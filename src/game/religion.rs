@@ -1860,6 +1860,7 @@ impl Game {
             .filter(|pid| self.exp_free(*pid, super::exp_faith::HERESY))
             .filter_map(|pid| self.players[pid].religion.clone())
             .collect();
+        self.exp_count_cleansing(cid, inquisitor.owner, religion);
         for pid in (0..self.players.len()).filter(|pid| self.exp_shown(*pid)) {
             let ours = self.players[pid].religion.as_deref();
             let taken = ours.and_then(|faith| self.cities[&cid].pressure.get(faith));

@@ -292,6 +292,11 @@ impl AdvancedAi {
         } else {
             BTreeMap::new()
         };
+        let waits = if offensive {
+            self.exp_rivals_that_wait(g, pid, &religion)
+        } else {
+            Vec::new()
+        };
         let may_target = self.religion_targets(g, pid, &religion);
         let mut targets: Vec<(bool, i32, std::cmp::Reverse<u32>, Pos)> = g
             .cities
@@ -334,7 +339,8 @@ impl AdvancedAi {
                     + pressure_plan.get(&city.id).copied().unwrap_or(0)
                     + Self::religious_veto_target_bonus(pid, city, veto.as_ref(), held)
                     - g.wdist(current, city.pos) * 4
-                    - war_guard_penalty;
+                    - war_guard_penalty
+                    - waits.contains(&city.owner) as i32 * 10_000;
                 (
                     recovery.contains(&city.id),
                     score,
@@ -383,6 +389,45 @@ impl AdvancedAi {
         // Version two is an intentionally separate long-range expedition, so
         // the registry can screen it beside the original local policy.
         let sites: Vec<Pos> = targets.iter().map(|(_, _, _, target)| *target).collect();
+        if !waits.is_empty() && g.exp_choices_shown(pid) {
+            let apart = |late: bool| {
+                let of = |at: &Pos| g.city_at(*at).map(|city| g.cities[&city].owner);
+                let kept = sites.iter().filter(|at| {
+                    of(at).is_some_and(|owner| owner != pid && waits.contains(&owner) == late)
+                });
+                let near = kept.clone().map(|at| g.wdist(current, *at)).min().unwrap_or(-1);
+                (kept.count(), near)
+            };
+            let (first, first_near) = apart(false);
+            let (late, late_near) = apart(true);
+            let left: Vec<String> = g
+                .players
+                .iter()
+                .filter(|rival| {
+                    rival.id != pid
+                        && rival.alive
+                        && rival.is_major()
+                        && !waits.contains(&rival.id)
+                        && !self.religion_campaign_releases_civ(g, rival.id, &religion)
+                })
+                .map(|rival| {
+                    let open = g
+                        .cities
+                        .values()
+                        .filter(|city| city.owner == rival.id && g.city_religion(city) != Some(religion.as_str()))
+                        .count();
+                    let war = if g.is_at_war(pid, rival.id) { "war" } else { "peace" };
+                    format!("{}:{open}:{war}", rival.id)
+                })
+                .collect();
+            let leads = sites.first().is_some_and(|at| {
+                g.city_at(*at).is_some_and(|city| waits.contains(&g.cities[&city].owner))
+            });
+            eprintln!(
+                "WAIT\t{}\t{}\t{uid}\t{}\t{}\t{first}\t{first_near}\t{late}\t{late_near}\t{leads}\t{}\t{}",
+                g.seed, g.turn, g.units[&uid].kind, g.units[&uid].charges, left.join(","), waits.len(),
+            );
+        }
         if let Some(acted) = self.last_charge_missionary_explores(g, pid, uid, &religion, &sites) {
             return acted;
         }
