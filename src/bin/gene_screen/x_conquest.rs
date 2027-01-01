@@ -136,7 +136,8 @@ impl ConquestSeat {
             .filter(|(_, unit)| matches!(unit.kind.as_str(), "bomber" | "jet_bomber"))
             .map(|(uid, unit)| {
                 let pillaged = g.map.get(unit.pos).is_some_and(|tile| tile.pillaged);
-                serde_json::json!([uid, unit.hp, unit.pos.0, unit.pos.1, pillaged])
+                let flew = unit.attacks_left == 0 || unit.moves_left <= 0.0;
+                serde_json::json!([uid, unit.hp, unit.pos.0, unit.pos.1, pillaged, flew])
             })
             .collect()
     }
@@ -205,7 +206,11 @@ impl ConquestSeat {
                 near.filter(|unit| g.wdist(unit.pos, city.pos) <= tiles).count()
             };
             Some(serde_json::json!({
-                "city": cid, "owner": city.owner, "hp": city.hp, "walls": city.wall_hp,
+                "city": cid, "at": [city.pos.0, city.pos.1], "owner": city.owner,
+                "wing": Self::planes(g, pid).iter().map(|plane| {
+                    g.wdist(city.pos, (plane[2].as_i64().unwrap() as i32, plane[3].as_i64().unwrap() as i32))
+                }).collect::<Vec<_>>(),
+                "seen": g.players[pid].explored.contains(&city.pos), "hp": city.hp, "walls": city.wall_hp,
                 "strength": g.city_strength(cid).round(), "in2": within(2), "in4": within(4),
                 "in8": within(8), "capital": city.is_capital,
                 "defenders": g.wdisk(city.pos, 3).iter().flat_map(|pos| g.units_at(*pos))

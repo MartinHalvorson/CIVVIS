@@ -1,6 +1,7 @@
 //! Which of the rival's cities the campaign takes first.
 
 use super::*;
+use crate::ai::advanced::air_surge::AirSurgeCoverage;
 use crate::game::City;
 
 /// The cities that ask to be the objective, one field to a reason.
@@ -87,6 +88,19 @@ impl AdvancedAi {
         // ranking above would still be countering. See `last_civ_standing`.
         if let Some((last, nearest)) = self.final_war_objective(g, pid) {
             (rival, city) = (Some(last), Some(nearest));
+        }
+        let fought = rival.filter(|rival| g.is_at_war(pid, *rival) && claims.emergency.is_none());
+        if let Some(enemy) = fought.filter(|_| self.aims_within_the_wing(g, pid)) {
+            let coverage = AirSurgeCoverage::planning(g, pid);
+            let aimed = city.and_then(|cid| g.cities.get(&cid));
+            if !aimed.is_some_and(|city| coverage.reaches(g, city.pos)) {
+                let reached = self.best_campaign_city(g, pid, posture.strategy, |city| {
+                    city.owner == enemy
+                        && g.players[pid].explored.contains(&city.pos)
+                        && coverage.reaches(g, city.pos)
+                });
+                city = reached.or(city);
+            }
         }
         if let Some(fist) = self.fist_objective().and_then(|cid| g.cities.get(&cid)) {
             if rival == Some(fist.owner) && claims.emergency.is_none() {

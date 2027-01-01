@@ -63,6 +63,8 @@ struct Terms {
     /// What a city-state's Aluminum adds to an envoy there; over 0, it also
     /// buys and settles deposits before an airfield is under way.
     ore: f64,
+    /// Whether a war is aimed at cities its Bombers reach.
+    near: bool,
 }
 
 fn terms() -> Option<&'static Terms> {
@@ -105,6 +107,7 @@ fn terms() -> Option<&'static Terms> {
                 grow: of("grow", 0.0),
                 fields: of("fields", 1.0) as usize,
                 ore: of("ore", 0.0),
+                near: of("near", 0.0) > 0.0,
             })
         })
         .as_ref()
@@ -259,6 +262,11 @@ impl AdvancedAi {
     /// Queues the surge may claim in one turn.
     pub(in crate::ai::advanced) fn surge_claims_a_turn(&self, g: &Game) -> usize {
         self.plays_first_victim(g).map_or(1, |terms| terms.fields.max(1))
+    }
+
+    /// Whether the objective in a war is one of the cities its Bombers reach.
+    pub(in crate::ai::advanced) fn aims_within_the_wing(&self, g: &Game, pid: usize) -> bool {
+        self.plays_first_victim(g).is_some_and(|terms| terms.near) && Self::fist_wing(g, pid).len() >= 2
     }
 
     /// Whether it claims Aluminum from the turn it can see it.

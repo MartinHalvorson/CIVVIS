@@ -370,7 +370,7 @@ impl AirSurgeCoverage {
         }
     }
 
-    fn planning(g: &Game, pid: usize) -> Self {
+    pub(super) fn planning(g: &Game, pid: usize) -> Self {
         // Below launch strength, keep pricing the generation the empire
         // would train, even when its one existing Bomber is an older model.
         let radius = Self::launch_radius(g, pid)
