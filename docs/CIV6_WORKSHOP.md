@@ -56,8 +56,11 @@ Steam Workshop subscription, with no external app required.
 * With Heroes & Legends, a plan made ahead no longer sends a Hero away from the
   work that the mod gives it.
 * Soldiers with nothing to do rest ten turns at a post before they walk to the
-  next one. In simulated late games an opponent gives about a fifth fewer orders
-  to walk or fortify, and each order is something you wait for.
+  next one. In simulated games an opponent gives 15 to 20% fewer orders to walk
+  or fortify. In Civ VI no drop was seen: 242 and 243 orders a round, against 237
+  and 243 with version 20 (turns 222 to 236 of a Huge game with eleven rivals that
+  began in the Information Era on turn 208). A longer game has not been counted,
+  so the item text promises no shorter turns.
 * When the World Congress passes World Ideology against an opponent's government,
   it takes the best one it has not had. In version 20 it could stay in a weak one
   for the rest of the era.
@@ -817,7 +820,7 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 21. Opponents take less memory, which helps most in long games and on computers with little memory. They give fewer needless orders late in the game and recover when the World Congress takes their government. With Heroes & Legends, opponents no longer send a Hero away from its work. Saves carry over."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 21. Opponents take less memory, which helps most in long games and on computers with little memory. They recover when the World Congress takes their government. With Heroes & Legends, opponents no longer send a Hero away from its work. Saves carry over."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
