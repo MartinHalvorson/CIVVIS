@@ -481,7 +481,7 @@ fn a_runaways_neighbours_make_what_the_field_does() {
 /// another level, among six or without the mod it keeps the curves it had.
 #[test]
 fn rhai_at_a_table_of_ten_follows_the_filmed_one() {
-    assert_eq!(live_yields_of(5, 100.0, true, 10), Some([7.39, 1.63, 1.49]));
+    assert_eq!(live_yields_of(5, 100.0, true, 10), Some([9.83, 1.89, 1.50]));
     assert_eq!(
         live_yields_of(5, 29.0, true, 10),
         None,
@@ -500,6 +500,96 @@ fn rhai_at_a_table_of_ten_follows_the_filmed_one() {
         live_yields(5, 100.0, false)
     );
     assert_eq!(on_marks(&RHAI_TOURISM_AMONG_TEN, 39.0), None);
-    assert_eq!(on_marks(&RHAI_TOURISM_AMONG_TEN, 105.0), Some(1.105));
-    assert_eq!(on_marks(&RHAI_TOURISM_AMONG_TEN, 300.0), Some(4.90));
+    assert_eq!(on_marks(&RHAI_TOURISM_AMONG_TEN, 105.0), Some(1.16));
+    assert_eq!(on_marks(&RHAI_TOURISM_AMONG_TEN, 300.0), Some(5.59));
+}
+
+/// A table of ten at Emperor: seats 0 to 4 ours, the other five RHAI, with one
+/// city each and `citizens` in them.
+fn ten_with(citizens: [i32; 5]) -> Game {
+    let mut options = GameOptions::new(10, 84, 54, 88_231, 250, 0);
+    options.speed = "online".to_string();
+    options.difficulty = "emperor".to_string();
+    options.handicap_exempt.extend(0..5);
+    options.ai_yield_curve = Some(RivalYieldCurve::of_rhai());
+    let mut g = Game::new_with(options);
+    for pid in 0..10 {
+        let at = g
+            .units
+            .values()
+            .find(|unit| unit.owner == pid && unit.kind == "settler")
+            .map(|unit| unit.pos)
+            .expect("a settler");
+        let cid = g.found_city_for(pid, at, None);
+        g.cities.get_mut(&cid).unwrap().pop = pid.checked_sub(5).map_or(5, |i| citizens[i]);
+    }
+    g
+}
+
+fn science_of(g: &Game, pid: usize) -> f64 {
+    g.player_city_ids(pid)
+        .into_iter()
+        .map(|cid| g.city_yields(cid).science)
+        .sum()
+}
+
+/// From turn 60 on the five rivals of a table of ten are drawn together in
+/// Science: the leader leads by less, and the field still makes the filmed total.
+#[test]
+fn no_rival_at_a_table_of_ten_runs_away_with_science() {
+    let mut g = ten_with([4, 5, 6, 8, 30]);
+    let lead = |g: &Game| {
+        let made = [5, 6, 7, 8, 9].map(|pid| science_of(g, pid));
+        (made[4] / (made.iter().sum::<f64>() / 5.0), made)
+    };
+    g.turn = 50;
+    for _ in 0..30 {
+        g.follow_live_yields();
+    }
+    assert_eq!(g.ai_yield_curve.unwrap().science_shares, None, "too early");
+    let (alone, _) = lead(&g);
+    g.turn = 100;
+    for _ in 0..30 {
+        g.follow_live_yields();
+    }
+    let (drawn, made) = lead(&g);
+    assert!(drawn < alone - 0.3, "{drawn} of the mean, {alone} alone");
+    assert!(
+        made[4] > made[3] && made[3] > made[0],
+        "the order stays: {made:?}"
+    );
+    let citizens = f64::from(4 + 5 + 6 + 8 + 30);
+    let level = g.ai_yield_curve.unwrap().field_levels(true)[0];
+    let a_citizen = made.iter().sum::<f64>() / citizens;
+    let want = live_yields_of(5, 99.0, true, 10).unwrap()[1] * level;
+    assert!(
+        (a_citizen / want - 1.0).abs() < 0.03,
+        "{a_citizen} for {want}"
+    );
+    let shares = g.ai_yield_curve.unwrap().science_shares.unwrap();
+    assert_eq!(shares[..5], [1.0; 5], "our seats keep their own");
+    let saved = serde_json::to_string(&g.ai_yield_curve).unwrap();
+    let back: Option<RivalYieldCurve> = serde_json::from_str(&saved).unwrap();
+    assert_eq!(back, g.ai_yield_curve);
+}
+
+#[test]
+fn the_shares_of_science_keep_the_total_and_the_order() {
+    let made = [0.0, 0.0, 50.0, 100.0, 400.0];
+    let shares = evened(&made, None, 0.5);
+    let after = [2, 3, 4].map(|seat| made[seat] * shares[seat]);
+    assert!((after.iter().sum::<f64>() - 550.0).abs() < 1e-9);
+    assert!((after[2] / after[0] - 8.0_f64.sqrt()).abs() < 1e-9);
+    assert_eq!(shares[0], 1.0, "a seat that makes none keeps its own");
+    // Asked again of what they now make, the shares stand.
+    let now: Vec<f64> = (0..5).map(|seat| made[seat] * shares[seat]).collect();
+    let again = evened(&now, Some(shares), 0.5);
+    for (a, b) in shares.iter().zip(again) {
+        assert!((a - b).abs() < 1e-9);
+    }
+    assert_eq!(
+        evened(&made, None, 1.0)[2..5],
+        [1.0; 3],
+        "left alone at one"
+    );
 }
