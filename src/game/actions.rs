@@ -3702,7 +3702,7 @@ impl Game {
         &self,
         pid: usize,
         cid: u32,
-        unit: &str,
+        unit: impl crate::specmap::SpecKey,
         formation: u8,
         currency: &str,
     ) -> Option<f64> {

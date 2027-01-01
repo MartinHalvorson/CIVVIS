@@ -1905,8 +1905,8 @@ impl Game {
         self.rules = rules;
         Ok(())
     }
-    pub fn tech_cost(&self, technology: &str) -> f64 {
-        let spec = &self.rules.techs[technology];
+    pub fn tech_cost(&self, technology: impl crate::specmap::SpecKey) -> f64 {
+        let spec = (self.rules.techs.get(technology)).expect("a technology of the rules");
         let ahead = self
             .rules
             .parameters
@@ -4468,12 +4468,11 @@ struct VisibilityBatch {
     refresh_teams: BTreeSet<usize>,
 }
 
-/// A runtime vector shared between a game and its disposable branches.
-/// Visibility snapshot coverage is derived state; branches that never publish
-/// an observation can keep the parent allocation without copying it, while a
-/// real refresh gets an owned vector through `Arc::make_mut`.
-#[derive(Default)]
-struct SharedVec<T>(Arc<Vec<T>>);
+/// A vector shared between a game and its disposable branches. A branch that
+/// only reads it keeps the parent's allocation; the first write on either side
+/// gets a vector of its own through `Arc::make_mut`.
+#[derive(Debug, PartialEq)]
+pub struct SharedVec<T>(Arc<Vec<T>>);
 
 /// Copy-on-write `BTreeMap` backed by `Option<Arc<BTreeMap<K, V>>>`.
 ///
@@ -5000,6 +4999,12 @@ struct MemoryUnder {
     city_world_stamp: u64,
 }
 
+impl<T> Default for SharedVec<T> {
+    fn default() -> Self {
+        Self(Arc::default())
+    }
+}
+
 impl<T> Clone for SharedVec<T> {
     fn clone(&self) -> Self {
         Self(Arc::clone(&self.0))
@@ -5017,6 +5022,33 @@ impl<T> std::ops::Deref for SharedVec<T> {
 impl<T: Clone> std::ops::DerefMut for SharedVec<T> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         Arc::make_mut(&mut self.0)
+    }
+}
+
+impl<'a, T> IntoIterator for &'a SharedVec<T> {
+    type Item = &'a T;
+    type IntoIter = std::slice::Iter<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+impl<T> From<Vec<T>> for SharedVec<T> {
+    fn from(items: Vec<T>) -> Self {
+        Self(Arc::new(items))
+    }
+}
+
+impl<T> FromIterator<T> for SharedVec<T> {
+    fn from_iter<I: IntoIterator<Item = T>>(items: I) -> Self {
+        Vec::from_iter(items).into()
+    }
+}
+
+impl<T: Clone> SharedVec<T> {
+    fn into_inner(self) -> Vec<T> {
+        Arc::unwrap_or_clone(self.0)
     }
 }
 
@@ -12747,7 +12779,7 @@ pub struct Game {
     /// waiting, and save/load preserves the quoted price.
     pub great_person_offer_costs: CowMap<String, f64>,
     pub pending_deals: Vec<DiplomaticDeal>,
-    pub active_trade_deals: Vec<ActiveTradeDeal>,
+    pub active_trade_deals: SharedVec<ActiveTradeDeal>,
     pub next_deal_id: u32,
     pub congress: Option<CongressSession>,
     /// Next opening of a regular Online session. A Special Session can
