@@ -336,7 +336,7 @@ fn each_deity_game_is_dealt_a_field_level_that_its_seed_alone_decides() {
         (together / 1_000.0).abs() < 0.1,
         "one says nothing of the other"
     );
-    assert_eq!(RivalYieldCurve::of_rhai().field_levels(), [1.0; 3]);
+    assert_eq!(RivalYieldCurve::of_rhai().field_levels(false), [1.0; 3]);
 }
 
 #[test]
@@ -366,7 +366,7 @@ fn a_field_follows_the_live_curve_times_its_own_level() {
     let live = live_yields(7, 100.0, true).unwrap();
     let made = [1, 2, 3, 4, 5].map(|pid| a_citizen(&six, pid));
     let mean = |i: usize| made.iter().map(|one| one[i]).sum::<f64>() / 5.0;
-    let [science, culture, tourism] = curve.field_levels();
+    let [science, culture, tourism] = curve.field_levels(false);
     assert!(science > 1.2 && culture < 0.8 && tourism < culture);
     assert!(
         (mean(1) / (live[1] * science) - 1.0).abs() < 0.02,
