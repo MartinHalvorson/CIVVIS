@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -12,13 +13,35 @@ from pathlib import Path
 
 import compare_games
 
-#: A build that reports, and writes a row and a journal as `gene_screen` does.
+# Each test executable reports the requested seed and seats as gene_screen does.
+TABLE = r'''
+previous=
+for value in "$@"; do
+  case "$previous" in
+    --start-seed) seed=$value ;;
+    --players) players=$value ;;
+  esac
+  previous=$value
+done
+journal=rows.jsonl.journal.$seed.txt
+write_game() {
+  printf '{"kind":"header","start_seed":%s,"players":%s,%s}\n' "$seed" "$players" "$1"
+  seat=0
+  while [ "$seat" -lt "$players" ]; do
+    printf '{"kind":"game","game":0,"seed":%s,"seat":%s,%s}\n' "$seed" "$seat" "$2"
+    seat=$((seat + 1))
+  done
+}
+'''
+
+
 PLAYS = """
+if [ "$1" = "--list" ]; then exit 0; fi
 echo "build: {commit} (build-tree) · 833 genes sha 06 · binary sha {commit}ff"
 echo "1 games (2 seats) in {secs}s (0.{secs} games/s)"
-echo '{{"build":{{"commit":"{commit}","dirty":false,"genes_sha256":"06","binary_sha256":"{commit}ff"}}}}' > rows.jsonl
-echo '{{"won":true,"commit_lost":{lost},"secs":{secs}.5,"cpu_secs":{secs}.4e-1}}' >> rows.jsonl
-echo "t9 p0 Policies Slotted {card}" > rows.jsonl.journal.5.txt
+write_game '"build":{{"commit":"{commit}","dirty":false,"genes_sha256":"06","binary_sha256":"{commit}ff"}}' \
+  '"won":true,"commit_lost":{lost},"secs":{secs}.5,"cpu_secs":{secs}.4e-1' > rows.jsonl
+echo "t9 p0 Policies Slotted {card}" > $journal
 """
 
 #: A build that lists the rules it carries, and plays only a fixed list of them:
@@ -34,9 +57,9 @@ case " $* " in *" --deployment-genome "*) ;; *) echo "this game drew its rules" 
 case " $* " in *" --p-on "*) echo "this game drew its rules" >&2; exit 3;; esac
 echo "build: {commit} (build-tree) · {count} genes sha {commit}06 · binary sha {commit}ff"
 echo "gene screen: 1 games · 0 of {count} genes screened"
-echo '{{"kind":"header","genes":[{names}],"prior":[{prior}],"families":[[{names}]],"build":{{"commit":"{commit}","genes_sha256":"{commit}06"}}}}' > rows.jsonl
-echo '{{"kind":"game","genome":"{genome}","won":true}}' >> rows.jsonl
-echo "t9 p0 Policies Slotted {card}" > rows.jsonl.journal.5.txt
+write_game '"genes":[{names}],"prior":[{prior}],"families":[[{names}]],"build":{{"commit":"{commit}","genes_sha256":"{commit}06"}}' \
+  '"genome":"{genome}","won":true' > rows.jsonl
+echo "t9 p0 Policies Slotted {card}" > $journal
 """
 
 
@@ -45,10 +68,14 @@ class CompareGamesTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
+        games = compare_games.drawn_games(4, 1)
+        self.lines = sum(4 + int(game[game.index("--players") + 1]) for game in games)
+        first = games[0]
+        self.journal = f"rows.jsonl.journal.{first[first.index('--journal') + 1]}.txt"
 
     def build(self, name: str, script: str) -> str:
         path = self.root / name
-        path.write_text(f"#!/bin/sh\n{script}\n")
+        path.write_text(f"#!/bin/sh\n{TABLE}\n{script}\n")
         path.chmod(0o755)
         return str(path)
 
@@ -72,9 +99,10 @@ class CompareGamesTest(unittest.TestCase):
         return status, said.getvalue()
 
     def test_two_builds_differ_by_their_clocks_and_their_names_only(self):
-        status, said = self.compare(self.plays("a"), self.plays("b", secs=7), "--reach", "Slotted bastions")
+        status, said = self.compare(self.plays("a"), self.plays("b", secs=7),
+                                    "--reach", "Slotted bastions", "--reach", "Slotted bastions")
         self.assertEqual(status, 0, said)
-        self.assertIn("4 of 4 games played, 20 lines: 0 differ", said)
+        self.assertIn(f"4 of 4 games played, {self.lines} lines: 0 differ", said)
         self.assertIn("Slotted bastions: in 4 games", said)
 
     def test_a_step_under_a_decision_is_only_compared_and_reached_on_request(self):
@@ -82,7 +110,7 @@ class CompareGamesTest(unittest.TestCase):
             script = PLAYS.format(commit=f"c0{name}", secs=1, lost=0, card="bastions")
             return self.build(name, script + f"""
 case " $* " in *" --journal-detail "*)
-    echo "t9 p0 Expansion · Settler advancing with its escort | {left} tiles remain" >> rows.jsonl.journal.5.txt
+    echo "t9 p0 Expansion · Settler advancing with its escort | {left} tiles remain" >> $journal
 esac
 """)
 
@@ -103,7 +131,7 @@ esac
             report = (f"city yields on the planning views ({mode}): "
                       f"{kept} answered from what a view kept, {derived} derived{suffix}")
             script = PLAYS.format(commit=f"c0{name}", secs=1, lost=0, card="bastions")
-            destination = " >> rows.jsonl.journal.5.txt" if journal else ""
+            destination = " >> $journal" if journal else ""
             return self.build(name, script + f'echo "{report}"{destination}\n')
 
         old = run("a", 603, 11387)
@@ -116,27 +144,35 @@ esac
         status, said = self.compare(run("a", 603, 11387, journal=True),
                                     run("b", 571, 11244, journal=True))
         self.assertEqual(status, 1, said)
-        self.assertIn("in rows.jsonl.journal.5.txt", said)
+        self.assertIn(f"in {self.journal}", said)
 
     def test_a_changed_row_or_reason_is_shown_where_it_starts(self):
         old = self.plays("a")
         for changed, file, text in (({"lost": 3}, "rows.jsonl", '"commit_lost":3'),
-                                    ({"card": "limes"}, "rows.jsonl.journal.5.txt", "Slotted limes")):
+                                    ({"card": "limes"}, self.journal, "Slotted limes")):
             status, said = self.compare(old, self.plays("b", **changed))
             self.assertEqual(status, 1, said)
             self.assertIn(f"in {file}\n", said)
             self.assertIn(text, said)
             self.assertIn("4 differ", said)
+            expected = ["DIFFERENT " + " ".join(options) for options in compare_games.drawn_games(4, 1)]
+            self.assertEqual([line for line in said.splitlines() if line.startswith("DIFFERENT")], expected)
 
     def test_a_missing_file_and_a_crash_are_differences(self):
         old = self.plays("a")
         status, said = self.compare(old, self.build("b", 'echo "thread main panicked" >&2; exit 101'))
         self.assertEqual(status, 1, said)
         self.assertIn("exit 101 'thread main panicked'", said)
-        silent = PLAYS.format(commit="c0", secs=1, lost=0, card="bastions") + "rm rows.jsonl.journal.5.txt"
+        silent = PLAYS.format(commit="c0", secs=1, lost=0, card="bastions") + "rm $journal"
         status, said = self.compare(old, self.build("silent", silent))
         self.assertEqual(status, 1, said)
-        self.assertIn("in rows.jsonl.journal.5.txt", said)
+        self.assertIn(f"in {self.journal}", said)
+
+    def test_a_long_failure_keeps_the_last_300_characters(self):
+        explanation = "x" * 300
+        failed = self.build("bad", f'echo "prefix {explanation}" >&2; exit 1')
+        result = compare_games.play(Path(failed), compare_games.drawn_games(1, 1)[0])
+        self.assertEqual(result.complaint, explanation)
 
     def test_what_proves_nothing_is_not_a_pass(self):
         old = self.plays("a")
@@ -171,14 +207,70 @@ esac
 
     def test_matching_successful_exits_need_a_game_row_and_a_journal(self):
         script = PLAYS.format(commit="c0", secs=1, lost=0, card="bastions")
-        for drop in ("rm rows.jsonl", "echo header > rows.jsonl", "rm rows.jsonl.journal.5.txt",
-                     "echo ' ' > rows.jsonl.journal.5.txt"):
+        for drop in ("rm rows.jsonl", "echo header > rows.jsonl", "rm $journal",
+                     "echo ' ' > $journal", "mv $journal rows.jsonl.journal.3.txt",
+                     "cp rows.jsonl extra.jsonl", "echo bad-json >> rows.jsonl"):
             with self.subTest(drop=drop):
                 old = self.build("a", script + drop)
                 new = self.build("b", script + drop + " # b")
                 status, said = self.compare(old, new)
                 self.assertEqual(status, 2, said)
-                self.assertIn("0 of 4 games played", said)
+                self.assertIn("0 of 4 games played, 0 lines", said)
+
+    def test_only_complete_rows_for_the_requested_game_count(self):
+        header = dict(kind="header", start_seed=17, players=2, note="a\u2028b")
+        game = dict(kind="game", game=0, seed=17, seat=0)
+        rival = dict(kind="rival", game=0, seed=17, seat=1)
+
+        def complaint(*rows):
+            written = {"rows.jsonl": "\n".join(json.dumps(row, ensure_ascii=False) for row in rows),
+                       "rows.jsonl.journal.17.txt": "a decision"}
+            return compare_games.missing_evidence(written, ["--start-seed", "17", "--players", "2"])
+
+        self.assertEqual(complaint(header, rival, game), "")
+        for bad_header in (None, {}, header | dict(kind="game"), header | dict(start_seed=18),
+                           header | dict(players=3), header | dict(players=2.0)):
+            with self.subTest(header=bad_header):
+                self.assertTrue(complaint(bad_header, game, rival))
+        for bad_game in (None, {}, game | dict(game=1), game | dict(seed=18), game | dict(seed=17.0),
+                         game | dict(seat=False), game | dict(seat=2), game | dict(seat=1),
+                         game | dict(kind="rival"), game | dict(kind="other")):
+            with self.subTest(game=bad_game):
+                self.assertTrue(complaint(header, bad_game, rival))
+        self.assertTrue(complaint(header, game))
+        self.assertTrue(complaint(header, game, rival, rival))
+
+    def test_an_invalid_clock_is_not_a_match_after_scrubbing(self):
+        script = PLAYS.format(commit="c0", secs=1, lost=0, card="bastions")
+        broken = script.replace('"secs":1.5', '"secs":1.5e')
+        status, said = self.compare(self.build("a", script), self.build("b", broken))
+        self.assertEqual(status, 2, said)
+        self.assertIn("0 of 4 games played", said)
+        self.assertIn("invalid game file", said)
+
+    def test_report_metadata_is_not_ignored_inside_the_journal(self):
+        for text in ("binary sha {}", "in {}s (2.0 games/s)"):
+            with self.subTest(text=text):
+                a = self.plays("a", card=text.format(1))
+                b = self.plays("b", card=text.format(2))
+                status, said = self.compare(a, b)
+                self.assertEqual(status, 1, said)
+                self.assertIn(f"in {self.journal}", said)
+                self.assertIn(text.format(1), said)
+
+    def test_metadata_filters_are_limited_to_their_own_output(self):
+        script = PLAYS.format(commit="c0", secs=1, lost=0, card="bastions")
+        for where, template in (
+            ("rows.jsonl", script.replace('"won":true', '"reason":"binary sha WORD"')),
+            ("the report", script + """echo '"secs":WORD'"""),
+            ("the report", script + 'echo "screen complete · 2 of 2 seats"\necho "binary sha WORD"'),
+        ):
+            with self.subTest(where=where):
+                old = self.build("a", template.replace("WORD", "1"))
+                new = self.build("b", template.replace("WORD", "2"))
+                status, said = self.compare(old, new)
+                self.assertEqual(status, 1, said)
+                self.assertIn(f"in {where}\n", said)
 
     def test_a_seed_names_the_same_games_and_they_are_not_all_alike(self):
         games = compare_games.drawn_games(60, 1)
@@ -223,7 +315,7 @@ esac
         status, said = self.compare(old, self.carries("b", more), "--reach", "Slotted bastions")
         self.assertEqual(status, 0, said)
         self.assertIn("only NEW carries: guard-steps-ahead", said)
-        self.assertIn("4 of 4 games played, 20 lines: 0 differ", said)
+        self.assertIn(f"4 of 4 games played, {self.lines} lines: 0 differ", said)
         # The other way round: a rule taken out.
         status, said = self.compare(self.carries("c", more), old)
         self.assertEqual(status, 0, said)
@@ -234,7 +326,7 @@ esac
         more = {"walls-first": "1", "guard-steps-ahead": "0", "scout-early": "0"}
         status, said = self.compare(old, self.carries("b", more, card="limes"))
         self.assertEqual(status, 1, said)
-        self.assertIn("in rows.jsonl.journal.5.txt\n", said)
+        self.assertIn(f"in {self.journal}\n", said)
         # Another rule switched in a seat's row is a difference; the new rule's own place is not.
         status, said = self.compare(old, self.carries("c", more | {"scout-early": "1"}))
         self.assertEqual(status, 1, said)
