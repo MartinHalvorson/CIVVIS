@@ -8127,6 +8127,7 @@ pub(crate) struct HostStepCtx<'a> {
     /// `CIVVIS_SYNC_NO_TERRAIN`, the sync path's bisect switch. Never set on the
     /// rebuild path.
     skip_terrain: bool,
+    purpose: BoardPurpose,
     /// [`HostPass::laid`].
     laid: Option<&'a kept_ground::Laid>,
     /// [`Mirror::last_treasury`], differenced by the sync-only derived income
@@ -8140,10 +8141,20 @@ static NO_CITY_IDS: std::collections::BTreeMap<i64, u32> = std::collections::BTr
 static NO_UNIT_IDS: std::collections::BTreeMap<i64, u32> = std::collections::BTreeMap::new();
 static NO_HOST_SEATS: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
 
+/// Only a board built solely for a fresh order request can leave out
+/// the copies of tiles used to draw fog. The terrain and exploration
+/// that the planner reads are present in either case.
+#[derive(Clone, Copy)]
+enum BoardPurpose {
+    Observation,
+    FreshOrders,
+}
+
 /// The constants of one host-state pass, fixed before the first step runs.
 #[derive(Clone, Copy)]
 pub(crate) struct HostPass<'a> {
     mode: MirrorMode,
+    purpose: BoardPurpose,
     /// The horizon the rebuild was asked for. Unused on the sync path, which
     /// never rewrites it.
     max_turns: u32,
@@ -8169,6 +8180,7 @@ impl<'a> HostStepCtx<'a> {
     ) -> Self {
         HostStepCtx {
             mode: pass.mode,
+            purpose: pass.purpose,
             game,
             snapshot,
             state,
@@ -8772,12 +8784,11 @@ fn step_territory(ctx: &mut HostStepCtx<'_>) {
 }
 
 fn step_tile_memory(ctx: &mut HostStepCtx<'_>) {
-    // ⚠ AFTER territory, not before. `apply_terrain` already recorded the seat's memory
-    // of every revealed plot, but ownership is written there — so a memory taken earlier
-    // would say every fogged tile is unowned, and `obs.rs` reads `memory.owner` for
-    // exactly those tiles. Re-recording is idempotent and costs one pass over the
-    // revealed set.
-    apply_tile_memory(ctx.game, ctx.snapshot);
+    // Record the ground after territory so a tile keeps its owner
+    // when it passes under fog. A fresh order request has no map to draw.
+    if let BoardPurpose::Observation = ctx.purpose {
+        apply_tile_memory(ctx.game, ctx.snapshot);
+    }
 }
 
 fn step_city_memory(ctx: &mut HostStepCtx<'_>) {
@@ -9079,6 +9090,26 @@ pub fn rebuild_from_state(
     max_turns: u32,
     frontier_depth: u32,
 ) -> Reconstruction {
+    rebuild_board(
+        snapshot,
+        state,
+        players,
+        seed,
+        max_turns,
+        frontier_depth,
+        BoardPurpose::Observation,
+    )
+}
+
+fn rebuild_board(
+    snapshot: &Snapshot,
+    state: &StateSnapshot,
+    players: usize,
+    seed: u64,
+    max_turns: u32,
+    frontier_depth: u32,
+    purpose: BoardPurpose,
+) -> Reconstruction {
     let listed = (state.minors.iter())
         .filter(|minor| minor.is_city_state())
         .count();
@@ -9093,6 +9124,7 @@ pub fn rebuild_from_state(
     // nothing, the other reconciles one against its Civilization VI ids.
     let pass = HostPass {
         mode: MirrorMode::Rebuild,
+        purpose,
         max_turns,
         frontier_depth,
         // The bisect switch belongs to the sync path; a rebuild always applies
@@ -10420,6 +10452,32 @@ impl LiveMirror {
         frontier_depth: u32,
     ) -> LiveMirror {
         let rebuilt = rebuild_from_state(snapshot, state, players, seed, max_turns, frontier_depth);
+        Self::from_board(rebuilt, state)
+    }
+
+    /// Plan one request without preparing a fogged map for a viewer.
+    /// Use [`Self::new`] for observations and for boards that will be synced.
+    pub fn for_orders(
+        snapshot: &Snapshot,
+        state: &StateSnapshot,
+        players: usize,
+        seed: u64,
+        max_turns: u32,
+        frontier_depth: u32,
+    ) -> Self {
+        let rebuilt = rebuild_board(
+            snapshot,
+            state,
+            players,
+            seed,
+            max_turns,
+            frontier_depth,
+            BoardPurpose::FreshOrders,
+        );
+        Self::from_board(rebuilt, state)
+    }
+
+    fn from_board(rebuilt: Reconstruction, state: &StateSnapshot) -> Self {
         let mut uid_of = std::collections::BTreeMap::new();
         for (uid, civ6) in &rebuilt.unit_ids {
             uid_of.insert(*civ6, *uid);
@@ -10585,6 +10643,7 @@ impl LiveMirror {
         // The constants of this pass; the steps of `HOST_STATE_STEPS` read them.
         let pass = HostPass {
             mode: MirrorMode::Sync,
+            purpose: BoardPurpose::Observation,
             // The horizon is the reconstruction's answer — a sync never rewrites
             // it, so the step that would is not on this path.
             max_turns: 0,

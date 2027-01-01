@@ -51,6 +51,11 @@ impl Recording {
         LiveMirror::new(snapshot, state, players, 1, turns, self.frontier)
     }
 
+    pub(super) fn order_board(&self, snapshot: &Snapshot, state: &StateSnapshot) -> LiveMirror {
+        let (players, turns) = mirror_setup(state, self.players, self.max_turns);
+        LiveMirror::for_orders(snapshot, state, players, 1, turns, self.frontier)
+    }
+
     /// Bring a board built for an earlier turn up to this one.
     pub(super) fn sync(&self, board: &mut LiveMirror, snapshot: &Snapshot, state: &StateSnapshot) {
         board.sync(snapshot, state, self.frontier);
