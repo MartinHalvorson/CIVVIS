@@ -27128,9 +27128,9 @@ let victoryTypeGuard = {key:"", stretch:new Map()};
 const VICTORY_BAND_WIDTH_PER_TYPE = 9.5;
 const VICTORY_RIBBON_GAP = 2;
 
-// In Play On the city shares and the divider take 20px. Domination spans
+// In Play On the city shares and the divider take 24px. Domination spans
 // the first row, except in the single horizontal strip of paths.
-const PLAY_ON_EXTRA_HEIGHT = 20;
+const PLAY_ON_EXTRA_HEIGHT = 24;
 function chooseVictoryLayout({width, height, count, total, focusRank, fixedRows, playOn = false}) {
   const bandFit = (columns, floorRows) => {
     const bandWidth = (width - VICTORY_RIBBON_GAP * (columns - 1)) / columns;
@@ -27246,7 +27246,7 @@ function syncVictoryLeaderCapacity(victoryHud = document.getElementById("victory
       if (hidden || type === null) continue;
       const civ = entry.querySelector(".victory-civ");
       // The figure beside a name takes its room from it, by its digits.
-      if (civ) names.set(`${t}|${entry.dataset.victoryFocus}|${civ.textContent}|${
+      if (civ) names.set(`${t}|${entry.dataset.victoryFocus}|${index === winnerRank}|${civ.textContent}|${
         entry.querySelector(".victory-value")?.textContent.replace(/\d/g, "0")}`, civ);
     }
   }
@@ -27497,11 +27497,12 @@ function rankVictoryTracksBySoonest(tracks, contenders) {
 function dominationCityBar(contenders) {
   const shares = contenders.map(player => {
     const metric = victoryMetric(player, "domination");
-    return {id:player.id, name:player.civ, cities:metric.cities ?? player.cities ?? 0, total:metric.city_total};
-  }).filter(share => share.cities > 0).sort((a, b) => b.cities - a.cities || a.id - b.id);
+    return {id:player.id, name:player.civ, cities:Number(metric.cities ?? player.cities), total:metric.city_total};
+  }).filter(share => Number.isFinite(share.cities) && share.cities > 0)
+    .sort((a, b) => b.cities - a.cities || a.id - b.id);
   const held = shares.reduce((sum, share) => sum + share.cities, 0);
   const total = Math.max(held, shares[0]?.total || 0);
-  if (total > held) shares.push({name:"Other cities", cities:total - held});
+  if (total > held) shares.push({name:"Other", cities:total - held});
   const label = share => `${share.name} · ${share.cities} of ${total} cities (${Math.round(100 * share.cities / total)}%)`;
   return `<div class="domination-shares" role="img" aria-label="Cities controlled. ${escapeAttr(shares.map(label).join(", "))}">` +
     shares.map(share => `<span data-key="${share.id ?? "other"}" title="${escapeAttr(label(share))}" ` +
@@ -27523,6 +27524,8 @@ function playerHudOverview() {
   const result = playOn || (state.winner != null ? state : null);
   const key = result && `${state.server_instance}|${state.seed}|${reportedTurn(result)}|${result.winner}|${result.victory_type}`;
   const frozen = playOn && victoryFinishOrder?.key === key ? victoryFinishOrder : null;
+  // The extension always ends on city control, even if capturing the
+  // capitals could not end the original game.
   const shown = track => state.victory_conditions?.[track.id] !== false || (playOn && track.id === "domination");
   const enabledVictoryTracks = VICTORY_TRACKS.filter(shown);
   if (frozen) {
@@ -27538,7 +27541,7 @@ function playerHudOverview() {
   }
   if (playOn) enabledVictoryTracks.sort((a, b) => (b.id === "domination") - (a.id === "domination"));
   victoryFinishOrder = frozen || (result && {key, paths:enabledVictoryTracks.map(track => track.id), rows:new Map()});
-  const rank = track => {
+  const rank = (track, contenders) => {
     const saved = frozen?.rows.get(track.id);
     if (saved) return [...contenders].sort((a, b) => (saved.get(a.id) ?? Infinity) - (saved.get(b.id) ?? Infinity));
     const tieField = {science:"techs", culture:"civics", domination:"cities"}[track.id];
@@ -27555,10 +27558,13 @@ function playerHudOverview() {
     victoryFinishOrder?.rows.set(track.id, new Map(ranked.map((player, i) => [player.id, i])));
     return ranked;
   };
+  // Even if it loses its last city, the winner still owns the earlier
+  // result. Keep its row on that path only, out of the live city count.
+  const eliminated = playOn && state.players.find(p => p.id === playOn.winner && !p.alive && metPlayer(p));
   const victoryTracks = enabledVictoryTracks.map(track => {
-    const ranked = rank(track);
     const conquest = playOn && track.id === "domination";
     const won = track.id === playOn?.victory_type;
+    const ranked = rank(track, won && eliminated ? [...contenders, eliminated] : contenders);
     const winnerRank = won ? ranked.findIndex(player => player.id === playOn.winner) : -1;
     const award = won ? ` data-winner-rank="${winnerRank}"` : "";
     const title = won ? `${playOn.civ} won by ${track.label} on turn ${playOn.turn}` : `${track.label} victory leaders`;
@@ -27572,16 +27578,17 @@ function playerHudOverview() {
         const progress = victoryMeterFill(track.id, metric);
         const isFocus = player.id === focusPlayer?.id;
         const winner = index === winnerRank;
-        const focusLabel = winner ? `Winner on turn ${playOn.turn} · ` : isFocus ? (SPEC ? "Viewed civilization · " : "Your civilization · ") : "";
+        const focusLabel = isFocus ? (SPEC ? "Viewed civilization · " : "Your civilization · ") : "";
+        const resultLabel = winner ? `${title}${eliminated ? " · Eliminated" : ""}. ` : "";
         const capital = empireCapitalFrom(capitals, player.id);
         const empireTitle = capital
           ? `View ${civPossessive(player.civ)} empire from its capital, ${capital.name}`
           : noCapitalTitle(player);
         return `<div class="victory-entry${isFocus ? " focus-player" : ""}" data-key="${player.id}" data-victory-focus="${isFocus}"${winner ? " data-winner" : ""} ` +
-          `style="--civ:${pcol(player.id)}" title="${focusLabel}${playOn ? "" : `#${index + 1} `}${player.civ}: ${victoryDescription(track.id, metric, onTeam(player))}${known && ` ·${known.replace(",", "")}`}">` +
+          `style="--civ:${pcol(player.id)}" title="${escapeAttr(resultLabel)}${focusLabel}${playOn ? "" : `#${index + 1} `}${player.civ}: ${victoryDescription(track.id, metric, onTeam(player))}${known && ` ·${known.replace(",", "")}`}">` +
           `<div class="victory-line"><span class="victory-civ-dot"></span>` +
           `<button type="button" class="victory-civ" data-hud-action="capital" data-hud-civ="${player.id}" ` +
-          `title="${escapeAttr(empireTitle)}" aria-label="${winner ? escapeAttr(title) + ". " : ""}${escapeAttr(empireTitle)}"${capital ? "" : " disabled"}>` +
+          `title="${escapeAttr(resultLabel + empireTitle)}" aria-label="${escapeAttr(resultLabel + empireTitle)}"${capital ? "" : " disabled"}>` +
           `${player.civ}</button><span class="victory-value${track.id === "score" ? " single" : ""}">${victoryTrackerStats(track.id, metric)}</span></div>` +
           victoryMeter(track.id, metric, progress) + `</div>`;
       }).join("") + `</div></div></section>`;
@@ -27601,6 +27608,13 @@ function playerHudOverview() {
         `no winner at turn ${turnCapLabel()}</p>`
       : `<p class="victory-off-note" title="Switched off in Game setup: no civilization can win this way in this game">` +
         offVictoryTracks.map(track => `<span>${track.label} Off</span>`).join(" · ") + `</p>`;
+  // Mercy Rule and other special finishes have no path of their own.
+  const notices = playOn && !enabledVictoryTracks.some(track => track.id === playOn.victory_type)
+    ? `<div class="victory-off-note">${victoryOffNote}` +
+      `<div class="play-on-result" style="--civ:${pcol(playOn.winner)}">` +
+      `<b>★ ${escapeAttr(victoryVerdict(playOn.victory_type, playOn.victory_label))}</b>` +
+      `<b>${escapeAttr(playOn.civ)}</b></div></div>`
+    : victoryOffNote;
   const victoryBody = victoryTracks;
   const victoryCount = Math.max(1, enabledVictoryTracks.length);
   // How tall a band must be is settled by `fitVictoryTracker` from the room it
@@ -27620,7 +27634,7 @@ function playerHudOverview() {
     `aria-label="Move victory tracker; use arrow keys or drag" title="Drag to move · arrow keys also move" id="victory-tracker-title">` +
     `<span>Victory tracker</span></div>` +
     hudFoldButton("victory", "victory tracker") +
-    `</div>` + victoryOffNote +
+    `</div>` + notices +
     `<div class="hud-rail" tabindex="0" aria-label="Victory paths; scroll vertically for every path">` +
     `<div class="victory-ribbon" style="--victory-rows:${victoryCount};${playOn ? `--play-on-extra:${PLAY_ON_EXTRA_HEIGHT}px;` : ""}` +
     `--victory-min-width:${victoryMinWidth}px">` +

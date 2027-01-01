@@ -1779,12 +1779,14 @@
     box-shadow: inset 0 0 0 1px var(--track), inset 0 0 12px color-mix(in srgb, var(--track) 12%, transparent);
   }
   .victory-track[data-winner-rank]::before {
-    content: "★"; position: absolute; top: 4px; left: 3px; color: var(--track);
-    font-size: var(--vt-head-type, 11px); line-height: var(--vt-head, 13px);
+    content: "★"; position: absolute; top: 4px; left: 4px; color: var(--track);
+    font-size: calc(.9 * var(--vt-head-type, 11px)); line-height: var(--vt-head, 13px);
   }
+  .victory-track[data-winner-rank] .victory-heading { padding-left: 4px; }
   .victory-track[data-play-on] { position: relative; }
+  .victory-track[data-play-on]:not(:only-child) { margin-bottom: 6px; }
   .victory-track[data-play-on]:not(:only-child)::after {
-    content: ""; position: absolute; inset: auto 2px -2px; height: 1px;
+    content: ""; position: absolute; inset: auto 2px -5px; height: 1px;
     background: linear-gradient(90deg, transparent, var(--track) 20% 80%, transparent);
     opacity: .75;
   }
@@ -1798,6 +1800,15 @@
     box-shadow: inset 1px 0 #090b0d99, inset 0 1px #ffffff33;
   }
   .domination-shares span:hover { filter: brightness(1.25); }
+  .play-on-result { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
+  .play-on-result b {
+    padding: 2px 5px; border-radius: 5px; color: var(--gold-bright);
+    border: 1px solid var(--gold); background: #d7b66a1c;
+  }
+  .play-on-result b:last-child {
+    color: white; border-color: color-mix(in srgb, var(--civ) 68%, white);
+    background: color-mix(in srgb, var(--civ) 32%, #080c11);
+  }
   /* One line per heading: the path on the left, and on the right what the
      figures below it count, directly above them. It used to take two, and every
      path paid that second line whether it said "Techs" or nothing at all. The
@@ -1863,7 +1874,7 @@
   .victory-entry.focus-player .victory-civ-dot {
     box-shadow: 0 0 0 1px var(--gold-bright), 0 0 6px color-mix(in srgb, var(--civ) 70%, transparent);
   }
-  .victory-entry[data-winner] { position: relative; isolation: isolate; }
+  .victory-entry[data-winner] { position: relative; isolation: isolate; padding-inline: 2px; }
   .victory-entry[data-winner]::before {
     content: ""; position: absolute; inset: -1px -3px -2px; z-index: -1;
     border-radius: 5px; pointer-events: none;
@@ -6531,8 +6542,9 @@
     grid-auto-rows: minmax(var(--vt-band-min, 64px), 1fr);
   }
   #victoryhud:not([data-type-shape="wide"]) .victory-track[data-play-on] { grid-column: 1 / -1; }
+  #victoryhud[data-type-shape="wide"] .victory-track[data-play-on] { margin: 0 6px 0 0; }
   #victoryhud[data-type-shape="wide"] .victory-track[data-play-on]::after {
-    inset: 2px -2px 2px auto; width: 1px; height: auto;
+    inset: 2px -5px 2px auto; width: 1px; height: auto;
     background: linear-gradient(transparent, var(--track) 20% 80%, transparent);
   }
   #victoryhud[data-type-size="compact"] > .hud-section-heading { padding-left: 10px; }
