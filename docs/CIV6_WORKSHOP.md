@@ -38,21 +38,36 @@ Steam Workshop subscription, with no external app required.
 | How CIVVIS works vs. Firaxis & weight-tweak mods | Start in 3 steps inside Civ VI |
 | --- | --- |
 | ![How CIVVIS AI fix works](workshop_gallery/01-how-civvis-works.jpg) | ![Start your first game in 3 steps](workshop_gallery/02-three-step-setup.jpg) |
-| **Eight distinct AI strategies** | **Tested in the CIVVIS simulator, verified in real Civ VI** |
-| ![Eight distinct strategies](workshop_gallery/03-eight-strategies.jpg) | ![Real Civ VI and live browser simulator](workshop_gallery/04-real-civ6-and-simulator.jpg) |
+| **Nine AI strategies** | **Tested in the CIVVIS simulator, verified in real Civ VI** |
+| ![Nine strategies](workshop_gallery/03-eight-strategies.jpg) | ![Real Civ VI and live browser simulator](workshop_gallery/04-real-civ6-and-simulator.jpg) |
 | **Built-in tools, victory threat alerts & offline Your Elo** | **Independent AI bonuses (zero-bonus Prince to Deity+2)** |
 | ![Built-in tools, victory threat alerts, and offline Your Elo](workshop_gallery/05-in-game-tools-and-alerts.jpg) | ![Independent AI bonuses from zero-bonus Prince to Deity+2](workshop_gallery/06-independent-ai-bonuses.jpg) |
 
+### Version 20 in Single Player
+
+* Opponents can start planning while you play. They wait until their turn to
+  act and check whether changes such as a declaration of war invalidate the plan.
+* **RunUpTheScore** is the ninth strategy. It collects early points from
+  districts and wonders, then looks for a victory it can still reach. Choose
+  it under **Choose AI** in a new game. The Science strategy has a new name,
+  **MoonshotFactory** (formerly MoonshotMaven).
+* In **Quick Deals → Purchase**, each item has its own row and shows the
+  lowest price both the opponent and Civ VI will accept. Prices beyond your
+  budget appear in red.
+* **Your Elo** now accounts for the strength of CIVVIS opponents and for a
+  space expedition nearing its destination. The estimate during a game can
+  change. The rating for a finished game follows the same rules as before.
+* Existing saves keep their opponents. The Spy repair introduced in version
+  19 also applies when loading a save from an earlier version directly.
+
 ### Version 19 in Single Player
 
-* Civ VI no longer stops when a rival's Spies are at work. After a turn that Civ
-  VI played for a rival, its own "Manage Spy" went on steering that rival's
-  Spies beside our engine, also in saves, and in the end asked for the place of
-  a Spy that was off the map. It no longer starts for a rival CIVVIS plays. In a
-  save from version 18 or older each of a rival's Spies is replaced once by one
-  on the same tile with the same promotions and experience, which ends it. Three
-  saves that stopped the game with version 18 play on, among them one that
-  stopped it as soon as the first rival moved.
+* Fixed a crash when Civ VI and CIVVIS both tried to move an opponent's Spies.
+  In saves from version 18 or earlier, CIVVIS replaces affected opponents'
+  Spies with ones that keep their promotions and experience. This interrupts
+  active missions. During the first 40 turns after the upgrade, a Spy that
+  returns from a journey can be replaced again if Civ VI gives it a new ID.
+  Three saves that crashed in version 18 resumed in testing.
 * A rival whose last units are still ready no longer parks them hundreds of
   times as its turn ends. In one long game with nine rivals that had cost about
   10 seconds a round from turn 136 on.
@@ -779,7 +794,7 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 19. Fixed: a crash late in a game when an opponent's Spies were at work; saves stopped by it can be played on. Late rounds are shorter. Fixed on Windows: a number error inside Civ VI could stop opponents from founding new cities. Works better with other mods: policy slots, governments and trade windows. Less map flicker in late starts. Saves carry over."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 20. Opponents can plan while you play and act on their own turn. RunUpTheScore joins the lineup. MoonshotMaven is now MoonshotFactory. Quick Deals shows individual purchase prices. Your Elo accounts for CIVVIS opponents and approaching space expeditions. Saves carry over."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua

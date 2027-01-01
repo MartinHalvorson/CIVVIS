@@ -49,8 +49,8 @@ In Single Player and Hot Seat, hover over the portrait of a CIVVIS leader you’
 [*][b]CIVVIS stopped[/b] — Civ VI takes over unit orders. Reload your save to retry.
 [/list]
 
-[h2]What changed in version 19[/h2]
-Fixed: Civ VI could crash late in a game when an opponent’s Spies were at work; a save stopped by it can be played on. Late rounds are shorter. Fixed on Windows: opponents could stop founding new cities. Works better with other mods: opponents use the policy slots and governments that mods add, and keep their own price check when a mod replaces the trade windows. Late-era starts flicker far less. Existing saves keep their opponents and settings.
+[h2]What changed in version 20[/h2]
+Opponents can plan while you play. They check the board again before acting on their own turn. Choose [b]RunUpTheScore[/b] for an opponent that builds districts and wonders for early points. MoonshotMaven is now MoonshotFactory. With Quick Deals, each item has its own price in the Purchase tab. Your Elo accounts for CIVVIS opponents and space expeditions close to arrival. Existing saves keep their opponents.
 
 [url=https://civvis.ai/battle-civvis-ai-in-civ-6/]Setup guide and optional app[/url]  •  [url=https://civvis.ai/battle-civvis-ai-in-civ-6/#faq]FAQ[/url]  •  [url=https://civvis.ai/]Watch CIVVIS play[/url]  •  [url=https://civvis.ai/charts/elo-rankings/]Live Elo leaderboard[/url]  •  [url=https://civvis.ai/charts/win-analytics/]AI win rates[/url]
 
