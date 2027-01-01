@@ -147,7 +147,7 @@ carried out (`ahead` in `CivvisSoloEmbedded.lua`).
    1.5% of their score. From turn 75 on the planner adds what it would do next if one is
    (`next` in `decision/learned.rs`): the next civic, the government, the cards and a
    Governor title, and the next technology in case a Eureka completes the one under
-   study. These orders have names of their own (`then_civic`, `then_research`) and are
+   study, all on the board that the plan leaves. These orders have names of their own (`then_civic`, `then_research`) and are
    carried out only if the civic or technology is done when the turn opens.
 2. When the rival's turn opens, the agent compares what the plan rests on
    (`CivvisSolo.foresaw`): war and peace, its units and cities and their health,
@@ -191,6 +191,13 @@ of a draw, as long as the draws do not get longer. It waits half a second after 
 works at most 4 ms while the map moves, and does nothing while the game is busy. The
 planner's memory grows only in a rival's turn, since that takes up to 45 ms at once. A
 rival whose planner fails at this three times plans only in its own turn again.
+
+After loading a save all rivals plan ahead from your first turn on. Their planners'
+memory is made for it as the loading screen goes (`foresee` in
+`CivvisSoloEmbedded.lua`), which takes 0.4 to 0.7 s for nine rivals on a fast Mac and
+would show as a jerk later. A rival's first plan tells its planner who it is and the whole
+map. Taken back, it leaves both there. In the first 20 turns of a game, and if Civ VI
+refuses the memory, a rival's first plan is made in its own turn.
 
 A rival with fewer than four cities plans in its own turn only, until turn 60 at Online
 speed and turn 120 at Standard. Its turns are short, and planned ahead it founded its
