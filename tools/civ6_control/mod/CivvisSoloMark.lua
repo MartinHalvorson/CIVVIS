@@ -1810,7 +1810,13 @@ local function finish(open, dt)
 	end
 	if open.marked == nil then
 		-- Marking the next seat looks up what it has open with the person.
-		if open.ending < 0.5 or working(open, 0.5) then return; end
+		if open.ending < 0.5 then return; end
+		if working(open, 0.5) then
+			-- `quietly` waits for the same: this is a part of its time, not more of it.
+			local wait = UI.IsGameCoreBusy() and "rest" or "pending";
+			open[wait] = (open[wait] or 0) + math.min(dt, 0.1);
+			return;
+		end
 		open.ending = 0;
 		if ready(open) then
 			if cfg.SoloEmbedded == true and open.close == "agent" and not open.retryMark then
