@@ -393,7 +393,7 @@ impl Session {
         if last.is_none() {
             self.take_over(state);
         }
-        let mut board = self.options.recording.board(snapshot, state);
+        let mut board = self.options.recording.order_board(snapshot, state);
         self.carry_memory(last.as_ref(), &board, state, upgraded);
         // `gold_per_turn` is read against the last treasury; without it no answer to a
         // bankruptcy ever comes.
