@@ -1,0 +1,2 @@
+--deployment-genome --table-mix cpl:100 --games 300 --start-seed 1036000000 --target-mix civvis,civvis,science,science,culture,religion,diplomatic,domination,score,production --trace --out conquest/one.jsonl
+--deployment-genome --table-mix cpl:100 --games 40 --start-seed 1037000000 --target-mix civvis,civvis,science,science,culture,religion,diplomatic,domination,score,production --trace --out army/look.jsonl
