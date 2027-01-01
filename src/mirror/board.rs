@@ -788,19 +788,12 @@ pub(crate) fn apply_tile_memory(game: &mut crate::game::Game, snapshot: &Snapsho
     if !game.keeps_tile_memory() {
         return;
     }
-    let turn = snapshot.turn.max(1);
-    // The memory is in the order of axial positions, the snapshot in that of the
-    // host's columns.
-    let mut places: Vec<crate::Pos> = snapshot
-        .revealed_positions()
-        .map(|(x, y)| crate::hex::offset_to_axial(x, y))
-        .filter(|&pos| game.map.get(pos).is_some())
-        .collect();
-    places.sort_unstable();
-    let (map, cities) = (&game.map, &game.cities);
     let Some(seat) = game.players.get_mut(0) else {
         return;
     };
+    let turn = snapshot.turn.max(1);
+    let (map, cities) = (&game.map, &game.cities);
+    let places = remembered_places(&map.tiles, snapshot);
     seat.remembered_tiles.replace_all(&places, turn, |pos| {
         let tile = map.get(pos).expect("a place was kept only for its tile");
         // The same derivation the live branch of `obs.rs` uses, so a tile does not
@@ -819,6 +812,23 @@ pub(crate) fn apply_tile_memory(game: &mut crate::game::Game, snapshot: &Snapsho
         }
     });
 }
+
+/// The host sends offset columns, while memory uses axial order. Tile
+/// indices already follow that order. Only an actual tile can set a bit.
+fn remembered_places(grid: &crate::world::TileGrid, snapshot: &Snapshot) -> Vec<crate::Pos> {
+    let mut seen = crate::world::TileBits::with_capacity(grid.len());
+    for (x, y) in snapshot.revealed_positions() {
+        if let Some(index) = grid.index_of(crate::hex::offset_to_axial(x, y)) {
+            seen.insert(index);
+        }
+    }
+    let mut places = Vec::with_capacity(grid.len().min(snapshot.revealed_count()));
+    places.extend(grid.positions_except(&seen, None));
+    places
+}
+
+#[cfg(test)]
+mod remembered_tile_tests;
 
 /// ★★★★★ THE HOST'S OWN READING OF EVERY PLOT IT EXPORTED, not only the ones a
 /// city happens to be working this turn.
