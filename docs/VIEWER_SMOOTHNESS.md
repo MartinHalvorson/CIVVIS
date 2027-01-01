@@ -6414,3 +6414,46 @@ what the agent that opened the game for the test remembers of the person's own
 seat. Copying the memory kept the engine from other requests for 8 ms at turn
 40 and 27 ms at turn 125.
 `beta/turn_ahead_test.py` holds the page's half, over a toy engine.
+
+## A new world's globe is laid out in less time (2026-12-31)
+
+Before its first turn can be played a world has to be made. In Node, on the engine of
+`c52db6313`, what a page asks for a new world takes 264 ms in a fresh engine and 95 once
+its code is warm. The globe itself was 17.5 of the one and 8.6 of the other: which tile
+touches which, and for every tile a list of all within six steps. Each of its 3,242 tiles
+was searched from, though the globe looks the same from 60 sides.
+
+Now 56 tiles are searched from, and the turns that take the globe onto itself
+(`crates/civvis-foundation/src/sphere/turns.rs`) carry what was found to the others. All
+60 turns are made of two that are walked over the globe, not of 13.
+
+The crate by itself, the site's globe, middle of three:
+
+| | before | after |
+|---|---|---|
+| a fresh engine, Node | 17.7 ms | 12.3 ms |
+| warm code, Node | 9.1 ms | 7.2 ms |
+| compiled for the computer itself | 5.1 ms | 3.0 ms |
+| the same, 57,762 tiles | 84.7 ms | 65.4 ms |
+
+Every tile's place, outline, neighbours and surroundings, and a sample of the distances,
+were the same bit for bit in both, for the round globe and the four-cornered one at 1 to
+34, 41, 60 and 76 steps an edge. What is left is mostly writing the lists down, 412,000
+entries three times over.
+
+## Safari, measured again (2026-12-31)
+
+A note of 2026-12-12 had Safari's engine play three times slower than Chrome's. It no
+longer does. The same opening of the same engine, in macOS 26.6's own `jsc` and in Node
+24, to the same answers byte for byte, two runs each:
+
+| | world made | turn 50 | turn 100 |
+|---|---|---|---|
+| Node | 112 ms | 1.5 s | 4.4 s |
+| Safari's `jsc` | 140 ms | 1.5-1.7 s | 3.9-4.1 s |
+
+In a `WKWebView` of 1366x768 at two pixels to a point, `/test` had turn 2 on the page 0.93
+s after it was opened on a first visit, turn 10 after 1.3 and turn 50 after 3.0. Visits
+after that had turn 2 after 0.80 to 0.87 s, where Chrome, which keeps the code it
+compiled, needs about 0.4. Almost all of it is a new world made by code that runs for the
+first time.
