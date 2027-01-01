@@ -18,11 +18,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          path: lab
           sparse-checkout: .github/lab
       - id: base
         run: |
-          cp .github/lab/modpgo.py "$RUNNER_TEMP/modpgo.py"
-          echo "ref=$(cat .github/lab/modpgo-ref.txt)" >> "$GITHUB_OUTPUT"
+          cp lab/.github/lab/modpgo.py "$RUNNER_TEMP/modpgo.py"
+          echo "ref=$(cat lab/.github/lab/modpgo-ref.txt)" >> "$GITHUB_OUTPUT"
+          rm -rf lab
       - uses: actions/checkout@v4
         with:
           ref: ${{ steps.base.outputs.ref }}
@@ -53,8 +55,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          path: lab
           sparse-checkout: .github/lab
-      - run: cp .github/lab/modpgo.py "$RUNNER_TEMP/modpgo.py"
+      - run: cp lab/.github/lab/modpgo.py "$RUNNER_TEMP/modpgo.py" && rm -rf lab
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.record.outputs.ref }}

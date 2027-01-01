@@ -1,4 +1,4 @@
-"""Lab only: does a record of played turns make the Workshop planner's Lua quicker?
+"""Lab only: does a record of played turns make the Workshop planner's Lua quicker, rare code left where it is?
 
     modpgo.py record OUT            native + today's module: the questions and answers of every recording
     modpgo.py variant NAME IN OUT   count, play the training half, compile again, translate, measure in Lua
