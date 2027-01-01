@@ -55,9 +55,11 @@ PLAYER = Path(__file__).with_name("engine_profile_play.mjs")
 FLAGS = "CARGO_ENCODED_RUSTFLAGS"
 
 #: The games a profile is made of. None of them is one the measurements in
-#: docs/VIEWER_SMOOTHNESS.md were taken on.
+#: docs/VIEWER_SMOOTHNESS.md were taken on. They are played to their end: what
+#: only runs in the last turns, the longest ones, was not in a record of the
+#: first 165 and was compiled as code that no game reaches.
 SEEDS = (7701, 7702)
-TURNS = 165
+TURNS = 250
 
 #: Added to the build that counts, for every crate. The sizes of copies are not
 #: recorded: that needs the runtime that is left out.
