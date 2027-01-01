@@ -199,7 +199,9 @@ def version_lane(lane: pathlib.Path) -> None:
 #: fetches; once it is in the cache the simulator is drawn in well under a
 #: second. Its arrival is noted where the simulator's shim reads it
 #: (`civvis-engine-seen`), so the simulator then opens on a world of its own
-#: rather than a baked one.
+#: rather than a baked one. Of the engine in parts it is noted besides that no
+#: simulator has been opened with them (`ahead`): that one opens as a first visit
+#: does, which is sooner (`ENGINE_AHEAD` in shim.js, 2027-01-01).
 #:
 #: Where the lane has its engine in parts (beta/engine_halves.mjs) those are
 #: what is fetched, one after the other, and noted as the shim notes them (`civvis-engine-parts`). A visitor who goes on before it is all
@@ -229,7 +231,7 @@ ENGINE_PREFETCH = """<script data-engine-prefetch>
     hint.href = next;
     hint.onload = () => {
       if (rest.length) fetchAhead(rest);
-      else if (inParts) keep("civvis-engine-parts", JSON.stringify({ whole: url, first: parts[0], second: parts[1], third: parts[2], fourth: parts[3], fifth: parts[4] }));
+      else if (inParts) keep("civvis-engine-parts", JSON.stringify({ whole: url, first: parts[0], second: parts[1], third: parts[2], fourth: parts[3], fifth: parts[4], ahead: true }));
       else keep("civvis-engine-seen", url);
     };
     document.head.appendChild(hint);

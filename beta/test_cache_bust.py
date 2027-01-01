@@ -409,7 +409,7 @@ class APlainPageFetchesTheEngineAhead(unittest.TestCase):
                 got = self.visit(shim)
                 self.assertEqual(got["asked"], self.PARTS[:count])
                 noted = {name: self.NOTED[name] for name in ("whole", *self.NAMES[:count])}
-                self.assertEqual(json.loads(got["notes"]["civvis-engine-parts"]), noted)
+                self.assertEqual(json.loads(got["notes"]["civvis-engine-parts"]), {**noted, "ahead": True})
                 self.assertEqual(self.visit(shim, {"civvis-engine-parts": json.dumps(noted)})["asked"], [])
                 self.assertEqual(self.visit(self.SHIMS["minified"], {"civvis-engine-parts": json.dumps(noted)})["asked"], self.PARTS)
 
@@ -419,7 +419,8 @@ class APlainPageFetchesTheEngineAhead(unittest.TestCase):
                 got = self.visit(shim)
                 self.assertEqual((got["began"], got["asked"]), (1, self.PARTS))
                 self.assertEqual(list(got["notes"]), ["civvis-engine-parts"])
-                self.assertEqual(json.loads(got["notes"]["civvis-engine-parts"]), self.NOTED)
+                # And that no simulator has been opened with them (`ENGINE_AHEAD` in shim.js).
+                self.assertEqual(json.loads(got["notes"]["civvis-engine-parts"]), {**self.NOTED, "ahead": True})
 
     def test_the_engine_whole_from_a_lane_that_has_no_parts(self):
         got = self.visit()
@@ -430,6 +431,7 @@ class APlainPageFetchesTheEngineAhead(unittest.TestCase):
         shim = self.SHIMS["minified"]
         noted = json.dumps(self.NOTED)
         self.assertEqual(self.visit(shim, {"civvis-engine-parts": noted})["asked"], [])
+        self.assertEqual(self.visit(shim, {"civvis-engine-parts": json.dumps({**self.NOTED, "ahead": True})})["asked"], [])
         self.assertEqual(self.visit("", {"civvis-engine-parts": noted})["asked"], [])
         # Whole: asked for as before, which its cache answers.
         self.assertEqual(self.visit(shim, {"civvis-engine-seen": self.WHOLE})["asked"], ["civvis.wasm?v=" + "a" * 64])

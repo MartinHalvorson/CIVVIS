@@ -705,9 +705,9 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
     };
     const held_ = (one) => one.told.find((told) => told.held);
     // The first part comes in `took` ms. (This engine counts to nine.)
-    const visit = async (took, { sends = others_, navigator = chromium, more = {}, lay = false, warm } = {}) => {
+    const visit = async (took, { sends = others_, navigator = chromium, more = {}, lay = false, warm, cached = {} } = {}) => {
       let at = 0;
-      const sent = line(), one = thread({ ...sends, "first.wasm": sent.stream }, { "engine.wasm": ENGINE }, 1, navigator, { clock: () => at, lay, warm });
+      const sent = line(), one = thread({ ...sends, "first.wasm": sent.stream }, { "engine.wasm": ENGINE, ...cached }, 1, navigator, { clock: () => at, lay, warm });
       one.say(said({ whole: ENGINE.length, ...more }));
       const world = go(one, "/runtime");
       sent.to(front + a.length);
@@ -750,6 +750,23 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
     const wants_ = await visit(100);
     assert.deepEqual([await go(wants_, "/n", LONG), await go(wants_)], [{ k: "R", n: 3 }, { k: "C", n: 4 }]);
     assert.equal(held_(wants_).whole, true);
+    // All of the parts are in the browser's cache (another page of the site fetched them):
+    // it starts on the first all the same, and the whole is put together of them behind the
+    // world. No file of it is there yet. Without one of them, or in a browser that keeps no
+    // such code, the parts come as they do.
+    const near_ = { ...others, "first.wasm": file }, { [second]: _, ...fewer } = near_;
+    for (const [cached, navigator, asks] of [[near_, chromium, ["first.wasm"]], [fewer, chromium, names], [near_, {}, names]]) {
+      let waited = 0;
+      const one = await visit(0, { navigator, cached, lay: true, more: { near: true }, warm: (run) => { waited++; setTimeout(run, 1); } }), whole = asks.length === 1;
+      await plays_(one);
+      assert.deepEqual([names_(one), held_(one)], [[...asks].sort(), { behind: true, attempt: 0, held: true, ...(whole && { joined: true }) }]);
+      assert.equal(waited, whole && ASIDE ? 1 : 0, "the world plays on where it is as long as it can");
+      assert.equal((await go(one, "/n", LONG)).k, "R");
+      assert.equal((await one.post({ fork: "leave", code: true })).answer.module instanceof WebAssembly.Module, whole);
+      one.say({ engineHeld: url });
+      await settled(new Promise(() => {}), 30);
+      assert.equal(Boolean(one.told.at(-1).codeKept), whole, "its code goes with the file once that is there");
+    }
     // Everywhere else the parts come, as they did: on a slower line, in a browser that
     // keeps no such code or is to save data, from a build that says nothing of it,
     // where the first part was in the cache and tells nothing of the line, and where the
