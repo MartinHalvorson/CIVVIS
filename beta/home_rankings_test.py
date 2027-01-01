@@ -676,10 +676,18 @@ class HomeRankings(unittest.TestCase):
             (4, 7, 4, 10, "Pangaea"), (5, 6, 3, 10, "Pangaea"), (3, 6, 3, 6, "Continents"),
             (6, 4, 1, 10, "Pangaea"), (2, 4, 1, 6, "Continents"),
         ])
+        self.assertEqual({r["series"]: r["settings"] for r in records}, {
+            2: "Firaxis Defaults", 3: "Firaxis Defaults", 4: "CPL FFA", 5: "CPL FFA", 6: "CPL FFA",
+        })
         self.assertEqual([r["series"] for r in records if r["ongoing"]], [5])
         self.assertEqual([(r["wins"], r["losses"]) for r in records if not r["ongoing"]],
                          [(0, 3), (9, 1), (3, 0), (11, 0)])
         log = (ROOT / "docs/SERIES.md").read_text(encoding="utf-8")
+        # The introduction describes every series in the comparison table.
+        for key, pattern in (("Players", r"^(\d+) CIVVIS, \1 RHAI$"), ("CIVVIS level", r"^4, Prince$")):
+            line = next(line for line in log.splitlines() if line.startswith(f"| {key} |"))
+            for cell in line.strip("| ").split("|")[1:]:
+                self.assertRegex(cell.strip(), pattern)
         series = log.split("### Series 5\n")[1].split("### Series 6\n")[0]
         winners = re.findall(r"^\| \d+ .*?\| (CIVVIS|RHAI)\b", series, re.M)
         self.assertEqual((records[1]["wins"], records[1]["losses"]), (winners.count("CIVVIS"), winners.count("RHAI")))
@@ -705,7 +713,7 @@ class HomeRankings(unittest.TestCase):
             page.write_text(LANDING, encoding="utf-8")
             self.assertEqual(home_rankings.main(["home_rankings.py", str(ROOT), str(page)]), 0)
             rows = json.loads(home_rankings.SERIES_SLOT.search(page.read_text(encoding="utf-8"))[2])
-            for width in (305, 390, 760, 1280):
+            for width in (305, 390, 760, 960, 1280):
                 opened(dev, f"{page.as_uri()}?{width}", width, phone=width < 760)
                 shown = dev.evaluate("""(() => {
                   const s = document.getElementById('series');
@@ -713,17 +721,20 @@ class HomeRankings(unittest.TestCase):
                     fits: s.offsetHeight > 0 && s.getBoundingClientRect().bottom <= document.querySelector('.start-here').getBoundingClientRect().top
                       && [...s.querySelectorAll('*'), s].every(x => !x.clientWidth || x.scrollWidth <= x.clientWidth + 1),
                     total: s.querySelector('.series-total').innerText,
+                    description: s.querySelector('.series-head .series-description').innerText,
                     records: [...s.querySelectorAll('tbody tr')].map(tr => [
                       tr.querySelector('b').innerText, tr.querySelector('.series-active').offsetHeight > 0,
-                      ...[...tr.cells].slice(1, 5).map(cell => cell.innerText)]),
+                      ...[...tr.cells].slice(1, -1).map(cell => cell.offsetHeight && cell.innerText)]),
                     links: [...s.querySelectorAll('a[href*="youtube.com"]')].map(a => a.href)
                   };
                 })()""")
                 self.assertTrue(shown["fits"], width)
                 wins, total = sum(r["wins"] for r in rows), sum(r["wins"] + r["losses"] for r in rows)
                 self.assertEqual(shown["total"], f"{wins} wins in {total} games")
+                self.assertEqual(shown["description"], "CIVVIS plays all series at Lv 4 Prince with no AI bonuses. "
+                                 "Half the seats are CIVVIS AI players and half the seats are RHAI players.")
                 self.assertEqual(shown["records"], [
-                    [f"Series {r['series']}", r["ongoing"], f"Lv {r['level']} {r['difficulty']}", "★" * r["stars"],
+                    [f"Series {r['series']}", r["ongoing"], r["settings"], f"Lv {r['level']} {r['difficulty']}", "★" * r["stars"],
                      f"{r['wins']}–{r['losses']}", f"{int(100 * r['wins'] / (r['wins'] + r['losses']) + .5)}%"]
                     for r in rows])
                 self.assertEqual(shown["links"], ["https://www.youtube.com/" + target for target in (

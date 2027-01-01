@@ -749,6 +749,7 @@ SERIES_PLAYLISTS = {
     6: "playlist?list=PLKTlu_X5Laeo",
     2: "watch?v=O1Krd3ulljA&list=PLFgHzFIVy5gw",
 }
+SERIES_SETTINGS = {"none": "Firaxis Defaults", "BBG, BBM, MPH": "CPL FFA"}
 SERIES_SLOT = page_slot.named("series-data")
 
 
@@ -767,7 +768,7 @@ def series_records(source: pathlib.Path) -> list[dict] | None:
     for line in text.splitlines():
         if line.startswith("| | [Series "):
             numbers = [int(n) for n in re.findall(r"\[Series (\d+)\]", line)]
-        elif numbers and line.startswith(("| Dates ", "| Players |", "| Map |", "| RHAI level |")):
+        elif numbers and line.startswith(("| Dates ", "| Players |", "| Map |", "| RHAI level |", "| League mods |")):
             key, *values = [cell.strip() for cell in line.strip("| ").split("|")]
             if len(numbers) != len(values):
                 raise ValueError(f"Missing or extra series setting in {key}")
@@ -806,6 +807,7 @@ def series_records(source: pathlib.Path) -> list[dict] | None:
             "level": level, "difficulty": CIV6_RUNGS[level - 1].title(),
             "stars": elo_page.mod_cheat("rhai-5", level),
             "players": players, "map": settings["Map"][number].split()[-1],
+            "settings": SERIES_SETTINGS[settings["League mods"][number]],
         })
     return rows
 
