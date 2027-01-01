@@ -593,6 +593,21 @@ fn above_prince_prodmaxxer_turns_to_science_sooner() {
         assert_eq!(named(&game).victory_target, Some(VictoryTarget::Science));
     }
 
+    // A live seat turns with them at a large table without Barbarians.
+    let filmed = |barbarians: bool, turn: u32| {
+        let mut game = Game::new_full(10, 96, 60, 420_120, 250, 0, barbarians);
+        game.game_speed = crate::setup::GameSpeed::Online;
+        game.difficulty = "emperor".to_string();
+        game.turn = turn;
+        game.host_observed = std::sync::Arc::new([(0, 0)].into());
+        game
+    };
+    let (early, game, raided) = (filmed(false, 74), filmed(false, 75), filmed(true, 75));
+    assert_eq!(named(&early).victory_target, None, "still the opening");
+    assert_eq!(named(&game).victory_target, Some(VictoryTarget::Science));
+    assert!(!named(&game).production_first_open(&game, 0));
+    assert_eq!(named(&raided).victory_target, None, "Barbarians");
+
     // The gene without the plan keeps the longer opening.
     let mut gene = armed();
     let game = table(6, "king", 75);

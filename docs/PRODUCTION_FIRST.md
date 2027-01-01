@@ -329,8 +329,8 @@ levels.
 Above Prince, with three civilizations or more, its opening now closes on turn 75 where
 it names no other victory: Science is named, and citizens, Builders and research go back
 to the shared controller. Queues go by payback to the end, as after turn 120 before.
-Nothing changes in duels, in team games or on live boards, nor for the
-`production-first` gene.
+Nothing changes in duels or in team games, nor for the `production-first` gene. On live
+boards nothing changed until 2027-01-01, and since then only what the next part says.
 
 One HammerTime a game, three ways on the same maps, half of them with Diplomacy closed
 (Online speed, Continents, random civilizations). Games it won, and in the last column
@@ -349,6 +349,25 @@ Giving the industry back won 175 of the 1200 games and keeping it 143 (86 maps t
 +2.7). On the first look, 700 maps, it was 98 to 82 (z +1.7), and the industry stayed.
 This was the second look, and the mark set for it was z 2.5. An opening closed on turn
 50 won 30 of the 200 at Immortal with six players.
+
+### And for a live seat at a large table without Barbarians (2027-01-01)
+
+In the first filmed game it played in "Series 5" (Game 13: ten players, Large Pangaea,
+Emperor rivals, Online speed, no Barbarians) HammerTime's first Campus stood on turn 83, where JackOfAllTrades
+had one on turn 40, and on turn 90 it made 71 Science against 178. Its opening there still
+ran to turn 120. Seats told to play as live ones, three HammerTime seats a game beside a
+JackOfAllTrades and a Religion seat, the turn drawn by seat:
+
+| | Turn 120 | Turn 75 | z |
+| --- | ---: | ---: | ---: |
+| Seats | 1,436 | 1,444 | |
+| Won | 30 | **49** | +2.1 |
+| Chance to win as read on turn 125, of 100 | 1.93 | 2.55 | +2.5 |
+
+The rule was written before these 960 games: in if the chance read on turn 125 is at
+least 1.64 standard errors higher. An earlier test of 720 games gave +0.54 (z +1.5) on
+the same reading and was turned down by a condition on Production, which falls: on turn
+125 from 401 a seat to 355 there, for 219 Science against 178. Turn 50 was no better.
 
 ## At Deity, with a victory assigned (2026-12-23)
 
