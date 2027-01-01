@@ -226,6 +226,7 @@ impl<'a> Readings<'a> {
                         .entry(project.to_string())
                         .or_insert(game.turn);
                 }
+                note_space_road(&mut readings.project_turns, game, seat);
                 if TRACE_TURNS.contains(&game.turn) {
                     readings.trace.push(TraceSample::observe(game, seat));
                 }
@@ -296,6 +297,18 @@ impl<'a> Readings<'a> {
         row.trace = readings.trace;
         row.edge_marks = readings.edge_marks;
         row.project_turns = readings.project_turns;
+        for name in [
+            "exp_pad_given",
+            "exp_bank_turns",
+            "exp_bank_known",
+            "exp_bank_in_pad",
+            "exp_bank_astray",
+        ] {
+            let value = counter(world, seat, name);
+            if value > 0 {
+                (row.project_turns).insert(name.to_string(), value as u32);
+            }
+        }
         row.world_era_turns = self.world_eras.clone();
         (row.rival_moods, row.rival_openings, row.rival_contacts) = self.moods.take(seat);
         if counts_wars {
@@ -491,4 +504,29 @@ pub(super) fn drain_journal(
         ));
     }
     delta.cursor
+}
+
+/// EXPERIMENT: the turn each technology of the way to space was first known, and the
+/// turns the first, second and third Spaceport stood.
+fn note_space_road(turns: &mut BTreeMap<String, u32>, game: &Game, seat: usize) {
+    for tech in [
+        "education",
+        "chemistry",
+        "rocketry",
+        "satellites",
+        "nanotechnology",
+        "smart_materials",
+        "offworld_mission",
+    ] {
+        if game.players[seat].techs.contains(&civvis::name::Name::new(tech)) {
+            turns.entry(format!("tech:{tech}")).or_insert(game.turn);
+        }
+    }
+    let pads = (game.cities.values())
+        .filter(|city| city.owner == seat)
+        .filter(|city| (city.districts).contains_key(civvis::name::Name::new("spaceport")))
+        .count();
+    for pad in 1..=pads {
+        turns.entry(format!("pad:{pad}")).or_insert(game.turn);
+    }
 }
