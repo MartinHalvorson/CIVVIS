@@ -77,6 +77,33 @@ fn a_deal_session_cannot_replace_the_earlier_board() {
 }
 
 #[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn a_deal_after_a_cached_opening_is_neither_a_board_nor_a_receipt_for_it() {
+    // Frame zero alone cannot distinguish the opening from a non-board.
+    let opening = r#"{"kind":"state","turn":9,"frame":0,"gold":38}"#;
+    let log = Log::new(&format!("{opening}\n"));
+    let raw = read_events(&log.0).unwrap();
+    assert!(cached_ledger_state(&raw, 0, opening.len()).is_none());
+    assert_eq!(state_from_events(&log.0, Some(9)).unwrap().gold, 38);
+    let (_, cached) = cached_ledger_state(&raw, 0, opening.len()).unwrap();
+    assert_eq!(cached.gold, 38);
+
+    log.append("{\"kind\":\"deal_session\",\"turn\":9,\"state\":\"open\"}\n");
+    let grown = read_events(&log.0).unwrap();
+    let (range, board) = requested_state(&grown, 9).unwrap();
+    assert_eq!(range, (0, opening.len()));
+    assert_eq!(board.gold, 38);
+    assert!(cached_ledger_state(&grown, raw.len(), grown.len() - 1).is_none());
+    assert_eq!(
+        cached_ledger_state(&grown, 0, opening.len())
+            .unwrap()
+            .1
+            .gold,
+        38
+    );
+}
+
+#[test]
 fn the_tile_reader_leaves_the_last_valid_typed_board_for_the_state_reader() {
     let log = Log::new(concat!(
         "{\"kind\":\"state\",\"turn\":6,\"gold\":6}\n",
