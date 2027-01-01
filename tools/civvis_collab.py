@@ -12,6 +12,7 @@ import argparse
 import collections
 import concurrent.futures
 import datetime as dt
+import email.utils
 import fnmatch
 import hashlib
 import itertools
@@ -2433,6 +2434,22 @@ def require_sign_in(root: Path) -> None:
           "requests are probably used up. Going on.", flush=True)
 
 
+def github_now(root: Path) -> dt.datetime:
+    """What time it is at GitHub, or here if it does not say.
+
+    For a time that is held against one of GitHub's. On 2026-12-31 the clock
+    of one Mac was 16 to 25 seconds fast: `ship` took the run its own ready
+    transition had started for one from before it, and waited for another that
+    was never to come, five times in one night. `rate_limit` costs no request.
+    """
+    answer = run(("gh", "api", "--include", "rate_limit"), cwd=root, check=False)
+    said = re.search(r"^date: *(.+?)\s*$", answer.stdout or "", re.IGNORECASE | re.MULTILINE)
+    try:
+        return email.utils.parsedate_to_datetime(said[1] if said else "")
+    except (TypeError, ValueError, IndexError):
+        return dt.datetime.now(dt.timezone.utc)
+
+
 def gh_json(args: Sequence[str], *, cwd: Optional[Path] = None) -> Any:
     """What one **read** from GitHub answers, parsed.
 
@@ -4516,9 +4533,9 @@ class Shipment:
         return bool(kept)
 
     def mark_ready(self) -> None:
-        # Permit a small clock skew while still excluding earlier draft
-        # policy runs from the ready-for-review gate.
-        threshold = dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=5)
+        # Permit a small skew among GitHub's own clocks while still excluding
+        # earlier draft policy runs from the ready-for-review gate.
+        threshold = github_now(self.root) - dt.timedelta(seconds=5)
         self.ready_thresholds["collaboration-policy"] = threshold.isoformat().replace(
             "+00:00", "Z"
         )
