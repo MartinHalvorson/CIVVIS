@@ -2332,7 +2332,8 @@ const PLAYER_HUD_COLUMNS = [
       ["wonders", "Wonders", worldStandingsInPlay],
       ["score", "Score", worldStandingsInPlay]]
     .map(([key, label, exists]) =>
-      ({key, label, block:"stats", min:"--hud-stat-min", width:1, exists})),
+      ({key, label, block:"stats", width:1, exists,
+        min:key === "production" || key === "production_effective" ? "--hud-production-min" : "--hud-stat-min"})),
 ];
 const PLAYER_HUD_COLUMN_BY_KEY = new Map(PLAYER_HUD_COLUMNS.map(column => [column.key, column]));
 // Every named standings fact is sortable. Rank is the score standing, and
