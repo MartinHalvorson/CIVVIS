@@ -2738,12 +2738,6 @@ impl AdvancedAi {
 }
 
 impl AdvancedAi {
-    /// Whether idle soldiers rest at their post: the orders program switches it on for a
-    /// Single Player rival.
-    pub fn idle_patrols_rest_enabled(&self) -> bool {
-        self.base.idle_patrols_rest
-    }
-
     /// Promote an Apostle for the job the empire needs rather than the largest
     /// number on the card. Off in production; opted into by name (`victory_eval
     /// --with apostle-promotion-by-role`, `gene_screen`). See
