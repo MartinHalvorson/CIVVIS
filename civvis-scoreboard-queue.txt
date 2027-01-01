@@ -9,8 +9,6 @@
 # Stock run 20261231 (06:25 UTC), block A. T11 standard, separate no-diplo, no-diplo/religion and duels. Keep prior deals in order.
 # Stock run 20261231 (06:25 UTC), block B. Complete Prince to Emperor coverage and repeat Immortal and Deity on new maps.
 # Stock run 20261231 (06:25 UTC), block C. High difficulties, 15 standard games per level and separate restricted games.
-diplomatic c6 DIFFICULTY_IMMORTAL
-diplomatic c6 DIFFICULTY_IMMORTAL
 diplomatic c6 DIFFICULTY_DEITY
 diplomatic c6 DIFFICULTY_DEITY
 diplomatic c6 DIFFICULTY_IMMORTAL
