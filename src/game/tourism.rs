@@ -703,9 +703,16 @@ impl Game {
     }
 
     /// Trial only: whether `pid` is handed `price`.
+    /// From 100 on nobody answers the seat (price 1) and it is handed the rest as well:
+    /// 109 is price 9 at a table that lets it be.
     pub fn trial_pays(&self, pid: usize, price: u8) -> bool {
-        TRIAL_PRICE.load(std::sync::atomic::Ordering::Relaxed) == price
-            && self.trial_seat() == Some(pid)
+        let paid = TRIAL_PRICE.load(std::sync::atomic::Ordering::Relaxed);
+        let (quiet, paid) = if paid >= 100 {
+            (true, paid - 100)
+        } else {
+            (false, paid)
+        };
+        (paid == price || (quiet && price == 1)) && self.trial_seat() == Some(pid)
     }
 
     /// Trial only: what `pid` has built for the Culture race and how it stands with the
