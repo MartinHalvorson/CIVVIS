@@ -97,10 +97,9 @@ impl Lobby {
         to.moon_landing_culture_multiplier = from.moon_landing_culture_multiplier;
         to.great_work_art_lock_time = from.great_work_art_lock_time;
         to.great_work_rates = from.great_work_rates.clone();
-        for name in ["computers_boost_all_tourism"] {
-            let row = league.modifiers[name].clone();
-            rules.modifiers.insert(name.into(), row);
-        }
+        let computers = "computers_boost_all_tourism";
+        let row = league.modifiers[computers].clone();
+        rules.modifiers.insert(computers.into(), row);
     }
 
     /// The setting as the header records it: only the rows that were moved, so
