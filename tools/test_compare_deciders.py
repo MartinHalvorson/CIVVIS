@@ -13,6 +13,8 @@ from pathlib import Path
 
 import compare_deciders
 
+TRACE = r"""printf '{"turn":%s,"decision":{"turn":%s,"frame":%s},"orders":[]}\n' "$turn" "$turn" "$frame" """
+
 
 class CompareDecidersTest(unittest.TestCase):
     def setUp(self):
@@ -170,7 +172,7 @@ class CompareDecidersTest(unittest.TestCase):
         self.assertEqual(compare_deciders.recorded_turns(run), [])
         self.assertEqual(compare_deciders.board_frames(events), {20: 1, 60: 0})
         self.assertEqual(compare_deciders.whole_games(self.runs, 6, from_events=True), [(run, [20, 60])])
-        same = self.decider("repeat", 'echo "turn $4"')
+        same = self.decider("repeat", 'turn=$4; frame=0; if [ "$turn" = 20 ]; then frame=1; fi; ' + TRACE)
         status, said = self.compare(same, same, "--from-events")
         self.assertEqual(status, 0, said)
         self.assertIn("4 decisions of 1 recorded games: 0 differ", said)
@@ -180,15 +182,42 @@ class CompareDecidersTest(unittest.TestCase):
     def test_whole_archive_reads_the_events_once_and_uses_all_eligible_turns(self):
         log = self.runs / "long" / "events.jsonl"
         log.write_text('{"kind":"state","turn":1}\n{"kind":"state","turn":70}\n')
-        with patch.object(compare_deciders, "board_turns", wraps=compare_deciders.board_turns) as reads:
-            old = self.decider("old", 'while read -r turn; do echo "$turn"; done')
-            new = self.decider("new", 'while read -r turn; do echo "${turn}"; done')
+        with patch.object(compare_deciders, "board_frames", wraps=compare_deciders.board_frames) as reads:
+            answer = 'frame=0; while read -r turn; do ' + TRACE + '; done'
+            old = self.decider("old", answer)
+            new = self.decider("new", answer + "\n# second binary")
             status, said = self.compare(old, new, "--from-events", "--whole-games", "--victory", "science")
         self.assertEqual(status, 0, said)
         self.assertIn("2 decisions of 1 recorded games: 0 differ", said)
         self.assertEqual(sum(call.args[0] == log for call in reads.call_args_list), 1)
         self.assertNotIn("identical executable", said)
         self.assertEqual(compare_deciders.recorded_turns(log.parent), list(range(1, 91)))
+
+    def test_matching_openings_do_not_answer_the_last_replan(self):
+        log = self.runs / "long" / "events.jsonl"
+        log.write_text('{"kind":"state","turn":60}\n{"kind":"state","turn":60,"frame":2}\n'
+                       '{"kind":"deal_session","turn":60,"state":"open"}\n')
+        valid = {"turn": 60, "decision": {"turn": 60, "frame": 2}, "orders": []}
+        for reply in ("not JSON", {}, {"orders": []}, valid | {"orders": [1]},
+                      valid | {"turn": 59}, valid | {"decision": {"turn": 60, "frame": 0}},
+                      valid | {"decision": {"turn": 59, "frame": 2}}):
+            with self.subTest(reply=reply):
+                line = reply if isinstance(reply, str) else json.dumps(reply)
+                worker = self.decider("bad", f"echo '{line}'")
+                status, said = self.compare(worker, worker, "--from-events", "--reach", "orders")
+                self.assertEqual(status, 2, said)
+                self.assertIn("INCOMPLETE long", said)
+                self.assertIn("60.2", said)
+                self.assertIn("orders: in 0 replies", said)
+
+    def test_a_whole_game_cannot_answer_the_same_board_twice(self):
+        log = self.runs / "long" / "events.jsonl"
+        log.write_text('{"kind":"state","turn":1}\n{"kind":"state","turn":70}\n')
+        same = self.decider("same", 'frame=0; turn=1; while read -r ignored; do ' + TRACE + '; done')
+        status, said = self.compare(same, same, "--from-events", "--whole-games", "--victory", "science")
+        self.assertEqual(status, 2, said)
+        self.assertIn("70.0", said)
+        self.assertIn("1 usable", said)
 
     def test_repeating_a_binary_is_visible_even_under_a_second_name(self):
         old = self.decider("old", "echo reply")
