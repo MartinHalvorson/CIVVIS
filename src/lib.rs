@@ -39,12 +39,48 @@
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-// The browser build has no mimalloc to use. Its small blocks come from
-// per-size pools laid over the target's own allocator (`pools.rs`), which is
-// sound for exactly the build it is switched on for: one thread.
+// The browser and standalone planner builds have no mimalloc to use. Their
+// small blocks come from per-size pools laid over the target's own allocator
+// (`civvis_runtime::pools`), which is sound for the one-thread wasm32 target.
 #[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
-#[global_allocator]
-static GLOBAL: pools::Pooled<std::alloc::System> = pools::Pooled::new(std::alloc::System);
+mod wasm_global_alloc {
+    use civvis_runtime::pools::{Pooled, BROWSER_POOLS, BROWSER_SLAB, LUA_POOLS, LUA_SLAB};
+    use std::alloc::{GlobalAlloc, Layout, System};
+
+    const IN_LUA: bool = cfg!(feature = "embedded-orders");
+    const POOLS: usize = if IN_LUA { LUA_POOLS } else { BROWSER_POOLS };
+    const SLAB: usize = if IN_LUA { LUA_SLAB } else { BROWSER_SLAB };
+
+    struct SingleThread<A>(A);
+    // SAFETY: sound only where there is one thread, which is what this module
+    // is gated to: wasm32 without the threads proposal.
+    unsafe impl<A> Sync for SingleThread<A> {}
+    unsafe impl<A: GlobalAlloc> GlobalAlloc for SingleThread<A> {
+        #[inline]
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            self.0.alloc(layout)
+        }
+
+        #[inline]
+        unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
+            self.0.dealloc(block, layout);
+        }
+
+        #[inline]
+        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+            self.0.alloc_zeroed(layout)
+        }
+
+        #[inline]
+        unsafe fn realloc(&self, block: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+            self.0.realloc(block, layout, new_size)
+        }
+    }
+
+    #[global_allocator]
+    static GLOBAL: SingleThread<Pooled<System, POOLS, SLAB>> =
+        SingleThread(Pooled::with_sizes(System));
+}
 
 pub use civvis_foundation::{
     effect_map, explored_set, fractal, hex, idmap, math, name, name_set, reasoning, rng,
@@ -56,8 +92,6 @@ pub use civvis_rules::{
     city_states, civ6, great_person_words, historical_scenarios, leader_roster, leaders, mods,
     pedia, rules, setup, shown_names, validate,
 };
-#[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
-use civvis_runtime::pools;
 pub use civvis_runtime::{parallel, sha256, valuenet};
 pub use civvis_world::world;
 

@@ -5,9 +5,6 @@ edition = "2021"
 description = "CIVVIS runtime and evaluation primitives: deterministic worker pool, panicking-worker cancellation, neural position evaluator, and calibrated linear action policy"
 license = "MIT"
 
-[features]
-embedded-orders = []
-
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
