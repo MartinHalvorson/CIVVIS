@@ -6889,6 +6889,7 @@ impl Game {
         if timed {
             let id = self.next_deal_id;
             self.next_deal_id = self.next_deal_id.saturating_add(1);
+            let ends = self.turn + self.diplomatic_deal_turns();
             self.active_trade_deals.push(ActiveTradeDeal {
                 id,
                 from,
@@ -6896,7 +6897,7 @@ impl Game {
                 offer: timed_offer,
                 request: timed_request,
                 started: self.turn,
-                ends: self.turn + self.diplomatic_deal_turns(),
+                ends,
             });
         }
     }
