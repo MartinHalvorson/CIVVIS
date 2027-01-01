@@ -12289,6 +12289,12 @@ impl AdvancedAi {
         self.base.adjacent_camp_clear
     }
 
+    /// Whether idle soldiers rest at their post: the orders program switches it on for a
+    /// Single Player rival.
+    pub fn idle_patrols_rest_enabled(&self) -> bool {
+        self.base.idle_patrols_rest
+    }
+
     /// Whether the gene is on; the live bridge asks before it plans the
     /// purchase (`append_favor_buy_order` in `civvis_orders`).
     pub fn favor_bought_before_congress_enabled(&self) -> bool {

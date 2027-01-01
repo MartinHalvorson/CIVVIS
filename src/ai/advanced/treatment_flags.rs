@@ -80,6 +80,9 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `idle-patrols-rest`: a soldier with nothing to do rests ten turns at
+        /// its post. See `BasicAi::rests_at_its_post`.
+        base.idle_patrols_rest => enable_idle_patrols_rest, disable_idle_patrols_rest;
         /// Keep siege guns out of basic defensive purchases and training.
         base.siege_never_displaces_field_defenders => enable_siege_never_displaces_field_defenders, disable_siege_never_displaces_field_defenders;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see

@@ -20,6 +20,10 @@ use std::cell::RefCell;
 
 mod exploration;
 
+/// How long an idle soldier rests at a post (`idle-patrols-rest`). Ten turns and for good
+/// take away about as many walks; with ten the border is still walked.
+const PATROL_REST_TURNS: u32 = 10;
+
 /// Spread scouts across destinations. The gaps between global unit
 /// numbers can include unseen purchases or production by other players.
 /// In FFA practice use only the unit's place among its owner's units.
@@ -3019,6 +3023,9 @@ impl BasicAi {
                     .get(pos)
                     .is_some_and(|tile| game.rules.is_water(tile))
         };
+        if self.idle_patrols_rest && self.rests_at_its_post(g, pid, uid) {
+            return false;
+        }
         let previous = self.patrol_targets.get(&uid).copied();
         if let Some(target) = previous {
             if target != current && self.patrol_tile(g, pid, uid, target) {
@@ -3091,6 +3098,17 @@ impl BasicAi {
             return true;
         }
         false
+    }
+
+    /// Whether a soldier with nothing to do stays where it is today. It does for
+    /// [`PATROL_REST_TURNS`] turns at a time once it has come to its post, or has none and
+    /// stands on our own ground. Whatever needs it, a raider in sight or a city to guard,
+    /// has asked before the patrol does.
+    fn rests_at_its_post(&self, g: &Game, pid: usize, uid: u32) -> bool {
+        let at = g.units[&uid].pos;
+        self.patrol_targets.get(&uid).is_none_or(|post| *post == at)
+            && !(g.turn + uid).is_multiple_of(PATROL_REST_TURNS)
+            && self.patrol_tile(g, pid, uid, at)
     }
 
     /// Whether this unit could begin some road today: take its first step, or wait for

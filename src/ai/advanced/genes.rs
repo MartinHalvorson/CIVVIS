@@ -4447,6 +4447,9 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_match_point_research.rs`.
     Gene { tag: "every-lane-beelines-match-point-dvp", field: "every_lane_beelines_match_point_dvp", kind: Kind::OptIn, enable: AdvancedAi::enable_every_lane_beelines_match_point_dvp, disable: AdvancedAi::disable_every_lane_beelines_match_point_dvp },
     // ---- append: g-k ------------------------------------------------
+    // A soldier with nothing to do walked from border post to border post on every turn: a
+    // third of all walks from turn 80 on. See `BasicAi::rests_at_its_post`.
+    Gene { tag: "idle-patrols-rest", field: "idle_patrols_rest", kind: Kind::OptIn, enable: AdvancedAi::enable_idle_patrols_rest, disable: AdvancedAi::disable_idle_patrols_rest },
     // In 45 Single Player games of 2026-12-24 five engine rivals declared one
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
     // five to eight tiles away. The same machinery on the Science, Culture and
