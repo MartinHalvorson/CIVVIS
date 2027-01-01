@@ -399,6 +399,19 @@ def check_read_ahead(dev) -> None:
     assert let_go["asked"] == ["/spectator-status", waiting], let_go
     settle(7)
 
+    # A pause acknowledged without a copy of the world leaves the
+    # picture to the usual turn loop. Only the second read is idle.
+    post("/pace", "{paused:true, state:false}")
+    holds = dev.evaluate(
+        "(async () => { const timer = window.setTimeout; let held = 0;"
+        " window.setTimeout = (fn, ms, ...args) => {"
+        "   if (ms === 1000) { held++; ms = 0; } return timer(fn, ms, ...args); };"
+        f" try {{ const read = () => fetch({waiting!r}).then(r => r.json());"
+        " const first = await read(), waits = held; await read();"
+        " return [first.paused, waits, held]; } finally { window.setTimeout = timer; } })()"
+    )
+    assert holds == [True, 0, 1], holds
+
     # Resumed, the page asks for the next frame and the read-ahead resumes.
     post("/pace", "{paused:false}")
     resumed = read("/state?painted=6&viewer=watch&have=11:6:0:5&think=25")

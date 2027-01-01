@@ -8895,9 +8895,15 @@ function updateBetweenGameCountdownControl(st) {
 async function setPace(opts) {
   const change = typeof opts.paused === "boolean" ? ++pauseSent : 0;
   try {
+    // The watched browser already asks for the next picture, including
+    // while paused. A second, whole map here can overtake a turn between
+    // its map and its panels, or land in the middle of an arrow press.
+    const watching = window.__civvisBeta && SPEC && state?.trail && !gameFinished(state) &&
+      (change || opts.ms !== undefined);
     const frame = await fetchJSON("/pace", { method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify(opts) });
+      body: JSON.stringify(watching ? {...opts, state:false} : opts) });
+    if (watching) return;
     if (change) pauseAtRead.set(frame, change);
     // A pace reply has no preview. Keep the one for this exact frame,
     // including when the page sets its countdown on the opening turn.
