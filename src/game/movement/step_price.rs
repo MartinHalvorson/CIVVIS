@@ -130,7 +130,8 @@ impl StepOrigin<'_> {
 
     /// A road crossing an unbridged river gives no discount even to
     /// someone who pays no river penalty. Both ends must support bridges
-    /// (Medieval or later). A city at either end removes the crossing.
+    /// (Medieval or later, `Routes.SupportsBridges`, GameCore_XP2.dll at
+    /// `aec2ec`). A city at either end removes the crossing.
     #[inline]
     fn crossing(
         &self,
@@ -167,9 +168,10 @@ impl StepOrigin<'_> {
         ground
     }
 
-    /// MOVEMENT_EMBARK_COST (GlobalParameters.xml) adds two to the ground.
-    /// FreeEmbark (Districts.xml, GameCore_XP2.dll at 0xaec760) waives
-    /// that fee from a coastal city, harbor or owned water, from a finished
+    /// MOVEMENT_EMBARK_COST (`GlobalParameters.xml:402`) adds two to the ground.
+    /// FreeEmbark (`Districts.xml:43,47,63`, `Expansion2_Districts_Major.xml:12`,
+    /// arm64 GameCore_XP2.dll at `0xaec760..0xaec7cc`) waives that fee
+    /// from a coastal city, harbor or owned water, from a finished
     /// land district into a harbor, and when landing in a coastal city.
     /// Embarking from open land into a harbor still costs two.
     #[cold]
