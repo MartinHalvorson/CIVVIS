@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Measure matching workers on the same boards, rejecting changed or missing evidence."""
+
+from contextlib import redirect_stderr, redirect_stdout
+import gzip
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import speed_deciders as speed
+
+
+# Stand in for time -l and its worker together. The number of visible rows goes
+# in an order verdict, which the ordinary live decision comparison leaves out.
+WORKER = """
+import json, sys
+from pathlib import Path
+assert sys.argv[1] == "-l"
+assert "--explain" in sys.argv and "--fresh-board" in sys.argv and "--with" in sys.argv
+assert sys.argv[sys.argv.index("--victory") + 1] == "science"
+case = Path(sys.argv[2]).name
+path = Path(sys.argv[sys.argv.index("--mirror") + 1]) / "events.jsonl"
+for asked in sys.stdin:
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    turn = int(asked)
+    state = next(row for row in reversed(rows) if row.get("turn") == turn)
+    trace = {"turn": turn, "frame": state.get("frame", 0) + (case == "stale")}
+    verdict = {"kind": "order_verified", "subject": len(rows) + (case == "verdict")}
+    reply = {"turn": turn, "orders": [verdict]}
+    if case != "incomplete":
+        reply["decision"] = trace
+    if case == "missing-turn":
+        del reply["turn"]
+    print(json.dumps(reply), flush=True)
+    print("[why] changed" if case == "reason" else "[why] same", file=sys.stderr)
+if case == "extra":
+    print("{}")
+print("[why] 200 instructions retired" if case == "uncounted" else "200 instructions retired", file=sys.stderr)
+print(0 if case == "zero" else 1, "cycles elapsed", file=sys.stderr)
+"""
+
+
+class RecordedOrders(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.log = self.root / "science--g.gz"
+        with gzip.open(self.log, "wt") as log:
+            for row in [{"kind": "seat"}, {"kind": "state", "turn": 1},
+                        {"kind": "state", "turn": 1, "frame": 1}, {"kind": "state", "turn": 200},
+                        {"kind": "state", "turn": 201, "terminal_snapshot": True}]:
+                print(json.dumps(row), file=log)
+        counter = self.root / "counter"
+        counter.write_text(f"#!{sys.executable}\n{WORKER}")
+        counter.chmod(0o755)
+        patch = mock.patch.object(speed.speed_ab, "COUNTER", counter)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_growing_and_complete_logs_expose_the_intended_frames(self):
+        for complete, expected in [(False, [(1, 0, 2), (1, 1, 3)]), (True, [(1, 1, 5), (200, 0, 5)])]:
+            result = speed.measure(Path("worker"), self.log, complete)
+            self.assertEqual(expected, [(r["turn"], r["decision"]["frame"], r["orders"][0]["subject"])
+                                        for r in map(json.loads, result.replies)])
+            self.assertEqual(["[why] same"] * 2, result.reasons)
+            self.assertEqual({"instructions": 200, "cycles": 1}, result.counts)
+
+    def test_bad_replays_and_missing_counters_fail(self):
+        for case, error in [("stale", "identify board"), ("incomplete", "missing decision trace"),
+                            ("missing-turn", "missing decision trace"),
+                            ("extra", "extra answer"), ("uncounted", "missing Mac"),
+                            ("zero", "missing Mac")]:
+            with self.subTest(case=case), self.assertRaisesRegex(ValueError, error):
+                speed.measure(Path(case), self.log, False)
+        with gzip.open(self.log, "wt"):
+            pass
+        with self.assertRaisesRegex(ValueError, "no recorded boards"):
+            speed.measure(Path("worker"), self.log, True)
+
+    def test_no_speed_result_for_changed_verdict_or_reason(self):
+        old = self.root / "old"
+        old.write_text("old")
+        for case, message in [("verdict", "replies differ"), ("reason", "explanations differ")]:
+            new = self.root / case
+            new.write_text(case)
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(sys, "platform", "darwin"), redirect_stdout(out), redirect_stderr(err):
+                self.assertEqual(1, speed.main([str(old), str(new), "--games", str(self.root)]))
+            self.assertIn(message, err.getvalue())
+            self.assertEqual("", out.getvalue())
+
+    def test_the_command_checks_bytes_and_reports_the_replays_it_counted(self):
+        old, new = self.root / "old", self.root / "new"
+        for binary in (old, new):
+            binary.write_text(binary.name)
+            os.utime(binary, (123, 123))
+        for other in (old, new):
+            out = io.StringIO()
+            with mock.patch.object(sys, "platform", "darwin"), redirect_stdout(out):
+                self.assertEqual(0, speed.main([str(old), str(other), "--games", str(self.root)]))
+            self.assertEqual(other == old, "Identical executables" in out.getvalue())
+            self.assertIn("games=1, rounds=1), 2 replies and 2 reason lines matched", out.getvalue())
+            self.assertIn("cycles 1 to 1", out.getvalue())
+
+    def test_the_command_requires_recordings_and_mac_counters(self):
+        usage = subprocess.run([sys.executable, speed.__file__, "old", "new"], capture_output=True, text=True)
+        self.assertEqual(usage.returncode, 2)
+        self.assertIn("--games", usage.stderr)
+        with mock.patch.object(sys, "platform", "linux"), redirect_stderr(io.StringIO()), \
+                self.assertRaises(SystemExit) as failed:
+            speed.main(["old", "new", "--games", str(self.root)])
+        self.assertEqual(failed.exception.code, 2)
+
+    def test_alternate_initial_worker_and_pool_counts(self):
+        old, new = Path("old"), Path("new")
+
+        def reading(instructions):
+            return speed.Reading(["same"], [], {"instructions": instructions, "cycles": 100})
+
+        out = io.StringIO()
+        games = [self.log, self.root / "other.gz"]
+        samples = map(reading, [100, 50, 250, 300, 250, 300, 100, 50])
+        with mock.patch.object(speed, "measure", side_effect=samples) as measure, redirect_stdout(out):
+            speed.compare(old, new, games, 2, True)
+        order = (old, new, new, old, new, old, old, new)
+        self.assertEqual([mock.call(binary, games[(i // 2) % 2], True) for i, binary in enumerate(order)],
+                         measure.call_args_list)
+        self.assertIn("instructions 800 to 600 (-25.00% pooled)", out.getvalue())
+
+    def test_nothing_to_measure(self):
+        for logs, rounds in [([], 1), ([self.log], 0)]:
+            with self.assertRaisesRegex(ValueError, "at least one"):
+                speed.compare(Path("old"), Path("new"), logs, rounds, False)
+
+
+if __name__ == "__main__":
+    unittest.main()

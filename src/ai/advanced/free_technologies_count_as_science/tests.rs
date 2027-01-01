@@ -128,3 +128,50 @@ fn a_board_without_a_named_offer_reads_its_own_roster() {
     assert_eq!(admirals(&mut hopper, VictoryTarget::Science, true), 1);
     assert_eq!(admirals(&mut g, VictoryTarget::Science, true), 0);
 }
+
+#[test]
+fn large_nobarb_planning_auto_arms_free_technology_patronage() {
+    let mut options = crate::game::GameOptions::new(6, 74, 46, 7_119, 250, 0);
+    options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    options.barbarians = false;
+    let mut g = Game::new_with(options);
+    g.current = 0;
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| g.units[unit].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let city = g.player_city_ids(0)[0];
+    let port = crate::game::install_test_district(&mut g, city, "harbor");
+    let tile = g.map.tiles.get_mut(&port).unwrap();
+    tile.terrain = crate::name!("coast");
+    (tile.feature, tile.hills, tile.resource) = (None, false, None);
+    g.players[0].gold = 0.0;
+    g.players[0].faith = 20_000.0;
+    g.players[0].live_great_person_offers = Some(["admiral".to_string()].into());
+    g.players[0]
+        .live_great_person_offer_individuals
+        .insert("admiral".into(), "grace_hopper".into());
+
+    // Frozen rival chair and Barbarian-enabled board stay opt-in only.
+    let mut frozen_g = g.clone();
+    let mut frozen = AdvancedAi::targeting(VictoryTarget::Science);
+    frozen.set_rival_rules_frozen();
+    frozen.advanced_great_people(&mut frozen_g, 0, GrandStrategy::Science);
+    assert_eq!(
+        frozen_g.players[0]
+            .gp_claimed
+            .get("admiral")
+            .copied()
+            .unwrap_or(0),
+        0
+    );
+
+    let mut barbs_g = g.clone();
+    barbs_g.barb_pid = Some(6);
+    assert_eq!(admirals(&mut barbs_g, VictoryTarget::Science, false), 0);
+
+    // Planning Science seat on a large No-Barbarians board buys Grace Hopper.
+    assert_eq!(admirals(&mut g, VictoryTarget::Science, false), 1);
+}
