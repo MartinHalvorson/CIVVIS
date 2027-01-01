@@ -1256,7 +1256,7 @@ if [ "${CIVVIS_ENGINE_DELTAS:-1}" != "0" ] && command -v node >/dev/null \
   rm -f "$out/shim.js.before-deltas"
 fi
 # What engine_halves.mjs leaves for that step, where it was left out or failed.
-rm -f "$out/assets/engine-halves/stretches"
+rm -f "$out/assets/engine-halves/stretches" "$out/assets/engine-halves/later"
 
 # Strip comments, whitespace and redundant syntax from shim.js, and fully
 # minify worker.js right before cache_bust.py carries worker.js into shim.js

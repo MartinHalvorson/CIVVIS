@@ -6681,3 +6681,41 @@ threads on which Safari compiles the engine's busy functions as soon as it runs.
 the picture nothing, nor does reading or compiling the files. So picture and first turn compete for the processor there,
 and holding the engine back would only move the wait. Having less to do before turn 2 helps both a little: the picture
 came at 374 ms in place of 396.
+
+## What an opening does not read comes after its first turns (2027-01-01)
+
+On a line of 20 Mbit/s or less a first visit waits for the engine and for little else. Of the 819 KB that came before a
+world could be made, 428 KB was not code but what the engine has in its memory from the start: the rules, and the words
+of every panel, notice and city list. Counted on the eight openings, 0.63 MB of its 1.8 is read by turn 10, and that is
+142 KB of the 428. (All in brotli.)
+
+- So the first stage has zeros where nothing is read by turn 10 (`unread` in `beta/engine_halves.mjs`, 1,477 pieces of 32
+  bytes and more), and those bytes are a fourth stage of the first part, after all its code. It is no engine: a module
+  that puts them in the memory and does nothing else, so no code is compiled again for it.
+- What is read is counted by an engine that marks each load from that data and each copy out of it (`marking`), on the
+  openings in three memories.
+- The page asked for the AI's rules with a sentence on each (`/gene-program`) before its world, and they alone were a
+  quarter of what was read. They are for a panel, so they wait for the whole first part by themselves (`AFTERWARDS` in
+  `beta/worker.js`), and what is asked after them goes on.
+- What is in, in KB of the file, where it was three stages and now: a world is made at 819, 516; turn 2 at 1,516, 1,212;
+  turns to 10 at 1,824, 1,536; all of the first part at 1,824, 1,850. The whole engine in its parts is 17 KB more, 5,517.
+  A browser with an engine of a day or two before waits for 770 KB where it was 827, and 606 where it was 647.
+- First visits in Chrome, side by side in pairs, each turn in ms from the opening of the page, before and now:
+
+  | line, computer | pairs | turn 2 | turn 5 | turn 10 | turn 20 |
+  |---|---:|---:|---:|---:|---:|
+  | 20 Mbit/s, 40 ms | 6 | 1,398, 1,205 | 1,582, 1,416 | 1,782, 1,750 | 2,215, 2,199 |
+  | 8 Mbit/s, 80 ms | 6 | 3,152, 2,703 | 3,586, 3,225 | 4,180, 4,114 | 5,090, 5,036 |
+  | 20 Mbit/s, the whole browser 4 times slower | 5 | 1,962, 1,808 | 2,408, 2,308 | 2,829, 2,756 | 4,528, 4,201 |
+
+  Turn 10 is where a world waits for the second part, which comes when it did.
+- Code that is not there stops the engine, and the request is asked again of all of it. Data that is not there stops
+  nothing and would give a wrong answer. Three things keep that from happening. Until it is in, only what the openings
+  were counted for is asked (`OPENS`), and everything a visitor presses waits, as it did for the whole first part. Each
+  of the 24 openings that were counted is played at the publish to turn 10 without it, and its answers must be the
+  engine's. And it is taken only from where the engine never writes: every counted game, the long one too, says where it
+  changed that memory first, and 16 KB before that is left alone.
+- 320 openings in memories stirred at random, 4,160 answers to turn 10 without that data: all the same as the engine's.
+  `/rules`, `/pedia` and `/gene-program` once it is in: the same for all eight worlds.
+- Closed: the data in the third stage, in front of nothing but behind turn 2. Turn 2 came as soon as now, and turns 4 to
+  10 waited for it.
