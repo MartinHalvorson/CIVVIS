@@ -328,7 +328,8 @@ do
 		-- (`doubt`). If they are about as slow without it, the computer has another pace now:
 		-- a processor 4.5 times as slow went from 12 to 22 ms a draw and back every few
 		-- seconds, and the share, cut each time, ended at nothing (2027-01-01). If not,
-		-- the share shrinks, and each time it takes twice as long until it grows again:
+		-- and below 80 a second if that happens twice running (`warned`), the share
+		-- shrinks, and each time it takes twice as long until it grows again:
 		-- a display that waits for its beat shows a late draw at once. What was learned
 		-- holds for the next turn as well.
 		--
@@ -339,7 +340,7 @@ do
 		-- draw and grows by half until draws first take longer with it (`sure`), or the
 		-- computer has another pace. `learned` is the pace the share was last learned at.
 		local calm, rough, share, held, hold, hush, sure, learned = nil, 0, 0.003, 0, 4, 0.5, false, nil;
-		local seen, stretches, doubt = {}, 0, nil;
+		local seen, stretches, doubt, warned = {}, 0, nil, false;
 		local SLOW = 1 / 45;
 		local function measure()
 			local sum, late, count = 0, 0, 0;
@@ -382,8 +383,11 @@ do
 					local mean, _, count = measure();
 					if count >= 8 and mean > calm * 1.1 and (doubt == 0 or doubt <= mean * (slow and 1.25 or 1.15)) then
 						adopt(mean);
+					elseif calm > 1 / 80 and doubt > 0 and not warned then
+						-- Where the pace changes by itself it may just have changed back. Once more.
+						warned = true;
 					else
-						share, held, hold, sure = math.max(0.0015, share * 0.85), hold, math.min(slow and 8 or 64, hold * 2), true;
+						share, held, hold, sure, warned = math.max(0.0015, share * 0.85), hold, math.min(slow and 8 or 64, hold * 2), true, false;
 						if count >= 8 and mean > calm * 1.1 then calm = mean; end
 					end
 					stretches, seen, doubt = stretches + 1, {}, nil;
@@ -397,14 +401,14 @@ do
 					-- with 8 ms of it). A share that fitted in before can be what the draws
 					-- wait for now.
 					adopt(mean);
-					share, seen = math.max(0.0015, share * 0.7), {};
+					share, seen = math.min(share, cap() * 0.8), {};
 				elseif count >= 12 and mean > most * (#seen >= 49 and 1 or 1.05) then
 					doubt, seen = mean, {};
 				elseif late > (rough + 0.05) * 48 then
 					-- Four late ones of 48 are as many as a whole stretch may have.
 					doubt, seen = 0, {};
 				elseif #seen >= 49 then
-					stretches, seen = stretches + 1, {};
+					stretches, seen, warned = stretches + 1, {}, false;
 					if held > 0 then
 						held = held - 1;
 					elseif count >= 12 then

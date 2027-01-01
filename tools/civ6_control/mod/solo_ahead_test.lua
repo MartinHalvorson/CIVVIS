@@ -1168,7 +1168,7 @@ do
 	check("what was learned holds in the next turn", p[2].mean < 0.039 * 1.26 and p[2].long <= 1, true)
 	-- The same computer with a fan that keeps up again, and then a hot one.
 	p = slow({ 40, card(0.039) }, { 6, card(0.012) }, { 20, card(0.012) }, { 20, card(0.039) })
-	check("a quicker one is not held back for long", p[2].mean < 0.0165, true)
+	check("a quicker one is not held back for long", p[2].mean < 0.018, true)
 	check("nor later", p[3].mean < 0.012 * 1.2 and p[3].share > 0.3, true)
 	check("and a slower one is used again", p[4].share > 0.35, true)
 	-- A processor that clocks up once it has work.
@@ -1194,6 +1194,23 @@ do
 	p = slow({ 20, restless(function(pace, work) return pace + work end) }, { 120, restless(function(pace, work) return pace + work end) })
 	check("one that our work does slow is given way to", p[2].mean < 0.0155 * 1.25, true)
 	check("and yet it gets on", p[2].share > 0.08, true)
+	-- And at odd moments, now and then within a second, with a long draw in between.
+	local function fitful(draw)
+		local clock, till, pace, seed = 0, 0, 0.012, 7
+		local function dice() seed = (seed * 16807) % 2147483647; return seed / 2147483647 end
+		return function(work)
+			if clock >= till then
+				pace, till = ({ 0.012, 0.0155, 0.022 })[math.floor(dice() * 3) + 1], clock + 0.3 + 4 * dice()
+			end
+			local took = draw(pace, work) * (dice() < 0.02 and 2 or 1)
+			clock = clock + took
+			return took
+		end
+	end
+	p = slow({ 20, fitful(waits) }, { 300, fitful(waits) })
+	check("a fitful one keeps most of its share", p[2].share > 0.4, true)
+	p = slow({ 20, fitful(function(pace, work) return pace + work end) }, { 300, fitful(function(pace, work) return pace + work end) })
+	check("and gives way where our work does slow it", p[2].share > 0.08 and p[2].share < 0.2, true)
 end
 
 -- A game that opened in a later era counts its turns from there.
