@@ -155,6 +155,25 @@ fn check_allowances(game: &Game, uid: u32, positions: &[Pos]) {
 }
 
 #[test]
+fn a_search_can_reuse_a_land_allowance_only_on_uniform_ground() {
+    let mut game = plain();
+    game.players[0].civ = "Rome".into();
+    for (kind, uniform) in [("knight", true), ("war_cart", false), ("berserker", false)] {
+        let uid = game.spawn_test_unit(kind, 0, (7, 7));
+        let unit = &game.units[&uid];
+        let moves = game.unit_max_moves(uid);
+        assert_eq!(game.flood_allowance_and_reach(unit).1, uniform, "{kind}");
+        assert_eq!(
+            game.flood_ordinary_allowance_for(unit, moves, false),
+            uniform.then_some(moves),
+            "{kind}"
+        );
+        assert_eq!(game.flood_ordinary_allowance_for(unit, moves, true), None);
+        game.remove_unit(uid);
+    }
+}
+
+#[test]
 fn chariots_distinguish_clear_ground_rough_ground_and_embarkation() {
     let mut game = plain();
     let [flat, hill, wood, coast, bridge, observed] =
@@ -203,6 +222,11 @@ fn emergency_allowance_applies_only_in_target_territory_and_expires() {
     });
     check_allowances(&game, uid, &[outside, inside]);
     let ordinary = game.unit_max_moves_at(uid, outside);
+    assert!(!game.flood_allowance_and_reach(&game.units[&uid]).1);
+    assert_eq!(
+        game.flood_ordinary_allowance_for(&game.units[&uid], ordinary, false),
+        None
+    );
     assert_eq!(game.unit_max_moves_at(uid, inside), ordinary + 1.0);
     // `EmergencyBuffs` has no Movement row for a City-State Emergency.
     game.active_emergencies[0].kind = "city_state".into();
