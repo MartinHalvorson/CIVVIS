@@ -692,7 +692,8 @@ fn at_population(citizens: i32, ten: f64, twenty: f64) -> f64 {
 /// half as much Tourism again, twice, four times. 4: its Tourism counts Open Borders and a
 /// Trade Route with everybody. 6: what the three creators' policy cards pay, unslotted.
 /// 7: twice the points for Artists, Musicians and Writers. 8: no Theater Square waits
-/// for a Campus.
+/// for a Campus. 9: the seat asks for the creators' cards itself (a rule, not a gift).
+/// 10: three art slots in every Amphitheater.
 pub static TRIAL_PRICE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 impl Game {
@@ -739,6 +740,9 @@ impl Game {
         let mut districts: BTreeMap<String, usize> = BTreeMap::new();
         let mut heads: BTreeMap<String, usize> = BTreeMap::new();
         let (mut citizens, mut free_slots, mut theater_less_with_slot) = (0i64, 0usize, 0usize);
+        // Each Theater Square city: citizens, Production, how far its chain stands
+        // (0 no Amphitheater, 1 no Museum, 2 no Broadcast Center, 3 whole) and its queue head.
+        let mut theater_cities: Vec<serde_json::Value> = Vec::new();
         for cid in &cities {
             let city = &self.cities[cid];
             citizens += i64::from(city.pop);
@@ -767,6 +771,30 @@ impl Game {
                 Some(Item::Project { project }) => format!("project:{}", project.as_str()),
                 Some(_) => "other".to_string(),
             };
+            if self.city_has_district_family(city, crate::name!("theater_square")) {
+                let has = |family: Name| {
+                    city.buildings
+                        .iter()
+                        .any(|building| self.building_is_family(*building, family))
+                };
+                let stage = if !has(crate::name!("amphitheater")) {
+                    0
+                } else if !has(crate::name!("art_museum"))
+                    && !has(crate::name!("archaeological_museum"))
+                {
+                    1
+                } else if !has(crate::name!("broadcast_center")) {
+                    2
+                } else {
+                    3
+                };
+                theater_cities.push(serde_json::json!([
+                    city.pop,
+                    self.city_yields(*cid).production.round(),
+                    stage,
+                    head.clone()
+                ]));
+            }
             *heads.entry(head).or_default() += 1;
         }
         let mut works: BTreeMap<String, usize> = BTreeMap::new();
@@ -815,6 +843,10 @@ impl Game {
             "districts": districts, "heads": heads, "citizens": citizens,
             "free_slots": free_slots, "theater_less_with_slot": theater_less_with_slot,
             "gpp": self.great_person_points_per_turn(pid),
+            "theater_cities": theater_cities,
+            "wildcards": self.gov_slots(pid).wildcard,
+            "government": player.government.clone(),
+            "gold_per_turn": player.gold_per_turn,
             "gold": player.gold, "policies": player.policies.iter().map(|p| p.as_str()).collect::<Vec<_>>(),
             "buildings": buildings, "works": works, "slots": slots, "sources": sources,
             "tourism": self.tourism_per_turn(pid), "visitors": self.foreign_tourists(pid),
@@ -1765,6 +1797,13 @@ impl Game {
                                     (*count).max(0) as usize,
                                 ));
                             }
+                        }
+                        // Trial only (`TRIAL_PRICE` 10): the seat named `ours` hangs three
+                        // works of art in every Amphitheater.
+                        if self.trial_pays(pid, 10)
+                            && city.buildings.contains(&crate::name!("amphitheater"))
+                        {
+                            slots.extend(std::iter::repeat_n((city.id, "art".to_owned()), 3));
                         }
                         if arena_writing > 0 && city.buildings.contains(&crate::name!("arena")) {
                             slots.extend(std::iter::repeat_n(
