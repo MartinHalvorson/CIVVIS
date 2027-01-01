@@ -8,15 +8,14 @@ do
 local goals, stuck, spoiled, tired, shunned, homeless, guards, trails = {}, {}, {}, {}, {}, {}, {}, {}
 local atSea = GameInfo.Technologies.TECH_SHIPBUILDING
 
-local function meleeCombatant(unit, kind)
+local function meleeCombatant(kind)
     if not kind then return false end
-    if (kind.Combat or 0) > 0 or (unit.GetCombat and (unit:GetCombat() or 0) > 0) then return true end
+    if (kind.Combat or 0) > 0 then return true end
     return kind.FormationClass == "FORMATION_CLASS_LAND_COMBAT" or kind.FormationClass == "FORMATION_CLASS_NAVAL"
 end
 
-local function isCombatUnit(unit, kind)
-    return meleeCombatant(unit, kind) or kind ~= nil and ((kind.RangedCombat or 0) > 0
-        or (unit.GetRangedCombat and (unit:GetRangedCombat() or 0) > 0))
+local function isCombatUnit(kind)
+    return meleeCombatant(kind) or kind ~= nil and (kind.RangedCombat or 0) > 0
 end
 
 local function knownCities(player)
@@ -47,8 +46,8 @@ local function canSettle(player, plot, cities, taken)
     end
     -- No city stands on a Barbarian Clan outpost (BarbarianClansMode.xml) or non-removable mode improvement
     -- (Corporation, Vampire Castle), nor in an oasis, on most natural wonders or where a forest has just burned.
-    local imp = plot.GetImprovementType and plot:GetImprovementType() or -1
-    if imp >= 0 then
+    local imp = plot:GetImprovementType()
+    if imp and imp >= 0 then
         local impRow = GameInfo.Improvements and GameInfo.Improvements[imp]
         if impRow and (impRow.ImprovementType == "IMPROVEMENT_BARBARIAN_CAMP" or impRow.Removable == false) then
             return false
@@ -144,7 +143,7 @@ local function dangerous(player, plot)
             local at = Map.GetPlotXYWithRangeCheck(plot:GetX(), plot:GetY(), dx, dy, 2)
             for _, unit in ipairs(at and sight:IsVisible(at:GetX(), at:GetY()) and Units.GetUnitsInPlotLayerID(at:GetX(), at:GetY(), MapLayers.ANY) or {}) do
                 local owner, kind = unit:GetOwner(), GameInfo.Units[unit:GetType()]
-                if kind and isCombatUnit(unit, kind) and kind.Domain == field then
+                if kind and isCombatUnit(kind) and kind.Domain == field then
                     if owner == id then
                         if at:GetIndex() == plot:GetIndex() then return false end
                     elseif sight:IsUnitVisible(unit) and (diplo:IsAtWarWith(owner)
@@ -287,7 +286,7 @@ local function freeSoldiers(player)
     local list = {}
     for _, unit in player:GetUnits():Members() do
         local kind, plot = GameInfo.Units[unit:GetType()], Map.GetPlot(unit:GetX(), unit:GetY())
-        if plot and kind and meleeCombatant(unit, kind) and kind.FormationClass == "FORMATION_CLASS_LAND_COMBAT" and kind.PromotionClass ~= "PROMOTION_CLASS_RECON"
+        if plot and kind and meleeCombatant(kind) and kind.FormationClass == "FORMATION_CLASS_LAND_COMBAT" and kind.PromotionClass ~= "PROMOTION_CLASS_RECON"
             and not (plot:IsCity() and enemyNear(player, plot)) then
             list[#list+1] = {unit = unit, id = unit:GetID(), index = plot:GetIndex(), plot = plot, fit = unit:GetDamage() < 50}
         end

@@ -96,11 +96,8 @@ local function enemyNear(player, plot)
             if at and sight and sight:IsVisible(at:GetX(), at:GetY()) then
                 for _, unit in ipairs(Units.GetUnitsInPlotLayerID(at:GetX(), at:GetY(), MapLayers.ANY) or {}) do
                     local owner, kind = unit:GetOwner(), GameInfo.Units[unit:GetType()]
-                    local dyn = unit.GetCombat and (unit:GetCombat() or 0) or 0
-                    local rdyn = unit.GetRangedCombat and (unit:GetRangedCombat() or 0) or 0
                     local fc = kind and kind.FormationClass
                     local combat = kind and ((kind.Combat or 0) > 0 or (kind.RangedCombat or 0) > 0
-                        or dyn > 0 or rdyn > 0
                         or fc == "FORMATION_CLASS_LAND_COMBAT" or fc == "FORMATION_CLASS_NAVAL")
                     if owner ~= id and sight:IsUnitVisible(unit) and combat
                         and (Players[owner]:IsBarbarian() or diplo:IsAtWarWith(owner)) then return true end
@@ -156,15 +153,14 @@ local function mayStrike(diplo, owner)
     return other:IsMajor() and other:IsHuman() and not civvisSeat(owner) and diplo:CanDeclareWarOn(owner)
 end
 
-local function meleeCombat(unit, kind)
+local function meleeCombat(kind)
     if not kind then return false end
-    if (kind.Combat or 0) > 0 or (unit.GetCombat and (unit:GetCombat() or 0) > 0) then return true end
+    if (kind.Combat or 0) > 0 then return true end
     return kind.FormationClass == "FORMATION_CLASS_LAND_COMBAT" or kind.FormationClass == "FORMATION_CLASS_NAVAL"
 end
 
-local function anyCombat(unit, kind)
-    return meleeCombat(unit, kind) or kind ~= nil and ((kind.RangedCombat or 0) > 0
-        or (unit.GetRangedCombat and (unit:GetRangedCombat() or 0) > 0))
+local function anyCombat(kind)
+    return meleeCombat(kind) or kind ~= nil and (kind.RangedCombat or 0) > 0
 end
 
 local watch = {}
@@ -175,7 +171,7 @@ local function look(id, own, at, sight, diplo)
     if not units or not units[1] then return end
     for _, unit in ipairs(units) do
         local owner, kind = unit:GetOwner(), GameInfo.Units[unit:GetType()]
-        if owner ~= id and anyCombat(unit, kind) and sight:IsUnitVisible(unit) then
+        if owner ~= id and anyCombat(kind) and sight:IsUnitVisible(unit) then
             local foe = Players[owner]:IsBarbarian() and kind.PromotionClass ~= "PROMOTION_CLASS_RECON" or diplo:IsAtWarWith(owner)
             local calm = not foe and mayStrike(diplo, owner)
             if foe or calm then own.last[owner .. "," .. unit:GetID()] = {x = x, y = y, field = kind.Domain, turn = own.turn, calm = calm} end
@@ -187,7 +183,7 @@ end
 function holds(player, plot)
     for _, unit in ipairs(Units.GetUnitsInPlotLayerID(plot:GetX(), plot:GetY(), MapLayers.ANY) or {}) do
         local kind = GameInfo.Units[unit:GetType()]
-        if unit:GetOwner() == player:GetID() and meleeCombat(unit, kind) and unit:GetDamage() < 50 then return true end
+        if unit:GetOwner() == player:GetID() and meleeCombat(kind) and unit:GetDamage() < 50 then return true end
     end
     return false
 end
