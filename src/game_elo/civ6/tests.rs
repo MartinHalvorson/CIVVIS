@@ -45,6 +45,21 @@ fn table_of(ours: Figures, level: usize, theirs: Figures) -> Vec<Seat> {
     seats
 }
 
+/// An empire this many times as large.
+fn times(of: Figures, size: f64) -> Figures {
+    Figures {
+        score: of.score * size,
+        military: of.military * size,
+        cities: (of.cities * size).ceil(),
+        techs: of.techs,
+        production: of.production.map(|production| production * size),
+        gold: of.gold * size,
+        science: of.science * size,
+        culture: of.culture * size,
+        ..of
+    }
+}
+
 fn readings(turn: f64, seats: &[Seat]) -> Vec<Reading> {
     let table = table(turn, seats).unwrap();
     table.iter().map(|seat| seat.reading.unwrap()).collect()
@@ -255,6 +270,57 @@ fn a_rival_out_of_the_game_is_behind_everybody() {
     assert_eq!(partial[1].now, 0.0);
     assert!(partial[0].now > partial[0].start);
     assert!((partial.iter().map(|seat| seat.now).sum::<f64>() - 1.0).abs() < 1e-9);
+}
+
+/// A small neighbour's fall makes nobody else look stronger, and it remains known.
+#[test]
+fn no_fall_of_a_rival_lowers_the_reading() {
+    for turn in [12.0, 60.0, 100.0, 160.0] {
+        for met in [1, 2, 4, 5] {
+            for (mine, size) in [(1.0, 0.05), (1.0, 0.3), (1.0, 2.0), (0.4, 0.3), (2.0, 1.0)] {
+                let mut seats = table_of(times(PRINCE_EMPIRE, mine), 4, PRINCE_EMPIRE);
+                seats[1].figures = Some(times(PRINCE_EMPIRE, size));
+                for seat in &mut seats[met + 1..] {
+                    seat.figures = None;
+                }
+                let before = table(turn, &seats).unwrap()[0];
+                seats[1].alive = false;
+                seats[1].figures = None;
+                let after = table(turn, &seats).unwrap()[0];
+                let case = format!("turn {turn}, {met} met, {mine} against {size}");
+                assert!(after.now >= before.now, "{case}");
+                let (before, after) = (before.reading.unwrap(), after.reading.unwrap());
+                assert!(after.elo >= before.elo, "{case}: {before:?} {after:?}");
+            }
+        }
+    }
+}
+
+/// Nobody learns their place among the losers at the end, so the rating after a defeat is
+/// the one the page gave for it, and never above the last one.
+#[test]
+fn a_defeat_is_worth_what_the_page_said() {
+    for turn in [12.0, 60.0, 156.0] {
+        for mine in [0.3, 1.0, 1.5, 4.0] {
+            for arrives in [None, Some(1.0)] {
+                let mut seats = table_of(times(PRINCE_EMPIRE, mine), 5, PRINCE_EMPIRE);
+                seats[3].figures.as_mut().unwrap().arrives = arrives;
+                let page = readings(turn, &seats);
+                seats[3].won = true;
+                let end = readings(turn, &seats);
+                for at in [0, 1, 2, 4, 5] {
+                    assert!((end[at].elo - page[at].if_lost).abs() < 1e-9);
+                    assert!(end[at].elo <= page[at].elo, "{:?}", end[at]);
+                }
+                assert!((end[3].elo - page[3].if_won).abs() < 1e-9);
+                // And so it is for the player out of the game before anybody wins it.
+                seats[3].won = false;
+                seats[0].alive = false;
+                let out = table(turn, &seats).unwrap()[0];
+                assert!(out.now == 0.0 && (out.reading.unwrap().elo - end[0].elo).abs() < 1e-9);
+            }
+        }
+    }
 }
 
 /// Before a turn is played our agent has the chance its record at that level gives it,

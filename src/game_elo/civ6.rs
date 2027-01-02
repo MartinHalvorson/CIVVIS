@@ -295,36 +295,27 @@ pub fn table_with_victories(
     } else {
         mean(rivals().map(|at| elo[at]))?
     };
-    let met: Vec<[f64; FIGURES]> = rivals()
-        .filter(|at| seats[*at].alive)
-        .filter_map(|at| Some(seats[at].figures?.read()))
-        .collect();
-    // A rival nobody has met yet is taken for the mean of the met ones.
-    let usual: [f64; FIGURES] =
-        std::array::from_fn(|input| mean(met.iter().map(|row| row[input])).unwrap_or(0.0));
-    let boards: Vec<Option<[f64; FIGURES]>> = seats
-        .iter()
-        .map(|seat| {
-            let board = seat.figures.map_or(usual, |figures| figures.read());
-            seat.alive.then_some(board)
-        })
-        .collect();
-    let faced = seats[person].alive && own.is_some() && !met.is_empty();
-    let due = arriving(seats);
-    let living = rivals().filter(|at| seats[*at].alive).count();
-    let ramp = if !faced {
-        0.0
-    } else {
-        ((turn - 1.0) / model.ramp).clamp(0.0, 1.0) * met.len() as f64 / living as f64
-    };
-    let field = Field {
-        seats,
-        boards,
-        due,
-        phase: turn / (turn + model.half_way),
-        ramp,
-    };
-    let view = field.outlook(&elo, &handicap);
+    let field = Field::new(turn, seats, own.is_some());
+    let mut view = field.outlook(&elo, &handicap);
+    // Whoever loses gets what a loss was worth while the game went on: nobody knows more
+    // of their place at the end. Without a board to compare it is the last.
+    let over = seats.iter().any(|seat| seat.won);
+    if over || !seats[person].alive {
+        let mut before = seats.to_vec();
+        before[person].alive = true;
+        for seat in &mut before {
+            seat.won = false;
+        }
+        let field = Field::new(turn, &before, own.is_some());
+        let then = field.outlook(&elo, &handicap);
+        let lost = |at: &usize| before[*at].alive && !seats[*at].won && (over || *at == person);
+        for at in (0..seats.len()).filter(lost) {
+            let [_, _, chance, stands] = then[at];
+            let left = (stands - chance) / (1.0 - chance).max(1e-9);
+            let compared = f64::from(field.ramp > 0.0);
+            view[at][2..].copy_from_slice(&[0.0, compared * left.clamp(0.0, 1.0)]);
+        }
+    }
     let standing = field.settle(field.price(&model.win, None));
     let read = |at: usize| {
         let seat = &seats[at];
@@ -374,48 +365,76 @@ fn arriving(seats: &[Seat]) -> Vec<f64> {
 /// The table's position with everything read that no rating changes.
 struct Field<'a> {
     seats: &'a [Seat],
-    boards: Vec<Option<[f64; FIGURES]>>,
     due: Vec<f64>,
     phase: f64,
     ramp: f64,
 }
 
-impl Field<'_> {
+impl<'a> Field<'a> {
+    /// `read` says whether our own empire is known. The boards count by the share of the
+    /// rivals met. A fallen one counts as met: a recording does not say whether it was.
+    fn new(turn: f64, seats: &'a [Seat], read: bool) -> Self {
+        let rivals = || seats.iter().filter(|seat| seat.level.is_some());
+        let met = rivals().filter(|seat| seat.figures.is_some() || !seat.alive);
+        let met = met.count() as f64 / rivals().count() as f64;
+        let faced = read && seats.iter().all(|seat| seat.alive || seat.level.is_some());
+        let ramp = ((turn - 1.0) / model().ramp).clamp(0.0, 1.0) * met;
+        Self {
+            seats,
+            due: arriving(seats),
+            phase: turn / (turn + model().half_way),
+            ramp: if faced { ramp } else { 0.0 },
+        }
+    }
+
     /// What `weights` make of each living seat against the living field, with the
     /// ratings and what playing to win is worth, or by the board alone.
     fn price(&self, weights: &[f64], elo: Option<&[f64]>) -> Vec<f64> {
         let half = weights.len() / 2;
         let weight =
             |input: usize| weights[input] * (1.0 - self.phase) + weights[half + input] * self.phase;
-        let rows: Vec<Option<[f64; INPUTS]>> = self
-            .boards
-            .iter()
-            .enumerate()
-            .map(|(at, board)| {
-                let board = (*board)?;
-                let shown = (0..FIGURES).filter(|figure| *figure != PRODUCTION);
-                let mut row = [elo.map_or(0.0, |elo| elo[at] / PER_LOGIT); INPUTS];
-                for (input, figure) in row[1..].iter_mut().zip(shown) {
-                    *input = board[figure];
+        // How far each board is above an empire that has nothing.
+        let nothing = Figures::default().read();
+        let worth = |figures: Figures| {
+            let read = figures.read();
+            let shown = (0..FIGURES).filter(|figure| *figure != PRODUCTION);
+            let above = |(input, figure)| weight(input) * (read[figure] - nothing[figure]);
+            (1..INPUTS).zip(shown).map(above).sum::<f64>()
+        };
+        let seats = self.seats.iter();
+        let boards: Vec<Option<f64>> = seats
+            .map(|seat| {
+                if seat.alive {
+                    seat.figures.map(worth)
+                } else {
+                    Some(0.0)
                 }
-                Some(row)
             })
             .collect();
-        let middle: [f64; INPUTS] = std::array::from_fn(|input| {
-            mean(rows.iter().flatten().map(|row| row[input])).unwrap_or(0.0)
-        });
+        // A rival nobody has met yet is taken to be as strong as the met ones are on
+        // average. The fallen count there with nothing left, so that no fall makes the
+        // others look stronger.
+        let rivals = self.seats.iter().zip(&boards);
+        let met = rivals.filter_map(|(seat, board)| seat.level.and(*board));
+        let usual = mean(met.map(libm::exp)).map_or(0.0, libm::log);
+        let boards: Vec<f64> = boards.iter().map(|board| board.unwrap_or(usual)).collect();
+        let living = self.seats.iter().zip(&boards);
+        let living = living.filter_map(|(seat, board)| seat.alive.then_some(*board));
+        let middle = mean(living).unwrap_or(0.0);
         let crowd = libm::log((self.seats.len() - 1) as f64);
-        let price = |(at, row): (usize, &Option<[f64; INPUTS]>)| {
-            let Some(row) = row else { return -BEYOND };
-            let board = (0..INPUTS).map(|input| weight(input) * (row[input] - middle[input]));
-            let plays = if self.seats[at].plays_to_win() && elo.is_some() {
+        let price = |(at, seat): (usize, &Seat)| {
+            if !seat.alive {
+                return -BEYOND;
+            }
+            let rating = elo.map_or(0.0, |elo| weight(0) * elo[at] / PER_LOGIT);
+            let plays = if seat.plays_to_win() && elo.is_some() {
                 weight(INPUTS) + weight(INPUTS + 1) * crowd
             } else {
                 0.0
             };
-            board.sum::<f64>() + plays
+            boards[at] - middle + rating + plays
         };
-        rows.iter().enumerate().map(price).collect()
+        self.seats.iter().enumerate().map(price).collect()
     }
 
     /// What each seat is worth once the expeditions under way are counted: the shares
@@ -454,17 +473,20 @@ impl Field<'_> {
         } else {
             shares(&alive)
         };
-        let over = seats.iter().any(|seat| seat.won);
-        let (chance, order, ramp) = if over {
-            let mut order = self.price(&model.win, None);
-            for at in (0..seats.len()).filter(|at| seats[*at].won) {
-                order[at] = BEYOND;
-            }
+        let (chance, order, ramp) = if seats.iter().any(|seat| seat.won) {
+            // The winner is ahead of everybody and the fallen are behind. The place of
+            // the other losers is what the game said before it ended, see the table.
+            let order = seats.iter().map(|seat| match (seat.won, seat.alive) {
+                (true, _) => BEYOND,
+                (false, true) => 0.0,
+                (false, false) => -BEYOND,
+            });
             let won = seats.iter().map(|seat| f64::from(seat.won)).collect();
-            (won, order, 1.0)
+            (won, order.collect(), 1.0)
         } else {
             let chance = shares(&self.settle(self.price(&model.win, Some(handicap))));
-            (chance, self.price(&model.order, Some(handicap)), self.ramp)
+            let order: Vec<f64> = self.price(&model.order, Some(handicap));
+            (chance, order, self.ramp)
         };
         let ahead = |at: usize, of: &dyn Fn(usize) -> f64| {
             mean((0..seats.len()).filter(|other| *other != at).map(of)).unwrap_or(0.0)
@@ -474,13 +496,8 @@ impl Field<'_> {
                 sigmoid((worth[at] - worth[other]) * model.place_scale)
             });
             let stands = ahead(at, &|other| {
-                let gap = order[at] - order[other];
-                if over {
-                    super::placed_ahead(gap)
-                } else {
-                    let open = 1.0 - self.due[at] - self.due[other];
-                    self.due[at] + open * sigmoid(gap)
-                }
+                let open = 1.0 - self.due[at] - self.due[other];
+                self.due[at] + open * sigmoid(order[at] - order[other])
             });
             let current = ahead(at, &|other| {
                 let level = sigmoid((alive[at] - alive[other]) * model.place_scale);
