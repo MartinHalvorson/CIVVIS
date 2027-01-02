@@ -90,6 +90,9 @@ impl AdvancedAi {
         if let Some(card) = self.magnus_builder_charge_card(g, pid) {
             return Some(card);
         }
+        if let Some(card) = self.serfdom_builder_wave_card(g, pid) {
+            return Some(card);
+        }
         let full_window = self.builder_charge_window || self.large_no_barbarians_planning_game(g);
         if !full_window
             && !self.culture_times_serfdom(g, pid)
@@ -124,6 +127,9 @@ impl AdvancedAi {
     }
 
     pub(super) fn builder_window_can_replace(&self, g: &Game, pid: usize, current: &Name) -> bool {
+        if self.serfdom_wave_can_replace_economic_card(g, pid, current) {
+            return true;
+        }
         let full_window = self.builder_charge_window || self.large_no_barbarians_planning_game(g);
         // The lane reviews only borrow a production slot. Science can also
         // give up God King once the pantheon is in hand.
