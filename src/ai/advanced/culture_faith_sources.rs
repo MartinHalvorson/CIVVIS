@@ -999,7 +999,8 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         braves_barbarians: bool,
     ) -> Vec<(u32, Name)> {
-        g.player_city_ids(pid)
+        let mut wants: Vec<(u32, Name)> = g
+            .player_city_ids(pid)
             .into_iter()
             .filter(|cid| {
                 g.city_has_district_family(&g.cities[cid], crate::name!("holy_site"))
@@ -1013,7 +1014,33 @@ impl AdvancedAi {
                     _ => None,
                 }
             })
-            .collect()
+            .collect();
+        // Trial only (`TRIAL_PRICE` 20): the same purse buys each Theater Square city's
+        // next building, the Amphitheater, then a Museum, then the Broadcast Center.
+        if g.trial_pays(pid, 20) {
+            for cid in g.player_city_ids(pid) {
+                if !g.city_has_district_family(&g.cities[&cid], crate::name!("theater_square"))
+                    || !Self::culture_faith_city_safe(g, pid, cid, plan, braves_barbarians)
+                {
+                    continue;
+                }
+                let next = [
+                    "amphitheater",
+                    "art_museum",
+                    "archaeological_museum",
+                    "broadcast_center",
+                ]
+                .into_iter()
+                .find_map(|family| match BasicAi::civ_building(g, pid, cid, family) {
+                    Some(Item::Building { building }) => Some(building),
+                    _ => None,
+                });
+                if let Some(building) = next {
+                    wants.push((cid, building));
+                }
+            }
+        }
+        wants
     }
 
     /// `culture-gold-buys-the-shrines`: the treasury the general purchase pass

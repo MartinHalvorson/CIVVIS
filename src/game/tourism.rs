@@ -698,6 +698,7 @@ fn at_population(citizens: i32, ten: f64, twenty: f64) -> f64 {
 /// 13: every full Art Museum is themed. 14: half as much Faith again.
 /// 15, 16 and 17: every other seat's space race projects cost a quarter, a half and as much again.
 /// 18 and 19: the first three, or five, Theater Squares wait for no Campus.
+/// 20: the Gold that buys Shrines and Temples also buys the next Theater Square building.
 pub static TRIAL_PRICE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 impl Game {
