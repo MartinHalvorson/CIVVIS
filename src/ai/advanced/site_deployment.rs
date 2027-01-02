@@ -13,7 +13,8 @@
 //! written, so this list reaches the watched page only through the roster:
 //! a row that names the gene, or the deployment chassis itself
 //! (`strategies::DEPLOYMENT_CHASSIS_GENES`), which since 2026-12-05 gives
-//! every deployment agent `no-city-limit`. To put a new experiment in front
+//! every deployment agent the `no-city-limit` chassis rule (upgraded to
+//! `no-city-limit-2` on 2027-01-02). To put a new experiment in front
 //! of the operator on the watched page, add a roster row for it; a tag added
 //! here alone plays only against a person.
 //!
@@ -42,15 +43,20 @@ use super::*;
 /// Opt-in genes civvis.ai's majors play on top of the deployment genome, by
 /// registry tag.
 ///
-/// - `no-city-limit` (operator, 2026-11-11: "Remove the civvis city limit
-///   ... Try to build 15-20 cities per game"): no city target of its own;
-///   every major settles each seat it can hold while the city founded there
-///   out-earns its Settler, several Settlers at a time. See
-///   `advanced/no_city_limit.rs`.
+/// - `no-city-limit-2` (upgrading `no-city-limit`; operator, 2026-11-11:
+///   "Remove the civvis city limit ... Try to build 15-20 cities per game"):
+///   fair-play seats (`seat_cheat_level < 2` or `None`) settle past
+///   `plan.desired_cities` by per-city Settler payback, mode- and
+///   rival-capped game horizons, empire Amenity strain drag, and Recovery,
+///   outgunned-war, and queue protection, while Emperor+ handicap-bonus seats
+///   (`seat_cheat_level >= 2`) preserve version 1's wide expansion curve. See
+///   `advanced/no_city_limit.rs` and
+///   `docs/eval/2027-01-02-deployment-chassis-no-city-limit-2.md`.
 ///
-/// It replaced `each-civ-draws-its-width`, the list's first entry (a drawn
-/// width of 11 to 18), on the measurement that decided between them: all four
-/// majors on one list, the stock site world, 8 seeds a list (2026-11-11).
+/// Version 1 (`no-city-limit`) had replaced `each-civ-draws-its-width`, the
+/// list's first entry (a drawn width of 11 to 18), on the measurement that
+/// decided between them: all four majors on one list, the stock site world, 8
+/// seeds a list (2026-11-11).
 ///
 /// | list | peak cities | majors past 15 | Science t150 | Production t150 | wall time |
 /// |---|---|---|---|---|---|
@@ -64,7 +70,7 @@ use super::*;
 /// 9% (se 3) lower at turn 150. The draw on top of it only keeps the plan in
 /// its expansion half longer, which costs Science and wall time, so it came
 /// off the list and stays in the registry as an opt-in.
-pub const SITE_EXPERIMENT_GENES: &[&str] = &["no-city-limit"];
+pub const SITE_EXPERIMENT_GENES: &[&str] = &["no-city-limit-2"];
 
 impl AdvancedAi {
     /// The player civvis.ai seats (`Session::ai_fleet`): the deployment

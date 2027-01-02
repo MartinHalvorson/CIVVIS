@@ -39,7 +39,7 @@ import json, sys
 if "--workshop-agent" in sys.argv:
     name = sys.argv[sys.argv.index("--workshop-agent") + 1]
     print(json.dumps({"kind": "genome", "source": "strategies::planner_named", "strategy": name,
-                      "victory": TARGETS[name], "treatments": ["no-city-limit"],
+                      "victory": TARGETS[name], "treatments": ["no-city-limit-2"],
                       "production_on": ["another"], "forced": []}), file=sys.stderr, flush=True)
 for line in sys.stdin:
     turn = int(line.strip() or 0)
@@ -548,12 +548,12 @@ class SelfcheckTest(unittest.TestCase):
             seat = Path(d)
             orders = [("unit", 5, "MOVE_TO", 2, 0), ("research", None, "TECH_MINING", None, None)]
             row = dict(kind="genome", source="strategies::planner_named", strategy="moonshot",
-                       victory="science", forced=[], treatments=["no-city-limit"], production_on=["another"])
+                       victory="science", forced=[], treatments=["no-city-limit-2"], production_on=["another"])
             with self.assertRaisesRegex(app.Failed, "no planner"):
                 app._check_planner(seat, "moonshot", "science", orders)
             record = seat / "planner.log"
             for change in [dict(source="AdvancedAi::new"), dict(strategy="jack"), dict(victory="culture"),
-                           dict(forced=["extra"]), dict(treatments=[]), dict(production_on=["no-city-limit"])]:
+                           dict(forced=["extra"]), dict(treatments=[]), dict(production_on=["no-city-limit-2"])]:
                 with self.subTest(change=change), self.assertRaises(app.Failed):
                     record.write_text(json.dumps({**row, **change}), encoding="utf-8")
                     app._check_planner(seat, "moonshot", "science", orders)

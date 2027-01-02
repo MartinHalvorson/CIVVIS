@@ -180,7 +180,7 @@ def engine(asked: Path | None) -> Path:
 
 # Shared by the deployment rows in src/strategies.rs. Check the tags
 # against the actual binary before launching any of the player's rivals.
-ROSTER_GENES = ("no-city-limit",)
+ROSTER_GENES = ("no-city-limit-2",)
 
 
 def supports_roster(binary: Path, run_dir: Path, genes: list[str], *, named: bool = False) -> bool:

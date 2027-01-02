@@ -141,7 +141,7 @@ pub enum Chassis {
 /// The genes every [`Chassis::Deployment`] agent plays over the deployment
 /// genome, before its row's own genes.
 ///
-/// **`no-city-limit`: no agent works to a fixed city count.** Operator,
+/// **`no-city-limit-2`: no agent works to a fixed city count.** Operator,
 /// 2026-12-05: *"we should not force most strats to cap at 10 cities. should
 /// be much more flexible. should do whatever is optimal."* Under the shared
 /// city contract the deployment genome's plan wants between ten and fifteen
@@ -154,27 +154,31 @@ pub enum Chassis {
 /// (`src/ai/advanced/no_city_limit.rs`): a Settler is trained while the city it
 /// founds is expected to add more Science and Culture before the game ends
 /// than the same Production spent on the cities already held, on a free seat
-/// the empire can hold. So the count follows the board. Land, the walk,
-/// Settler prices that climb with each city, and the turns left decide it, and
-/// an agent can stop below ten on a crowded map or pass twenty on an open one.
-/// The plan's own number is unchanged, so each lane leaves its expansion half,
-/// and a war lane goes to war, when it did before.
+/// the empire can hold. `no-city-limit-2` scopes fair-play expansion
+/// (`seat_cheat_level < 2` or `None`) strictly past `plan.desired_cities`
+/// using per-city Settler payback, mode- and rival-capped game horizons,
+/// empire Amenity strain drag, and Recovery, outgunned-war, and queue
+/// protection, while preserving version 1's wide expansion curve on Emperor+
+/// handicap-bonus seats (`seat_cheat_level >= 2`).
 ///
-/// What was measured before this became the chassis: ForwardSettle (this gene
-/// over the deployment genome) rated 1148 ± 12 against JackOfAllTrades'
+/// What was measured before version 1 became the chassis: ForwardSettle (that
+/// gene over the deployment genome) rated 1148 ± 12 against JackOfAllTrades'
 /// 1153 ± 12 over about 3,500 pool tables each (`data/strategy_elo.json`),
 /// the same agent within the noise. On the site's own world (4 majors,
 /// Prince, Online, 8 paired seeds, 2026-11-11) the majors peaked at 18 cities
 /// instead of ten, with Science at turn 100 22% lower, Science at turn 150
 /// 13% higher and at turn 175 22% higher, Production at turn 150 18% higher,
-/// and wall time 1.19 times as long.
+/// and wall time 1.19 times as long. Across 50,000 later self-play games
+/// version 1 read -2.64 pp of win rate (`z = -26.3`), and paired confirmation
+/// against version 1 moved the deployment chassis to `no-city-limit-2`
+/// (`docs/eval/2027-01-02-deployment-chassis-no-city-limit-2.md`).
 ///
-/// The live Civilization VI seat and the site's house player
-/// (`SITE_EXPERIMENT_GENES`) already carried it; the Stock, Legacy and Basic
-/// reference agents do not, because the Elo scale is pinned to the Stock
-/// agent. `!no-city-limit` on a name (`build_named`) still takes it off one
-/// agent.
-pub const DEPLOYMENT_CHASSIS_GENES: &[&str] = &["no-city-limit"];
+/// The site's house player (`SITE_EXPERIMENT_GENES`) and `ROSTER_GENES`
+/// (`tools/civ6_solo.py`) carry `no-city-limit-2` as well; the Stock, Legacy
+/// and Basic reference agents do not, because the Elo scale is pinned to the
+/// Stock agent. `!no-city-limit-2` on a name (`build_named`) still takes it
+/// off one agent.
+pub const DEPLOYMENT_CHASSIS_GENES: &[&str] = &["no-city-limit-2"];
 
 /// The deployment chassis on `ai`: the deployment genome, then
 /// [`DEPLOYMENT_CHASSIS_GENES`]. How the agent reads the board is not the
@@ -335,9 +339,10 @@ pub const ROSTER: &[PlayerStrategy] = &[
         genes: &[],
         aliases: &["ScoreToSettle"],
     },
-    // Since 2026-12-05 every deployment agent carries `no-city-limit`
-    // (`DEPLOYMENT_CHASSIS_GENES`), so this row now plays as `jack` does. It is
-    // kept, frozen, so its recorded games and rating still resolve.
+    // Since 2026-12-05 every deployment agent carries the `no-city-limit`
+    // chassis rule (`DEPLOYMENT_CHASSIS_GENES`, upgraded to `no-city-limit-2`),
+    // so this row plays as `jack` does. It is kept, frozen, so its recorded
+    // games and rating still resolve.
     PlayerStrategy {
         id: "forward",
         handle: "ForwardSettle",
@@ -346,7 +351,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         chassis: Chassis::Deployment,
         target: None,
         plan: OwnPlan::Ordinary,
-        genes: &["no-city-limit"],
+        genes: &["no-city-limit-2"],
         aliases: &[],
     },
     // Its gene has been in the deployment genome since 2026-12-23, so what sets
@@ -1516,19 +1521,19 @@ mod tests {
             build_named("JackOfAllTrades!war-reinforcement+no-city-limit!war-reinforcement")
                 .unwrap();
         assert_eq!(written, "jack!war-reinforcement+no-city-limit");
-        let (_, written) = build_named("forward@science!no-city-limit").unwrap();
-        assert_eq!(written, "forward@science!no-city-limit");
+        let (_, written) = build_named("forward@science!no-city-limit-2").unwrap();
+        assert_eq!(written, "forward@science!no-city-limit-2");
         let refused = |name: &str| build_named(name).err().unwrap_or_default();
         assert!(refused("jack+no-city-limit!no-city-limit").contains("both on and off"));
         assert!(refused("jack!no such gene").contains("gene"));
         assert!(refused("oldguard!war-reinforcement").contains("scripted"));
         assert!(genes_on("wheels").is_err());
         // The row's own gene is switched off by name like any other.
-        assert!(genes_on("forward").unwrap().1.contains(&"no-city-limit"));
-        assert!(!genes_on("forward!no-city-limit")
+        assert!(genes_on("forward").unwrap().1.contains(&"no-city-limit-2"));
+        assert!(!genes_on("forward!no-city-limit-2")
             .unwrap()
             .1
-            .contains(&"no-city-limit"));
+            .contains(&"no-city-limit-2"));
         // The deployment genome the live seat reports is on in jack, and the
         // stock agent carries production genes alone.
         let (_, jack) = genes_on("jack").unwrap();
@@ -1557,11 +1562,11 @@ mod tests {
             let (ai, _) = planner_named(row.id).unwrap();
             assert!(ai.plays_no_city_limit(), "{} works to a city count", row.id);
             assert!(
-                genes_on(row.id).unwrap().1.contains(&"no-city-limit"),
+                genes_on(row.id).unwrap().1.contains(&"no-city-limit-2"),
                 "{}: the gene list must say what the agent plays",
                 row.id
             );
-            let (off, written) = planner_named(&format!("{}!no-city-limit", row.id)).unwrap();
+            let (off, written) = planner_named(&format!("{}!no-city-limit-2", row.id)).unwrap();
             assert!(!off.plays_no_city_limit(), "{written}");
         }
         let (stock, _) = planner_named(CIV6_REFERENCE).unwrap();
@@ -1572,7 +1577,7 @@ mod tests {
         assert!(!genes_on(CIV6_REFERENCE)
             .unwrap()
             .1
-            .contains(&"no-city-limit"));
+            .contains(&"no-city-limit-2"));
     }
 
     #[test]
@@ -2112,7 +2117,7 @@ mod tests {
             "war-reinforcement",
             "great-person-housing",
             "lane-space-race",
-            "no-city-limit",
+            "no-city-limit-2",
         ];
         let flags = |ai: &AdvancedAi| {
             [
