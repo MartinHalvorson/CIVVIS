@@ -18544,12 +18544,76 @@ CivvisTrade.ask = function(pid, subject, action, kind, turn, invitation)
 		DealManager.SendWorkingDeal(DealProposalAction[action], pid, subject);
 		return "direct";
 	end
-	trade.sessions[subject] = { kind = kind, action = action, turn = turn, sent = false, invitation = invitation,
+	local session = { kind = kind, action = action, turn = turn, sent = false, invitation = invitation,
 		opened_at = try(function() return CivvisClock.now(); end, nil) };
-	pcall(function() LuaEvents.CivvisDealSession(subject, true, cfg.DealSessionHoldSeconds or 4); end);
-	DiplomacyManager.RequestSession(pid, subject, "MAKE_DEAL");
-	emit("deal_session", { turn = turn, target = subject, kind = kind, action = action, phase = "opening" });
+	trade.sessions[subject] = session;
+	for _, talk in pairs(trade.sessions) do
+		if talk ~= session and talk.turn == turn and not talk.end_turn_hold_expired
+				and cfg.DealTalksInLine ~= false then
+			trade.place = (trade.place or 0) + 1;
+			session.in_line, session.asker = trade.place, pid;
+			break;
+		end
+	end
+	trade.openTalk(pid, subject, session, turn);
 	return "session";
+end;
+
+-- ★★★ ONE TALK AT A TIME: THE NEXT RIVAL IS ASKED ONCE THE LAST TALK CLOSED.
+-- The game shows one leader at a time. A session requested while another of
+-- ours is up waits in the engine's queue, and half of those never open until
+-- the end turn goes through, when the question is too late ("CLOSED, NOT
+-- ASKED" below). Live, 73 games of 2026-12-15 to 2027-01-01: requested while
+-- another was up, 457 of 913 trade asks were heard and 19 of 178 peace and
+-- alliance offers; requested after the last talk had closed, 2,327 of 2,330
+-- and 5 of 5, half of them within 0.05 s. Waiting longer does not help the
+-- queued ones: those that open at all do so within 0.5 s of the last close.
+-- So a later ask of the turn stands in our own line (`in_line`) with its deal
+-- built, and the tick requests its session when no other is up.
+-- `DealTalksInLine = false` requests them all at once, as before.
+CivvisTrade.openTalk = function(pid, subject, session, turn)
+	if not session.in_line then
+		pcall(function() LuaEvents.CivvisDealSession(subject, true, cfg.DealSessionHoldSeconds or 4); end);
+		DiplomacyManager.RequestSession(pid, subject, "MAKE_DEAL");
+	end
+	emit("deal_session", { turn = turn, target = subject, kind = session.kind, action = session.action,
+		phase = session.in_line and "in_line" or "opening" });
+end;
+
+-- No question goes out: the ask's retry wait is given back, and the ledger
+-- says so. One that never left the line has no `id`.
+CivvisTrade.leaveUnasked = function(session, other, turn, id)
+	session.sent, session.unasked = true, { turn = turn };
+	CivvisTrade.restoreAskMarker(session.kind, other);
+	emit("deal_session", { turn = turn, target = other, kind = session.kind, action = session.action,
+		session = id or -1, phase = "unasked", why = session.in_line and "turn_over_in_line" or "opened_after_end_turn" });
+end;
+
+-- From the tick, never from inside a statement or a close. An ask whose turn
+-- is over before its talk could open is dropped as one that opened too late
+-- is: nothing went out, and the next turn asks again. A rival that still owes
+-- an answer (`turnHold`) keeps the screen too.
+CivvisTrade.nextTalk = function()
+	local trade = CivvisTrade;
+	local subject, first;
+	local up = trade.turnHold;
+	local turn, pid = Game.GetCurrentGameTurn(), Game.GetLocalPlayer();
+	for other, session in pairs(trade.sessions) do
+		local live = session.turn == turn and not session.end_turn_hold_expired;
+		if not session.in_line then
+			up = up or live;
+		elseif not live or session.asker ~= pid then
+			trade.sessions[other] = nil;
+			-- The turn it was asked on: `civvis_orders` finds the ask by it.
+			trade.leaveUnasked(session, other, session.turn);
+		elseif not first or session.in_line < first.in_line then
+			subject, first = other, session;
+		end
+	end
+	if first and not up then
+		first.in_line, first.opened_at = nil, try(function() return CivvisClock.now(); end, nil);
+		trade.openTalk(pid, subject, first, turn);
+	end
 end;
 
 -- Whether a deal session we opened with `subject` this turn, of `kind` when
@@ -19301,6 +19365,7 @@ end;
 CivvisTrade.askDeferred = function()
 	local trade = CivvisTrade;
 	if trade.waitingForVisit then trade.checkVisits(true); end
+	if next(trade.sessions) then CivvisK.guard(trade.nextTalk); end
 	if cfg.DealAskOnTick ~= true then return; end
 	local waiting = {};
 	for other, session in pairs(trade.sessions) do
@@ -19318,12 +19383,7 @@ CivvisTrade.askDeferred = function()
 		session.ask_on_tick = nil;
 		if trade.sessions[other] == session and not session.sent then
 			if session.end_turn_hold_expired or wait.turn ~= turn then
-				session.sent = true;
-				session.unasked = { turn = turn };
-				CivvisTrade.restoreAskMarker(session.kind, other);
-				emit("deal_session", { turn = turn, target = other, kind = session.kind,
-					action = session.action, session = wait.session or -1, phase = "unasked",
-					why = "opened_after_end_turn" });
+				trade.leaveUnasked(session, other, turn, wait.session);
 				if wait.acknowledged then CivvisTrade.close(pid, other, "opened_after_end_turn"); end
 			elseif not CivvisTrade.cashBidLapsed(pid, other) then
 				CivvisTrade.putQuestion(pid, other, session, wait.session, turn);
@@ -19566,7 +19626,8 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 		trade.withdrawLater(hold, "rival_spoke");
 	end
 	local session = trade.sessions[other];
-	if session == nil then return; end
+	-- Ours has not opened while it stands in line: this talk is the rival's own.
+	if session == nil or session.in_line then return; end
 	-- Firaxis dispatches by StatementType and separates a MAKE_DEAL opening
 	-- acknowledgement from evaluation (DiplomacyActionView.lua:2547-2559,
 	-- 2757-2761). A greeting or another session must not consume this offer.
@@ -19617,12 +19678,7 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 		-- in 90 (one of them accepted), and none in the 223 turns after they
 		-- were closed as well (issue #9425).
 		if session.end_turn_hold_expired then
-			session.sent = true;
-			session.unasked = { turn = turn };
-			CivvisTrade.restoreAskMarker(session.kind, other);
-			emit("deal_session", { turn = turn, target = other, kind = session.kind,
-				action = session.action, session = sessionID or -1, phase = "unasked",
-				why = "opened_after_end_turn" });
+			trade.leaveUnasked(session, other, turn, sessionID);
 			if fromPlayer == other then
 				CivvisTrade.close(pid, other, "opened_after_end_turn");
 			end
@@ -19923,7 +19979,8 @@ CivvisOnDealSessionClosed = function(sessionID)
 		CivvisTrade.delivered = nil;
 	end
 	for subject, session in pairs(CivvisTrade.sessions) do
-		if session.sessionID == sessionID or (session.sessionID == nil and sessionID == nil) then
+		if not session.in_line
+				and (session.sessionID == sessionID or (session.sessionID == nil and sessionID == nil)) then
 			local pid = try(function() return Game.GetLocalPlayer(); end, -1);
 			if session.favor_quote_answered then
 				CivvisTrade.close(pid, subject, "favor_market_answered", true);
@@ -42145,14 +42202,13 @@ end;
 -- 3 s those same holds are 556 s. A session that opens after the release is
 -- closed and asked again next turn (see "CLOSED, NOT ASKED").
 --
--- ★ A PEACE OFFER'S THREE SECONDS START WHEN THE SCREEN IS FREE. All of a
--- turn's offers open together and wait for one leader screen, so the first
--- talk used up the time of the rest. Live 2026-12-28 and 29 (30 Deity games),
--- the first offer of a turn went unheard 13 times in 159 and a later one 54
--- times in 56: in civvis-t12-20261229T012213Z Germany did not hear one from
--- turn 159 to 171, behind a Macedon that never agreed. The 22 later offers
--- that were heard went out within 1.8 s of the talk before them. An enemy
--- that hears its first offer of a war accepts 63 times in 146.
+-- ★ AN ASK IN LINE HAS ITS THREE SECONDS FROM WHEN THE SCREEN IS FREE
+-- (`CivvisTrade.nextTalk`): the talks before it do not use up its time. Until
+-- 2027-01-02 all of a turn's offers opened together. Live 2026-12-28 and 29
+-- (30 Deity games), the first peace offer of a turn went unheard 13 times in
+-- 159 and a later one 54 times in 56: in civvis-t12-20261229T012213Z Germany
+-- did not hear one from turn 159 to 171, behind a Macedon that never agreed.
+-- An enemy that hears its first offer of a war accepts 63 times in 146.
 CivvisTrade.OPENING_HOLD_SECONDS = 3;
 CivvisTrade.holdSeconds = function(opening)
 	local limit = tonumber(cfg.DealAnswerHoldSeconds) or 30;
@@ -42184,7 +42240,7 @@ CivvisTrade.holdsEndTurn = function(turn)
 					and not session.end_turn_hold_expired then
 				local now = CivvisClock.now();
 				local free = CivvisTrade.screenFreeAt;
-				if opening and session.kind == "peace" and type(free) == "number" and free > at then
+				if opening and session.in_line and type(free) == "number" and free > at then
 					at = free;
 				end
 				if type(now) == "number" and now >= at and now - at < CivvisTrade.holdSeconds(opening) then
