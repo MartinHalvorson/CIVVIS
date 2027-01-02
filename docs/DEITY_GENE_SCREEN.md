@@ -1121,8 +1121,8 @@ shipped). A rule would be written from +15 of 100.
 | Spaceports and space projects built half as fast again | +1.0 | 0.7 | 3.1 |
 | The Spaceport city saves its Production for it (a rule) | -1.0 | -0.6 | 0.7 |
 
-- **The races are close.** Of 1,000 games on the same board (the leader test below) 844 were lost to a launch: in 143 our
-  last ship was flying, in 217 more the Mars project was done. A turn saved is worth about 2 of 100 (an estimate from
+- **The races are close.** Of 1,000 games on the same board (the leader test below) 844 were lost to a launch: in 143 the
+  seat's last ship was flying, in 217 more the Mars project was done. A turn saved is worth about 2 of 100 (an estimate from
   those games, not a test).
 - **No stage holds the race alone.** More Science before Rocketry brings Rocketry 12.6 turns sooner and the last ship
   half a turn. Technology and building take turns as the bottleneck after it.
@@ -1136,7 +1136,7 @@ shipped). A rule would be written from +15 of 100.
 Amenities, 15 with those, 3 Housing and half as much Science again all game. Immortal: 2, and 7, 8 and 12 with 1, 2 and
 3 more Amenities.
 
-A first batch had given our own seat Emperor's bonuses, which makes it far stronger than the real one (240 maps, 54 of 100
+A first batch had given the CIVVIS seat Emperor's bonuses, which makes it far stronger than the real one (240 maps, 54 of 100
 as shipped). There 3 more Amenities won +19.6, Science after Rocketry +13.3, Housing +10.0, Science before it +7.5, and
 the three Spaceport helps +0.4 to +3.3.
 
