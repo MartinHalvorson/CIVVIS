@@ -109,6 +109,10 @@ thinking. Rounds with nine rivals on a Large map became about 13% shorter.
 Scrolling the map brings the shorter pauses back at once. This also needs a
 working wall clock.
 
+A rival reads its board by the same rule (`patient` in `CivvisSoloEmbedded.lua`): 16 ms a draw
+on a fast display, two quiet draws' time on a slow one, both in its own turn and while the
+turn of the one before is kept for that board (`holds`).
+
 A large attack can run out of time waiting for the map to draw. After
 24 seconds of planning, the planner can use up to 45 ms while the camera
 is still. This requires a working wall clock. The average frame time and

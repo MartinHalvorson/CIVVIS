@@ -680,7 +680,7 @@ do
 		-- read its board. True if this draw had a plan's work in it beside a core that was
 		-- opening a turn (`carryOn`).
 		local beats, beat, spent, read, carried = {}, 0, nil, false, nil;
-		local function pace(dt, open)
+		local function measure(dt, open)
 			local took, before, worked = spent, read, carried;
 			spent, read, carried = nil, type(open) == "table" and open.reading == true, nil;
 			if took and took > 0.002 or before or read then return worked; end
@@ -691,6 +691,18 @@ do
 				if one < low then low, second = one, low; elseif one < second then second = one; end
 			end
 			beat = second < math.huge and second or low;
+			return worked;
+		end
+		-- How long a rival may read in a draw while everybody waits for its board and a draw
+		-- without work takes more than 20 ms: two of those, as its planner may take (`window`).
+		-- At 16 ms a board of 130 took eight draws of 25 ms, with work in only a third of that
+		-- time. nil leaves it at the usual stretch.
+		local function patient(moving)
+			if beat > 0.020 and query ~= nil and not moving then return math.min(stillSlice, 2 * beat); end
+		end
+		local function pace(dt, open, moving)
+			local worked = measure(dt, open);
+			if open then open.readFor = patient(moving); end
 			return worked;
 		end
 		-- Whether the rival whose turn comes next still waits for its plan.
@@ -723,6 +735,8 @@ do
 			if ok and busy and not (open and open.quiet == "closed") then
 				return slow and 0.018 or open and hasty(open) and 0.010 or 0.004;
 			end
+			-- The turn of `open` is over and kept only for the next rival's board (`holds`).
+			if open and open.boardFor ~= nil and scout == open.boardFor then return patient(moving) or 0.018; end
 			return slow and open and not moving and math.max(0.018, math.min(slowSlice, 0.9 * beat)) or 0.018;
 		end
 		-- Civ VI works for a while before a rival's turn begins: 0.5 s on a fast Mac, and 3.3 s
@@ -808,7 +822,7 @@ do
 		end
 		local function advance(open, dt, moving)
 			if not live() then return; end
-			local worked = pace(dt, open);
+			local worked = pace(dt, open, moving);
 			if pending and (pending.open ~= open or open.close
 					or (open.turn ~= pending.turn + late() and not pending.spoilt)) then
 				fail(pending.open.seat, "turn changed while deciding");

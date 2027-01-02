@@ -16792,9 +16792,11 @@ function CivvisTiles.openBoard(start, player, pid, turn)
 	read.slice = read.open.readSlice or (CivvisK and CivvisK.wallSeconds and CivvisK.wallSeconds());
 	if read.open.polling then read.open.readSlice = read.slice; end
 	read.begun = read.begun or read.slice;
-	-- As in the planner, leave more of a moving frame for the map.
-	-- On a slow display the read still catches up after 0.8 seconds.
-	read.limit = read.slice and read.slice - read.begun >= .8 and .032 or (read.open.panning and .008 or .016);
+	-- As in the planner, leave more of a moving frame for the map, and take two quiet
+	-- draws' time of each on a slow computer with a still one (`readFor`, from
+	-- CivvisSoloEmbedded.lua). Any other read still catches up after 0.8 seconds.
+	read.limit = read.open.readFor or (read.slice and read.slice - read.begun >= .8 and .032)
+		or (read.open.panning and .008 or .016);
 	local ok, why = coroutine.resume(read.thread, player, pid, turn);
 	if ok and coroutine.status(read.thread) == "suspended" then
 		read.open.reading = true;
