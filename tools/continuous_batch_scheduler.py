@@ -335,6 +335,9 @@ WORKER_ROTATE_GAP_SECONDS = 60.0
 # our workers are getting them is ours to read.
 WORKER_FED_SLACK_CORES = 0.5
 WORKER_QUEUE_CORES = 1.5
+# Minimum running share of a slice window before idle cores can lower the
+# slice demand floor to the OS/QoS-fed rate.
+GOVERNOR_QOS_MIN_DUTY = 0.25
 # The load ceiling. A host's one-minute load average counts every runnable
 # thread, running or queued, and on a shared host it is the number other work
 # is steered by: mbp-m5-max-128's heavy-job queue admits a job only under 14,
@@ -862,7 +865,7 @@ def governed_duty(*, ceiling: float, cores: int, busy: float, group_cores: float
     """Next running fraction for the games, and the refreshed demand estimate.
 
     ``busy`` is the host's busy fraction over the window just ended,
-    ``group_cores`` the cores our group actually used in it, and
+    ``group_cores`` the cores the group actually used in it, and
     ``applied_duty`` the fraction of the window it was running. The rest of
     the machine is ``busy * cores - group_cores``; the games may have what is
     left under the ceiling, as a share of what they burn when running.
@@ -873,19 +876,33 @@ def governed_duty(*, ceiling: float, cores: int, busy: float, group_cores: float
     (measured 0.46 cores for nine workers on 2026-09-30), so a duty sized from
     it lets the games take every core the moment the other work pauses.
 
-    The floor is also a ceiling, plus one core for the process's own threads:
-    each worker is one CPU-bound thread, so a reading far above the workers is
-    a mis-timed window, never demand. Uncapped, one such reading latched: the
-    duty fell under 0.1, below which demand is never re-measured, and on
-    mbp-m5-max-128 seven workers sat at a 0.02-0.08 duty for six days
+    When the group ran for at least :data:`GOVERNOR_QOS_MIN_DUTY` of the window
+    and burned at least :data:`WORKER_QUEUE_CORES` fewer cores than an
+    unclamped pool would have taken across the cores ``rest`` left free, the OS
+    scheduling class (for example macOS ``Standard`` at ``Nice=15`` feeding
+    ~5.2 cores to a 14-thread ``gene_screen`` while 10+ cores stand idle) is
+    capping the group rather than competing host load; the floor then drops to
+    that fed rate plus :data:`WORKER_FED_SLACK_CORES` (never below one core) so
+    the governor does not slice an already QoS-clamped process in half.
+
+    The worker count is also a ceiling, plus one core for the process's own
+    threads: each worker is one CPU-bound thread, so a reading far above the
+    workers is a mis-timed window, never demand. Uncapped, one such reading
+    latched: the duty fell under 0.1, below which demand is never re-measured,
+    and on mbp-m5-max-128 seven workers sat at a 0.02-0.08 duty for six days
     (2026-10-09..15, demand 144.6 cores on an 18-core host) while the host
     stood 23% busy.
     """
+    rest = max(0.0, busy * cores - group_cores)
+    floor = demand_floor
     if applied_duty >= 0.1 and group_cores > 0:
         demand_cores = group_cores / applied_duty
+        if applied_duty >= GOVERNOR_QOS_MIN_DUTY:
+            playable = min(demand_floor, float(cores))
+            if playable * (cores - rest) / cores - demand_cores >= WORKER_QUEUE_CORES:
+                floor = max(1.0, demand_cores + WORKER_FED_SLACK_CORES)
     if demand_floor > 0:
-        demand_cores = min(demand_floor + 1.0, max(demand_floor, demand_cores or 0.0))
-    rest = max(0.0, busy * cores - group_cores)
+        demand_cores = min(demand_floor + 1.0, max(floor, demand_cores or 0.0))
     allowed = ceiling * cores - rest
     if demand_cores is None or demand_cores <= 0:
         target = 1.0 if allowed > 0 else 0.0

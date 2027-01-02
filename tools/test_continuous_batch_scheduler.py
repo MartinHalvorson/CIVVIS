@@ -202,6 +202,161 @@ class MachineSharing(unittest.TestCase):
             demand_cores=demand, previous_duty=0.5, demand_floor=7.0)
         self.assertEqual(demand, 8.0)
 
+    def test_qos_clamped_process_with_idle_cores_recovers_to_full_duty(self):
+        # mbp-m5-pro-64: 18 cores, --jobs 14, --machine-cpu-ceiling 65 (11.7
+        # cores). macOS QoS feeds the single gene_screen process ~5.2 cores
+        # while running and 4.9 cores of other work leave 10+ cores idle.
+        duty = 0.49
+        demand: float | None = 14.0
+        for _ in range(6):
+            group_cores = 5.2 * duty
+            busy = (4.9 + group_cores) / 18.0
+            duty, demand = scheduler.governed_duty(
+                ceiling=0.65, cores=18, busy=busy, group_cores=group_cores,
+                applied_duty=duty, demand_cores=demand, previous_duty=duty,
+                demand_floor=14.0)
+            self.assertAlmostEqual(demand, 5.7)
+        self.assertEqual(duty, 1.0)
+        # Steady full duty keeps 1.0 instead of oscillating back to 14.0 demand.
+        duty, demand = scheduler.governed_duty(
+            ceiling=0.65, cores=18, busy=(4.9 + 5.2) / 18.0, group_cores=5.2,
+            applied_duty=1.0, demand_cores=demand, previous_duty=duty,
+            demand_floor=14.0)
+        self.assertEqual(duty, 1.0)
+        self.assertAlmostEqual(demand, 5.7)
+
+    def test_qos_clamped_process_still_cuts_at_once_on_beside_or_load_spike(self):
+        # --beside Civ6_Exe_Child=15 lowers the ceiling to 2.7 cores while rest
+        # burns 4.9 cores: duty cuts immediately from 1.0 to 0.0.
+        duty, demand = scheduler.governed_duty(
+            ceiling=0.15, cores=18, busy=(4.9 + 5.2) / 18.0, group_cores=5.2,
+            applied_duty=1.0, demand_cores=5.7, previous_duty=1.0,
+            demand_floor=14.0)
+        self.assertEqual(duty, 0.0)
+        self.assertAlmostEqual(demand, 5.7)
+        # Foreign load rises to 9.0 cores under a 65% ceiling (2.7 allowed
+        # cores): duty cuts immediately without smoothing lag.
+        duty, demand = scheduler.governed_duty(
+            ceiling=0.65, cores=18, busy=(9.0 + 5.2) / 18.0, group_cores=5.2,
+            applied_duty=1.0, demand_cores=5.7, previous_duty=1.0,
+            demand_floor=14.0)
+        self.assertAlmostEqual(demand, 5.7)
+        self.assertAlmostEqual(duty, 2.7 / 5.7)
+
+    def test_qos_demand_floor_holds_under_saturation_and_at_exact_boundaries(self):
+        # 2026-09-30 failure: 9 workers starved to 0.46 cores on a 97%-busy
+        # host must retain the full 9.0-core floor rather than collapsing.
+        duty, demand = scheduler.governed_duty(
+            ceiling=0.8, cores=18, busy=17.46 / 18.0, group_cores=0.46,
+            applied_duty=1.0, demand_cores=None, previous_duty=1.0,
+            demand_floor=9.0)
+        self.assertEqual(demand, 9.0)
+        self.assertEqual(duty, 0.0)
+        # Unclamped 14-worker pool limited only by 8.0 foreign cores (0 idle).
+        _, demand = scheduler.governed_duty(
+            ceiling=0.65, cores=18, busy=1.0, group_cores=10.0,
+            applied_duty=1.0, demand_cores=None, previous_duty=1.0,
+            demand_floor=14.0)
+        self.assertEqual(demand, 14.0)
+        # Bursty foreign load (12.6 cores) leaving 2.7 idle cores alongside 9
+        # workers burning 2.7 cores fits an unclamped pool (9 * 5.4 / 18 == 2.7).
+        _, demand = scheduler.governed_duty(
+            ceiling=0.9, cores=18, busy=15.3 / 18.0, group_cores=2.7,
+            applied_duty=1.0, demand_cores=None, previous_duty=1.0,
+            demand_floor=9.0)
+        self.assertEqual(demand, 9.0)
+        # Brief slice below GOVERNOR_QOS_MIN_DUTY keeps demand_floor; right at
+        # GOVERNOR_QOS_MIN_DUTY lowers to the QoS-fed demand.
+        _, below_min_duty = scheduler.governed_duty(
+            ceiling=0.65, cores=18, busy=(2.0 + 5.2 * 0.24) / 18.0,
+            group_cores=5.2 * 0.24, applied_duty=0.24, demand_cores=None,
+            previous_duty=0.24, demand_floor=14.0)
+        self.assertEqual(below_min_duty, 14.0)
+        _, at_min_duty = scheduler.governed_duty(
+            ceiling=0.65, cores=18, busy=(2.0 + 5.2 * 0.25) / 18.0,
+            group_cores=5.2 * 0.25, applied_duty=0.25, demand_cores=None,
+            previous_duty=0.25, demand_floor=14.0)
+        self.assertAlmostEqual(at_min_duty, 5.7)
+        # Exact WORKER_QUEUE_CORES (1.5) shortfall threshold on an otherwise
+        # idle host: 14.0 - 12.5 == 1.5 lowers to 13.0; 12.6 stays 14.0.
+        _, at_queue = scheduler.governed_duty(
+            ceiling=0.9, cores=18, busy=12.5 / 18.0, group_cores=12.5,
+            applied_duty=1.0, demand_cores=None, previous_duty=1.0,
+            demand_floor=14.0)
+        self.assertAlmostEqual(at_queue, 13.0)
+        _, under_queue = scheduler.governed_duty(
+            ceiling=0.9, cores=18, busy=12.6 / 18.0, group_cores=12.6,
+            applied_duty=1.0, demand_cores=None, previous_duty=1.0,
+            demand_floor=14.0)
+        self.assertEqual(under_queue, 14.0)
+        # More workers configured than host cores cannot run above cores: 7.0
+        # of 8 cores used is within 1.0 of playable capacity, not QoS-clamped.
+        _, over_cores = scheduler.governed_duty(
+            ceiling=0.9, cores=8, busy=7.0 / 8.0, group_cores=7.0,
+            applied_duty=1.0, demand_cores=None, previous_duty=1.0,
+            demand_floor=12.0)
+        self.assertEqual(over_cores, 12.0)
+        # Tiny burn on an idle host never drops demand below 1.0 core.
+        _, tiny_burn = scheduler.governed_duty(
+            ceiling=0.65, cores=18, busy=0.3 / 18.0, group_cores=0.3,
+            applied_duty=1.0, demand_cores=None, previous_duty=1.0,
+            demand_floor=14.0)
+        self.assertEqual(tiny_burn, 1.0)
+        # Paused window without prior demand defaults to demand_floor.
+        _, paused_unknown = scheduler.governed_duty(
+            ceiling=0.65, cores=18, busy=0.2, group_cores=0.0,
+            applied_duty=0.0, demand_cores=None, previous_duty=0.0,
+            demand_floor=14.0)
+        self.assertEqual(paused_unknown, 14.0)
+
+    def test_governor_keeps_qos_clamped_single_process_at_full_duty(self):
+        import signal as signals
+        import threading
+        import time
+
+        class Host:
+            step = 0
+
+            def ticks(self):
+                Host.step += 1
+                return (41 * Host.step, 59 * Host.step)  # 41% busy, 10.6 idle cores
+
+        state = {"cpu": 0.0, "running_since": time.monotonic()}
+
+        def send(_group, which):
+            now = time.monotonic()
+            if which == signals.SIGCONT and state["running_since"] is None:
+                state["running_since"] = now
+            elif which == signals.SIGSTOP and state["running_since"] is not None:
+                state["cpu"] += 5.2 * (now - state["running_since"])
+                state["running_since"] = None
+
+        def group_cpu(_group):
+            now = time.monotonic()
+            if state["running_since"] is not None:
+                state["cpu"] += 5.2 * (now - state["running_since"])
+                state["running_since"] = now
+            return state["cpu"]
+
+        governor = scheduler.CpuGovernor(
+            65, cores=18, workers=14, host=Host(), group_cpu=group_cpu, send=send)
+        governor.duty = 0.49
+        governor.demand = 14.0
+        stop = threading.Event()
+        with mock.patch.object(scheduler, "GOVERNOR_WINDOW_SECONDS", 0.04), \
+                mock.patch.object(scheduler, "GOVERNOR_PERIOD_SECONDS", 0.01):
+            serving = threading.Thread(target=governor._serve, args=(42, stop), daemon=True)
+            serving.start()
+            deadline = time.monotonic() + 3.0
+            while governor.snapshot().get("next_duty") != 1.0 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            snapshot = governor.snapshot()
+            stop.set()
+            serving.join(timeout=3.0)
+        self.assertEqual(snapshot.get("mode"), "slices")
+        self.assertEqual(snapshot.get("next_duty"), 1.0)
+        self.assertLess(snapshot.get("games_demand_cores", 14.0), 10.0)
+
     def test_governor_counts_the_run_it_really_gave(self):
         # A governor thread that wakes late lets the games run past run_for;
         # applied_duty must report the run they got, not the run requested.

@@ -872,4 +872,21 @@ assert(#h.settle(1) == 0)
 h.turn = 5
 h:go(8)
 assert(h.founded and not h.at(h.founded.x, h.founded.y):IsWater())
+
+-- A strategic deposit whose reveal technology is still unknown adds nothing to a site, even if IsResourceVisible is true.
+do
+    info.Technologies.TECH_BRONZE_WORKING = {Index = 2, TechnologyType = "TECH_BRONZE_WORKING"}
+    info.Technologies[2] = info.Technologies.TECH_BRONZE_WORKING
+    info.Resources.RESOURCE_IRON.PrereqTech = "TECH_BRONZE_WORKING"
+    local w = world(plain(12, 7), {cities = {{1, 2, 3}}, iron = {["7,3"] = true}})
+    local score = assert(picks:match("(local tileYields.-\nend\n)"))
+    local land = setfenv(assert(loadstring(score .. "return landValue")), w.env)()
+    local hidden = land(w.players[1], 1, w.at(7, 3))
+    assert(hidden.gain == nil and hidden.resource == nil, "unrevealed Iron scores no strategic bonus before Bronze Working")
+    w.techs.TECH_BRONZE_WORKING = true
+    local revealed = land(w.players[1], 1, w.at(7, 3))
+    assert(revealed.gain == 1.5 and revealed.resource == info.Resources.RESOURCE_IRON.Index, "revealed Iron scores once Bronze Working is known")
+    info.Resources.RESOURCE_IRON.PrereqTech = nil
+    info.Technologies.TECH_BRONZE_WORKING, info.Technologies[2] = nil, nil
+end
 print("workshop_settle_test: ok")

@@ -48,9 +48,14 @@ class Rotation(unittest.TestCase):
             with self.assertRaises(ValueError):
                 roster.series_agents(self.ratings, game, seats)
 
-    def test_the_ten_player_runner_uses_the_published_eligible_leaders(self):
-        ratings = json.loads((HERE.parent / "data/strategy_elo.json").read_text(encoding="utf-8"))["ratings"]
-        order = roster.ranked(ratings, excluded={"swing"})
+    def test_the_ten_player_runner_ranks_by_the_games_won_at_its_own_table(self):
+        record = json.loads((HERE.parent / "data/strategy_ten_players.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(record["strategies"]), set(roster.AGENTS) - {"swing"})
+        for row in record["strategies"].values():
+            self.assertTrue(0 <= row["won"] <= row["played"])
+        order = roster.ranked(roster.shares(record), excluded={"swing"})
+        won = [record["strategies"][key]["won"] / record["strategies"][key]["played"] for key in order]
+        self.assertEqual(won, sorted(won, reverse=True))
         for game in (1, 2):
             hand = subprocess.check_output([sys.executable, roster.__file__, str(game)], text=True)
             self.assertCountEqual(hand.strip().split(","), order[:3] + order[2*game+1:2*game+3])

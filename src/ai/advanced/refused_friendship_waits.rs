@@ -56,6 +56,23 @@ impl AdvancedAi {
         self.refused_friendships = refused;
     }
 
+    /// The majors whose friendship ask never leaves the bridge, by this board's
+    /// seat: at a Hot Seat table a person's seat cannot ask another person for
+    /// one. The planner asks one major a turn, the nearest first, so without this
+    /// it spent that ask on a seat of ours and asked no rival. In Series 5 Games
+    /// 13 to 17 a RHAI rival stood Friendly without a pact on 574 rival-turns; on
+    /// 159 of them the seat asked only other seats of ours, and in Game 17
+    /// CultureShock did so from turn 127 to 132 while Australia, the strongest
+    /// rival, stood Friendly. The live bridge sets it every frame.
+    pub fn set_unheard_friendships(&mut self, unheard: BTreeSet<usize>) {
+        self.unheard_friendships = unheard;
+    }
+
+    /// Whether the bridge would drop a friendship ask to `other`.
+    pub(super) fn friendship_goes_unheard(&self, other: usize) -> bool {
+        self.unheard_friendships.contains(&other)
+    }
+
     /// Whether `refused-friendship-waits` keeps `other` out of this turn's
     /// friendship ask. False with the gene off.
     pub(super) fn refused_friendship_waits_for(&self, g: &Game, pid: usize, other: usize) -> bool {

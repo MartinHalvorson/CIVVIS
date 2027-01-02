@@ -6169,6 +6169,8 @@ def lock_holder_is_gone(path: Path) -> bool:
         return False
     if pid <= 0:
         return False
+    if os.name == "nt":
+        return windows_process_is_gone(pid)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -6176,6 +6178,34 @@ def lock_holder_is_gone(path: Path) -> bool:
     except (PermissionError, OSError):
         return False
     return False
+
+
+def windows_process_is_gone(pid: int) -> bool:
+    """`os.kill(pid, 0)` sends a console Ctrl-C on Windows and raises nothing for
+    a PID that is gone, so the system is asked for the process itself.
+
+    Kept here and not taken from `civ6_env.pid_alive`: the scheduled worker runs
+    a copy of this file alone.
+    """
+    if pid > 0xFFFFFFFF:  # ctypes would truncate it to another PID.
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel32.OpenProcess(0x100000, False, pid)  # SYNCHRONIZE
+    if not handle:
+        # ERROR_INVALID_PARAMETER alone says there is no such process.
+        return ctypes.get_last_error() == 87
+    try:
+        return kernel32.WaitForSingleObject(handle, 0) == 0  # signaled: it has ended
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 class FreshnessLock:

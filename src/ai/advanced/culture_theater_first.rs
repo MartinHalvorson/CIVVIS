@@ -49,6 +49,28 @@
 //! so a Theater first in every city leaves each Campus waiting for the
 //! second. Enabling one version turns the other off.
 //!
+//! **`culture-theaters-lead-the-campuses` takes that balance away again for a
+//! planning seat, and is off by default.** With it a Theater Square waits for
+//! no Campus and the two-Campus claim below stands aside; Campuses come by
+//! the ordinary claims and the governor. Played as a trial switch on
+//! 2027-01-01 and 01-02, same maps and deal as its control:
+//!
+//! | Bench | Control wins | Without the balance |
+//! |---|---:|---:|
+//! | Rated Culture seat, nobody answers it, 600 games a side | 207 | 233 |
+//! | Live Culture list, Prince rivals, 300 maps | 151 | 172 |
+//! | Live Culture list, King rivals, 300 maps | 118 | 136 |
+//!
+//! Map by map at Prince and King together 101 were gained and 62 lost
+//! (sign test 0.003), and the Culture win came 6 and 4 turns sooner on the
+//! maps both arms won. The price is the one version two was written to
+//! avoid: 0.3 Campuses at turn 80 where the control holds 2.2, three to
+//! four technologies fewer in the middle of the game, and Radio later (37%
+//! of seats know it at turn 140, for 76%). Visitors still lead, 1.22 times the
+//! control's at turn 150. Those tables model Civilization's own AI; against
+//! RHAI with bonuses the seat wins 2 real games of 16 either way, so the
+//! rule ships off until a test on new maps decides.
+//!
 //! The first district must also finish its first Amphitheater. Native Deity
 //! Pericles 20261106T211946Z had three Acropoleis at turn 60, five at 100,
 //! and no Amphitheater or Tourism through turn 100. The ordinary governor
@@ -91,7 +113,7 @@ impl AdvancedAi {
     ) -> Option<CultureSiteReservation> {
         if !self.theater_first_active(g)
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
-            || (self.theater_first_active(g) && !self.theaters_trail_campuses(g, pid))
+            || (self.theater_first_active(g) && !self.theaters_go_ahead(g, pid))
             || g.players[pid].civ != "Greece"
             || !g.players[pid]
                 .civics
@@ -212,6 +234,16 @@ impl AdvancedAi {
         self.culture_seat_theater_first_2 || self.large_no_barbarians_planning_game(g)
     }
 
+    /// Whether another Theater Square may be claimed now: version two's gate,
+    /// or `culture-theaters-lead-the-campuses` on a Culture seat that plays
+    /// the planning rules, for which no Theater Square waits for a Campus.
+    fn theaters_go_ahead(&self, g: &Game, pid: usize) -> bool {
+        (self.culture_theaters_lead_the_campuses
+            && self.plays_planning_rules()
+            && self.active_victory_target(g) == Some(VictoryTarget::Culture))
+            || self.theaters_trail_campuses(g, pid)
+    }
+
     /// Version two's gate: the empire's Theater Squares, standing or queued,
     /// number fewer than its Campuses, or than one. Once a Culture empire of
     /// four or more cities has funded its two-Campus science foundation
@@ -253,7 +285,7 @@ impl AdvancedAi {
     ) -> Option<(Item, f64)> {
         if !self.theater_first_active(g)
             || !self.needs_theater_chain(g, pid)
-            || !self.theaters_trail_campuses(g, pid)
+            || !self.theaters_go_ahead(g, pid)
         {
             return None;
         }
@@ -521,7 +553,7 @@ impl AdvancedAi {
         if !g.victory_conditions.culture
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
             || g.players[pid].techs.contains(&crate::name!("flight"))
-            || self.theaters_trail_campuses(g, pid)
+            || self.theaters_go_ahead(g, pid)
         {
             return;
         }

@@ -885,6 +885,10 @@ fn a_defender_keeps_the_campus_limit_even_after_flight() {
     ai.claim_culture_theaters(&mut g, 0, &plan);
     assert!(g.cities[&first].queue.is_empty());
     assert_eq!(queued(&g), 1);
+    let mut experimental = ai.clone();
+    experimental.enable_culture_theaters_lead_the_campuses();
+    experimental.claim_culture_theaters(&mut g, 0, &plan);
+    assert_eq!(queued(&g), 1, "only a Culture attacker can lift the limit");
     for &cid in &cities[..2] {
         crate::game::install_test_district(&mut g, cid, "campus");
     }

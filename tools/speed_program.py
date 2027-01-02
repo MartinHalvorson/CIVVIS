@@ -56,8 +56,9 @@ FILES = ("Cargo.toml", "src/lib.rs", "src/main.rs")
 TARGETS = re.compile(r"\[lib\]|\[\[(?:bin|example|test|bench)\]\]")
 FOUND_BY_ITSELF = "autobins = false\n"
 
+SELF_AS_CIVVIS = "extern crate self as civvis;\n"
+
 LIBRARY_END = '''
-extern crate self as civvis;
 #[path = "main.rs"]
 mod program;
 fn main() {
@@ -108,8 +109,10 @@ def rewritten(texts: dict[str, str]) -> dict[str, str]:
             raise Unknown(f"src/main.rs has no `fn {function}(args: Vec<String>)`")
         if f'"{name}" => {function}(args),' not in program:
             raise Unknown(f"src/main.rs does not give `{name}` to `{function}`")
+    tail = (LIBRARY_END if re.search(r"(?m)^extern crate self as civvis;\s*$", library)
+            else f"\n{SELF_AS_CIVVIS}{LIBRARY_END.lstrip()}")
     return {"Cargo.toml": manifest(texts["Cargo.toml"]),
-            "src/lib.rs": library + LIBRARY_END,
+            "src/lib.rs": library + tail,
             "src/main.rs": program + the_raced_commands()}
 
 

@@ -221,35 +221,58 @@ impl<'a> Standings<'a> {
         // weapons — one blast ring against two, and a maintenance bill to
         // match — and the browser adds them for the one figure it shows.
         let devices = |key: &str| o.counters.get(key).copied().unwrap_or(0).max(0);
-        json!({
-            "id": o.id, "civ": o.civ,
-            "met": true,
-            "leader": leader_name(g, o),
-            "leader_type": g.observed_leader_types.get(&o.id),
+        // Keep the keys in order so the map can collect them in one pass.
+        // Move finished values (especially victories) straight into the row.
+        // Only the borrowed structures below need a serializer.
+        macro_rules! fields {
+            ($($key:literal : $value:expr),* $(,)?) => {
+                vec![$(($key, Value::from($value))),*].into_iter().collect()
+            };
+        }
+        fields! {
+            "age": o.age.as_str(),
             // A leader's agenda is public knowledge in Civ VI once you
             // have met them, and so is roughly how they feel about you.
             "agenda": g.agenda_of(o.id).map(|agenda| json!({
                 "name": agenda.name,
                 "description": agenda.description,
             })),
-            "opinion_of_me": round1(g.agenda_opinion(o.id, pid)),
-            "relationship_opinion_of_me": round1(g.relationship_opinion(o.id, pid)),
             "alive": o.alive,
-            "is_minor": o.is_minor,
+            "alliance": json!(g.alliance_with(pid, o.id)),
+            "allied": g.are_allied(pid, o.id),
+            "anarchy_turns": o.anarchy_turns,
+            "at_war_with_me": g.is_at_war(pid, o.id),
+            "avg_amenity_surplus": averages.amenity_surplus,
+            "avg_food_surplus": avg_food_surplus,
+            "avg_housing_surplus": averages.housing_surplus,
+            "avg_loyalty_per_turn": averages.loyalty_per_turn,
+            "bankruptcy_amenity_penalty": o.bankruptcy_amenity_penalty,
+            "cities": city_count,
+            "civ": o.civ.as_str(),
+            "cs_type": o.is_city_state().then(|| g.cs_type(&o.civ)),
+            // The delegation keys remain aliases for the mission keys.
+            // An Embassy replaces a Delegation.
+            "delegation_to_me": json!(mission_to_me),
+            "delegation_to_them": json!(mission_to_them),
+            "diplomatic_visibility": round1(g.diplomatic_visibility(pid, o.id)),
+            "domestic_tourists": g.domestic_tourists(o.id),
+            "dvp": o.dvp,
+            "exoplanet_distance": round1(g.science_victory_points(o.id)),
+            "faith": round1(o.faith),
+            "foreign_tourists": g.foreign_tourists(o.id),
+            // G235353Z at t149 missed two founders under fog. The host
+            // reports founding even when no visible city follows the faith.
+            // The key keeps its name for recorded replays.
+            "founded_religion_exists": o.religion.is_some(),
+            "friend": g.are_friends(pid, o.id),
+            "gold": round1(o.gold),
+            "gold_per_turn": round1(o.gold_per_turn),
+            "government": o.government.as_deref(),
+            "grievances_against_me": o.grievances.get(&pid).copied().unwrap_or(0.0),
+            "id": o.id,
             "is_barbarian": o.is_barbarian,
             "is_free_city": o.is_free_city,
-            "cs_type": if o.is_city_state() {
-                Some(g.cs_type(&o.civ))
-            } else {
-                None
-            },
-            "suzerain": self.suzerains[o.id],
-            "my_envoys": g.envoys_at(pid, o.id),
-            "rival_envoys": rival_envoys(g, pid, o),
-            "dvp": o.dvp,
-            "domestic_tourists": g.domestic_tourists(o.id),
-            "foreign_tourists": g.foreign_tourists(o.id),
-            "science_projects": o.science_projects,
+            "is_minor": o.is_minor,
             // Lagrange Laser Stations this civilization has put up to
             // hurry its expedition. The project is repeatable, so it is a
             // count and no row of `science_projects`, and the viewer
@@ -257,56 +280,53 @@ impl<'a> Standings<'a> {
             // Laser Station is not counted: it is built where it stands
             // and nothing leaves the ground.
             "laser_stations": devices("project:lagrange_laser_station"),
-            "exoplanet_distance": round1(g.science_victory_points(o.id)),
-            "government": o.government,
-            "anarchy_turns": o.anarchy_turns,
-            "age": o.age,
-            "score": g.score(o.id),
-            "cities": city_count,
-            "population": total_population,
-            "avg_loyalty_per_turn": averages.loyalty_per_turn,
-            "avg_housing_surplus": averages.housing_surplus,
-            "avg_food_surplus": avg_food_surplus,
-            "avg_amenity_surplus": averages.amenity_surplus,
-            "p10_amenity_surplus": averages.p10_happiness.map(|(_, surplus)| surplus),
+            "leader": leader_name(g, o),
+            "leader_type": g.observed_leader_types.get(&o.id).map(String::as_str),
+            "met": true,
+            "military": g.military_power(o.id).round() as i64,
+            // The Domination overview separates army strength from Gold.
+            "military_no_treasury": public_stats
+                .and_then(|stats| stats.military_no_treasury)
+                .map(|value| value.round() as i64),
+            "military_unit_count": military_unit_count,
+            "mission_to_me": json!(mission_to_me),
+            "mission_to_them": json!(mission_to_them),
+            "my_envoys": g.envoys_at(pid, o.id),
+            "my_grievances": p.grievances.get(&o.id).copied().unwrap_or(0.0),
+            "my_open_borders_to_them": g.has_open_borders(o.id, pid),
+            "nuclear_devices": public_stats
+                .and_then(|stats| stats.nuclear_devices)
+                .unwrap_or_else(|| devices("project_effect:nuclear_devices")),
+            // Compare the host with the bridge's reading of it. The model
+            // uses the larger of that and the strength it can see, which
+            // can exceed the host figure even when the mapping is exact.
+            "observed_military": g
+                .observed_military_power
+                .get(&o.id)
+                .copied()
+                .map(|value| value.round() as i64),
+            "open_borders_to_me": g.has_open_borders(pid, o.id),
+            "opinion_of_me": round1(g.agenda_opinion(o.id, pid)),
             "p10_amenity_city": averages.p10_happiness.map(|(city, _)| city),
+            "p10_amenity_surplus": averages.p10_happiness.map(|(_, surplus)| surplus),
+            "population": total_population,
+            "production_base": production.map(|(base, _)| round1(base)),
+            "production_effective": production.map(|(_, effective)| round1(effective)),
+            "relationship": g.relationship_state(pid, o.id),
+            "relationship_opinion_of_me": round1(g.relationship_opinion(o.id, pid)),
+            "rival_envoys": rival_envoys(g, pid, o),
+            "science_projects": json!(o.science_projects),
+            "score": g.score(o.id),
+            "suzerain": self.suzerains[o.id],
             "suzerain_count": public_stats
                 .and_then(|stats| stats.suzerain_count)
                 .unwrap_or(self.suzerain_counts[o.id]),
-            "wonder_count": public_stats
-                .and_then(|stats| stats.wonder_count)
-                .unwrap_or_else(|| owner_cities.iter()
-                    .map(|city| city.wonders.len())
-                    .sum::<usize>()),
-            "victories": if o.is_major() {
-                Some(victory_progress_json(
-                    g,
-                    o.id,
-                    self.leading_score,
-                    city_count,
-                    self.city_total,
-                    self.unmet,
-                    self.religious_city_total,
-                ))
-            } else {
-                None
-            },
-            "gold": round1(o.gold),
-            "gold_per_turn": round1(o.gold_per_turn),
-            "bankruptcy_amenity_penalty": o.bankruptcy_amenity_penalty,
-            "faith": round1(o.faith),
-            // The FPT asterisk marks every civilization that founded a
-            // religion. It used to require a city that still follows the
-            // faith, and in a mirrored game the seat cannot see a fogged
-            // rival city's religion: G235353Z at t149 marked Portugal (our
-            // own cities are Catholic) and missed Nubia's Islam and Hungary's
-            // Confucianism. Founding is public history, so the host's founder
-            // list (`apply_player_religion`) is the whole answer. The key
-            // keeps its name for recorded replays.
-            "founded_religion_exists": o.religion.is_some(),
-            "yields": tenths(&output),
-            "production_base": production.map(|(base, _)| round1(base)),
-            "production_effective": production.map(|(_, effective)| round1(effective)),
+            "team": o.team,
+            "teammate": g.same_team(pid, o.id),
+            "their_relationship": g.relationship_state(o.id, pid),
+            "thermonuclear_devices": public_stats
+                .and_then(|stats| stats.thermonuclear_devices)
+                .unwrap_or_else(|| devices("project_effect:thermonuclear_devices")),
             // The yields added up over the turns this world has played.
             // A mirrored board's rivals are read from the host, which
             // keeps no such record, so they have none.
@@ -315,60 +335,25 @@ impl<'a> Standings<'a> {
             "tourism_per_turn": round1(public_stats
                 .and_then(|stats| stats.tourism_per_turn)
                 .unwrap_or_else(|| g.tourism_per_turn(o.id))),
-            "military": g.military_power(o.id).round() as i64,
             "unit_count": unit_count,
-            "military_unit_count": military_unit_count,
-            "nuclear_devices": public_stats
-                .and_then(|stats| stats.nuclear_devices)
-                .unwrap_or_else(|| devices("project_effect:nuclear_devices")),
-            "thermonuclear_devices": public_stats
-                .and_then(|stats| stats.thermonuclear_devices)
-                .unwrap_or_else(|| devices("project_effect:thermonuclear_devices")),
-            // ⚠ WHAT THE HOST SAID, kept apart from what CIVVIS MODELS.
-            // `military` above is `military_power`, which is deliberately
-            // `max(observed, our own strength sum)` — so for our OWN seat,
-            // where we can see every unit, our sum can win the max and the
-            // figure legitimately exceeds the host's. For a RIVAL the sum is
-            // fog-limited, so the host's number wins.
-            //
-            // That makes `military` the wrong thing for `civ6_mirror_check`
-            // to compare: it reported `seat 0 military Civ6=520 CIVVIS=545`
-            // as a DISAGREEMENT when the mapping was perfect and only the
-            // model differed. A check that cries wolf gets ignored.
-            //
-            // This is the mapped value alone, so the checker can verify the
-            // BRIDGE (did the export land?) rather than the MODEL.
-            "observed_military": g
-                .observed_military_power
-                .get(&o.id)
-                .copied()
-                .map(|value| value.round() as i64),
-            // The domination lane's own number on the shipped overview:
-            // the army without the treasury, where `military` folds Gold in.
-            "military_no_treasury": public_stats
-                .and_then(|stats| stats.military_no_treasury)
-                .map(|value| value.round() as i64),
-            "team": o.team,
-            "teammate": g.same_team(pid, o.id),
-            "at_war_with_me": g.is_at_war(pid, o.id),
-            "grievances_against_me": o.grievances.get(&pid).copied().unwrap_or(0.0),
-            "my_grievances": p.grievances.get(&o.id).copied().unwrap_or(0.0),
-            "friend": g.are_friends(pid, o.id),
-            "allied": g.are_allied(pid, o.id),
-            "alliance": g.alliance_with(pid, o.id),
-            "relationship": g.relationship_state(pid, o.id),
-            "their_relationship": g.relationship_state(o.id, pid),
-            // Keep the old delegation-named fields for API consumers,
-            // but publish neutral names too: an Embassy replaces a
-            // Delegation and is not a second kind of delegation.
-            "mission_to_them": mission_to_them,
-            "mission_to_me": mission_to_me,
-            "delegation_to_them": mission_to_them,
-            "delegation_to_me": mission_to_me,
-            "diplomatic_visibility": round1(g.diplomatic_visibility(pid, o.id)),
-            "open_borders_to_me": g.has_open_borders(pid, o.id),
-            "my_open_borders_to_them": g.has_open_borders(o.id, pid),
-        })
+            "victories": o.is_major().then(|| {
+                victory_progress_json(
+                    g,
+                    o.id,
+                    self.leading_score,
+                    city_count,
+                    self.city_total,
+                    self.unmet,
+                    self.religious_city_total,
+                )
+            }),
+            "wonder_count": public_stats
+                .and_then(|stats| stats.wonder_count)
+                .unwrap_or_else(|| owner_cities.iter()
+                    .map(|city| city.wonders.len())
+                    .sum::<usize>()),
+            "yields": json!(tenths(&output)),
+        }
     }
 
     /// See the four averages in [`Self::row`].
@@ -486,3 +471,6 @@ fn leader_name(g: &Game, o: &Player) -> Option<String> {
     let words: Vec<String> = name.split_whitespace().map(capitalized).collect();
     Some(words.join(" "))
 }
+
+#[cfg(test)]
+mod tests;

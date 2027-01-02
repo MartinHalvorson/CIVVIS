@@ -431,4 +431,19 @@ do
     info.Improvements, info.Improvement_ValidBuildUnits, info.Improvement_ValidResources,
         info.Resources, info.Improvements_MODE = savedImp, savedBuild, savedRes, savedResTable, savedMode
 end
+
+-- Unrevealed resources on a tile must neither steer offered() away from a Mine nor attract a Builder
+-- before their reveal technology is unlocked, even when IsResourceVisible returns true early.
+do
+    local hillWithHiddenOil = match("Hdd", {[1] = {resource = "OIL", offers = {FARM, MINE}, best = FARM}}, {{x = 1}}):go()
+    assert(hillWithHiddenOil.plots[1].improvement == MINE,
+        "hidden Oil under a hill does not block a Mine in favor of a Farm")
+    info.Resources.RESOURCE_SILK.PrereqTech = "TECH_IRRIGATION"
+    local earlySilk = match("PddP", {[4] = {resource = "SILK", offers = {PLANTATION}}}, {{x = 1}})
+    earlySilk.lacks = "TECH_IRRIGATION"
+    earlySilk:go()
+    assert(earlySilk.plots[1].improvement == FARM and earlySilk.units[1].x == 1,
+        "a resource waiting on its reveal technology does not pull a Builder away")
+    info.Resources.RESOURCE_SILK.PrereqTech = nil
+end
 print("workshop_crew_test: ok")

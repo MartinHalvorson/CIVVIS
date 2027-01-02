@@ -36,10 +36,22 @@ end
 
 -- A resource the rival knows asks for an improvement of its own: 3 for a luxury or a strategic
 -- one, 1 for a bonus, 0 while it cannot be improved. nil: no such resource here.
-local wants
-local function resourceWorth(player, plot)
+local function resourceKnown(player, plot)
+    if not plot or not player then return nil end
     local kind = plot:GetResourceType() >= 0 and GameInfo.Resources[plot:GetResourceType()]
     if not kind or not player:GetResources():IsResourceVisible(kind.Hash) then return nil end
+    local tech = kind.PrereqTech and GameInfo.Technologies and GameInfo.Technologies[kind.PrereqTech]
+    if tech and not player:GetTechs():HasTech(tech.Index) then return nil end
+    local civic = kind.PrereqCivic and GameInfo.Civics and GameInfo.Civics[kind.PrereqCivic]
+    local culture = civic and player.GetCulture and player:GetCulture()
+    if civic and culture and culture.HasCivic and not culture:HasCivic(civic.Index) then return nil end
+    return kind
+end
+
+local wants
+local function resourceWorth(player, plot)
+    local kind = resourceKnown(player, plot)
+    if not kind then return nil end
     if not wants then
         local found, byBuilder, modeSkip = {}, {}, {}
         -- What a Builder makes. The game's own mark "Buildable" is off for an Oil Well.
@@ -317,7 +329,7 @@ local function offered(unit)
     -- For "none" the game gives a number that is no improvement.
     local advised = first and GameInfo.Improvements[found[UnitOperationResults.BEST_IMPROVEMENT] or -1]
     local best = advised and not skipOfferedImprovement(advised) and advised or nil
-    if Map.GetPlot(unit:GetX(), unit:GetY()):GetResourceType() < 0 then
+    if not resourceKnown(Players[unit:GetOwner()], Map.GetPlot(unit:GetX(), unit:GetY())) then
         best = names.IMPROVEMENT_MINE or names.IMPROVEMENT_LUMBER_MILL or best or names.IMPROVEMENT_FARM
     end
     best = best or first
