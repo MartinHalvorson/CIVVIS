@@ -151,6 +151,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `culture-theaters-lead-the-campuses` | off (unmeasured) | Opt-in gene `culture-theaters-lead-the-campuses`: a planning Culture seat's Theater Squares wait for no Campus; see `advanced/culture_theater_first.rs`. | 1 \| 1 |
+| `dynamic-victory-clock-pivot` | off (unmeasured) | Opt-in gene `dynamic-victory-clock-pivot`: hysteresis-confirmed multi-lane victory-clock pivot and emergency domestic-tourist bar Gold building defense; see `advanced/dynamic_victory_clock_pivot.rs`. | 1 \| 1 |
 | `idle-patrols-rest` | off (unmeasured) | Opt-in gene `idle-patrols-rest`: a soldier with nothing to do rests ten turns at its post. | 1 \| 1 |
 | `industry-races-from-the-start` | off (unmeasured) | Opt-in gene `industry-races-from-the-start`: at a large table without Barbarians ProdMaxxer plays for Science from turn 1, not turn 75; see `advanced/production_first.rs`. | 1 \| 1 |
 | `no-city-limit-2` | off (unmeasured) | Opt-in gene `no-city-limit-2`: settle past the plan's target by per-city Settler payback, mode horizon, and Amenity margin; see `advanced/no_city_limit.rs`. | 1 \| 2 |

@@ -260,6 +260,11 @@ impl AdvancedAi {
         // whose rivals hold a bonus, a Culture seat takes Science. See
         // `advanced/deity_culture_lane_takes_science.rs`.
         self.hand_over_the_deity_culture_lane(g, pid);
+        // `dynamic-victory-clock-pivot`: review public finish clocks and
+        // crowded-Science mid-game pivots across two 5-turn readings. Exact
+        // no-op with the gene off. See
+        // `advanced/dynamic_victory_clock_pivot.rs`.
+        self.review_dynamic_victory_clock_pivot(g, pid);
         // `religion-seat-takes-the-faith-beliefs`: read by the founding in
         // `BasicAi`'s ancillary pass, after any hand-over above.
         self.base.founder_takes_the_faith_beliefs = self.founder_takes_the_faith_beliefs(g);
@@ -613,6 +618,10 @@ impl AdvancedAi {
         // here leave the capital's missing defenders' price. See
         // `advanced/watched_capital_keeps_its_defender_gold.rs`.
         self.note_watched_capital_defender_reserve(g, pid);
+        // `dynamic-victory-clock-pivot`: peaceful emergency Culture building
+        // purchase when a met rival is closing on Tourism and the domestic bar
+        // lies within ten turns of Culture output. Exact no-op while off.
+        self.buy_tourism_bar_defense(g, pid, plan);
         // On large No-Barbarians planning boards during early Expansion (< 5
         // cities), let a Science seat fund its open Trade Route Traders and
         // worked-tile backlog Builders before spending Gold on Libraries; from

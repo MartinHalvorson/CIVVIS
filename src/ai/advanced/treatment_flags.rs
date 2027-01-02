@@ -470,6 +470,11 @@ impl AdvancedAi {
         /// `charge-spent-at-the-gate`: see
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
+        /// Opt-in gene `dynamic-victory-clock-pivot`: hysteresis-confirmed
+        /// multi-lane victory-clock pivot and emergency domestic-tourist bar
+        /// Gold building defense; see
+        /// `advanced/dynamic_victory_clock_pivot.rs`.
+        dynamic_victory_clock_pivot => enable_dynamic_victory_clock_pivot, disable_dynamic_victory_clock_pivot;
         // ---- append: e-f --------------------------------------------
         /// Opt-in gene `friendship-asks-the-embattled`: a cold rival at war
         /// with another person is asked for a friendship every few turns; see
