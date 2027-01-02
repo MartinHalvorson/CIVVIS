@@ -95,7 +95,8 @@ class WorthAdding(unittest.TestCase):
     def test_only_the_newest_batches_of_one_contract_are_read(self):
         self.addCleanup(setattr, worth_adding, "GAMES", worth_adding.GAMES)
         worth_adding.GAMES = 300_000
-        data = read([batch(1, False, wins=9.0), batch(2, False), batch(3, False, wins=9.0, profile={**PROFILE, "player_contract": "two"}), *(batch(n, False) for n in (4, 5, 6)), batch(7, True)])
+        mixed = {**PROFILE, "table_mix": "cpl:70,standard:30"}
+        data = read([batch(1, False, wins=9.0), batch(2, False), batch(3, False, wins=9.0, profile={**PROFILE, "player_contract": "two"}), *(batch(n, False) for n in (4, 5, 6)), batch(7, True, profile=mixed)])
         self.assertEqual((data["sets"][1][1:], data["rules"]["good-0"][2]["all"][0]), ([80_000, ["2026-12-02", "2026-12-06"]], 2.0))
 
     def test_wins_are_read_off_games_that_end_as_today_s_do(self):

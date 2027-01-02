@@ -67,7 +67,16 @@ pub(super) fn play_game_with_target(
             }
         }
     }
-    let moods = rival_moods::Census::with_opinions(table.rhai_moods.then_some(seed));
+    // At a filmed Hot Seat table no friendship ask reaches another person
+    // (`AdvancedAi::set_unheard_friendships`), and the seats know it.
+    if table.rhai_table && MEASURED_PACTS_OFF.get().is_some() {
+        for &pid in &seating.measured {
+            let others = seating.measured.iter().copied().filter(|&of| of != pid);
+            ais[pid].set_unheard_friendships(others.collect());
+        }
+    }
+    let fit = table.rhai_table.then(rival_moods::table_fit);
+    let moods = rival_moods::Census::with_opinions(table.rhai_moods.then_some(seed), fit);
     let mut readings = Readings::new(&world, profile, &seating, moods, journal);
     let mut rivals = table.run(&mut world, &mut ais, &seating, &mut readings);
     for ai in &ais {
@@ -135,6 +144,8 @@ struct Table<'a> {
     rhai_moods: bool,
     /// And take our cities as often as at the ten-player table ([`RHAI_SIEGES`]).
     rhai_sieges: bool,
+    /// And its moods follow the films of that table ([`RHAI_TABLE`]).
+    rhai_table: bool,
 }
 
 impl<'a> Table<'a> {
@@ -162,8 +173,9 @@ impl<'a> Table<'a> {
             pinned: pinned_seats(profile.players, game, &profile.field),
             kind: batch_rival_mode_kind(profile.faithful, profile.oldguard, seed),
             rhai_live: rival_mod.is_some_and(fights_as_live_rhai),
-            rhai_moods: rival_mod == Some(RHAI_MOODS),
-            rhai_sieges: rival_mod == Some(RHAI_SIEGES),
+            rhai_moods: matches!(rival_mod, Some(RHAI_MOODS | RHAI_TABLE)),
+            rhai_sieges: matches!(rival_mod, Some(RHAI_SIEGES | RHAI_TABLE)),
+            rhai_table: rival_mod == Some(RHAI_TABLE),
         }
     }
 
@@ -535,6 +547,7 @@ impl<'a> Table<'a> {
             own_wars: self.profile.oldguard && deity,
             live_army: self.rhai_live,
             moods: self.rhai_moods,
+            table: self.rhai_table,
             peace_rate: self.profile.rival_peace_rate,
         }
     }

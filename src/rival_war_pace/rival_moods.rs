@@ -82,6 +82,193 @@ const DENOUNCED_TURNS: u32 = 20;
 /// Turns after a friendship lapsed in which an ask renews it.
 const RENEWAL_TURNS: u32 = 3;
 
+/// Chances per turn of leaving a state for two others, by opinion: -16 or worse,
+/// to -11, to -6, to -1, to 4, to 9, 10 or better.
+type Moves = [[f64; 2]; 7];
+
+/// What `--rival-mod rhai-5-table` changes in the moods: the same model read from
+/// the 18 filmed Series 5 games of 2026-12-28 to 2027-01-01 (90 seats of ours
+/// against five RHAI 5.227 at Emperor, Online speed, ten players). Six-player
+/// games against older builds renewed every friendship and never showed an
+/// alliance; at this table two pacts in five are renewed within five turns, and
+/// a third of the rival-turns after turn 100 follow a denouncement.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TableFit {
+    /// The drawn opinion's mean and spread by game turn: what RHAI thinks of a seat
+    /// without what a pact, a Delegation, an Embassy or Open Borders adds.
+    pub mean: [(f64, f64); 6],
+    pub spread: [(f64, f64); 7],
+    /// Points a standing friendship and a standing alliance are worth.
+    pub friend: f64,
+    pub ally: f64,
+    /// Neutral to (Unfriendly, Friendly) on the contact turn and after it.
+    pub contact: Moves,
+    pub neutral: Moves,
+    /// Unfriendly to (Denounced, Neutral).
+    pub unfriendly: Moves,
+    /// Friendly to (Neutral, Unfriendly).
+    pub friendly: Moves,
+    /// The state on the turn after a pact ran out: (Unfriendly, Friendly), the
+    /// rest Neutral.
+    pub lapsed: Moves,
+    /// A war that ended leaves a denouncement this often, else Unfriendly.
+    pub war_denounced: f64,
+    /// The chance of a yes to a friendship from Friendly, and from Neutral and
+    /// Unfriendly: (the rival fights no other person, it does).
+    pub friendly_yes: f64,
+    pub neutral_yes: [f64; 2],
+    pub unfriendly_yes: [f64; 2],
+    /// The same on the turns after a peace, and of a friend to an alliance.
+    pub peace_yes: f64,
+    pub alliance_yes: f64,
+    /// Added to the log-odds of a war after turn 100.
+    pub late_wars: f64,
+}
+
+/// See [`TableFit`]. `tools/` holds no fit for it: each number is a count over
+/// the films, given in `docs/CHEAT_SCALE.md`.
+pub const TABLE: TableFit = TableFit {
+    mean: [
+        (15.0, -9.0),
+        (40.0, -9.5),
+        (53.0, -10.0),
+        (70.0, -11.5),
+        (90.0, -13.0),
+        (110.0, -14.0),
+    ],
+    spread: [
+        (15.0, 3.0),
+        (25.0, 4.0),
+        (38.0, 5.5),
+        (53.0, 7.5),
+        (70.0, 10.5),
+        (90.0, 11.5),
+        (110.0, 12.5),
+    ],
+    friend: 9.0,
+    // Ally 20, Declared Friend 9 and Defensive Pact 9.
+    ally: 38.0,
+    contact: [
+        [1.0, 0.0],
+        [0.82, 0.02],
+        [0.46, 0.02],
+        [0.05, 0.07],
+        [0.02, 0.10],
+        [0.02, 0.20],
+        [0.0, 0.60],
+    ],
+    neutral: [
+        [0.96, 0.03],
+        [0.93, 0.0],
+        [0.075, 0.003],
+        [0.042, 0.012],
+        [0.020, 0.045],
+        [0.018, 0.080],
+        [0.006, 0.830],
+    ],
+    unfriendly: [
+        [0.150, 0.001],
+        [0.013, 0.001],
+        [0.011, 0.0005],
+        [0.004, 0.002],
+        [0.004, 0.009],
+        [0.004, 0.072],
+        [0.004, 0.500],
+    ],
+    friendly: [
+        [0.60, 0.0],
+        [0.60, 0.0],
+        [0.60, 0.0],
+        [0.60, 0.0],
+        [0.13, 0.0],
+        [0.07, 0.0],
+        [0.02, 0.0],
+    ],
+    lapsed: [
+        [0.33, 0.0],
+        [0.33, 0.0],
+        [0.09, 0.05],
+        [0.09, 0.05],
+        [0.0, 0.10],
+        [0.0, 0.10],
+        [0.0, 0.42],
+    ],
+    war_denounced: 0.43,
+    friendly_yes: 0.78,
+    neutral_yes: [0.20, 0.43],
+    unfriendly_yes: [0.05, 0.30],
+    peace_yes: 0.80,
+    alliance_yes: 0.78,
+    late_wars: 0.20,
+};
+
+/// The fit the chairs of `rhai-5-table` play by.
+pub fn table_fit() -> &'static TableFit {
+    &TABLE
+}
+
+/// Whether a person, and no computer player, plays `pid`.
+fn person(g: &Game, pid: usize) -> bool {
+    g.handicap_exempt.contains(&pid) || g.seat_cheat_levels.get(&pid) == Some(&0)
+}
+
+/// The row of a [`Moves`] table `opinion` falls in.
+fn band(opinion: f64) -> usize {
+    [-15.0, -10.0, -5.0, 0.0, 5.0, 10.0]
+        .iter()
+        .filter(|&&from| opinion >= from)
+        .count()
+}
+
+/// Where a uniform `roll` leads out of a state by a [`Moves`] row.
+fn moved(row: [f64; 2], to: [Mood; 2], stay: Mood, roll: f64) -> Mood {
+    if roll < row[0] {
+        to[0]
+    } else if roll < row[0] + row[1] {
+        to[1]
+    } else {
+        stay
+    }
+}
+
+impl TableFit {
+    /// [`next_mood`] by this fit.
+    pub fn next_mood(&self, mood: Mood, contact: bool, opinion: f64, roll: f64) -> Mood {
+        use Mood::{Denounced, Friendly, Neutral, Unfriendly};
+        let at = band(opinion);
+        match mood {
+            Neutral if contact => moved(self.contact[at], [Unfriendly, Friendly], mood, roll),
+            Neutral => moved(self.neutral[at], [Unfriendly, Friendly], mood, roll),
+            Unfriendly => moved(self.unfriendly[at], [Denounced, Neutral], mood, roll),
+            Friendly => moved(self.friendly[at], [Neutral, Unfriendly], mood, roll),
+            other => other,
+        }
+    }
+
+    /// The state on the turn after a pact ran out.
+    pub fn after_a_pact(&self, opinion: f64, roll: f64) -> Mood {
+        let to = [Mood::Unfriendly, Mood::Friendly];
+        moved(self.lapsed[band(opinion)], to, Mood::Neutral, roll)
+    }
+
+    /// [`accepts`] by this fit: `fights` another person, `peace` made within
+    /// [`PEACE_TURNS`].
+    pub fn accepts(&self, mood: Mood, fights: bool, peace: bool) -> f64 {
+        match mood {
+            Mood::DeclaredFriend => 1.0,
+            Mood::War | Mood::Denounced | Mood::Allied => 0.0,
+            _ if peace => self.peace_yes,
+            Mood::Friendly => self.friendly_yes,
+            Mood::Neutral => self.neutral_yes[usize::from(fights)],
+            Mood::Unfriendly => self.unfriendly_yes[usize::from(fights)],
+        }
+    }
+}
+
+/// Turns after a peace in which [`TableFit::peace_yes`] holds.
+const PEACE_TURNS: u32 = 2;
+const ALLY_SALT: u64 = 0x4D4F_4F44_414C_4C59;
+
 /// What a chair is to a seat, in the host's words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mood {
@@ -186,7 +373,13 @@ fn line(points: &[(f64, f64)], x: f64) -> f64 {
 /// its mean is -11 throughout. The opinion at contact ([`CONTACT`]) holds for
 /// about five turns and says little about the one 40 turns on (correlation
 /// 0.09); from turn 20 on half of it stays with the pair (20 v 60: 0.55).
-fn drawn_opinion(seed: u64, chair: usize, seat: usize, age: u32) -> f64 {
+fn drawn_opinion(
+    seed: u64,
+    chair: usize,
+    seat: usize,
+    age: u32,
+    fit: Option<(&TableFit, u32)>,
+) -> f64 {
     const MEAN: f64 = -11.0;
     let knot = age / 20;
     let wander = blend(
@@ -198,12 +391,27 @@ fn drawn_opinion(seed: u64, chair: usize, seat: usize, age: u32) -> f64 {
     let first = line(&CONTACT, keyed_roll(seed, 0, chair, seat, OPINION_SALT));
     let first = (first - MEAN) / SPREAD[0].1;
     let share = (f64::from(age) - 5.0) / 15.0;
-    MEAN + line(&SPREAD, f64::from(age)) * blend(first, later, share)
+    let (mean, spread) = match fit {
+        Some((fit, turn)) => {
+            let turn = f64::from(turn);
+            (line(&fit.mean, turn), line(&fit.spread, turn))
+        }
+        None => (MEAN, line(&SPREAD, f64::from(age))),
+    };
+    mean + spread * blend(first, later, share)
 }
 
 /// `chair`'s opinion of `seat`, met on turn `met`, in the host's points.
-pub fn opinion(g: &Game, seed: u64, chair: usize, seat: usize, met: u32) -> f64 {
-    let mut opinion = drawn_opinion(seed, chair, seat, g.turn.saturating_sub(met));
+pub fn opinion(
+    g: &Game,
+    seed: u64,
+    chair: usize,
+    seat: usize,
+    met: u32,
+    fit: Option<&TableFit>,
+) -> f64 {
+    let age = g.turn.saturating_sub(met);
+    let mut opinion = drawn_opinion(seed, chair, seat, age, fit.map(|fit| (fit, g.turn)));
     if let Some(mission) = g.diplomatic_mission_to(seat, chair) {
         opinion += if mission.kind == "embassy" { 5.0 } else { 3.0 };
     }
@@ -214,8 +422,10 @@ pub fn opinion(g: &Game, seed: u64, chair: usize, seat: usize, met: u32) -> f64 
     {
         opinion += 3.0;
     }
-    if g.are_friends(chair, seat) {
-        opinion += 8.0;
+    if let Some(fit) = fit.filter(|_| g.are_allied(chair, seat)) {
+        opinion += fit.ally;
+    } else if g.are_friends(chair, seat) {
+        opinion += fit.map_or(8.0, |fit| fit.friend);
     }
     opinion.round()
 }
@@ -320,7 +530,14 @@ pub fn mood_logit(mood: Mood) -> Option<f64> {
 /// This turn's chance that `chair` opens a war on `seat`, its odds at `pct`
 /// percent. Fitted on 116 first declarations in 10,214 rival-turns; unlike
 /// [`super::hazard_logit`] this is a chance per turn.
-pub fn turn_chance(g: &Game, chair: usize, seat: usize, mood: Mood, pct: u32) -> Option<f64> {
+pub fn turn_chance(
+    g: &Game,
+    chair: usize,
+    seat: usize,
+    mood: Mood,
+    pct: u32,
+    fit: Option<&TableFit>,
+) -> Option<f64> {
     let (nearest, soldiers, ln_power) = reach(g, chair, seat, true)?;
     let mut logit = -5.90 + mood_logit(mood)? + 0.14 * ln_power;
     logit += match nearest {
@@ -330,7 +547,7 @@ pub fn turn_chance(g: &Game, chair: usize, seat: usize, mood: Mood, pct: u32) ->
     };
     logit += 1.78 * soldiers.min(4) as f64 / 4.0;
     if g.turn > 100 {
-        logit -= 0.24;
+        logit += fit.map_or(-0.24, |fit| fit.late_wars);
     }
     logit += crate::math::ln(f64::from(pct) / 100.0);
     Some(1.0 / (1.0 + crate::math::exp(-logit)))
@@ -345,9 +562,23 @@ pub struct Moods {
     mood: BTreeMap<usize, Mood>,
     /// The turn each lapsed friendship was last seen standing.
     friends_on: BTreeMap<usize, u32>,
+    /// [`TableFit`], where the chair sits at the table of ten.
+    fit: Option<&'static TableFit>,
+    /// There, the last turn of each war with a seat, and of its last refusal
+    /// with the turns the seat's own bridge then lets pass before it asks again.
+    war_on: BTreeMap<usize, u32>,
+    asks_from: BTreeMap<usize, u32>,
 }
 
 impl Moods {
+    /// A chair of `--rival-mod rhai-5-table`.
+    pub fn at_the_table() -> Self {
+        Self {
+            fit: Some(table_fit()),
+            ..Self::default()
+        }
+    }
+
     /// The state this chair last took toward `seat`.
     pub fn toward(&self, seat: usize) -> Mood {
         self.mood.get(&seat).copied().unwrap_or(Mood::Neutral)
@@ -356,7 +587,8 @@ impl Moods {
     /// The state that decides whether this chair opens a war: a friendship that
     /// has just lapsed still holds while an ask would renew it.
     pub fn stance(&self, seat: usize, turn: u32) -> Mood {
-        if self.lapsed_lately(seat, turn) && self.toward(seat) == Mood::Neutral {
+        let holds = self.fit.is_none() && self.lapsed_lately(seat, turn);
+        if holds && self.toward(seat) == Mood::Neutral {
             Mood::DeclaredFriend
         } else {
             self.toward(seat)
@@ -385,15 +617,27 @@ impl Moods {
                 continue;
             }
             let met = *self.met.entry(seat).or_insert(g.turn);
-            let opinion = opinion(g, seed, chair, seat, met);
+            let opinion = opinion(g, seed, chair, seat, met, self.fit);
             let (struck, refused) = self.answer(g, chair, seat, seed, opinion);
             answered.0 += struck;
             answered.1 += refused;
             let held = standing(g, chair, seat);
             if held == Some(Mood::DeclaredFriend) {
                 self.friends_on.insert(seat, g.turn);
+            } else if held == Some(Mood::War) {
+                self.war_on.insert(seat, g.turn);
             }
             let mood = held.unwrap_or_else(|| {
+                let roll = keyed_roll(seed, g.turn, chair, seat, STEP_SALT);
+                if let Some(fit) = self.fit {
+                    match self.toward(seat) {
+                        Mood::DeclaredFriend | Mood::Allied => {
+                            return fit.after_a_pact(opinion, roll)
+                        }
+                        Mood::War if roll < fit.war_denounced => return Mood::Denounced,
+                        _ => {}
+                    }
+                }
                 // A lapsed friendship leaves a rival Neutral; a war or a
                 // denouncement that ran out, Unfriendly.
                 let before = match self.toward(seat) {
@@ -405,8 +649,10 @@ impl Moods {
                 if contact && window_open(g, seed, chair, seat, met) {
                     return Mood::Neutral;
                 }
-                let roll = keyed_roll(seed, g.turn, chair, seat, STEP_SALT);
-                next_mood(before, contact, opinion, roll)
+                match self.fit {
+                    Some(fit) => fit.next_mood(before, contact, opinion, roll),
+                    None => next_mood(before, contact, opinion, roll),
+                }
             });
             if !window_open(g, seed, chair, seat, met) {
                 self.judged.insert(seat);
@@ -433,9 +679,11 @@ impl Moods {
     }
 
     /// Answer every bond `seat` has on the table with `chair`: a friendship by
-    /// [`accepts`], one draw a turn; an alliance or a pact is turned down.
+    /// [`accepts`], one draw a turn; an alliance or a pact is turned down. At the
+    /// table of ten by [`TableFit::accepts`], an alliance too, and after a no the
+    /// next asks go unheard as long as the live bridge holds them back.
     fn answer(
-        &self,
+        &mut self,
         g: &mut Game,
         chair: usize,
         seat: usize,
@@ -443,8 +691,26 @@ impl Moods {
         opinion: f64,
     ) -> (u32, u32) {
         let renewal = self.lapsed_lately(seat, g.turn);
-        let yes = keyed_roll(seed, g.turn, chair, seat, ANSWER_SALT)
-            < accepts(self.toward(seat), opinion, renewal, g.turn);
+        let mood = standing(g, chair, seat).unwrap_or_else(|| self.toward(seat));
+        let waits = self
+            .asks_from
+            .get(&seat)
+            .is_some_and(|from| g.turn < *from && self.fit.is_some());
+        let chance = match self.fit {
+            Some(_) if waits => 0.0,
+            Some(fit) => {
+                let fights = (0..g.players.len())
+                    .any(|other| other != seat && person(g, other) && g.is_at_war(chair, other));
+                let made = self.war_on.get(&seat).copied();
+                let peace = made.is_some_and(|on| g.turn.saturating_sub(on) <= PEACE_TURNS);
+                fit.accepts(mood, fights, peace)
+            }
+            None => accepts(self.toward(seat), opinion, renewal, g.turn),
+        };
+        let yes = keyed_roll(seed, g.turn, chair, seat, ANSWER_SALT) < chance;
+        let allies = self
+            .fit
+            .is_some_and(|fit| keyed_roll(seed, g.turn, chair, seat, ALLY_SALT) < fit.alliance_yes);
         let asks: Vec<(u32, bool)> = g
             .pending_deals
             .iter()
@@ -452,10 +718,14 @@ impl Moods {
             .filter(|deal| deal.friendship || deal.alliance.is_some())
             .map(|deal| {
                 let plain = deal.alliance.is_none();
-                (deal.id, plain && yes)
+                (deal.id, (plain || allies) && yes)
             })
             .collect();
         let (mut struck, mut refused) = (0, 0);
+        if self.fit.is_some() && !asks.is_empty() && !yes && !waits {
+            let wait = if mood == Mood::Friendly { 5 } else { 10 };
+            self.asks_from.insert(seat, g.turn + wait);
+        }
         for (deal, take) in asks {
             if take {
                 struck += u32::from(g.apply(chair, &Action::AcceptDeal { deal }).is_ok());
@@ -485,9 +755,12 @@ impl Moods {
                 self.met.insert(seat, g.turn);
                 if !window_open(g, seed, chair, seat, g.turn) {
                     self.judged.insert(seat);
-                    let opinion = opinion(g, seed, chair, seat, g.turn);
+                    let opinion = opinion(g, seed, chair, seat, g.turn, self.fit);
                     let roll = keyed_roll(seed, g.turn, chair, seat, STEP_SALT);
-                    let mood = next_mood(Mood::Neutral, true, opinion, roll);
+                    let mood = match self.fit {
+                        Some(fit) => fit.next_mood(Mood::Neutral, true, opinion, roll),
+                        None => next_mood(Mood::Neutral, true, opinion, roll),
+                    };
                     self.publish(g, chair, seat, mood);
                 }
             }
@@ -546,6 +819,7 @@ pub struct Contact {
 pub struct Census {
     /// The game's seed in a field whose chairs keep an opinion.
     opinions: Option<u64>,
+    fit: Option<&'static TableFit>,
     before: BTreeMap<(usize, usize), String>,
     /// The pairs whose first Neutral spell has ended.
     judged: BTreeSet<(usize, usize)>,
@@ -556,9 +830,10 @@ pub struct Census {
 
 impl Census {
     /// A census that also reads each chair's opinion at contact, drawn on `seed`.
-    pub fn with_opinions(seed: Option<u64>) -> Self {
+    pub fn with_opinions(seed: Option<u64>, fit: Option<&'static TableFit>) -> Self {
         Self {
             opinions: seed,
+            fit,
             ..Self::default()
         }
     }
@@ -604,7 +879,7 @@ impl Census {
             {
                 contact.opinion = self
                     .opinions
-                    .map(|seed| opinion(g, seed, chair, seat, contact.turn));
+                    .map(|seed| opinion(g, seed, chair, seat, contact.turn, self.fit));
             }
             if state != "NEUTRAL" {
                 self.judged.insert((seat, chair));
@@ -737,7 +1012,7 @@ mod tests {
     fn the_drawn_opinion_follows_the_live_spread() {
         for (age, spread) in [(0, 4.7), (10, 8.1), (30, 12.6), (90, 13.4)] {
             let draws: Vec<f64> = (0..4_000)
-                .map(|seed| drawn_opinion(seed, 1, 0, age))
+                .map(|seed| drawn_opinion(seed, 1, 0, age, None))
                 .collect();
             let mean = draws.iter().sum::<f64>() / 4_000.0;
             let sd = (draws.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / 4_000.0).sqrt();
@@ -749,7 +1024,7 @@ mod tests {
     #[test]
     fn a_delegation_at_contact_opens_the_door_as_often_as_live() {
         let share = |at: f64| {
-            let near = |seed: &u64| drawn_opinion(*seed, 1, 0, 0).round() >= at;
+            let near = |seed: &u64| drawn_opinion(*seed, 1, 0, 0, None).round() >= at;
             (0..4_000).filter(near).count() as f64 / 4_000.0
         };
         assert!((share(-5.0) - 0.044).abs() < 0.015, "{}", share(-5.0));
@@ -771,7 +1046,8 @@ mod tests {
         let cold = |open: bool| {
             (0..4_000)
                 .find(|&seed| {
-                    window_open(&g, seed, 1, 0, 30) == open && opinion(&g, seed, 1, 0, 30) < -10.0
+                    window_open(&g, seed, 1, 0, 30) == open
+                        && opinion(&g, seed, 1, 0, 30, None) < -10.0
                 })
                 .expect("fixture: a seed of each kind")
         };
@@ -803,17 +1079,117 @@ mod tests {
         assert_eq!(moods.stance(0, 61), Mood::Denounced);
     }
 
+    /// A chair of the ten-player table after a friendship or a war, the last seen
+    /// state `mood`.
+    fn at_the_table(mood: Mood) -> Moods {
+        let mut moods = Moods::at_the_table();
+        moods.judged.insert(0);
+        moods.mood.insert(0, mood);
+        moods
+    }
+
+    #[test]
+    fn at_the_table_the_opinion_spreads_as_on_film() {
+        // Half the distance between the 16th and the 84th of a hundred, by turn.
+        for (turn, mean, spread) in [(20, -9.0, 3.5), (70, -11.5, 10.5), (140, -14.0, 12.5)] {
+            let draws: Vec<f64> = (0..4_000)
+                .map(|seed| drawn_opinion(seed, 1, 0, turn - 5, Some((&TABLE, turn))))
+                .collect();
+            let at = draws.iter().sum::<f64>() / 4_000.0;
+            let sd = (draws.iter().map(|x| (x - at).powi(2)).sum::<f64>() / 4_000.0).sqrt();
+            assert!((at - mean).abs() < 0.8, "turn {turn}: mean {at}");
+            assert!((sd / spread - 1.0).abs() < 0.10, "turn {turn}: sd {sd}");
+        }
+    }
+
+    #[test]
+    fn at_the_table_a_friendship_that_lapsed_protects_nobody() {
+        let mut moods = at_the_table(Mood::Neutral);
+        moods.friends_on.insert(0, 60);
+        assert_eq!(moods.stance(0, 61), Mood::Neutral);
+        // It leaves a rival as warm as its opinion, not always Neutral.
+        let after = |opinion| {
+            (0..1_000)
+                .filter(|&k| {
+                    TABLE.after_a_pact(opinion, f64::from(k) / 1_000.0) == Mood::Unfriendly
+                })
+                .count()
+        };
+        assert!(after(-20.0) > after(-3.0), "colder, oftener Unfriendly");
+    }
+
+    #[test]
+    fn at_the_table_an_alliance_is_signed_and_a_no_holds_the_next_asks_back() {
+        let ask = |g: &mut Game, moods: &mut Moods, seed: u64, alliance: bool| {
+            g.current = 0;
+            let offer = Action::ProposeDeal {
+                player: 1,
+                give_gold: 0.0,
+                give_gpt: 0.0,
+                request_gold: 0.0,
+                request_gpt: 0.0,
+                open_borders: false,
+                friendship: !alliance,
+                peace: false,
+                alliance: alliance.then(|| "research".into()),
+            };
+            g.apply(0, &offer).expect("fixture: an ask");
+            g.current = 1;
+            let answer = moods.answer(g, 1, 0, seed, 0.0);
+            g.pending_deals.clear();
+            answer
+        };
+        // A Friendly rival says yes to a friendship about four times in five.
+        let yes = (0..400)
+            .filter(|&seed| {
+                let mut g = pair(60);
+                ask(&mut g, &mut at_the_table(Mood::Friendly), seed, false).0 == 1
+            })
+            .count() as f64;
+        assert!((yes / 400.0 - TABLE.friendly_yes).abs() < 0.07, "{yes}");
+        // A declared friend signs an alliance about as often, and `rhai-5-moods` none.
+        let allied = |moods: fn() -> Moods| {
+            (0..400)
+                .filter(|&seed| {
+                    let mut g = pair(60);
+                    for (pid, other) in [(0, 1), (1, 0)] {
+                        g.players[pid].friends_until.insert(other, 70);
+                        g.players[pid].civics.insert(crate::name!("civil_service"));
+                    }
+                    ask(&mut g, &mut moods(), seed, true).0 == 1
+                })
+                .count() as f64
+        };
+        let signed = allied(|| at_the_table(Mood::DeclaredFriend)) / 400.0;
+        assert!((signed - TABLE.alliance_yes).abs() < 0.07, "{signed}");
+        assert_eq!(allied(Moods::default), 0.0);
+        // After a no the ask of the next turns is not heard, and holds nothing back.
+        let no = (0..400)
+            .find(|&seed| {
+                let mut g = pair(60);
+                ask(&mut g, &mut at_the_table(Mood::Friendly), seed, false).1 == 1
+            })
+            .expect("fixture: a seed that says no");
+        let mut g = pair(60);
+        let mut moods = at_the_table(Mood::Friendly);
+        ask(&mut g, &mut moods, no, false);
+        assert_eq!(moods.asks_from.get(&0), Some(&65));
+        g.turn = 62;
+        assert_eq!(ask(&mut g, &mut moods, no, false), (0, 1));
+        assert_eq!(moods.asks_from.get(&0), Some(&65));
+    }
+
     #[test]
     fn our_conduct_moves_the_opinion() {
         let mut g = pair(30);
-        let before = opinion(&g, 7, 1, 0, 30);
+        let before = opinion(&g, 7, 1, 0, 30, None);
         g.current = 0;
         g.players[0].gold = 100.0;
         g.apply(0, &Action::SendDelegation { player: 1 })
             .expect("fixture: a delegation");
-        assert_eq!(opinion(&g, 7, 1, 0, 30), before + 3.0);
+        assert_eq!(opinion(&g, 7, 1, 0, 30, None), before + 3.0);
         g.players[0].open_borders_until.insert(1, 60);
-        assert_eq!(opinion(&g, 7, 1, 0, 30), before + 6.0);
+        assert_eq!(opinion(&g, 7, 1, 0, 30, None), before + 6.0);
     }
 
     #[test]
@@ -885,7 +1261,7 @@ mod tests {
     #[test]
     fn a_friend_opens_no_war_and_a_denouncer_opens_twice_an_unfriendly_ones() {
         let g = settled(60);
-        let chance = |mood| turn_chance(&g, 1, 0, mood, 100);
+        let chance = |mood| turn_chance(&g, 1, 0, mood, 100, None);
         assert_eq!(chance(Mood::DeclaredFriend), None);
         assert_eq!(chance(Mood::Allied), None);
         assert_eq!(joins(Mood::DeclaredFriend), 0.0);

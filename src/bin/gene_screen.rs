@@ -1291,17 +1291,19 @@ fn faithful_genome(genes: &[Gene]) -> Vec<bool> {
 }
 
 /// The AI mods `--rival-mod` can seat in the rival chairs.
-const RIVAL_MODS: &[&str] = &["rhai-5", RHAI_LIVE, RHAI_MOODS, RHAI_SIEGES];
+const RIVAL_MODS: &[&str] = &["rhai-5", RHAI_LIVE, RHAI_MOODS, RHAI_SIEGES, RHAI_TABLE];
 /// RHAI v5's rules, and its army, assaults and strength as live games show them.
 const RHAI_LIVE: &str = "rhai-5-live";
 /// [`RHAI_LIVE`] with wars and friendships that follow the relationship.
 const RHAI_MOODS: &str = "rhai-5-moods";
 /// [`RHAI_LIVE`] that takes our cities as often as at the ten-player table.
 const RHAI_SIEGES: &str = "rhai-5-sieges";
+/// [`RHAI_SIEGES`] with the moods of [`RHAI_MOODS`], read from that table's films.
+const RHAI_TABLE: &str = "rhai-5-table";
 
 /// Whether the chairs of rival mod `name` fight, arm and choose as live RHAI does.
 fn fights_as_live_rhai(name: &str) -> bool {
-    matches!(name, RHAI_LIVE | RHAI_MOODS | RHAI_SIEGES)
+    matches!(name, RHAI_LIVE | RHAI_MOODS | RHAI_SIEGES | RHAI_TABLE)
 }
 /// Combat Strength a `rhai-5-live` chair's soldiers carry over the rung's own:
 /// RHAI's extra level of Diplomatic Visibility (audit: `docs/CHEAT_SCALE.md`).
@@ -1334,9 +1336,14 @@ const RHAI_LIVE_EDGE: f64 = 3.0;
 ///
 /// ⭐ `rhai-5-sieges` (2026-12-30): `rhai-5-live` whose chairs attack cities at
 /// the rates of the ten-player table (`RHAI_SIEGE_RATES`), for Series 4 and 5.
+///
+/// ⭐ `rhai-5-table` (2027-01-01): `rhai-5-sieges` with the moods of
+/// `rhai-5-moods`, their chances counted from 18 filmed Series 5 games
+/// ([`rival_moods::TableFit`]): it signs alliances, lets pacts lapse and
+/// denounces as often as RHAI does there. For rules on friendship and alliance.
 fn rival_mod_bundles(name: &str) -> Option<&'static [&'static str]> {
     match name {
-        "rhai-5" | RHAI_LIVE | RHAI_MOODS | RHAI_SIEGES => Some(&[
+        "rhai-5" | RHAI_LIVE | RHAI_MOODS | RHAI_SIEGES | RHAI_TABLE => Some(&[
             "rhai5",
             "rhai5_maintenance_2",
             "rhai5_maintenance_4",

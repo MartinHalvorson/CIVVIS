@@ -1100,6 +1100,22 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			return patient(turn) and not wide and (reason == "news" or reason == "strike" or reason == "title")
 				and not idles(player);
 		end
+		-- A plan made ahead often spends the Governor title of the civic that is done as the
+		-- turn opens. In a late turn such a title is no news: in six games with nine rivals
+		-- 7 of 7 looks at one gave no order, 0.8 s each on a quick Mac. What else is new, a
+		-- civic still to choose and a title still to spend keep their look.
+		function CivvisSolo.titlesSpent(player, turn)
+			if CivvisFrames.news ~= "titles" and not CivvisFrames.titled or not patient(turn) then return; end
+			local ok, left = pcall(function()
+				local governors = player:GetGovernors();
+				return governors:GetGovernorPoints() - CivvisK.titlesSpent(turn, governors:GetGovernorPointsSpent());
+			end);
+			if not ok or left > 0 then return; end
+			CivvisFrames.titled = nil;
+			if CivvisFrames.news == "titles" and not CivvisSolo.wide and not CivvisSolo.standsOpen(player) then
+				CivvisFrames.news = nil;
+			end
+		end
 		local function news(key)
 			CivvisSolo.news = key;
 			if not LEARNED[key] then CivvisSolo.wide = true; end
