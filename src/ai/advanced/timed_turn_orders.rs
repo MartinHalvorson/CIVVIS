@@ -182,7 +182,6 @@ fn single_unit_actor(action: &Action) -> Option<u32> {
         | Action::PerformConcert { unit }
         | Action::RetireGreatPerson { unit }
         | Action::UpgradeUnit { unit }
-        | Action::Upgrade { unit, .. }
         | Action::DisbandUnit { unit }
         | Action::Pillage { unit }
         | Action::RepairImprovement { unit }
@@ -352,7 +351,6 @@ fn schedule_war<T>(
             action_of(item),
             Action::Government { .. }
                 | Action::UpgradeUnit { .. }
-                | Action::Upgrade { .. }
                 | Action::Buy { .. }
                 | Action::BuyBuilding { .. }
                 | Action::BuyDistrict { .. }
@@ -371,9 +369,7 @@ fn schedule_war<T>(
             | Action::CoastalRaid { unit, .. }
             | Action::CondemnHeretic { unit, .. } => (unit, combat_tier(MeleeCapture)),
             Action::FoundCity { unit } => (unit, CriticalDecision),
-            Action::UpgradeUnit { unit } | Action::Upgrade { unit, .. } => {
-                (unit, FrontlineSurvival)
-            }
+            Action::UpgradeUnit { unit } => (unit, FrontlineSurvival),
             _ => continue,
         };
         if unlinked_owned_unit(g, pid, unit, &excluded) {
@@ -395,14 +391,14 @@ fn schedule_war<T>(
             Action::KeepCity { city }
             | Action::LiberateCity { city }
             | Action::RazeCity { city }
-            | Action::RestoreCity { city }
-            | Action::RefuseCity { city } => {
+            | Action::RestoreCity { city } => {
                 if pending_at_start(*city) {
                     ImmediateDisposition
                 } else {
                     combat_tier(MeleeCapture)
                 }
             }
+            Action::RefuseCity { .. } => ImmediateDisposition,
             Action::DeclareWar { .. }
             | Action::DeclareWarWithCasusBelli { .. }
             | Action::CityStrike { .. }
@@ -503,7 +499,6 @@ fn visit_action_entity_ids_mut(action: &mut Action, mut f: impl FnMut(&mut u32) 
         | Action::AirPatrol { unit, .. }
         | Action::Fortify { unit }
         | Action::Promote { unit, .. }
-        | Action::Upgrade { unit, .. }
         | Action::UnlinkUnits { unit }
         | Action::PlunderTradeRoute { unit }
         | Action::Spread { unit }
@@ -546,8 +541,7 @@ fn visit_action_entity_ids_mut(action: &mut Action, mut f: impl FnMut(&mut u32) 
         | Action::KeepCity { city }
         | Action::RazeCity { city }
         | Action::LiberateCity { city }
-        | Action::RestoreCity { city }
-        | Action::RefuseCity { city } => f(city),
+        | Action::RestoreCity { city } => f(city),
         Action::FoundReligion { city, .. } => city.as_mut().is_none_or(&mut f),
         Action::AssignSpy { spy, city } => f(spy) && f(city),
         Action::SpyMission { spy, .. }
@@ -555,10 +549,13 @@ fn visit_action_entity_ids_mut(action: &mut Action, mut f: impl FnMut(&mut u32) 
         | Action::SpyEscape { spy, .. } => f(spy),
         Action::AcceptDeal { deal } | Action::RejectDeal { deal } => f(deal),
         Action::CallSpecialSession { request } => f(request),
-        Action::PeaceTerms { offer, request, .. } | Action::Trade { offer, request, .. } => {
+        Action::Trade { offer, request, .. } => {
             visit_deal_city_ids_mut(offer, &mut f) && visit_deal_city_ids_mut(request, &mut f)
         }
         Action::FoundCorporation { .. }
+        | Action::Upgrade { .. }
+        | Action::RefuseCity { .. }
+        | Action::PeaceTerms { .. }
         | Action::Research { .. }
         | Action::Civic { .. }
         | Action::DeclareWar { .. }
