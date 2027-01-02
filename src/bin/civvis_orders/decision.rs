@@ -16,6 +16,8 @@ use super::board_note::{BeforeTurn, Note};
 use super::planned_actions::Crossed;
 use super::*;
 
+#[path = "decision/creator.rs"]
+mod creator;
 #[path = "decision/incoming_peace.rs"]
 mod incoming_peace;
 #[cfg(any(target_arch = "wasm32", test))]
@@ -128,6 +130,9 @@ fn play_turn<'a>(
     turn.keep_the_sequence();
     turn.evacuate_writings();
     turn.pass_great_people();
+    if let Some(note) = creator::append(turn.ai, &turn.mirror.game, state, &mut turn.orders) {
+        turn.notes.push(note);
+    }
     if corporation::enabled(state) {
         corporation::reserve_offer(&mut turn.orders);
     }
