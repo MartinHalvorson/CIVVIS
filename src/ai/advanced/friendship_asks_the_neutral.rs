@@ -81,6 +81,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         other: usize,
+        pact_just_ended: bool,
     ) -> Option<&'static str> {
         let retry = self
             .embattled_friendship_retry(g, pid, other)
@@ -97,7 +98,10 @@ impl AdvancedAi {
             return Some("friendship-asks-the-neutral: our Gold gift goes first");
         }
         // A new peace does not last until the frame after our Delegation.
-        if self.peace_is_new(g, pid, other) {
+        // Nor does a pact that has just run out: of 16 partners in the 18 filmed
+        // Series 5 games that waited for our Delegation then, none was asked in
+        // the next five turns and nine were at war with us within twenty.
+        if pact_just_ended || self.peace_is_new(g, pid, other) {
             return None;
         }
         // The friendship step runs before the mission step of the same pass,

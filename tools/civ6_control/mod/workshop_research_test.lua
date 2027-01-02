@@ -1036,6 +1036,13 @@ do
         follows({WOOD, WOOD, tile}, closure({ID.SHIPBUILDING, ID.WRITING, ID.HORSEBACK_RIDING, ID.MASONRY, ID.BRONZE_WORKING, ID.THE_WHEEL, ID.IRRIGATION}),
             "CURRENCY", "not a forest for a Lumber Mill")
     end
+    -- An unrevealed deposit under a forest does not hide the woods from Lumber Mill planning; once revealed, it does.
+    follows({WOOD, WOOD, {feature = "FOREST", resource = "OIL"}}, riders, "CONSTRUCTION", "hidden Oil under a forest still counts as woods")
+    follows({WOOD, WOOD, {feature = "FOREST", resource = "IRON"}},
+        closure({ID.SHIPBUILDING, ID.WRITING, ID.HORSEBACK_RIDING, ID.MASONRY, ID.THE_WHEEL}),
+        "CONSTRUCTION", "hidden Iron under a forest still counts as woods")
+    follows({WOOD, WOOD, {feature = "FOREST", resource = "IRON"}}, riders,
+        "CURRENCY", "revealed Iron under a forest blocks a Lumber Mill")
     assert(NAME[turnGS(-1, riders, {land = {WOOD, WOOD, WOOD}, mode = "moonshot", science = 999}).now] == "CURRENCY", "not for one that is not behind")
     riders[ID.CONSTRUCTION] = true
     follows({WOOD, WOOD, WOOD}, riders, "CURRENCY", "it knows how")

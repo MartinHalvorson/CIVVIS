@@ -39,7 +39,7 @@ class SupervisorLiveScreenRefillTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def run_boundary(self, **env: str) -> tuple[int, dict[str, str], str]:
+    def run_boundary(self, *, repo: Path = ROOT, **env: str) -> tuple[int, dict[str, str], str]:
         script = (
             f'SUP={str(self.sup_log)!r}\n'
             'say() { print -r -- "LOG $*" }\n'
@@ -59,7 +59,7 @@ class SupervisorLiveScreenRefillTests(unittest.TestCase):
         run_env["HOME"] = str(self.home)
         run_env.update(env)
         done = subprocess.run(
-            ["zsh", str(driver), str(ROOT)],
+            ["zsh", str(driver), str(repo)],
             capture_output=True,
             text=True,
             timeout=60,
@@ -76,13 +76,58 @@ class SupervisorLiveScreenRefillTests(unittest.TestCase):
                 values[key] = val
         return done.returncode, values, "\n".join(logs)
 
-    def test_default_off_does_not_create_or_modify_slot_file(self) -> None:
+    def test_default_off_does_not_create_or_modify_slot_file_and_falls_back_to_repo_slot(self) -> None:
         slot = self.home / ".civvis-live-screen-gene"
+        expected_repo_slot = (ROOT / "deploy" / "live-screen-slot.txt").read_text(encoding="utf-8").strip()
         rc, got, logs = self.run_boundary()
         self.assertEqual(rc, 0)
         self.assertFalse(slot.exists())
-        self.assertEqual(got["SCREEN_GENE"], "")
-        self.assertIn("LIVE SCREEN SLOT IDLE", logs)
+        self.assertEqual(got["SCREEN_GENE"], expected_repo_slot)
+        self.assertEqual(len(got["SCREEN_GENE"].split(",")), 4)
+        self.assertEqual(got["SCREEN_SOURCE"], "repo:deploy/live-screen-slot.txt")
+        self.assertEqual(got["SCREEN_ARGS"], f"--screen-gene {expected_repo_slot}")
+        self.assertNotIn("LIVE SCREEN SLOT IDLE", logs)
+
+        # An empty local slot file also falls through cleanly to the repo list.
+        slot.write_text("", encoding="utf-8")
+        rc_empty, got_empty, logs_empty = self.run_boundary()
+        self.assertEqual(rc_empty, 0)
+        self.assertEqual(slot.read_text(encoding="utf-8"), "")
+        self.assertEqual(got_empty["SCREEN_GENE"], expected_repo_slot)
+        self.assertEqual(got_empty["SCREEN_SOURCE"], "repo:deploy/live-screen-slot.txt")
+        self.assertNotIn("LIVE SCREEN SLOT IDLE", logs_empty)
+
+        # A non-empty local slot file overrides the repo default.
+        slot.write_text("settle-sooner\n", encoding="utf-8")
+        rc_local, got_local, logs_local = self.run_boundary()
+        self.assertEqual(rc_local, 0)
+        self.assertEqual(got_local["SCREEN_GENE"], "settle-sooner")
+        self.assertEqual(got_local["SCREEN_SOURCE"], f"file:{slot}")
+        self.assertNotIn("LIVE SCREEN SLOT IDLE", logs_local)
+
+        # Explicit CIVVIS_SCREEN_GENE_FILE=/dev/null opts out of the repo fallback.
+        slot.unlink()
+        rc_null, got_null, logs_null = self.run_boundary(CIVVIS_SCREEN_GENE_FILE="/dev/null")
+        self.assertEqual(rc_null, 0)
+        self.assertEqual(got_null["SCREEN_GENE"], "")
+        self.assertEqual(got_null["SCREEN_SOURCE"], "none")
+        self.assertIn("LIVE SCREEN SLOT IDLE", logs_null)
+
+    def test_repo_without_slot_or_with_whitespace_repo_slot_reports_idle(self) -> None:
+        bare_repo = Path(self.tmp.name) / "bare-repo"
+        (bare_repo / "deploy").mkdir(parents=True)
+        rc_none, got_none, logs_none = self.run_boundary(repo=bare_repo)
+        self.assertEqual(rc_none, 0)
+        self.assertEqual(got_none["SCREEN_GENE"], "")
+        self.assertEqual(got_none["SCREEN_SOURCE"], "none")
+        self.assertIn("LIVE SCREEN SLOT IDLE: no gene is named", logs_none)
+
+        (bare_repo / "deploy" / "live-screen-slot.txt").write_text("alpha-one, beta-two\n", encoding="utf-8")
+        rc_ws, got_ws, logs_ws = self.run_boundary(repo=bare_repo)
+        self.assertEqual(rc_ws, 0)
+        self.assertEqual(got_ws["SCREEN_GENE"], "")
+        self.assertEqual(got_ws["SCREEN_SOURCE"], "none")
+        self.assertIn("LIVE SCREEN SLOT IDLE: screen-gene file contains whitespace", logs_ws)
 
     def test_opt_in_env_replenishes_empty_and_underfilled_slots_to_four_orthogonal_rules(self) -> None:
         slot = self.home / ".civvis-live-screen-gene"

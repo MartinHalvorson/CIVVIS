@@ -230,7 +230,7 @@ impl Market {
 }
 
 #[derive(Clone)]
-pub(super) struct Notes(Sender<Choice>);
+pub struct Notes(Sender<Choice>);
 pub(super) struct Review(Receiver<Choice>);
 
 fn policy(g: &Game, pid: usize) -> Option<&'static str> {

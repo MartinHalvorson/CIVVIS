@@ -56,10 +56,12 @@ local launches = {"PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_LAUNCH_MOON_LANDING
     "PROJECT_LAUNCH_EXOPLANET_EXPEDITION"}
 function figures(player, own)
     local stats, treasury = read(player, "GetStats"), read(player, "GetTreasury")
-    local cities, production = 0, 0
-    for _, city in player:GetCities():Members() do
-        cities = cities + 1
-        if own then production = production + read(city, "GetYield", 0, YieldTypes.PRODUCTION) end
+    local cities, production, held = 0, 0, read(player, "GetCities")
+    if held then
+        for _, city in held:Members() do
+            cities = cities + 1
+            if own then production = production + read(city, "GetYield", 0, YieldTypes.PRODUCTION) end
+        end
     end
     local told = {read(player, "GetScore", 0), read(stats, "GetMilitaryStrength", 0), cities,
         read(stats, "GetNumTechsResearched", 0), production,
@@ -204,34 +206,28 @@ function playsLike(seat, turn)
     return rating
 end
 
--- What each living player's rating and figures are worth against the others'.
--- `bare` leaves out the ratings and who plays to win: the board alone.
-local function worth(seats, weights, turn, bare)
-    local phase, count, rows, mean = turn / (turn + model.halfWay), 0, {}, {}
+-- What each living player's rating and figures are worth, the figures by how far
+-- they are above an empire that has nothing. A rival nobody has met yet is taken
+-- to be as strong as the met ones are on average. The fallen among those count
+-- with nothing left, so that no fall makes the others look stronger.
+local function worth(seats, weights, turn)
+    local phase, w, boards, met, sum = turn / (turn + model.halfWay), {}, {}, 0, 0
+    for i, value in ipairs(weights[1]) do w[i] = (1 - phase) * value + phase * weights[2][i] end
     for n, seat in ipairs(seats) do
-        if seat.alive then
-            local row = {bare and 0 or seat.elo / perLogit}
-            for i, value in ipairs(seat.told) do
-                if i ~= 5 then row[#row+1] = value end
+        if n == 1 or seat.met then
+            local board = 0
+            for i, value in ipairs(seat.alive and seat.told or {}) do
+                -- Production is private, so it has no weight.
+                if i ~= 5 then board = board + (value - math.log(model.floors[i] or 1)) * w[i < 5 and i + 1 or i] end
             end
-            rows[n], count = row, count + 1
-            for i, value in ipairs(row) do mean[i] = (mean[i] or 0) + value end
+            boards[n] = board
+            if n > 1 then met, sum = met + 1, sum + math.exp(board) end
         end
     end
     local out = {}
     for n, seat in ipairs(seats) do
-        local row, sum = rows[n], 0
-        if row then
-            for i, value in ipairs(row) do
-                sum = sum + (value - mean[i] / count) * ((1 - phase) * weights[1][i] + phase * weights[2][i])
-            end
-            if seat.plays and not bare then
-                for i, value in ipairs({1, math.log(#seats - 1)}) do
-                    sum = sum + value * ((1 - phase) * weights[1][#row+i] + phase * weights[2][#row+i])
-                end
-            end
-        end
-        out[n] = row and sum or -1e6
+        out[n] = seat.alive and (boards[n] or math.log(sum / met)) + seat.elo / perLogit * w[1]
+            + (seat.plays and w[12] + w[13] * math.log(#seats - 1) or 0) or -1e6
     end
     return out
 end
@@ -287,12 +283,13 @@ local function moved(above, chance0, stands0, chance, stands)
 end
 
 -- `seats` has the player first. `result` is nil while the game goes on, else
--- true for a win. A board nobody can be compared on leaves the rating the
--- player's own empire suggests. `factor` is how much longer than an Online
--- game this one is.
+-- true for a win. The end leaves exactly what the page said it would: nothing
+-- more is known of a loser's place. A board nobody can be compared on leaves the
+-- rating the player's own empire suggests, and a loss there is the last place.
+-- `factor` is how much longer than an Online game this one is.
 function reading(seats, turn, result, factor)
     local controller, part = reference(#seats)
-    local me, level, faced, alive, best, field = seats[1], 0, 0, 0, 0, 0
+    local me, level, met, unmet, best, field = seats[1], 0, 0, 0, 0, 0
     for i = 2, #seats do
         local rival = seats[i]
         -- Count the controller in Elo expectations and the victory floor.
@@ -304,10 +301,7 @@ function reading(seats, turn, result, factor)
         -- Nothing is known of an empire in a late start. Take it for one at
         -- its rivals' difficulty, not for as good as CIVVIS: it may have lost.
         level = level + rival.elo / (#seats - 1)
-        if rival.alive then
-            alive = alive + 1
-            if rival.met then faced = faced + 1 end
-        end
+        if rival.met then met = met + 1 elseif rival.alive then unmet = unmet + 1 end
     end
     local own = me.told and performance(me.told, turn, controller, part, field) or level
     local flat, scaled = {}, {}
@@ -320,27 +314,22 @@ function reading(seats, turn, result, factor)
         if not seats[i].alive then flat[i], scaled[i] = -1e6, -1e6 end
     end
     local chance, stands = chances(flat), ahead(scaled)
-    if me.told and faced > 0 then
+    if me.told and met > 0 then
         -- One besieged neighbour says little about the rest of the field.
         -- Fall back on the remaining seats' own ratings in proportion to how
-        -- many are unknown. A visible expedition counts in both: seeing one
-        -- does not reveal anything about the unknown seats.
+        -- many are unknown. One who was met and has fallen is known. A visible
+        -- expedition counts in both: seeing one does not reveal anything about
+        -- the unknown seats.
         local due = arriving(seats, factor or 1)
-        local ramp = faced / alive * math.min(1, math.max(0, (turn - 1) / model.ramp))
+        local ramp = met / (met + unmet) * math.min(1, math.max(0, (turn - 1) / model.ramp))
         me.elo = playsLike(me.told, turn)
         chance = ramp * chances(worth(seats, model.win, turn), due) + (1 - ramp) * chances(flat, due)
         stands = ramp * ahead(worth(seats, model.order, turn), due) + (1 - ramp) * ahead(scaled, due)
-    end
-    if result ~= nil then
-        chance, stands = result and 1 or 0, result and 1 or 0
-        if not result and me.told and faced > 0 then
-            -- The losers finish in the order of how close to winning each was.
-            local final = worth(seats, model.win, turn, true)
-            for i, seat in ipairs(seats) do final[i] = (seat.won and 1e6 or final[i]) * 1e6 end
-            stands = ahead(final)
-        end
+    elseif result == false then
+        chance, stands = 0, 0
     end
     local change, win, loss = moved(best - own, chance0, stands0, chance, stands)
+    if result ~= nil then change = result and win or loss end
     return own + change, own + win, own + loss, own, chance
 end
 
@@ -445,12 +434,12 @@ function person()
 end
 
 -- The table as the player knows it: them first, then each original rival.
--- A rival not met yet counts as the mean of the met ones. Nothing for a
--- team game, for other people or for a difficulty nobody confirmed.
-local function seated(player, winner, told)
+-- Nothing for a team game, for other people or for a difficulty nobody
+-- confirmed.
+local function seated(player, told)
     local mine, diplo = side(player), read(player, "GetDiplomacy")
-    local seats = {{alive=player:IsAlive(), plays=true, told=told, won=winner == mine}}
-    local teams, met, low, high = {[mine]=true}, 0, 8, 4
+    local seats = {{alive=true, plays=true, told=told}}
+    local teams, met, known, low, high = {[mine]=true}, 0, 0, 8, 4
     for _, other in ipairs(originalMajors()) do
         local id, team = other:GetID(), side(other)
         if id ~= player:GetID() then
@@ -461,29 +450,22 @@ local function seated(player, winner, told)
             level = math.max(4, math.min(8, level))
             low, high = math.min(low, level), math.max(high, level)
             -- CIVVIS plays to win as a person does. Civ VI's own AI does not,
-            -- nor does it with our priorities: in Hot Seat, online, or when
+            -- nor does it with CIVVIS's priorities: in Hot Seat, online, or when
             -- the engine could not load.
-            local seat = {alive=other:IsAlive(), elo=ladder[level], won=winner == team, plays=appSeat(id)}
-            seat.met = seat.alive and read(diplo, "HasMet", false, id) == true
+            local seat = {alive=other:IsAlive(), elo=ladder[level], plays=appSeat(id)}
+            seat.met = read(diplo, "HasMet", false, id) == true
             if told and seat.met then
-                seat.told = figures(other)
-                met = met + 1
+                known = known + 1
+                if seat.alive then
+                    seat.told = figures(other)
+                    met = met + 1
+                end
             end
             seats[#seats+1] = seat
         end
     end
     if #seats == 1 then return end
-    for i = 1, told and #told or 0 do
-        local mean = 0
-        for n = 2, #seats do if seats[n].met then mean = mean + seats[n].told[i] / met end end
-        for n = 2, #seats do
-            if not seats[n].met then
-                seats[n].told = seats[n].told or {}
-                seats[n].told[i] = mean
-            end
-        end
-    end
-    return seats, low == high and bonusNames[low] or bonusNames[low] .. " to " .. bonusNames[high], met
+    return seats, low == high and bonusNames[low] or bonusNames[low] .. " to " .. bonusNames[high], met, known
 end
 
 local finals = {}
@@ -504,6 +486,9 @@ function elo.page(id, winner, defeated)
     local score = read(player, "GetScore")
     local science = read(read(player, "GetTechs"), "GetScienceYield")
     local culture = read(read(player, "GetCulture"), "GetCultureYield")
+    -- What cannot be read of a player out of the game is nothing. Without it
+    -- the estimate would start from the rivals' level, and a fall could pay.
+    if defeated or not player:IsAlive() then score, science, culture = score or 0, science or 0, culture or 0 end
     local page = {"Your Elo", "Turn " .. turn .. "    /    Provisional    /    This game only", elo=true}
     local first = benchmarks[1][1]
     local told
@@ -517,7 +502,7 @@ function elo.page(id, winner, defeated)
         page.caption = games .. " recorded games    /    Prince 1000    /    Deity 1944"
     end
     if not page.you and not finished then return end
-    local seats, scale, met = seated(player, winner, told)
+    local seats, scale, met, known = seated(player, told)
     if finished then
         local won = winner ~= nil and winner == side(player)
         page.tip = "Bonus levels use the Prince to Deity scale. CIVVIS control is rated separately.[NEWLINE]Stays offline and is never uploaded."
@@ -552,7 +537,7 @@ function elo.page(id, winner, defeated)
     page[1] = "Your Elo    " .. page.rating
     if page.early then page[2] = "Turn " .. turn .. "    /    Early estimate    /    Small sample" end
     local stakes = not seats and "Your empire only, without the result."
-        or met == 0 and "No living opponent to compare with yet."
+        or known == 0 and "No living opponent to compare with yet."
         or "A win makes it " .. rounded(win) .. ", a loss from here " .. rounded(loss) .. "."
     page[3] = comparison(page.rating) .. " " .. stakes .. " " .. strongest(page)
     if seats then

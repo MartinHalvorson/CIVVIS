@@ -1278,7 +1278,10 @@ impl AdvancedAi {
             }
         }
         if owns(goals.opening_archery) {
-            return Some(format!("the first range-two defender is needed against nearby barbarians; unlock {} before the economic beeline", plain(goal)));
+            return Some(format!(
+                "unlock {} for the first range-two defender before continuing economic research",
+                plain(goal)
+            ));
         }
         if owns(goals.border_masonry) {
             if let Some(reason) = self.border_masonry_research_reason(g, pid) {

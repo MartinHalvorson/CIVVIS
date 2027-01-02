@@ -2544,6 +2544,12 @@ function playerNuclearStockpile(player) {
 function playerHudColumnExists(column) {
   return Boolean(column) && (!column.exists || column.exists());
 }
+// Whoever is playing sees the world through their own civilization and no other
+// (operator, 2027-01-01: "while I am playing civ i should not be able to watch as
+// the other civs"). The engine says who that is (`seat_being_played` in
+// src/server.rs), here and beside a Civilization VI game, and turns the view down.
+// The Watch-as column is the standings' war mark too, so it stays as that alone.
+function mayWatch() { return !state?.own_seat_only; }
 
 // The columns the viewer has asked for, whether or not the panel can seat them.
 function wantedPlayerHudColumns() {
@@ -2975,10 +2981,11 @@ function playerHudColumnHead(column, _at, shown) {
   // Keeping it in the column makes that relationship visible, while the
   // pressed state says when the full spectator view is already active.
   if (column.key === "watch") {
+    if (!mayWatch()) return `<span class="hud-head-cell hud-head-identity hud-head-war" ${attrs} title="Who is at war">WAR</span>`;
     return `<span class="hud-head-cell hud-head-identity hud-head-watch" ${attrs}>` +
       `<button type="button" class="spectator-view-link" data-hud-action="spectator" ` +
       `aria-pressed="${state.view_player === null || state.view_player === undefined}" ` +
-      `title="${SPEC ? "Global view · see everyone with full map visibility" : "Stop playing and watch · a Civ AI takes your place, and you see the whole map"}" ` +
+      `title="${SPEC ? "Global view · see everyone with full map visibility" : "Leave your game and watch · you see the whole map"}" ` +
       `aria-label="Global view: see everyone with full map visibility">Global</button></span>`;
   }
   let [label, title, extra] = PLAYER_HUD_HEAD_LABELS[column.key];
@@ -3578,13 +3585,14 @@ function renderHudColumnList() {
   const list = document.getElementById("hud-column-list");
   if (!list) return;
   list.innerHTML = playerHudColumnOrder.map(key => {
-    const column = PLAYER_HUD_COLUMN_BY_KEY.get(key);
+    let column = PLAYER_HUD_COLUMN_BY_KEY.get(key);
     if (!playerHudColumnExists(column)) return "";
+    if (key === "watch" && !mayWatch()) column = {...column, label:"War"};
     const locked = PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has(key);
     const checked = locked || !playerHudHiddenColumns.has(key);
     const title = locked
       ? `The ${column.label} column is always shown${key === "nukes" ? " while Last civ standing is chosen"
-        : ": its button turns red while that civilization is at war"} · drag to reorder`
+        : `: ${mayWatch() ? "its button turns" : "it is"} red while that civilization is at war`} · drag to reorder`
       : `${checked ? "Uncheck to remove" : "Check to show"} the ${column.label} column · drag to reorder`;
     return `<div class="hud-column-item${checked ? "" : " hidden-col"}" draggable="true" data-hud-column-item="${key}">` +
       `<span class="hud-column-grip" aria-hidden="true">⠿</span>` +
@@ -3600,7 +3608,7 @@ function renderHudColumnList() {
 let playerHudExistingColumns = "";
 function syncHudColumnRoster() {
   const existing = PLAYER_HUD_COLUMNS.filter(playerHudColumnExists)
-    .map(column => column.key).join(",");
+    .map(column => column.key).join(",") + (mayWatch() ? "" : " own seat");
   if (existing === playerHudExistingColumns) return false;
   playerHudExistingColumns = existing;
   renderHudColumnList();
@@ -9348,6 +9356,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   if (document.getElementById("specbar").style.display !== "block") document.getElementById("specbar").style.display = "block";
   if (document.body.classList.contains("watching-sim") !== SPEC) document.body.classList.toggle("watching-sim", SPEC);
   setDisp("observer-settings", SPEC ? "block" : "none");
+  setDisp("view-player-row", mayWatch() ? "" : "none");
   if (document.getElementById("strategysec").style.display !== "block") document.getElementById("strategysec").style.display = "block";
   // Watching a battlefield, the deck drops the war and event logs — the only
   // war is the one on screen, and an arena writes no other history worth a
@@ -21766,7 +21775,7 @@ function drawSkyCaption(place, crew, alpha, note, above) {
   cx.fillStyle = "#d7e6ef";
   cx.fillText(place.name.toUpperCase(), place.x, top);
   if (note) {
-    cx.font = "650 10px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
+    cx.font = "700 10px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
     cx.strokeText(note, place.x, top + 14);
     cx.fillStyle = "#8fa6b3";
     cx.fillText(note, place.x, top + 14);
@@ -24947,15 +24956,15 @@ function drawPlanetMap() {
     } else if (scale > (cityState ? PLANET_CITY_STATE_NAME_SCALE : PLANET_MAJOR_CITY_LABEL_SCALE)) {
       const labelSize = cityState ? Math.max(9, Math.min(11, 8 * scale)) : Math.max(11, Math.min(15, 10.5 * scale));
       const labelInk = cityNameInk(city.owner, cityState ? "#d8ddd9" : "#fff4d4");
-      if (typeof drawCityStrokedText === "function") drawCityStrokedText(cx, city.name, cell.center.x, cell.center.y - r - 5, cityState ? 650 : 800, labelSize, labelInk, "#07100f", cityState ? 2.4 : 3.5, "alphabetic");
-      else { cx.font = `${cityState ? 650 : 800} ${labelSize}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`; cx.textAlign = "center"; cx.fillStyle = labelInk; cx.strokeStyle = "#07100f"; cx.lineWidth = cityState ? 2.4 : 3.5; cx.strokeText(city.name, cell.center.x, cell.center.y - r - 5); cx.fillText(city.name, cell.center.x, cell.center.y - r - 5); }
+      if (typeof drawCityStrokedText === "function") drawCityStrokedText(cx, city.name, cell.center.x, cell.center.y - r - 5, cityState ? 700 : 800, labelSize, labelInk, "#07100f", cityState ? 2.4 : 3.5, "alphabetic");
+      else { cx.font = `${cityState ? 700 : 800} ${labelSize}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`; cx.textAlign = "center"; cx.fillStyle = labelInk; cx.strokeStyle = "#07100f"; cx.lineWidth = cityState ? 2.4 : 3.5; cx.strokeText(city.name, cell.center.x, cell.center.y - r - 5); cx.fillText(city.name, cell.center.x, cell.center.y - r - 5); }
       const governor = cityGovernor(city);
       if (governor) {
         const posting = `⚑ ${governor.name}${governor.status === "established" ? "" : ` · ${governor.turns_remaining}T`}`;
         const govSize = Math.max(9, Math.min(12, 9 * scale));
         const govInk = governor.status === "disabled" ? "#f08b82" : governor.status === "establishing" ? "#8ed9ec" : "#f5d27a";
         if (typeof drawCityStrokedText === "function") drawCityStrokedText(cx, posting, cell.center.x, cell.center.y + r + 10, 750, govSize, govInk, "#07100f", 3, "alphabetic");
-        else { cx.font = `750 ${govSize}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`; cx.strokeStyle = "#07100f"; cx.lineWidth = 3; cx.strokeText(posting, cell.center.x, cell.center.y + r + 10); cx.fillStyle = govInk; cx.fillText(posting, cell.center.x, cell.center.y + r + 10); }
+        else { cx.font = `800 ${govSize}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`; cx.strokeStyle = "#07100f"; cx.lineWidth = 3; cx.strokeText(posting, cell.center.x, cell.center.y + r + 10); cx.fillStyle = govInk; cx.fillText(posting, cell.center.x, cell.center.y + r + 10); }
       }
     }
     if (cityState) cx.restore();
@@ -28236,7 +28245,7 @@ function drawPlayerHud() {
       const stats = statsByPlayer.get(p.id);
       const leads = key => playerHudSortValue(p, key, stats, rankById) === highestByStat.get(key) ? " category-leader" : "";
       const watchTitle = SPEC ? `Watch ${p.civ} through its fog of war · ${relationSummary}${agendaText}`
-        : `Stop playing and watch · a Civ AI takes your place, and you see what ${p.civ} sees`;
+        : `Leave your game and watch · you see what ${p.civ} sees`;
       const expanded = hudOpenDossiers.includes(p.id);
       // Which rows actually hold at an edge, and how they stagger, depends on
       // how tall the ribbon is right now; syncPlayerLockPins() settles that
@@ -28279,6 +28288,9 @@ function drawPlayerHud() {
               `<span class="diplomacy-identity-field"><span class="diplomacy-leader-name">${leader}</span></span>` +
               `</button>`;
           case "watch":
+            if (!mayWatch()) return atWar && p.alive
+              ? `<span class="watch-as-link war-mark" data-hud-col="watch">At war</span>`
+              : `<span class="war-mark" data-hud-col="watch" title="${escapeAttr(relation)}">–</span>`;
             return `<button class="watch-as-link" data-hud-col="watch" data-hud-action="watch" data-hud-civ="${p.id}" ` +
               `title="${escapeAttr(watchTitle)}" aria-label="Watch as ${escapeAttr(p.civ)}">Watch as</button>`;
           case "player":
@@ -28359,9 +28371,8 @@ function drawPlayerHud() {
         // so the type fitter shrank the number to make room for a mark that
         // is not even in flow. The cell is its own button and still answers
         // with the watch action the old full-width stats button carried. To
-        // somebody playing that is the end of the game (`spectatePlayer`), so
-        // there a figure opens the civilization's dossier.
-        const answers = SPEC ? "watch" : "dossier", does = SPEC ? `Watch ${p.civ}` : `${expanded ? "Close" : "Open"} the ${p.civ} dossier`;
+        // somebody playing, a figure opens the civilization's dossier.
+        const watches = SPEC && mayWatch(), answers = watches ? "watch" : "dossier", does = watches ? `Watch ${p.civ}` : `${expanded ? "Close" : "Open"} the ${p.civ} dossier`;
         return `<button class="ribbon-stat ${kind}${isLeader ? " category-leader" : ""}" data-hud-col="${kind}" ` +
           `data-hud-action="${answers}" data-hud-civ="${p.id}" ` +
           `title="${label}${marker ? " · * Founded a religion" : ""}${isLeader ? ` · Category leader${known}` : ""} · ${escapeAttr(does)}" ` +
@@ -29160,7 +29171,7 @@ function civDossier(p, rank, relation) {
     `aria-label="Move ${p.civ} dossier; use arrow keys or drag" title="Drag to move · arrow keys also move">` +
     `<span class="dossier-title" id="dossier-title-${p.id}">${p.civ} · ${p.leader || "Unknown leader"}</span>` +
     `<span class="dossier-tags">${tags}</span></div>` +
-    `<button class="dossier-btn" data-hud-action="watch" data-hud-civ="${p.id}"${SPEC ? "" : ` title="Stop playing and watch · a Civ AI takes your place"`}>◉ Watch</button>` +
+    (mayWatch() ? `<button class="dossier-btn" data-hud-action="watch" data-hud-civ="${p.id}"${SPEC ? "" : ` title="Leave your game and watch"`}>◉ Watch</button>` : "") +
     `<button class="overlay-close" type="button" data-hud-action="dossier" data-hud-civ="${p.id}" ` +
     `aria-label="Close ${p.civ} dossier" title="Close ${p.civ} dossier">✕</button></div>` +
     `<div class="civ-dossier">` + civAbilityLine(p.civ, p.leader) +
@@ -33381,8 +33392,8 @@ function drawEvents() {
 // when, what it has cost each side, and the handful of moments that decided
 // it. The engine keeps the ledger so a reload — or a second browser — reads
 // the same war the same way.
-// To somebody playing, a name goes to the capital, where they know it: to
-// watch from another civilization is to give the game up (`spectatePlayer`).
+// To somebody playing, a name goes to the capital, where they know it: they
+// watch from no other civilization (`mayWatch`).
 // A city-state's always does: nobody watches from one ("Player 7 is not a
 // major civilization", said a press on its name in the War Log).
 function warCapitalLink(id, player, suffix) {
@@ -33398,7 +33409,7 @@ function warPartyName(id) {
 }
 function warEntityLink(id, suffix = "") {
   const player = (state.players || [])[id];
-  if (player && (!SPEC || player.is_minor)) return warCapitalLink(id, player, suffix);
+  if (player && (!SPEC || !mayWatch() || player.is_minor)) return warCapitalLink(id, player, suffix);
   if (!player) return `${warPartyName(id)}${suffix}`;
   const minor = player.is_minor && !player.is_barbarian;
   const label = `${player.civ}${suffix}`;

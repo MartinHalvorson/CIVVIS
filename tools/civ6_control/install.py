@@ -115,7 +115,8 @@ def lua_value(value) -> str:
 # 16 KB of that the same day, so its local variables have short names too: 35 KB.
 # On 2026-12-30 about 1 KB was left, and semicolons went that Lua does not need: 8 KB.
 # That was used up the same day, so globals that only the agent names have short names
-# as well (`agent_globals`): 13 KB.
+# as well (`agent_globals`): 13 KB. On 2027-01-01 there were 98 bytes left, and the
+# functions in its own tables followed (`agent_functions`): 15 KB.
 LUA_SIZE_KNOWN_GOOD = 1_046_538
 _LONG_BRACKET = re.compile(r"\[=*\[")
 # Consume complete short strings, then trailing comments, before considering
@@ -184,32 +185,55 @@ AGENT_NAME_LETTERS = 3
 # recorder (tools/workshop_dispatch.py). Its trace is inserted after packing.
 # solo.py asks for `CivvisSettleTurn` by name, and tests that run the finished package
 # for the others (`check_handoffs` in workshop_upload.py, test_civ6_solo_embedded.py).
+# The last three are functions of the agent's own tables that such tests call or look for.
 AGENT_NAMES_KEPT = frozenset({"applyOrders", "player", "pid", "turn", "rows", "awaiting", "cfg",
                               "CivvisSettleTurn", "CivvisApplyOrder", "CivvisOrdersReady",
-                              "CivvisFetchOrders", "CivvisCongressRacer", "CivvisTiles", "CivvisPolicy"})
+                              "CivvisFetchOrders", "CivvisCongressRacer", "CivvisTiles", "CivvisPolicy",
+                              "settleDeck", "leadSociety", "noteStrike"})
 
 
 _LUA_WORD = re.compile(r"[A-Za-z_]\w*")
 
 
-def agent_globals(source: str) -> frozenset[str]:
-    """Globals that the agent sets and nothing else names, not even one of its strings.
+def _named_around(source: str) -> set[str]:
+    """Every word in the agent's strings and in the other scripts and tables of the mod.
 
     Only the mod's folder is searched: the desktop app carries all of it, so its agent
     gets the same names. What a tool writes into Lua itself is in `AGENT_NAMES_KEPT`,
     which test_civ6_lua_names.py checks.
     """
-    own = set(re.findall(r"^(?:function )?(Civvis\w+)(?: *=[^=]| *\()", source, re.MULTILINE))
     around = lua_names.strings(source)
     around += [path.read_text(encoding="utf-8", errors="replace") for path in sorted(MOD_SOURCE.iterdir())
                if path.suffix in {".lua", ".sql", ".xml"} and not path.name.endswith("_test.lua")
                and path.name != "CivvisControlAgent.lua"]
-    return frozenset(own.difference(*map(_LUA_WORD.findall, around)))
+    return set().union(*map(_LUA_WORD.findall, around))
+
+
+def agent_globals(source: str) -> frozenset[str]:
+    """Globals that the agent sets and nothing else names, not even one of its strings."""
+    own = set(re.findall(r"^(?:function )?(Civvis\w+)(?: *=[^=]| *\()", source, re.MULTILINE))
+    return frozenset(own - _named_around(source))
+
+
+def agent_functions(source: str) -> frozenset[str]:
+    """Functions in the agent's own tables that nothing else names: `CivvisQueue.pendingCount`.
+
+    No grammar tells a field of the agent's from one of Civ VI's. So each place that names
+    it must take it from a table called `Civvis...`, or from a local variable that stands
+    for one (`local q = CivvisQueue`). One other place, or a table's key, and it stays.
+    """
+    own = set(re.findall(r"\bCivvis\w+\.(\w+) *= *function\b", source))
+    own.update(re.findall(r"\bfunction Civvis\w+[.:](\w+)", source))
+    tables = set(re.findall(r"\blocal (\w+) *= *Civvis\w+ *;", source))
+    other = {name for name, table in lua_names.fields(source)
+             if not table.startswith("Civvis") and table not in tables}
+    return frozenset(own - other - _named_around(source))
 
 
 @functools.lru_cache(maxsize=1)
 def _short_agent(source: str) -> tuple[str, dict[str, str]]:
-    code, names = lua_names.short_names(source, AGENT_NAME_LETTERS, AGENT_NAMES_KEPT, agent_globals(source))
+    code, names = lua_names.short_names(source, AGENT_NAME_LETTERS, AGENT_NAMES_KEPT,
+                                        agent_globals(source), agent_functions(source))
     return installed_lua(code, compact=True), names
 
 

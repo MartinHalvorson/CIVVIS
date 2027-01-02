@@ -39,14 +39,17 @@ local function pantheon(faith, land, more)
     local plots, chosen = {}, nil
     for i, tile in ipairs(land or {}) do
         local function of(tab, name) return name and tab[name].Index or -1 end
-        plots[i] = {GetIndex = constant(i), GetOwner = constant(tile.owner or 1), GetFeatureType = constant(of(info.Features, tile.feature)),
+        plots[i] = {GetIndex = constant(i), GetX = constant(i), GetY = constant(0), GetOwner = constant(tile.owner or 1),
+            GetFeatureType = constant(of(info.Features, tile.feature)),
             GetTerrainType = constant(of(info.Terrains, tile.terrain or "TERRAIN_PLAINS")), GetResourceType = constant(of(info.Resources, tile.resource))}
     end
     local player = {GetID = constant(1),
         GetReligion = constant({GetPantheon = constant(more.has or -1), CanCreatePantheon = constant(not more.barred), GetFaithBalance = constant(faith)}),
         GetTechs = constant({HasTech = constant(more.iron == true)}),
+        GetCulture = constant({HasCivic = constant(more.civic ~= false)}),
         GetCities = constant({GetCount = constant(1), Members = function() return ipairs({{GetX = constant(0), GetY = constant(0)}}) end})}
-    local env = setmetatable({GameInfo = info,
+    local sight = more.hidden and {[1] = {IsRevealed = function(_, x) return not more.hidden[x] end}} or nil
+    local env = setmetatable({GameInfo = info, PlayersVisibility = sight,
         Game = {GetReligion = function()
             assert(not more.has, "nothing is asked of the game while the rival has its pantheon")
             return {IsInSomePantheon = function(_, index) return more.taken ~= nil and info.Beliefs[index].BeliefType == "BELIEF_" .. more.taken end,
@@ -69,8 +72,16 @@ info.Beliefs.BELIEF_RELIGIOUS_SETTLEMENTS.BeliefClassType = "BELIEF_CLASS_PANTHE
 local function tiles(count, what) local list = {} for i = 1, count do list[i] = what end return list end
 assert(pantheon(13, tiles(3, {feature = "FEATURE_MARSH"}), FREE) == "LADY_OF_THE_REEDS_AND_MARSHES")
 assert(pantheon(13, tiles(3, {feature = "FEATURE_MARSH", owner = -1}), FREE) == "LADY_OF_THE_REEDS_AND_MARSHES", "nobody's land will be its own")
+assert(pantheon(13, tiles(3, {feature = "FEATURE_MARSH", owner = -1}), {taken = "RELIGIOUS_SETTLEMENTS", hidden = {[1] = true, [2] = true, [3] = true}}) == "FERTILITY_RITES",
+    "unrevealed unowned marshes stay hidden under fog")
 assert(pantheon(13, tiles(3, {feature = "FEATURE_MARSH", owner = 2}), FREE) == "FERTILITY_RITES", "somebody else's land does not count")
 assert(pantheon(13, tiles(3, {resource = "RESOURCE_DEER"}), FREE) == "GODDESS_OF_THE_HUNT")
+info.Civics = {CIVIC_NATURAL_HISTORY = {Index = 0}}
+info.Resources.RESOURCE_DEER.PrereqCivic = "CIVIC_NATURAL_HISTORY"
+assert(pantheon(13, tiles(3, {resource = "RESOURCE_DEER"}), {taken = "RELIGIOUS_SETTLEMENTS", civic = false}) == "FERTILITY_RITES",
+    "a civic-gated resource waits for its civic")
+assert(pantheon(13, tiles(3, {resource = "RESOURCE_DEER"}), {taken = "RELIGIOUS_SETTLEMENTS", civic = true}) == "GODDESS_OF_THE_HUNT")
+info.Resources.RESOURCE_DEER.PrereqCivic, info.Civics = nil, nil
 -- It does not know of iron before Bronze Working, and two tiles for a city are all that count.
 local ores = tiles(6, {resource = "RESOURCE_IRON"})
 assert(pantheon(13, ores, {taken = "RELIGIOUS_SETTLEMENTS"}) == "FERTILITY_RITES")

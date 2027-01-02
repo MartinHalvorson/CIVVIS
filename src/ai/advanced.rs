@@ -4873,6 +4873,10 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `culture-theaters-lead-the-campuses`: a planning Culture seat's Theater
+    /// Squares wait for no Campus. See `AdvancedAi::theaters_go_ahead` in
+    /// `advanced/culture_theater_first.rs`. Off by default.
+    culture_theaters_lead_the_campuses: bool,
     /// `claimed-holy-site-keeps-its-queue`: the production governor leaves a
     /// Religion seat's newly claimed Holy Site in the queue. See
     /// `advanced/claimed_holy_site_keeps_its_queue.rs`. Off by default.
@@ -9097,6 +9101,9 @@ pub struct AdvancedAi {
     /// See `advanced/policies/deck/spy_time.rs`. Off by default.
     spies_take_machiavellianism: bool,
     // ---- append: t-z ------------------------------------------------
+    /// The majors whose friendship ask the live bridge drops unsent, by seat.
+    /// Empty on a native board. See `advanced/refused_friendship_waits.rs`.
+    unheard_friendships: BTreeSet<usize>,
     /// `victory-clock-critical-path`: coupled Space Race critical-path DAG
     /// bottleneck scoring, scoped vanilla standing-Theater `Amphitheater` /
     /// `Broadcast Center` unblock, and conditional Culture-clock lane
@@ -12054,6 +12061,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            culture_theaters_lead_the_campuses: false,
             congress_results: BTreeMap::new(),
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,

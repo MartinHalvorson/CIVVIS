@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import math
 import tempfile
 import unittest
 from pathlib import Path
@@ -166,6 +167,208 @@ class Floor(unittest.TestCase):
         for words in ("proposed +1/-1", f"{floor.WINDOW_GAMES:,} games", floor.NOTE_READING, floor.NOTE_FORM, "On: helps (z +2.50).", "Off: hurts (z -2.50)."):
             self.assertIn(words, said)
         self.assertNotIn("on this time", said.split("No drastic change")[1])
+
+    def test_table_mix_starts_its_own_contract_epoch_and_canonicalizes_terms(self):
+        self.assertEqual(floor.table_mix_of({}), "")
+        self.assertEqual(floor.table_mix_of({"table_mix": ""}), "")
+        self.assertEqual(floor.table_mix_of({"table_mix": " standard:30 , cpl:70 , "}), "cpl:70,standard:30")
+        self.assertEqual(floor.contract_of({}), floor.contract_of({"native_competitions": False}))
+        self.assertNotEqual(floor.contract_of({}), floor.contract_of({"native_competitions": True}))
+        base = {"player_contract": "observed-player-v1", "target_mix": "civvis,score", "native_competitions": True}
+        self.assertNotEqual(floor.contract_of(base), floor.contract_of({**base, "table_mix": "cpl:70,standard:30"}))
+        self.assertEqual(
+            floor.contract_of({**base, "table_mix": "cpl:70,standard:30"}),
+            floor.contract_of({**base, "table_mix": "standard:30, cpl:70"}),
+        )
+        with tempfile.TemporaryDirectory() as made:
+            folder = Path(made)
+            for name, games, mix, contested in (
+                    ("2026-12-27-standard-continuous-60000-total-seats-20261227T080000Z-0000", 10_000, "", False),
+                    ("2026-12-28-standard-continuous-60000-total-seats-20261228T080000Z-1111", 10_000, "", True),
+                    ("2026-12-30-standard-continuous-88000-total-seats-20261230T080000Z-2222", 10_000, "standard:30, cpl:70", True),
+                    ("2027-01-01-standard-continuous-88000-total-seats-20270101T080000Z-3333", 10_000, "cpl:70,standard:30", True)):
+                profile = {**base, "native_competitions": contested}
+                if mix:
+                    profile["table_mix"] = mix
+                (folder / f"{name}.json").write_text(
+                    json.dumps({"games": games, "profile": profile}), encoding="utf-8")
+            like = {"profile": {**base, "table_mix": "cpl:70,standard:30"}}
+            found = list(floor.published_reports(folder, like))
+            self.assertEqual(len(found), 2)
+            # Standard-table mask readers may span `table_mix` cuts while still checking the other three legs.
+            self.assertEqual(len(list(floor.published_reports(folder, like, same_table_mix=False))), 3)
+
+    def test_adjusted_ols_readings_remove_sibling_cannibalization_with_clean_fallbacks(self):
+        # Marginal win_delta_pp is negative from incumbent cannibalization, while joint-OLS adjusted_pp clears.
+        cannibalized = {
+            "games": floor.WINDOW_GAMES,
+            "genes": [
+                {"tag": "g", "win_delta_pp": 0.90, "win_se_pp": 0.10, "adjusted_pp": 0.15, "adjusted_se_pp": 0.11},
+                {"tag": "g-2", "win_delta_pp": -0.25, "win_se_pp": 0.12, "adjusted_pp": 0.36, "adjusted_se_pp": 0.12},
+            ],
+        }
+        self.assertEqual(decide({"g"}, {"g-2"}, [cannibalized], [("g", "g-2")])[0], {"g-2"})
+        # Zero adjusted_pp is preserved (never skipped as falsy), and missing adjusted_se_pp falls back to win_se_pp.
+        self.assertEqual(
+            floor.row_reading({"adjusted_pp": 0.0, "adjusted_se_pp": None, "win_delta_pp": 5.0, "win_se_pp": 0.4}, floor.WIN_FIELDS),
+            (0.0, 0.4),
+        )
+        self.assertEqual(
+            floor.row_reading({"adjusted_pp": 0.8, "adjusted_se_pp": 0.0, "win_se_pp": 0.25}, floor.WIN_FIELDS),
+            (0.8, 0.25),
+        )
+        self.assertIsNone(
+            floor.row_reading({"adjusted_pp": 0.8, "adjusted_se_pp": 0.0, "win_se_pp": -0.1}, floor.WIN_FIELDS)
+        )
+        self.assertEqual(
+            floor.row_reading({"adjusted_pp": None, "win_delta_pp": -0.6, "win_se_pp": 0.3}, floor.WIN_FIELDS),
+            (-0.6, 0.3),
+        )
+        # North-star mask rows carry marginal contrasts only and fall back cleanly; adjusted_pp overrides when present.
+        masked = report({"up": 3.0}, star={"up": -2.5})
+        self.assertEqual(decide(set(), {"up"}, [masked])[1]["held_star"], ["up"])
+        masked["genes_by_mask"][floor.NORTH_STAR_MASK]["genes"][0].update(adjusted_pp=0.5, adjusted_se_pp=0.5)
+        self.assertEqual(decide(set(), {"up"}, [masked])[0], {"up"})
+
+    def test_finish_placement_supersedes_score_share_bloat_and_scales_partial_windows(self):
+        # Fast-victory gene: wins lean positive (z +1.70), score share is negative, finish placement is strong.
+        legacy = {
+            "games": floor.WINDOW_GAMES,
+            "genes": [{
+                "tag": "rush", "adjusted_pp": 0.34, "adjusted_se_pp": 0.20,
+                "share_delta_pp": -0.12, "share_se_pp": 0.02,
+            }],
+        }
+        self.assertEqual(decide(set(), {"rush"}, [legacy])[0], set())
+        modern = json.loads(json.dumps(legacy))
+        modern["genes"][0].update(adjusted_finish_pp=1.20, adjusted_finish_se_pp=0.22)
+        self.assertEqual(decide(set(), {"rush"}, [modern])[0], {"rush"})
+        # Fallback to marginal finish_delta_pp / finish_se_pp when adjusted_finish_pp is absent.
+        marginal_finish = json.loads(json.dumps(legacy))
+        marginal_finish["genes"][0].update(finish_delta_pp=1.20, finish_se_pp=0.22)
+        self.assertEqual(decide(set(), {"rush"}, [marginal_finish])[0], {"rush"})
+        # Structural gap floor holds even as finish SE approaches zero, and finite finish SE uses scaled**2.
+        self.assertGreater(
+            floor.together((0.0, 5.0), (0.0, 1e-6), floor.WIN_PER_FINISH, floor.FINISH_GAP_PP, floor.FINISH_CORRELATION)[1],
+            0.99 * floor.FINISH_GAP_PP,
+        )
+        eff_fin, se_fin = floor.together((0.40, 0.20), (1.00, 0.40), 0.5, 0.15, 0.55)
+        w_expected = (0.04 - 0.55 * 0.20 * 0.20) / (0.04 + (0.04 + 0.0225) - 2.0 * 0.55 * 0.20 * 0.20)
+        self.assertAlmostEqual(eff_fin, (1.0 - w_expected) * 0.40 + w_expected * 0.50, places=9)
+        self.assertAlmostEqual(
+            se_fin,
+            math.sqrt((1.0 - w_expected) ** 2 * 0.04 + w_expected ** 2 * 0.0625 + 2.0 * w_expected * (1.0 - w_expected) * 0.022),
+            places=9,
+        )
+        # Transition window: 3 legacy reports + 1 modern finish report scales win-finish correlation by 1/sqrt(4) = 0.5.
+        w_row = {"tag": "g", "adjusted_pp": 0.4, "adjusted_se_pp": 0.5}
+        f_row = {**w_row, "adjusted_finish_pp": 0.8, "adjusted_finish_se_pp": 0.5}
+        mixed = [{"games": 10_000, "genes": [f_row]}] + [{"games": 10_000, "genes": [dict(w_row)]} for _ in range(3)]
+        win_pool = floor.preferred_readings(mixed, floor.WIN_FIELDS)
+        fin_pool = floor.preferred_readings(mixed, floor.FINISH_FIELDS)
+        corr = floor.finish_correlations(mixed, win_pool, fin_pool)
+        self.assertAlmostEqual(corr["g"], floor.FINISH_CORRELATION * 0.5, places=6)
+        full = [{"games": 10_000, "genes": [f_row]}]
+        self.assertAlmostEqual(
+            floor.finish_correlations(full, floor.preferred_readings(full, floor.WIN_FIELDS),
+                                      floor.preferred_readings(full, floor.FINISH_FIELDS))["g"],
+            floor.FINISH_CORRELATION, places=6,
+        )
+
+    def test_shared_off_sibling_se_unlocks_superior_v2_without_noise_oscillation(self):
+        # 88,000 seats: g (39,600 on), g-2 (26,400 on), shared off = 22,000.
+        # Raw hypot(0.11, 0.12) = 0.1628 pp would block +0.12 pp improvement; true head-to-head SE is 0.1042 pp.
+        def family_report(v1_pp: float, v2_pp: float, v1_tag: str = "g", v2_tag: str = "g-2") -> dict:
+            return {
+                "games": floor.WINDOW_GAMES,
+                "genes": [
+                    {"tag": v1_tag, "n_on": 39_600, "n_off": 48_400, "adjusted_pp": v1_pp, "adjusted_se_pp": 0.11},
+                    {"tag": v2_tag, "n_on": 26_400, "n_off": 61_600, "adjusted_pp": v2_pp, "adjusted_se_pp": 0.12},
+                ],
+            }
+
+        self.assertEqual(decide({"g"}, {"g-2"}, [family_report(0.40, 0.52)], [("g", "g-2")])[0], {"g-2"})
+        self.assertEqual(decide({"g"}, {"g-2"}, [family_report(0.40, 0.49)], [("g", "g-2")])[0], {"g"})
+        # Symmetric key lookup when the shipping tag sorts after the challenger, and exact 1.0 * sibling_se boundary.
+        self.assertEqual(decide({"g-2"}, {"g"}, [family_report(0.52, 0.40)], [("g", "g-2")])[0], {"g"})
+        self.assertEqual(decide({"g-2"}, {"g"}, [family_report(0.49, 0.40)], [("g", "g-2")])[0], {"g-2"})
+        exact_edge = {
+            "games": floor.WINDOW_GAMES,
+            "genes": [
+                {"tag": "g", "adjusted_pp": 2.0, "adjusted_se_pp": 0.75},
+                {"tag": "g-2", "adjusted_pp": 3.25, "adjusted_se_pp": 1.0},
+            ],
+        }
+        self.assertEqual(decide({"g"}, {"g-2"}, [exact_edge], [("g", "g-2")])[0], {"g-2"})
+        # Degenerate seat counts in earlier families must continue to later valid families without breaking.
+        multi_family = {
+            "games": floor.WINDOW_GAMES,
+            "genes": [
+                {"tag": "solo", "n_on": 10, "n_off": 10, "adjusted_pp": 0.4, "adjusted_se_pp": 0.1},
+                {"tag": "no-off", "n_on": 1, "n_off": 1, "adjusted_pp": 0.40, "adjusted_se_pp": 0.11},
+                {"tag": "no-off-2", "n_on": 1, "n_off": 1, "adjusted_pp": 0.52, "adjusted_se_pp": 0.12},
+                {"tag": "bad-seats", "n_on": 0, "n_off": 5, "adjusted_pp": 0.4, "adjusted_se_pp": 0.1},
+                {"tag": "bad-seats-2", "n_on": 2, "n_off": 3, "adjusted_pp": 0.5, "adjusted_se_pp": 0.1},
+                {"tag": "half-counts", "n_on": 2, "adjusted_pp": 0.4, "adjusted_se_pp": 0.1},
+                {"tag": "half-counts-2", "n_on": 2, "n_off": 3, "adjusted_pp": 0.5, "adjusted_se_pp": 0.1},
+                {"tag": "min-seats", "n_on": 1, "n_off": 3, "adjusted_pp": 0.40, "adjusted_se_pp": 0.12},
+                {"tag": "min-seats-2", "n_on": 2, "n_off": 2, "adjusted_pp": 0.54, "adjusted_se_pp": 0.12},
+            ],
+        }
+        families = [
+            ["solo", "solo-2"], ["no-off", "no-off-2"], ["bad-seats", "bad-seats-2"],
+            ["half-counts", "half-counts-2"], ["min-seats", "min-seats-2"],
+        ]
+        win_pool = floor.preferred_readings([multi_family], floor.WIN_FIELDS)
+        corrs = floor.sibling_correlations([multi_family], win_pool, families)
+        self.assertEqual(set(corrs), {("min-seats", "min-seats-2")})
+        self.assertAlmostEqual(corrs[("min-seats", "min-seats-2")], 1.0 / math.sqrt(2.0 * 1.5), places=9)
+        self.assertEqual(decide({"no-off"}, {"no-off-2"}, [multi_family], families)[0], {"no-off"})
+        self.assertEqual(decide({"min-seats"}, {"min-seats-2"}, [multi_family], families)[0], {"min-seats-2"})
+
+    def test_propose_debiases_stage1_across_draw_rates_cannibalization_and_hysteresis(self):
+        # p=0.05 challenger with cannibalized marginal win_delta_pp=-0.30 and adjusted_pp=+0.22 (+4.125 > +3)
+        # beats hysteresis-held v1 (-0.05 -> -0.9375 >= -3).
+        batch1 = {
+            "seats": 88_000,
+            "genes": [
+                {"tag": "fam", "n_on": 39_600, "n_off": 48_400, "win_delta_pp": 0.25, "adjusted_pp": -0.05},
+                {"tag": "fam-3", "n_on": 4_400, "n_off": 83_600, "win_delta_pp": -0.30, "adjusted_pp": 0.22},
+                {"tag": "exact-on-bar", "adjusted_pp": 0.16},
+                {"tag": "above-on-bar", "adjusted_pp": 0.161},
+                {"tag": "exact-off-bar", "adjusted_pp": -0.16},
+                {"tag": "below-off-bar", "adjusted_pp": -0.161},
+                {"tag": "zero-adj", "adjusted_pp": 0.0, "win_delta_pp": 1.0},
+                {"tag": "fallback-marg", "adjusted_pp": None, "win_delta_pp": 0.20},
+                {"tag": "tie", "adjusted_pp": 0.30},
+                {"tag": "tie-2", "adjusted_pp": 0.30},
+            ],
+        }
+        all_tags = [
+            "fam", "fam-3", "exact-on-bar", "above-on-bar", "exact-off-bar", "below-off-bar",
+            "zero-adj", "fallback-marg", "unpriced-on", "unpriced-off", "tie", "tie-2",
+        ]
+        fams = [["fam", "fam-3"], ["tie", "tie-2"]]
+        prior = {"fam", "exact-off-bar", "below-off-bar", "unpriced-on"}
+        chosen = floor.propose([batch1], all_tags, fams, prior)
+        self.assertEqual(
+            chosen,
+            {"fam-3", "above-on-bar", "exact-off-bar", "fallback-marg", "unpriced-on", "tie-2"},
+        )
+        # Seat weighting across up to 3 batches; missing/zero-seat batches and the 4th batch are ignored, while 1-seat works.
+        b_small = {"seats": 20_000, "genes": [{"tag": "g", "adjusted_pp": 0.50}]}
+        b_large = {"seats": 80_000, "genes": [{"tag": "g", "adjusted_pp": 0.05}]}
+        b_zero = {"seats": 0, "genes": [{"tag": "g", "adjusted_pp": 9.0}]}
+        b_empty = {"genes": [{"tag": "g", "adjusted_pp": 9.0}]}
+        b_one = {"seats": 1, "genes": [{"tag": "one-seat", "adjusted_pp": 0.50}]}
+        b_fourth = {"seats": 999_000, "genes": [{"tag": "g", "adjusted_pp": 9.0}]}
+        # Weighted over [b_small, b_large]: (20k*0.50 + 80k*0.05)/100k = 0.14 pp -> 18.75*0.14 = 2.625 <= 3.0.
+        self.assertEqual(floor.propose([b_zero, b_small, b_large], ["g"], [], set()), set())
+        self.assertEqual(floor.propose([b_empty, b_zero, b_one], ["g", "one-seat"], [], set()), {"one-seat"})
+        self.assertEqual(floor.propose([b_small, b_large, b_large, b_fourth], ["g"], [], set()), set())
+        # Family with different qualifying averages picks the higher average even if it is v1.
+        b_v1_leads = {"seats": 50_000, "genes": [{"tag": "tie", "adjusted_pp": 0.40}, {"tag": "tie-2", "adjusted_pp": 0.25}]}
+        self.assertEqual(floor.propose([b_v1_leads], ["tie", "tie-2"], [["tie", "tie-2"]], set()), {"tie"})
 
 
 if __name__ == "__main__":

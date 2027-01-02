@@ -340,6 +340,35 @@ the mean). `tools/deity_gene_screen.py` guards against this in two ways:
      primary metric that reached `|signed_z| >= 1.5` in one block; or
    - independent block baselines drift apart by `|Welch z| >= 2.5` on a primary
      metric.
+3. **Paired map-change concordance, active-pair efficiency & discordant win sign
+   test (`--mode paired` and `--mode bundle`, single-block and multi-block):**
+   - Every paired or bundle arm records `changed_pairs`, `active_share`
+     (`changed_pairs / pairs`), `inert` (`changed_pairs == 0`), and
+     `paired_efficiency_x` (`1.0 / active_share` when `active_share > 0`, `null`
+     when `0`) in the JSON report, the main Markdown summary table (`Changed`
+     column), and each arm's detail section. `changed_pairs == 0` identifies a
+     rule that never altered a tracked outcome, metric, or turn on that baseline
+     genome; for conditional or late-game rules active on only a fraction of
+     maps, `1.0 - active_share` of map pairs cancel identically (`ON == OFF`,
+     `d_s = 0`), yielding `paired_efficiency_x` variance reduction over
+     multi-gene foldover screens where co-toggled rules perturb every map.
+   - Every paired or bundle arm also records `wins_gained` (`ON` won and `OFF`
+     lost), `wins_lost` (`OFF` won and `ON` lost), `wins_tied` (`ON` and `OFF`
+     had the same win outcome), and `win_sign_p` — the exact two-sided
+     `Binomial(wins_gained + wins_lost, 0.5)` p-value over discordant win pairs
+     (`1.0` when `wins_gained + wins_lost == 0`) — in both JSON and Markdown
+     (`Wins +/− (sign p)` column and arm concordance summary).
+4. **Foldover butterfly-spillover diagnostic (`foldover_spillover` in
+   `--mode paired-random`):**
+   - Measures `foldover_diverged_pairs` and `foldover_diverged_share` across all
+     paired block halves `(block_a, block_b)`. When at least `4` orthogonal gene
+     factors (`len(grouped_candidates) >= 4`) are co-toggled and
+     `foldover_diverged_share >= 0.85`, emits a `foldover_spillover` warning in
+     JSON and Markdown noting that co-toggled genes perturbed `X%` of map pairs
+     (removing `ON == OFF` seed cancellation for sparse or late rules, which can
+     create apparent deltas on `0%`-active inert rules) and recommending
+     `--mode paired --confirm-blocks 2` to confirm candidates or verify
+     inertness.
 
 ## What the labels are worth (2026-12-26)
 
@@ -1042,28 +1071,28 @@ This goes with losing; it does not show that saving the city would win those gam
 
 ## What stops a Religion seat at Deity, and its leader (2027-01-01)
 
-A dated study; do not update it by hand. Whole games on `deity-no-diplo`, our seat dealt Religion with its own
+A dated study; do not update it by hand. Whole games on `deity-no-diplo`, the CIVVIS seat dealt Religion with its own
 rule list, compared map by map. Every bar was written down before the games. **No single help for the
 preachers tried here is worth a rule, even free of charge. Playing as Russia is worth about 12 wins of 100.**
 
-**What one obstacle costs.** Our seat got one thing at a time for nothing, in the size the table says, on the
-same 300 maps, where the shipped play won 110 (experiment #13657, never merged: `6aee9e742a`, `7cea3e1822`,
-and `ec8e13ae06` for the later ships). A rule would be written from +15 of 100.
+**What one obstacle costs.** The seat got one thing at a time for nothing, in the size the table says, on the
+same 300 maps, where the shipped play won 110 (experiment #13657, never merged, `6aee9e742a` and `7cea3e1822`;
+`ec8e13ae06` for the later ships on its branch). A rule would be written from +15 of 100.
 
 | Given for nothing | Wins of 100 | z |
 | --- | ---: | ---: |
 | 20 more Religious Strength in religious fights, a Debater's | +13.3 | 5.3 |
-| Inquisitors take none of our pressure | +12.7 | 5.5 |
+| Inquisitors take none of its pressure | +12.7 | 5.5 |
 | Half as much pressure again from each spread | +12.7 | 5.3 |
 | 20 Faith a turn from turn 50 | +11.3 | 4.1 |
 | 2 more Movement for preachers | +8.0 | 2.9 |
 | A rival's ship that has arrived wins 20 turns later (40: +12.3) | +7.3 | 4.7 |
 | Golden Age of the Evangelists: Classical | +7.0 | 2.5 |
 | The same, Medieval and Renaissance (each alone: +2.7, +1.3) | +3.7 | 1.4 |
-| Soldiers never condemn our preachers | +3.3 | 1.3 |
-| No preacher converts our own cities | +2.0 | 1.6 |
+| Soldiers never condemn its preachers | +3.3 | 1.3 |
+| No preacher converts its own cities | +2.0 | 1.6 |
 
-The first 150 maps read 2 to 6 points too high for the large ones.
+Half the maps (150 to 299, which finished first) read higher on most helps (+14.7 against +13.3 on the first row), though slightly lower on the late-ship rows.
 
 **Two rules were tried and dropped.**
 
@@ -1087,6 +1116,65 @@ bar (+15, z 2.5). It then played 300 more new maps:
 | Six civilizations picked by lot, 48 maps each | 151 of 288 | 100 | +17.7 | 4.3 |
 
 `--seat-civ` deals other rivals than the normal draw, hence the second row; that alone is worth nothing (the
-six won 100 where the drawn ones won 115). Russia has more Faith and districts by turn 40, and a third more
-Production by turn 100: its Holy Site is cheap and its cities start with more land. All its wins were
+six won 100 where the drawn ones won 115). Russia has more Faith and districts by turn 40, and a quarter more
+Production by turn 100 (+24%, 145 against 117; +30% against the six-civilization lot, 145 against 111): its Holy Site is cheap and its cities start with more land. All its wins were
 Religious. This is simulated play; which leader a real game uses is a setting, and this changes none.
+
+## What each stage of the race to space is worth (2027-01-01)
+
+A dated study; do not update it by hand. Whole games on the live Science rule list with Diplomacy off, compared map
+by map, 8,780 in all (experiment #13660, never merged, `99ca1376bb`; the first batch ran on an earlier commit of its
+branch). Every bar was written down before the games. **No single stage of the race is worth a rule at Deity, even free
+of charge, and the kind of rival decides whether Science wins at all.**
+
+**Real games first.** Recorded six-player games with the goal Science, Emperor to Deity, 2026-12-14 to 2027-01-01,
+split by `rival_mods` in each `summary.json`:
+
+| Rivals | Games | Won by launch | Lost to a rival's launch |
+| --- | ---: | ---: | ---: |
+| Civ VI's own AI | 19 | 8 | 6 |
+| RHAI v5 | 30 | 0 | 6 |
+
+Against RHAI v5 the first war came by turn 100 in 24 of the 30. Split by rival before comparing levels or dates.
+
+**At Deity against chairs fitted to Civ VI's own AI** (the board of the Religion study above, 200 maps, 14 wins as
+shipped). A rule would be written from +15 of 100.
+
+| Given for nothing | Wins of 100 | z | Last ship leaves |
+| --- | ---: | ---: | ---: |
+| 3 more Amenities in every city from turn 40 | +10.0 | 3.9 | 7.9 turns sooner |
+| Half as much Science again after Rocketry | +3.5 | 2.1 | 2.9 |
+| 1 more Amenity | +2.5 | 1.3 | 0.1 |
+| 3 more Housing from turn 30 | +2.0 | 1.0 | 0.8 later |
+| Half as much Science again from turn 40 to Rocketry | +1.5 | 0.7 | 0.5 |
+| Spaceports and space projects built half as fast again | +1.0 | 0.7 | 3.1 |
+| The Spaceport city saves its Production for it (a rule) | -1.0 | -0.6 | 0.7 |
+
+- **The races are close.** Of 1,000 games on the same board (the leader test below) 844 were lost to a launch: in 143 the
+  seat's last ship was flying, in 217 more the Mars project was done. A turn saved is worth about 2 of 100 (an estimate from
+  those games, not a test).
+- **No stage holds the race alone.** More Science before Rocketry brings Rocketry 12.6 turns sooner and the last ship
+  half a turn. Technology and building take turns as the bottleneck after it.
+- **Slowing the first rival buys little:** the second sends its last ship a median 4 turns later.
+- **Leaders** (100 maps each, 7 wins for the one drawn): Korea 16, Maya 13, Greece and Japan 12, Russia 10, Canada 6,
+  Arabia, Babylon and Scotland 5. None reached +15.
+- ⚠ The seat makes 78 Science at turn 100 on this board; 14 real games made a median of 51. It failed its own check for
+  that, so read the order of the rows, not their size. The rivals' launch fits better (turn 187, real 195).
+
+**Against RHAI v5 (`rhai-5-live`) the economy is not enough.** 240 maps each. Deity: 1 win as shipped, 4 with 3 more
+Amenities, 15 with those, 3 Housing and half as much Science again all game. Immortal: 2, and 7, 8 and 12 with 1, 2 and
+3 more Amenities.
+
+A first batch had given the CIVVIS seat Emperor's bonuses, which makes it far stronger than the real one (240 maps, 54 of 100
+as shipped). There 3 more Amenities won +19.6, Science after Rocketry +13.3, Housing +10.0, Science before it +7.5, and
+the three Spaceport helps +0.4 to +3.3.
+
+**At Prince Science already wins 167 of 200.** An Amenity lands the ship about five turns sooner (1, 2 and 3 of them: 4.5,
+9.4 and 15.8 turns; +4.5, +2.0 and +9.5 wins of 100, only the last clear of chance). The Colosseum free on turn 60:
+7.2 turns. Built early by the seat itself: 0.7 turns and -2.0 wins, closed.
+
+**What did pay was in the real game: offers nobody heard.** Civ VI shows one leader at a time. CIVVIS asked several
+rivals at once, and the later talks often opened after the turn had ended: 457 of 913 trade asks and 19 of 178 peace and
+alliance asks were heard, against 2,332 of 2,335 asked after the last talk had closed (#13698). A friendship or delegation
+screen in the same orders cost the first talk too, on 264 of 524 such turns against 17 of 3,709 others (#13719). The first
+real game with both changes left 1 of 113 asks unheard.

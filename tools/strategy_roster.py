@@ -43,8 +43,14 @@ def series_agents(ratings: dict, game: int, seats: int = 5, excluded=()) -> list
     return hand
 
 
+def shares(record: dict) -> dict:
+    """Each strategy's games won of 100, in the shape `ranked` reads."""
+    return {key: {"elo": 100 * row["won"] / row["played"]} for key, row in record["strategies"].items()}
+
+
 if __name__ == "__main__":
-    # The ten-player league lobby disables Diplomatic victory.
-    source = Path(__file__).resolve().parents[1] / "data" / "strategy_elo.json"
-    ratings = json.loads(source.read_text(encoding="utf-8"))["ratings"]
-    print(",".join(series_agents(ratings, int(sys.argv[1]), excluded={"swing"})))
+    # The four-player Elo ranks another game: Diplomacy is open there and Culture has three
+    # rivals to draw visitors from. The ten-player league has a record of its own.
+    source = Path(__file__).resolve().parents[1] / "data" / "strategy_ten_players.json"
+    record = json.loads(source.read_text(encoding="utf-8"))
+    print(",".join(series_agents(shares(record), int(sys.argv[1]), excluded={"swing"})))

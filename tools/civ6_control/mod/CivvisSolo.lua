@@ -82,10 +82,12 @@ local function plays(pid)
 	return last ~= nil and last.turns == 1;
 end
 GameEvents.CivvisSoloPlays.Add(plays);
--- Whose Spies Civ VI moves (CivvisSolo.sql). Never those of a rival of ours, not
+-- Whose Spies Civ VI moves (CivvisSolo.sql). Not those of a rival of ours, not
 -- even while the engine rests: Civ VI holds the answer for twenty turns, and the
--- engine is back after 1, 8 or 27.
-GameEvents.CivvisSoloSpares.Add(function(pid) return not ours(pid); end);
+-- engine is back after 1, 8 or 27. Once the engine has stopped, nobody else moves them
+-- before the next load (`handSpies`).
+local handed = {};
+GameEvents.CivvisSoloSpares.Add(function(pid) return not ours(pid) or handed[pid] == true; end);
 -- A "Manage Spy" that Civ VI has begun lives on in the save: version 18 and older could
 -- leave one behind for every turn they missed. It holds its Spies for good, also idle
 -- ones. Once our engine moves one, its "Do Operation" asks for the tile of a Spy that is
@@ -140,6 +142,23 @@ local function freeSpies(pid)
 		if done then known = known .. id .. ","; end
 	end
 	player:SetProperty(SPIES_FREE, (fresh and turn - JOURNEYS - 1 or first or turn) .. "|" .. known);
+end
+-- The built-in engine has stopped until the next load (CivvisSoloEmbedded.lua, `stop`): it
+-- keeps the list of the computers left to Civ VI for as long as it plays.
+local function stopped()
+	local seats = X.CivvisSoloSeats;
+	return type(X.CivvisSoloPlanner) == "table" and type(seats) == "table" and next(seats) ~= nil
+		and X.CivvisAiFixRest == nil;
+end
+-- From then on Civ VI moves this rival's Spies. In the lab game of 12-31 (t215) it took those
+-- on a mission as well, and what crashed Civ VI was an order of our engine's after that.
+-- There is none before the next load. So the record goes first, and `freeSpies` then
+-- treats this save like one of version 18.
+local function handSpies(pid)
+	if handed[pid] then return; end
+	local player = Players[pid];
+	player:SetProperty(SPIES_FREE, "");
+	handed[pid] = true;
 end
 local person = nil;
 local function humanSeat()
@@ -262,6 +281,18 @@ local function clear(seat)
 	kept = collectgarbage("count");
 end
 
+-- An engine that has stopped leaves its code and every rival's memory behind, up to 1.3 GB.
+-- `clear` comes only after a turn of ours, and Lua by itself waits until as much again has
+-- piled up. So all of it goes once, before the next player's turn.
+local emptied = false;
+local function empty()
+	if emptied then return; end
+	emptied = true;
+	pcall(X.CivvisSoloPlanner.leave);
+	collectgarbage("collect");
+	kept = collectgarbage("count");
+end
+
 -- The seat's turn is over, and only now does its mark come off.
 X.CivvisSoloRelease = function(expected)
 	local open = X.CivvisSoloOpen;
@@ -283,13 +314,15 @@ GameEvents.PlayerTurnStarted.Add(function(pid)
 	if loading then loading.active, loading.ended = pid, nil; end
 	local mine = ours(pid);
 	if mine then yields(pid, "started"); end
+	local over = stopped();
+	if over then empty(); end -- first: `clear` then finds nothing left to do
 	X.CivvisSoloRelease();
 	local marked = mine and Players[pid]:IsHuman();
 	if mine then
 		local last, turn = missed[pid], Game.GetCurrentGameTurn();
 		missed[pid] = not marked and { turn = turn,
 			turns = last and last.turn == turn - 1 and last.turns + 1 or 1 } or nil;
-		pcall(freeSpies, pid);
+		pcall(over and handSpies or freeSpies, pid);
 	end
 	local planner = X.CivvisSoloPlanner;
 	if type(X.CivvisSoloSeats) == "table" and type(planner) == "table" and planner.turn then
@@ -435,6 +468,11 @@ GameEvents.CivvisSoloHeard.Add(function(pid, order)
 	if not order or pid ~= who or pid ~= active or GameConfiguration.IsAnyMultiplayer()
 			or not ours(order.Target) or order.Turn ~= Game.GetCurrentGameTurn() then return; end
 	if not Players[pid].SetProperty then return; end
+	if order.Kind == "NEVER" then
+		local list = (X.CivvisSoloNever or {})[order.Target];
+		if list then Players[pid]:SetProperty("CivvisSoloNever1_" .. order.Target, list); end
+		return;
+	end
 	if order.Kind == "ALLIANCE" then
 		local last = (X.CivvisSoloAllied or {})[order.Target];
 		local key = "CivvisSoloAllied1_" .. order.Target;

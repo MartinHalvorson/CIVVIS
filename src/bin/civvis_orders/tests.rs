@@ -6795,6 +6795,86 @@ fn a_sequenced_turn_keeps_every_followup_behind_the_folded_walk() {
     assert_eq!(sequenced_unit_followups(&orders), 4);
 }
 
+/// A Settler that leaves its escort, or an escort that joins one, has not moved
+/// yet: the walk behind that order is the unit's opening walk and folds like one.
+#[test]
+fn a_walk_behind_a_formation_order_is_one_order() {
+    for (verb, mate) in [("EXIT_FORMATION", None), ("ENTER_FORMATION", Some((1, 9)))] {
+        let planned = || {
+            vec![
+                unit_order(7, verb, mate),
+                unit_order(7, "MOVE_TO", Some((10, 10))),
+                unit_order(7, "MOVE_TO", Some((11, 10))),
+                unit_order(7, "MOVE_TO", Some((12, 11))),
+                unit_order(7, "FOUND_CITY", Some((12, 11))),
+                unit_order(7, "MOVE_TO", Some((13, 11))),
+            ]
+        };
+        let steps = vec![(10, 10), (11, 10), (12, 11)];
+        assert_eq!(open_walk_steps(&planned()).get(&7), Some(&steps));
+        let (orders, deferred, coalesced) = coalesce_unit_paths(planned(), true);
+        assert_eq!((deferred, coalesced), (0, 2), "{verb}");
+        let sent: Vec<_> = orders
+            .iter()
+            .map(|order| (order.verb.as_deref().unwrap_or(""), order.pos))
+            .collect();
+        assert_eq!(
+            sent,
+            vec![
+                (verb, mate),
+                ("MOVE_TO", Some((12, 11))),
+                ("FOUND_CITY", Some((12, 11))),
+                ("MOVE_TO", Some((13, 11))),
+            ]
+        );
+
+        // A wounded unit near an enemy still goes the planner's way round.
+        let (orders, _, coalesced) =
+            coalesce_unit_paths_except(planned(), true, &[7].into(), &Default::default());
+        assert_eq!((orders.len(), coalesced), (6, 0), "{verb}");
+        // Without the queue the walk waits for the next frame, as before.
+        let (orders, deferred, _) = coalesce_unit_paths(planned(), false);
+        assert_eq!((orders.len(), deferred), (1, 5), "{verb}");
+    }
+    // Behind a walk or a blow the order closes the walk, as any other does.
+    let (orders, _, coalesced) = coalesce_unit_paths(
+        vec![
+            unit_order(7, "MOVE_TO", Some((10, 10))),
+            unit_order(7, "EXIT_FORMATION", None),
+            unit_order(7, "MOVE_TO", Some((11, 10))),
+            unit_order(7, "MOVE_TO", Some((12, 11))),
+        ],
+        true,
+    );
+    assert_eq!((orders.len(), coalesced), (4, 0));
+}
+
+/// A walk out and back behind a formation order goes nowhere and is not sent; the
+/// formation order is.
+#[test]
+fn a_round_trip_behind_a_formation_order_is_dropped() {
+    let state = civvis::mirror::StateSnapshot {
+        units: vec![civvis::mirror::StateUnit {
+            id: 7,
+            x: 10,
+            y: 10,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let (mut orders, _, _) = coalesce_unit_paths(
+        vec![
+            unit_order(7, "ENTER_FORMATION", Some((1, 9))),
+            unit_order(7, "MOVE_TO", Some((11, 10))),
+            unit_order(7, "MOVE_TO", Some((10, 10))),
+        ],
+        true,
+    );
+    assert_eq!(drop_noop_opening_moves(&mut orders, &state), 1);
+    assert_eq!(orders.len(), 1);
+    assert_eq!(orders[0].verb.as_deref(), Some("ENTER_FORMATION"));
+}
+
 /// The same list against a mod without the queue is exactly the old
 /// behaviour: the capability decides, not the wish.
 #[test]

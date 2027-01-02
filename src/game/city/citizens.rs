@@ -548,69 +548,18 @@ impl Game {
         // so modded specialty districts inherit sensible behavior.
         let mut specialty = Yields::default();
         let mut district_food = 0.0;
-        if !city.districts.is_empty() {
-            let map_tiles = self.map.tiles.values().as_slice();
-            let keeps_rival = self.query_memo.keeps_rival_yields.get();
-            let mut nan_madol_opt: Option<bool> = None;
-            for &(dname, ref positions) in &city.districts.0 {
-                let encampment_disabled = keeps_rival
-                    && city.encampment_pillaged
-                    && self.district_is_family(dname, names.encampment);
-                for &dpos in positions {
-                    let idx_opt = self.map.tiles.index_of(dpos);
-                    let dy = if let Some(idx) = idx_opt {
-                        let tile = &map_tiles[idx];
-                        if tile.owner_city == Some(city.id) {
-                            let can_keep = keeps_rival
-                                && !encampment_disabled
-                                && !tile.pillaged
-                                && tile.district == Some(dname);
-                            let kept_hit = if can_keep {
-                                self.kept_district_yields(city.owner, city.id, dname, dpos)
-                            } else {
-                                None
-                            };
-                            if let Some(kept) = kept_hit {
-                                kept
-                            } else {
-                                let memo_hit = self.memo.district_yields.get(&(dname, dpos));
-                                let val = if let Some(cached) = memo_hit {
-                                    cached
-                                } else {
-                                    let nan_madol =
-                                        *nan_madol_opt.get_or_insert_with(|| match cs_mask {
-                                            Some(mask) => (mask & CS_BONUS_NAN_MADOL) != 0,
-                                            None => {
-                                                (self.city_yield_cs_bonus_mask(
-                                                    city.owner,
-                                                    CS_BONUS_NAN_MADOL,
-                                                ) & CS_BONUS_NAN_MADOL)
-                                                    != 0
-                                            }
-                                        });
-                                    self.district_yields_for_city_site(
-                                        city, dname, idx, nan_madol, map_tiles,
-                                    )
-                                };
-                                if memo_hit.is_none() {
-                                    self.memo.district_yields.keep((dname, dpos), val);
-                                }
-                                if can_keep {
-                                    self.keep_district_yields(
-                                        city.owner, city.id, dname, dpos, val,
-                                    );
-                                }
-                                val
-                            }
-                        } else {
-                            self.district_yields_for_city(city, dname, dpos, idx_opt)
-                        }
-                    } else {
-                        self.district_yields_for_city(city, dname, dpos, None)
-                    };
-                    district_food += dy.food;
-                    specialty.add(dy);
-                }
+        let mut bonuses = cs_mask;
+        let mut nan_madol = || {
+            let mask = bonuses.get_or_insert_with(|| {
+                self.city_yield_cs_bonus_mask(city.owner, CS_BONUS_NAN_MADOL)
+            });
+            Some(*mask & CS_BONUS_NAN_MADOL != 0)
+        };
+        for &(dname, ref positions) in &city.districts.0 {
+            for &dpos in positions {
+                let paid = self.district_yields_with_bonus(city, dname, dpos, None, &mut nan_madol);
+                district_food += paid.food;
+                specialty.add(paid);
             }
         }
         let mut building_food = 0.0;

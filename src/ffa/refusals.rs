@@ -5,13 +5,22 @@ use civvis::game::{Action, ActionGate, DealItems, Game};
 use std::any::Any;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Refusal {
+pub enum Refusal {
     Luxuries,
     Pacts,
     Both,
 }
 
 impl Refusal {
+    pub fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "luxuries" => Ok(Self::Luxuries),
+            "pacts" => Ok(Self::Pacts),
+            "both" => Ok(Self::Both),
+            _ => Err("expected luxuries, pacts or both".into()),
+        }
+    }
+
     pub fn id(self) -> &'static str {
         match self {
             Self::Luxuries => "luxuries",

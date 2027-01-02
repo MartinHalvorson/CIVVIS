@@ -391,30 +391,8 @@ impl Game {
         if self.query_memo.keeps_rival_yields.get() {
             if let Some(index) = self.map.tiles.index_of(dpos) {
                 let tile = &self.map.tiles.values().as_slice()[index];
-                if !tile.pillaged && tile.district == Some(dname) {
-                    if let Some(cid) = tile.owner_city {
-                        if let Some(city) = self.cities.get(&cid) {
-                            let encampment_disabled = city.encampment_pillaged
-                                && self.district_is_family(dname, crate::name!("encampment"));
-                            if !encampment_disabled {
-                                if let Some(kept) =
-                                    self.kept_district_yields(city.owner, cid, dname, dpos)
-                                {
-                                    return kept;
-                                }
-                                let ys =
-                                    self.memo.district_yields.remembered((dname, dpos), || {
-                                        self.district_yields_uncached_at(
-                                            dname,
-                                            dpos,
-                                            Some((index, Some(city))),
-                                        )
-                                    });
-                                self.keep_district_yields(city.owner, cid, dname, dpos, ys);
-                                return ys;
-                            }
-                        }
-                    }
+                if let Some(city) = tile.owner_city.and_then(|id| self.cities.get(&id)) {
+                    return self.owned_district_yields(city, dname, dpos, index, || None);
                 }
             }
         }
@@ -430,35 +408,59 @@ impl Game {
         dpos: Pos,
         index: Option<usize>,
     ) -> Yields {
-        let idx_opt = index.or_else(|| self.map.tiles.index_of(dpos));
-        if let Some(idx) = idx_opt {
-            let tile = &self.map.tiles.values().as_slice()[idx];
-            if tile.owner_city == Some(city.id) {
-                if self.query_memo.keeps_rival_yields.get()
-                    && !tile.pillaged
-                    && tile.district == Some(dname)
-                {
-                    let encampment_disabled = city.encampment_pillaged
-                        && self.district_is_family(dname, crate::name!("encampment"));
-                    if !encampment_disabled {
-                        if let Some(kept) =
-                            self.kept_district_yields(city.owner, city.id, dname, dpos)
-                        {
-                            return kept;
-                        }
-                        let ys = self.memo.district_yields.remembered((dname, dpos), || {
-                            self.district_yields_uncached_at(dname, dpos, Some((idx, Some(city))))
-                        });
-                        self.keep_district_yields(city.owner, city.id, dname, dpos, ys);
-                        return ys;
-                    }
-                }
-                return self.memo.district_yields.remembered((dname, dpos), || {
-                    self.district_yields_uncached_at(dname, dpos, Some((idx, Some(city))))
-                });
+        self.district_yields_with_bonus(city, dname, dpos, index, || None)
+    }
+
+    /// A governor can supply its city's Nan Madol bonus. A plot held by
+    /// another city has to be priced for its actual owner.
+    #[inline]
+    pub(super) fn district_yields_with_bonus(
+        &self,
+        city: &City,
+        dname: Name,
+        dpos: Pos,
+        index: Option<usize>,
+        nan_madol: impl FnOnce() -> Option<bool>,
+    ) -> Yields {
+        if let Some(index) = index.or_else(|| self.map.tiles.index_of(dpos)) {
+            if self.map.tiles.values().as_slice()[index].owner_city == Some(city.id) {
+                return self.owned_district_yields(city, dname, dpos, index, nan_madol);
             }
         }
         self.district_yields(dname, dpos)
+    }
+
+    /// A single query can remember any answer. Only a standing, active
+    /// district can keep one across queries. Check that store first so an
+    /// audit still sees each reuse, even when the query already has an answer.
+    #[inline]
+    fn owned_district_yields(
+        &self,
+        city: &City,
+        dname: Name,
+        dpos: Pos,
+        index: usize,
+        nan_madol: impl FnOnce() -> Option<bool>,
+    ) -> Yields {
+        let tiles = self.map.tiles.values().as_slice();
+        let tile = &tiles[index];
+        let keep = self.query_memo.keeps_rival_yields.get()
+            && !tile.pillaged
+            && tile.district == Some(dname)
+            && !(city.encampment_pillaged
+                && self.district_is_family(dname, crate::name!("encampment")));
+        if keep {
+            if let Some(kept) = self.kept_district_yields(city.owner, city.id, dname, dpos) {
+                return kept;
+            }
+        }
+        let paid = self.memo.district_yields.remembered((dname, dpos), || {
+            self.district_yields_at(dname, index, Some(city), tiles, nan_madol())
+        });
+        if keep {
+            self.keep_district_yields(city.owner, city.id, dname, dpos, paid);
+        }
+        paid
     }
 
     /// The part of its yields that counts as a district's adjacency where that is paid
@@ -480,7 +482,12 @@ impl Game {
     }
 
     pub(super) fn district_yields_uncached(&self, dname: Name, dpos: Pos) -> Yields {
-        self.district_yields_uncached_at(dname, dpos, None)
+        let Some(index) = self.map.tiles.index_of(dpos) else {
+            return self.rules.districts[dname].yields;
+        };
+        let tiles = self.map.tiles.values().as_slice();
+        let city = tiles[index].owner_city.and_then(|id| self.cities.get(&id));
+        self.district_yields_at(dname, index, city, tiles, None)
     }
 
     /// Direct district yield evaluation for a candidate site or foundation in
@@ -506,28 +513,6 @@ impl Game {
             .is_some_and(|c| c.owner == city.owner)
             .then_some(nan_madol);
         self.district_yields_at(dname, index, owner_city, tiles, nan_madol_override)
-    }
-
-    fn district_yields_uncached_at(
-        &self,
-        dname: Name,
-        dpos: Pos,
-        known: Option<(usize, Option<&City>)>,
-    ) -> Yields {
-        let tiles = self.map.tiles.values().as_slice();
-        let (index, owner_city) = match known {
-            Some((index, owner_city)) => (index, owner_city),
-            None => {
-                let Some(index) = self.map.tiles.index_of(dpos) else {
-                    return self.rules.districts[dname].yields;
-                };
-                let owner_city = tiles[index]
-                    .owner_city
-                    .and_then(|city_id| self.cities.get(&city_id));
-                (index, owner_city)
-            }
-        };
-        self.district_yields_at(dname, index, owner_city, tiles, None)
     }
 
     fn district_yields_at(
@@ -595,6 +580,9 @@ impl Game {
         ys
     }
 }
+
+#[cfg(test)]
+mod district_yield_tests;
 
 #[cfg(test)]
 mod board_cache_tests {

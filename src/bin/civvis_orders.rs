@@ -894,9 +894,21 @@ fn split_planned_movers<'a>(
         .partition(|uid| civ6_of.get(uid).is_some_and(|civ6| moved.contains(civ6)))
 }
 
+/// An order that leaves its unit where it stands and with all its moves. A walk
+/// behind it is still the unit's opening walk, planned from the exported hex. In four
+/// rounds of a turn 145 game with nine rivals twelve such walks crossed in 37 orders,
+/// a hex each, every one waiting for the last to land: up to 1.6 s of a rival's turn.
+fn only_links(order: &Order) -> bool {
+    matches!(
+        order.verb.as_deref(),
+        Some("EXIT_FORMATION" | "ENTER_FORMATION")
+    )
+}
+
 /// `own-column-is-not-a-refusal`: each unit's opening walk as the planner
 /// stepped it, before `coalesce_unit_paths_except` folds it into its last
-/// hex -- every `MOVE_TO` from the unit's first order until anything else.
+/// hex -- every `MOVE_TO` from the unit's first order until anything else
+/// ([`only_links`] aside).
 fn open_walk_steps(orders: &[Order]) -> std::collections::BTreeMap<i64, Vec<(i32, i32)>> {
     let mut walks: std::collections::BTreeMap<i64, (bool, Vec<(i32, i32)>)> =
         std::collections::BTreeMap::new();
@@ -910,6 +922,7 @@ fn open_walk_steps(orders: &[Order]) -> std::collections::BTreeMap<i64, Vec<(i32
         let (open, steps) = walks.entry(subject).or_insert((true, Vec::new()));
         match step {
             Some(pos) if *open => steps.push(pos),
+            None if steps.is_empty() && only_links(order) => {}
             _ => *open = false,
         }
     }
@@ -970,7 +983,7 @@ fn retarget_friendly_held_walks(
 /// walks are folded into their last hex, so the
 /// host never hears of the hex between. The walks sent step by step do name
 /// it: a wounded unit's near an enemy (`wounded_local_routes`), a retry after
-/// a refusal, and any walk after an act. The host refuses that step
+/// a refusal, and a walk after an act. The host refuses that step
 /// (`move_no_path`) and the steps behind it go with it. In 60 live games of
 /// 2026-12-22, 125 of 186 walks whose first hex was held that way never left,
 /// and 37 of those units were gone the next turn.
@@ -1148,7 +1161,10 @@ fn coalesce_unit_paths_except(
         let takes_city = is_step && order.pos.is_some_and(|pos| capture_tiles.contains(&pos));
         match kept.get_mut(&subject) {
             None => {
-                kept.insert(subject, (out.len(), is_step && !takes_city));
+                // Behind a formation order the walk has yet to start.
+                if !(sequenced && only_links(&order)) {
+                    kept.insert(subject, (out.len(), is_step && !takes_city));
+                }
                 out.push(order);
             }
             Some((index, open)) => {
@@ -1269,6 +1285,7 @@ fn first_unknown_coalesced_steps(
             .then_some(order.pos)
             .flatten();
         match open_walks.get_mut(&unit) {
+            None if only_links(order) => {}
             None => {
                 open_walks.insert(unit, step.is_some());
                 if let Some(pos) = step.filter(|pos| !snapshot.is_revealed(*pos)) {
@@ -5071,7 +5088,7 @@ fn drop_noop_opening_moves(
             } else {
                 entry.0 = false;
             }
-        } else {
+        } else if !(entry.1.is_empty() && only_links(order)) {
             entry.0 = false;
         }
     }
