@@ -1751,7 +1751,7 @@ local function quietly(open, dt)
 		end
 		open.partner = partner(open);
 		if open.partner == nil then return false; end
-		open.quiet, open.quietFor = "asked", 0;
+		open.quiet, open.quietFor, open.quietIdle = "asked", 0, 0;
 		UI.RequestPlayerOperation(seat, PlayerOperations.EXECUTE_SCRIPT, { OnStart = "CivvisSoloSettle" });
 		DiplomacyManager.RequestSession(seat, open.partner, "MAKE_DEAL");
 		return true;
@@ -1761,17 +1761,20 @@ local function quietly(open, dt)
 		if open.quietFor >= LATE and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then X.CivvisSoloRelease(open); end
 		return true;
 	end
+	-- A core at work is still ending the turn: 1.1 s on a processor 4.5 times as slow,
+	-- 0.3 at most on a fast one (nine rivals, turns 145 to 149).
+	if not UI.IsGameCoreBusy() then open.quietIdle = open.quietIdle + dt; end
 	local session;
 	if open.quiet ~= "closed" and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then
 		session = DiplomacyManager.FindOpenSessionID(seat, open.partner);
 	end
 	if open.quiet == "settled" and session ~= nil then
-		open.quiet, open.quietFor = "closed", 0;
+		open.quiet, open.quietFor, open.quietIdle = "closed", 0, 0;
 		X.CivvisSoloMark(seat, false);
 		DiplomacyManager.CloseSession(session);
 		return true;
 	end
-	if open.quietFor < 1 then return true; end
+	if open.quietIdle < 1 and open.quietFor < 3 then return true; end
 	-- The game kept the turn. Take the seat back before End Turn, and do not
 	-- lose this second again next turn: what kept it can last.
 	beware(open);
@@ -1819,6 +1822,8 @@ local function finish(open, dt)
 	if open.marked == nil then
 		-- Marking the next seat looks up what it has open with the person.
 		if open.ending < 0.5 then return; end
+		-- The next rival's board is read first if its plan has to be made again.
+		if cfg.SoloEmbedded == true and CivvisEmbedded.holds(open, dt) then return; end
 		if working(open, 0.5) then
 			-- `quietly` waits for the same: this is a part of its time, not more of it.
 			local wait = UI.IsGameCoreBusy() and "rest" or "pending";
