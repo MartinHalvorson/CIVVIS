@@ -22246,27 +22246,13 @@ impl AdvancedAi {
                         })
                     };
                     if let Some(site) = site {
-                        let v2_holds = if self.no_city_limit_2 {
-                            let past_target = city_count + counts.settlers >= plan.desired_cities;
-                            let past_opening = city_count + counts.settlers
-                                >= early_settler_floor::EARLY_SETTLER_FLOOR_CITIES
-                                || g.turn
-                                    >= g.standard_duration(
-                                        early_settler_floor::EARLY_SETTLER_FLOOR_STANDARD_TURN,
-                                    );
-                            if past_target {
-                                self.no_city_limit_2_paused(
-                                    g,
-                                    pid,
-                                    plan.strategy,
-                                    plan.threatened_city,
-                                ) || site.1
+                        let v2_holds = if self.no_city_limit_2
+                            && city_count + counts.settlers >= plan.desired_cities
+                        {
+                            self.no_city_limit_2_paused(g, pid, plan.strategy, plan.threatened_city)
+                                || site.1
                                     < self
                                         .no_city_limit_site_pay_floor_for_city(g, pid, cid, site.0)
-                            } else {
-                                past_opening
-                                    && !self.no_city_limit_city_pay_floor(g, pid, cid).is_finite()
-                            }
                         } else {
                             false
                         };
@@ -23147,7 +23133,7 @@ impl AdvancedAi {
                 // makes their Settlers cheap and their cities quick.
                 let expansion_hall = if (self.expansion_hall && self.land_grab)
                     || self.expansion_scales_with_difficulty
-                    || self.any_no_city_limit()
+                    || self.no_city_limit
                 {
                     let seats_short = self
                         .settlement_target(plan)
