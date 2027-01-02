@@ -303,16 +303,19 @@ def _check_logs(logs: Path, *, modding: str | None = None, expect_ai: str = "civ
         if choice not in ("difficulty", *BONUS_LEVELS, *LEGACY_RAISES):
             raise ValueError(f"Unknown CIVVIS bonus choice {choice!r}")
         for action, expected in (
-                ("UpdateDatabase - Loading CivvisBonuses.sql", choice in ("difficulty", *BONUS_LEVELS, *LEGACY_RAISES)),
-                ("Applying Component - CivvisBonusesScript (AddGameplayScripts)", choice in ("difficulty", *BONUS_LEVELS, *LEGACY_RAISES)),
-                ("UpdateDatabase - Loading CivvisOpening.sql", choice in ("difficulty", *EXACT_LEVELS))):
+                ("UpdateDatabase - Loading CivvisBonuses.sql", choice in (*BONUS_LEVELS, *LEGACY_RAISES)),
+                ("Applying Component - CivvisBonusesScript (AddGameplayScripts)", choice in (*BONUS_LEVELS, *LEGACY_RAISES)),
+                ("UpdateDatabase - Loading CivvisOpening.sql", choice in EXACT_LEVELS),
+                ("UpdateDatabase - Loading CivvisBonusesMatch.sql", choice == "difficulty"),
+                ("Applying Component - CivvisBonusesScriptMatch (AddGameplayScripts)", choice == "difficulty"),
+                ("UpdateDatabase - Loading CivvisOpeningMatch.sql", choice == "difficulty")):
             if (action.casefold() in applied.casefold()) != expected:
                 raise ValueError(f"CIVVIS bonuses {choice} disagrees with Modding.log for {action}")
     lua_log = logs / "Lua.log"
     if lua_log.is_file():
         for line in _read(lua_log).splitlines():
             if any(f"{name} could not" in line for name in ("CIVVIS AI fix", "CIVVIS Rivals")) or (
-                    "Runtime Error" in line and re.search(r"Civvis(?:Rivals|Report|Bonuses|Solo\w*)\.lua", line, re.I)):
+                    "Runtime Error" in line and re.search(r"Civvis(?:Rivals|Report|Bonuses(?:Match)?|Solo\w*)\.lua", line, re.I)):
                 raise ValueError(f"AI fix error in Lua.log: {line}")
     native = _native_seats(logs)
     if expect_ai == "split":

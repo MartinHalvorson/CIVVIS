@@ -107,10 +107,13 @@ assert(unknown("return UIManager:GetPopupStack()", "x") == "UIManager (x:1)")
 assert(count >= 2 and scripts["CivvisRivals.lua"] and scripts["CivvisReport.lua"], "expected the scripts of the item")
 -- Its script asks Observe.lua only who plays for whom. The look at the board, which needs the table of victories, is there
 -- but never taken.
-local bonuses = assert(scripts["CivvisBonuses.lua"])
-local _, looks = bonuses:gsub("%f[%w]observe%(", "")
-assert(looks == 1 and bonuses:find("local function observe(", 1, true), "the bonuses look at the board now: give them Pace.lua")
-scripts["CivvisBonuses.lua"] = "local victories\n" .. bonuses
+-- The second is the same script for Match game difficulty.
+for _, name in ipairs({"CivvisBonuses.lua", "CivvisBonusesMatch.lua"}) do
+    local bonuses = assert(scripts[name])
+    local _, looks = bonuses:gsub("%f[%w]observe%(", "")
+    assert(looks == 1 and bonuses:find("local function observe(", 1, true), "the bonuses look at the board now: give them Pace.lua")
+    scripts[name] = "local victories\n" .. bonuses
+end
 
 local wrong = {}
 for name, text in pairs(scripts) do
