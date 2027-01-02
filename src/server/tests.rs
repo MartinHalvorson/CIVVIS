@@ -7578,20 +7578,19 @@ fn browser_lets_the_turn_plate_widen_into_two_columns() {
     }
 }
 
-/// The turn plate's setup line is the map, a live Civilization VI game's
-/// level and the speed, with no labels: "4P Pangaea · Lv 6 · Online"
-/// (operator 2026-10-14: "combine the top 2 rows … all one line"). The level
-/// is counted on the ruleset's own ladder so "Lv 6" is the verification
-/// lane's Emperor; any other world reads "4P Tennis Ball · Standard". The
-/// page learns it is beside a live game from the pause poll, which can land
-/// between frames, so the masthead redraws when that answer changes.
+/// The turn plate's setup line is the map and the speed, with no labels:
+/// "10P Pangaea · Online" (operator 2026-10-14: "combine the top 2 rows … all
+/// one line"). It names no level, beside a live Civilization VI game either
+/// (operator 2027-01-02: "the Lv is set on an individual player level"): each
+/// player's own is in its name in the standings. The page learns it is beside
+/// a live game from the pause poll, which can land between frames, so the
+/// masthead redraws its Mode when that answer changes.
 #[test]
-fn browser_names_a_live_games_level_on_the_turn_plate() {
+fn browser_setup_line_is_the_map_and_the_speed_with_no_level() {
     for piece in [
-        "function difficultyLevel(id) {",
-        "return {level: spec.order + 1, of: Object.keys(ladder).length, name: spec.name || titleCase(id)};",
-        "const liveLevel = livePause.available ? difficultyLevel(state.difficulty) : null;",
-        "const setupLine = [mapRowValue, liveLevel && `Lv ${liveLevel.level}`, speedName]\n    .filter(Boolean).join(\" · \");",
+        "const mapRowValue = `${dealtCivs}P ${mapName}`;",
+        "const setupLine = `${mapRowValue} · ${speedName}`;",
+        "const setupTitle = `${dealtCivs} civilizations on ${mapName} · ${speedName} game speed`;",
         "`<div class=\"turn-setting turn-setup-line\" title=\"${escapeAttr(setupTitle)}\"><b>${escapeAttr(setupLine)}</b></div>` +",
         "#playerhud.turn-plate-wide .turn-setup-line { grid-column: 1 / -1; grid-row: 1; }",
         "#playerhud.turn-plate-wide .has-live-time .turn-setup-line { grid-row: 2; }",
@@ -7613,10 +7612,17 @@ fn browser_names_a_live_games_level_on_the_turn_plate() {
             "the plate still carries a separate {gone} row"
         );
     }
-    let rules = crate::rules::Rules::embedded();
-    assert_eq!(rules.difficulties.len(), 8);
-    assert_eq!(rules.difficulties["emperor"].order + 1, 6);
-    assert_eq!(rules.difficulties["immortal"].order + 1, 7);
+    // Nor does the box read the game's one difficulty for its tooltip or label.
+    let (_, plate) = EMBEDDED_INDEX
+        .split_once("function hudTurnPlate() {")
+        .expect("the turn plate");
+    let (plate, _) = plate.split_once("\n}\n").expect("the plate's end");
+    for level in ["difficulty", "`Lv "] {
+        assert!(
+            !plate.contains(level),
+            "the turn box names a level again: {level}"
+        );
+    }
 }
 
 /// The turn box says how the game is being played and whose eyes the map is
@@ -7630,7 +7636,7 @@ fn browser_names_a_live_games_level_on_the_turn_plate() {
 /// a played seat or a Watch-as view, whose tooltip names the civilization.
 ///
 /// The two rows open the settings list. Live time stands above the age and
-/// the turn counter, and the setup line ("6P Continents · Lv 8 · Online")
+/// the turn counter, and the setup line ("6P Continents · Online")
 /// directly under it (operator 2026-11-24: "these are game settings and so
 /// should be more highly visible"), fitted on its own so it keeps its size.
 ///
