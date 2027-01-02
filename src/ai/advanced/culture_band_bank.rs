@@ -673,6 +673,99 @@ mod tests {
         ));
     }
 
+    fn waiting_seat() -> AdvancedAi {
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        ai.enable_culture_faith_waits_for_the_bands();
+        ai
+    }
+
+    #[test]
+    fn faith_waits_from_turn_100_at_online_before_and_after_the_band_civic() {
+        let mut g = board();
+        g.game_speed = GameSpeed::Online;
+        g.turn = 99;
+        assert_eq!(waiting_seat().culture_band_bank(&g, 0), 0.0);
+        assert!(!waiting_seat().culture_band_bank_holds_naturalists(&g, 0));
+        g.turn = 100;
+        assert_eq!(waiting_seat().culture_band_bank(&g, 0), FAITH_WAITS_BANK);
+        assert_eq!(
+            waiting_seat().culture_band_bank_for_people(&g, 0),
+            FAITH_WAITS_BANK
+        );
+        g.players[0].faith = 50_000.0;
+        assert!(
+            waiting_seat().culture_band_bank_holds_naturalists(&g, 0),
+            "no treasury reaches the bank, so a Naturalist waits too"
+        );
+        known(&mut g, "cold_war");
+        assert_eq!(
+            waiting_seat().culture_band_bank(&g, 0),
+            FAITH_WAITS_BANK,
+            "the bands keep the Faith once they can be bought"
+        );
+        // Twice as late at Standard speed.
+        g.game_speed = GameSpeed::Standard;
+        g.turn = 199;
+        assert_eq!(waiting_seat().culture_band_bank(&g, 0), 0.0);
+        g.turn = 200;
+        assert_eq!(waiting_seat().culture_band_bank(&g, 0), FAITH_WAITS_BANK);
+    }
+
+    #[test]
+    fn a_city_under_fire_releases_the_waiting_faith_for_the_defence() {
+        let mut g = board();
+        g.game_speed = GameSpeed::Online;
+        let city = g.player_city_ids(0)[0];
+        g.cities.get_mut(&city).unwrap().last_attacked = g.turn - 1;
+        let mut ai = waiting_seat();
+        assert_eq!(ai.culture_band_bank(&g, 0), 0.0);
+        assert_eq!(ai.culture_band_bank_for_people(&g, 0), 0.0);
+        // `band-bank-bars-people-under-fire` keeps the Great Person pass out, as before.
+        ai.enable_band_bank_bars_people_under_fire();
+        assert_eq!(ai.culture_band_bank(&g, 0), 0.0);
+        assert_eq!(ai.culture_band_bank_for_people(&g, 0), FAITH_WAITS_BANK);
+        g.cities.get_mut(&city).unwrap().last_attacked = g.turn - 5;
+        assert_eq!(ai.culture_band_bank(&g, 0), FAITH_WAITS_BANK);
+    }
+
+    #[test]
+    fn only_a_planning_culture_seat_with_a_live_lane_waits() {
+        let mut g = board();
+        g.game_speed = GameSpeed::Online;
+        assert!(waiting_seat().culture_faith_waits_now(&g, 0));
+        let off = AdvancedAi::targeting(VictoryTarget::Culture);
+        assert!(!off.culture_faith_waits_now(&g, 0));
+        assert_eq!(off.culture_band_bank(&g, 0), 0.0);
+        let mut science = AdvancedAi::targeting(VictoryTarget::Science);
+        science.enable_culture_faith_waits_for_the_bands();
+        assert!(!science.culture_faith_waits_now(&g, 0));
+        let mut released = waiting_seat();
+        released.lane_lost = true;
+        assert!(!released.culture_faith_waits_now(&g, 0));
+        assert_eq!(released.culture_band_bank(&g, 0), 0.0);
+        // A frozen rival does not play the planning rules.
+        let mut frozen = waiting_seat();
+        frozen.victory_planning = false;
+        assert!(!frozen.culture_faith_waits_now(&g, 0));
+        assert_eq!(frozen.culture_band_bank(&g, 0), 0.0);
+    }
+
+    #[test]
+    fn the_missionary_holds_start_with_the_wait() {
+        let mut g = board();
+        g.game_speed = GameSpeed::Online;
+        g.players[1].religion = Some("buddhism".into());
+        let ai = waiting_seat();
+        assert!(!ai.faith_at_match_point(&g, 1), "the fixture is short of match point");
+        g.turn = 99;
+        assert!(!ai.culture_bank_holds_counterweight(&g, 0, "buddhism"));
+        assert!(!ai.culture_bank_holds_secondary_religion(&g, 0));
+        // Nationalism is not known: the wait alone holds the Missionaries.
+        g.turn = 100;
+        assert!(ai.culture_bank_holds_counterweight(&g, 0, "buddhism"));
+        assert!(ai.culture_bank_holds_secondary_religion(&g, 0));
+    }
+
     #[test]
     fn surplus_faith_above_band_bank_unfreezes_naturalist_purchases() {
         let mut g = board();

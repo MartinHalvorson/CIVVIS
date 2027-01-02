@@ -727,6 +727,72 @@ impl Game {
         }
     }
 
+    /// Trial only: counts the turns of the trial seat's Rock Bands by what they did:
+    /// all, on its own land, moved, stood still without acting, and stood on a stage it
+    /// could play. A band is first seen here at the end of the turn that bought it.
+    pub(in crate::game) fn trial_band_turns(&mut self, pid: usize) {
+        if self.trial_seat() != Some(pid) {
+            return;
+        }
+        let turn = i64::from(self.turn);
+        let bands: Vec<(u32, Pos, bool, bool)> = self
+            .units
+            .values()
+            .filter(|unit| unit.owner == pid && unit.kind == "rock_band")
+            .map(|unit| (unit.id, unit.pos, unit.moved, unit.acted))
+            .collect();
+        for (uid, pos, moved, acted) in bands {
+            let home = self.tile_owner(pos) == Some(pid);
+            let on_stage = self.rock_concert_has_venue(pid, uid, pos);
+            let counters = &mut self.players[pid].counters;
+            counters
+                .entry(format!("trial_band_born:{uid}"))
+                .or_insert(turn);
+            counters
+                .entry(format!("trial_band_at:{uid}"))
+                .or_insert(i64::from(pos.0) * 10_000 + i64::from(pos.1));
+            for (key, add) in [
+                ("trial_band_turns", true),
+                ("trial_band_turns_home", home),
+                ("trial_band_turns_moved", moved),
+                ("trial_band_turns_still", !moved && !acted),
+                ("trial_band_turns_on_stage", on_stage),
+            ] {
+                *counters.entry(key.to_string()).or_insert(0) += i64::from(add);
+            }
+        }
+    }
+
+    /// Trial only: at a concert of the trial seat, the turns and the tiles since the band
+    /// was bought (its first concert) or since its last concert.
+    pub(in crate::game) fn trial_band_played(&mut self, pid: usize, uid: u32, position: Pos) {
+        if self.trial_seat() != Some(pid) {
+            return;
+        }
+        let turn = i64::from(self.turn);
+        let here = i64::from(position.0) * 10_000 + i64::from(position.1);
+        let counters = &self.players[pid].counters;
+        let born = counters.get(&format!("trial_band_born:{uid}")).copied().unwrap_or(turn);
+        let last = counters.get(&format!("trial_band_last:{uid}")).copied();
+        let from = counters.get(&format!("trial_band_at:{uid}")).copied().unwrap_or(here);
+        let from = ((from / 10_000) as i32, (from % 10_000) as i32);
+        let tiles = i64::from(self.wdist(from, position));
+        let (kind, since) = match last {
+            None => ("first", turn - born),
+            Some(last) => ("next", turn - last),
+        };
+        let counters = &mut self.players[pid].counters;
+        for (key, add) in [
+            (format!("trial_band_{kind}"), 1),
+            (format!("trial_band_{kind}_turns"), since),
+            (format!("trial_band_{kind}_tiles"), tiles),
+        ] {
+            *counters.entry(key).or_insert(0) += add;
+        }
+        counters.insert(format!("trial_band_last:{uid}"), turn);
+        counters.insert(format!("trial_band_at:{uid}"), here);
+    }
+
     /// Trial only: whether the trial seat's Faith is held for its Rock Bands, so that it
     /// buys no `unit` (`None`: a building, a district or a Great Person). Prices 30 to 33.
     pub(in crate::game) fn trial_faith_held(&self, pid: usize, unit: Option<&str>, worship: bool) -> bool {
@@ -916,6 +982,31 @@ impl Game {
         };
         let knows = |tech: Name| player.techs.contains(&tech);
         let holds = |civic: Name| player.civics.contains(&civic);
+        let band_turns = {
+            let count = |key: &str| player.counters.get(key).copied().unwrap_or(0);
+            let (mut unplayed, mut unplayed_turns) = (0i64, 0i64);
+            for unit in self.units.values() {
+                if unit.owner == pid
+                    && unit.kind == "rock_band"
+                    && !player.counters.contains_key(&format!("trial_band_last:{}", unit.id))
+                {
+                    unplayed += 1;
+                    if let Some(born) = player.counters.get(&format!("trial_band_born:{}", unit.id)) {
+                        unplayed_turns += i64::from(self.turn) - born;
+                    }
+                }
+            }
+            Vec::from([
+                count("trial_band_turns"), count("trial_band_turns_home"),
+                count("trial_band_turns_moved"), count("trial_band_turns_still"),
+                count("trial_band_turns_on_stage"),
+                count("trial_band_first"), count("trial_band_first_turns"),
+                count("trial_band_first_tiles"),
+                count("trial_band_next"), count("trial_band_next_turns"),
+                count("trial_band_next_tiles"),
+                unplayed, unplayed_turns,
+            ])
+        };
         serde_json::json!({
             "cities": cities.len(), "theaters": theaters, "wonders": wonders,
             "districts": districts, "heads": heads, "citizens": citizens,
@@ -1005,6 +1096,10 @@ impl Game {
                         by_type
                     },
                 ),
+            // Band-turns: all, on own land, moved, stood still, on a playable stage; first
+            // concerts, their turns and tiles since the purchase; later concerts, their turns
+            // and tiles since the last one; bands alive that never played, and their turns.
+            "band_turns": band_turns,
             "stage_bonus": (1..=4)
                 .map(|level| {
                     (0..=2)

@@ -193,6 +193,8 @@ impl Game {
 
     #[inline(never)]
     fn reset_player_units_after_income(&mut self, pid: usize, lacked_iron: bool) {
+        // Trial only: what the seat's Rock Bands did with the turn that ends here.
+        self.trial_band_turns(pid);
         let fortify_turn_max = self.rules.parameters.fortify_turn_max;
         let mut updates = UNIT_RESET_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
         updates.clear();

@@ -2655,6 +2655,8 @@ impl Game {
                 *counters.entry(key).or_insert(0) += add;
             }
         }
+        // Trial only: how long and how far the seat's band came to this concert.
+        self.trial_band_played(pid, uid, position);
         self.players[pid].counters.insert(
             format!("rock_concert:{uid}:{},{}", position.0, position.1),
             1,
