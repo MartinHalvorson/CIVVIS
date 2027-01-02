@@ -1134,6 +1134,9 @@ fn seat_the_shipped_ai(args: &[String], g: &Game, ais: &mut [AdvancedAi]) {
 
 /// `civvis simulate`: play one game and print the standings.
 fn simulate_command(args: Vec<String>) {
+    // DIAGNOSTIC, to be taken back: what `tools/self_checks.py` asks of a crowded game.
+    std::env::set_var("CIVVIS_ENVELOPE_AUDIT", "16");
+    std::env::set_var("CIVVIS_RAY_CACHE_AUDIT", "16");
     let players = arg(&args, "--players", 4);
     let g0 = Instant::now();
     // The product is hard-committed to sequential turns, so every
