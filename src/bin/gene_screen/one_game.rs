@@ -66,6 +66,11 @@ pub(super) fn play_game_with_target(
             }
         }
     }
+    for &pid in &seating.measured {
+        for name in &profile.exp {
+            (world.players[pid].counters).insert(name.clone(), 1);
+        }
+    }
     let moods = rival_moods::Census::with_opinions(table.rhai_moods.then_some(seed));
     let mut readings = Readings::new(&world, profile, &seating, moods, journal);
     let mut rivals = table.run(&mut world, &mut ais, &seating, &mut readings);

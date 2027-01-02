@@ -458,6 +458,7 @@ impl Game {
         self.reconcile_closed_border_units(Some(pid));
         self.lose_what_an_enemy_stands_on(pid);
         self.process_routes(pid);
+        self.exp_give_gifts(pid);
         self.process_great_people(pid);
         // Districts and buildings score a competition for being *maintained*,
         // so they pay once a turn like the yields above.
@@ -490,7 +491,7 @@ impl Game {
         };
         let (city_totals, infrastructure_upkeep_total) =
             self.process_player_cities_for_turn(pid, turn_city_ids);
-        let mut sci = city_totals.science;
+        let mut sci = city_totals.science + self.exp_gift_science(pid, city_totals.science);
         let mut cul = city_totals.culture;
         let mut gold = city_totals.gold;
         let mut faith = city_totals.faith;
@@ -871,7 +872,7 @@ impl Game {
                 head.is_some(),
             )
         };
-        let base_produced = ys.production;
+        let base_produced = self.exp_bank(pid, cid, ys.production);
         {
             let produced = base_produced * production_multiplier;
             if repair_project {

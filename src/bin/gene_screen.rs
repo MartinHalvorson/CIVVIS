@@ -3231,6 +3231,9 @@ struct Header {
     /// earlier file, is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     seat_cheat_level: Option<usize>,
+    /// EXPERIMENT `--exp`: what every measured seat was given.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    exp: Vec<String>,
     /// ⭐ `--seat-civ` (2026-11-05): the civilization every measured seat
     /// plays, or empty for the shuffled draw, which every earlier file played.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -3700,6 +3703,8 @@ struct Profile {
     rival_no_era_boosts: bool,
     /// ⭐ `--seat-cheat-level`: see the header field.
     seat_cheat_level: Option<usize>,
+    /// `--exp`: see the header field.
+    exp: Vec<String>,
     /// ⭐ `--chair-tactics-census`: read how the chairs fight (the same table
     /// as `tools/fit_host_enemy.py rates`) onto each measured row, without
     /// changing anything they do.
@@ -9436,6 +9441,7 @@ mod tests {
             rival_apostle_attacks: None,
             rival_no_era_boosts: false,
             seat_cheat_level: None,
+            exp: Vec::new(),
             seat_civ: String::new(),
             design: "independent".into(),
             prior: vec![0.5; genes.len()],

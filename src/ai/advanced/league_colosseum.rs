@@ -38,7 +38,11 @@ const BEGUN_COMPLEX_GRACE: u32 = 15;
 impl AdvancedAi {
     /// Whether this seat goes for the Colosseum early. See the module.
     pub(super) fn wants_the_league_colosseum(&self, g: &Game, pid: usize) -> bool {
-        self.plays_the_league_space_race(g, pid)
+        // EXPERIMENT, never merged: `gene_screen --exp exp_colosseum`, at any table.
+        let dealt = g.players[pid].counters.contains_key("exp_colosseum")
+            && self.plays_planning_rules()
+            && self.active_victory_target(g) == Some(VictoryTarget::Science);
+        dealt || self.plays_the_league_space_race(g, pid)
     }
 
     /// Whether this seat plays for Science under the league's rules at a table of ten or

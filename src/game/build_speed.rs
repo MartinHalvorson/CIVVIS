@@ -73,7 +73,7 @@ impl Game {
     /// How many times its Production `cid` puts into `item`. Zero for a building that the
     /// World Congress forbids.
     pub fn item_prod_mult(&self, pid: usize, cid: u32, item: Option<&Item>) -> f64 {
-        self.item_prod_mult_noted(pid, cid, item, &mut NoNotes)
+        self.item_prod_mult_noted(pid, cid, item, &mut NoNotes) * self.exp_space_speed(pid, item)
     }
 
     /// The same, telling `tally` how many per cent each source adds.

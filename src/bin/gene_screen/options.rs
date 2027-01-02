@@ -366,6 +366,7 @@ impl Profile {
             rival_apostle_attacks: None,
             rival_no_era_boosts: false,
             seat_cheat_level: None,
+            exp: Vec::new(),
             chair_tactics_census: false,
             seat_civ: None,
             rival_chairs: 1,
@@ -701,6 +702,9 @@ impl Profile {
                     ))
                 })
         });
+        self.exp = text(args, "--exp")
+            .map(|names| names.split(',').map(str::to_string).collect())
+            .unwrap_or_default();
         self.seat_civ = text(args, "--seat-civ");
     }
 

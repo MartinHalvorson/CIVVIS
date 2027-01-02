@@ -196,7 +196,7 @@ impl Game {
                 .copied()
                 .unwrap_or(0.0)
         };
-        self.city_housing_sources(city).total() + adj
+        self.city_housing_sources(city).total() + adj + self.exp_gift_housing(city.owner)
     }
 
     /// Where this city's housing comes from, in the categories the host reports.

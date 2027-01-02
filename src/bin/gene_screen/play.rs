@@ -348,6 +348,7 @@ impl Header {
             rival_apostle_attacks: profile.rival_apostle_attacks,
             rival_no_era_boosts: profile.rival_no_era_boosts,
             seat_cheat_level: profile.seat_cheat_level,
+            exp: profile.exp.clone(),
             seat_civ: profile.seat_civ.clone().unwrap_or_default(),
             deployment_genome: draw.deployment_genome,
             seat_genes: SEAT_GENES.get().cloned().unwrap_or_default(),
