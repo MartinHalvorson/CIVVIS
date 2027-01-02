@@ -45,7 +45,7 @@ local function game(refuse, set, X0)
 		g.tables[key] = g.tables[key] or {}
 		return g.tables[key]
 	end
-	local hooks = { started = {}, complete = {}, fought = {}, CivvisSoloPressed = {}, CivvisSoloWar = {}, CivvisSoloPact = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {}, spares = {} }
+	local hooks = { started = {}, complete = {}, fought = {}, CivvisSoloPressed = {}, CivvisSoloWar = {}, CivvisSoloPact = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {}, spares = {}, wants = {}, era = {} }
 	-- What the interface asks waits while the game is busy (`busy`, in seconds).
 	local queue = {}
 	hooks.CivvisSoloCheckMark, hooks.CivvisSoloHeard, hooks.CivvisSoloSettle = {}, {}, {}
@@ -337,9 +337,9 @@ local function game(refuse, set, X0)
 			CivvisSoloCheckMark = event(hooks.CivvisSoloCheckMark),
 			CivvisSoloDone = event(hooks.CivvisSoloDone),
 			CivvisSoloHeard = event(hooks.CivvisSoloHeard), CivvisSoloSettle = event(hooks.CivvisSoloSettle),
-			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays), CivvisSoloSpares = event(hooks.spares),
+			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays), CivvisSoloSpares = event(hooks.spares), CivvisSoloWants = event(hooks.wants),
 			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar), CivvisSoloPact = event(hooks.CivvisSoloPact) },
-		Events = { PlayerTurnActivated = event(hooks.activated),
+		Events = { PlayerTurnActivated = event(hooks.activated), GameEraChanged = event(hooks.era),
 			LocalPlayerChanged = set and set.changes and event(hooks.changed),
 			GameCoreEventPublishComplete = set and set.changes and event(hooks.published),
 			GameCoreEventPlaybackComplete = set and set.changes and event(hooks.playback),
@@ -2954,6 +2954,60 @@ do
 	fire(g.hooks.activated, 0); g.frame(0.01); assert(g.slot[1] == 1, "and it answers as the computer player it is")
 	g = offering(3)
 	assert(g.sessions["3>0"] and g.slot[1] == 3, "another rival's offer leaves the first one marked while the turn opens")
+end
+-- Civ VI, 2027-01-02, turn 90: it holds its notices back while a rival's offer is on the
+-- screen. The end came then, and rival 1's turn with it, before any notice or frame.
+do
+	local function friend(seat, unopened)
+		local g = game()
+		g.X.CivvisSoloAsks = { [seat] = { { to = 0, kind = "DECLARE_FRIEND", turn = 7 } } }
+		g.opening = true; g.open(0); g.opening = nil
+		if not unopened then fire(g.hooks.activated, 0) end
+		return g
+	end
+	local function old(g) fire(g.hooks.begin); fire(g.hooks.activated, 0) end
+	local g = friend(3)
+	assert(g.sessions["3>0"] and g.slot[1] == 1, "the turn is open")
+	g.frame(0.01); assert(g.slot[1] == 3, "marked from the offer's first frame")
+	g.told = nil; old(g); g.frame(0.01); old(g)
+	assert(g.slot[1] == 3 and not g.told, "a turn handed back does not take the mark off")
+	g.open(1); assert(g.human[1] == true, "ended behind the screen, and the first rival's turn is ours")
+	g.told = nil; fire(g.hooks.activated, 0); fire(g.hooks.coreEnd); fire(g.hooks.over); fire(g.hooks.coreDeactivated, 0)
+	g.frame(0.01); assert(g.slot[1] == 3 and not g.told, "the late notices change nothing")
+	-- The screen closes just after the talk, and what was held back arrives then.
+	g = friend(3); g.frame(0.01)
+	g.sessions = {}; old(g); g.frame(0.01); old(g); g.frame(0.3)
+	assert(g.slot[1] == 3, "still marked as the old notices come")
+	g.over = true; g.frame(1); assert(g.slot[1] == 3, "and with the end on its way")
+	g.over = nil; g.frame(0.3); assert(g.slot[1] == 1, "then it answers deals again")
+	g.told = nil; for _ = 1, 100 do g.frame(0.1) end; assert(not g.told, "and that is all")
+	-- The screen can outlast the talk, and what rival 1 still wants to say waits a turn.
+	g = friend(3); g.frame(0.01); g.sessions = { ["0>9"] = 99 }
+	for _ = 1, 20 do g.frame(0.1) end; assert(g.slot[1] == 3, "marked for as long as the screen is there")
+	g.X.CivvisSoloAsks[1] = { { to = 0, kind = "DECLARE_FRIEND", turn = 7 } }
+	old(g); assert(g.slot[1] == 3, "whatever it has for the next turn")
+	-- The offer is answered before the turn is open: then that takes the mark off.
+	g = friend(3, true); g.frame(0.01); g.sessions = {}; g.frame(0.6)
+	assert(g.slot[1] == 3, "the turn is not open yet")
+	fire(g.hooks.activated, 0); assert(g.slot[1] == 1, "now it is")
+	-- One of its own talks needs a computer player, as does one the person begins.
+	g = friend(3); g.frame(0.01); g.sessions["0>1"] = 91; g.frame(0.01)
+	assert(g.slot[1] == 1, "no mark over a talk of its own")
+	g = friend(1); g.frame(0.01); assert(g.sessions["1>0"] and g.slot[1] == 1, "its own offer")
+	g = friend(3); g.frame(0.01); g.sessions = {}; g.frame(0.6)
+	fire(g.hooks.said, 3, 0, { Initiator = 0, StatementType = "GREETING" }); g.sessions["0>3"] = 93; g.told = nil; g.frame(0.01)
+	assert(g.slot[1] == 1 and not g.told, "the person visits a rival, and can go on to the first")
+	-- No look at talks while the core works.
+	g = friend(3); g.busy = 1
+	local find, looks = g.shared.DiplomacyManager.FindOpenSessionID, 0
+	g.shared.DiplomacyManager.FindOpenSessionID = function(...) looks = looks + 1; return find(...) end
+	g.frame(0.01); assert(g.slot[1] == 1 and looks == 0, "no look while the core works"); g.busy = nil
+	g.shared.DiplomacyManager.FindOpenSessionID = find
+	g.frame(0.01); assert(g.slot[1] == 3, "at the first quiet frame")
+	-- Nothing of it is left for the next turn.
+	g.sessions = {}; g.close(0); g.open(1); g.frame(0.01); g.X.CivvisSoloOpen = nil; g.slot[1] = 1
+	g.opening = true; g.open(0); g.opening = nil; fire(g.hooks.activated, 0)
+	assert(g.slot[1] == 1, "the next turn opens as ever")
 	-- With nothing for the person it has its mark.
 	g = game(); g.X.CivvisSoloAsks = { { { to = 2, kind = "MAKE_DEAL", turn = 7, items = {} } } }
 	g.opening = true; g.open(0); assert(g.slot[1] == 3, "an offer to another rival is none to the person")
@@ -5554,6 +5608,47 @@ for _, embedded in ipairs({ true, false }) do
 	assert(open.close == "timeout" or (embedded and open.close == "planner"),
 		"stalled seat failed to time out after 46 s of silence: " .. tostring(open.close))
 	if embedded then assert(h.scheduler.rests(1)) end
+end
+
+-- Civ VI chooses the Dedications of a new era as a rival's turn starts, and asks which ones
+-- the seat wants or does not (CivvisSolo.sql).
+do
+	local h = game(0, {embedded=true, lineup="site"})
+	fire(h.hooks.loaded)
+	local X, wants, saved = h.X, h.hooks.wants[1], {}
+	h.shared.GameInfo.Types = function()
+		local at, rows = 0, {"COMMEMORATION_RELIGIOUS", "UNIT_SCOUT", "COMMEMORATION_CULTURAL", "COMMEMORATION_INFRASTRUCTURE"}
+		return function() at = at + 1; return rows[at] and { Type = rows[at] } end
+	end
+	for id = 0, 2 do
+		local player = h.shared.Players[id]
+		function player:GetProperty(key) return saved[id .. key] end
+		function player:SetProperty(key, value) saved[id .. key] = value end
+	end
+	assert(not wants(1, 1) and not wants(1, 101), "no word yet: Civ VI's own choice")
+	h.era = 2
+	h.agent.CivvisK = { dedicationWish = function(id) assert(id == 1); return h.era .. ":,COMMEMORATION_INFRASTRUCTURE," end }
+	fire(h.hooks.era)
+	local function asked()
+		assert(wants(1, 2) and not wants(1, 102), "INFRASTRUCTURE is the second by name")
+		for _, other in ipairs({1, 3}) do assert(not wants(1, other) and wants(1, other + 100)) end
+	end
+	asked()
+	assert(not wants(0, 2) and not wants(0, 101), "the person chooses for themselves")
+	assert(not wants(1, 4) and not wants(1, 104), "one that the rules lack")
+	-- Civ VI holds on to a yes for twenty turns, so what it was told stands until the next era.
+	X.CivvisSoloWishes[1] = "2:,COMMEMORATION_RELIGIOUS,COMMEMORATION_CULTURAL,"
+	asked()
+	X.CivvisSoloWishes = nil
+	asked()
+	-- A plan that is ready when Civ VI asks knows better than the agent. It lasts in a save.
+	h.era = 3
+	fire(h.hooks.era)
+	X.CivvisSoloWishes[1] = "3:,COMMEMORATION_RELIGIOUS,COMMEMORATION_CULTURAL,"
+	for _ = 1, 2 do
+		assert(wants(1, 1) and wants(1, 3) and wants(1, 102) and not wants(1, 2) and not wants(1, 101))
+		X.CivvisSoloWishes = nil
+	end
 end
 
 print(packageRoot and "solo_seat_test: packaged handoffs ok" or "solo_seat_test: ok")

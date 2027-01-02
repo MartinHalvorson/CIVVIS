@@ -860,16 +860,23 @@ Civilization VI.
 
 It signs a friendship or an alliance only when that is sure to end before it could
 want the war. Either bars a war for 21 turns on Online. For each rival it works out
-the earliest turn it could want to attack: once its army, growing as fast as it does
-in a good spell, is one and a half times everybody's who would fight, the rival's
-allies included, and has marched there. That is turn 80 at the earliest, or turn 120
-where only conquest and the count can end the game. Whom it could beat already is no
-friend from then on. The others wait for the wars ahead of theirs, 25 turns each. It
-also holds a war off while the rival's allies would outweigh it, unless the rival is
-about to win.
+the earliest turn it could want to attack, which is turn 80 at the earliest, or turn
+120 where only conquest and the count can end the game:
 
-Prince, Online, 250 turns, one SiegeTheDay at the table, each map played as it was the
-day before and as it is now, on maps not used to choose its numbers:
+- **At peace** it refuses every rival its army could be one and a half times as large
+  as within those turns, growing as fast as it does in one spell in twenty. The only
+  ones it signs with all the same are allies of the rival it wants to fight first: a
+  rival's allies answer a war on it, unless a pact with the attacker keeps them out.
+- **At war** its army is busy for about 25 turns, and a friend does not attack it in
+  the back. It refuses only whom it could beat already, allies and all, and whoever is
+  next as the war nears its end.
+
+It also holds a war off while the rival's allies would outweigh it, an air strike
+included, unless the rival is about to win.
+
+**Conquest to the last turn** (2027-01-01). Prince, Online, 250 turns, one SiegeTheDay
+at the table, each map played as it was the day before and as it was from then on, on
+maps not used to choose its numbers:
 
 | Open victories | Seats | Maps | Rivals' cities it ended with | Won by conquest | Won in all | Of the rivals it had met, its friends (from turn 60 on) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -888,9 +895,39 @@ rivals, so there the friendships are all that changed: cities and wins are withi
 chance, and it was wiped out in 41 of 400 maps where it was in 30, which is within
 chance too.
 
-Three other rules did worse. Refusing everybody it might beat before a pact ends, in
-line or not, took 2.7 cities against 4.3 in games played to the count, and it was wiped
-out twice as often. Looking out for wars from turn 80 there took 3.7 against 4.0.
+**Fewer friends** (2027-01-02). Until then every rival but the first in line was taken
+to be safe, each for 25 turns more, at peace too. But of the pacts it signed at peace
+with a neighbour it outweighed, about 40% stood in the way of a war it was free to
+open; of those it signed with neighbours while at war, 2% to 4% did. The rule above
+played against that one, on maps not used to choose it. "Nobody left to fight" counts
+the turns it was at peace and had the army for a war, but only on friends:
+
+| Open victories | Seats | Maps | Friends among the rivals it had met, at peace once wars begin | Turns a game with nobody left to fight | Rivals' cities it ended with | Won in all |
+| --- | --- | --- | --- | --- | --- | --- |
+| All | 6 | 300 | 71%, now 47% | 4.9, now 2.7 | 2.1, now 2.2 | 18, now 13 |
+| All | 4 | 300 | 55%, now 35% | 2.1, now 1.2 | 2.2, now 2.0 | 19, now 12 |
+| All | 2 | 100 | 0%, now 0% | 0, now 0 | 0.8, now 0.8 | 29, now 29 |
+| Domination and Score | 6 | 200 | 80%, now 64% | 5.8, now 3.9 | 4.7, now 4.5 | 46, now 46 |
+| Domination and Score | 4 | 200 | 70%, now 62% | 4.6, now 4.3 | 3.4, now 3.4 | 47, now 43 |
+| Domination and Score | 2 | 100 | 22%, now 2% | 0.4, now 0 | 1.0, now 1.0 | 42, now 42 |
+
+It conquers as much as before: every difference in cities is within chance. It pays in
+safety where only Domination and Score are open: at six and four seats it was attacked
+0.7 times a game instead of 0.6, and wiped out in 59 of 400 games instead of 31. With
+every victory open it won 25 of 600 games there instead of 37.
+
+Stricter rules cost it conquests, cities a game against the rule they were played with:
+
+| Rule | Every victory open | Domination and Score |
+| --- | --- | --- |
+| At war as at peace | 1.7 against 2.1 (540 maps) | 3.7 against 3.7 (800 maps) |
+| The same, and a friend has to be a strong neighbour or an ally of the next target | 1.5 against 2.1 (300 maps) | 3.3 against 3.7 (400 maps), wiped out in 81 against 39 |
+| At peace, no exception for the next target's allies | 2.2 against 2.2 (300 maps) | 1.6 against 3.6 (400 maps) |
+
+The last one shows what its friends are for. Where only Domination and Score are open
+it opened 0.4 wars a game instead of 1.1: with no pact to keep them out, every rival's
+allies stood behind it. Looking out for wars from
+turn 80 where only conquest and the count can end the game took 3.7 against 4.0.
 Holding every war off until its army is one and a half times the rival's took 4.0
 against 5.3.
 

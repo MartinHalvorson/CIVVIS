@@ -41,13 +41,16 @@ fn replay_with_cap(g: &mut Game, pid: usize, orders: &[(usize, Action)], cap: us
 
 #[test]
 fn off_by_default_and_exact_no_op_when_disabled() {
-    opt_in_off_in_both_controllers("timed-turn-orders", AdvancedAi::timed_turn_orders_on);
+    opt_in_off_in_both_controllers("timed-turn-orders", |ai| ai.timed_turn_orders);
 
     let mut deployed = AdvancedAi::new();
     deployed.enable_engine_repairs();
-    assert!(!deployed.timed_turn_orders_on());
+    assert!(!deployed.timed_turn_orders);
 
     let mut g_default = Game::new_full(2, 28, 18, 81_401, 250, 0, false);
+    assert!(!deployed.timed_turn_orders_on(&g_default));
+    g_default.turn_structure = crate::setup::TurnStructure::Simultaneous;
+    assert!(!deployed.timed_turn_orders_on(&g_default));
     let mut g_off = g_default.clone();
     let mut ai_default = AdvancedAi::new();
     ai_default.enable_engine_repairs();
@@ -64,6 +67,150 @@ fn off_by_default_and_exact_no_op_when_disabled() {
         g_off.log.since(0).collect::<Vec<_>>(),
         "disabled gene must leave the turn log byte-for-byte identical"
     );
+}
+
+#[test]
+fn sequential_turns_remain_untouched_even_when_armed() {
+    let mut g_seq = flat_board(81_415);
+    assert_eq!(
+        g_seq.turn_structure,
+        crate::setup::TurnStructure::Sequential
+    );
+    g_seq.turn = 150;
+    g_seq.players[0].research = Some("mining".into());
+    g_seq.players[0].civic = Some("early_empire".into());
+    g_seq.players[0].civics.extend([
+        name!("code_of_laws"),
+        name!("craftsmanship"),
+        name!("foreign_trade"),
+    ]);
+    g_seq.players[0].government = Some("chiefdom".into());
+    g_seq.players[0].gold = 300.0;
+    g_seq.players[0].diplomatic_favor = 200.0;
+    g_seq.players[1].diplomatic_favor = 200.0;
+    g_seq.players[0].explored.retain(|&(x, _)| x < 16);
+    let mut first_scout = 0;
+    for idx in 0..6 {
+        let uid = g_seq.spawn_unit("scout", 0, (13, 4 + idx * 2));
+        if idx == 0 {
+            first_scout = uid;
+        }
+    }
+    g_seq.congress = Some(CongressSession {
+        convened: 150,
+        closes: 155,
+        resolutions: vec![CongressResolution {
+            id: "world_leader".into(),
+            title: "World Leader".into(),
+            choices: vec!["A:0".into(), "B:0".into(), "A:1".into(), "B:1".into()],
+            ballots: Default::default(),
+        }],
+    });
+    g_seq.board_written();
+
+    let mut ai_armed = AdvancedAi::targeting(VictoryTarget::Science);
+    ai_armed.set_fog_honest(true);
+    ai_armed.enable_tournament_ballots();
+    ai_armed.set_rival_votes_host_world_leader(95_315);
+    ai_armed.enable_timed_turn_orders();
+    assert!(ai_armed.timed_turn_orders);
+    assert!(!ai_armed.timed_turn_orders_on(&g_seq));
+
+    // Direct `prepare_timed_turn_orders` refuses sequential boards even on a valid 2-step visible walk.
+    let mut seq_before = g_seq.player_decision_view(0);
+    seq_before.set_planning_role(PlanningRole::Seat);
+    let walk = [
+        (
+            0,
+            Action::Move {
+                unit: first_scout,
+                to: (12, 4),
+            },
+        ),
+        (
+            0,
+            Action::Move {
+                unit: first_scout,
+                to: (11, 4),
+            },
+        ),
+    ];
+    let mut seq_after = seq_before.clone();
+    for (_, action) in &walk {
+        seq_after.apply(0, action).unwrap();
+    }
+    let walk_refs: Vec<&(usize, Action)> = walk.iter().collect();
+    assert!(
+        ai_armed
+            .prepare_timed_turn_orders(&seq_before, &seq_after, 0, &walk_refs, true)
+            .is_none(),
+        "sequential board must short-circuit prepare_timed_turn_orders"
+    );
+    let mut sim_before = seq_before.clone();
+    sim_before.turn_structure = crate::setup::TurnStructure::Simultaneous;
+    let mut sim_after = seq_after.clone();
+    sim_after.turn_structure = crate::setup::TurnStructure::Simultaneous;
+    assert!(
+        ai_armed
+            .prepare_timed_turn_orders(&sim_before, &sim_after, 0, &walk_refs, true)
+            .is_some(),
+        "identical walk compresses once TurnStructure::Simultaneous is active"
+    );
+
+    // Full sequential `take_turn` leaves `finish_tournament_ballots` and the entire order stream untouched.
+    let mut g_seq_off = g_seq.clone();
+    let mut ai_off = AdvancedAi::targeting(VictoryTarget::Science);
+    ai_off.set_fog_honest(true);
+    ai_off.enable_tournament_ballots();
+    ai_off.set_rival_votes_host_world_leader(95_315);
+    ai_off.disable_timed_turn_orders();
+    let mark_off = g_seq_off.log.len();
+    ai_off.take_turn(&mut g_seq_off, 0);
+    let seq_off_log: Vec<(usize, Action)> = g_seq_off.log.since(mark_off).cloned().collect();
+
+    let mut g_seq_on = g_seq.clone();
+    let mark_on = g_seq_on.log.len();
+    ai_armed.take_turn(&mut g_seq_on, 0);
+    let seq_on_log: Vec<(usize, Action)> = g_seq_on.log.since(mark_on).cloned().collect();
+    assert_eq!(
+        seq_on_log, seq_off_log,
+        "armed timed-turn-orders must be a byte-identical no-op on TurnStructure::Sequential"
+    );
+    let seq_vote_pos = seq_on_log
+        .iter()
+        .position(|(_, a)| matches!(a, Action::CongressVote { .. }))
+        .expect("sequential turn still casts deferred tournament ballot at turn tail");
+    assert!(
+        seq_vote_pos > 0,
+        "sequential turn keeps finish_tournament_ballots at the post-frame tail"
+    );
+    assert!(
+        !seq_on_log
+            .iter()
+            .any(|(_, a)| matches!(a, Action::MoveTo { .. })),
+        "sequential turn does not rewrite step moves into Action::MoveTo"
+    );
+
+    // Switching the exact same board to Simultaneous activates scheduling and walk compression.
+    let mut g_sim_on = g_seq;
+    g_sim_on.turn_structure = crate::setup::TurnStructure::Simultaneous;
+    assert!(ai_armed.timed_turn_orders_on(&g_sim_on));
+    let mut ai_sim = AdvancedAi::targeting(VictoryTarget::Science);
+    ai_sim.set_fog_honest(true);
+    ai_sim.enable_tournament_ballots();
+    ai_sim.set_rival_votes_host_world_leader(95_315);
+    ai_sim.enable_timed_turn_orders();
+    let mark_sim = g_sim_on.log.len();
+    ai_sim.take_turn(&mut g_sim_on, 0);
+    let sim_actions: Vec<Action> = g_sim_on
+        .log
+        .since(mark_sim)
+        .map(|(_, a)| a.clone())
+        .collect();
+    assert!(matches!(sim_actions[0], Action::CongressVote { .. }));
+    assert!(sim_actions
+        .iter()
+        .any(|a| matches!(a, Action::MoveTo { .. })));
 }
 
 #[test]
@@ -320,6 +467,7 @@ fn policy_edit_reduction_collapses_churn_and_preserves_intervening_purchases_and
     // Paid policy clock safety: replay validation refuses any sequence whose
     // policy_clock.civic disagrees with the post-ordinary planning board.
     let mut g = flat_board(81_407);
+    g.turn_structure = crate::setup::TurnStructure::Simultaneous;
     g.turn = 40;
     g.players[0].civics.extend([
         name!("code_of_laws"),
@@ -370,6 +518,7 @@ fn policy_edit_reduction_collapses_churn_and_preserves_intervening_purchases_and
 fn peaceful_scheduling_runs_founding_decisions_congress_victory_and_work_ahead_of_fifteen_scout_walks(
 ) {
     let mut g = flat_board(81_408);
+    g.turn_structure = crate::setup::TurnStructure::Simultaneous;
     g.turn = 80;
     g.players[0].research = None;
     g.players[0]
@@ -590,6 +739,7 @@ fn culture_concert_and_tournament_ballots_land_inside_frame_budget() {
     // `world_leader` ballot logs `CongressVote` inside the frame and prioritizes
     // it ahead of routine walks when `timed-turn-orders` is on.
     let mut g_turn = flat_board(81_410);
+    g_turn.turn_structure = crate::setup::TurnStructure::Simultaneous;
     g_turn.turn = 150;
     g_turn.players[0].research = Some("mining".into());
     g_turn.players[0].civic = Some("early_empire".into());
@@ -666,6 +816,7 @@ fn culture_concert_and_tournament_ballots_land_inside_frame_budget() {
 #[test]
 fn peaceful_reordering_remaps_provisional_ids_when_founding_moves_ahead_of_purchase() {
     let mut g = flat_board(81_411);
+    g.turn_structure = crate::setup::TurnStructure::Simultaneous;
     g.players[0].gold = 1_000.0;
     let capital = g.player_city_ids(0)[0];
     let settler = g.spawn_unit("settler", 0, (12, 10));
@@ -721,6 +872,7 @@ fn peaceful_reordering_remaps_provisional_ids_when_founding_moves_ahead_of_purch
 #[test]
 fn war_scheduling_captures_and_keeps_city_under_four_order_cap_ahead_of_fifteen_rear_orders() {
     let mut g = flat_board(81_412);
+    g.turn_structure = crate::setup::TurnStructure::Simultaneous;
     g.at_war.insert((0, 1));
     g.at_war.insert((1, 0));
     g.players[0].gold = 500.0;
@@ -891,6 +1043,7 @@ fn war_fallback_preserves_dependent_tile_vacating_chains() {
     // the unified-combat fallback keeps Melee -> Ranged order while still moving
     // both combat units ahead of 15 rear scout walks!
     let mut g = flat_board(81_413);
+    g.turn_structure = crate::setup::TurnStructure::Simultaneous;
     g.at_war.insert((0, 1));
     g.at_war.insert((1, 0));
     let enemy = g.spawn_unit("warrior", 1, (20, 10));
@@ -979,6 +1132,7 @@ fn war_fallback_preserves_dependent_tile_vacating_chains() {
     // schedules conflict on (19, 10), so fallback preserves the original dependent
     // order while still compressing the Scout's 2-step visible retreat into MoveTo!
     let mut g2 = flat_board(81_414);
+    g2.turn_structure = crate::setup::TurnStructure::Simultaneous;
     g2.at_war.insert((0, 1));
     g2.at_war.insert((1, 0));
     let _target = g2.spawn_unit("warrior", 1, (21, 10));

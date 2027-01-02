@@ -1553,6 +1553,18 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		for _, h in ipairs(CivvisSolo.heard) do pcall(h[1].Remove, h[2]); end
 		CivvisSolo.heard = {};
 	end
+	-- What this seat dedicates a new era to unless its plan is ready in time
+	-- (CivvisSoloEmbedded.lua, `ahead`). Civ VI then takes it (CivvisSolo.sql).
+	if CivvisSolo.shipped.Events.GameEraChanged then
+		CivvisSolo.shipped.Events.GameEraChanged.Add(function()
+			local X, seat = ExposedMembers, CivvisSolo.seat;
+			if type(X.CivvisSoloSeats) ~= "table" or X.CivvisSoloSeats[seat] ~= true then return; end
+			pcall(function()
+				X.CivvisSoloWishes = X.CivvisSoloWishes or {};
+				X.CivvisSoloWishes[seat] = CivvisK.dedicationWish(seat);
+			end);
+		end);
+	end
 	CivvisSolo.shipped.Events.PlayerTurnActivated.Add(function(pid)
 		if pid ~= CivvisSolo.seat or not CivvisSolo.reserved() then return; end
 		if CivvisSolo.readNamedLane then
