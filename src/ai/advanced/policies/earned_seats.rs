@@ -115,6 +115,12 @@ impl AdvancedAi {
         if g.players[pid].pending_government.is_some() || g.in_anarchy(pid) {
             return;
         }
+        // A Religion plan wins by Missionaries and Apostles, which no yield here counts.
+        if now.objective == GrandStrategy::Religion
+            || self.active_victory_target(g) == Some(VictoryTarget::Religion)
+        {
+            return;
+        }
         for _ in 0..SWAPS {
             let held: Vec<Name> = g.players[pid].policies.iter().copied().collect();
             let seated: Vec<Name> = (held.iter().copied())

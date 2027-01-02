@@ -66,7 +66,16 @@ fn seat(gene: bool) -> AdvancedAi {
 
 /// The plan's Aesthetics, seated and protected, without the rest of the review.
 fn review(ai: &AdvancedAi, g: &mut Game, change: impl FnOnce(&mut Deck)) {
-    let now = ai.policy_outlook(g, 0, GrandStrategy::Science);
+    review_for(GrandStrategy::Science, ai, g, change);
+}
+
+fn review_for(
+    objective: GrandStrategy,
+    ai: &AdvancedAi,
+    g: &mut Game,
+    change: impl FnOnce(&mut Deck),
+) {
+    let now = ai.policy_outlook(g, 0, objective);
     let mut deck = Deck {
         cards: vec!["aesthetics"],
         protected: ["aesthetics"].into_iter().collect(),
@@ -105,6 +114,22 @@ fn a_claimed_card_and_one_that_cannot_be_measured_stay() {
     g.board_written();
     review(&ai, &mut g, |_| {});
     assert!(holds(&g, "serfdom"));
+}
+
+/// What its cards do for Missionaries is not in the price.
+#[test]
+fn a_religion_plan_keeps_its_cards() {
+    let mut g = one_amenity_below_the_step(BaseRuleset::Bbg);
+    let mut open = AdvancedAi::new();
+    open.enable_plan_cards_earn_their_seats();
+    review_for(GrandStrategy::Religion, &open, &mut g, |_| {});
+    assert!(holds(&g, "aesthetics"));
+    let mut religion = AdvancedAi::targeting(VictoryTarget::Religion);
+    religion.enable_plan_cards_earn_their_seats();
+    review(&religion, &mut g, |_| {});
+    assert!(holds(&g, "aesthetics"));
+    review_for(GrandStrategy::Science, &open, &mut g, |_| {});
+    assert!(holds(&g, "liberalism"));
 }
 
 #[test]
