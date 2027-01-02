@@ -9,6 +9,11 @@
 //! to 124. Most often the card left outside is Liberalism, an Amenity in every city with a
 //! district: one Amenity more in each city was worth 2.8% of output from turn 75 on.
 //!
+//! Test, 360 maps of the ten-player table with the pass mark set before the games: the chance
+//! to win of the four seats it touches rose by 0.87 +-0.22 (3.22 before), in both halves, and
+//! CIVVIS won 52.8 of 100 games against 47.8 (+-2.6). A first version that also changed a
+//! Religion plan's cards had gained nothing.
+//!
 //! Only cards whose whole effect is a yield or an Amenity take part. What a card does for
 //! Builders, units, wonders, Great People, Spies, religion or Tourism is not in the price, so
 //! those keep the seats the plan gives them.

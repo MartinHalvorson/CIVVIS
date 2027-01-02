@@ -4,8 +4,8 @@ use crate::rules::Yields;
 use crate::setup::BaseRuleset;
 use std::sync::Arc;
 
-/// Four cities among mines, each with a Campus and one Amenity below the next step, no Theater Square for
-/// the seated Aesthetics, and Liberalism on the menu.
+/// Four cities among mines, each with a Campus and one Amenity below the next step, no Theater
+/// Square for the seated Aesthetics, and Liberalism on the menu.
 fn one_amenity_below_the_step(ruleset: BaseRuleset) -> Game {
     let mut g = Game::new_with(GameOptions {
         base_ruleset: ruleset,
