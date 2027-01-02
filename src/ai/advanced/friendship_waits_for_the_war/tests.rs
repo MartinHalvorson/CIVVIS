@@ -78,9 +78,9 @@ fn whom_it_could_beat_today_is_a_friend_only_until_a_pact_would_reach_the_war() 
             assert_eq!(war, Some(f64::from(first_war)));
             // The last pact that is over in time, and the first that is not.
             game.turn = first_war - length;
-            assert!(!ai.war_may_come_before_a_pact_ends(&game, 0, rival));
+            assert!(!ai.war_comes_before_a_pact_ends(&game, 0, rival));
             game.turn += 1;
-            assert!(ai.war_may_come_before_a_pact_ends(&game, 0, rival));
+            assert!(ai.war_comes_before_a_pact_ends(&game, 0, rival));
             assert!(ai.campaign_bars_pact(&game, 0, rival), "nor by their offer");
         }
     }
@@ -94,8 +94,8 @@ fn a_rival_its_army_may_outgrow_in_time_is_refused_only_when_next_in_line() {
     game.turn = 130;
     let ai = conqueror();
     let (first, second) = targets(&ai, &game);
-    assert!(ai.war_may_come_before_a_pact_ends(&game, 0, first));
-    assert!(!ai.war_may_come_before_a_pact_ends(&game, 0, second));
+    assert!(ai.war_comes_before_a_pact_ends(&game, 0, first));
+    assert!(!ai.war_comes_before_a_pact_ends(&game, 0, second));
 }
 
 #[test]
@@ -104,7 +104,7 @@ fn a_rival_too_strong_to_be_beaten_in_time_is_worth_a_pact() {
     game.turn = 130;
     let ai = conqueror();
     for rival in 1..3 {
-        assert!(!ai.war_may_come_before_a_pact_ends(&game, 0, rival));
+        assert!(!ai.war_comes_before_a_pact_ends(&game, 0, rival));
     }
 }
 
@@ -116,10 +116,10 @@ fn the_next_target_is_let_go_as_the_war_nears_its_end() {
     let (first, second) = targets(&ai, &game);
     game.at_war.insert((0, first));
     ai.major_war_since = Some(130);
-    assert!(ai.war_may_come_before_a_pact_ends(&game, 0, first));
-    assert!(!ai.war_may_come_before_a_pact_ends(&game, 0, second));
+    assert!(ai.war_comes_before_a_pact_ends(&game, 0, first));
+    assert!(!ai.war_comes_before_a_pact_ends(&game, 0, second));
     game.turn = 145;
-    assert!(ai.war_may_come_before_a_pact_ends(&game, 0, second));
+    assert!(ai.war_comes_before_a_pact_ends(&game, 0, second));
 }
 
 /// The board it decides on names the allies of a rival, and only to who met both.
@@ -190,7 +190,7 @@ fn an_attacker_it_did_not_want_to_fight_yet_may_become_a_friend() {
     let (first, _) = targets(&ai, &game);
     game.at_war.insert((0, first));
     ai.major_war_since = Some(38);
-    assert!(!ai.war_may_come_before_a_pact_ends(&game, 0, first));
+    assert!(!ai.war_comes_before_a_pact_ends(&game, 0, first));
 }
 
 #[test]
@@ -198,12 +198,12 @@ fn nobody_else_plays_it() {
     let mut game = table([9, 3, 3]);
     game.turn = 125;
     let mut ai = conqueror();
-    assert!(ai.war_may_come_before_a_pact_ends(&game, 0, 1));
+    assert!(ai.war_comes_before_a_pact_ends(&game, 0, 1));
     ai.retarget(VictoryTarget::Diplomacy);
-    assert!(!ai.war_may_come_before_a_pact_ends(&game, 0, 1));
+    assert!(!ai.war_comes_before_a_pact_ends(&game, 0, 1));
 
     let other = AdvancedAi::targeting(VictoryTarget::Domination);
-    assert!(!other.war_may_come_before_a_pact_ends(&game, 0, 1));
+    assert!(!other.war_comes_before_a_pact_ends(&game, 0, 1));
 }
 
 #[test]

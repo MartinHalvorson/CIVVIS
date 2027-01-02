@@ -97,12 +97,7 @@ impl AdvancedAi {
     /// Whether the seat could want to be at war with `other` before a friendship
     /// or an alliance signed this turn would end, so it signs none. `false` for
     /// every other strategy.
-    pub(super) fn war_may_come_before_a_pact_ends(
-        &self,
-        g: &Game,
-        pid: usize,
-        other: usize,
-    ) -> bool {
+    pub(super) fn war_comes_before_a_pact_ends(&self, g: &Game, pid: usize, other: usize) -> bool {
         self.is_out_to_conquer(g)
             && self
                 .earliest_war_on(g, pid, other)
