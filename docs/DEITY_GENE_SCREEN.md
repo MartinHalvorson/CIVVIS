@@ -1042,28 +1042,28 @@ This goes with losing; it does not show that saving the city would win those gam
 
 ## What stops a Religion seat at Deity, and its leader (2027-01-01)
 
-A dated study; do not update it by hand. Whole games on `deity-no-diplo`, our seat dealt Religion with its own
+A dated study; do not update it by hand. Whole games on `deity-no-diplo`, the CIVVIS seat dealt Religion with its own
 rule list, compared map by map. Every bar was written down before the games. **No single help for the
 preachers tried here is worth a rule, even free of charge. Playing as Russia is worth about 12 wins of 100.**
 
-**What one obstacle costs.** Our seat got one thing at a time for nothing, in the size the table says, on the
-same 300 maps, where the shipped play won 110 (experiment #13657, never merged: `6aee9e742a`, `7cea3e1822`,
-and `ec8e13ae06` for the later ships). A rule would be written from +15 of 100.
+**What one obstacle costs.** The seat got one thing at a time for nothing, in the size the table says, on the
+same 300 maps, where the shipped play won 110 (experiment #13657, never merged, `6aee9e742a` and `7cea3e1822`;
+`ec8e13ae06` for the later ships on its branch). A rule would be written from +15 of 100.
 
 | Given for nothing | Wins of 100 | z |
 | --- | ---: | ---: |
 | 20 more Religious Strength in religious fights, a Debater's | +13.3 | 5.3 |
-| Inquisitors take none of our pressure | +12.7 | 5.5 |
+| Inquisitors take none of its pressure | +12.7 | 5.5 |
 | Half as much pressure again from each spread | +12.7 | 5.3 |
 | 20 Faith a turn from turn 50 | +11.3 | 4.1 |
 | 2 more Movement for preachers | +8.0 | 2.9 |
 | A rival's ship that has arrived wins 20 turns later (40: +12.3) | +7.3 | 4.7 |
 | Golden Age of the Evangelists: Classical | +7.0 | 2.5 |
 | The same, Medieval and Renaissance (each alone: +2.7, +1.3) | +3.7 | 1.4 |
-| Soldiers never condemn our preachers | +3.3 | 1.3 |
-| No preacher converts our own cities | +2.0 | 1.6 |
+| Soldiers never condemn its preachers | +3.3 | 1.3 |
+| No preacher converts its own cities | +2.0 | 1.6 |
 
-The first 150 maps read 2 to 6 points too high for the large ones.
+Half the maps (150 to 299, which finished first) read higher on most helps (+14.7 against +13.3 on the first row), though slightly lower on the late-ship rows.
 
 **Two rules were tried and dropped.**
 
@@ -1087,6 +1087,6 @@ bar (+15, z 2.5). It then played 300 more new maps:
 | Six civilizations picked by lot, 48 maps each | 151 of 288 | 100 | +17.7 | 4.3 |
 
 `--seat-civ` deals other rivals than the normal draw, hence the second row; that alone is worth nothing (the
-six won 100 where the drawn ones won 115). Russia has more Faith and districts by turn 40, and a third more
-Production by turn 100: its Holy Site is cheap and its cities start with more land. All its wins were
+six won 100 where the drawn ones won 115). Russia has more Faith and districts by turn 40, and a quarter more
+Production by turn 100 (+24%, 145 against 117; +30% against the six-civilization lot, 145 against 111): its Holy Site is cheap and its cities start with more land. All its wins were
 Religious. This is simulated play; which leader a real game uses is a setting, and this changes none.
