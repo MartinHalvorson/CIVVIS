@@ -17661,7 +17661,24 @@ impl AdvancedAi {
                 }
             }
             let faith_budget = g.players[pid].faith;
-            let band_cities = g.player_city_ids(pid);
+            let mut band_cities = g.player_city_ids(pid);
+            // Trial only (`TRIAL_PRICE` 36 and 38): the band is bought in the city nearest
+            // a stage it could play, not in the oldest city that can pay.
+            if g.trial_pays(pid, 36) || g.trial_pays(pid, 38) {
+                let stages = band_stages::band_stages(g, pid);
+                if !stages.is_empty() {
+                    band_cities.sort_by_key(|city| {
+                        let walk = g.cities.get(city).map_or(i32::MAX, |city| {
+                            stages
+                                .iter()
+                                .map(|stage| g.wdist(city.pos, *stage))
+                                .min()
+                                .unwrap_or(i32::MAX)
+                        });
+                        (walk, *city)
+                    });
+                }
+            }
             for city in band_cities {
                 if spent.contains(&city) {
                     continue;
