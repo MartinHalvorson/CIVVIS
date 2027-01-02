@@ -528,7 +528,11 @@ class EmbeddedController(unittest.TestCase):
                 local function quiet() end
                 local events = setmetatable({
                     CivvisSoloPlannerReady={Add=function(f) ready=f end},
-                    PlayerTurnActivated={Add=function(f) activated=f end}
+                    PlayerTurnActivated={Add=function(f)
+                        -- Civ VI calls every listener, in the order they came.
+                        local before=activated
+                        activated=before and function(...) before(...) f(...) end or f
+                    end}
                 }, {__index=function() return {Add=quiet} end})
                 local function context(script)
                     local config = {
