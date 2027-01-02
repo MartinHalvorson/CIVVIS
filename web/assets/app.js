@@ -1309,10 +1309,12 @@ let pendingStrike = null;
 function unitMoveDuration(unitId, steps) {
   return 90 + 90 * Math.min(4, steps);
 }
+// A walk that set off before the engine's answer waits at its end for it.
+const walkIsOver = (move, now) => !move.early && now - move.t0 >= move.dur;
 function retireUnitMoves(now) {
   // The empire lens skips all units. Even if it covers the entire walk,
   // the animation loop must be able to stop and the next order start fresh.
-  for (const [id, move] of anim.moves) if (now - move.t0 >= move.dur) anim.moves.delete(id);
+  for (const [id, move] of anim.moves) if (walkIsOver(move, now)) anim.moves.delete(id);
   for (const [id, move] of anim.slotMoves) if (now - move.t0 >= move.dur) anim.slotMoves.delete(id);
 }
 function hexDistUI(a, b) {
@@ -1401,25 +1403,14 @@ function animateDiff(prev, next) {
         adjustStack(nu);
       } else {
         const positions = hasRoute ? route : [pu.pos, nu.pos];
-        const current = cur ? sampleUnitMove(cur, now) : null;
-        let nearX = current?.x ?? cam.x, nearY = current?.y ?? cam.y;
-        const mapPoints = positions.map(pos => {
-          const point = unitMapPoint(pos, nearX, nearY);
-          nearX = point.x; nearY = point.y;
-          return point;
-        });
-        if (current) mapPoints[0] = {x:current.x, y:current.y, lift:current.lift};
-        const start = mapPoints[0], end = mapPoints[mapPoints.length - 1];
-        const steps = Math.max(1, mapPoints.length - 1);
-        // A second step can arrive while the first is still in flight.
-        const dur = unitMoveDuration(nu.id, steps);
+        // The unit may be on this very walk already (`setOffAtOnce`).
+        const underWay = cur?.early && positions.map(key).join(" ") === cur.positions.map(key).join(" ");
+        const move = underWay ? cur : walkAlong(nu.id, positions, now, cur);
+        move.early = false;
+        const dur = Math.max(1, move.t0 + move.dur - now);
         adjustStack(pu, dur);
         adjustStack(nu, dur);
-        anim.moves.set(nu.id, {mapX:start.x, mapY:start.y, mapLift:start.lift,
-                                mapPoints, steps, positions, fromClearance:current?.clearance,
-                                fromArc:current && current.e < 1 ? current.arc : 0,
-                                fromCells:interruptedWalkOrigin(cur, current),
-                                t0: now, dur, turn: end.turn || 0 });
+        anim.moves.set(nu.id, move);
       }
     }
     if (unitHasHealth(nu) && unitHasHealth(pu) && nu.hp < pu.hp) {
@@ -7541,11 +7532,13 @@ async function send(action) {
   try {
     if (["attack", "ranged", "theological_attack"].includes(action.type) && action.unit !== undefined)
       pendingStrike = { id: action.unit, to: action.target };
+    if (action.type === "move_to") setOffAtOnce(action.unit, action.to);
     const answer = await orderAnswer("/action", {action});
     // Drawing it hands the turn on from a unit that has spent itself (`handTurnOn`).
     unitOrdered = action.unit ?? null;
     try { render(answer); } finally { unitOrdered = null; }
   } finally {
+    turnBackEarly(action.unit);
     if (advancing) {
       turnAdvancePending = false;
       drawTurnLoop();
@@ -38149,7 +38142,9 @@ async function orderTravel(unitId, to) {
   const at = state.units.find(candidate => candidate.id === unitId), from = at && key(at.pos);
   unitOrders.set(unitId, {order: "goto", to: [to[0], to[1]], turn: state.turn});
   drawUbar(); drawTurnLoop();
-  const answer = await walkTravellers([unitId]);
+  setOffAtOnce(unitId, to);
+  let answer;
+  try { answer = await walkTravellers([unitId]); } finally { turnBackEarly(unitId); }
   const unit = state.units.find(candidate => candidate.id === unitId), tile = TMAP.get(key(to));
   if (!answer || !unit || !tile) return;
   // No way there: the order is gone already, and this says why.

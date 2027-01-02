@@ -52,6 +52,59 @@ function interruptedWalkOrigin(move, sample) {
   weights.set(next, (weights.get(next) || 0) + sample.local);
   return weights;
 }
+// The walk along these tiles, on from where `cur`, one still under way, has got to.
+function walkAlong(unitId, positions, now, cur) {
+  const current = cur ? sampleUnitMove(cur, now) : null;
+  let nearX = current?.x ?? cam.x, nearY = current?.y ?? cam.y;
+  const mapPoints = positions.map(pos => {
+    const point = unitMapPoint(pos, nearX, nearY);
+    nearX = point.x; nearY = point.y;
+    return point;
+  });
+  if (current) mapPoints[0] = {x:current.x, y:current.y, lift:current.lift};
+  const start = mapPoints[0], end = mapPoints[mapPoints.length - 1];
+  const steps = Math.max(1, mapPoints.length - 1);
+  // A second step can arrive while the first is still in flight.
+  return {mapX:start.x, mapY:start.y, mapLift:start.lift,
+          mapPoints, steps, positions, fromClearance:current?.clearance,
+          fromArc:current && current.e < 1 ? current.arc : 0,
+          fromCells:interruptedWalkOrigin(cur, current),
+          t0: now, dur: unitMoveDuration(unitId, steps), turn: end.turn || 0};
+}
+// ---- A unit sets off when it is told to
+//
+// The engine's answer to an order takes a tenth of a second and more on an old
+// laptop, and drawing it as long again. The page knows already where the unit can
+// get to this turn, and by which tiles: the engine has said so for the line drawn
+// while the order was being aimed (`routePreview`). So the walk begins with the
+// order, and the answer finds the unit on its way. The engine decides all the
+// same: where its answer is another walk the unit goes on from where it is
+// (`animateDiff`), and where it is none the unit turns back (`turnBackEarly`).
+function setOffAtOnce(unitId, to) {
+  if (mapLens === "empire" || state?.map?.zones) return;
+  const unit = state?.units?.find(candidate => candidate.id === unitId);
+  if (!unit || anim.moves.has(unit.id)) return;
+  const positions = routeThisTurn(unit, to);
+  if (!positions) return;
+  const walk = walkAlong(unit.id, positions, performance.now(), null);
+  walk.early = true;
+  anim.moves.set(unit.id, walk);
+}
+// The tiles this turn's walk to there crosses, where the page knows them: a step
+// of the route says in which turn it is taken, this one being 0.
+function routeThisTurn(unit, to) {
+  const aimed = routePreview?.unit === unit.id && routePreview.from === key(unit.pos) ? routePreview.path : [];
+  const end = aimed[aimed.length - 1];
+  if (!end || end[0] !== to[0] || end[1] !== to[1]) return null;
+  const now = aimed.filter(step => !step[2]);
+  return now.length ? [unit.pos, ...now.map(([q, r]) => [q, r])] : null;
+}
+// It was refused, or nobody answered: the unit stands where it stood.
+function turnBackEarly(unitId) {
+  if (!anim.moves.get(unitId)?.early) return;
+  anim.moves.delete(unitId);
+  gpuNeedsSettledPaint = true;
+}
 function animatedUnitMapPoint(unit, now = performance.now()) {
   const movement = anim.moves.get(unit.id);
   return movement ? sampleUnitMove(movement, now) : unitMapPoint(unit.pos);

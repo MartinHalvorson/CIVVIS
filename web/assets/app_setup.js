@@ -2348,7 +2348,7 @@ const STAGE_REVEAL_FALLBACK_MS = 8000;
 {
   const tick = animTick;
   animTick = function (now) {
-    for (const [id, move] of anim.moves) if (now - move.t0 >= move.dur) anim.moves.delete(id);
+    for (const [id, move] of anim.moves) if (walkIsOver(move, now)) anim.moves.delete(id);
     return tick(now);
   };
 }
@@ -5806,6 +5806,8 @@ function flatStandServes(now0) {
   if (flatGround.moving === null || !kept.canvas || kept.state !== state || !flatStandAsks(kept.ground)) return false;
   if (kept.canvas.width !== page.width || kept.canvas.height !== page.height || flatChartView() !== flatChart.view) return false;
   if (kept.served > 1 && now0 - kept.at > FLAT_STAND_MS || anim.strike && !kept.restless.has(anim.strike.id)) return false;
+  // It stands still on the kept picture, and has been told to go since.
+  for (const id of anim.moves.keys()) if (!kept.restless.has(id)) return false;
   return flatStandShift().every(far => Math.abs(far) <= FLAT_STAND_FAR);
 }
 function keepFlatStand(ground, restless, now0) {

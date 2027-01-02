@@ -4915,7 +4915,7 @@ fn a_globe_draws_and_drains_everything_the_map_animates() {
         assert!(planet.contains(pass), "the globe lost {pass}");
     }
     // Screen points mean nothing on a turning world: each effect keeps its tile.
-    assert!(EMBEDDED_APP_JS.contains("mapPoints, steps, positions,"));
+    assert!(EMBEDDED_INDEX.contains("mapPoints, steps, positions,"));
     assert_eq!(EMBEDDED_APP_JS.matches("t0: now, pos: nu.pos").count(), 1);
     assert_eq!(EMBEDDED_APP_JS.matches("pos: nc.pos, rise: 20").count(), 1);
 }
