@@ -186,6 +186,89 @@ fn an_older_text_held_across_an_append_is_left_as_it_was() {
 }
 
 #[test]
+fn a_board_rewritten_with_the_same_length_and_suffix_replaces_its_frame() {
+    forget();
+    let path = scratch("same-tail");
+    let padding = "x".repeat(12_000);
+    for ending in ["", "\n", "\r\n"] {
+        let board = |frame, gold| {
+            format!(
+                r#"{{"kind":"state","turn":168,"frame":{frame},"gold":{gold},"padding":"{padding}"}}{ending}"#
+            )
+        };
+        let previous = board(1, 102);
+        let current = board(2, 107);
+        assert_eq!(previous.len(), current.len());
+        std::fs::write(&path, previous.as_bytes()).unwrap();
+        let old = read_events(&path).unwrap();
+        let generation = events_generation(&path, &old).unwrap();
+        let first = state_from_events(&path, Some(168)).unwrap();
+        assert_eq!((first.frame, first.gold), (1, 102));
+        std::fs::write(&path, current.as_bytes()).unwrap();
+        let next = state_from_events(&path, Some(168)).unwrap();
+        assert_eq!((next.frame, next.gold), (2, 107), "ending {ending:?}");
+        let raw = read_events(&path).unwrap();
+        assert_eq!(*old, previous);
+        assert_eq!(*raw, current);
+        assert_ne!(events_generation(&path, &raw), Some(generation));
+    }
+    forget();
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_new_file_can_share_the_old_tail_even_when_the_log_grows() {
+    forget();
+    let path = scratch("new-inode");
+    let next = path.with_extension("next");
+    let text = lines(0..200);
+    let revised = text.replacen(r#""turn": 0"#, r#""turn": 9"#, 1);
+    assert_ne!(text, revised);
+    assert_eq!(text.len(), revised.len());
+    for added in ["", &lines(200..207)] {
+        std::fs::write(&path, &text).unwrap();
+        let old = read_events(&path).unwrap();
+        let generation = events_generation(&path, &old).unwrap();
+        check_derived(&old);
+        let replacement = revised.clone() + added;
+        std::fs::write(&next, &replacement).unwrap();
+        std::fs::rename(&next, &path).unwrap();
+        let raw = read_events(&path).unwrap();
+        assert!(raw.starts_with(&revised));
+        assert_eq!(*raw, replacement);
+        assert_ne!(events_generation(&path, &raw), Some(generation));
+        assert_eq!(*old, text);
+        check_derived(&raw);
+        forget();
+    }
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[test]
+fn a_change_in_write_time_invalidates_a_same_size_prefix() {
+    forget();
+    let path = scratch("changed-time");
+    let text = lines(0..200);
+    let revised = text.replacen(r#""turn": 0"#, r#""turn": 9"#, 1);
+    std::fs::write(&path, &text).unwrap();
+    let old = read_events(&path).unwrap();
+    let generation = events_generation(&path, &old).unwrap();
+    let mut file = std::fs::File::create(&path).unwrap();
+    file.write_all(revised.as_bytes()).unwrap();
+    file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000))
+        .unwrap();
+    drop(file);
+    let raw = read_events(&path).unwrap();
+    assert!(raw.starts_with(&revised));
+    assert_ne!(events_generation(&path, &raw), Some(generation));
+    check_derived(&raw);
+    assert_eq!(*old, text);
+    forget();
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[test]
 fn a_rewritten_log_is_read_afresh() {
     forget();
     let path = scratch("rewrite");

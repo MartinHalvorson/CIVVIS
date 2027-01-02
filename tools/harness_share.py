@@ -62,11 +62,12 @@ ignore), and the small test modules beside each of them:
     the module's directory      src/game/city/
     its tests by name           src/game/city_tests.rs
     its directory's tests       src/game/tests.rs and src/game/tests/
-    a struct field changed      sibling *_tests.rs files constructing it
+    a struct field changed      small fixtures constructing it in the module
+                                and in sibling *_tests.rs below src/
 
-(the last two not at the crate's root, where `src/tests.rs` is the whole
-games.) A hundred is where it stops because beside `src/ai/advanced.rs` is
-every test of the AI.
+Skip the directory's own tests at the crate root, where `src/tests.rs`
+runs whole games. The limit keeps a change to `src/ai/advanced.rs` from
+pulling in every test of the AI.
 
 AND THE TESTS THAT READ WHAT YOUR BRANCH CHANGED OUTSIDE THE LIBRARY. A
 change to the site's script touches no file of the library, and the library
@@ -247,7 +248,7 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import BinaryIO, Callable, Sequence
+from typing import BinaryIO, Callable, Iterator, Sequence
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -310,33 +311,47 @@ def is_test(line: bytes) -> bool:
     return line.strip() == TEST
 
 
-def switch_off(data: bytes, keeps: Callable[[int], bool]) -> tuple[bytes, int, int]:
-    """`data` with every test switched off that `keeps` does not keep.
-    Returns the bytes, how many tests the file holds and how many stay."""
-    lines = data.split(b"\n")
-    seen = kept = 0
-    for at, line in enumerate(lines):
-        if not is_test(line):
-            continue
+def markers(data: bytes, marker: bytes) -> Iterator[int]:
+    """Offsets where the marker is the only non-whitespace on its line."""
+    start = 0
+    while (at := data.find(marker, start)) >= 0:
+        left = data.rfind(b"\n", 0, at) + 1
+        right = data.find(b"\n", at)
+        if right < 0:
+            right = len(data)
+        if data[left:right].strip() == marker:
+            yield at
+        start = right + 1
+
+
+def switch(data: bytes, old: bytes, new: bytes,
+           keeps: Callable[[int], bool]) -> tuple[bytes, int, int]:
+    """Replace whole-line markers in one pass, preserving every other byte."""
+    parts = []
+    start = seen = kept = 0
+    for at in markers(data, old):
         if keeps(seen):
             kept += 1
         else:
-            lines[at] = line.replace(TEST, NOT_THIS_SHARE)
+            parts.append(data[start:at])
+            parts.append(new)
+            start = at + len(old)
         seen += 1
-    return b"\n".join(lines), seen, kept
+    if not parts:
+        return data, seen, kept
+    parts.append(data[start:])
+    return b"".join(parts), seen, kept
+
+
+def switch_off(data: bytes, keeps: Callable[[int], bool]) -> tuple[bytes, int, int]:
+    """Return the chosen bytes, number of tests and number kept."""
+    return switch(data, TEST, NOT_THIS_SHARE, keeps)
 
 
 def switch_on(data: bytes) -> tuple[bytes, int]:
-    """`data` with every line this tool writes turned back into the line it
-    was written over, and how many there were. Exact, because the tree holds
-    no such line of its own (`tools/test_harness_share.py`)."""
-    lines = data.split(b"\n")
-    found = 0
-    for at, line in enumerate(lines):
-        if line.strip() == NOT_THIS_SHARE:
-            lines[at] = line.replace(NOT_THIS_SHARE, TEST)
-            found += 1
-    return b"\n".join(lines), found
+    """Restore the original markers, even on an unterminated last line."""
+    restored, found, _ = switch(data, NOT_THIS_SHARE, TEST, lambda _: False)
+    return restored, found
 
 
 def split(data: bytes, before: int, which: int, of: int) -> tuple[bytes, int, int]:
@@ -510,36 +525,74 @@ def with_their_tests(readers: Sequence[Path]) -> list[Path]:
     return [path for path in found if not any(other in path.parents for other in found)]
 
 
+def test_count(data: bytes) -> int:
+    return sum(1 for _ in markers(data, TEST))
+
+
 def tests_in(path: Path) -> int:
     """How many tests a file holds, or every file under a directory."""
     files = sorted(path.rglob("*.rs")) if path.is_dir() else [path] if path.is_file() else []
-    return sum(sum(is_test(line) for line in file.read_bytes().split(b"\n")) for file in files)
+    return sum(test_count(file.read_bytes()) for file in files)
 
 
-def constructor_tests(root: Path, base: str, changed: Sequence[Path]) -> list[Path]:
-    """A new field can break a fixture without changing any code under test.
-    For example, host_fact_tests.rs builds StateGreatPerson from state.rs.
-    Use the enclosing struct in Git's hunk header as a hint. The full suite
-    in CI still covers cases without that hint and more distant callers.
-    """
-    files = [p for p in changed if p.parent != root / "src" and b"struct " in p.read_bytes()]
-    if not files:
-        return []
-    patch = git(root, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-U0",
-                "--diff-filter=M", base, "--", *(str(p.relative_to(root)) for p in files))
-    names = set()
+def changed_fields(patch: str) -> dict[str, set[str]]:
+    """Group added and removed field lines by Git's enclosing struct hint."""
+    fields: dict[str, set[str]] = {}
     for hunk in re.split(r"(?m)^@@ [^@\n]* @@[ \t]*", patch)[1:]:
         head, _, body = hunk.partition("\n")
         struct = re.match(r"(?:pub(?:\([^)]*\))?\s+)?struct\s+(\w+)", head)
-        if struct and re.search(r"(?m)^[+-][ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?\w+\s*:(?!:)", body):
-            names.add(struct[1])
-    if not names:
+        if struct:
+            for name in re.findall(r"(?m)^[+-][ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?(\w+)\s*:(?!:)", body):
+                fields.setdefault(struct[1], set()).add(name)
+    return fields
+
+
+def constructor_tests(root: Path, base: str, changed: Sequence[Path]) -> list[Path]:
+    """Find small fixtures that construct a struct with a changed field.
+
+    A literal needs every field. A fixture using a constructor can also
+    assign to a field directly, as input_capture does with EventLog.
+    These are hints. CI still checks the whole crate.
+    """
+    files = {str(p.relative_to(root)): p for p in changed if b"struct " in p.read_bytes()}
+    if not files:
         return []
-    literal = re.compile(rb"\b(?:" + "|".join(sorted(names)).encode() + rb")\s*\{")
-    return [p for folder in sorted({p.parent for p in files})
-            for p in sorted(folder.glob("*_tests.rs"))
-            if p not in changed and p.is_file() and literal.search(p.read_bytes())
-            and 0 < tests_in(p) <= NEARBY_MOST]
+    patch = git(root, "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff",
+                "--no-textconv", "--no-renames", "--dst-prefix=b/", "--diff-filter=M",
+                "-U0", base, "--", *files)
+    found: set[Path] = set()
+    for diff in re.split(r"(?m)^diff --git ", patch)[1:]:
+        header = re.search(r"(?m)^\+\+\+ b/([^\t\n]+)", diff)
+        if not header or header[1] not in files:
+            continue
+        fields = changed_fields(diff)
+        if not fields:
+            continue
+
+        # Keep each struct in the module that defines it, even when the
+        # same patch changes fields in several modules.
+        path = files[header[1]]
+        module = path.with_suffix("")
+        fixtures = set(module.glob("*_tests.rs"))
+        fixtures.update(module.glob("*/tests.rs"))
+        fixtures.add(module / "tests.rs")
+        if path.parent != root / "src":
+            fixtures.update(path.parent.glob("*_tests.rs"))
+
+        use = re.compile(rb"\b(" + "|".join(sorted(fields)).encode() + rb")\s*(\{|::)")
+        access = {name.encode(): re.compile(rb"\.\s*(?:" + "|".join(sorted(keys)).encode() + rb")\b")
+                  for name, keys in fields.items()}
+        for fixture in fixtures.difference(changed, found):
+            if not fixture.is_file():
+                continue
+            data = fixture.read_bytes()
+            if not any(name in data for name in access):
+                continue
+            constructs = any(token == b"{" or access[name].search(data)
+                             for name, token in use.findall(data))
+            if constructs and 0 < test_count(data) <= NEARBY_MOST:
+                found.add(fixture)
+    return sorted(found)
 
 
 def beside(root: Path, changed: Sequence[Path]) -> list[Path]:
@@ -598,22 +651,11 @@ class Applied:
         return changed
 
 
-def marked(root: Path) -> list[tuple[Path, int]]:
-    """Every line of the library's sources that this tool would have written."""
-    found = []
-    for path in library_sources(root):
-        data = path.read_bytes()
-        if NOT_THIS_SHARE in data:
-            found += [(path, number) for number, line in enumerate(data.split(b"\n"), 1)
-                      if line.strip() == NOT_THIS_SHARE]
-    return found
-
-
-def plan(root: Path, choice: Choice, *, originals: dict[Path, bytes] | None = None) -> Applied:
-    """What `choice` would change under `root`. Nothing is written."""
-    left = marked(root)
-    if left:
-        path, number = left[0]
+def require_unmarked(root: Path, path: Path, data: bytes) -> None:
+    """A disabled test left by a prior run makes the entire plan unsafe."""
+    at = next(markers(data, NOT_THIS_SHARE), None)
+    if at is not None:
+        number = data.count(b"\n", 0, at) + 1
         raise Refused(
             f"{path.relative_to(root)}:{number} already holds "
             f"`{NOT_THIS_SHARE.decode()}`: an earlier run of this tool was "
@@ -622,9 +664,15 @@ def plan(root: Path, choice: Choice, *, originals: dict[Path, bytes] | None = No
             "or the line is somebody's own and has to be spelled another way. "
             "Nothing was changed."
         )
+
+
+def plan(root: Path, choice: Choice, *, originals: dict[Path, bytes] | None = None) -> Applied:
+    """Plan the whole build before writing anything. Check the same bytes
+    that will be rewritten, including in files outside the selection."""
     applied = Applied()
     for path in library_sources(root):
         data = path.read_bytes()
+        require_unmarked(root, path, data)
         if originals is not None:
             originals[path] = data
         rewritten, seen, kept = switch_off(data, choice(path, applied.tests))
