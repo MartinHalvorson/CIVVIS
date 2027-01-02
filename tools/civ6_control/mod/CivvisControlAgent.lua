@@ -41786,6 +41786,7 @@ function CivvisBoard.movementNotYetRestored(player, turn)
 		movesRestoredWait.turn = turn;
 		movesRestoredWait.ticks = 0;
 	end
+	movesRestoredWait.held = nil;
 	local short = 0;
 	eachUnit(player, function(unit)
 		local max = tonumber(try(function() return unit:GetMaxMoves(); end, 0)) or 0;
@@ -41804,6 +41805,24 @@ function CivvisBoard.movementNotYetRestored(player, turn)
 		                         short = short, gave_up = true });
 		return false;
 	end
+	movesRestoredWait.held = player;
+	return true;
+end
+-- A rival of the built-in engine looks for its units' moves between two ticks as well
+-- (the peeks of CivvisSoloSeat.lua). True once for each tick that found a unit short,
+-- and only when none is any more: the patience above is still counted in ticks.
+function CivvisBoard.movesAreBack()
+	local wait = CivvisBoard.movesRestoredWait;
+	if wait.held == nil or wait.turn ~= Game.GetCurrentGameTurn() then return false; end
+	local ok, back = pcall(function()
+		for _, unit in wait.held:GetUnits():Members() do
+			local left = unit:GetMovesRemaining();
+			if left >= 0 and left < unit:GetMaxMoves() then return false; end
+		end
+		return true;
+	end);
+	if not ok or not back then return false; end
+	wait.held = nil;
 	return true;
 end
 
