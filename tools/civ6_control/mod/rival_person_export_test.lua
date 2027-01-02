@@ -14,9 +14,9 @@ local file = assert(io.open(here .. "/CivvisControlAgent.lua"))
 local source = file:read("*a"); file:close()
 
 -- The field sits in the rival's row, the table `rivals[#rivals + 1]` builds,
--- once, between the rival's wars and its border facts.
+-- once, between the rival's alliances and its border facts.
 local row = assert(source:find("rivals[#rivals + 1] = {", 1, true), "the rivals export")
-local wars = assert(source:find("at_war_with = CivvisRivalWars(pid, otherId),", row, true))
+local wars = assert(source:find("allied_with = CivvisRivalAllies(pid, otherId),", row, true))
 local first, last, field = source:find("\n\t\t\t\t(person = %(function%(%).-end%)%(%),)", wars)
 assert(first, "rivals[].person is exported")
 local borders = assert(source:find("open_borders = try(function()", row, true))

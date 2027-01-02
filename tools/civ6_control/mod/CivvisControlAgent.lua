@@ -14078,6 +14078,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- (`CivvisRivalWars`): an ally already at war with our enemy
 				-- is the Military Alliance's +5.
 				at_war_with = CivvisRivalWars(pid, otherId),
+				-- The other majors THEY are allied with, among those we have met
+				-- (`CivvisRivalAllies`): an ally answers a war on them.
+				allied_with = CivvisRivalAllies(pid, otherId),
 				-- Hotseat only: whether a person plays this rival. The harness
 				-- lists the person's seat in `HotseatHumanSeats`; a person can
 				-- declare war and take a civilian on one turn, so the decider's
@@ -19180,6 +19183,41 @@ CivvisRivalWars = function(pid, otherId)
 		end
 	end
 	return wars;
+end;
+
+-- The majors `otherId` is allied with, among those the seat `pid` has met, by
+-- player id. The diplomacy screen shows a met leader's standing with every
+-- other major, and names those the viewer has met too
+-- (`AddOverviewOtherRelationships`, DiplomacyActionView.lua:1524-1577); this
+-- reads the same index. An Alliance is a Defensive Pact, so each of them
+-- answers a war on `otherId`; until this export a seat counted the target's
+-- army alone. The seat's own alliance with them crosses as `alliance_type`,
+-- so it is left out. nil when the seat's diplomacy is unreadable or the host
+-- tells no standing at all; an empty table (`[]`) when they have no such ally.
+-- Bare global for rival_allies_test.lua.
+CivvisRivalAllies = function(pid, otherId)
+	local mine = try(function() return Players[pid]:GetDiplomacy(); end);
+	local theirs = try(function() return Players[otherId]:GetDiplomacy(); end);
+	if mine == nil or theirs == nil then return nil; end
+	local allies, told, others = {}, false, false;
+	for _, id in ipairs(try(PlayerManager and PlayerManager.GetAliveMajorIDs, {}) or {}) do
+		local third = tonumber(id);
+		if third ~= nil and third ~= pid and third ~= otherId
+				and try(function() return mine:HasMet(third); end, false)
+				and try(function() return theirs:HasMet(third); end, false) then
+			others = true;
+			local standing = try(function()
+				local index = Players[third]:GetDiplomaticAI():GetDiplomaticStateIndex(otherId);
+				return index ~= nil and GameInfo.DiplomaticStates[index] or nil;
+			end);
+			if standing ~= nil then
+				told = true;
+				if standing.StateType == "DIPLO_STATE_ALLIED" then allies[#allies + 1] = third; end
+			end
+		end
+	end
+	if others and not told then return nil; end
+	return allies;
 end;
 
 -- ★★ THE PLANNER'S ALLIANCE, ASKED IN THE ORDER THE HOST ALLOWS IT.

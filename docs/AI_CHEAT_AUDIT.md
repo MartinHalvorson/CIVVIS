@@ -571,8 +571,9 @@ RHAI v5.227 above, cross-checked directly against Firaxis's shipped UI scripts.
     submerged Submarines/stealth units, and `line 13976` unconditionally drops
     foreign `UNIT_SPY` units.
   - `rivals` (`line 13878`), `minors` (`line 14485`), `city_states_gone`
-    (`lines 12445-12500`), and third-party `at_war_with` (`lines 19043-19057`)
-    are gated on `HasMet`. Met rivals export only tech/civic *counts* (never
+    (`lines 12445-12500`), and third-party `at_war_with` and `allied_with`
+    (`CivvisRivalWars`, `CivvisRivalAllies`) are gated on `HasMet`; the diplomacy
+    screen shows both (`AddOverviewOtherRelationships`). Met rivals export only tech/civic *counts* (never
     identities), never export Food/Production/unit counts/WMD stockpiles
     (`isOwn`-only at `lines 12575-12638`), and never export rival build queues,
     slotted policies, dedications, or governor rosters.

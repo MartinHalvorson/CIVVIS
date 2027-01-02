@@ -100,6 +100,45 @@ pub(crate) fn apply_rival_wars(
     }
 }
 
+/// Mirror the alliances between met rivals into `PlayerAside::shown_allies`, where
+/// a seat of CIVVIS's own games finds them too.
+///
+/// Each rival's `allied_with` names the met majors it is allied with; an alliance
+/// either side names binds both. The lists are rebuilt from the export each time, so
+/// one that has ended is dropped, and a rival on an older export (`None`) adds
+/// nothing. The engine's own `alliances` are left alone: nothing but who would answer
+/// a war ([`crate::game::Game::allies_who_would_answer`]) is to follow from these.
+/// Our own seat is skipped: its alliances cross as `alliance_type`.
+pub(crate) fn apply_rival_allies(
+    game: &mut crate::game::Game,
+    state: &StateSnapshot,
+    seat_of_host: &BTreeMap<usize, usize>,
+) {
+    let seats = game.players.len();
+    let rival_seat = |host: &usize| {
+        let seat = seat_of_host.get(host).copied();
+        seat.filter(|seat| *seat != 0 && *seat < seats)
+    };
+    let mut allies: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+    for rival in &state.rivals {
+        let Some(seat) = rival_seat(&rival.player) else {
+            continue;
+        };
+        for other in rival.allied_with.iter().flatten().filter_map(rival_seat) {
+            if other != seat {
+                allies.entry(seat).or_default().insert(other);
+                allies.entry(other).or_default().insert(seat);
+            }
+        }
+    }
+    for seat in 1..seats {
+        let now: Vec<usize> = allies.remove(&seat).into_iter().flatten().collect();
+        if game.players[seat].shown_allies != now {
+            game.players[seat].shown_allies = now;
+        }
+    }
+}
+
 /// Mirror the met rivals a person plays into [`Game::observed_person_rivals`].
 ///
 /// Only a hotseat install writes `person` (the mod reads it from
