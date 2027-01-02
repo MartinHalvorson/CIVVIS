@@ -26,7 +26,18 @@ PACKAGED = {"solo_seat_test.lua", "policy_deck_repair_test.lua", "solo_clans_tes
             "test_civ6_solo_embedded.py", "test_workshop_strategy_coverage.py"}
 
 
-def told(names: frozenset[str], written: str) -> dict[str, set[str]]:
+def words(code: str) -> set[str]:
+    return set(re.findall(r"\w+", code))
+
+
+def functions(code: str) -> set[str]:
+    """What the code takes from the agent's tables, or from a local variable that stands for
+    one: `local frames = agent.CivvisFrames frames.noteStrike()`."""
+    tables = "|".join(["Civvis\\w+", *re.findall(r"\blocal (\w+) *= *(?:\w+\.)*Civvis\w+\s", code)])
+    return set(re.findall(rf"\b(?:{tables})\s*[.:]\s*(\w+)", code))
+
+
+def told(names: frozenset[str], written) -> dict[str, set[str]]:
     """Which of the agent's names a tool, or a test of the finished package, names itself.
 
     `written` finds the names in Lua. Of a Python file only the strings count, and no
@@ -38,16 +49,16 @@ def told(names: frozenset[str], written: str) -> dict[str, set[str]]:
         if test and path.name not in PACKAGED or path.name == "CivvisControlAgent.lua":
             continue
         code = path.read_text(encoding="utf-8")
-        if names.isdisjoint(re.findall(r"\w+", code)):
+        if names.isdisjoint(words(code)):
             continue
         if path.suffix == ".py":
             tree = ast.parse(code)
             notes = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
-            code = " ".join(node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)
+            code = "\n".join(node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)
                             and isinstance(node.value, str) and id(node) not in notes)
         else:
             code = "\n".join(line.split("--")[0] for line in code.splitlines())
-        for name in names.intersection(re.findall(written, code)):
+        for name in names & written(code):
             found.setdefault(name, set()).add(path.name)
     return found
 
@@ -167,7 +178,7 @@ class AgentNamesTest(unittest.TestCase):
         renamed = install.agent_globals(source) - install.AGENT_NAMES_KEPT
         self.assertIn("CivvisLedger", renamed)
         self.assertNotIn("CivvisTrade", renamed, "CivvisHotseatCover.lua reads it")
-        self.assertEqual(told(renamed, r"\w+"), {}, "add these to AGENT_NAMES_KEPT in tools/civ6_control/install.py")
+        self.assertEqual(told(renamed, words), {}, "add these to AGENT_NAMES_KEPT in tools/civ6_control/install.py")
 
     def test_only_functions_that_nothing_else_can_mean_get_a_short_name(self) -> None:
         source = ("CivvisOwn = {}; CivvisOwn.onlyHere = function() end; CivvisOwn.inText = function() end; "
@@ -185,7 +196,7 @@ class AgentNamesTest(unittest.TestCase):
         # No script of the mod has a field that a short name could be taken for.
         self.assertFalse(install._named_around(source) & set(install.agent_names()) & {
             short for short, name in install.agent_names().items() if name in renamed})
-        self.assertEqual(told(renamed, r"\bCivvis\w+\s*[.:]\s*(\w+)"), {},
+        self.assertEqual(told(renamed, functions), {},
                          "add these to AGENT_NAMES_KEPT in tools/civ6_control/install.py")
 
     def test_a_short_name_can_be_looked_up(self) -> None:
