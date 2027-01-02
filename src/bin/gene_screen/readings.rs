@@ -270,7 +270,28 @@ impl<'a> Readings<'a> {
                     }
                 } else if let Entry::Vacant(war) = readings.at_war_with.entry(other) {
                     war.insert(game.turn);
-                    readings.war_starts.push(game.turn);
+                    // Trial only (draft #13803): who opened this front, in the thousands
+                    // of the turn. 0 the rival declared on the seat; 1 the seat on the
+                    // rival; 2 the rival on a third and the seat stands with that one; 3
+                    // a third on the seat and the rival stands with it; 4 the seat on a
+                    // third and the rival stands with that one; 5 a third on the rival
+                    // and the seat stands with it; 6 anything else; 9 no record. Ten more
+                    // for a Joint War, twenty more for a casus belli.
+                    let key = (seat.min(other), seat.max(other));
+                    let code = game.wars.get(&key).map_or(9, |front| {
+                        let base: u32 = match (front.declarer, front.target) {
+                            (d, t) if d == other && t == seat => 0,
+                            (d, t) if d == seat && t == other => 1,
+                            (d, _) if d == other => 2,
+                            (_, t) if t == seat => 3,
+                            (d, _) if d == seat => 4,
+                            (_, t) if t == other => 5,
+                            _ => 6,
+                        };
+                        base + 10 * u32::from(front.joint_war_until.is_some())
+                            + 20 * u32::from(front.casus_belli.is_some())
+                    });
+                    readings.war_starts.push(game.turn + 1000 * code);
                 }
             }
         }
