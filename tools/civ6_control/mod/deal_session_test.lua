@@ -1658,6 +1658,80 @@ do
 	trade.close(7, 44, "test_line")
 	trade.close(7, 41, "test_line")
 
+	-- An unanswered talk (`abandon`) and its `turnHold` give the next rival in
+	-- line a fresh three seconds once the hold clears, instead of dropping it.
+	TURN = 655
+	local unansweredSave, standDownSave = trade.unanswered, CivvisControlConfig.DealSessionStandDown
+	CivvisControlConfig.DealSessionStandDown = 99
+	local holdState = fixture()
+	trade.ask(7, 44, "EQUALIZE", "buy", TURN)
+	trade.ask(7, 41, "EQUALIZE", "buy", TURN)
+	activeClock = activeClock + 5
+	trade.abandon(44, "expired")
+	check("an abandoned unopened talk leaves three seconds for the next rival",
+		trade.holdsEndTurn(TURN), true)
+	before = #sessions.requested
+	trade.askDeferred()
+	check("…and the next rival in line opens", requestedFrom(before), "41")
+	trade.close(7, 41, "test_abandon_unopened")
+
+	TURN = 656
+	trade.ask(7, 44, "EQUALIZE", "buy", TURN)
+	trade.ask(7, 41, "EQUALIZE", "buy", TURN)
+	onStatement(7, 44, { StatementType = "MAKE_DEAL", SessionID = 1440 })
+	activeClock = activeClock + 2
+	onClosed(1440)
+	check("a sent talk closed unanswered starts turnHold", trade.turnHold ~= nil, true)
+	activeClock = activeClock + 6
+	check("the turn stays held during turnHold without expiring the line", trade.holdsEndTurn(TURN), true)
+	check("…queued ask is still live behind turnHold", trade.sessions[41].end_turn_hold_expired, nil)
+	onStatement(44, 7, { StatementType = "MAKE_DEAL", SessionID = 1441 })
+	activeClock = activeClock + trade.OPENING_HOLD_SECONDS - 0.1
+	check("after the rival speaks, the queued ask gets its own three seconds", trade.holdsEndTurn(TURN), true)
+	before = #sessions.requested
+	trade.askDeferred()
+	check("…and opens once turnHold clears", requestedFrom(before), "41")
+	trade.close(7, 41, "test_turnhold_line")
+
+	-- Asks queued on later replan frames still let go together at 3 s when the
+	-- first talk never opens, without cascading into a fresh RequestSession.
+	TURN = 657
+	before = #sessions.requested
+	trade.ask(7, 44, "EQUALIZE", "buy", TURN)
+	activeClock = activeClock + 1.0
+	holdState.cleared = nil
+	trade.ask(7, 41, "EQUALIZE", "buy", TURN)
+	activeClock = activeClock + 2.1
+	check("staggered asks let go as soon as the jammed first opening expires",
+		trade.holdsEndTurn(TURN), false)
+	trade.askDeferred()
+	check("no second RequestSession fires into a jammed screen", requestedFrom(before), "44")
+	check("the queued ask drops unasked and clears its outgoing draft",
+		trade.sessions[41] == nil and holdState.cleared == DealDirection.OUTGOING, true)
+	trade.close(7, 44, "test_staggered_jam")
+
+	-- A dead rival or one CIVVIS went to war with leaves the line unasked.
+	TURN = 658
+	local warLine, warPlayer = fixture()
+	Players[41] = { IsMajor = function() return true end, IsAlive = function() return false end }
+	Players[42] = { IsMajor = function() return true end, IsAlive = function() return true end }
+	Players[43] = { IsMajor = function() return true end, IsAlive = function() return true end }
+	trade.ask(7, 44, "EQUALIZE", "buy", TURN)
+	trade.ask(7, 41, "EQUALIZE", "buy", TURN)
+	trade.ask(7, 42, "EQUALIZE", "buy", TURN)
+	trade.ask(7, 43, "EQUALIZE", "buy", TURN)
+	CivvisQueue.warRequests[42] = TURN
+	trade.close(7, 44, "answered")
+	before = #sessions.requested
+	trade.askDeferred()
+	check("dead and war-targeted rivals are skipped in line and the next peaceful rival opens",
+		requestedFrom(before), "43")
+	check("skipped rivals were dropped from sessions",
+		trade.sessions[41] == nil and trade.sessions[42] == nil, true)
+	CivvisQueue.warRequests[42] = nil
+	trade.close(7, 43, "test_war_dead_skip")
+	trade.unanswered, CivvisControlConfig.DealSessionStandDown = unansweredSave, standDownSave
+
 	-- The alliance arm the same, and its marker goes back to the turn before.
 	TURN = 611
 	local lateAlly = fixture()
