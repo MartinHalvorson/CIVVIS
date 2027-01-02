@@ -98,7 +98,7 @@ fn short_native_campus_precedes_repeated_settler_without_losing_paid_work() {
     ai.claim_free_slot_campus(&mut g, 0, &plan);
     assert_eq!(g.cities[&cid].queue.first(), Some(&campus));
     assert_eq!(g.item_invested_production(cid, &settler()), 20.0);
-    assert_eq!(ai.early_settler_floor(&g, &plan), 6);
+    assert_eq!(ai.early_settler_floor(&g, 0, &plan), 6);
 }
 
 #[test]
@@ -247,7 +247,7 @@ fn midgame_settler_claim_also_respects_the_first_city_campus_commitment() {
     let mut control = g.clone();
     let mut off = ai.clone();
     off.disable_science_campus_before_repeat_settler();
-    assert!(off.holdable_land_window(&control));
+    assert!(off.holdable_land_window(&control, 0));
     assert_eq!(AdvancedAi::early_settler_census(&control, 0), (0, 0));
     assert!(control.can_produce(0, cid, &settler()));
     assert!(
