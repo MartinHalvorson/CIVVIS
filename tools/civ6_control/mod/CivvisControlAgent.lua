@@ -35087,6 +35087,20 @@ CivvisQueue.approachState = function(player, pid, unit, row, wait)
 	end, "unknown");
 end;
 
+-- Civ VI can still show a formation that was joined or left a callback ago. A
+-- Settler then has no route through its old escort. A faster unit that leaves a
+-- slower one is offered the pair's reach, and its walk, sent as one order, would
+-- be cut short for the whole turn (#13737).
+CivvisQueue.linkStandsYet = function(unit, entry, row, ux, uy)
+	if row == nil or row ~= entry.formation_walk and row ~= entry.after_exit then return false; end
+	local left = row ~= entry.formation_walk;
+	if left and (row.verb ~= "MOVE_TO" or cfg.CapMovesToReach == false or not CivvisFrames.nativeQueue()
+			or tonumber(row.x) == ux and tonumber(row.y) == uy) then return false; end
+	local reach, why = CivvisBoard.capToTurn(unit, row.x, row.y);
+	if why == "no_path" then return not left or unitTypeName(unit) == "UNIT_SETTLER"; end
+	return left and type(reach) == "table";
+end;
+
 CivvisQueue.drain = function(player, pid, turn)
 	local q = CivvisQueue;
 	-- See `carriedOut`: an early look is not a tick either.
@@ -35668,15 +35682,9 @@ CivvisQueue.drain = function(player, pid, turn)
 								or CivvisQueue.isStrike(row)) then
 							-- Nothing that needs movement can run; say why, don't ask.
 							CivvisQueue.refuseRest(subject, entry, "queue_no_moves");
-						elseif (row == entry.formation_walk or (row == entry.after_exit
-								and verb == "MOVE_TO" and cfg.CapMovesToReach ~= false
-								and (tonumber(row.x) ~= ux or tonumber(row.y) ~= uy)
-								and CivvisFrames.nativeQueue() and unitTypeName(unit) == "UNIT_SETTLER"))
-								and entry.wait <= 2 and entry.wait < grace
-								and select(2, CivvisBoard.capToTurn(unit, row.x, row.y)) == "no_path" then
-							-- A Settler leaving its escort can also have no route
-							-- through it yet, even without a waiting follower. Allow
-							-- the same two callbacks before requesting the walk.
+						elseif entry.wait <= 2 and entry.wait < grace
+								and CivvisQueue.linkStandsYet(unit, entry, row, ux, uy) then
+							-- Two callbacks at most before requesting the walk.
 						elseif CivvisQueue.holdReserveStrike(player, pid, turn, subject, entry, row, grace) then
 							-- A native result will decide before the next board is read.
 						elseif entry.sentry_wake ~= nil
