@@ -5920,8 +5920,8 @@ pub struct AdvancedAi {
     /// The seat chose `victory_target` itself (`choose_early_victory`); no
     /// one assigned it. Read by `production-first`.
     chose_its_lane: bool,
-    /// A Culture seat at a large league table plays for Science until this is taken
-    /// back. See `advanced/deity_culture_lane_takes_science.rs`.
+    /// This seat opened on Science for a later Culture race. The league and
+    /// Arena timings are in `advanced/deity_culture_lane_takes_science.rs`.
     culture_waits: bool,
     /// `charge-spent-at-the-gate`: a Religion seat's spreader beside a rival
     /// city it still owes spends a charge there first. See
@@ -25891,6 +25891,7 @@ impl AdvancedAi {
         // turn number or the acting civilization.
         self.journal().begin_turn(g.turn, pid);
         self.release_disabled_target(g);
+        self.open_science_for_culture(g, pid);
         self.observe_runaway_rivals(g, pid);
         self.choose_early_victory(g, pid);
         // `unchosen-war-takes-the-first-peace`: who began each war, read from
