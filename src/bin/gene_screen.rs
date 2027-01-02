@@ -3068,6 +3068,13 @@ struct Header {
     /// the ledger reads a mixed batch as the screen it now is.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     table_mix: String,
+    /// ⭐ Competitive CPL human-realism stressors (`--cpl-unstack`,
+    /// `--cpl-refuse`, `--cpl-order-limit`, `--cpl-seconds-per-order`,
+    /// `--cpl-raiders`, `--cpl-ffa`), or empty for the ordinary CPL table.
+    /// Always a probe (`shape_of` returns `legacy` and `tools/genes.py`
+    /// refuses it as a ledger source).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    cpl_stressors: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     tables: BTreeMap<String, tables::TableTerms>,
     /// The games this segment pre-registered per mask, keyed by the closed
@@ -3589,6 +3596,7 @@ struct Profile {
     /// The ten-seat CPL table of a mixed batch ([`tables`]), not the standard
     /// one.
     cpl: bool,
+    cpl_stressors: tables::CplStressors,
     target_mix: Vec<SeatPlan>,
     players: usize,
     /// How far apart two games' genome draws start: the seats of the batch's
@@ -4531,8 +4539,13 @@ struct Seats<'a> {
     design: Vec<Vec<f64>>,
     clusters: Vec<GameKey>,
     groups: std::cell::OnceCell<SeatGroups>,
+    signed: std::cell::OnceCell<Option<OlsDesign>>,
     wins: Vec<f64>,
     shares: Vec<f64>,
+    /// ⭐ Victory-proximity placement share (`Row::finish`, `0..=1`), `Some`
+    /// when every screened row carries it. Mixed files with partial legacy
+    /// rows fall back to the subset that recorded `finish`.
+    finishes: Option<Vec<f64>>,
     /// `docs/COMMITMENTS.md`: the seat's decisions completed, as a share of
     /// those made; and the share of its open commitment-turns on which the
     /// owner had movement and did not act. Zero for a seat that made none.
@@ -4607,6 +4620,7 @@ impl<'a> Seats<'a> {
                 .filter(|values| !values.is_empty())
         };
         let techs_150 = every(&|row| row.techs_150.map(|n| n as f64));
+        let finishes = every(&|row| row.finish);
         let science_end = every(&|row| row.science_end);
         // `techs` has been on every row since the census fields landed; a
         // file older than that reads all zeros, which is no measurement.
@@ -4637,8 +4651,10 @@ impl<'a> Seats<'a> {
             design,
             clusters,
             groups: std::cell::OnceCell::new(),
+            signed: std::cell::OnceCell::new(),
             wins,
             shares,
+            finishes,
             done,
             forgotten,
             techs_150,
@@ -4819,13 +4835,16 @@ impl GeneColumn {
 }
 
 impl Seats<'_> {
-    /// Every gene's win Δ at once: the regression of the win on an intercept
-    /// and every screened sign, so a gene is not credited with the chance
+    /// Every gene's Δ at once: the regression of `outcome` on an intercept and
+    /// every screened sign, so a gene is not credited with the chance
     /// imbalance of its neighbours. `None` until the seats can support it.
     fn adjusted(&self, outcome: &[f64], as_played: &[f64]) -> Option<Vec<(f64, f64)>> {
         debug_assert_eq!(outcome.len(), self.design.len());
-        let design = seat_fit::signed_design(&self.design)?;
-        let fit = clustered_estimates(&design, &self.design, outcome, self.groups())?;
+        let design = self
+            .signed
+            .get_or_init(|| seat_fit::signed_design(&self.design))
+            .as_ref()?;
+        let fit = clustered_estimates(design, &self.design, outcome, self.groups())?;
         Some(
             fit.into_iter()
                 .skip(1)
@@ -4844,6 +4863,57 @@ impl Seats<'_> {
     }
 }
 
+/// Graded victory-proximity placement (`Row::finish`) read across `seats`,
+/// allowing for the deal and joint OLS when present, and gracefully handling
+/// legacy or mixed JSONL files where some or all rows lack `finish`.
+struct FinishRead {
+    overall: Option<f64>,
+    deal_explained: Option<f64>,
+    marginal: Vec<Option<(f64, f64)>>,
+    adjusted: Vec<Option<(f64, f64)>>,
+}
+
+fn read_finishes(header: &Header, seats: &Seats<'_>, include_adjusted: bool) -> FinishRead {
+    let width = seats.columns.len();
+    if let Some(finishes) = &seats.finishes {
+        let overall =
+            (!finishes.is_empty()).then(|| finishes.iter().sum::<f64>() / finishes.len() as f64);
+        let fair = seats.fair(finishes);
+        let adj = include_adjusted
+            .then(|| seats.adjusted(&fair.values, finishes))
+            .flatten();
+        let marginal = (0..width)
+            .map(|column| Some(seats.column(column).fair_contrast(&fair.values, finishes)))
+            .collect();
+        let adjusted = (0..width)
+            .map(|column| adj.as_ref().map(|all| all[column]))
+            .collect();
+        return FinishRead {
+            overall,
+            deal_explained: fair.explained,
+            marginal,
+            adjusted,
+        };
+    }
+    if seats.rows.iter().any(|row| row.finish.is_some()) {
+        let sub = Seats::of(
+            header,
+            seats
+                .rows
+                .iter()
+                .copied()
+                .filter(|row| row.finish.is_some()),
+        );
+        return read_finishes(header, &sub, include_adjusted);
+    }
+    FinishRead {
+        overall: None,
+        deal_explained: None,
+        marginal: vec![None; width],
+        adjusted: vec![None; width],
+    }
+}
+
 /// One gene's estimates from the seats.
 #[derive(Clone, Debug)]
 struct GeneEstimate {
@@ -4858,7 +4928,9 @@ struct GeneEstimate {
     win_se: f64,
     share_delta: f64,
     share_se: f64,
+    finish: Option<(f64, f64)>,
     adjusted: Option<(f64, f64)>,
+    adjusted_finish: Option<(f64, f64)>,
     /// Decisiveness (`docs/COMMITMENTS.md`): on−off Δ of the share of
     /// decisions completed, and of the share of open commitment-turns
     /// forgotten, each with its clustered error. Zero-width when the rows
@@ -4910,6 +4982,9 @@ impl GeneEstimate {
             0.0
         }
     }
+    fn finish_z(&self) -> Option<f64> {
+        self.finish.map(|(delta, se)| win_z(delta, se))
+    }
 }
 
 /// The whole table's worth of estimates, plus what they rest on.
@@ -4919,10 +4994,13 @@ struct Estimates {
     seats: usize,
     overall_win: f64,
     overall_share: f64,
-    /// The share of who won, and of the score, that the deal alone predicted
-    /// ([`fair_deal`]); it is out of every win and score column above.
+    overall_finish: Option<f64>,
+    /// The share of who won, of the score, and of finish placement that the
+    /// deal alone predicted ([`fair_deal`]); it is out of every win, score and
+    /// finish column above.
     deal_win: Option<f64>,
     deal_share: Option<f64>,
+    deal_finish: Option<f64>,
 }
 
 fn estimate(header: &Header, rows: &[Row]) -> Estimates {
@@ -4937,6 +5015,7 @@ fn estimate(header: &Header, rows: &[Row]) -> Estimates {
     let fair_wins = seats.fair(&seats.wins);
     let fair_shares = seats.fair(&seats.shares);
     let adjusted = seats.adjusted(&fair_wins.values, &seats.wins);
+    let finishes = read_finishes(header, &seats, true);
     let genes = seats
         .columns
         .iter()
@@ -4970,7 +5049,9 @@ fn estimate(header: &Header, rows: &[Row]) -> Estimates {
                 win_se,
                 share_delta,
                 share_se,
+                finish: finishes.marginal[column],
                 adjusted: adjusted.as_ref().map(|all| all[column]),
+                adjusted_finish: finishes.adjusted[column],
                 done_delta,
                 done_se,
                 forgotten_delta,
@@ -4991,8 +5072,10 @@ fn estimate(header: &Header, rows: &[Row]) -> Estimates {
         seats: n,
         overall_win,
         overall_share,
+        overall_finish: finishes.overall,
         deal_win: fair_wins.explained,
         deal_share: fair_shares.explained,
+        deal_finish: finishes.deal_explained,
     }
 }
 
@@ -5479,11 +5562,15 @@ struct WinEstimate {
     n_off: usize,
     win_delta: f64,
     win_se: f64,
+    finish: Option<(f64, f64)>,
 }
 
 impl WinEstimate {
     fn win_z(&self) -> f64 {
         win_z(self.win_delta, self.win_se)
+    }
+    fn finish_z(&self) -> Option<f64> {
+        self.finish.map(|(delta, se)| win_z(delta, se))
     }
 }
 
@@ -5491,6 +5578,7 @@ struct WinTable {
     seats: usize,
     games: usize,
     overall_win: f64,
+    overall_finish: Option<f64>,
     estimates: Vec<WinEstimate>,
 }
 
@@ -5498,6 +5586,7 @@ fn win_table<'a>(header: &Header, rows: impl IntoIterator<Item = &'a Row>) -> Wi
     let seats = Seats::of(header, rows);
     let n = seats.rows.len();
     let fair_wins = seats.fair(&seats.wins).values;
+    let finishes = read_finishes(header, &seats, false);
     let estimates = seats
         .columns
         .iter()
@@ -5512,6 +5601,7 @@ fn win_table<'a>(header: &Header, rows: impl IntoIterator<Item = &'a Row>) -> Wi
                 n_off: n - n_on,
                 win_delta,
                 win_se,
+                finish: finishes.marginal[column],
             }
         })
         .collect();
@@ -5519,6 +5609,7 @@ fn win_table<'a>(header: &Header, rows: impl IntoIterator<Item = &'a Row>) -> Wi
         seats: n,
         games: seats.games(),
         overall_win: seats.overall_win(),
+        overall_finish: finishes.overall,
         estimates,
     }
 }
@@ -5910,13 +6001,23 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
     println!("{}", rivals_line(header));
     println!("{}", completeness_line(header, estimates.seats));
     let chance = tables::chance(header, estimates.seats, estimates.games);
-    println!(
-        "a seat overall: win {:.1}% (chance {:.1}%) · score share {:.1}% (equal share {:.1}%)",
-        100.0 * estimates.overall_win,
-        100.0 * chance,
-        100.0 * estimates.overall_share,
-        100.0 * chance
-    );
+    match estimates.overall_finish {
+        Some(overall_finish) => println!(
+            "a seat overall: win {:.1}% (chance {:.1}%) · finish {:.1}% (even 50.0%) · score share {:.1}% (equal share {:.1}%)",
+            100.0 * estimates.overall_win,
+            100.0 * chance,
+            100.0 * overall_finish,
+            100.0 * estimates.overall_share,
+            100.0 * chance
+        ),
+        None => println!(
+            "a seat overall: win {:.1}% (chance {:.1}%) · score share {:.1}% (equal share {:.1}%)",
+            100.0 * estimates.overall_win,
+            100.0 * chance,
+            100.0 * estimates.overall_share,
+            100.0 * chance
+        ),
+    }
     if let Some(explained) = estimates.deal_win {
         println!(
             "allowed for the deal: the assigned and open victories, rivals in the same race and \
@@ -6148,8 +6249,12 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
         ses.sort_by(|a, b| a.total_cmp(b));
         ses.get(ses.len() / 2).copied().unwrap_or(f64::INFINITY)
     };
+    let finish_clause = median_finish_se(&genes)
+        .filter(|se| se.is_finite())
+        .map(|se| format!(", finish Δ ±{:.2} pp", POWER_FACTOR * se))
+        .unwrap_or_default();
     println!(
-        "resolution: {} genes; this run resolves a win Δ of ±{:.1} pp (share Δ ±{:.2} pp) at 80% power; \
+        "resolution: {} genes; this run resolves a win Δ of ±{:.1} pp (share Δ ±{:.2} pp{finish_clause}) at 80% power; \
          |z|≥2 flags ~{:.1} genes by chance, family-wise 5% bar is |z|≥{:.2}",
         k,
         POWER_FACTOR * median_se,
@@ -6219,6 +6324,37 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
             time_cost,
             read
         );
+    }
+    if genes.iter().any(|e| e.finish.is_some()) {
+        println!(
+            "\n{:<28} {:>14} {:>7}  {:>14}",
+            "finish placement", "finishΔpp", "z", "adjFinishΔpp"
+        );
+        let mut by_finish: Vec<&GeneEstimate> = genes.iter().collect();
+        by_finish.sort_by(|a, b| {
+            b.finish_z()
+                .unwrap_or(0.0)
+                .total_cmp(&a.finish_z().unwrap_or(0.0))
+        });
+        for e in by_finish {
+            let marginal = match e.finish {
+                Some((delta, se)) if se.is_finite() => {
+                    format!("{:>+7.2}±{:<5.2}", 100.0 * delta, 100.0 * se)
+                }
+                Some((delta, _)) => format!("{:>+7.2}      ", 100.0 * delta),
+                None => format!("{:>14}", "-"),
+            };
+            let z = e
+                .finish_z()
+                .map_or_else(|| format!("{:>7}", "-"), |z| format!("{z:>+7.2}"));
+            let adj = match e.adjusted_finish {
+                Some((b, se)) if se.is_finite() => {
+                    format!("{:>+7.2}±{:<5.2}", 100.0 * b, 100.0 * se)
+                }
+                _ => format!("{:>14}", "-"),
+            };
+            println!("{:<28} {:>14} {}  {:>14}", e.tag, marginal, z, adj);
+        }
     }
     // Decisiveness (`docs/COMMITMENTS.md`), only for rows that carry the
     // ledger: the genes that most change how many decisions complete and
@@ -6585,6 +6721,16 @@ fn median_share_se(genes: &[GeneEstimate]) -> f64 {
     median_se(genes.iter().map(|gene| gene.share_se))
 }
 
+fn median_finish_se(genes: &[GeneEstimate]) -> Option<f64> {
+    genes.iter().any(|gene| gene.finish.is_some()).then(|| {
+        median_se(
+            genes
+                .iter()
+                .filter_map(|gene| gene.finish.map(|(_, se)| se)),
+        )
+    })
+}
+
 fn median_se(values: impl Iterator<Item = f64>) -> f64 {
     let mut finite: Vec<f64> = values.filter(|se| se.is_finite()).collect();
     finite.sort_by(|left, right| left.total_cmp(right));
@@ -6648,6 +6794,10 @@ fn write_json_summary(path: &str, header: &Header, rows: &[Row], analysis: &Scre
                 "share_se_pp": 100.0 * e.share_se,
                 "share_z": e.share_z(),
                 "share_resolves_pp": resolving_power(e.share_se),
+                "finish_delta_pp": e.finish.map(|(d, _)| 100.0 * d),
+                "finish_se_pp": e.finish.map(|(_, se)| 100.0 * se),
+                "finish_z": e.finish_z(),
+                "finish_resolves_pp": e.finish.and_then(|(_, se)| resolving_power(se)),
                 // Decisiveness, `docs/COMMITMENTS.md`: decisions completed
                 // and commitment-turns forgotten, on − off, in points.
                 "done_delta_pp": 100.0 * e.done_delta,
@@ -6673,6 +6823,8 @@ fn write_json_summary(path: &str, header: &Header, rows: &[Row], analysis: &Scre
                 "edge_ledger": edge_ledger::json(e),
                 "adjusted_pp": e.adjusted.map(|(b, _)| 100.0 * b),
                 "adjusted_se_pp": e.adjusted.map(|(_, se)| 100.0 * se),
+                "adjusted_finish_pp": e.adjusted_finish.map(|(b, _)| 100.0 * b),
+                "adjusted_finish_se_pp": e.adjusted_finish.map(|(_, se)| 100.0 * se),
                 "read": read_column(e.win_z(), e.share_z(), family_z),
                 "win_tranches": win_tranches,
                 "cost_games": cost.map(|c| c.games),
@@ -6718,15 +6870,19 @@ fn write_json_summary(path: &str, header: &Header, rows: &[Row], analysis: &Scre
         "genes_by_mask": genes_by_mask(header, rows),
         // ⭐ Each gene at each table of a mixed batch; null without one.
         "by_table": tables::by_table(header, rows),
+        // ⭐ Each gene within each dealt player_target lane; null when unrecorded.
+        "by_target": by_target(header, rows),
         "difficulty": rung_report(header, rows).map(|report| report.json()),
         "rival_mix": rival_report(header, rows).map(|report| report.json()),
         "overall_win": estimates.overall_win,
         "overall_share": estimates.overall_share,
-        // What the deal alone predicted, already out of the win and score
-        // columns; null on a file too small or too old to allow for it.
+        "overall_finish": estimates.overall_finish,
+        // What the deal alone predicted, already out of the win, score and
+        // finish columns; null on a file too small or too old to allow for it.
         "deal_explains": {
             "win": estimates.deal_win,
             "share": estimates.deal_share,
+            "finish": estimates.deal_finish,
         },
         "family_wise_z": family_z,
         // The `resolution:` line this run prints, kept rather than left in the
@@ -6736,6 +6892,7 @@ fn write_json_summary(path: &str, header: &Header, rows: &[Row], analysis: &Scre
             "genes": estimates.genes.len(),
             "win_pp": resolving_power(median_win_se(&estimates.genes)),
             "share_pp": resolving_power(median_share_se(&estimates.genes)),
+            "finish_pp": median_finish_se(&estimates.genes).and_then(resolving_power),
             "power": 0.8,
             "alpha": 0.05,
             "expected_flags_by_chance": estimates.genes.len() as f64 * 0.0455,
@@ -6841,6 +6998,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.victories != found.victories
                                 || first.victory_mask != found.victory_mask
                                 || first.table_mix != found.table_mix
+                                || first.cpl_stressors != found.cpl_stressors
                                 || first.difficulty != found.difficulty
                                 || first.difficulty_rotate != found.difficulty_rotate
                                 || first.barbarian_difficulty != found.barbarian_difficulty
@@ -6977,6 +7135,7 @@ fn shape_of(header: &Header) -> &'static str {
         && header.rival_lanes.is_empty()
         && header.rival_statue.is_empty()
         && header.lobby.is_empty()
+        && header.cpl_stressors.is_empty()
         && !header.rival_contests_diplomacy
         && header.rival_apostle_attacks.is_none()
         && !header.rival_no_era_boosts
@@ -7189,7 +7348,7 @@ fn genes_by_mask(header: &Header, rows: &[Row]) -> serde_json::Value {
         .into()
 }
 
-/// Every gene's win column over `rows` alone.
+/// Every gene's win and finish columns over `rows` alone.
 fn genes_of(header: &Header, rows: &[&Row]) -> serde_json::Value {
     let estimates = win_table(header, rows.iter().copied());
     let genes: Vec<serde_json::Value> = estimates
@@ -7203,6 +7362,9 @@ fn genes_of(header: &Header, rows: &[&Row]) -> serde_json::Value {
                 "win_delta_pp": 100.0 * e.win_delta,
                 "win_se_pp": 100.0 * e.win_se,
                 "win_z": e.win_z(),
+                "finish_delta_pp": e.finish.map(|(d, _)| 100.0 * d),
+                "finish_se_pp": e.finish.map(|(_, se)| 100.0 * se),
+                "finish_z": e.finish_z(),
             })
         })
         .collect();
@@ -7210,8 +7372,217 @@ fn genes_of(header: &Header, rows: &[&Row]) -> serde_json::Value {
         "games": estimates.games,
         "seats": estimates.seats,
         "overall_win": estimates.overall_win,
+        "overall_finish": estimates.overall_finish,
         "genes": genes,
     })
+}
+
+/// Every screened gene estimated within each dealt `player_target` lane
+/// (`science`, `culture`, `religion`, `diplomatic`, `domination`, `score`,
+/// `production`, `civvis`), using the full-table covariate adjustments from
+/// [`fair_deal`] and game-clustered sandwich errors so lane-specialist genes
+/// are read without cross-lane dilution. `null` when rows record no target.
+fn by_target(header: &Header, rows: &[Row]) -> serde_json::Value {
+    let seats = Seats::of(header, rows);
+    if seats.rows.iter().all(|row| row.player_target.is_empty()) {
+        return serde_json::Value::Null;
+    }
+    let fair_wins = seats.fair(&seats.wins).values;
+    let fair_shares = seats.fair(&seats.shares).values;
+    let fair_finishes: Vec<Option<f64>> = if let Some(finishes) = &seats.finishes {
+        seats.fair(finishes).values.into_iter().map(Some).collect()
+    } else if seats.rows.iter().any(|row| row.finish.is_some()) {
+        let kept: Vec<usize> = seats
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, row)| row.finish.is_some().then_some(i))
+            .collect();
+        let sub = Seats::of(header, kept.iter().map(|&i| seats.rows[i]));
+        let fair = sub
+            .fair(sub.finishes.as_ref().expect("filtered to finish rows"))
+            .values;
+        let mut mapped = vec![None; seats.rows.len()];
+        for (&seat_idx, value) in kept.iter().zip(fair) {
+            mapped[seat_idx] = Some(value);
+        }
+        mapped
+    } else {
+        vec![None; seats.rows.len()]
+    };
+
+    let mut by: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (idx, row) in seats.rows.iter().enumerate() {
+        if !row.player_target.is_empty() {
+            by.entry(row.player_target.as_str()).or_default().push(idx);
+        }
+    }
+    if by.is_empty() {
+        return serde_json::Value::Null;
+    }
+
+    by.into_iter()
+        .map(|(target, indices)| {
+            let n = indices.len();
+            let clusters: Vec<GameKey> = indices.iter().map(|&i| seats.clusters[i]).collect();
+            let groups = cluster_groups(&clusters);
+            let games = groups.0;
+            let wins_raw: Vec<f64> = indices.iter().map(|&i| seats.wins[i]).collect();
+            let wins_fair: Vec<f64> = indices.iter().map(|&i| fair_wins[i]).collect();
+            let shares_raw: Vec<f64> = indices.iter().map(|&i| seats.shares[i]).collect();
+            let shares_fair: Vec<f64> = indices.iter().map(|&i| fair_shares[i]).collect();
+            let mut wins_count = 0usize;
+            let mut won_by: BTreeMap<&str, usize> = BTreeMap::new();
+            for &i in &indices {
+                if seats.rows[i].win {
+                    wins_count += 1;
+                    *won_by.entry(seats.rows[i].victory.as_str()).or_default() += 1;
+                }
+            }
+            let overall_win = wins_count as f64 / n as f64;
+            let overall_share = shares_raw.iter().sum::<f64>() / n as f64;
+            let design_t: Vec<Vec<f64>> =
+                indices.iter().map(|&i| seats.design[i].clone()).collect();
+            let signed_t = seat_fit::signed_design(&design_t);
+            let adj_win_t = signed_t
+                .as_ref()
+                .and_then(|fit| clustered_estimates(fit, &design_t, &wins_fair, &groups));
+
+            let fin_indices: Vec<usize> = indices
+                .iter()
+                .copied()
+                .filter(|&i| fair_finishes[i].is_some())
+                .collect();
+            let all_have_finish = !fin_indices.is_empty() && fin_indices.len() == n;
+            let (overall_finish, fin_marginal, fin_adjusted) = if fin_indices.is_empty() {
+                (
+                    None,
+                    vec![None; seats.columns.len()],
+                    vec![None; seats.columns.len()],
+                )
+            } else {
+                let fin_raw: Vec<f64> = fin_indices
+                    .iter()
+                    .map(|&i| seats.rows[i].finish.expect("filtered finish"))
+                    .collect();
+                let fin_fair: Vec<f64> = fin_indices
+                    .iter()
+                    .map(|&i| fair_finishes[i].expect("filtered fair finish"))
+                    .collect();
+                let overall = Some(fin_raw.iter().sum::<f64>() / fin_raw.len() as f64);
+                let (groups_f, design_f);
+                let (use_groups, use_design, adj_f) = if all_have_finish {
+                    let adj = signed_t
+                        .as_ref()
+                        .and_then(|fit| clustered_estimates(fit, &design_t, &fin_fair, &groups));
+                    (&groups, &design_t, adj)
+                } else {
+                    let cl: Vec<GameKey> = fin_indices.iter().map(|&i| seats.clusters[i]).collect();
+                    groups_f = cluster_groups(&cl);
+                    design_f = fin_indices
+                        .iter()
+                        .map(|&i| seats.design[i].clone())
+                        .collect::<Vec<_>>();
+                    let fit_f = seat_fit::signed_design(&design_f);
+                    let adj = fit_f
+                        .as_ref()
+                        .and_then(|fit| clustered_estimates(fit, &design_f, &fin_fair, &groups_f));
+                    (&groups_f, &design_f, adj)
+                };
+                let mut marginal = Vec::with_capacity(seats.columns.len());
+                let mut adjusted = Vec::with_capacity(seats.columns.len());
+                for column in 0..seats.columns.len() {
+                    let col = GeneColumn::new(
+                        use_design
+                            .iter()
+                            .map(|row| [1.0, row[column + 1]])
+                            .collect(),
+                        use_groups.clone(),
+                    );
+                    marginal.push(Some(col.fair_contrast(&fin_fair, &fin_raw)));
+                    adjusted.push(adj_f.as_ref().map(|all| {
+                        let (b, se) = all[column + 1];
+                        (2.0 * b, (2.0 * se).max(col.empty_arm_floor(&fin_raw)))
+                    }));
+                }
+                (overall, marginal, adjusted)
+            };
+
+            let genes: Vec<serde_json::Value> = seats
+                .columns
+                .iter()
+                .enumerate()
+                .map(|(column, &gene_index)| {
+                    let (mut wins_on, mut n_on, mut wins_off, mut n_off) =
+                        (0.0, 0usize, 0.0, 0usize);
+                    for (row, &win) in design_t.iter().zip(&wins_fair) {
+                        if row[column + 1] > 0.0 {
+                            n_on += 1;
+                            wins_on += win;
+                        } else {
+                            n_off += 1;
+                            wins_off += win;
+                        }
+                    }
+                    let rate = |sum: f64, count: usize| {
+                        if count > 0 {
+                            sum / count as f64
+                        } else {
+                            0.0
+                        }
+                    };
+                    let col = GeneColumn::new(
+                        design_t.iter().map(|row| [1.0, row[column + 1]]).collect(),
+                        groups.clone(),
+                    );
+                    let (win_delta, win_se) = col.fair_contrast(&wins_fair, &wins_raw);
+                    let (share_delta, share_se) = col.contrast(&shares_fair);
+                    let adj_win = adj_win_t.as_ref().map(|all| {
+                        let (b, se) = all[column + 1];
+                        (2.0 * b, (2.0 * se).max(col.empty_arm_floor(&wins_raw)))
+                    });
+                    let finish_est = fin_marginal[column];
+                    let adj_fin = fin_adjusted[column];
+                    serde_json::json!({
+                        "tag": header.genes[gene_index],
+                        "seats": n,
+                        "n_on": n_on,
+                        "n_off": n_off,
+                        "win_on": rate(wins_on, n_on),
+                        "win_off": rate(wins_off, n_off),
+                        "win_delta_pp": 100.0 * win_delta,
+                        "win_se_pp": 100.0 * win_se,
+                        "win_z": win_z(win_delta, win_se),
+                        "share_delta_pp": 100.0 * share_delta,
+                        "share_se_pp": 100.0 * share_se,
+                        "share_z": win_z(share_delta, share_se),
+                        "finish_delta_pp": finish_est.map(|(d, _)| 100.0 * d),
+                        "finish_se_pp": finish_est.map(|(_, se)| 100.0 * se),
+                        "finish_z": finish_est.map(|(d, se)| win_z(d, se)),
+                        "adjusted_pp": adj_win.map(|(b, _)| 100.0 * b),
+                        "adjusted_se_pp": adj_win.map(|(_, se)| 100.0 * se),
+                        "adjusted_finish_pp": adj_fin.map(|(b, _)| 100.0 * b),
+                        "adjusted_finish_se_pp": adj_fin.map(|(_, se)| 100.0 * se),
+                    })
+                })
+                .collect();
+
+            (
+                target.to_string(),
+                serde_json::json!({
+                    "games": games,
+                    "seats": n,
+                    "wins": wins_count,
+                    "overall_win": overall_win,
+                    "overall_share": overall_share,
+                    "overall_finish": overall_finish,
+                    "won_by": won_by,
+                    "genes": genes,
+                }),
+            )
+        })
+        .collect::<serde_json::Map<_, _>>()
+        .into()
 }
 
 /// `--analyze --mask KEY`: only the games whose closed lanes are `KEY`
@@ -8248,31 +8619,45 @@ impl RivalReport {
 
 /// The report, or `None` for a batch with no rival rows and no mix declared.
 fn rival_report(header: &Header, rows: &[Row]) -> Option<RivalReport> {
-    let mut kind_of_game: BTreeMap<GameKey, (&str, bool)> = BTreeMap::new();
+    let mut kinds_of_game: BTreeMap<GameKey, BTreeMap<&str, bool>> = BTreeMap::new();
+    let mut chairs_in_game: BTreeMap<GameKey, usize> = BTreeMap::new();
+    let mut observed_kinds: BTreeSet<&str> = BTreeSet::new();
     for row in rows.iter().filter(|row| row.kind == "rival") {
         // A game with several rival chairs is a rival win when ANY of them won.
-        let entry = kind_of_game
+        *chairs_in_game.entry(row.game_key()).or_default() += 1;
+        let kind = row.rival_mix.as_str();
+        observed_kinds.insert(kind);
+        let won = kinds_of_game
             .entry(row.game_key())
-            .or_insert((row.rival_mix.as_str(), false));
-        entry.1 |= row.win;
+            .or_default()
+            .entry(kind)
+            .or_insert(false);
+        *won |= row.win;
     }
-    if header.rivals.is_empty() && kind_of_game.is_empty() {
+    if header.rivals.is_empty() && kinds_of_game.is_empty() {
         return None;
     }
-    let mix: &[&str] = if header.rivals == FAITHFUL_KIND {
-        &[FAITHFUL_KIND]
+    let mix: Vec<&str> = if header.rivals == FAITHFUL_KIND {
+        vec![FAITHFUL_KIND]
     } else if header.rivals == OLDGUARD_KIND {
-        &[OLDGUARD_KIND]
+        vec![OLDGUARD_KIND]
+    } else if !header.rivals.is_empty()
+        || observed_kinds.iter().all(|kind| RIVAL_KINDS.contains(kind))
+    {
+        RIVAL_KINDS.to_vec()
     } else {
-        &RIVAL_KINDS
+        observed_kinds.into_iter().collect()
     };
     let kinds: Vec<(String, usize, usize)> = mix
         .iter()
         .map(|&kind| {
-            let games = kind_of_game.values().filter(|(k, _)| *k == kind).count();
-            let won = kind_of_game
+            let games = kinds_of_game
                 .values()
-                .filter(|(k, w)| *k == kind && *w)
+                .filter(|by_kind| by_kind.contains_key(kind))
+                .count();
+            let won = kinds_of_game
+                .values()
+                .filter(|by_kind| by_kind.get(kind).copied().unwrap_or(false))
                 .count();
             (kind.to_string(), games, won)
         })
@@ -8289,9 +8674,9 @@ fn rival_report(header: &Header, rows: &[Row]) -> Option<RivalReport> {
                 .iter()
                 .map(|(kind, _, _)| {
                     subset_win_contrast(header, rows, index, |row| {
-                        kind_of_game
+                        kinds_of_game
                             .get(&row.game_key())
-                            .is_some_and(|(k, _)| *k == kind.as_str())
+                            .is_some_and(|by_kind| by_kind.contains_key(kind.as_str()))
                     })
                     .unwrap_or((0.0, f64::INFINITY, 0))
                 })
@@ -8303,10 +8688,11 @@ fn rival_report(header: &Header, rows: &[Row]) -> Option<RivalReport> {
             Some((estimate.tag.clone(), estimate.win_delta, per_kind, agree))
         })
         .collect();
+    let max_chairs = chairs_in_game.values().copied().max().unwrap_or(0);
     Some(RivalReport {
         rivals: header.rivals.clone(),
         handicap: header.handicap.clone(),
-        rival_chairs: header.rival_chairs.max(1),
+        rival_chairs: header.rival_chairs.max(max_chairs).max(1),
         kinds,
         genes,
         family_z,
@@ -8785,6 +9171,14 @@ fn analyze(args: &[String], paths: &[String]) {
     if present(args, "--interactions") {
         let won = |row: &Row| f64::from(u8::from(row.win));
         print_interactions(&header, &rows, "win rate", 100.0, "pp", won, top);
+        if rows
+            .iter()
+            .filter(|row| row.kind == "game" && row.genome.chars().count() == header.genes.len())
+            .all(|row| row.finish.is_some())
+        {
+            let finish = |row: &Row| row.finish.unwrap_or(0.0);
+            print_interactions(&header, &rows, "finish placement", 100.0, "pp", finish, top);
+        }
         let share = |row: &Row| row.score_share;
         print_interactions(&header, &rows, "score share", 100.0, "pp", share, top);
     }
@@ -9010,6 +9404,7 @@ mod tests {
             contested_field_genes: String::new(),
             victory_mask: String::new(),
             table_mix: String::new(),
+            cpl_stressors: String::new(),
             tables: BTreeMap::new(),
             victory_mask_games: BTreeMap::new(),
             difficulty: String::new(),
@@ -12981,7 +13376,9 @@ mod tests {
             win_se: win,
             share_delta: 0.0,
             share_se: win,
+            finish: None,
             adjusted: None,
+            adjusted_finish: None,
             done_delta: 0.0,
             done_se: 0.0,
             forgotten_delta: 0.0,

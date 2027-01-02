@@ -94,6 +94,7 @@ pub use civvis_rules::{
 };
 pub use civvis_runtime::{parallel, sha256, valuenet};
 pub use civvis_world::world;
+extern crate self as civvis;
 
 /// Whether every crate of the engine was compiled in `checkout`, the
 /// `CARGO_MANIFEST_DIR` of the program that asks.
@@ -167,6 +168,8 @@ pub mod chaos_monkey;
 pub mod doctrine;
 pub mod elo;
 pub mod evolve;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod ffa;
 pub mod game;
 pub mod game_elo;
 /// Rival chairs that fight like the live host: the harness switch

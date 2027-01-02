@@ -4,9 +4,9 @@ use super::Inputs;
 use civvis::ai::Ai;
 use civvis::game::{Action, Game};
 
-pub(super) struct Script {
-    pub(super) inner: Box<dyn Ai + Send>,
-    pub(super) inputs: Inputs,
+pub struct Script {
+    pub inner: Box<dyn Ai + Send>,
+    pub inputs: Inputs,
 }
 
 impl Ai for Script {
@@ -15,6 +15,12 @@ impl Ai for Script {
     }
     fn set_fog_honest(&mut self, on: bool) {
         self.inner.set_fog_honest(on);
+    }
+    fn kept_yields_mode(&self) -> civvis::ai::player::ViewYields {
+        self.inner.kept_yields_mode()
+    }
+    fn attach_journal(&mut self, journal: civvis::reasoning::Journal) {
+        self.inner.attach_journal(journal);
     }
     fn take_turn(&mut self, g: &mut Game, pid: usize) {
         let limit = self.inputs.at(g.turn).map_or(usize::MAX, |n| n.get());
