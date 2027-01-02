@@ -1,0 +1,41 @@
+{
+  "measured": "2027-01-01",
+  "table": "Series 5's: Large Pangaea, Online, the league's rules, five CIVVIS seats on Prince and five of RHAI's on Emperor, no Diplomatic Victory",
+  "games": 960,
+  "civvis_won": 456,
+  "note": "JackOfAllTrades and ForwardSettle play one plan and share its record.",
+  "strategies": {
+    "jack": {
+      "played": 960,
+      "won": 44
+    },
+    "siege": {
+      "played": 720,
+      "won": 30
+    },
+    "moonshot": {
+      "played": 720,
+      "won": 44
+    },
+    "tourist": {
+      "played": 720,
+      "won": 49
+    },
+    "holy": {
+      "played": 960,
+      "won": 254
+    },
+    "tally": {
+      "played": 240,
+      "won": 7
+    },
+    "forward": {
+      "played": 960,
+      "won": 44
+    },
+    "foundry": {
+      "played": 480,
+      "won": 28
+    }
+  }
+}
