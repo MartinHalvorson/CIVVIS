@@ -47,11 +47,12 @@ def line(script: str, begins: str) -> str:
 PAGE = "\n".join(
     [line("app.js", "const walkIsOver = ")]
     + [function("app.js", name) for name in (
-        "unitMoveDuration", "retireUnitMoves", "hexDistUI", "ledgerRouteBetween", "walkAlong",
-        "setOffAtOnce", "routeThisTurn", "turnBackEarly", "animateDiff", "send", "orderTravel",
+        "unitMoveDuration", "retireUnitMoves", "hexDistUI", "ledgerRouteBetween", "animateDiff",
+        "send", "orderTravel",
     )]
     + [function("app_camera.js", name) for name in (
-        "sampleUnitMove", "interruptedWalkOrigin",
+        "sampleUnitMove", "interruptedWalkOrigin", "walkAlong", "setOffAtOnce", "routeThisTurn",
+        "turnBackEarly",
     )]
 )
 
