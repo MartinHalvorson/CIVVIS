@@ -687,9 +687,11 @@ DEPLOYMENT_FIELD = {
 #: Recorded the same way: a calibrated field is a different opponent.
 #: `table_mix` (operator, 2026-12-29) says the batch dealt some of its games the
 #: ten-seat CPL table (`gene_screen --table-mix cpl:70,standard:30`). The map
-#: legs go on describing its standard games. It pools with the standard batches
-#: before it: the screen is now this mix, and each batch's column is read
-#: against its own chance of a win (`seats_per_game`).
+#: legs go on describing its standard games. It stays `standard` shape, opens a
+#: fresh reporting and evidence-floor epoch (`evidence_floor.contract_of`) so
+#: ten-seat simultaneous league play is not diluted by six-seat Continents
+#: history, and reads each batch's column against its own chance of a win
+#: (`seats_per_game`).
 RECORDED_WHEN_SET = ("victory_mask", "difficulty", "difficulty_rotate", "rivals",
                      "handicap", "rival_chairs", "player_contract", "target_mix",
                      "rival_rung", "rival_pace", "table_mix")
@@ -2133,14 +2135,18 @@ def evidence_floored(ledger: dict, proposed: tuple[str, ...], prior: tuple[str, 
     ledger keeps about it. The rule is `tools/evidence_floor.py`."""
     import checkout_reports
     shown = ledger["reporting_batches"]
-    newest = json.loads((ROOT / shown[0]["path"]).read_text(encoding="utf-8")) if shown else {}
+    shown_reports = [load_source(ROOT / entry["path"]) for entry in shown]
+    newest = shown_reports[0] if shown_reports else {}
     absent = checkout_reports.left_out(ROOT)
     reports = evidence_floor.published_reports(
         ROOT / "docs/gene_screens", newest, absent=[ROOT / name for name in absent],
         bring=lambda: checkout_reports.bring(ROOT, absent))
     tags = screenable_tags()
+    families = families_of(tags)
+    candidates = (evidence_floor.propose(shown_reports, tags, families, set(prior))
+                  if shown_reports else set(proposed))
     genome, why = evidence_floor.decide(
-        set(prior), set(proposed), reports, families_of(tags), frozenset(OPERATOR_DEFAULT_OFF),
+        set(prior), candidates, reports, families, frozenset(OPERATOR_DEFAULT_OFF),
         live_only_genes.listed())
     return tuple(sorted(genome)), evidence_floor.note(why)
 

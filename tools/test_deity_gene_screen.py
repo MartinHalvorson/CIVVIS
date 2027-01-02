@@ -1361,5 +1361,376 @@ class TestDeityNoDiploProductionCalibration(unittest.TestCase):
             self.assertNotIn("t100_production_calibrated", report_rhai["results"][0])
 
 
+class TestPairedConcordanceAndFoldoverSpillover(unittest.TestCase):
+    def _records_from_rows(self, tmp_root: Path, name: str, rows: list[dict], turns: int = 250) -> list[dgs.GameRecord]:
+        hdr = _make_header(["g1", "g2", "g3", "g4"], turns=turns)
+        path = _write_jsonl(tmp_root / name, hdr, rows)
+        return dgs.extract_game_records(path)[1]
+
+    def test_paired_concordance_win_sign_test_and_single_pair_boundaries(self) -> None:
+        with self.assertRaises(ValueError):
+            dgs.summarize_paired_concordance([], {}, {})
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Single-pair (n=1, changed=1) boundary
+            on_1 = {r.seed: r for r in self._records_from_rows(root, "on1.jsonl", _make_game_rows(1, win=True, turn=160))}
+            off_1 = {r.seed: r for r in self._records_from_rows(root, "off1.jsonl", _make_game_rows(1, win=False, turn=180))}
+            c1 = dgs.summarize_paired_concordance([1], on_1, off_1)
+            self.assertEqual(c1["changed_pairs"], 1)
+            self.assertAlmostEqual(c1["active_share"], 1.0)
+            self.assertFalse(c1["inert"])
+            self.assertAlmostEqual(c1["paired_efficiency_x"], 1.0)
+            self.assertEqual((c1["wins_gained"], c1["wins_lost"], c1["wins_tied"]), (1, 0, 0))
+            self.assertAlmostEqual(c1["win_sign_p"], 1.0)
+
+            # Sparse 1/10 active boundary (kills changed_pairs > 0 -> > 1 and == 0 -> == 1)
+            base_10_rows: list[dict] = []
+            arm_10_rows: list[dict] = []
+            for s in range(1, 11):
+                both_win = s <= 3
+                base_10_rows.extend(_make_game_rows(s, win=both_win, turn=155 if both_win else 185))
+                if s == 10:
+                    arm_10_rows.extend(_make_game_rows(s, win=False, turn=190, score=340))
+                else:
+                    arm_10_rows.extend(_make_game_rows(s, win=both_win, turn=155 if both_win else 185))
+            b10 = {r.seed: r for r in self._records_from_rows(root, "b10.jsonl", base_10_rows)}
+            a10 = {r.seed: r for r in self._records_from_rows(root, "a10.jsonl", arm_10_rows)}
+            c10 = dgs.summarize_paired_concordance(list(range(1, 11)), a10, b10)
+            self.assertEqual(c10["changed_pairs"], 1)
+            self.assertAlmostEqual(c10["active_share"], 0.10)
+            self.assertFalse(c10["inert"])
+            self.assertAlmostEqual(c10["paired_efficiency_x"], 10.0)
+            self.assertEqual((c10["wins_gained"], c10["wins_lost"], c10["wins_tied"]), (0, 0, 10))
+            self.assertAlmostEqual(c10["win_sign_p"], 1.0)
+
+            # 100% inert boundary (0/10 changed, with both shared wins and shared losses)
+            c_inert = dgs.summarize_paired_concordance(list(range(1, 11)), b10, b10)
+            self.assertEqual(c_inert["changed_pairs"], 0)
+            self.assertEqual(c_inert["active_share"], 0.0)
+            self.assertTrue(c_inert["inert"])
+            self.assertIsNone(c_inert["paired_efficiency_x"])
+            self.assertEqual((c_inert["wins_gained"], c_inert["wins_lost"], c_inert["wins_tied"]), (0, 0, 10))
+            self.assertEqual(c_inert["win_sign_p"], 1.0)
+
+            # Asymmetric discordant wins (6 gained, 1 lost, 3 both-won ties, 10 both-lost ties; 8/20 changed)
+            off_20_rows: list[dict] = []
+            on_20_rows: list[dict] = []
+            for s in range(1, 21):
+                if s <= 6:
+                    # Gained win: ON won, OFF lost
+                    off_20_rows.extend(_make_game_rows(s, win=False, turn=180, score=400))
+                    on_20_rows.extend(_make_game_rows(s, win=True, turn=160, score=750))
+                elif s == 7:
+                    # Lost win: OFF won, ON lost
+                    off_20_rows.extend(_make_game_rows(s, win=True, turn=162, score=730))
+                    on_20_rows.extend(_make_game_rows(s, win=False, turn=178, score=410))
+                elif s <= 10:
+                    # Both won identically (3 pairs)
+                    off_20_rows.extend(_make_game_rows(s, win=True, turn=158, score=780))
+                    on_20_rows.extend(_make_game_rows(s, win=True, turn=158, score=780))
+                elif s == 11:
+                    # Both lost, yet map diverged on turn/score
+                    off_20_rows.extend(_make_game_rows(s, win=False, turn=180, score=350))
+                    on_20_rows.extend(_make_game_rows(s, win=False, turn=184, score=390))
+                else:
+                    # Both lost identically (9 pairs)
+                    off_20_rows.extend(_make_game_rows(s, win=False, turn=175, score=320))
+                    on_20_rows.extend(_make_game_rows(s, win=False, turn=175, score=320))
+            off_recs = self._records_from_rows(root, "off20.jsonl", off_20_rows)
+            on_recs = self._records_from_rows(root, "on20.jsonl", on_20_rows)
+            profile = dgs.PROFILES["rhai-5-live-whole"]
+
+            ev_added = dgs.evaluate_paired_arm(
+                profile=profile,
+                tag="science-chain-crosses-window",
+                baseline_records=off_recs,
+                arm_records=on_recs,
+                baseline_was_on=False,
+                replaced_siblings=(),
+                prince=None,
+                bootstrap_samples=100,
+            )
+            self.assertEqual(ev_added["changed_pairs"], 8)
+            self.assertAlmostEqual(ev_added["active_share"], 0.40)
+            self.assertFalse(ev_added["inert"])
+            self.assertAlmostEqual(ev_added["paired_efficiency_x"], 2.50)
+            self.assertEqual((ev_added["wins_gained"], ev_added["wins_lost"], ev_added["wins_tied"]), (6, 1, 13))
+            # Exact two-sided Binomial(7, 0.5) for 6 vs 1: 2 * (C(7,6)+C(7,7)) / 128 = 16 / 128 = 0.125
+            self.assertAlmostEqual(ev_added["win_sign_p"], 0.125)
+
+            # Reverse orientation (baseline_was_on=True, baseline=off_recs as ON, arm=on_recs as OFF -> 1 gained, 6 lost)
+            ev_dropped = dgs.evaluate_paired_arm(
+                profile=profile,
+                tag="dropped-rule",
+                baseline_records=off_recs,
+                arm_records=on_recs,
+                baseline_was_on=True,
+                replaced_siblings=(),
+                prince=None,
+                bootstrap_samples=100,
+            )
+            self.assertEqual((ev_dropped["wins_gained"], ev_dropped["wins_lost"], ev_dropped["wins_tied"]), (1, 6, 13))
+            self.assertAlmostEqual(ev_dropped["win_sign_p"], 0.125)
+
+    def test_single_block_and_multi_block_paired_and_bundle_markdown_concordance(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ranking = _fixed_ranking(root)
+            prince_map = dgs.parse_prince_ranking(ranking)
+            hdr = _make_header(["settle-sooner", "battle-planner"], turns=250)
+
+            base_b0, active_b0 = [], []
+            for s in range(100, 110):
+                base_b0.extend(_make_game_rows(s, win=(s == 109), turn=175, score=400))
+                if s <= 102:
+                    active_b0.extend(_make_game_rows(s, win=True, turn=155, score=760))
+                elif s == 109:
+                    active_b0.extend(_make_game_rows(s, win=False, turn=182, score=350))
+                else:
+                    active_b0.extend(_make_game_rows(s, win=False, turn=175, score=400))
+
+            base_b1, active_b1 = [], []
+            for s in range(200, 210):
+                base_b1.extend(_make_game_rows(s, win=False, turn=175, score=400))
+                if s <= 202:
+                    active_b1.extend(_make_game_rows(s, win=True, turn=156, score=755))
+                elif s == 203:
+                    active_b1.extend(_make_game_rows(s, win=False, turn=180, score=430))
+                else:
+                    active_b1.extend(_make_game_rows(s, win=False, turn=175, score=400))
+
+            p_base0 = _write_jsonl(root / "b0_base.jsonl", hdr, base_b0)
+            p_act0 = _write_jsonl(root / "b0_act.jsonl", hdr, active_b0)
+            p_inert0 = _write_jsonl(root / "b0_inert.jsonl", hdr, base_b0)
+            p_base1 = _write_jsonl(root / "b1_base.jsonl", hdr, base_b1)
+            p_act1 = _write_jsonl(root / "b1_act.jsonl", hdr, active_b1)
+            p_inert1 = _write_jsonl(root / "b1_inert.jsonl", hdr, base_b1)
+
+            # Single-block paired manifest (1 active arm + 1 inert arm)
+            single_manifest = {
+                "profile": "rhai-5-live-whole",
+                "mode": "paired",
+                "games": 10,
+                "start_seed": 100,
+                "baseline_jsonl": str(p_base0),
+                "arms": [
+                    {"tag": "settle-sooner", "jsonl": str(p_act0), "baseline_was_on": False, "replaced_siblings": []},
+                    {"tag": "hint-runs-the-claims", "jsonl": str(p_inert0), "baseline_was_on": False, "replaced_siblings": []},
+                ],
+            }
+            rep_single = dgs.analyze_manifest(single_manifest, prince_map, bootstrap_samples=100)
+            self.assertNotIn("foldover_spillover", rep_single)
+            by_tag_s = {r["tag"]: r for r in rep_single["results"]}
+            self.assertEqual(by_tag_s["settle-sooner"]["changed_pairs"], 4)
+            self.assertAlmostEqual(by_tag_s["settle-sooner"]["active_share"], 0.40)
+            self.assertAlmostEqual(by_tag_s["settle-sooner"]["paired_efficiency_x"], 2.50)
+            self.assertEqual(by_tag_s["settle-sooner"]["wins_gained"], 3)
+            self.assertEqual(by_tag_s["settle-sooner"]["wins_lost"], 1)
+            self.assertEqual(by_tag_s["settle-sooner"]["wins_tied"], 6)
+            self.assertAlmostEqual(by_tag_s["settle-sooner"]["win_sign_p"], 0.625)
+            self.assertTrue(by_tag_s["hint-runs-the-claims"]["inert"])
+            self.assertIsNone(by_tag_s["hint-runs-the-claims"]["paired_efficiency_x"])
+
+            md_single = dgs.render_markdown(rep_single)
+            self.assertIn("| Changed | Wins +/− (sign p) |", md_single)
+            self.assertIn("| 4/10 (40.0%) | +3/-1 (p=0.6250) |", md_single)
+            self.assertIn("| 0/10 (0.0%, inert) | +0/-0 (p=1.0000) |", md_single)
+            self.assertIn(
+                "- **Paired concordance:** 4/10 maps changed (40.0% active, 2.50x paired efficiency) · "
+                "wins +3 / -1 (6 tied, two-sided sign-test p=0.6250)\n\n| Metric |",
+                md_single,
+            )
+            self.assertIn(
+                "- **Paired concordance:** 0/10 maps changed (0.0% active, inert on baseline genome) · "
+                "wins +0 / -0 (10 tied, two-sided sign-test p=1.0000)\n\n| Metric |",
+                md_single,
+            )
+
+            # Single-block bundle manifest
+            bundle_manifest = {
+                "profile": "rhai-5-live-whole",
+                "mode": "bundle",
+                "games": 10,
+                "start_seed": 100,
+                "baseline_jsonl": str(p_base0),
+                "arms": [
+                    {"tag": "+settle-sooner", "jsonl": str(p_act0), "baseline_was_on": False, "replaced_siblings": []},
+                ],
+            }
+            rep_bundle = dgs.analyze_manifest(bundle_manifest, prince_map, bootstrap_samples=100)
+            self.assertEqual(rep_bundle["results"][0]["changed_pairs"], 4)
+            self.assertEqual(rep_bundle["results"][0]["wins_gained"], 3)
+
+            # Multi-block confirmation manifest (2 blocks x 10 maps = 20 pooled maps: 8/20 changed, +6/-1 wins)
+            multi_manifest = {
+                "profile": "rhai-5-live-whole",
+                "mode": "paired",
+                "games": 10,
+                "start_seed": 100,
+                "confirm_blocks": 2,
+                "block_stride": 100,
+                "confirm_runs": [
+                    {
+                        "block": 0,
+                        "start_seed": 100,
+                        "games": 10,
+                        "baseline_jsonl": str(p_base0),
+                        "arms": [
+                            {"tag": "settle-sooner", "jsonl": str(p_act0), "baseline_was_on": False, "replaced_siblings": []},
+                            {"tag": "hint-runs-the-claims", "jsonl": str(p_inert0), "baseline_was_on": False, "replaced_siblings": []},
+                        ],
+                    },
+                    {
+                        "block": 1,
+                        "start_seed": 200,
+                        "games": 10,
+                        "baseline_jsonl": str(p_base1),
+                        "arms": [
+                            {"tag": "settle-sooner", "jsonl": str(p_act1), "baseline_was_on": False, "replaced_siblings": []},
+                            {"tag": "hint-runs-the-claims", "jsonl": str(p_inert1), "baseline_was_on": False, "replaced_siblings": []},
+                        ],
+                    },
+                ],
+            }
+            rep_multi = dgs.analyze_manifest(multi_manifest, prince_map, bootstrap_samples=100)
+            by_tag_m = {r["tag"]: r for r in rep_multi["results"]}
+            ss_m = by_tag_m["settle-sooner"]
+            self.assertEqual(ss_m["changed_pairs"], 8)
+            self.assertAlmostEqual(ss_m["active_share"], 0.40)
+            self.assertAlmostEqual(ss_m["paired_efficiency_x"], 2.50)
+            self.assertEqual((ss_m["wins_gained"], ss_m["wins_lost"], ss_m["wins_tied"]), (6, 1, 13))
+            self.assertAlmostEqual(ss_m["win_sign_p"], 0.125)
+            blk0_ev, blk1_ev = ss_m["block_confirmation"]["blocks"]
+            self.assertEqual((blk0_ev["changed_pairs"], blk0_ev["wins_gained"], blk0_ev["wins_lost"]), (4, 3, 1))
+            self.assertAlmostEqual(blk0_ev["active_share"], 0.40)
+            self.assertFalse(blk0_ev["inert"])
+            self.assertAlmostEqual(blk0_ev["paired_efficiency_x"], 2.50)
+            self.assertEqual(blk0_ev["wins_tied"], 6)
+            self.assertAlmostEqual(blk0_ev["win_sign_p"], 0.625)
+            self.assertEqual((blk1_ev["changed_pairs"], blk1_ev["wins_gained"], blk1_ev["wins_lost"]), (4, 3, 0))
+
+            md_multi = dgs.render_markdown(rep_multi)
+            self.assertIn("| 8/20 (40.0%) | +6/-1 (p=0.1250) |", md_multi)
+            self.assertIn("| Block | Seeds | Changed | Wins +/− |", md_multi)
+            self.assertIn("|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---|", md_multi)
+            self.assertIn("| 0 | `100..109` | 4/10 (40.0%) | +3/-1 |", md_multi)
+            self.assertIn("| 1 | `200..209` | 4/10 (40.0%) | +3/-0 |", md_multi)
+
+            # Empty results report does not emit concordance columns
+            empty_md = dgs.render_markdown({
+                "profile": "rhai-5-live-whole",
+                "meta": {"generated_utc": "", "mode": "paired"},
+                "summary": {},
+                "results": [],
+            })
+            self.assertNotIn("| Changed |", empty_md)
+
+    def test_group_candidate_families_and_foldover_spillover_boundaries(self) -> None:
+        self.assertEqual(
+            dgs.group_candidate_families(["bp", "bp-2", "solo", "alpha", "bp-3"]),
+            [["bp", "bp-2", "bp-3"], ["solo"], ["alpha"]],
+        )
+        empty_fs = dgs.diagnose_foldover_spillover(["g1", "g2", "g3", "g4"], [])
+        self.assertEqual(empty_fs["foldover_pairs"], 0)
+        self.assertEqual(empty_fs["foldover_diverged_pairs"], 0)
+        self.assertEqual(empty_fs["foldover_diverged_share"], 0.0)
+        self.assertFalse(empty_fs["flagged"])
+        self.assertIsNone(empty_fs["note"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ranking = _fixed_ranking(root)
+            prince_map = dgs.parse_prince_ranking(ranking)
+            hdr = _make_header(["g1", "g2", "g3", "g4"], turns=250)
+
+            def make_block_pair(prefix: str, start: int, count: int, diverged: int) -> tuple[Path, Path]:
+                rows_a, rows_b = [], []
+                for idx in range(count):
+                    s = start + idx
+                    rows_a.extend(_make_game_rows(s, win=(idx % 3 == 0), turn=170, score=420))
+                    if idx < diverged:
+                        rows_b.extend(_make_game_rows(s, win=(idx % 2 == 0), turn=178, score=360))
+                    else:
+                        rows_b.extend(_make_game_rows(s, win=(idx % 3 == 0), turn=170, score=420))
+                return (
+                    _write_jsonl(root / f"{prefix}_a.jsonl", hdr, rows_a),
+                    _write_jsonl(root / f"{prefix}_b.jsonl", hdr, rows_b),
+                )
+
+            # Exact 17/20 = 0.85 threshold across 2 blocks with 4 orthogonal factors -> FLAGGED!
+            b0_a, b0_b = make_block_pair("exact_b0", 1000, 10, 9)
+            b1_a, b1_b = make_block_pair("exact_b1", 1010, 10, 8)
+            manifest_85 = {
+                "profile": "rhai-5-live-whole",
+                "mode": "paired-random",
+                "design": "orthogonal-hadamard-4",
+                "games": 20,
+                "start_seed": 1000,
+                "genes": ["g1", "g2", "g3", "g4"],
+                "baseline_tags": [],
+                "blocks": [
+                    {"block": 0, "start_seed": 1000, "games": 10, "genome_a": ["g1", "g2"], "genome_b": ["g3", "g4"], "jsonl_a": str(b0_a), "jsonl_b": str(b0_b)},
+                    {"block": 1, "start_seed": 1010, "games": 10, "genome_a": ["g1", "g3"], "genome_b": ["g2", "g4"], "jsonl_a": str(b1_a), "jsonl_b": str(b1_b)},
+                ],
+            }
+            rep_85 = dgs.analyze_manifest(manifest_85, prince_map, bootstrap_samples=100)
+            fs_85 = rep_85["foldover_spillover"]
+            self.assertTrue(fs_85["flagged"])
+            self.assertEqual(fs_85["n_candidates"], 4)
+            self.assertEqual(fs_85["n_factors"], 4)
+            self.assertEqual(fs_85["min_factors"], 4)
+            self.assertAlmostEqual(fs_85["diverged_threshold"], 0.85)
+            self.assertEqual(fs_85["foldover_pairs"], 20)
+            self.assertEqual(fs_85["foldover_diverged_pairs"], 17)
+            self.assertAlmostEqual(fs_85["foldover_diverged_share"], 0.85)
+            self.assertEqual(fs_85["recommended_followup"], "--mode paired --confirm-blocks 2")
+            self.assertIn("17/20 (85.0%)", fs_85["note"])
+            self.assertIn("--mode paired --confirm-blocks 2", fs_85["note"])
+
+            md_85 = dgs.render_markdown(rep_85)
+            self.assertNotIn("| Changed |", md_85)
+            self.assertIn("- **Foldover map divergence:** 17/20 (85.0%) paired block maps diverged", md_85)
+            self.assertIn("- ⚠ **Foldover butterfly-spillover diagnostic:**", md_85)
+            self.assertIn("--mode paired --confirm-blocks 2", md_85)
+
+            # 16/20 = 0.80 (< 0.85) with 4 orthogonal factors -> NOT flagged
+            b1_low_a, b1_low_b = make_block_pair("low_b1", 1010, 10, 7)
+            manifest_80 = {
+                **manifest_85,
+                "blocks": [
+                    manifest_85["blocks"][0],
+                    {**manifest_85["blocks"][1], "jsonl_a": str(b1_low_a), "jsonl_b": str(b1_low_b)},
+                ],
+            }
+            rep_80 = dgs.analyze_manifest(manifest_80, prince_map, bootstrap_samples=100)
+            fs_80 = rep_80["foldover_spillover"]
+            self.assertFalse(fs_80["flagged"])
+            self.assertEqual(fs_80["foldover_diverged_pairs"], 16)
+            self.assertAlmostEqual(fs_80["foldover_diverged_share"], 0.80)
+            self.assertIsNone(fs_80["note"])
+            md_80 = dgs.render_markdown(rep_80)
+            self.assertIn("- **Foldover map divergence:** 16/20 (80.0%) paired block maps diverged", md_80)
+            self.assertNotIn("Foldover butterfly-spillover diagnostic:", md_80)
+
+            # 4 candidate tags where 2 belong to one version family -> 3 orthogonal factors (< 4) -> NOT flagged even at 100% divergence
+            full_a, full_b = make_block_pair("full", 2000, 10, 10)
+            _, recs_full_a = dgs.extract_game_records(full_a)
+            _, recs_full_b = dgs.extract_game_records(full_b)
+            pairs_full = [(set(), recs_full_a, set(), recs_full_b)]
+            fs_fam3 = dgs.diagnose_foldover_spillover(["bp", "bp-2", "g3", "g4"], pairs_full)
+            self.assertEqual(fs_fam3["n_candidates"], 4)
+            self.assertEqual(fs_fam3["n_factors"], 3)
+            self.assertAlmostEqual(fs_fam3["foldover_diverged_share"], 1.0)
+            self.assertFalse(fs_fam3["flagged"])
+            self.assertIsNone(fs_fam3["note"])
+
+            # 5 candidate tags where 2 belong to one version family -> 4 orthogonal factors -> FLAGGED at 100% divergence
+            fs_fam4 = dgs.diagnose_foldover_spillover(["bp", "bp-2", "g3", "g4", "g5"], pairs_full)
+            self.assertEqual(fs_fam4["n_candidates"], 5)
+            self.assertEqual(fs_fam4["n_factors"], 4)
+            self.assertTrue(fs_fam4["flagged"])
+
+
 if __name__ == "__main__":
     unittest.main()

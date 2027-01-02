@@ -35690,15 +35690,17 @@ CivvisQueue.drain = function(player, pid, turn)
 								or CivvisQueue.isStrike(row)) then
 							-- Nothing that needs movement can run; say why, don't ask.
 							CivvisQueue.refuseRest(subject, entry, "queue_no_moves");
-						elseif (row == entry.formation_walk or (row == entry.after_exit
-								and verb == "MOVE_TO" and cfg.CapMovesToReach ~= false
-								and (tonumber(row.x) ~= ux or tonumber(row.y) ~= uy)
-								and CivvisFrames.nativeQueue() and unitTypeName(unit) == "UNIT_SETTLER"))
-								and entry.wait <= 2 and entry.wait < grace
-								and select(2, CivvisBoard.capToTurn(unit, row.x, row.y)) == "no_path" then
-							-- A Settler leaving its escort can also have no route
-							-- through it yet, even without a waiting follower. Allow
-							-- the same two callbacks before requesting the walk.
+						elseif entry.wait <= 2 and (row == entry.formation_walk or row == entry.after_exit
+								and verb == "MOVE_TO" and (tonumber(row.x) ~= ux or tonumber(row.y) ~= uy)
+								and CivvisFrames.nativeQueue())
+								and (row == entry.after_exit and CivvisBoard.capToTurn(unit, row.x, row.y)
+									or (row == entry.formation_walk or unitTypeName(unit) == "UNIT_SETTLER")
+									and select(2, CivvisBoard.capToTurn(unit, row.x, row.y)) == "no_path") then
+							-- Civ VI can still show a formation that was joined or left a
+							-- callback ago. A Settler then has no route through its old
+							-- escort. A faster unit that leaves a slower one is offered the
+							-- pair's reach, and its walk, sent as one order, would be cut
+							-- short for the whole turn (#13737). Two callbacks at most.
 						elseif CivvisQueue.holdReserveStrike(player, pid, turn, subject, entry, row, grace) then
 							-- A native result will decide before the next board is read.
 						elseif entry.sentry_wake ~= nil
@@ -39251,6 +39253,7 @@ CivvisFrames.observe = function(player, pid, turn, asking)
 	-- opening board. On re-entry consume its count exactly once,
 	-- including zero, before deciding whether to ask for more orders.
 	if cfg.SoloEmbedded == true then
+		pcall(CivvisSolo.titlesSpent, player, turn);	-- only beside the built-in engine
 		-- Ground that was known opens no look: a unit went by. New ground does, and
 		-- so does something of our own that this turn's last board did not have.
 		local late = turn >= CivvisFrames.GROUND_LOOKS_TO;
@@ -41783,6 +41786,7 @@ function CivvisBoard.movementNotYetRestored(player, turn)
 		movesRestoredWait.turn = turn;
 		movesRestoredWait.ticks = 0;
 	end
+	movesRestoredWait.held = nil;
 	local short = 0;
 	eachUnit(player, function(unit)
 		local max = tonumber(try(function() return unit:GetMaxMoves(); end, 0)) or 0;
@@ -41801,6 +41805,24 @@ function CivvisBoard.movementNotYetRestored(player, turn)
 		                         short = short, gave_up = true });
 		return false;
 	end
+	movesRestoredWait.held = player;
+	return true;
+end
+-- A rival of the built-in engine looks for its units' moves between two ticks as well
+-- (the peeks of CivvisSoloSeat.lua). True once for each tick that found a unit short,
+-- and only when none is any more: the patience above is still counted in ticks.
+function CivvisBoard.movesAreBack()
+	local wait = CivvisBoard.movesRestoredWait;
+	if wait.held == nil or wait.turn ~= Game.GetCurrentGameTurn() then return false; end
+	local ok, back = pcall(function()
+		for _, unit in wait.held:GetUnits():Members() do
+			local left = unit:GetMovesRemaining();
+			if left >= 0 and left < unit:GetMaxMoves() then return false; end
+		end
+		return true;
+	end);
+	if not ok or not back then return false; end
+	wait.held = nil;
 	return true;
 end
 

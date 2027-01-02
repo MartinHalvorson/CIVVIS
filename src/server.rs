@@ -681,6 +681,8 @@ pub struct MirrorTable {
     pub seats: BTreeMap<usize, crate::strategies::LiveLane>,
     /// Host readings for the playtest display only.
     pub standings: standings::Standings,
+    /// A person plays `seat` in the game beside this page, not a decider.
+    pub person: bool,
 }
 
 /// The world a server opens on.
@@ -2675,6 +2677,33 @@ impl Session {
         Ok(())
     }
 
+    /// The seat a person is playing, while they still play it: the page shows
+    /// the world through that seat and no other (operator, 2027-01-01: "while I
+    /// am playing civ i should not be able to watch as the other civs"). It is
+    /// seat 0 of a game played here, and the mirrored seat of a Civilization VI
+    /// game a person plays. A finished game, or one whose seat has fallen,
+    /// holds nobody.
+    pub(crate) fn seat_being_played(&self) -> Option<usize> {
+        let seat = match &self.mirror {
+            Some(table) => table.person.then_some(table.seat)?,
+            None => (!self.params.spectate).then_some(0)?,
+        };
+        let plays = self.game.players.get(seat).is_some_and(|p| p.alive);
+        (plays && !self.game.is_finished()).then_some(seat)
+    }
+
+    /// Look through `player`'s eyes, or everybody's, because the page asked.
+    /// Whoever is playing keeps their own: asking for those changes nothing.
+    pub(crate) fn watch_as(&mut self, player: Option<usize>) -> Result<(), String> {
+        match self.seat_being_played() {
+            None => self.set_view_player(player),
+            own if own == player => Ok(()),
+            Some(_) => Err("you are playing: the other civilizations can be watched \
+                            once the game is over"
+                .to_string()),
+        }
+    }
+
     /// Update the pause bit carried by spectator responses. The native and
     /// browser transports mirror this value in their own atomics/cells, but
     /// the session-side state transition is one protocol rule.
@@ -3283,6 +3312,9 @@ impl Session {
             o["supervised"] = json!(self.params.supervised);
             o["spectator_paused"] = json!(self.spectator_paused);
             o["view_player"] = json!(self.view_player);
+            if self.seat_being_played().is_some() {
+                o["own_seat_only"] = json!(true);
+            }
             o["leader_pool"] = json!(self.game.leader_pool.id());
             o["base_ruleset"] = json!(self.game.base_ruleset.id());
             o["turn_structure"] = json!(self.game.turn_structure.id());
@@ -3355,6 +3387,8 @@ impl Session {
         o["spectate"] = json!(false);
         o["supervised"] = json!(self.params.supervised);
         o["view_player"] = json!(0);
+        // The page offers no other civilization's view while this is true.
+        o["own_seat_only"] = json!(self.seat_being_played().is_some());
         o["leader_pool"] = json!(self.game.leader_pool.id());
         o["base_ruleset"] = json!(self.game.base_ruleset.id());
         o["turn_structure"] = json!(self.game.turn_structure.id());

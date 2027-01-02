@@ -358,6 +358,7 @@ impl Profile {
             rival_peace_rate: None,
             rival_walls: None,
             rival_host_tactics: false,
+            rival_sieges: false,
             rival_mod: None,
             rival_lanes: None,
             rival_statue: None,
@@ -676,6 +677,7 @@ impl Profile {
         self.rival_peace_rate = knob(args, "--rival-peace-rate", 100, 1..=1_000);
         self.rival_walls = knob(args, "--rival-walls", 100, 0..=100);
         self.rival_host_tactics = present(args, "--rival-host-tactics");
+        self.rival_sieges = present(args, "--rival-sieges");
         self.chair_tactics_census = present(args, "--chair-tactics-census");
         self.rival_mod = text(args, "--rival-mod");
         self.rival_lanes = parsed(args, "--rival-lanes", rival_lanes::RivalLanes::parse);
@@ -803,6 +805,15 @@ impl Profile {
         if (self.rival_host_tactics || self.chair_tactics_census) && !self.rivals {
             refuse(
                 "--rival-host-tactics and --chair-tactics-census act on the rival chairs, so they need --rivals",
+            );
+        }
+        if self.rival_sieges
+            && !(self.rival_host_tactics
+                && !self.rival_mod.as_deref().is_some_and(fights_as_live_rhai))
+        {
+            refuse(
+                "--rival-sieges raises how often Civ VI's own AI attacks a city, so it needs \
+                 --rival-host-tactics and no --rival-mod that fights as RHAI does",
             );
         }
         if (self.rival_war_pace.is_some() || self.rival_walls.is_some()) && !self.rivals {

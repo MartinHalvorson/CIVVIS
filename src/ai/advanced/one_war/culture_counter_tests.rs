@@ -539,6 +539,67 @@ fn religion_keeps_access_to_a_holdout_when_an_embargo_would_cut_nothing() {
     assert_eq!(
         ai.culture_embargo_target(&g, 0),
         Some(1),
-        "already converted"
+        "already converted, and its Culture race is nearly won"
     );
+}
+
+/// Live Deity Russia civvis-t92-20270102T050051Z, turn 147.
+#[test]
+fn religion_starts_no_embargo_on_a_converted_rival_or_the_last_holdout() {
+    let mut g = Game::new_full(4, 60, 24, 370_109, 250, 0, false);
+    g.units.clear();
+    for (player, x) in [(0, 4), (1, 30), (2, 17), (3, 44)] {
+        g.found_city_for(player, (x, 10), None);
+    }
+    for rival in 1..4 {
+        g.record_contact(0, rival);
+    }
+    g.at_war.clear();
+    g.current = 0;
+    g.turn = 147;
+    let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
+    stats.entry(0).or_default().domestic_tourists = Some(100);
+    stats.entry(0).or_default().religious_conversion = Some([2, 4]);
+    stats.entry(1).or_default().foreign_tourists = Some(78);
+    g.players[0].religion = Some("Buddhism".into());
+    g.players[0].civics.insert(crate::name!("early_empire"));
+    g.players[1].civics.insert(crate::name!("early_empire"));
+    g.victory_conditions.religious = true;
+    let unit = g.spawn_test_unit("apostle", 0, (3, 8));
+    let apostle = g.units.get_mut(&unit).unwrap();
+    apostle.religion = Some("Buddhism".into());
+    apostle.charges = 2;
+    g.board_written();
+    let ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    let set = |g: &mut Game, converted, visitors, faith: &str| {
+        let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
+        stats.entry(0).or_default().religious_conversion = Some([converted, 4]);
+        stats.entry(1).or_default().foreign_tourists = Some(visitors);
+        Arc::make_mut(&mut g.observed_majority_religion).insert(1, faith.into());
+    };
+    // The grant feeds their Tourism, which is what the embargo would end.
+    g.players[0].open_borders_until.insert(1, g.turn + 10);
+    set(&mut g, 1, 78, "Buddhism");
+    assert_eq!(ai.culture_embargo_target(&g, 0), Some(1), "early campaign");
+    set(&mut g, 2, 78, "Buddhism");
+    assert_eq!(ai.culture_embargo_target(&g, 0), None, "it follows us");
+    set(&mut g, 2, 78, "Protestantism");
+    assert_eq!(
+        ai.culture_embargo_target(&g, 0),
+        Some(1),
+        "a link to one of several holdouts is still cut"
+    );
+    set(&mut g, 3, 78, "Protestantism");
+    assert_eq!(ai.culture_embargo_target(&g, 0), None, "the last holdout");
+    for faith in ["Buddhism", "Protestantism"] {
+        set(&mut g, 3, 90, faith);
+        assert_eq!(
+            ai.culture_embargo_target(&g, 0),
+            Some(1),
+            "a Culture race that is nearly won is countered"
+        );
+    }
+    set(&mut g, 3, 78, "Buddhism");
+    g.units.get_mut(&unit).unwrap().charges = 0;
+    assert_eq!(ai.culture_embargo_target(&g, 0), Some(1), "no spreader");
 }

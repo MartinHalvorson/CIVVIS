@@ -3073,6 +3073,26 @@ do
 		part("UNIT_WARRIOR")
 		queue.drain(player, PID, 7)
 		check("other unlinks still finish on the first callback", queue.stats.refusals.move_no_path, 1)
+		-- A fast escort leaves a slow Settler. While the game still shows the
+		-- pair, its path has the pair's reach.
+		local byIndex = Map.GetPlotByIndex
+		Map.GetPlotByIndex = function() return { GetX = function() return 6 end, GetY = function() return 5 end } end
+		for _, lasts in ipairs({1, 9}) do
+			local calls = 0
+			UnitManager.GetMoveToPathEx = function(unit, target)
+				if unit.GetID() ~= AHEAD then return path(unit, target) end
+				calls = calls + 1
+				return { plots = { 1, 2, target }, turns = { 0, 1, calls > lasts and 1 or 2 } }
+			end
+			column()
+			applyOrders(player, PID, 7, {row(AHEAD, "EXIT_FORMATION"), row(AHEAD, "MOVE_TO", 8, 5)})
+			queue.drain(player, PID, 7)
+			check("the pair's reach does not cut the walk of the one who left", ops(AHEAD), "")
+			for _ = 1, 2 do queue.drain(player, PID, 7) end
+			check("its walk goes out", ops(AHEAD), "UNITOPERATION_MOVE_TO")
+			check("whole once the pair is gone, and as far as it gets if the reach is its own", host.units[AHEAD].pendingX, lasts == 1 and 8 or 6)
+		end
+		Map.GetPlotByIndex = byIndex
 		UnitManager.GetMoveToPathEx = path
 		-- The same handoff is common after a settler unlinks from its guard.
 		GameInfo.Units.UNIT_BUILDER = {UnitType = "UNIT_BUILDER", Domain = "DOMAIN_LAND",
