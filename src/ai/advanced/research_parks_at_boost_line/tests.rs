@@ -256,3 +256,55 @@ fn large_no_barbarians_planning_game_auto_arms_boost_parking() {
         "games with barbarians remain opt-in only"
     );
 }
+
+/// Series 5 Game 17: Nuclear Fusion waited three turns for its Eureka at
+/// Electricity, Computers and Telecommunications, none of which the lasers needed.
+#[test]
+fn a_science_seat_near_its_launches_fills_in_only_on_their_road() {
+    let mut g = Game::new(2, 24, 16, 21, 250, 0);
+    let late = [
+        "lasers",
+        "nuclear_fusion",
+        "telecommunications",
+        "stealth_technology",
+        "advanced_ai",
+        "offworld_mission",
+        "future_tech",
+    ];
+    g.players[0].techs = g
+        .rules
+        .techs
+        .keys()
+        .copied()
+        .filter(|tech| !late.contains(&tech.as_str()))
+        .collect();
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let leaves = |g: &Game, tech: &str| ai.leaves_the_launch_road(g, 0, Name::new(tech));
+    assert!(!leaves(&g, "telecommunications"), "no launch is near yet");
+
+    g.players[0]
+        .science_projects
+        .insert("launch_moon_landing".into());
+    assert_eq!(
+        ai.science_endgame_research_goal(&g, 0),
+        Some("offworld_mission")
+    );
+    // Nobody has seen what Offworld Mission needs: no filler is known to help.
+    assert!(leaves(&g, "lasers"));
+    assert!(leaves(&g, "telecommunications"));
+
+    g.set_host_research_prerequisites(BTreeMap::from([
+        (
+            crate::name!("offworld_mission"),
+            vec![crate::name!("advanced_ai")],
+        ),
+        (
+            crate::name!("advanced_ai"),
+            vec![crate::name!("nuclear_fusion")],
+        ),
+    ]))
+    .unwrap();
+    assert!(!leaves(&g, "lasers"), "Nuclear Fusion needs it");
+    assert!(leaves(&g, "telecommunications"));
+    assert!(leaves(&g, "stealth_technology"));
+}

@@ -686,3 +686,117 @@ fn post_statue_diplomacy_at_fifteen_points_opens_hidden_seasteads_even_under_rec
         Some("advanced_ballistics")
     );
 }
+
+/// `seat` in a League game: Better Balanced Game's prices, and `unknown` still to
+/// learn of the fixed technologies.
+fn league_seat(unknown: &[&str], future: &[&str]) -> (Game, AdvancedAi, StrategicPlan) {
+    let (_, ai, plan) = seat(&[]);
+    let mut options = crate::game::GameOptions::new(2, 24, 16, 21, 250, 0);
+    options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    let mut g = Game::new_with(options);
+    g.turn = 130;
+    g.world_era = 7;
+    g.players[0].techs = g
+        .rules
+        .techs
+        .iter()
+        .filter(|(name, spec)| {
+            if spec.random_prereqs {
+                future.contains(&name.as_str())
+            } else {
+                !unknown.contains(&name.as_str())
+            }
+        })
+        .map(|(name, _)| *name)
+        .collect();
+    g.players[0].research = None;
+    g.players[0]
+        .science_projects
+        .insert("launch_moon_landing".into());
+    (g, ai, plan)
+}
+
+#[test]
+fn league_prices_put_the_gateways_between_the_columns() {
+    let (g, ..) = league_seat(&[], &[]);
+    let mut early: Vec<String> = AdvancedAi::early_gateways(&g)
+        .into_iter()
+        .map(|tech| tech.to_string())
+        .collect();
+    early.sort();
+    assert_eq!(
+        early,
+        [
+            "composites",
+            "guidance_systems",
+            "lasers",
+            "satellites",
+            "stealth_technology",
+            "telecommunications"
+        ]
+    );
+    assert!(AdvancedAi::early_gateways(&seat(&[]).0).is_empty());
+}
+
+/// Series 5 Game 18, Japan. On turn 130 Cybernetics stood open behind Satellites
+/// and Predictive Systems behind Nanotechnology. Cybernetics was taken first and
+/// cost two turns. Offworld Mission came to hang off Advanced Power Cells, behind
+/// Nuclear Fusion and Robotics.
+#[test]
+fn in_a_league_game_a_first_column_technology_opens_nothing() {
+    let late = [
+        "computers",
+        "lasers",
+        "nuclear_fusion",
+        "robotics",
+        "stealth_technology",
+        "telecommunications",
+    ];
+    let (mut g, ai, plan) = league_seat(&late, &["smart_materials"]);
+    let smart: (&str, &[&str]) = ("smart_materials", &["guidance_systems", "satellites"]);
+    let cyber: (&str, &[&str]) = ("cybernetics", &["satellites"]);
+    let predictive: (&str, &[&str]) = ("predictive_systems", &["nanotechnology"]);
+    show(&mut g, &[smart, cyber, predictive]);
+    assert_eq!(
+        step(&ai, &g, "offworld_mission"),
+        Some((
+            "predictive_systems".into(),
+            "predictive_systems".into(),
+            HiddenGoalOpening::SecondColumn,
+            1
+        ))
+    );
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(g.players[0].research.as_deref(), Some("predictive_systems"));
+
+    // With only Cybernetics open the road is to the next gateway.
+    show(&mut g, &[smart, cyber]);
+    let road = step(&ai, &g, "offworld_mission").expect("a road to a gateway");
+    assert_eq!(road.0, "lasers");
+    assert_eq!(road.1, "nuclear_fusion");
+    assert_eq!(road.2, HiddenGoalOpening::Gateway);
+}
+
+/// Smart Materials hung off the tier before the gateways in most League games of
+/// Series 5 and off a gateway in the others. Lasers lies on the road to both
+/// gateways left.
+#[test]
+fn in_a_league_game_hidden_smart_materials_is_sought_at_both_tiers() {
+    let (mut g, ai, _) = league_seat(
+        &["lasers", "nuclear_fusion", "robotics", "stealth_technology"],
+        &[],
+    );
+    let cyber: (&str, &[&str]) = ("cybernetics", &["satellites"]);
+    show(&mut g, &[cyber]);
+    let mut walked = Vec::new();
+    while let Some(found) = ai.hidden_goal_step(&g, 0, "smart_materials") {
+        walked.push(found.step.to_string());
+        g.players[0].techs.insert(found.step);
+        show(&mut g, &[cyber]);
+        assert!(walked.len() <= 4);
+    }
+    assert_eq!(
+        walked,
+        ["lasers", "nuclear_fusion", "robotics", "stealth_technology"]
+    );
+}
