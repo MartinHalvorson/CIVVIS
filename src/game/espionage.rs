@@ -437,22 +437,27 @@ impl Game {
                     .and_then(|targets| targets.get(mission))
                     .map(|target| target.pos)
             };
-            // A native mission permission is for this agent at its actual
-            // posting. When it also names a standing pad we can identify, the
-            // City's guessed district filing must not redirect that mission.
-            // Preserve the generic fallback for old or incomplete exports.
-            let native_pad = (mission == "disrupt_rocketry"
-                && spy.owner == MIRRORED_SEAT
-                && host_menu.is_some_and(|menu| menu.contains(mission)))
-            .then(host_target)
-            .flatten()
+            // Foreign districts can be filed under a neighboring city. Keep
+            // this Spy's current offer paired with its own district and odds
+            // when the observed board confirms a standing district of the
+            // right family and owner. Older Spaceport exports lack a turn.
+            let native_target = if spy.owner != MIRRORED_SEAT {
+                None
+            } else if mission == "disrupt_rocketry" {
+                host_menu
+                    .filter(|menu| menu.contains(mission))
+                    .and_then(|_| host_target())
+            } else {
+                self.current_spy_offer(spy.id, mission)
+                    .map(|offer| offer.pos)
+            }
             .filter(|pos| {
                 self.host_observed.contains(pos)
                     && self.map.get(*pos).is_some_and(|tile| {
                         !tile.pillaged
                             && tile.district_foundation.is_none()
                             && tile.district.is_some_and(|district| {
-                                self.district_is_family(district, crate::name!("spaceport"))
+                                self.district_is_family(district, Name::new(family))
                             })
                             && tile.owner_city.is_some_and(|owner| {
                                 self.cities
@@ -461,7 +466,7 @@ impl Game {
                             })
                     })
             });
-            let Some(target) = native_pad
+            let Some(target) = native_target
                 .or_else(|| self.active_spy_target_position(city, Name::new(family)))
                 .or_else(host_target)
             else {
