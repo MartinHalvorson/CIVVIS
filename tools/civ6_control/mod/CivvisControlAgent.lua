@@ -35109,20 +35109,6 @@ CivvisQueue.approachState = function(player, pid, unit, row, wait)
 	end, "unknown");
 end;
 
--- Civ VI can still show a formation that was joined or left a callback ago. A
--- Settler then has no route through its old escort. A faster unit that leaves a
--- slower one is offered the pair's reach, and its walk, sent as one order, would
--- be cut short for the whole turn (#13737).
-CivvisQueue.linkStandsYet = function(unit, entry, row, ux, uy)
-	if row == nil or row ~= entry.formation_walk and row ~= entry.after_exit then return false; end
-	local left = row ~= entry.formation_walk;
-	if left and (row.verb ~= "MOVE_TO" or cfg.CapMovesToReach == false or not CivvisFrames.nativeQueue()
-			or tonumber(row.x) == ux and tonumber(row.y) == uy) then return false; end
-	local reach, why = CivvisBoard.capToTurn(unit, row.x, row.y);
-	if why == "no_path" then return not left or unitTypeName(unit) == "UNIT_SETTLER"; end
-	return left and type(reach) == "table";
-end;
-
 CivvisQueue.drain = function(player, pid, turn)
 	local q = CivvisQueue;
 	-- See `carriedOut`: an early look is not a tick either.
@@ -35704,9 +35690,17 @@ CivvisQueue.drain = function(player, pid, turn)
 								or CivvisQueue.isStrike(row)) then
 							-- Nothing that needs movement can run; say why, don't ask.
 							CivvisQueue.refuseRest(subject, entry, "queue_no_moves");
-						elseif entry.wait <= 2 and entry.wait < grace
-								and CivvisQueue.linkStandsYet(unit, entry, row, ux, uy) then
-							-- Two callbacks at most before requesting the walk.
+						elseif entry.wait <= 2 and (row == entry.formation_walk or row == entry.after_exit
+								and verb == "MOVE_TO" and (tonumber(row.x) ~= ux or tonumber(row.y) ~= uy)
+								and CivvisFrames.nativeQueue())
+								and (row == entry.after_exit and CivvisBoard.capToTurn(unit, row.x, row.y)
+									or (row == entry.formation_walk or unitTypeName(unit) == "UNIT_SETTLER")
+									and select(2, CivvisBoard.capToTurn(unit, row.x, row.y)) == "no_path") then
+							-- Civ VI can still show a formation that was joined or left a
+							-- callback ago. A Settler then has no route through its old
+							-- escort. A faster unit that leaves a slower one is offered the
+							-- pair's reach, and its walk, sent as one order, would be cut
+							-- short for the whole turn (#13737). Two callbacks at most.
 						elseif CivvisQueue.holdReserveStrike(player, pid, turn, subject, entry, row, grace) then
 							-- A native result will decide before the next board is read.
 						elseif entry.sentry_wake ~= nil
@@ -39259,7 +39253,7 @@ CivvisFrames.observe = function(player, pid, turn, asking)
 	-- opening board. On re-entry consume its count exactly once,
 	-- including zero, before deciding whether to ask for more orders.
 	if cfg.SoloEmbedded == true then
-		if CivvisSolo.titlesSpent then CivvisSolo.titlesSpent(player, turn); end
+		pcall(CivvisSolo.titlesSpent, player, turn);	-- only beside the built-in engine
 		-- Ground that was known opens no look: a unit went by. New ground does, and
 		-- so does something of our own that this turn's last board did not have.
 		local late = turn >= CivvisFrames.GROUND_LOOKS_TO;
