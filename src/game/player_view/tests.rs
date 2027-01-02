@@ -1021,10 +1021,7 @@ fn a_view_hides_unseen_rival_city_counts_and_untradable_border_civics() {
     // a seat can say is that the rival has a capital.
     let before = game.player_decision_view(0);
     assert_eq!(before.observed_public_empire_stats[&1].city_count, Some(1));
-    assert_eq!(
-        before.observed_public_empire_stats[&minor].city_count,
-        None
-    );
+    assert_eq!(before.observed_public_empire_stats[&minor].city_count, None);
     assert_eq!(before.players[1].borders_enforced, Some(true));
     assert_eq!(before.players[minor].borders_enforced, Some(true));
 
