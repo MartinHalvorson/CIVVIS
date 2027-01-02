@@ -40115,9 +40115,12 @@ end
 
 -- Whether the game has answered all that the export itself follows up: a religion
 -- asked for, a city's food focus let go. The export asks again there, which a board
--- read ahead of the turn must not (planned_turn_test.lua).
+-- read ahead of the turn must not (planned_turn_test.lua). Once the beliefs are asked for,
+-- it only reads what came of it. The rival's turn is over by then, so that is known.
 function CivvisTiles.settledOrders()
-	return pendingReligionChoice == nil and not CivvisSolo.lettingGo();
+	local choice = pendingReligionChoice;
+	if choice ~= nil and not (choice.confirm_requested or choice.add_requested) then return false; end
+	return not CivvisSolo.lettingGo();
 end
 
 local function beginTurn(player, pid, turn)
