@@ -1284,10 +1284,30 @@ X.CivvisSoloTerms = function(from, to, expected)
 	if ok then return items; end
 end
 
+-- Civ VI's deal screen has "Stop asking" on every Great Work, city and pact that a rival
+-- wants from the person (DiplomacyDealView.lua:1637-1653). Civ VI's AI keeps to it, but the
+-- offers made here are not its own. So what the person marked is kept for each rival, as
+-- ",kind:which:value,", and in their save as well (CivvisSolo.lua, `CivvisSoloHeard`).
+local function markable(kind, sub, value)
+	if kind == nil or (kind ~= DealItemTypes.GREATWORK and kind ~= DealItemTypes.CITIES
+			and kind ~= DealItemTypes.AGREEMENTS) then return nil; end
+	return "," .. tostring(kind) .. ":" .. tostring(sub) .. ":" .. tostring(value) .. ",";
+end
+local function unwanted(seat, term, item)
+	local key = markable(term.kind, term.sub, term.value);
+	if key == nil then return false; end
+	if string.find((X.CivvisSoloNever or {})[seat] or "", key, 1, true) then return true; end
+	-- Civ VI's own word on it. An offer of peace is never held back for that.
+	local ok, no = pcall(function() return item:IsUnacceptable(); end);
+	return ok and no == true and not (term.kind == DealItemTypes.AGREEMENTS
+		and DealAgreementTypes and term.sub == DealAgreementTypes.MAKE_PEACE);
+end
+
 -- Put the agreed terms on the open seat's side of the table,
 -- item by item as the trade screen does (DiplomacyDealView.lua:870-879, :1336-1342).
--- False when it cannot be had as agreed: the goods are gone, or the Gold is spent.
-local function lay(from, to, items)
+-- False when it cannot be had as agreed: the goods are gone, or the Gold is spent, or
+-- (`asks`, an offer to the person) they do not want to be asked for it.
+local function lay(from, to, items, asks)
 	DealManager.ClearWorkingDeal(DealDirection.OUTGOING, from, to);
 	local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, from, to);
 	for _, term in ipairs(items) do
@@ -1312,6 +1332,7 @@ local function lay(from, to, items)
 			item:SetAmount(term.amount);
 			if item:GetAmount() ~= term.amount then return false; end
 		end
+		if asks and term.from == to and unwanted(from, term, item) then return false; end
 	end
 	deal:Validate();
 	return deal:IsValid() == true and X.CivvisSoloTerms(from, to, items) ~= nil;
@@ -1411,6 +1432,8 @@ end
 -- session asked for first, the two crossed, the screen shut at once and the offer was
 -- left waiting (single-20261224T093510Z t55, t63, t67). Everything else is a session.
 local offers, telling, showing, hearer = {}, {}, nil, nil;
+local wants = {}; -- by seat: the terms of its last offer
+local begun = {}; -- by seat: the turn on which it last began a talk
 local function say(seat, ask)
 	-- Civ VI has told the interface of the person's turn before this, and opens it after:
 	-- until then the first rival is marked (`opening`). What a marked one proposes waits
@@ -1421,11 +1444,12 @@ local function say(seat, ask)
 		mark(seat, false);
 	end
 	if ask.kind == "MAKE_DEAL" then
-		local ok, laid = pcall(lay, seat, ask.to, ask.items);
+		local ok, laid = pcall(lay, seat, ask.to, ask.items, true);
 		if not (ok and laid) then
 			pcall(DealManager.ClearWorkingDeal, DealDirection.OUTGOING, seat, ask.to);
 			return false;
 		end
+		wants[seat] = ask.items;
 		DealManager.SendWorkingDeal(DealProposalAction.PROPOSED, seat, ask.to);
 	else
 		DiplomacyManager.RequestSession(seat, ask.to, ask.kind);
@@ -1513,11 +1537,46 @@ X.CivvisSoloSpeak = function(me)
 		end
 	end
 end
+-- The button marks the item on the person's own copy of the offer and has the rival look at
+-- it again. Its answer is the moment to read the mark, before or after the screen has copied
+-- that answer. Civ VI's AI can mark things in an offer too: only what this rival had asked for
+-- counts.
+local function stopAsking(seat, me)
+	local old = (X.CivvisSoloNever or {})[seat] or ",";
+	local list = old;
+	for item in DealManager.GetWorkingDeal(DealDirection.OUTGOING, me, seat):Items() do
+		local key = item:GetFromPlayerID() == me and item:IsUnacceptable() == true
+			and markable(item:GetType(), item:GetSubType(), item:GetValueType());
+		for _, term in ipairs(key and not string.find(list, key, 1, true) and wants[seat] or {}) do
+			if term.from == me and markable(term.kind, term.sub, term.value) == key then
+				list = list .. string.sub(key, 2);
+				break;
+			end
+		end
+	end
+	if list == old then return; end
+	X.CivvisSoloNever = X.CivvisSoloNever or {};
+	X.CivvisSoloNever[seat] = list;
+	UI.RequestPlayerOperation(me, PlayerOperations.EXECUTE_SCRIPT,
+		{ OnStart = "CivvisSoloHeard", Target = seat, Turn = Game.GetCurrentGameTurn(), Kind = "NEVER" });
+end
 pcall(function()
 	Events.DiplomacyStatement.Add(function(from, to, said)
 		-- Not `GetLocalPlayer`: while End Turn is pressed that is the seat itself.
 		if to ~= hearer or not thisMark or thisMark ~= X.CivvisSoloMark then return; end
 		telling[from], showing = nil, from;
+		-- The button is there only in a talk the rival began. Its offer names it as the one who
+		-- did, its answer to the button names nobody (-1, seen in Civ VI on 2027-01-01).
+		if type(said) == "table" then
+			local began = said.Initiator;
+			if began == from then begun[from] = Game.GetCurrentGameTurn();
+			elseif began == to then begun[from] = nil; end
+			local act = said.RespondingToDealAction;
+			if begun[from] == Game.GetCurrentGameTurn()
+				and (act == DealProposalAction.INSPECT or act == DealProposalAction.REJECTED_PERMANENT) then
+				pcall(stopAsking, from, to);
+			end
+		end
 		-- A friendship offered, for when to ask again (CivvisSoloSeat.lua, `befriend`). One
 		-- sent while the person had the trade table open with that rival never came up
 		-- (single-20261225T033350Z t66), so it counts when it is heard.
@@ -1599,26 +1658,40 @@ end
 -- an offer waits too, for a moment, when they end their turn as it arrives. Asked about
 -- that one, the seat answered turns later, in the middle of a Firaxis rival's
 -- (single-20261224T165033Z t100, where the game then stood still).
+--
+-- As that turn begins the core can still be at work, so they are looked up at the first
+-- frame on which it rests (`rested`), and not at all if the turn is over by then. Several
+-- rivals' are let go of one after the other, each once a turn.
 local waiting = nil;
 local function unanswered(dt)
 	if waiting == nil then return; end
 	waiting.wait = waiting.wait + dt;
-	local seat, me = waiting.seat, Game.GetLocalPlayer();
+	local me = Game.GetLocalPlayer();
 	if waiting.step == nil then
-		if not Players[me]:IsTurnActive() or DealManager.HasPendingDeal(me, seat) ~= true then
+		if not Players[me]:IsTurnActive() then waiting = nil; return; end
+		if waiting.seats == nil then
+			waiting.seats, waiting.wait = {}, dt;
+			for seat in pairs(X.CivvisSoloSeats or listed) do
+				if DealManager.HasPendingDeal(me, seat) == true then table.insert(waiting.seats, seat); end
+			end
+		end
+		local seat = waiting.seats[#waiting.seats];
+		if seat == nil then
 			waiting = nil;
+		elseif DealManager.HasPendingDeal(me, seat) ~= true then
+			table.remove(waiting.seats);
 		elseif waiting.wait >= 2 then
-			waiting.wait, waiting.step = 0, "talk";
+			waiting.wait, waiting.step, waiting.seat = 0, "talk", table.remove(waiting.seats);
 			DiplomacyManager.RequestSession(me, seat, "MAKE_DEAL");
 		end
 	elseif waiting.wait < 1 then
 		return;
 	elseif waiting.step == "talk" then
 		waiting.wait, waiting.step = 0, "asked";
-		DealManager.SendWorkingDeal(DealProposalAction.INSPECT, me, seat);
+		DealManager.SendWorkingDeal(DealProposalAction.INSPECT, me, waiting.seat);
 	else
-		waiting = nil;
-		local session = DiplomacyManager.FindOpenSessionID(me, seat);
+		waiting.step = nil;
+		local session = DiplomacyManager.FindOpenSessionID(me, waiting.seat);
 		if session ~= nil then DiplomacyManager.CloseSession(session); end
 	end
 end
@@ -2198,11 +2271,9 @@ Events.LocalPlayerTurnBegin.Add(function()
 			X.CivvisSoloMark(nextSeat, false);
 		end
 	end
-	for seat in pairs(X.CivvisSoloSeats or listed) do
-		if waiting == nil and DealManager.HasPendingDeal(me, seat) == true then
-			waiting = { seat = seat, wait = 0 };
-		end
-	end
+	-- A talk from before is still brought to its end (`unanswered`).
+	waiting = waiting or { wait = 0 };
+	waiting.seats = nil;
 end);
 
 -- The computer players of a game a person set up, read from the game itself.
@@ -2399,8 +2470,10 @@ local function loadFriendships(list)
 	local player = Players[me];
 	if not player or not player.GetProperty then return; end
 	local diplo = player.GetDiplomacy and player:GetDiplomacy();
-	local now, heard, allied = Game.GetCurrentGameTurn(), {}, {};
+	local now, heard, allied, never = Game.GetCurrentGameTurn(), {}, {}, {};
 	for _, seat in ipairs(list) do
+		local told = player:GetProperty("CivvisSoloNever1_" .. seat);
+		if type(told) == "string" then never[seat] = told; end
 		local saved = player:GetProperty("CivvisSoloFriend1_" .. seat);
 		if type(saved) == "string" then
 			local turn, times = saved:match("^(%d+)|(%d+)$");
@@ -2423,6 +2496,7 @@ local function loadFriendships(list)
 	end
 	X.CivvisSoloWooed = heard;
 	X.CivvisSoloAllied = allied;
+	X.CivvisSoloNever = never;
 end
 local function start()
 	planLoad, X.CivvisSoloPlans, X.CivvisSoloApp = nil, nil, nil;
@@ -2430,7 +2504,7 @@ local function start()
 	X.CivvisSoloSeats, X.CivvisAiFixRest, X.CivvisSoloOpen = {}, nil, nil;
 	X.CivvisSoloLoad = nil;
 	X.CivvisSoloAsks, X.CivvisSoloMail, X.CivvisSoloFights = nil, {}, nil;
-	X.CivvisSoloWelcome, X.CivvisSoloWooed, X.CivvisSoloAllied = nil, nil, nil;
+	X.CivvisSoloWelcome, X.CivvisSoloWooed, X.CivvisSoloAllied, X.CivvisSoloNever = nil, nil, nil, nil;
 	if GameConfiguration.IsAnyMultiplayer() then return; end
 	local found, list, others, lineup = rivals();
 	if not found then return "waiting for player"; end
