@@ -21,7 +21,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- same call so the first decision has the ruleset and player id.
 	CivvisControlConfig.StartAfterTicks = CivvisControlConfig.StartAfterTicks or 1;
 	CivvisSolo = { seat = tonumber(CivvisControlConfig.HotseatSeat), shipped = {
-		Game = Game, Events = Events, UI = UI, GameConfiguration = GameConfiguration,
+		Game = Game, Events = Events, LuaEvents = LuaEvents, UI = UI, GameConfiguration = GameConfiguration,
 		DiplomacyManager = DiplomacyManager, DealManager = DealManager } };
 	-- Restore the shared defaults on every assignment. Culture and Religion
 	-- can have different experimental lists even though they use one switch.
@@ -1405,6 +1405,23 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	Events = setmetatable({}, { __index = function(_, key)
 		return CivvisSolo.events[key] or CivvisSolo.shipped.Events[key];
 	end });
+	-- A save can be loaded from inside a game. Should LuaEvents outlast that, one listener
+	-- there holds this whole agent, and would hear the next game as well. So each is noted,
+	-- and goes as the context does (solo.py).
+	CivvisSolo.heard = {};
+	LuaEvents = setmetatable({}, { __index = function(known, key)
+		local event = CivvisSolo.shipped.LuaEvents[key];
+		if event == nil then return; end
+		known[key] = setmetatable({ Remove = event.Remove, Add = function(f)
+			event.Add(f);
+			CivvisSolo.heard[#CivvisSolo.heard + 1] = { event, f };
+		end }, { __call = function(_, ...) return event(...); end });
+		return known[key];
+	end });
+	function CivvisSolo.leave()
+		for _, h in ipairs(CivvisSolo.heard) do pcall(h[1].Remove, h[2]); end
+		CivvisSolo.heard = {};
+	end
 	CivvisSolo.shipped.Events.PlayerTurnActivated.Add(function(pid)
 		if pid ~= CivvisSolo.seat or not CivvisSolo.reserved() then return; end
 		if CivvisSolo.readNamedLane then

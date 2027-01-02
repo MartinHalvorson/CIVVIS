@@ -7,6 +7,10 @@
 do
 	local X = ExposedMembers;
 	X.CivvisRivalsAppLane, X.CivvisRivalsTactics = nil, nil;
+	-- A save can be loaded from inside a game, and Civ VI keeps ExposedMembers. Should
+	-- the game before still have its planner, it lets go of it here.
+	local before = X.CivvisSoloPlanner;
+	if type(before) == "table" and before.leave then pcall(before.leave); end
 	X.CivvisSoloPlanner, X.CivvisRivalsEngine = nil, nil;
 
 	local function diagnostic(reason, state)
@@ -178,18 +182,27 @@ do
 		local function live()
 			return alive and X.CivvisSoloPlanner == bridge;
 		end
-		local function stop(reason)
-			if not live() then return; end
+		local function drop()
 			alive, pending, foresight, scout = false, nil, nil, nil;
-			-- The current seat already has the human mark. Let the usual
-			-- press/release handshake finish it. Leave future seats unmarked,
-			-- so Firaxis and the Workshop priorities take over on their turns.
-			X.CivvisAiFixRest, X.CivvisRivalsTactics = nil, nil;
 			for _, w in pairs(workers) do
 				w.engine, w.events, w.answer, w.ahead = nil, {}, nil, nil;
 			end
 			-- No engine takes the tables that `foresee` set aside any more.
-			if code.release then code.release(); end
+			if code and code.release then code.release(); end
+		end
+		-- This interface is over. One listener or port of it that is still held holds
+		-- all of it, and the planner's code alone takes 100 MB.
+		function bridge.leave()
+			drop();
+			code, CivvisPlanner = nil, nil;
+		end
+		local function stop(reason)
+			if not live() then return; end
+			drop();
+			-- The current seat already has the human mark. Let the usual
+			-- press/release handshake finish it. Leave future seats unmarked,
+			-- so Firaxis and the Workshop priorities take over on their turns.
+			X.CivvisAiFixRest, X.CivvisRivalsTactics = nil, nil;
 			if reason then
 				diagnostic(reason);
 				local open = X.CivvisSoloOpen;
@@ -1095,6 +1108,8 @@ do
 					stop();
 					X.CivvisSoloPlanner, X.CivvisRivalsEngine, X.CivvisRivalsTactics = nil, nil, nil;
 				end
+				-- Also when the next game's interface has loaded before this one is gone.
+				bridge.leave();
 			end,
 		};
 		X.CivvisSoloPlanner = bridge;

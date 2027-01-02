@@ -16,7 +16,10 @@ end
 assert(count > 0)
 local function signal()
     local callbacks = {}
-    return setmetatable({Add = function(fn) callbacks[#callbacks+1] = fn end},
+    return setmetatable({list = callbacks, Add = function(fn) callbacks[#callbacks+1] = fn end,
+        Remove = function(fn)
+            for i = #callbacks, 1, -1 do if callbacks[i] == fn then table.remove(callbacks, i) end end
+        end},
         {__call = function(_, ...)
             local result
             for _, fn in ipairs(callbacks) do result = fn(...) end
@@ -2235,6 +2238,19 @@ local function strategyNames()
     assert(rival.tip == plain, "the next person has not met this rival")
 end
 strategyNames()
+
+-- A save loaded from inside the game: one listener left in LuaEvents would hold the whole old report.
+do
+    local _, _, _, ctx, _, lua = reportUI(world("holy"))
+    local function left()
+        local n = 0
+        for _, event in pairs(lua) do n = n + #event.list end
+        return n
+    end
+    assert(left() == 4, left() .. " listeners")
+    ctx.shutdown()
+    assert(left() == 0, left() .. " listeners outlast the game")
+end
 
 -- Exit to the main menu and start another game: Civ VI keeps ExposedMembers, and the game script of the second game
 -- runs before its interface. The first game's interface must be gone from there by then.

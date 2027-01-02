@@ -281,7 +281,8 @@ def payload(*, embedded: bool = False) -> dict[str, str]:
         script = workshop.loader(seat, SETTINGS) + live
         if settings is None:
             script += (f"if CivvisControlConfig.HarnessRun ~= nil and CivvisSoloLive() and CivvisSoloSeated({seat}) then\n"
-                       + adapter + f'include("{BODY}");\nend\n')
+                       + adapter + f'include("{BODY}");\n'
+                       + "if ContextPtr.SetShutdown then ContextPtr:SetShutdown(CivvisSolo.leave); end\nend\n")
         else:
             # In the game a seat can load before or after Mark. Join once
             # when Mark knows the original roster and has verified its code.
@@ -297,10 +298,15 @@ def payload(*, embedded: bool = False) -> dict[str, str]:
                        + f'include("{BODY}");\n'
                        + 'if planner and type(CivvisSettleTurn) == "function" then CivvisSolo.channel.loaded(CivvisSolo.look, CivvisSolo.stale); end\n'
                        + "end\n"
+                       + "local waiting, ready = true, nil;\n"
+                       + "if ContextPtr.SetShutdown then ContextPtr:SetShutdown(function()\n"
+                       + "    waiting = false;\n"
+                       + "    pcall(function() LuaEvents.CivvisSoloPlannerReady.Remove(ready); end);\n"
+                       + "    if CivvisSolo then CivvisSolo.leave(); end\n"
+                       + "end); end\n"
                        + "local app = CivvisControlConfig.HarnessRun ~= nil and CivvisSoloLive();\n"
                        + 'if app and GameConfiguration.GetValue("CIVVIS_LINEUP") ~= "split" then loadSeat(nil); return; end\n'
-                       + "local waiting = true;\n"
-                       + "local function ready()\n"
+                       + "function ready()\n"
                        + "    if not waiting then return; end\n"
                        + "    local wanted = ExposedMembers.CivvisSoloSplitWanted;\n"
                        + "    if app and not wanted then return; end\n"
@@ -315,11 +321,7 @@ def payload(*, embedded: bool = False) -> dict[str, str]:
                        + "    local planner = ExposedMembers.CivvisSoloPlanner;\n"
                        + f"    if planner and planner.wants({seat}) then loadSeat(planner); end\n"
                        + "end\n"
-                       + "LuaEvents.CivvisSoloPlannerReady.Add(ready);\n"
-                       + "if ContextPtr.SetShutdown then ContextPtr:SetShutdown(function()\n"
-                       + "    waiting = false;\n"
-                       + "    pcall(function() LuaEvents.CivvisSoloPlannerReady.Remove(ready); end);\n"
-                       + "end); end\n")
+                       + "LuaEvents.CivvisSoloPlannerReady.Add(ready);\n")
         files[f"{name}.lua"] = script
         files[f"{name}.xml"] = context
     return files
