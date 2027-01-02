@@ -28888,6 +28888,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 					if index == promotion.Index then available = true; break; end
 				end
 			end
+			-- A plan that was ready as the turn opened comes before Civ VI has cancelled the
+			-- unit's walk (`cancelQueuedPaths`), and until then it offers nothing. It does as
+			-- it is asked in order, so this goes out behind the cancel.
+			if not available and offered == nil and CivvisBoard.freed and CivvisBoard.freed[subject] == turn then
+				available = try(function() return UnitManager.GetQueuedDestination(unit) ~= nil; end, false) == true;
+			end
 			if not available then
 				-- ★★★★ NAME WHAT THE ENGINE OFFERED. The answer is already in hand
 				-- three lines above and was being thrown away: `can` and the
@@ -38082,7 +38088,20 @@ CivvisBoard.cancelQueuedPaths = function(player, pid, turn, only)
 			local row = GameInfo.Units[unit:GetUnitType()];
 			return row ~= nil and ((row.Combat or 0) > 0 or (row.RangedCombat or 0) > 0);
 		end, false) == true;
-		if not combat then return; end
+		-- ★ A WALK KEEPS A PROMOTION AWAY. Civ VI offers none while a unit has one stored,
+		-- and a promotion does not take its place, as a move does. So an Archer with 15 of
+		-- 15 experience walked four turns without one, and an Apostle three. One draw after
+		-- the cancel each had its promotions to choose from, the only command that any of 32
+		-- units with a walk got back by it (2027-01-02, t60 and t61 of a Small game).
+		local due = false;
+		if queued ~= nil then
+			pcall(function()
+				local xp = unit:GetExperience();
+				local needed = xp:GetExperienceForNextLevel();
+				due = needed > 0 and xp:GetExperiencePoints() >= needed;
+			end);
+		end
+		if not combat and not due then return; end
 		local activeOperation = try(function()
 			return ActivityTypes ~= nil
 				and ActivityTypes.ACTIVITY_OPERATION ~= nil
@@ -38092,7 +38111,8 @@ CivvisBoard.cancelQueuedPaths = function(player, pid, turn, only)
 		if queued == nil then found = found + 1; end
 		if activeOperation then activeOperations = activeOperations + 1; end
 		-- See `CivvisSolo.leavesPath`: most of these requests change nothing.
-		if cfg.SoloEmbedded == true and CivvisSolo.leavesPath and CivvisSolo.leavesPath(id, activeOperation, only ~= nil) then return; end
+		if cfg.SoloEmbedded == true and CivvisSolo.leavesPath and CivvisSolo.leavesPath(id, activeOperation, only ~= nil)
+				and not due then return; end
 		local hash = CMD["UNITCOMMAND_CANCEL"];
 		if hash == nil then return; end
 		local ok = try(function()
@@ -38100,6 +38120,10 @@ CivvisBoard.cancelQueuedPaths = function(player, pid, turn, only)
 		end, false);
 		if ok and pcall(function() UnitManager.RequestCommand(unit, hash); end) then
 			cancelled = cancelled + 1;
+			if due then
+				CivvisBoard.freed = CivvisBoard.freed or {};
+				CivvisBoard.freed[id] = turn;
+			end
 		end
 	end);
 	if found > 0 then
