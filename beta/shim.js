@@ -2156,12 +2156,15 @@
   // stay within what the page lets one engine keep there (`smallMB`,
   // web/assets/app_debugger.js), so late in a long game it does without.
   const TURN_AHEAD = GOES_ON && new URL(window.location.href).searchParams.get("turnahead") !== "0" &&
-    (navigator.hardwareConcurrency || 0) >= 4 && (navigator.deviceMemory || 8) >= 4 &&
+    (navigator.hardwareConcurrency || 0) >= 2 && (navigator.deviceMemory || 8) >= 4 &&
     !/iPhone|iPad|Android/.test(navigator.userAgent) &&
     !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); // an iPad that says it is a Mac
   const TURN_AHEAD_ROOM = (navigator.deviceMemory || 8) > 4 ? Infinity : 384 * 1048576;
   // Orders come in bursts: units walked on as a turn opens, a city's queue.
   const TURN_AHEAD_AFTER_MS = 60;
+  // A map that is being dragged wants the core that would play the turn, where
+  // there are two or three: the turn waits until the hand is off it.
+  const TURN_AHEAD_GIVES_WAY = navigator.hardwareConcurrency < 4;
   // Forks in one turn that the person then went on giving orders after, and
   // forks in a row that could not be made or stopped: then no more of them.
   const TURN_AHEAD_UNUSED_MOST = 4;
@@ -2201,11 +2204,17 @@
 
   // The page has nothing left to order, and would end the turn with `body`.
   // It says so each time it draws the button.
-  window.civvisTurnReady = (body, path = "/action") => {
+  window.civvisTurnReady = (body, path = "/action", handOnMap = null) => {
     const now = turnAhead || turnSoon;
     if (!TURN_AHEAD || (now && now.body === body && now.path === path)) return;
     dropTurnAhead();
-    turnSoon = { body, path, timer: setTimeout(() => { turnSoon = null; playTurnAhead(body, path); }, TURN_AHEAD_AFTER_MS) };
+    const soon = turnSoon = { body, path, timer: 0 };
+    const play = () => {
+      if (TURN_AHEAD_GIVES_WAY && handOnMap?.(performance.now())) { soon.timer = setTimeout(play, TURN_AHEAD_AFTER_MS); return; }
+      turnSoon = null;
+      playTurnAhead(body, path);
+    };
+    soon.timer = setTimeout(play, TURN_AHEAD_AFTER_MS);
   };
 
   function playTurnAhead(body, path) {
