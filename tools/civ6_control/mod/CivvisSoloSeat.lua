@@ -1509,7 +1509,11 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		if CivvisSolo.beats % 5 ~= 0 then
 			-- An early look at the queue (`carriedOut`) is between two ticks as well.
 			local carried = CivvisQueue.carriedOut();
-			if not carried and not (shown and CivvisQueue.awaitsGame()) then return; end
+			-- The turn can open: its units have their moves back. At the end of a turn each
+			-- unit's moves are used up (CivvisSolo.lua, `settle`), so the first tick of the
+			-- next one finds them all short.
+			local opens = CivvisControlConfig.SoloEmbedded == true and CivvisBoard.movesAreBack() == true;
+			if not carried and not opens and not (shown and CivvisQueue.awaitsGame()) then return; end
 			CivvisSolo.between = not carried or CivvisQueue.early or nil;
 		end
 		local fights = ExposedMembers.CivvisSoloFights;
