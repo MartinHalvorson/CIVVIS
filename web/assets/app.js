@@ -34740,14 +34740,19 @@ function openTree(kind, redraw = false) {
   tree.dataset.kind = kind;
   tree.classList.add("open");
   if (!redraw) bringToFront("tree");
-  drawTreeLines(holder, specs, known, current, plan);
   treeSignature = treeStateSignature(kind);
-  if (kept) { holder.scrollLeft = kept.left; holder.scrollTop = kept.top; return; }
-  // Open where the decisions are: the column holding the current study, or
-  // the first one with anything still open in it.
-  const frontier = holder.querySelector(".tcol.frontier");
-  holder.scrollLeft = frontier ? Math.max(0, frontier.offsetLeft - holder.offsetLeft) : 0;
-  holder.scrollTop = 0;
+  let placed = false;
+  onceTreeIsLaid(holder, () => {
+    drawTreeLines(holder, specs, known, current, plan);
+    if (placed) return;
+    placed = true;
+    if (kept) { holder.scrollLeft = kept.left; holder.scrollTop = kept.top; return; }
+    // Open where the decisions are: the column holding the current study, or
+    // the first one with anything still open in it.
+    const frontier = holder.querySelector(".tcol.frontier");
+    holder.scrollLeft = frontier ? Math.max(0, frontier.offsetLeft - holder.offsetLeft) : 0;
+    holder.scrollTop = 0;
+  });
 }
 // What an open tree was drawn from. A state that moves any of it redraws the
 // tree in place, so a tree left open on the live mirror follows the game.
@@ -34766,53 +34771,6 @@ function refreshOpenTree() {
   const tree = document.getElementById("tree");
   if (!tree || !tree.classList.contains("open") || !treeKind) return;
   if (treeStateSignature(treeKind) !== treeSignature) openTree(treeKind, true);
-}
-// The lines of the tree. A node's own box gives the ends of each curve, so the
-// layout stays with the stylesheet; the gutters between the era columns are
-// where the lines show, and the nodes sit above them. Hovering a node lights
-// the whole chain still standing between the player and it.
-const SVG_NS = "http://www.w3.org/2000/svg";
-function drawTreeLines(holder, specs, known, current, plan) {
-  const nodes = new Map([...holder.querySelectorAll(".tnode[data-n]")]
-    .map(node => [node.dataset.n, node]));
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("class", "tlines");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("width", holder.scrollWidth);
-  svg.setAttribute("height", holder.scrollHeight);
-  const onPath = n => n === current || plan.includes(n);
-  for (const [name, node] of nodes) {
-    for (const need of specs[name].requires) {
-      const from = nodes.get(need);
-      if (!from) continue;
-      const x1 = from.offsetLeft + from.offsetWidth, y1 = from.offsetTop + from.offsetHeight / 2;
-      const y2 = node.offsetTop + node.offsetHeight / 2;
-      // Two nodes of one era stack in one column, so that line bows out into
-      // the gutter and comes back rather than running through the column.
-      const sameColumn = from.parentElement === node.parentElement;
-      const x2 = sameColumn ? x1 : node.offsetLeft;
-      const bend = sameColumn ? 18 : Math.max(16, (x2 - x1) / 2);
-      const line = document.createElementNS(SVG_NS, "path");
-      line.setAttribute("d", sameColumn
-        ? `M${x1} ${y1}C${x1 + bend} ${y1} ${x1 + bend} ${y2} ${x2} ${y2}`
-        : `M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`);
-      line.setAttribute("class", onPath(name) && (onPath(need) || known.has(need)) ? "on-path"
-        : known.has(name) ? "studied" : known.has(need) ? "open" : "");
-      line.dataset.from = need;
-      line.dataset.to = name;
-      svg.append(line);
-    }
-  }
-  holder.append(svg);
-  holder.onmouseover = event => {
-    const node = event.target.closest?.(".tnode[data-n]");
-    const chain = new Set(node ? [node.dataset.n] : []);
-    for (const name of chain)
-      if (!known.has(name)) for (const need of specs[name].requires) chain.add(need);
-    for (const line of svg.children)
-      line.classList.toggle("lit", chain.has(line.dataset.to) && chain.has(line.dataset.from) &&
-        !known.has(line.dataset.to));
-  };
 }
 // A plan is what to study next, in order, for each tree. The game studies one
 // thing at a time, so the page holds the rest and starts the next step itself
