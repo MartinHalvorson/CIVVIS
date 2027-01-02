@@ -24,6 +24,7 @@
 //! the wartime-only purchase fired after France declared. The prepaid Settler
 //! need not lose its queue to prepare the front. Off, nothing runs.
 
+use super::frontier_walls_before_the_surprise::{MASSING_SOLDIERS, MASSING_TILES};
 use super::*;
 
 mod faith;
@@ -50,6 +51,12 @@ const WARNING_GUN_REACH: i32 = 4;
 const WARNING_CAPTURE_REACH: i32 = 3;
 const WARNING_SHOOTER_REACH: i32 = 2;
 const WARNING_POWER_RATIO: f64 = 2.0;
+
+enum DefenderNeed {
+    Immediate,
+    Siege,
+    Opening { min_power: f64 },
+}
 
 impl AdvancedAi {
     /// See the module. True when a defender was bought. Exact no-op with the
@@ -88,13 +95,18 @@ impl AdvancedAi {
                 .then(|| self.native_unguarded_frontier(g, pid, &visible))
                 .flatten()
         });
-        let prewar = immediate.is_none();
         let budget = g.players[pid].gold - self.purchase_upkeep_floor(g, pid, 0.0);
-        let Some(cid) = immediate.or_else(|| {
-            native_menu
-                .then(|| self.native_prewar_shooter_city(g, pid, &visible, budget))
-                .flatten()
-        }) else {
+        let target = immediate
+            .map(|city| (city, DefenderNeed::Immediate))
+            .or_else(|| {
+                if !native_menu || budget <= 0.0 {
+                    return None;
+                }
+                self.native_prewar_shooter_city(g, pid, &visible, budget)
+                    .map(|city| (city, DefenderNeed::Siege))
+                    .or_else(|| self.opening_purchase_frontier(g, pid, budget))
+            });
+        let Some((cid, need)) = target else {
             return false;
         };
         let city_name = g.cities[&cid].name.clone();
@@ -102,11 +114,9 @@ impl AdvancedAi {
         if self.defender_purchase_on_cooldown(g, cid) {
             return false;
         }
-        // `threatened-city-buys-its-defender-2`: a body of its era or none.
-        let era_floor = if self.threatened_city_buys_its_defender_2 {
-            DEFENDER_ERA_SHARE * Self::best_land_defender_power(g, pid, cid)
-        } else {
-            0.0
+        let era_floor = match need {
+            DefenderNeed::Opening { min_power } => min_power,
+            _ => DEFENDER_ERA_SHARE * Self::best_land_defender_power(g, pid, cid),
         };
         let candidate = g
             .legal_purchase_actions_for_city(pid, cid)
@@ -134,10 +144,10 @@ impl AdvancedAi {
                     return None;
                 }
                 let price = g.unit_purchase_cost(pid, cid, unit.as_str(), "gold")?;
-                if price > budget + 1e-9 {
+                if !price.is_finite() || price <= 0.0 || price > budget + 1e-9 {
                     return None;
                 }
-                if prewar && spec.ranged_attack_strength() < 25.0 {
+                if matches!(need, DefenderNeed::Siege) && spec.ranged_attack_strength() < 25.0 {
                     return None;
                 }
                 let power = spec.strength.max(spec.ranged_attack_strength());
@@ -162,7 +172,11 @@ impl AdvancedAi {
             return false;
         }
         self.threatened_defender_bought.insert(cid, turn);
-        if prewar {
+        if matches!(need, DefenderNeed::Opening { .. }) {
+            think!(self.journal(), Military, Decision,
+                "{city_name} buys a {} before the invasion", plain(&unit);
+                "threatened-city-buys-its-defender: visible column, no guard or quick build, {price:.0} of {gold:.0} Gold");
+        } else if matches!(need, DefenderNeed::Siege) {
             think!(self.journal(), Military, Decision,
                    "{city_name} buys a {} before the siege can declare", plain(&unit);
                    "two observed siege units and a capturer of the same major are close; {price:.0} of {gold:.0} Gold and no production queue displaced");
@@ -172,6 +186,100 @@ impl AdvancedAi {
                    "threatened-city-buys-its-defender: a hostile land soldier within {THREATENED_PURCHASE_REACH} tiles; {price:.0} of {gold:.0} Gold, before the city's menu stops selling one");
         }
         true
+    }
+
+    /// Nuri had 102 Gold, an 80 Gold Warrior and 40 turns of walls
+    /// left. Four Brazilian Warriors were visible. The capital spent
+    /// 100 on a Builder instead, two turns before war. A slow queue
+    /// cannot substitute for a defender the city can buy immediately.
+    fn opening_purchase_frontier(
+        &self,
+        g: &Game,
+        pid: usize,
+        budget: f64,
+    ) -> Option<(u32, DefenderNeed)> {
+        if !self.plays_planning_rules()
+            || !Self::early_archers_window_open(g, pid)
+            || g.at_war_with_a_major(pid)
+        {
+            return None;
+        }
+        let mut best = None;
+        for cid in g.player_city_ids(pid) {
+            let city = &g.cities[&cid];
+            if !Self::frontier_watch_city(g, pid, cid)
+                || city.original_owner != pid
+                || self.defender_purchase_on_cooldown(g, cid)
+                || Self::capital_garrison(g, pid, cid) != 0
+            {
+                continue;
+            }
+            let Some(offers) = g.host_purchasable.get(&cid) else {
+                continue;
+            };
+            let affordable = offers
+                .iter()
+                .filter_map(|(key, offer)| {
+                    let price = offer.gold?;
+                    let spec = g.rules.units.get(key.strip_prefix("unit:")?)?;
+                    (price > 0.0 && price <= budget && spec.is_land_soldier() && !spec.siege)
+                        .then(|| spec.strength.max(spec.ranged_attack_strength()))
+                })
+                .fold(0.0, f64::max);
+            if affordable == 0.0 {
+                continue;
+            }
+            let mut columns = BTreeMap::<usize, (u32, i32, f64)>::new();
+            for u in Self::capital_watch_seen(g, pid, city.pos, MASSING_TILES) {
+                let spec = &g.rules.units[u.kind];
+                if spec.siege
+                    || !spec.is_melee_capable()
+                    || u.hp < 50
+                    || g.is_embarked(u)
+                    || !g.host_observed.contains(&u.pos)
+                    || !self.opening_invasion_rival(g, pid, u.owner)
+                {
+                    continue;
+                }
+                let entry = columns.entry(u.owner).or_insert((0, MASSING_TILES, 0.0));
+                entry.0 += 1;
+                entry.1 = entry.1.min(g.wdist(u.pos, city.pos));
+                entry.2 = entry.2.max(spec.strength);
+            }
+            // Compare with the approaching army when training is too
+            // slow. A Slinger (15) can contest Warriors (20), but cannot
+            // justify emptying the treasury against Swordsmen.
+            let Some((_, nearest, strongest)) = columns
+                .values()
+                .copied()
+                .filter(|(count, _, _)| *count >= MASSING_SOLDIERS)
+                .min_by_key(|&(_, distance, _)| distance)
+            else {
+                continue;
+            };
+            let min_power = (strongest * 0.75).max(15.0);
+            if affordable < min_power {
+                continue;
+            }
+            // Require actual evidence of slow production. Withdraw this
+            // exception if any available wall or defender lacks a quote.
+            let mut slow = false;
+            for item in g.producible_items(pid, cid) {
+                if !Self::active_queue_answers_siege(g, &item) {
+                    continue;
+                }
+                slow = g
+                    .host_production_turns(cid, &item)
+                    .is_some_and(|t| t.is_finite() && t > 3.0);
+                if !slow {
+                    break;
+                }
+            }
+            if slow && best.is_none_or(|(old, _)| (nearest, cid) < old) {
+                best = Some(((nearest, cid), min_power));
+            }
+        }
+        best.map(|((_, cid), min_power)| (cid, DefenderNeed::Opening { min_power }))
     }
 
     fn defender_is_land_military(spec: &crate::rules::UnitSpec) -> bool {
@@ -340,7 +448,7 @@ impl AdvancedAi {
             let pressure = groups.values().filter(|(guns, close, takers)| *guns >= 2 && *close > 0 && *takers > 0)
                 .map(|(guns, close, takers)| (*close,*guns,*takers)).max()?;
             let local_shooter = g.units.values().any(|u| {
-                if u.owner != pid || u.hp < 60 || g.is_embarked(u) || u.linked_to.is_some()
+                if u.owner != pid || u.hp < 50 || g.is_embarked(u) || u.linked_to.is_some()
                     || g.wdist_capped(at,u.pos,WARNING_SHOOTER_REACH) > WARNING_SHOOTER_REACH
                 {
                     return false;

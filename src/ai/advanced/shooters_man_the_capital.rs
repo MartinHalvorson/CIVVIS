@@ -437,18 +437,14 @@ impl AdvancedAi {
             .map_or("the capital", |city| city.name.as_str())
     }
 
-    /// A visible early invasion force can threaten an unwalled town
-    /// before the declaration arrives. Require a pair from the same major,
-    /// including a unit that can take the city. The power comparison alone
-    /// says nothing about where that army is going.
-    pub(super) fn opening_invasion_at(&self, g: &Game, pid: usize, cid: u32, rival: usize) -> bool {
-        let city = &g.cities[&cid];
+    /// The same public strength and diplomatic reading for frontier
+    /// production and the capital's prewar recall. Each needs local troops too.
+    pub(super) fn opening_invasion_rival(&self, g: &Game, pid: usize, rival: usize) -> bool {
         if pid != crate::game::MIRRORED_SEAT
             || !self.plays_planning_rules()
             || !Self::capital_watch_suspect(g, pid, rival)
             || g.shares_the_win(pid, rival)
             || !Self::border_rival_hostile(g, pid, rival)
-            || g.city_max_wall_hp(city) > 0
             || (!g.is_at_war(pid, rival)
                 && (g.are_friends(pid, rival)
                     || g.are_allied(pid, rival)
@@ -461,13 +457,21 @@ impl AdvancedAi {
         let (Some(&ours), Some(&theirs)) = (power.get(&pid), power.get(&rival)) else {
             return false;
         };
-        if !ours.is_finite()
-            || !theirs.is_finite()
-            || ours < 0.0
-            || theirs
-                < super::watched_capital_trains_its_defender::WATCHED_CAPITAL_TRAIN_RATIO
+        ours.is_finite()
+            && theirs.is_finite()
+            && ours >= 0.0
+            && theirs
+                >= super::watched_capital_trains_its_defender::WATCHED_CAPITAL_TRAIN_RATIO
                     * ours.max(1.0)
-        {
+    }
+
+    /// A visible early invasion force can threaten an unwalled town
+    /// before the declaration arrives. Require a pair from the same major,
+    /// including a unit that can take the city. The power comparison alone
+    /// says nothing about where that army is going.
+    pub(super) fn opening_invasion_at(&self, g: &Game, pid: usize, cid: u32, rival: usize) -> bool {
+        let city = &g.cities[&cid];
+        if g.city_max_wall_hp(city) > 0 || !self.opening_invasion_rival(g, pid, rival) {
             return false;
         }
         let mut count = 0;
