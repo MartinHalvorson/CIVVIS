@@ -2956,6 +2956,35 @@ do
 		check("heal the arriving Apostle once", ops(42), "UNITOPERATION_RELIGIOUS_HEAL")
 	end
 
+	-- Three in a column. Once all is done the second sets off, and in that same pass
+	-- the third must not take its plot for one that stays taken.
+	do
+		local config
+		for i = 1, 60 do
+			local name, value = debug.getupvalue(applyOrders, i)
+			if name == "cfg" then config = value; break end
+		end
+		local LAST, walk = 1507340, "UNITOPERATION_MOVE_TO"
+		withRivalTurn(config, function(mode)
+			if mode ~= "built-in" then return end
+			local done = false
+			CivvisSolo.allDone = function() return done end
+			column()
+			host.units[LAST] = {id = LAST, kind = "UNIT_ARCHER", x = 3, y = 5, moves = 2}
+			applyOrders(player, PID, 7, {lead(), follow(), row(LAST, "MOVE_TO", 4, 5), row(LAST, "RANGE_ATTACK", 7, 5)})
+			host.arrive(AHEAD); done = true
+			queue.drain(player, PID, 7)
+			check("the second of three sets off", ops(BEHIND), walk)
+			check("the third waits for it", queue.pending[LAST] ~= nil, true)
+			done = false; host.arrive(BEHIND)
+			queue.drain(player, PID, 7)
+			check("and walks behind it", ops(LAST), walk)
+			host.arrive(LAST)
+			for _ = 1, 2 do queue.drain(player, PID, 7) end
+			check("to shoot from there", ops(LAST), walk .. ",UNITOPERATION_RANGE_ATTACK")
+		end)
+	end
+
 	-- A plot opening up does not clear a safety refusal. Feed the flags
 	-- set by the board checks to the same column as the positive case.
 	for _, reason in ipairs({"builder_barbarian_guard_hold", "builder_barbarian_capture_hold",
