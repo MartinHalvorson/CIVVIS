@@ -7054,3 +7054,27 @@ Looked at and left:
 - `font-optical-sizing: none` and `-apple-system` in place of `system-ui`: as many copies.
 - A font that is not the system's (Helvetica) makes next to none, and turn 5 of a later visit came 0.48 s sooner with it. It is
   another look.
+
+## The thread that prepared the engine kept its memory (2027-01-01)
+
+In Chrome a first visit brings the engine's parts and makes their code on a thread of its own (`byHand` in `beta/worker.js`).
+When all was done that thread closed itself (`self.close()`). In about half of the visits it was still there a minute later:
+it ran nothing, and nothing it held was let go. That was the parts as they came and as they were put together, and the copy of
+the engine's memory on which a turn of the whole engine had been tried (`rehearse`).
+
+It says that it is done now, and the thread that began it ends it (`terminate()`).
+
+What the page's process held after 12 seconds of a first visit, in MB:
+
+| | as it was | now |
+|---|---|---|
+| 18 cores (3 visits each) | 955, 928, 953 | 752, 763, 736 |
+| said to have 4 cores and 4 GB (3 each) | 893, 896, 710 | 708, 698, 693 |
+| buffers of scripts in them, where the thread stayed | 147 to 157 | 17 to 22 |
+
+- After 40 seconds the copy of the memory had gone by itself and the parts had not: 85 to 92 MB of buffers, where there are 5
+  to 11 now. In another visit 90 MB were left after 60 seconds.
+- It is a matter of moments in Chrome: on civvis.ai the thread stayed in 2 visits of 5, and in none of 2 with 4 slow cores.
+  Why it stays was not found.
+- A browser that has the engine, a computer of two threads and every browser but Chromium's start no such thread.
+- No turn comes sooner or later for it: with 4 slow cores, turn 10 of a first visit at -0.14 ± 0.10 s of 5.1 (12 pairs).
