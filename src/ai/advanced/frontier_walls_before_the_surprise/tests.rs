@@ -803,3 +803,185 @@ fn large_nobarb_board_auto_arms_frontier_walls_read_the_massing_with_parity() {
         "frozen rival keeps frontier-walls-read-the-massing opt-in"
     );
 }
+
+fn exposed_queue(walled: bool) -> (Game, u32, Item) {
+    let (mut g, cid) = watched_frontier();
+    g.players[1]
+        .observed_diplomatic_state
+        .insert(0, "UNFRIENDLY".into());
+    let settler = Item::Unit {
+        unit: crate::name!("settler"),
+    };
+    quote_native(&mut g, cid, &settler, 7.0);
+    quote_native(
+        &mut g,
+        cid,
+        &Item::Unit {
+            unit: crate::name!("warrior"),
+        },
+        1.0,
+    );
+    quote_native(
+        &mut g,
+        cid,
+        &Item::Unit {
+            unit: crate::name!("slinger"),
+        },
+        1.0,
+    );
+    g.cities.get_mut(&cid).unwrap().queue = vec![settler.clone()];
+    if walled {
+        Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(cid, 75);
+        g.cities.get_mut(&cid).unwrap().wall_hp = 75;
+        g.players[0].techs.insert(crate::name!("archery"));
+        quote_native(
+            &mut g,
+            cid,
+            &Item::Unit {
+                unit: crate::name!("archer"),
+            },
+            5.0,
+        );
+        g.spawn_test_unit("catapult", 1, (30, 11));
+        g.spawn_test_unit("swordsman", 1, (30, 10));
+    } else {
+        g.spawn_test_unit("warrior", 1, (26, 10));
+        g.spawn_test_unit("warrior", 1, (25, 10));
+    }
+    (g, cid, settler)
+}
+
+#[test]
+fn a_fast_local_defender_before_masonry_at_coba() {
+    let (mut g, cid, _) = exposed_queue(false);
+    let mut ai = armed();
+    ai.observe_turn_start_hostiles(&g, 0);
+    ai.claim_frontier_walls_before_the_surprise(&mut g, 0);
+    assert_eq!(
+        g.cities[&cid].queue.first(),
+        Some(&Item::Unit {
+            unit: crate::name!("warrior")
+        })
+    );
+}
+
+#[test]
+fn an_escorted_siege_gun_calls_a_shooter_behind_the_finished_walls() {
+    let (mut g, cid, _) = exposed_queue(true);
+    let mut ai = armed();
+    ai.observe_turn_start_hostiles(&g, 0);
+    ai.claim_frontier_walls_before_the_surprise(&mut g, 0);
+    assert_eq!(
+        g.cities[&cid].queue.first(),
+        Some(&Item::Unit {
+            unit: crate::name!("archer")
+        })
+    );
+}
+
+#[test]
+fn local_defense_keeps_the_wall_the_paid_settler_and_the_prophet() {
+    let (g, cid, settler) = exposed_queue(false);
+    let check = |mut g: Game, expected: &Item| {
+        let mut ai = armed();
+        ai.observe_turn_start_hostiles(&g, 0);
+        ai.claim_frontier_walls_before_the_surprise(&mut g, 0);
+        assert_eq!(g.cities[&cid].queue.first(), Some(expected));
+    };
+    let mut paid = g.clone();
+    paid.cities.get_mut(&cid).unwrap().production = 10.0;
+    check(paid, &settler);
+    let mut site = g.clone();
+    let shrine = Item::Building {
+        building: crate::name!("shrine"),
+    };
+    site.cities.get_mut(&cid).unwrap().queue = vec![shrine.clone()];
+    check(site, &shrine);
+    let mut ready = g.clone();
+    ready.players[0].techs.insert(crate::name!("masonry"));
+    quote_native(&mut ready, cid, &walls(), 4.0);
+    check(ready, &walls());
+    let mut slow = g.clone();
+    Arc::make_mut(&mut slow.host_buildable).remove(&cid);
+    check(slow, &settler);
+    let mut guarded = g.clone();
+    guarded.spawn_test_unit("warrior", 0, (23, 10));
+    check(guarded, &settler);
+    let mut peace = g.clone();
+    peace.peace_treaties.insert((0, 1), g.turn + 1);
+    check(peace, &settler);
+    let mut off = g.clone();
+    AdvancedAi::new().claim_frontier_walls_before_the_surprise(&mut off, 0);
+    assert_eq!(off.cities[&cid].queue.first(), Some(&settler));
+
+    let (walled, _, _) = exposed_queue(true);
+    let mut hidden = walled.clone();
+    Arc::make_mut(&mut hidden.host_observed).remove(&(30, 11));
+    check(hidden, &settler);
+    let mut equipped = walled.clone();
+    equipped.spawn_test_unit("archer", 0, (12, 10));
+    check(equipped, &settler);
+    let mut slow = walled;
+    quote_native(
+        &mut slow,
+        cid,
+        &Item::Unit {
+            unit: crate::name!("archer"),
+        },
+        6.0,
+    );
+    check(slow, &settler);
+}
+
+#[test]
+fn paid_shooter_can_resume_when_the_gun_moves_out_of_view_but_both_escorts_remain() {
+    let (mut g, cid, settler) = exposed_queue(true);
+    let archer = Item::Unit {
+        unit: crate::name!("archer"),
+    };
+    Arc::make_mut(&mut g.host_observed).remove(&(30, 11));
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .production_progress
+        .insert(Game::item_progress_key(&archer), 7.0);
+    let mut one = g.clone();
+    Arc::make_mut(&mut one.host_observed).remove(&(30, 10));
+    armed().claim_frontier_walls_before_the_surprise(&mut one, 0);
+    assert_eq!(one.cities[&cid].queue.first(), Some(&settler));
+    armed().claim_frontier_walls_before_the_surprise(&mut g, 0);
+    assert_eq!(g.cities[&cid].queue.first(), Some(&archer));
+}
+
+#[test]
+fn only_a_faster_guard_can_displace_a_fresh_short_build() {
+    let (mut g, cid, settler) = exposed_queue(false);
+    let builder = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    quote_native(&mut g, cid, &builder, 2.0);
+    g.cities.get_mut(&cid).unwrap().queue = vec![builder.clone()];
+    let check = |mut game: Game, expected: &Item| {
+        armed().claim_frontier_walls_before_the_surprise(&mut game, 0);
+        assert_eq!(game.cities[&cid].queue.first(), Some(expected));
+    };
+    check(
+        g.clone(),
+        &Item::Unit {
+            unit: crate::name!("warrior"),
+        },
+    );
+    let mut paid = g.clone();
+    paid.cities.get_mut(&cid).unwrap().production = 7.0;
+    check(paid, &builder);
+    let mut saved = g.clone();
+    saved
+        .cities
+        .get_mut(&cid)
+        .unwrap()
+        .production_progress
+        .insert(Game::item_progress_key(&settler), 56.0);
+    check(saved, &builder);
+    quote_native(&mut g, cid, &builder, 1.0);
+    check(g, &builder);
+}

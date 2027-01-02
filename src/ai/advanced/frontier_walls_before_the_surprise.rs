@@ -4,7 +4,9 @@
 //! major with twice our military power, arms that city's first Walls and
 //! brings Masonry forward. A sighting lasts ten Online turns. Once invested,
 //! the wall finishes even when the sighting expires. The original-capital
-//! policy remains independent; this opt-in does not buy a second garrison.
+//! policy remains independent. In the live opening a town without local
+//! troops can train a defender while waiting for Masonry, or a shooter
+//! behind completed walls against a visible siege column.
 //! Separately, the live capital-wall treatment can protect one high-output
 //! science city in native Conquest/Score duels. In T9 Brazil t97, two
 //! stronger mounted units approached Panamá while a Consulate had one
@@ -40,9 +42,9 @@ const FRONTIER_WALLS_RATIO: f64 = 2.0;
 const FRONTIER_SETTLER_FINISH_TURNS: f64 = 2.0;
 
 /// Land soldiers of one rival, in view together, that make a column.
-const MASSING_SOLDIERS: u32 = 3;
+pub(super) const MASSING_SOLDIERS: u32 = 3;
 /// How near a city a column counts.
-const MASSING_TILES: i32 = 6;
+pub(super) const MASSING_TILES: i32 = 6;
 
 const SCIENCE_HUB_THREAT_TILES: i32 = 4;
 const SCIENCE_HUB_WARNING_TURNS: u32 = 2;
@@ -458,6 +460,165 @@ impl AdvancedAi {
             .map(|_| crate::name!("masonry"))
     }
 
+    /// Roxburgh had walls but no troops. Two Spanish Swordsmen and a
+    /// Catapult were visible on turn 47. The Holy Site needed ten turns,
+    /// an Archer five. The city fell on turn 54.
+    fn frontier_siege_approach(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        rival: usize,
+        resuming: bool,
+    ) -> bool {
+        if !self.opening_invasion_rival(g, pid, rival) {
+            return false;
+        }
+        let at = g.cities[&cid].pos;
+        let mut gun = false;
+        let mut takers = 0;
+        let mut close = false;
+        for id in g.player_unit_ids(rival) {
+            let u = &g.units[&id];
+            let distance = g.wdist(at, u.pos);
+            let spec = &g.rules.units[u.kind];
+            if distance > FRONTIER_WATCH_TILES
+                || u.hp <= 0
+                || !spec.is_land_soldier()
+                || g.is_embarked(u)
+                || !g.host_observed.contains(&u.pos)
+                || !g.unit_visible_to(id, pid)
+            {
+                continue;
+            }
+            if spec.siege && spec.has_ranged_attack() {
+                gun = true;
+            } else if spec.is_melee_capable() {
+                takers += 1;
+                close |= distance <= MASSING_TILES;
+            }
+        }
+        // Once work has started, keep it while both capturers remain
+        // visible, even when the siege unit falls back into fog.
+        takers >= 2 && (resuming || (gun && close))
+    }
+
+    /// At Coba two Warriors were already at the gates on turn 29. A
+    /// Warrior could finish in one turn, before Walls were offered. The
+    /// city started a Settler instead and was lost on turn 35. Do not
+    /// displace an available wall or take a defender from another city.
+    fn cover_opening_frontier(&self, g: &mut Game, pid: usize, walls: &Item) {
+        if pid != crate::game::MIRRORED_SEAT
+            || !self.plays_planning_rules()
+            || g.host_buildable.is_empty()
+            || g.host_observed.is_empty()
+            || !Self::early_archers_window_open(g, pid)
+            || g.at_war_with_a_major(pid)
+        {
+            return;
+        }
+        // Walls buy time to redeploy an existing shooter. Only train
+        // the first one here, and leave a paid Settler at another post.
+        let has_shooter = g.units.values().any(|u| {
+            u.owner == pid && u.hp > 0 && Self::early_archers_shooter(&g.rules.units[u.kind])
+        });
+        let settler = Item::Unit {
+            unit: crate::name!("settler"),
+        };
+        for cid in g.player_city_ids(pid) {
+            let city = &g.cities[&cid];
+            let walled = g.city_max_wall_hp(city) > 0;
+            if city.is_capital
+                || city.original_owner != pid
+                || !g.host_buildable.contains_key(&cid)
+                // A prior claim can already have moved the paid Settler
+                // off the queue. Check saved work as well as the head.
+                || g.item_invested_production(cid, &settler) > 0.0
+                || (walled && has_shooter)
+                || (!walled
+                    && (g.players[pid].techs.contains(&crate::name!("masonry"))
+                        || g.can_produce(pid, cid, walls)))
+                || Self::capital_garrison(g, pid, cid) != 0
+            {
+                continue;
+            }
+            if let Some(head) = city.queue.first() {
+                let prophet = g.players[pid].religion.is_none()
+                    && match head {
+                        Item::District { district, .. } => {
+                            g.district_family(*district) == "holy_site"
+                        }
+                        Item::Building { building } => *building == "shrine",
+                        Item::Project { project } => *project == "holy_site_prayers",
+                        _ => false,
+                    };
+                if prophet || Self::active_queue_is_defensive(g, head) {
+                    continue;
+                }
+            }
+            let limit = if walled { 5.0 } else { 2.0 };
+            let best = g
+                .producible_items(pid, cid)
+                .iter()
+                .filter_map(|item| {
+                    let Item::Unit { unit } = item else {
+                        return None;
+                    };
+                    let spec = &g.rules.units[unit];
+                    if !spec.is_land_soldier()
+                        || spec.siege
+                        || (walled && !Self::early_archers_shooter(spec))
+                    {
+                        return None;
+                    }
+                    let turns = g.host_production_turns(cid, item)?;
+                    (turns >= 1.0 && turns <= limit).then_some((
+                        turns,
+                        spec.strength.max(spec.ranged_attack_strength()),
+                        *unit,
+                    ))
+                })
+                .min_by(|a, b| {
+                    a.0.total_cmp(&b.0)
+                        .then(b.1.total_cmp(&a.1))
+                        .then(a.2.as_str().cmp(b.2.as_str()))
+                });
+            let Some((turns, _, unit)) = best else {
+                continue;
+            };
+            // Coba's idle queue can receive a two-turn Builder earlier
+            // in this pass. Only displace a quick build if it has no
+            // investment and a defender can arrive strictly sooner.
+            if city.queue.first().is_some_and(|head| {
+                g.host_production_turns(cid, head).is_some_and(|t| {
+                    t > 0.0
+                        && t <= FRONTIER_SETTLER_FINISH_TURNS
+                        && (t <= turns || g.item_invested_production(cid, head) > 0.0)
+                })
+            }) {
+                continue;
+            }
+            let item = Item::Unit { unit };
+            let resuming = g.item_invested_production(cid, &item) > 0.0;
+            let Some(rival) = g.players.iter().map(|p| p.id).find(|&other| {
+                if walled {
+                    self.frontier_siege_approach(g, pid, cid, other, resuming)
+                } else {
+                    self.opening_invasion_at(g, pid, cid, other)
+                }
+            }) else {
+                continue;
+            };
+            if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
+                think!(self.journal(), Military, Decision,
+                    "{} trains a local defender before war", g.cities[&cid].name;
+                    "frontier-walls-before-the-surprise: {} in {turns:.0} turns against {} with no local garrison",
+                    crate::reasoning::plain(unit.as_str()), g.players[rival].civ);
+                return;
+            }
+        }
+    }
+
     pub(super) fn claim_frontier_walls_before_the_surprise(&self, g: &mut Game, pid: usize) {
         self.claim_native_second_city_open_walls(g, pid);
         self.claim_native_frontier_hub_walls(g, pid);
@@ -468,6 +629,7 @@ impl AdvancedAi {
         let walls = Item::Building {
             building: crate::name!("walls"),
         };
+        self.cover_opening_frontier(g, pid, &walls);
         for cid in g.player_city_ids(pid) {
             if !Self::frontier_watch_city(g, pid, cid) || !g.can_produce(pid, cid, &walls) {
                 continue;
