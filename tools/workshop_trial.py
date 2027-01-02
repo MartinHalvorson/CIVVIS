@@ -28,8 +28,8 @@ Quick Movement and Quick Combat, and has neither VSync nor the frame pace of a
 person's game. --animations draws the map as they have it, at --clock 1, and
 plays the rivals' marches and battles normally, three times as fast, or
 skipped, whatever the save says. To compare them, run it once with each on the
-same --opening. Every order waits for the next drawn frame, so --vsync off
-shows what the screen's own pace costs. Leave the game's window in view.
+same --opening. --vsync off tells whether the screen's own pace costs the
+rivals anything. Leave the game's window in view.
 The reported wall times are sampled at the lab's half-second interval.
 Game CPU time includes rendering, the host and all players. An identical
 opening does not guarantee identical later boards.
