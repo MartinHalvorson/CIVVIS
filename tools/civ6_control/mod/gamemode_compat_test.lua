@@ -254,15 +254,17 @@ check("Ordinary Swordsman Corps keeps static row.Combat (no double-count)",
 check("Hero uses HeroClassProgressions era strength",
 	CivvisK.unitCombat(mkUnit(52), "UNIT_HERO_HERCULES", GameInfo.Units.UNIT_HERO_HERCULES), 52)
 
--- 4. SHUFFLE-LEAK-01: CivvisMenus.research_quote hides unrevealed techs under Tech Shuffle
+-- 4. SHUFFLE-LEAK-01: CivvisMenus.research_quote hides unrevealed techs in every game
 local techObj = {
 	IsTechRevealed = function(_, idx) return idx == 1 end,
 	GetResearchCost = function(_, idx) return idx * 100 end,
 	GetResearchProgress = function() return 0 end,
 }
 shuffleValue = false
-check("non-shuffle quotes unrevealed tech normally",
-	CivvisMenus.research_quote(techObj, { Index = 2, TechnologyType = "TECH_ASTROLOGY" }) ~= nil, true)
+check("an unrevealed tech has no quote without shuffle either",
+	CivvisMenus.research_quote(techObj, { Index = 2, TechnologyType = "TECH_ASTROLOGY" }), nil)
+check("a revealed tech is quoted without shuffle",
+	CivvisMenus.research_quote(techObj, { Index = 1, TechnologyType = "TECH_MINING" }).c, 100)
 shuffleValue = 1
 check("shuffle hides unrevealed tech quote",
 	CivvisMenus.research_quote(techObj, { Index = 2, TechnologyType = "TECH_ASTROLOGY" }), nil)

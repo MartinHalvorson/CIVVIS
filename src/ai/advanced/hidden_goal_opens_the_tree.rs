@@ -68,9 +68,9 @@
 //!   technology and an unknown gateway (Nanotechnology, Nuclear Fusion,
 //!   Robotics);
 //! - toward Smart Materials or Seasteads: the cheaper of a revealed first-column
-//!   technology and an unknown gateway. If the host's quoted cost places
-//!   the goal in the first occupied column, go straight to a gateway.
-//!   Another technology in the same column cannot reveal it.
+//!   technology and an unknown gateway. Which column the goal sits in is not
+//!   known before it shows. Its price would tell, and Civilization VI shows no
+//!   price for a hidden technology.
 //!
 //! ## Under Better Balanced Game
 //!
@@ -216,82 +216,6 @@ impl AdvancedAi {
             .then_some(road)
     }
 
-    /// The host prices a tech at its actual randomized-column cost, even
-    /// before showing the prerequisites. Normalize with Offworld Mission's
-    /// same-era quote so the native speed and era adjustment cancel. Require
-    /// a revealed first-column quote to corroborate the rounded price. This
-    /// distinguishes columns, not the hidden parents of any technology.
-    fn hidden_goal_first_column_quoted(
-        g: &Game,
-        pid: usize,
-        goal: Name,
-        openers: &[(Name, HiddenGoalOpening)],
-    ) -> bool {
-        let spec = &g.rules.techs[goal.as_str()];
-        let [first, second] = spec.random_costs.as_slice() else {
-            return false;
-        };
-        let endcap = crate::name!("offworld_mission");
-        let Some(endcap_spec) = g.rules.techs.get(endcap.as_str()) else {
-            return false;
-        };
-        if endcap_spec.era != spec.era
-            || !endcap_spec.random_costs.is_empty()
-            || endcap_spec.cost <= 0.0
-        {
-            return false;
-        }
-        let Some(quotes) = g.host_research_quotes.get(&pid) else {
-            return false;
-        };
-        let price = |tech| {
-            quotes
-                .get(&tech)?
-                .cost
-                .filter(|cost| cost.is_finite() && *cost > 0.0)
-        };
-        let (Some(goal_price), Some(endcap_price)) = (price(goal), price(endcap)) else {
-            return false;
-        };
-        let era_scale = endcap_price / endcap_spec.cost;
-        let first_price = era_scale * first;
-        let second_price = era_scale * second;
-        let cheap = (goal_price - first_price).abs() <= 1.0;
-        let dear = (goal_price - second_price).abs() <= 1.0;
-        if cheap == dear {
-            return false;
-        }
-        if cheap {
-            return openers.iter().any(|(tech, _)| {
-                price(*tech).is_some_and(|cost| (cost - first_price).abs() <= 1.0)
-            });
-        }
-        // The higher price is also the first occupied column when the
-        // cheaper one is empty. Require a revealed example directly off
-        // the gateways and agreeing prices for every unfinished sibling.
-        // Never read an unrevealed prerequisite or the simulator's draw.
-        let higher_quote =
-            |tech| price(tech).is_some_and(|cost| (cost - second_price).abs() <= 1.0);
-        openers.iter().any(|(tech, _)| {
-            let node = &g.rules.techs[*tech];
-            node.random_costs == spec.random_costs
-                && !node.requires.is_empty()
-                && node.requires.iter().all(|p| {
-                    g.rules
-                        .techs
-                        .get(p.as_str())
-                        .is_some_and(|root| root.random_tree_root)
-                })
-                && higher_quote(*tech)
-        }) && g.rules.techs.iter().all(|(name, node)| {
-            !node.random_prereqs
-                || node.era != spec.era
-                || node.random_costs != spec.random_costs
-                || g.players[pid].techs.contains(name)
-                || higher_quote(*name)
-        })
-    }
-
     /// The control mod exports a row only once the technology and each
     /// direct parent are revealed. Offworld Mission naming a parent with
     /// no row of its own means that parent is already revealed, but a
@@ -427,12 +351,6 @@ impl AdvancedAi {
                 } else if early.is_empty() {
                     first.push((*name, HiddenGoalOpening::FirstColumn));
                 }
-            }
-            if early.is_empty()
-                && !gateways.is_empty()
-                && Self::hidden_goal_first_column_quoted(g, pid, goal_name, &first)
-            {
-                first.clear();
             }
         }
         first.extend(

@@ -37,8 +37,10 @@
 //!   prerequisites and whether it can be researched now;
 //! - for every node not shown, the seat's own guess
 //!   (`Rules::with_guessed_future_techs`), drawn once a game for the seat,
-//!   from its first planning view's seed. Every cost stays real, as the
-//!   host's quotes are.
+//!   from its first planning view's seed. The guess has its own prices: what
+//!   a hidden technology costs says which column it sits in, and neither the
+//!   tree nor the Civilopedia shows the cost this game drew. A shown node has
+//!   its real one, as the host's quote does.
 //!
 //! The authoritative board still plays the drawn tree, and what a seat can
 //! research now is unchanged: a node whose prerequisites are all researched
@@ -74,6 +76,7 @@ struct ShownTree {
     techs: NameSet,
     boosted: NameSet,
     observations: BTreeMap<Name, Vec<Name>>,
+    prices: Vec<(Name, f64)>,
     eligibility: Arc<BTreeMap<usize, BTreeMap<Name, bool>>>,
     /// The planning rules that came of it, and the shown nodes.
     rules: Arc<Rules>,
@@ -98,17 +101,7 @@ impl Game {
     /// and is exported when every direct parent is shown too.
     pub(crate) fn shown_research_tree(&self, pid: usize) -> ShownResearchTree {
         let player = &self.players[pid];
-        let shown = |name: &Name| {
-            self.rules.techs.get(name).is_some_and(|spec| {
-                !spec.random_prereqs
-                    || player.techs.contains(name)
-                    || player.boosted_techs.contains(name)
-                    || spec
-                        .requires
-                        .iter()
-                        .any(|parent| player.techs.contains(parent))
-            })
-        };
+        let shown = |name: &Name| self.shows_technology(pid, name);
         let mut observations = BTreeMap::new();
         let mut eligibility = BTreeMap::new();
         for (name, spec) in self.rules.techs.iter() {
@@ -124,6 +117,43 @@ impl Game {
             eligibility.insert(*name, can);
         }
         (observations, eligibility)
+    }
+
+    /// Whether the tree names `name` to seat `pid` (`IsTechRevealed`).
+    fn shows_technology(&self, pid: usize, name: &Name) -> bool {
+        let player = &self.players[pid];
+        self.rules.techs.get(name).is_some_and(|spec| {
+            !spec.random_prereqs
+                || player.techs.contains(name)
+                || player.boosted_techs.contains(name)
+                || spec
+                    .requires
+                    .iter()
+                    .any(|parent| player.techs.contains(parent))
+        })
+    }
+
+    /// The drawn price of every randomized technology seat `pid` is shown.
+    pub(crate) fn shown_future_prices(&self, pid: usize) -> Vec<(Name, f64)> {
+        self.rules
+            .techs
+            .iter()
+            .filter(|(name, spec)| spec.random_prereqs && self.shows_technology(pid, name))
+            .map(|(name, spec)| (*name, spec.cost))
+            .collect()
+    }
+
+    /// Lay shown prices over a guessed tree.
+    pub(crate) fn price_the_shown_future(&mut self, prices: &[(Name, f64)]) {
+        if prices
+            .iter()
+            .any(|(name, cost)| self.rules.techs[name].cost != *cost)
+        {
+            let sheet = Rules::edit(&mut self.rules);
+            for (name, cost) in prices {
+                sheet.techs.get_mut(name).unwrap().cost = *cost;
+            }
+        }
     }
 
     /// Lay the tree seat `pid` has been shown over this planning view, with
@@ -161,10 +191,11 @@ impl Game {
         });
         if !unchanged {
             let (observations, eligibility) = self.shown_research_tree(pid);
+            let prices = self.shown_future_prices(pid);
             let (techs, boosted) = (player.techs.clone(), player.boosted_techs.clone());
             let same_nodes = last
                 .take()
-                .filter(|shown| shown.observations == observations);
+                .filter(|shown| shown.observations == observations && shown.prices == prices);
             let (rules, base, revealed) = match same_nodes {
                 Some(shown) => (shown.rules, shown.base, shown.revealed),
                 None => {
@@ -179,6 +210,7 @@ impl Game {
                         self.host_revealed_research = Arc::new(BTreeSet::new());
                         return;
                     }
+                    self.price_the_shown_future(&prices);
                     (
                         Arc::clone(&self.rules),
                         self.host_research_base_rules.clone(),
@@ -192,6 +224,7 @@ impl Game {
                 techs,
                 boosted,
                 observations,
+                prices,
                 eligibility: Arc::new(BTreeMap::from([(pid, eligibility)])),
                 rules,
                 base,
