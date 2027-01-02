@@ -15729,14 +15729,15 @@ impl AdvancedAi {
             })
         };
 
-        // In a free-for-all a match with the leading defender can lose
-        // more visitors across the other markets than it brings home.
-        let culture_match = if self.racing_for_visitors(g, pid) {
-            Self::tourism_government(g, pid, unlocked)
-        } else {
-            self.culture_government_match(g, pid, objective)
-                .filter(|government| unlocked(government))
-        };
+        // Keep the initial choice. When weighing a change, a match with
+        // the leading defender can cost more visitors in other markets.
+        let culture_match =
+            if g.players[pid].government.is_some() && self.racing_for_visitors(g, pid) {
+                Self::tourism_government(g, pid, unlocked)
+            } else {
+                self.culture_government_match(g, pid, objective)
+                    .filter(|government| unlocked(government))
+            };
 
         let has_faith_army_or_religion = g.players[pid].religion.is_some()
             || g.player_city_ids(pid).into_iter().any(|cid| {
