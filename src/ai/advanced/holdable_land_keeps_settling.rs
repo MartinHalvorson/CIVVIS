@@ -721,21 +721,19 @@ impl AdvancedAi {
                     None => Self::early_settler_raider_near(g, pid, city.pos),
                 } {
                     Some("a raider in its ring")
-                } else if self.no_city_limit_2 && Self::no_city_limit_2_queue_protected(g, pid, cid)
-                {
-                    any_queue_kept = true;
-                    Some("its queue keeps its item")
-                } else if (outwaited.is_none()
-                    && (self.science_campus_holds_repeat_settler(g, pid, cid, plan)
-                        || self.culture_queue_holds_settler(g, pid, cid, plan, n_cities)
-                        || (core_is_settling_in_peace
-                            && self.first_religion_temple_holds_queue(g, pid, cid, plan))
-                        // `score-seat-builds-the-bath`: nor is the Bath.
-                        || self.score_bath_holds(g, pid, cid)
-                        // `nearly-built-keeps-its-queue`: nor a build a few turns
-                        // from done. See `advanced/nearly_built_keeps_its_queue.rs`.
-                        || self.nearly_built_holds(g, pid, cid)
-                        || !Self::holdable_land_may_displace(g, pid, cid)))
+                } else if (self.no_city_limit_2
+                    && Self::no_city_limit_2_queue_protected(g, pid, cid))
+                    || (outwaited.is_none()
+                        && (self.science_campus_holds_repeat_settler(g, pid, cid, plan)
+                            || self.culture_queue_holds_settler(g, pid, cid, plan, n_cities)
+                            || (core_is_settling_in_peace
+                                && self.first_religion_temple_holds_queue(g, pid, cid, plan))
+                            // `score-seat-builds-the-bath`: nor is the Bath.
+                            || self.score_bath_holds(g, pid, cid)
+                            // `nearly-built-keeps-its-queue`: nor a build a few turns
+                            // from done. See `advanced/nearly_built_keeps_its_queue.rs`.
+                            || self.nearly_built_holds(g, pid, cid)
+                            || !Self::holdable_land_may_displace(g, pid, cid)))
                     || (outwaited.is_some() && self.holdable_land_outwait_holds(g, pid, cid))
                 {
                     any_queue_kept = true;

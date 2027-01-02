@@ -764,15 +764,15 @@ fn v2_amenity_strain_taxes_zero_luxury_sites_and_waives_drag_for_new_unique_luxu
     }
     assert_eq!(game.player_city_ids(0).len(), 6, "fixture: 6 owned cities");
     // Strip map luxuries first so cities have negative Amenity surplus.
-    for pos in all_tiles.iter().copied() {
-        let is_lux = game.map.tiles[&pos].resource.is_some_and(|res| {
+    for pos in &all_tiles {
+        let is_lux = game.map.tiles[pos].resource.is_some_and(|res| {
             game.rules
                 .resources
                 .get_interned(res)
                 .is_some_and(|spec| spec.class == "luxury")
         });
         if is_lux {
-            game.map.tiles.get_mut(&pos).unwrap().resource = None;
+            game.map.tiles.get_mut(pos).unwrap().resource = None;
         }
     }
     for cid in game.player_city_ids(0) {
