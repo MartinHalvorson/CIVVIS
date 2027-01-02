@@ -114,9 +114,14 @@ fn a_long_file_is_checked_again_even_when_the_handle_is_kept() {
     fixture.write(&second);
     // Simulate a file system whose clock did not tick between the writes.
     // Even a matching identity cannot stand in for the actual tail bytes.
+    let version = crate::mirror::LogVersion::of(&std::fs::metadata(&source).unwrap());
+    crate::mirror::EVENTS_READ.with_borrow_mut(|slot| {
+        let read = slot.as_mut().unwrap();
+        read.prefix = Some(version.keep(&read.text));
+    });
     #[cfg(unix)]
     {
-        log.open.as_mut().unwrap().1 = std::fs::metadata(&source).unwrap();
+        log.open.as_mut().unwrap().1 = version;
     }
     assert_eq!(*log.read().unwrap(), second);
     fixture.write("short\n");

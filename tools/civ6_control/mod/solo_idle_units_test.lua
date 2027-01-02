@@ -41,12 +41,12 @@ turn = 200
 assert(load(nil) == 4 and UnitManager == shipped, "the desktop app's rivals send what they did")
 
 -- A walk that the turn before left unfinished: whatever is asked of the unit takes its
--- place. Only what nobody asked anything of is cancelled, behind the first orders.
+-- place, and where nothing is asked it stays. The end of the turn leaves it no moves
+-- (`settle` in CivvisSolo.lua), so a cancel would only make the person wait.
 do
-	local CANCEL, calls, walks, gone = 2001, {}, {}, {}
+	local CANCEL, calls = 2001, {}
 	local function unit(id) return { GetID = function() return id end } end
-	shipped.GetUnit = function(pid, id) assert(pid == 3) return not gone[id] and unit(id) or nil end
-	shipped.GetQueuedDestination = function(it) return walks[it:GetID()] end
+	shipped.GetQueuedDestination = function() return 400 end
 	shipped.CanStartCommand = function(_, what, _, test) return what == CANCEL and test == true end
 	shipped.RequestCommand = function(it, what) calls[#calls + 1] = it:GetID() .. ":" .. what end
 	rows = { UNITOPERATION_SKIP_TURN = rows.UNITOPERATION_SKIP_TURN, UNITOPERATION_MOVE_TO = rows.UNITOPERATION_MOVE_TO }
@@ -54,23 +54,19 @@ do
 	turn = 80
 	load(true)
 	local solo = CivvisSolo
-	local function begin() -- the agent's sweep of the opening, of combat units whose walk goes on
-		calls, gone = {}, {}
-		for id = 1, 5 do walks[id] = 400 + id; assert(solo.leavesPath(id, false, false), "no cancel now") end
-	end
-	begin()
+	-- The agent's sweep of the opening, of combat units whose walk goes on.
+	for id = 1, 3 do assert(solo.leavesPath(id, false, false), "no cancel") end
 	assert(solo.leftPath(1) and not solo.leftPath(9), "the board shows it as cancelled")
 	assert(solo.leavesPath(1, false, true), "nor before the order that takes its place")
 	assert(not solo.leavesPath(6, true, false) and not solo.leavesPath(6, true, true), "one under way is cancelled at once")
 	UnitManager.RequestOperation(unit(1), OP.MOVE_TO, { 5, 6 })
+	assert(not solo.leftPath(1), "a walk of this turn is shown")
 	UnitManager.RequestOperation(unit(2), OP.SKIP_TURN) -- never sent, so it takes no place
-	gone[3], walks[4] = true, nil -- it fell, or its walk ended by itself
-	solo.dropPaths(3)
-	assert(table.concat(calls, " ") == "2:2001 5:2001" or table.concat(calls, " ") == "5:2001 2:2001", table.concat(calls, " "))
-	assert(not solo.leftPath(2), "the next board shows what is there")
-	calls = {}
-	solo.dropPaths(3)
-	assert(#calls == 0, "once a turn")
+	assert(solo.leftPath(2) and solo.leftPath(3), "on every board of the turn")
+	assert(#calls == 0 and solo.dropPaths == nil, "no cancel behind the orders either")
+	turn = 81
+	assert(solo.leavesPath(3, false, false))
+	assert(solo.leftPath(3) and not solo.leftPath(2), "the next turn begins anew")
 	-- A unit can be sent to a clan before any order (Barbarian Clans).
 	GameInfo.UnitCommands.UNITCOMMAND_TREAT_WITH_CLAN_DISPERSE = { Hash = 2002 }
 	load(true)
