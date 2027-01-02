@@ -292,6 +292,8 @@ impl AdvancedAi {
         cold_war_before_conservation => enable_cold_war_before_conservation, disable_cold_war_before_conservation;
         /// `culture-bank-opens-at-nationalism`: see `advanced/culture_band_bank.rs`.
         culture_bank_opens_at_nationalism => enable_culture_bank_opens_at_nationalism, disable_culture_bank_opens_at_nationalism;
+        /// `culture-faith-waits-for-the-bands`: see `advanced/culture_band_bank.rs`.
+        culture_faith_waits_for_the_bands => enable_culture_faith_waits_for_the_bands, disable_culture_faith_waits_for_the_bands;
         /// `culture-road-earns-its-inspirations`: see
         /// `advanced/culture_road_inspirations.rs`.
         culture_road_earns_its_inspirations => enable_culture_road_earns_its_inspirations, disable_culture_road_earns_its_inspirations;

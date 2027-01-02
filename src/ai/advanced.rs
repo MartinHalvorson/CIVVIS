@@ -5615,6 +5615,10 @@ pub struct AdvancedAi {
     /// Person but a Writer, Artist or Musician from then on. See
     /// `advanced/culture_band_bank.rs`. Opt-in.
     culture_bank_opens_at_nationalism: bool,
+    /// `culture-faith-waits-for-the-bands`: from turn 100 at Online speed a
+    /// planning Culture seat's Faith waits for its Rock Bands. See
+    /// `advanced/culture_band_bank.rs`. Opt-in.
+    culture_faith_waits_for_the_bands: bool,
     /// `culture-seat-builds-past-the-deterrent`: at peace, a Culture seat's
     /// Theater, Amphitheater, Art Museum and Monument claims pass a deterrent
     /// unit and the deterrent leaves them alone. See

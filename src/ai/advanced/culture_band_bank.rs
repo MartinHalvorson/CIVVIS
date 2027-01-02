@@ -64,6 +64,14 @@ use super::*;
 /// at Online, matching the host's quoted purchase costs.
 const BAND_BANK_STANDARD: f64 = 3_000.0;
 
+/// `culture-faith-waits-for-the-bands`: the turn at Standard speed from which
+/// the whole of the Faith waits, 100 at Online.
+const FAITH_WAITS_FROM_STANDARD: f64 = 200.0;
+
+/// `culture-faith-waits-for-the-bands`: a bank that no treasury reaches, so a
+/// pass that leaves the bank untouched buys nothing.
+const FAITH_WAITS_BANK: f64 = 1.0e9;
+
 /// Turns after an attack on a city during which the bank stands aside.
 const BAND_BANK_UNDER_FIRE_TURNS: u32 = 4;
 
@@ -107,14 +115,45 @@ impl AdvancedAi {
         )
     }
 
+    /// `culture-faith-waits-for-the-bands`: whether this seat's Faith waits for
+    /// its Rock Bands now. From turn 100 at Online speed, before and after the
+    /// band civic, for a live Culture target that plays the planning rules.
+    pub(super) fn culture_faith_waits_now(&self, g: &Game, pid: usize) -> bool {
+        if !(self.culture_faith_waits_for_the_bands && self.plays_planning_rules())
+            || self.lane_lost
+            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+        {
+            return false;
+        }
+        // Trial only: the turn it starts from, 80 and 120 at Online.
+        let from = if g.trial_pays(pid, 34) {
+            160.0
+        } else if g.trial_pays(pid, 35) {
+            240.0
+        } else {
+            FAITH_WAITS_FROM_STANDARD
+        };
+        f64::from(g.turn) >= g.game_speed.scale(from)
+    }
+
     fn culture_band_bank_held(&self, g: &Game, pid: usize, through_fire: bool) -> f64 {
         let banks_for_bands =
             self.culture_banks_for_the_bands || self.large_no_barbarians_planning_game(g);
-        if !(banks_for_bands || self.culture_bank_opens_at_nationalism)
+        let waits = self.culture_faith_waits_now(g, pid);
+        if !(banks_for_bands || self.culture_bank_opens_at_nationalism || waits)
             || self.lane_lost
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
         {
             return 0.0;
+        }
+        if waits {
+            // The defence keeps its release; the bands are bought by their own pass,
+            // which does not ask for this bank.
+            return if self.band_bank_under_fire(g, pid) && !through_fire {
+                0.0
+            } else {
+                FAITH_WAITS_BANK
+            };
         }
         let player = &g.players[pid];
         let band_civic = Self::rock_band_civic(g);
@@ -134,15 +173,19 @@ impl AdvancedAi {
             player.civics.contains(&crate::name!("cold_war"))
                 || player.civic.as_deref() == Some(band_civic.as_str())
         };
-        let under_fire = g.player_city_ids(pid).iter().any(|cid| {
-            let city = &g.cities[cid];
-            city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= BAND_BANK_UNDER_FIRE_TURNS
-        });
-        if !nearing || (under_fire && !through_fire) {
+        if !nearing || (self.band_bank_under_fire(g, pid) && !through_fire) {
             return 0.0;
         }
         g.game_speed.scale(BAND_BANK_STANDARD)
+    }
+
+    /// Whether a city of `pid` was attacked in the last few turns.
+    fn band_bank_under_fire(&self, g: &Game, pid: usize) -> bool {
+        g.player_city_ids(pid).iter().any(|cid| {
+            let city = &g.cities[cid];
+            city.last_attacked > 0
+                && g.turn.saturating_sub(city.last_attacked) <= BAND_BANK_UNDER_FIRE_TURNS
+        })
     }
 
     /// `culture-bank-opens-at-nationalism`: whether Faith may not buy out the
@@ -196,10 +239,11 @@ impl AdvancedAi {
         pid: usize,
         threat: &str,
     ) -> bool {
-        if !self.culture_bank_holds_the_counterweight
-            || self.lane_lost
-            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
-            || !g.players[pid].civics.contains(&crate::name!("nationalism"))
+        if !self.culture_faith_waits_now(g, pid)
+            && (!self.culture_bank_holds_the_counterweight
+                || self.lane_lost
+                || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+                || !g.players[pid].civics.contains(&crate::name!("nationalism")))
         {
             return false;
         }
@@ -227,10 +271,11 @@ impl AdvancedAi {
     /// religious victory denial is active. False with
     /// `culture-bank-holds-the-counterweight` off.
     pub(super) fn culture_bank_holds_secondary_religion(&self, g: &Game, pid: usize) -> bool {
-        if !self.culture_bank_holds_the_counterweight
-            || self.lane_lost
-            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
-            || !g.players[pid].civics.contains(&crate::name!("nationalism"))
+        if !self.culture_faith_waits_now(g, pid)
+            && (!self.culture_bank_holds_the_counterweight
+                || self.lane_lost
+                || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+                || !g.players[pid].civics.contains(&crate::name!("nationalism")))
         {
             return false;
         }
