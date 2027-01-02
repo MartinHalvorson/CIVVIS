@@ -3730,6 +3730,9 @@ impl Game {
     ) -> Option<f64> {
         let currency = Currency::named(currency)?;
         let (&unit, _) = self.rules.units.get_key_value(unit)?;
+        if currency == Currency::Faith && self.trial_faith_held(pid, Some(unit.as_str()), false) {
+            return None;
+        }
         let key = (pid, cid, unit, formation, currency);
         self.memo.purchase_price.remembered(key, || {
             self.players.get(pid)?;
@@ -4020,6 +4023,15 @@ impl Game {
     ) -> Option<f64> {
         self.players.get(pid)?;
         let (&building, _) = self.rules.buildings.get_key_value(building)?;
+        if currency == Currency::Faith {
+            let worship = self.rules.buildings[building]
+                .district
+                .as_ref()
+                .is_some_and(|district| district.as_str() == "holy_site");
+            if self.trial_faith_held(pid, None, worship) {
+                return None;
+            }
+        }
         Shop::of(&Buyer::of(self, pid), cid)?.building_price(building, currency)
     }
 
@@ -4063,6 +4075,9 @@ impl Game {
         currency: Currency,
     ) -> Option<f64> {
         self.players.get(pid)?;
+        if currency == Currency::Faith && self.trial_faith_held(pid, None, false) {
+            return None;
+        }
         Shop::of(&Buyer::of(self, pid), cid)?.district_price(district, pos, currency)
     }
 

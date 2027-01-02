@@ -705,6 +705,10 @@ fn at_population(citizens: i32, ten: f64, twenty: f64) -> f64 {
 /// 26, 27: a Culture plan of the seat counts a point of Faith as 2.0, or 3.5, in place of 0.8.
 /// 28: a band of the seat that holds a promotion with three stages leaves the level promotions in the deck.
 /// 29: the seat's bands choose from the whole list of promotions.
+/// 30: from turn 100 the seat's Faith buys nothing but Rock Bands.
+/// 31: the same once it knows Cold War, and not before.
+/// 32: from turn 100 its Faith buys no unit but a Rock Band; Great People and buildings as before.
+/// 33: from turn 100 its Faith buys no unit but a Rock Band and no worship building; Great People as before.
 pub static TRIAL_PRICE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 impl Game {
@@ -721,6 +725,20 @@ impl Game {
                 .entry(format!("trial_faith_spent:{what}"))
                 .or_insert(0) += cost.round() as i64;
         }
+    }
+
+    /// Trial only: whether the trial seat's Faith is held for its Rock Bands, so that it
+    /// buys no `unit` (`None`: a building, a district or a Great Person). Prices 30 to 33.
+    pub(in crate::game) fn trial_faith_held(&self, pid: usize, unit: Option<&str>, worship: bool) -> bool {
+        if self.trial_seat() != Some(pid) || unit == Some("rock_band") {
+            return false;
+        }
+        let late = self.turn >= 100;
+        (self.trial_pays(pid, 30) && late)
+            || (self.trial_pays(pid, 31)
+                && self.players[pid].civics.contains(&crate::name!("cold_war")))
+            || (self.trial_pays(pid, 32) && late && unit.is_some())
+            || (self.trial_pays(pid, 33) && late && (unit.is_some() || worship))
     }
 
     /// Trial only: whether `pid` is handed `price`.

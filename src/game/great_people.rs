@@ -1002,6 +1002,9 @@ impl Game {
         {
             return None;
         }
+        if currency == "faith" && self.trial_faith_held(pid, None, false) {
+            return None;
+        }
         let cost = if let Some(slot) = gp_kind_slot(kind) {
             let cached_cost = self.with_gp_market_cache_mut(|entry| entry.offer_cost[slot]);
             if let Some(opt_cost) = cached_cost {
