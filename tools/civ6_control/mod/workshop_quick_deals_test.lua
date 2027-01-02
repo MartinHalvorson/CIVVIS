@@ -27,6 +27,7 @@ local function constant(v) return function() return v end end
 local function callbacks()
     local list = {}
     return setmetatable({
+        list = list,
         Add = function(fn) list[#list + 1] = fn end,
         Remove = function(fn)
             for i = #list, 1, -1 do
@@ -1196,6 +1197,26 @@ do
     h.civTakes = constant(true)
     exch.OnAcceptDeal(RIVAL)
     assert(#h.nativeAccepts == 2)
+end
+
+-- A save loaded from inside the game: LuaEvents may live on, and a second search would answer there.
+-- Quick Deals' own listeners are its own affair.
+do
+    local h = harness()
+    local contexts = {h.installQuickDeals()}
+    local function left()
+        local n = 0
+        for _, event in pairs(h.luaEvents) do
+            for _, fn in ipairs(event.list) do
+                if debug.getinfo(fn, "S").source == "=QuickDeals.lua" then n = n + 1 end
+            end
+        end
+        return n
+    end
+    assert(left() > 8, "no listeners to take off")
+    for _, context in ipairs(contexts) do context.shutdown() end
+    assert(left() == 0, left() .. " listeners outlast the game")
+    assert(h.shared.CivvisRivalsQDState == nil and h.shared.CivvisRivalsQDGoods == nil)
 end
 
 print("workshop_quick_deals_test: ok")

@@ -322,7 +322,7 @@ local function game(refuse, set, X0)
 			if g.refuse > 0 then g.refuse = g.refuse - 1; return end
 			if g.pending and not g.lenient then return end
 			if g.localPlayer == g.active then g.over = true end
-		end, HasSentTurnComplete = function() return g.over == true or g.localPlayer == 0 end,
+		end, HasSentTurnComplete = function() return g.over == true or (g.localPlayer == 0 and g.active ~= 0) end,
 		GetInterfaceMode = function() return "move" end },
 		GameEvents = { PlayerTurnStarted = event(hooks.started), PlayerTurnStartComplete = event(hooks.complete),
 			CivvisSoloCheckMark = event(hooks.CivvisSoloCheckMark),
@@ -412,8 +412,13 @@ local function game(refuse, set, X0)
 	-- The game opens a turn: as a person's when the seat was marked before it.
 	function g.open(id)
 		g.active, g.over, g.human[id] = id, nil, g.slot[id] == 3
-		fire(hooks.started, id); fire(hooks.complete, id); fire(hooks.activated, id)
+		fire(hooks.started, id); fire(hooks.complete, id)
 		if id == 0 then fire(hooks.begin) end
+		-- Civ VI tells the interface this one last, once the turn is open.
+		if not g.opening then fire(hooks.activated, id) end
+		-- `told` is the last seat whose mark changed. The first rival's does as the
+		-- person's turn opens. What matters is what happens from there.
+		if id == 0 and g.told == 1 then g.told = nil end
 		-- What waited for the person comes up while the core opens their turn.
 		if g.unheard and not g.deaf then local from = g.unheard; g.unheard = nil; fire(hooks.said, from, 0, g.saying) end
 	end
@@ -944,7 +949,7 @@ end
 for _, embedded in ipairs({true, false}) do
 	for _, mode in ipairs({"quiet", "two", "alone", "met", "society", "societyString", "mission", "deaf", "refused", "late", "words", "talking", "early", "title", "idle",
 		"standard", "unknown", "neutralized", "spentOut", "promotable", "appointable", "missingRow", "drag", "placing", "placingLate", "hiccup",
-		"battle", "pending", "stuck"}) do
+		"battle", "pending", "stuck", "slowEnd", "endless"}) do
 		local settings = embedded and {embedded=true, lineup="site"} or {app=true, age=1, lineup="mixed"}
 		if mode == "standard" then settings.rules = "RULESET_STANDARD" end
 		settings.changes, settings.quiet, settings.society = true, true, (mode == "society" or mode == "societyString")
@@ -968,7 +973,9 @@ for _, embedded in ipairs({true, false}) do
 		end
 		shared.DiplomacyManager.CloseSession = function(id)
 			if id ~= 77 then assert(h.slot[1] == (mode == "deaf" and 3 or 1), "let go in the update that closes the talk") end
-			if mode == "refused" or (mode == "late" and not open.quietOver) then
+			-- Civ VI goes on with a unit's old walk as the turn ends, if it has moves left.
+			if h.slot[1] == 1 then assert(h.finished >= 2, "let go with a unit still able to walk") end
+			if mode == "refused" or mode == "endless" or ((mode == "late" or mode == "slowEnd") and not open.quietOver) then
 				h.closed[#h.closed + 1] = id
 				for k, v in pairs(h.sessions) do if v == id then h.sessions[k] = nil end end
 			else close(id) end
@@ -1065,9 +1072,16 @@ for _, embedded in ipairs({true, false}) do
 		if mode == "battle" or mode == "pending" then
 			shared.UI.IsProcessingMessages = function() return open.close == "agent" and not open.presses and (mode == "pending" or worked < 1.7) or news() end
 		end
-		for _ = 1, 300 do
+		-- On a slow computer the core is at work for over a second once the talk is closed.
+		local since, longest = 0, mode == "endless" and 99 or 1.6
+		if mode == "slowEnd" or mode == "endless" then
+			shared.UI.IsGameCoreBusy = function() return open.quiet ~= nil and since > 0 and since < longest and not open.presses or idle() end
+		end
+		for _ = 1, mode == "endless" and 500 or 300 do
 			local dt = .01
 			worked = worked + dt
+			if open.quiet == "closed" or since > 0 then since = since + dt end
+			if mode == "slowEnd" and since >= longest then open.quietOver, h.over = true, true end
 			if slow and open.rest and slow < 2 then slow = slow + 1; dt = slow == 1 and 1.2 or .01 end
 			h.frame(dt); spent = spent + dt
 			-- The game ends the turn all the same, once it has been given up on.
@@ -1094,7 +1108,12 @@ for _, embedded in ipairs({true, false}) do
 			h.close(1); h.open(2)
 			return now.presses == nil
 		end
-		if mode == "late" then
+		if mode == "slowEnd" then
+			assert(h.over and switches == 0 and #h.sent == 0 and not open.presses and spent > 1.6 and spent < 1.8, "waited for the core: " .. spent)
+			assert(open.quiet == "closed" and h.slot[1] == 1 and mixer == 0 and repaints == 0 and not h.cover, "and nothing was seen or heard of it")
+			h.close(1); h.open(2)
+			assert(again(6) and #h.talks == 2, "its next turn ends the same way")
+		elseif mode == "late" then
 			assert(h.over and switches == 0 and #h.sent == 0 and not open.presses and spent > 1, "it ended by itself")
 			h.close(1); h.open(2)
 			assert(again(6) and again(7) and #h.talks == 3, "a slow game costs the rival no switch")
@@ -1114,7 +1133,8 @@ for _, embedded in ipairs({true, false}) do
 			if mode == "quiet" then assert(again(6, true) and again(7, true) and again(8) and #h.talks == 4) end
 		else
 			assert(open.paired and open.presses == 1 and switches == 2 and h.slot[1] == 3, "End Turn as before: " .. mode)
-			assert(#h.talks == ((mode == "deaf" or mode == "refused") and 1 or 0), mode)
+			assert(#h.talks == ((mode == "deaf" or mode == "refused" or mode == "endless") and 1 or 0), mode)
+			if mode == "endless" then assert(spent > 3 and spent < 4, "a core that never rests does not hold the end: " .. spent) end
 			if mode == "words" then assert(h.spoke == 1) end
 			if mode == "pending" then assert(spent < 1, "a message that stays pending costs no longer wait: " .. spent) end
 			if mode == "stuck" then assert(spent > 2 and spent < 2.5, "a core that never rests does not hold the turn: " .. spent) end
@@ -2769,11 +2789,11 @@ end
 -- orders, including requests to the person and withdrawn trades.
 stagedHandoff = false
 
--- The seat is marked just before its own turn, and only a seat of ours. Through the
--- person's turn it stays the computer player they can trade with and save.
+-- The seat is marked while the person's turn opens and as it ends, and only a seat of
+-- ours. In between it is the computer player they can trade with and save.
 local g = game()
 g.open(0)
-assert(g.slot[1] == 1 and g.told == nil, "seat 1 is a computer player for all of the person's turn")
+assert(g.slot[1] == 1, "seat 1 is a computer player for all of the person's open turn")
 g.close(0)
 assert(g.slot[1] == 3 and g.told == 1, "seat 1 is marked as the person's turn ends")
 g.open(1)
@@ -2824,7 +2844,8 @@ end
 -- is theirs to trade with again. Their next try marks it as before.
 do
 	local h = game(); h.open(0); h.close(0); assert(h.slot[1] == 3)
-	h.active = 0; fire(h.hooks.begin); assert(h.slot[1] == 1, "a marked seat answers no deal of theirs")
+	h.active = 0; fire(h.hooks.begin); fire(h.hooks.activated, 0)
+	assert(h.slot[1] == 1, "a marked seat answers no deal of theirs")
 	h.close(0); h.open(1); assert(h.X.CivvisSoloOpen.seat == 1)
 	-- In the middle of a rival's turn the mark is that turn's.
 	fire(h.hooks.begin); assert(h.slot[1] == 3)
@@ -2851,13 +2872,63 @@ for _, setup in ipairs({ {embedded=true, lineup="mixed"}, {age=1, lineup="mixed"
 	assert(h.slot[1] == 3 and h.told == 1)
 	h.told = nil; fire(h.hooks.coreEnd); fire(h.hooks.coreDeactivated, 0)
 	assert(h.slot[1] == 3 and not h.told)
-	fire(h.hooks.begin)
+	h.active = 0; fire(h.hooks.begin); fire(h.hooks.activated, 0)
 	assert(h.slot[1] == 1, "a refused end still hands the person their turn back")
 	h.open(1); h.told = nil; fire(h.hooks.coreEnd); fire(h.hooks.coreDeactivated, 0); fire(h.hooks.over)
 	assert(h.slot[1] == 1 and not h.told, "never reclaim a rival that already started as a computer")
 	h = game(0, setup)
 	fire(h.hooks.loaded); h.open(0); fire(h.hooks.coreDeactivated, 0)
 	assert(h.slot[1] == 3 and h.told == 1, "deactivation alone still reaches the first rival")
+end
+
+-- Windows, version 21's package: End Turn pressed while Civ VI was still opening the
+-- person's turn. It ended that turn and opened seat 1 in one go, before any notice of the
+-- end. The seat has to have its mark by then.
+for _, setup in ipairs({ {embedded=true, lineup="mixed"}, {age=1, lineup="mixed"} }) do
+	local function turn(opening)
+		local h = game(0, setup)
+		fire(h.hooks.loaded); h.opening = opening; h.open(0); h.opening = nil
+		return h
+	end
+	local function late(h)
+		assert(h.X.CivvisSoloOpen.seat == 1 and h.human[1] == true, "the turn is ours")
+		h.told = nil
+		fire(h.hooks.activated, 0); fire(h.hooks.coreEnd); fire(h.hooks.over); fire(h.hooks.coreDeactivated, 0)
+		assert(h.slot[1] == 3 and not h.told, "the late notices change nothing")
+	end
+	-- Not one frame between the press and the rival's turn.
+	local h = turn(true)
+	assert(h.slot[1] == 3, "marked while the turn opens")
+	h.over = true; h.open(1); late(h)
+	-- Once the turn is open the seat answers deals, and a frame can still see the press.
+	h = turn(true)
+	fire(h.hooks.activated, 0); h.frame(0.01)
+	assert(h.slot[1] == 1 and h.told == 1, "a computer player from then on")
+	h.told, h.over = nil, true; h.frame(0.01)
+	assert(h.slot[1] == 3 and h.told == 1, "the press marks it")
+	h.told = nil; h.frame(0.01)
+	assert(not h.told, "once")
+	h.open(1); late(h)
+	-- Civ VI can refuse the end and hand the turn back.
+	h = turn()
+	h.over = true; h.frame(0.01); h.over = nil
+	fire(h.hooks.begin); fire(h.hooks.activated, 0); h.frame(0.01)
+	assert(h.slot[1] == 1, "a refused press leaves the seat to answer deals")
+	-- A trade still open with it waits for the end itself, whoever proposed it.
+	for _, pending in ipairs({ "1>0", "0>1" }) do
+		h = turn()
+		h.pending, h.over = pending, true; h.frame(0.01)
+		assert(h.slot[1] == 1 and not h.told, "a press does not mark a seat with an offer open")
+		h.pending, h.over = pending, nil; fire(h.hooks.begin)
+		assert(h.slot[1] == 1 and not h.told, "nor does a turn handed back")
+	end
+end
+-- A rival that is about to speak does so as the computer player it is.
+do
+	local h = game()
+	h.X.CivvisSoloAsks = { { { to = 0, kind = "DENOUNCE", turn = 7 } } }
+	h.opening = true; h.open(0)
+	assert(h.slot[1] == 1, "no mark over what it says")
 end
 
 -- A seat with something open with the person is not marked in a Firaxis rival's turn: Civ VI
@@ -3331,6 +3402,39 @@ end
 for _, pending in ipairs({"2>0", "0>2"}) do
 	clearDuringHandoff({embedded=true, lineup="mixed"}, pending)
 	clearDuringHandoff({app=true, age=1, lineup="mixed"}, pending)
+end
+
+-- A turn is kept while the board of the next rival is read (`holds`), and given back right
+-- after: as many draws later as that took. What it notes on the open turn has a name of its
+-- own. Called `held` like the time of a talk, it kept every such turn for five more seconds.
+do
+	local function draws(count)
+		local h = game(0, {embedded=true, lineup="site"})
+		fire(h.hooks.loaded)
+		h.toFirst()
+		local asked = 0
+		h.scheduler.holds = function(open)
+			assert(open == h.X.CivvisSoloOpen and open.close == "agent" and not open.quiet and open.marked == nil)
+			asked = asked + 1
+			return asked <= count
+		end
+		h.agent.UI.RequestAction("end")
+		local n = 0
+		while not h.over do n = n + 1; assert(n < 200, "the turn never ends"); h.frame(1 / 60) end
+		return n
+	end
+	assert(draws(20) == draws(0) + 20 and draws(90) == draws(0) + 90)
+	local own, elsewhere = {}, read(here .. "/CivvisSoloMark.lua") .. read(here .. "/CivvisSoloSeat.lua") .. read(here .. "/CivvisSolo.lua") .. read(here .. "/CivvisControlAgent.lua")
+	local source = read(here .. "/CivvisSoloEmbedded.lua")
+	local part = source:sub(assert(source:find("local function following", 1, true)), assert(source:find("In the person's turn a plan that was made", 1, true)))
+	for name in part:gmatch("open%.(%w+)") do own[name] = true end
+	own.seat, own.turn = nil, nil
+	local count = 0
+	for name in pairs(own) do
+		count = count + 1
+		assert(not elsewhere:find("open%." .. name .. "%f[^%w_]"), name .. " is somebody else's as well")
+	end
+	assert(count == 4)
 end
 
 -- An older named app still owns its earlier handoff protocol.
@@ -4416,6 +4520,20 @@ for t = 0, 45 do
 end
 g.now = 46; g.frame(0.01)
 assert(g.X.CivvisSoloOpen.close == "timeout")
+
+-- A rival has won in its own turn, and the person looks at the end of the game for two
+-- minutes before they play on. That is not the seat's waiting.
+g = game(); g.toFirst()
+for t = 0, 30 do g.now = t; g.frame(0.01) end
+g.ending = true
+for t = 31, 150 do g.now = t; g.frame(0.01) end
+g.ending = nil
+for t = 151, 195 do
+	g.now = t; g.frame(0.01)
+	assert(g.X.CivvisSoloOpen.close == nil, t)
+end
+g.now = 197; g.frame(0.01)
+assert(g.X.CivvisSoloOpen.close == "timeout", "and a seat nobody plays is closed all the same")
 
 -- The agent that ends its turn hears that no unit is to be parked any more this turn.
 g = game(); g.toFirst(); g.agent.CivvisQueue = {}

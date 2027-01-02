@@ -236,11 +236,17 @@ pub(super) fn audit_player_turn(
     // systems ran in it, or a reactor blew.
     let next = g.current;
     let world_ran = g.turn != before.turn || accidents(g) != before.accidents;
+    // A city-state is at war with whom its Suzerain is. One that changed hands during the turn
+    // may have been led by an enemy in between and be at peace at both ends: on 20270101112
+    // Amani left Nazca, a rival at war with the player led it from then on, the player killed
+    // its Musketman, and by the end of the turn nobody led it.
+    let now = suzerains(g);
     let at_peace = |other: usize| {
         other != pid
             && !before.wars.contains(&other)
             && !g.is_at_war(pid, other)
             && g.players[other].alive
+            && before.suzerains.get(&other) == now.get(&other)
     };
     // The next player's upkeep closed this call. It touches that player's own
     // units, and Gran Colombia's Ribas, retired there, those of its enemies.
@@ -1138,6 +1144,25 @@ mod tests {
         // Player 1 up next: its own upkeep has run and may explain the loss.
         g.current = 1;
         assert!(violations(&g, &before).is_empty());
+    }
+
+    #[test]
+    fn a_city_state_that_changed_hands_may_have_been_at_war_in_between() {
+        for changed in [false, true] {
+            let mut g = Game::new_with(GameOptions::new(2, 24, 16, 6_106, 250, 1));
+            let minor = g.cities.values().next().expect("a city-state's city").owner;
+            let theirs = g.player_unit_ids(minor)[0];
+            g.current = 0;
+            g.players[0].envoys = vec![(minor, 6)];
+            let before = Before::read(&g, 0);
+            assert_eq!(before.suzerains[&minor], Some(0));
+            if changed {
+                g.players[0].envoys = vec![(minor, 2)];
+            }
+            g.units.remove(&theirs);
+            let lost = violations(&g, &before).contains(&"a unit was lost at peace".to_string());
+            assert_eq!(lost, !changed);
+        }
     }
 
     #[test]

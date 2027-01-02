@@ -88,3 +88,102 @@ fn a_league_army_is_upgraded_with_the_leagues_card() {
         Some("military_standardization")
     );
 }
+
+/// An empire under Democracy, all of whose card seats are taken, with works of Music in its
+/// Broadcast Center and a Trade Route to the one rival it has met.
+fn concert_hall(ruleset: BaseRuleset) -> Game {
+    let (mut g, _) = workshop(ruleset);
+    let (city, abroad) = (g.player_city_ids(0)[0], g.player_city_ids(1)[0]);
+    crate::game::install_test_district(&mut g, city, "theater_square");
+    (g.cities.get_mut(&city).unwrap().buildings)
+        .extend(["amphitheater", "art_museum", "broadcast_center"].map(Name::new));
+    for _ in 0..3 {
+        g.grant_great_work(0, "music", 5, "Test fixture");
+    }
+    g.record_contact(0, 1);
+    g.routes.push(crate::game::TradeRoute {
+        origin: city,
+        dest: abroad,
+        owner: 0,
+        ends: g.turn + 30,
+    });
+    let civics: Vec<Name> = g.rules.civics.keys().copied().collect();
+    let player = &mut g.players[0];
+    player.civics.extend(civics);
+    player.government = Some("democracy".into());
+    player.policies.clear();
+    g.board_written();
+    for card in [
+        "ecommerce",
+        "market_economy",
+        "public_works",
+        "collectivization",
+    ] {
+        let _ = g.apply(
+            0,
+            &Action::SlotPolicy {
+                policy: Name::new(card),
+            },
+        );
+    }
+    while let Some(card) = (g.available_policies(0).into_iter()).find(|&card| {
+        !TOURISM.contains(&card.as_str())
+            && g.apply(0, &Action::SlotPolicy { policy: card }).is_ok()
+    }) {
+        assert!(g.players[0].policies.contains(&card));
+    }
+    g
+}
+
+const TOURISM: [&str; 3] = [
+    "heritage_tourism",
+    "satellite_broadcasts",
+    "online_communities",
+];
+
+#[test]
+fn a_card_brings_the_tourism_of_our_music_and_our_routes() {
+    let mut g = concert_hall(BaseRuleset::CplPractice);
+    let brings = |g: &Game, card: &str| g.tourism_a_card_brings(0, Name::new(card));
+    // The Broadcast Center houses two of the three works. Each brings 8, and the card
+    // adds twice that.
+    assert_eq!(brings(&g, "satellite_broadcasts"), 32.0);
+    assert_eq!(
+        brings(&g, "online_communities"),
+        g.tourism_per_turn(0) / 2.0
+    );
+    assert_eq!(brings(&g, "heritage_tourism"), 0.0);
+    assert_eq!(brings(&g, "ecommerce"), 0.0);
+    g.routes.clear();
+    g.board_written();
+    assert_eq!(brings(&g, "online_communities"), 0.0);
+}
+
+#[test]
+fn a_culture_seat_in_a_league_game_holds_the_cards_that_bring_tourism() {
+    for (objective, target, holds) in [
+        (GrandStrategy::Culture, VictoryTarget::Culture, true),
+        (GrandStrategy::Science, VictoryTarget::Science, false),
+    ] {
+        let mut g = concert_hall(BaseRuleset::CplPractice);
+        let ai = AdvancedAi::targeting(target);
+        ai.strategic_policies(&mut g, 0, objective);
+        let held = &g.players[0].policies;
+        for card in ["satellite_broadcasts", "online_communities"] {
+            assert_eq!(held.contains(&Name::new(card)), holds, "{card}: {held:?}");
+        }
+    }
+}
+
+/// The base review prices yields alone, and dropped them again every time.
+#[test]
+fn the_base_review_leaves_the_cards_that_bring_tourism() {
+    let mut g = concert_hall(BaseRuleset::CplPractice);
+    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Culture);
+    let w = ai.base.w.clone();
+    crate::ai::policy_deck::revise_policy_deck(&mut g, 0, &w, None, false, false, true);
+    for card in ["satellite_broadcasts", "online_communities"] {
+        assert!(g.players[0].policies.contains(&Name::new(card)), "{card}");
+    }
+}

@@ -255,6 +255,10 @@ class Memory(unittest.TestCase):
         assert(M.new().room==(116+24)*page and #made==n+3)
         assert(M.prepare(1,1)==1 and made[#made]==(2+72)*page)
         M.new()
+        -- What nobody takes any more is given back.
+        n=#made
+        assert(M.prepare(2,200)==2) M.release()
+        assert(M.new().room~=200*page and #made==n+3)
         -- Where the host refuses there are none, and a seat starts as it can.
         M.exact=function() return nil,true end
         assert(M.prepare(3,200)==0 and M.new(tick).room==nil)

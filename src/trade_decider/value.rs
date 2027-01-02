@@ -316,6 +316,13 @@ pub const STRATEGIC_IDLE_GOLD: f64 = 1.0;
 /// GUESS. Giving away units the seat needs costs more than buying them: the
 /// army waits while they are replaced.
 pub const STRATEGIC_NEED_GIVE_PREMIUM: f64 = 1.25;
+/// GUESS. Outside Gathering Storm there is no stockpile: a deal lends a copy for
+/// its turns and nothing uses it up. With one copy a city that has the district
+/// for it builds the army's units, so the first is worth all that the seat
+/// needs. With two every city does, and the second is worth this share of it
+/// (`STRATEGIC_RESOURCE_MINIMUM_FOR_PRODUCTION_WITH_DISTRICT` 1, `_ANYWHERE` 2,
+/// `Base/Assets/Gameplay/Data/GlobalParameters.xml`). Any further copy is idle.
+pub const SECOND_STRATEGIC_COPY_SHARE: f64 = 0.5;
 /// GUESS. Strategic units a Domination seat expects to spend over a deal's
 /// horizon on each resource its era's army uses, when no caller says.
 pub const DOMINATION_STRATEGIC_NEED: f64 = 20.0;
@@ -486,6 +493,26 @@ pub fn great_work_yields(object: &str) -> Option<(f64, f64, f64)> {
 pub const LAST_GREAT_WORK_PREMIUM: f64 = 1.10;
 pub const SPARE_GREAT_WORK_DISCOUNT: f64 = 0.90;
 
+/// What `change` lent copies are worth to a seat that holds `held` and whose
+/// army needs `need` units ([`SECOND_STRATEGIC_COPY_SHARE`]).
+fn strategic_copies_value(held: f64, need: f64, change: f64) -> f64 {
+    let after = held + change;
+    if after < -1e-9 {
+        return f64::NEG_INFINITY;
+    }
+    let useful = |copies: f64| {
+        need * STRATEGIC_NEEDED_GOLD
+            * (copies.min(1.0) + (copies - 1.0).clamp(0.0, 1.0) * SECOND_STRATEGIC_COPY_SHARE)
+    };
+    let idle = |copies: f64| (copies - if need > 0.0 { 2.0 } else { 0.0 }).max(0.0);
+    let premium = if change < 0.0 {
+        STRATEGIC_NEED_GIVE_PREMIUM
+    } else {
+        1.0
+    };
+    (useful(after) - useful(held)) * premium + (idle(after) - idle(held)) * STRATEGIC_IDLE_GOLD
+}
+
 // ---- the position ------------------------------------------------------------
 
 /// Everything the valuation reads about this seat, at this moment. Built from
@@ -513,6 +540,10 @@ pub struct Position {
     pub strategics: BTreeMap<String, f64>,
     pub strategic_income: BTreeMap<String, f64>,
     pub strategic_cap: f64,
+    /// Whether [`Self::strategics`] counts copies that a deal lends, not units
+    /// of a stockpile ([`SECOND_STRATEGIC_COPY_SHARE`]): every ruleset but
+    /// Gathering Storm.
+    pub strategics_are_copies: bool,
     /// Strategic units the seat expects to spend over a deal's horizon.
     pub strategic_needs: BTreeMap<String, f64>,
     /// Fuel its power plants burn a turn ([`plant_fuel_burn`]), which
@@ -577,7 +608,16 @@ impl Position {
                 .iter()
                 .map(|name| (name.to_string(), need))
                 .collect();
-        let fuel_burn = plant_fuel_burn(&state.cities);
+        let strategics_are_copies =
+            state.seat.ruleset.as_deref().is_some_and(|ruleset| {
+                matches!(ruleset, "RULESET_STANDARD" | "RULESET_EXPANSION_1")
+            });
+        // A power plant burns nothing where there is no stockpile.
+        let fuel_burn = if strategics_are_copies {
+            BTreeMap::new()
+        } else {
+            plant_fuel_burn(&state.cities)
+        };
         for (fuel, a_turn) in &fuel_burn {
             *strategic_needs.entry(fuel.clone()).or_insert(0.0) += a_turn * f64::from(DEAL_TURNS);
         }
@@ -612,6 +652,7 @@ impl Position {
             strategics: state.strategic_resources.clone().unwrap_or_default(),
             strategic_income: state.strategic_resource_income.clone().unwrap_or_default(),
             strategic_cap: STRATEGIC_CAP_DEFAULT,
+            strategics_are_copies,
             strategic_needs,
             fuel_burn,
             great_works,
@@ -743,6 +784,9 @@ impl Position {
             .copied()
             .unwrap_or(0.0)
             .max(0.0);
+        if self.strategics_are_copies {
+            return strategic_copies_value(stock, need, change as f64);
+        }
         let accrued = income * f64::from(DEAL_TURNS);
         if change > 0 {
             let room = (self.strategic_cap - stock).max(0.0);

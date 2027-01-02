@@ -1909,3 +1909,151 @@ fn a_siege_engine_is_not_swapped_out_onto_the_way_in() {
     assert_eq!(g.units[&trebuchet].pos, city, "it stays inside and fires");
     assert_ne!(g.units[&musketman].pos, city);
 }
+
+#[test]
+fn a_blocked_coastal_city_gets_help_from_the_second_ring() {
+    // Playtest 14, Nijmegen. Water and the attacking Warrior cut the two
+    // Warriors off from the city. A Slinger is behind them on the hill.
+    let capital = at(9, 11);
+    let city = at(12, 7);
+    let mut g = Game::new_with(crate::game::GameOptions {
+        base_ruleset: crate::setup::BaseRuleset::Bbg,
+        barbarians: false,
+        ..crate::game::GameOptions::new(6, 74, 46, 14, 250, 0)
+    });
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        *tile = crate::world::Tile::new(tile.pos);
+        tile.terrain = name!("grassland");
+    }
+    g.found_city_for(0, capital, None);
+    g.found_city_for(1, at(24, 8), None);
+    g.record_contact(0, 1);
+    g.current = 0;
+    g.players[0].explored.extend(g.map.tiles.keys().copied());
+    g.turn = 32;
+    g.map.clear_rivers();
+    for tile in [at(10, 7), at(11, 7), at(12, 6), at(11, 6)] {
+        g.map.tiles.get_mut(&tile).unwrap().terrain = name!("coast");
+    }
+    for tile in [
+        at(10, 8),
+        at(11, 8),
+        at(12, 8),
+        at(13, 8),
+        at(13, 7),
+        city,
+        at(10, 9),
+    ] {
+        g.map.tiles.get_mut(&tile).unwrap().hills = true;
+    }
+    g.map.tiles.get_mut(&at(11, 8)).unwrap().feature = Some(name!("forest"));
+    let cid = g.found_city_for(0, city, None);
+    war(&mut g, 0, 1);
+    g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
+    let left = spawn(&mut g, "warrior", 0, at(11, 8));
+    let slinger = spawn(&mut g, "slinger", 0, at(10, 9));
+    let right = spawn(&mut g, "warrior", 0, at(11, 9));
+    let guard = spawn(&mut g, "warrior", 0, capital);
+    let blocker = spawn(&mut g, "warrior", 1, at(12, 8));
+    spawn(&mut g, "scout", 1, at(14, 8));
+    spawn(&mut g, "war_cart", 1, at(13, 9));
+    spawn(&mut g, "war_cart", 1, at(10, 13));
+    g.units.get_mut(&blocker).unwrap().fortify_turns = 1;
+    let mut ai = AdvancedAi::new();
+    ai.enable_live_bridge_universe();
+    let tags: Vec<_> = include_str!("../../../../deploy/live-force-on.txt")
+        .trim()
+        .split(',')
+        .collect();
+    ai.apply_gene_ledger_with_forced_live(&tags);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: Some(cid),
+        desired_cities: 3,
+        assessed_turn: g.turn,
+    };
+    assert!([left, right, slinger]
+        .iter()
+        .all(|&uid| !can_reach(&g, uid, city)));
+    ai.advanced_units(&mut g, 0, &plan);
+    assert!(g.wdist(g.units[&guard].pos, capital) <= 1);
+    for id in [left, right] {
+        assert!(
+            g.units[&id].hp < 100,
+            "defender {id} should hit the blocker, posts {:?}",
+            ai.defend_hold_plan
+        );
+    }
+    assert!(g.units[&blocker].hp < 70);
+    assert_eq!(
+        g.units[&slinger].pos,
+        at(11, 10),
+        "the Slinger starts around the occupied hills"
+    );
+
+    // Keep the front fixed for a turn. The detour must lead to a shot.
+    g.turn += 1;
+    let moves = g.unit_max_moves(slinger);
+    let unit = g.units.get_mut(&slinger).unwrap();
+    unit.moves_left = moves;
+    unit.attacks_left = 1;
+    unit.moved = false;
+    unit.acted = false;
+    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
+    let stand = g.units[&slinger].pos;
+    assert_eq!(g.wdist(stand, city), 2, "Slinger at {stand:?}");
+    assert_eq!(g.wdist(stand, g.units[&blocker].pos), 1);
+}
+
+#[test]
+fn a_second_rank_counterattack_requires_a_survivable_blocker_at_the_city() {
+    let (mut g, city) = front();
+    g.map.clear_rivers();
+    g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
+    let here = at(10, 8);
+    let blocker = at(9, 8);
+    let warrior = spawn(&mut g, "warrior", 0, here);
+    let enemy = spawn(&mut g, "warrior", 1, blocker);
+    let post = HoldPost {
+        city: g.city_at(city).unwrap(),
+        at: here,
+        role: HoldRole::March,
+    };
+    for case in [
+        "isolated",
+        "wounded",
+        "crossfire",
+        "walls",
+        "unseen",
+        "frozen",
+        "bait",
+    ] {
+        let mut copy = g.clone();
+        let mut ai = v2_on();
+        match case {
+            "wounded" => copy.units.get_mut(&warrior).unwrap().hp = 60,
+            "crossfire" => {
+                spawn(&mut copy, "tank", 1, at(11, 8));
+                spawn(&mut copy, "tank", 1, at(10, 9));
+            }
+            "walls" => copy.cities.get_mut(&post.city).unwrap().wall_hp = 100,
+            "unseen" => {
+                std::sync::Arc::make_mut(&mut copy.host_observed).remove(&blocker);
+            }
+            "frozen" => ai.set_rival_rules_frozen(),
+            "bait" => copy.relocate(enemy, at(11, 8)),
+            _ => {}
+        }
+        assert_eq!(
+            ai.hold_blow(&mut copy, 0, warrior, HoldRole::March, &post, city),
+            (case == "isolated").then_some(true),
+            "{case}"
+        );
+        assert_eq!(copy.units[&warrior].pos, here);
+    }
+}

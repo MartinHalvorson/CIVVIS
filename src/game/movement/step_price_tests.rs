@@ -15,17 +15,14 @@ fn price(game: &Game, uid: u32) -> f64 {
     let terms = game.step_terms(unit);
     let position = game.step_on_tile(unit);
     let (from, to) = (&game.map.tiles[&FROM], &game.map.tiles[&TO]);
-    let general = game.price_step(unit, &terms, position(from), position(to));
-    let single = game.price_single_step_lazy(unit, tables, from, to);
-    let flood = game.price_step_for_flood(
+    let general = game
+        .step_from(tables, position(from))
+        .price_to(&terms, position(to));
+    let mut source = game.step_from(tables, position(from));
+    let single = source.price_uncached(unit, position(to));
+    let flood = game.step_from(tables, position(from)).price_indexed(
         &terms,
-        tables,
-        position(from),
         game.map.tiles.index_of(FROM).unwrap(),
-        from.road,
-        from.river_edges != [false; 6],
-        false,
-        &mut None,
         position(to),
         game.map.tiles.index_of(TO).unwrap(),
         game.city_by_pos.slots().as_slice(),
@@ -132,4 +129,118 @@ fn missionary_zeal_lifts_the_ground_and_not_the_river() {
     assert_eq!(price(&game, uid), 1.0);
     assert!(game.map.set_river_edge(FROM, TO, true));
     assert_eq!(price(&game, uid), 3.0);
+}
+
+#[test]
+fn mixed_routes_and_the_golden_gate_still_need_a_road_at_both_ends() {
+    for bridge in [FROM, TO] {
+        let mut game = plain();
+        let uid = game.spawn_test_unit("warrior", 0, FROM);
+        game.map.tiles.get_mut(&TO).unwrap().hills = true;
+        game.map.tiles.get_mut(&bridge).unwrap().wonder = Some(crate::name!("golden_gate_bridge"));
+        for (a, b, expected) in [
+            (0, 5, 2.0),
+            (2, 0, 2.0),
+            (2, 5, 0.5),
+            (4, 3, 0.5),
+            (5, 5, 0.25),
+        ] {
+            game.map.tiles.get_mut(&FROM).unwrap().road = a;
+            game.map.tiles.get_mut(&TO).unwrap().road = b;
+            assert_eq!(price(&game, uid), expected);
+            assert_eq!(game.battle_step_costs(uid)(FROM, TO), Some(expected));
+            let walk = game.battle_walk(uid).unwrap();
+            let index = |p| game.map.tiles.index_of(p).unwrap();
+            let to = walk.onto(index(TO)).unwrap();
+            assert_eq!(walk.price_in(4, index(FROM), &to), (expected * 4.0) as u32);
+        }
+        assert!(game.map.set_river_edge(FROM, TO, true));
+        game.map.tiles.get_mut(&TO).unwrap().road = 1;
+        assert_eq!(price(&game, uid), 4.0);
+    }
+}
+
+#[test]
+fn a_flood_can_reuse_the_origin_facility_but_each_landing_is_its_own() {
+    let mut game = plain();
+    let uid = game.spawn_test_unit("warrior", 0, FROM);
+    let open = (7, 7);
+    for pos in [TO, open] {
+        game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
+    }
+    game.map.tiles.get_mut(&TO).unwrap().district = Some(crate::name!("harbor"));
+    assert_eq!(price(&game, uid), 3.0);
+    game.map.tiles.get_mut(&FROM).unwrap().district = Some(crate::name!("campus"));
+    assert_eq!(price(&game, uid), 1.0);
+
+    let unit = &game.units[&uid];
+    let terms = game.step_terms(unit);
+    let index = |p| game.map.tiles.index_of(p).unwrap();
+    let position = game.step_on_tile(unit);
+    let mut from = game.step_from(game.movement_tables(), position(&game.map.tiles[&FROM]));
+    for (p, expected) in [(TO, 1.0), (open, 3.0), (TO, 1.0)] {
+        let at = position(&game.map.tiles[&p]);
+        let cost = from.price_indexed(
+            &terms,
+            index(FROM),
+            at,
+            index(p),
+            game.city_by_pos.slots().as_slice(),
+        );
+        assert_eq!(cost, expected);
+    }
+}
+
+#[test]
+fn a_host_observation_overrides_the_shore_at_just_one_end() {
+    let mut game = plain();
+    let uid = game.spawn_test_unit("warrior", 0, FROM);
+    game.map.tiles.get_mut(&TO).unwrap().terrain = crate::name!("coast");
+    for (observed, expected) in [
+        (None, 3.0),
+        (Some((TO, false)), 1.0),
+        (Some((FROM, true)), 1.0),
+        (Some(((7, 7), true)), 3.0),
+    ] {
+        game.units.get_mut(&uid).unwrap().host_embarked = observed;
+        assert_eq!(price(&game, uid), expected);
+        assert_eq!(game.unit_step_cost(uid, FROM, TO), expected);
+    }
+}
+
+#[test]
+fn a_quote_by_position_and_a_flood_can_share_an_origin_in_either_order() {
+    let mut game = plain();
+    let city = game.place_city(0, (6, 7), None);
+    let uid = game.spawn_test_unit("warrior", 0, FROM);
+    for p in [FROM, TO] {
+        game.map.tiles.get_mut(&p).unwrap().terrain = crate::name!("coast");
+    }
+    // The host reports a unit on foot on owned water. The indexed check
+    // uses embarkation to decide whether to look up the facility.
+    game.map.tiles.get_mut(&FROM).unwrap().owner_city = Some(city);
+    game.units.get_mut(&uid).unwrap().host_embarked = Some((FROM, false));
+
+    let unit = &game.units[&uid];
+    let terms = game.step_terms(unit);
+    let position = game.step_on_tile(unit);
+    let origin = || game.step_from(game.movement_tables(), position(&game.map.tiles[&FROM]));
+    let dest = position(&game.map.tiles[&TO]);
+    let index = |p| game.map.tiles.index_of(p).unwrap();
+    let indexed = |at: &mut StepOrigin<'_>| {
+        at.price_indexed(
+            &terms,
+            index(FROM),
+            dest,
+            index(TO),
+            game.city_by_pos.slots().as_slice(),
+        )
+    };
+    let mut a = origin();
+    let mut b = origin();
+    let direct = a.price_to(&terms, dest);
+    let flood = indexed(&mut b);
+    assert_eq!(direct, 1.0);
+    assert_eq!(indexed(&mut a), flood);
+    assert_eq!(b.price_to(&terms, dest), direct);
 }

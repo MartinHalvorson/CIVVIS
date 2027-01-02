@@ -891,6 +891,31 @@ CivvisPolicy.changeWindow = function(culture)
 	end
 	return true, nil, observed;
 end;
+-- The Golden Age cards of Dramatic Ages, the best for the seat's lane first. Nil
+-- without that mode.
+CivvisPolicy.goldenOrder = function()
+	local ok, mode = pcall(function() return GameConfiguration.GetValue("GAMEMODE_DRAMATICAGES"); end);
+	if not ok or (mode ~= true and mode ~= 1) then return nil; end
+	return cfg.VictoryLane == "domination" and {
+		"POLICY_TO_ARMS", "POLICY_PRAETORIAN_GUARD", "POLICY_MILITARY_INDUSTRIAL_COMPLEX",
+		"POLICY_CULTURE_INDUSTRY", "POLICY_HEARTBEAT_OF_STEAM", "POLICY_MONUMENTALITY",
+		"POLICY_SAKDINA", "POLICY_SOLDARITY", "POLICY_FREE_ENQUIRY",
+	} or cfg.VictoryLane == "culture" and {
+		"POLICY_WISH_YOU_WERE_HERE", "POLICY_MONUMENTALITY", "POLICY_CULTURE_INDUSTRY",
+		"POLICY_MANDALA_STATE", "POLICY_POPULAR_FRONT", "POLICY_SAKDINA",
+		"POLICY_FREE_ENQUIRY", "POLICY_REFORM_THE_COINAGE", "POLICY_HEARTBEAT_OF_STEAM",
+		"POLICY_SOLDARITY",
+	} or cfg.VictoryLane == "religious" and {
+		"POLICY_EXODUS_OF_THE_EVANGELISTS", "POLICY_MONUMENTALITY", "POLICY_SOLDARITY",
+		"POLICY_MANDALA_STATE", "POLICY_CULTURE_INDUSTRY", "POLICY_POPULAR_FRONT",
+		"POLICY_FREE_ENQUIRY", "POLICY_REFORM_THE_COINAGE",
+	} or {
+		"POLICY_SKY_AND_STARS", "POLICY_HEARTBEAT_OF_STEAM", "POLICY_FREE_ENQUIRY",
+		"POLICY_MILITARY_INDUSTRIAL_COMPLEX", "POLICY_CULTURE_INDUSTRY", "POLICY_SAKDINA",
+		"POLICY_MONUMENTALITY", "POLICY_POPULAR_FRONT", "POLICY_REFORM_THE_COINAGE",
+		"POLICY_MANDALA_STATE", "POLICY_SOLDARITY",
+	};
+end;
 -- Per-city production names the engine has already rejected on this turn. This is
 -- deliberately turn-scoped: a strategic resource or prerequisite can change later,
 -- but retrying the same impossible choice in every blocker pass cannot help.
@@ -2244,7 +2269,7 @@ local function enumMembers(getter)
 end
 
 local function survey()
-	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
+	local pid = try(Game and Game.GetLocalPlayer, -1);
 	if pid ~= nil and pid >= 0 then CivvisK.guard(function() CivvisK.nameOwnKinds(pid); end); end
 	if cfg.Survey == false and not CivvisK.savedBonusError then return; end
 	local player = (pid ~= nil and pid >= 0) and Players[pid] or nil;
@@ -2293,9 +2318,9 @@ local function survey()
 			return PlayerConfigurations[pid]:GetLeaderTypeName();
 		end, "?") or "?",
 		difficulty = typeName(GameInfo.Difficulties,
-			try(function() return GameConfiguration.GetHandicapType(); end)) or "?",
+			try(GameConfiguration and GameConfiguration.GetHandicapType)) or "?",
 		speed = CivvisK.gameSpeed(typeName(GameInfo.GameSpeeds,
-			try(function() return GameConfiguration.GetGameSpeedType(); end)) or "?"),
+			try(GameConfiguration and GameConfiguration.GetGameSpeedType)) or "?"),
 		-- What a later start gives lasts all game: a new city comes with buildings,
 		-- districts are cheaper. Read as in LoadScreen.lua:256.
 		start_era = try(function()
@@ -2685,11 +2710,11 @@ local function rehost()
 		error = failure,
 		mods = mods,
 		difficulty = typeName(GameInfo.Difficulties,
-			try(function() return GameConfiguration.GetHandicapType(); end)) or "?",
+			try(GameConfiguration and GameConfiguration.GetHandicapType)) or "?",
 		size = typeName(GameInfo.Maps,
 			try(function() return MapConfiguration.GetMapSize(); end)) or "?",
 		speed = typeName(GameInfo.GameSpeeds,
-			try(function() return GameConfiguration.GetGameSpeedType(); end)) or "?",
+			try(GameConfiguration and GameConfiguration.GetGameSpeedType)) or "?",
 		leader = try(function()
 			local ids = GameConfiguration.GetHumanPlayerIDs();
 			return ids[1] and PlayerConfigurations[ids[1]]:GetLeaderTypeName() or nil;
@@ -2716,7 +2741,7 @@ end
 -- ------------------------------------------------------------ world reading
 
 local function localPlayer()
-	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
+	local pid = try(Game and Game.GetLocalPlayer, -1);
 	if pid == nil or pid < 0 then return nil, -1; end
 	return Players[pid], pid;
 end
@@ -3113,8 +3138,8 @@ end;
 -- RockBandMoviePopup.lua:108,238 receives these scalars even when the Band
 -- retires. Do not re-resolve a dead unit just to retain its concert result.
 CivvisOnRockBandConcert = function(owner, unit, x, y, result, tourism)
-	if owner ~= try(function() return Game.GetLocalPlayer(); end, -1) then return; end
-	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	if owner ~= try(Game and Game.GetLocalPlayer, -1) then return; end
+	local turn = try(Game and Game.GetCurrentGameTurn, -1);
 	CivvisConcert.complete(owner, unit, turn, x, y);
 	local row = try(function() return GameInfo.Unit_RockbandResults_XP2[result]; end, nil);
 	emit("rock_band_concert", {
@@ -3345,7 +3370,7 @@ end
 -- local ceiling.
 CivvisMajorProduction = function()
 	local out = {};
-	for _, id in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
+	for _, id in ipairs(try(PlayerManager and PlayerManager.GetAliveMajorIDs, {})) do
 		local total, read = 0, 0;
 		-- Collected under `try` and capped: a city list that cannot be walked,
 		-- or one that never ends, must not take the turn record down with it.
@@ -3572,7 +3597,7 @@ CivvisRivalAi = function(turn)
 			return turnAsked;
 		end, nil);
 		data = {};
-		for _, id in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
+		for _, id in ipairs(try(PlayerManager and PlayerManager.GetAliveMajorIDs, {})) do
 			local history = try(function() return Players[id]:GetProperty(own .. "History1"); end, nil);
 			local stage = type(history) == "string" and history:match("^%d+:([^,]+)") or nil;
 			-- The last order of the mod's that failed ("74: could not go to war: ...").
@@ -3582,7 +3607,7 @@ CivvisRivalAi = function(turn)
 	end
 	if type(data) ~= "table" then return nil; end
 	local out, any = {}, false;
-	for _, id in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
+	for _, id in ipairs(try(PlayerManager and PlayerManager.GetAliveMajorIDs, {})) do
 		local row = try(function() return data[id]; end, nil);
 		if type(row) == "table" then
 			local strategy, refreshed = row.ActiveStrategy, row.TurnRefreshStrategy;
@@ -3636,7 +3661,7 @@ local function rivalBest(player, pid)
 	if diplomacy == nil then return nil, 0, nil, 0; end
 	local best, met = nil, 0;
 	local allBest, majors = nil, 0;
-	for _, otherId in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
+	for _, otherId in ipairs(try(PlayerManager and PlayerManager.GetAliveMajorIDs, {})) do
 		if otherId ~= pid then
 			majors = majors + 1;
 			local score = try(function() return Players[otherId]:GetScore(); end, -1) or -1;
@@ -4120,7 +4145,7 @@ local function firstOperation(unit, names)
 		end
 	end
 	emit("operation_refused", {
-		turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
+		turn = try(Game and Game.GetCurrentGameTurn, -1),
 		unit = try(function() return unit:GetID(); end, -1),
 		unit_kind = unitTypeName(unit),
 		tried = names,
@@ -4689,7 +4714,7 @@ local function enemyGround(player, pid, turn)
 	local diplomacy = try(function() return player:GetDiplomacy(); end);
 	if diplomacy == nil then return nil; end
 	local met = {};
-	for _, otherId in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
+	for _, otherId in ipairs(try(PlayerManager and PlayerManager.GetAliveMajorIDs, {})) do
 		if otherId ~= pid
 				and try(function() return diplomacy:HasMet(otherId); end, false) then
 			met[otherId] = true;
@@ -5051,7 +5076,7 @@ local function findWarTarget(player, pid)
 	-- choice.
 	local ourScore = try(function() return player:GetScore(); end, -1) or -1;
 	local best, bestScore;
-	for _, otherId in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
+	for _, otherId in ipairs(try(PlayerManager and PlayerManager.GetAliveMajorIDs, {})) do
 		if otherId ~= pid and try(function() return diplomacy:HasMet(otherId); end, false) then
 			local other = Players[otherId];
 			-- Once per rival, not once per city: this is a per-turn scan already.
@@ -5518,7 +5543,7 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 	-- LocalPlayerTurnEnd during a hold or a forced request. Firaxis still
 	-- reports the same game turn while the rival plays: T9 Montezuma t107
 	-- ran five more full parking sweeps after that host end event.
-	local turn = cfg.CivvisDecides and try(function() return Game.GetCurrentGameTurn(); end, -1) or -1;
+	local turn = cfg.CivvisDecides and try(Game and Game.GetCurrentGameTurn, -1) or -1;
 	local function phaseClosed()
 		-- A rival of the Workshop item has handed its turn over (CivvisSoloSeat.lua). The
 		-- game core then ends all moves that are left itself, in one request.
@@ -5832,7 +5857,7 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 		local headState = not ok and "unavailable" or head == nil and "drained"
 			or deferToEndTurn and "submitted" or "fallback_pending";
 		emit("parking_readiness", {
-			turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
+			turn = try(Game and Game.GetCurrentGameTurn, -1),
 			deferred = #deferred, skipped = fallback and 0 or #deferred, fallback = fallback,
 			parked = parked, head = headId, head_state = headState,
 		});
@@ -5872,7 +5897,7 @@ local function warPressure()
 	if diplomacy == nil then return false, ours, 0, 0; end
 	local pid = try(function() return player:GetID(); end, -1);
 	local atWar, worst, strongestMet = false, 0, 0;
-	for _, otherId in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
+	for _, otherId in ipairs(try(PlayerManager and PlayerManager.GetAliveMajorIDs, {})) do
 		local warWith = try(function() return diplomacy:IsAtWarWith(otherId); end, false);
 		-- A met major's strength exists in peace and war alike (the ribbon
 		-- shows it to a human); the deterrence gate below needs it BEFORE any
@@ -7639,12 +7664,16 @@ end
 --
 -- So the agent joins with the first free title, before the board goes out: the
 -- society its lane has most use for among those the seat has met. It pays only
--- for phases that work by themselves. Nobody gives the orders yet that Vampires,
--- Cultists, Ley Lines and the two projects need. The Hermetic Order's first
--- phase only shows the Ley Lines, so that one waits for the era of its second.
+-- for phases that work by themselves, or that this agent has orders for: the Pact's
+-- each bring a Vampire, and `leadSocietyUnit` builds their Castles. Nobody gives the
+-- orders yet that Ley Lines and the two projects need, nor buys a Cultist. That unit
+-- is all the Voidsingers' third phase brings. It is paid in Faith (`MustPurchase`)
+-- and has to walk to a foreign city, and the planner does not know it. The Hermetic
+-- Order's first phase only shows the Ley Lines, so that one waits for the era of its
+-- second.
 CivvisK.SOCIETY_PHASES = {
 	OWLS_OF_MINERVA = { [2] = "TECH_BANKING", [3] = true },
-	VOIDSINGERS = { [2] = true, [3] = true },
+	VOIDSINGERS = { [2] = true },
 	HERMETIC_ORDER = { [2] = "TECH_EDUCATION" },
 	SANGUINE_PACT = { [2] = true, [3] = true, [4] = true },
 };
@@ -7845,7 +7874,7 @@ function CivvisK.defendZombies(player, pid, turn)
 		end);
 	end
 	scanHostile(63);
-	for _, otherId in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {}) or {}) do
+	for _, otherId in ipairs(try(PlayerManager and PlayerManager.GetAliveMajorIDs, {}) or {}) do
 		if otherId ~= pid and diplo ~= nil
 				and try(function() return diplo:IsAtWarWith(otherId); end, false) == true then
 			scanHostile(otherId);
@@ -8080,7 +8109,7 @@ function CivvisK.treatWithClans(player, pid, turn)
 	end);
 	local diplo = try(function() return player:GetDiplomacy(); end);
 	local atWar = false;
-	for _, otherId in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {}) or {}) do
+	for _, otherId in ipairs(try(PlayerManager and PlayerManager.GetAliveMajorIDs, {}) or {}) do
 		if otherId ~= pid and diplo ~= nil
 				and try(function() return diplo:IsAtWarWith(otherId); end, false) == true then
 			atWar = true;
@@ -8207,14 +8236,14 @@ local function fillPolicies(player)
 	-- first cards that fit took them, and a deck can change only once a turn
 	-- (single-20261224T093510Z t20-t22, three rivals of five).
 	local deck = CivvisPolicy.waiting;
-	if deck ~= nil and deck.turn == try(function() return Game.GetCurrentGameTurn(); end) then
+	if deck ~= nil and deck.turn == try(Game and Game.GetCurrentGameTurn) then
 		CivvisPolicy.settleDeck(deck.turn, CivvisClock.now());
 		if CivvisPolicy.waiting == deck then return deck.sent ~= nil and "policies+deck" or nil; end
 	end
 	local allowed, why, observed = CivvisPolicy.changeWindow(culture);
 	if not allowed then
 		emit("policy_change_deferred", {
-			turn = try(function() return Game.GetCurrentGameTurn(); end),
+			turn = try(Game and Game.GetCurrentGameTurn),
 			source = "fill", why = why, observation = observed,
 		});
 		return nil;
@@ -8236,29 +8265,7 @@ local function fillPolicies(player)
 	-- card goes into. Under Dramatic Ages, Golden Age Wildcard policies are
 	-- prioritized for open Wildcard slots and `CivvisPolicy.isAvailable` blocks
 	-- age-gated or Congress-banned cards from poisoning the request.
-	local dramaticVal = try(function() return GameConfiguration.GetValue("GAMEMODE_DRAMATICAGES"); end, false);
-	local dramatic = dramaticVal == true or dramaticVal == 1;
-	local goldenOrder = dramatic and (
-		cfg.VictoryLane == "domination" and {
-			"POLICY_TO_ARMS", "POLICY_PRAETORIAN_GUARD", "POLICY_MILITARY_INDUSTRIAL_COMPLEX",
-			"POLICY_CULTURE_INDUSTRY", "POLICY_HEARTBEAT_OF_STEAM", "POLICY_MONUMENTALITY",
-			"POLICY_SAKDINA", "POLICY_SOLDARITY", "POLICY_FREE_ENQUIRY",
-		} or cfg.VictoryLane == "culture" and {
-			"POLICY_WISH_YOU_WERE_HERE", "POLICY_MONUMENTALITY", "POLICY_CULTURE_INDUSTRY",
-			"POLICY_MANDALA_STATE", "POLICY_POPULAR_FRONT", "POLICY_SAKDINA",
-			"POLICY_FREE_ENQUIRY", "POLICY_REFORM_THE_COINAGE", "POLICY_HEARTBEAT_OF_STEAM",
-			"POLICY_SOLDARITY",
-		} or cfg.VictoryLane == "religious" and {
-			"POLICY_EXODUS_OF_THE_EVANGELISTS", "POLICY_MONUMENTALITY", "POLICY_SOLDARITY",
-			"POLICY_MANDALA_STATE", "POLICY_CULTURE_INDUSTRY", "POLICY_POPULAR_FRONT",
-			"POLICY_FREE_ENQUIRY", "POLICY_REFORM_THE_COINAGE",
-		} or {
-			"POLICY_SKY_AND_STARS", "POLICY_HEARTBEAT_OF_STEAM", "POLICY_FREE_ENQUIRY",
-			"POLICY_MILITARY_INDUSTRIAL_COMPLEX", "POLICY_CULTURE_INDUSTRY", "POLICY_SAKDINA",
-			"POLICY_MONUMENTALITY", "POLICY_POPULAR_FRONT", "POLICY_REFORM_THE_COINAGE",
-			"POLICY_MANDALA_STATE", "POLICY_SOLDARITY",
-		}
-	) or nil;
+	local goldenOrder = CivvisPolicy.goldenOrder();
 	local function usablePolicy(row)
 		return row ~= nil and not taken[row.Index]
 			and try(function() return culture:IsPolicyUnlocked(row.Hash); end, false)
@@ -8317,7 +8324,7 @@ local function fillPolicies(player)
 		end
 	end
 	if added == 0 then return nil; end
-	CivvisPolicy.attempt_turn = try(function() return Game.GetCurrentGameTurn(); end);
+	CivvisPolicy.attempt_turn = try(Game and Game.GetCurrentGameTurn);
 	local ok = CivvisK.attempt(function() culture:RequestPolicyChanges(clearList, addList); end);
 	return ok and ("policies+" .. added) or nil;
 end
@@ -11668,8 +11675,8 @@ CivvisClock.fastReset = function(why, quiet, force)
 	-- clock back into seconds with them.
 	emit("fast_animations", { phase = ran and "off" or "reset_failed", why = tostring(why),
 		scale = ran and 1 or CivvisClock.shared(), ui = CivvisClock.stamp(), result = tostring(result),
-		turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
-		player = try(function() return Game.GetLocalPlayer(); end, -1), off = st.off });
+		turn = try(Game and Game.GetCurrentGameTurn, -1),
+		player = try(Game and Game.GetLocalPlayer, -1), off = st.off });
 	if ran and not quiet then
 		pcall(function() LuaEvents.CivvisFastAnimations("follow", why); end);
 	end
@@ -11685,7 +11692,7 @@ CivvisClock.fastHeard = function(op, why)
 end;
 -- Any seat's turn begins: a person's at 1, whatever ran before it.
 CivvisClock.fastTurnBegin = function()
-	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
+	local pid = try(Game and Game.GetLocalPlayer, -1);
 	if CivvisClock.personSeat(pid) then
 		CivvisClock.fastReset("person_turn_begin", true);
 		return;
@@ -11702,7 +11709,7 @@ end;
 -- the game's own processing after it (barbarians, city-states, the autosave):
 -- then the person's `LocalPlayerTurnBegin` is the first reset.
 CivvisClock.fastTurnEnd = function()
-	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
+	local pid = try(Game and Game.GetLocalPlayer, -1);
 	if pid ~= CivvisSeat.seat or CivvisClock.personSeat(pid) or not CivvisClock.nextIsPerson(pid)
 			or cfg.HotseatFastRollover == true then
 		return;
@@ -11726,7 +11733,7 @@ CivvisClock.fastLoaded = function()
 	end
 	emit("fast_animations", { phase = ran and "loaded" or "reset_failed", why = "load",
 		scale = ran and 1 or CivvisClock.shared(), ui = CivvisClock.stamp(), result = tostring(result),
-		turn = try(function() return Game.GetCurrentGameTurn(); end, -1), off = st.off });
+		turn = try(Game and Game.GetCurrentGameTurn, -1), off = st.off });
 end;
 
 -- ★★ ...AND THE ONE WAY UP: A CIVVIS SEAT'S OWN TURN, UNDER THE COVER. At this
@@ -11779,7 +11786,7 @@ CivvisClock.fastApply = function(pid)
 	local want = CivvisClock.fastWant();
 	if want == nil then return false; end
 	local why = CivvisClock.fastBlocked(pid);
-	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	local turn = try(Game and Game.GetCurrentGameTurn, -1);
 	if why ~= nil then
 		if CivvisClock.shared() ~= 1 then CivvisClock.fastReset("blocked_" .. why); end
 		emit("fast_animations", { phase = "held", why = why, turn = turn, player = pid,
@@ -12009,7 +12016,7 @@ CivvisCitizenGrowth.request = function(city, enable)
 	elseif CivvisCitizenGrowth.blocked[before.key] then
 		return false, "food_release_would_starve";
 	elseif before.rescueTurn ~= nil
-			and try(function() return Game.GetCurrentGameTurn(); end, nil) == before.rescueTurn then
+			and try(Game and Game.GetCurrentGameTurn, nil) == before.rescueTurn then
 		return false, "food_rescue_this_turn";
 	end
 	if CivvisCitizenGrowth.managed[before.key] == "releasing"
@@ -12021,7 +12028,7 @@ CivvisCitizenGrowth.request = function(city, enable)
 	-- On the next turn let the governor try again under the usual release guard.
 	local rescueTurn;
 	if enable and type(before.surplus) == "number" and before.surplus < 0 then
-		rescueTurn = try(function() return Game.GetCurrentGameTurn(); end, nil);
+		rescueTurn = try(Game and Game.GetCurrentGameTurn, nil);
 		if type(rescueTurn) ~= "number" or rescueTurn < 0 or rescueTurn % 1 ~= 0 then
 			return false, "no_rescue_turn";
 		end
@@ -12325,7 +12332,7 @@ CivvisSettlementLoyalty = function(pid, turn, frame, units)
 		if unit.kind == "UNIT_SETTLER" then hasSettler = true; break; end
 	end
 	if not hasSettler then result.reason = "no_settler"; return result; end
-	if try(function() return Game.GetLocalPlayer(); end, -1) ~= pid then
+	if try(Game and Game.GetLocalPlayer, -1) ~= pid then
 		result.reason = "not_local_player"; return result;
 	end
 	local values = try(function() return Map.GetContinentPlotsLoyalty and Map.GetContinentPlotsLoyalty(); end, nil);
@@ -13865,7 +13872,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 	CivvisK.patrolBases(player, pid, units);
 	CivvisExportClock.mark("units");
 	local suzerainCounts = publicSuzerainCounts();
-	local aliveMajors = try(function() return PlayerManager.GetAliveMajorIDs(); end, {}) or {};
+	local aliveMajors = try(PlayerManager and PlayerManager.GetAliveMajorIDs, {}) or {};
 	local religionVictory = CivvisReligionState.victoryCounts(aliveMajors, Players);
 	local cultureRanks = CivvisCultureRanks.targets(aliveMajors, Players);
 	local publicStats = publicEmpireStats(player, suzerainCounts);
@@ -15346,7 +15353,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 		policies = policies,
 		available_policies = CivvisPolicy.availableNames(pcult),
 		policy_slots = policy_slots,
-		policy_slot_types = CivvisPolicy.slotTypes(policy_slot_details),
+		-- Without the one that a golden card holds (`CivvisSolo.golden`).
+		policy_slot_types = CivvisPolicy.slotTypes(cfg.SoloEmbedded == true and CivvisSolo.golden
+			and CivvisSolo.golden.beside(player, pcult, policy_slot_details) or policy_slot_details),
 		policy_change = CivvisPolicy.unlockObservation(pcult),
 		hostiles = hostiles,
 		gold = try(function() return math.floor(player:GetTreasury():GetGoldBalance()); end, -1),
@@ -17949,7 +17958,7 @@ local function onGovernorAppointed(playerID, governorID)
 	local ok = requestGovernorAssignment(
 		playerID, governorID, pending.city_player, pending.city);
 	emit("governor_assignment", {
-		turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
+		turn = try(Game and Game.GetCurrentGameTurn, -1),
 		player = playerID, governor = governorID,
 		city_player = pending.city_player, city = pending.city, applied = ok,
 	});
@@ -18076,7 +18085,7 @@ CivvisTrade.COUNTER_HOLD_SECONDS = 3;
 -- turn's hold, so the window restarts when the refusal lands. An unreadable
 -- clock leaves the window where it was.
 CivvisTrade.restartReplyWindow = function(session)
-	local now = try(function() return CivvisClock.now(); end, nil);
+	local now = try(CivvisClock.now);
 	if type(now) == "number" then session.reply_at = now; end
 end;
 -- ★★ OPT-IN (`DealCounterRefuse`, off unless set): A REFUSAL LEFT ON THE DEAL
@@ -18163,16 +18172,16 @@ CivvisTrade.onHoldExpired = function(screen, subject, dealUp)
 			or dealUp == false then
 		return;
 	end
-	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
+	local pid = try(Game and Game.GetLocalPlayer, -1);
 	if pid == nil or pid < 0 then return; end
-	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	local turn = try(Game and Game.GetCurrentGameTurn, -1);
 	trade.refuseInSession(pid, subject, session, turn, screen, dealUp);
 end;
 CivvisTrade.refuseInSession = function(pid, subject, session, turn, screen, dealUp)
 	local trade = CivvisTrade;
 	local wait = session.counter_wait;
 	local grace = tonumber(cfg.DealCounterRefuseGraceSeconds) or trade.COUNTER_REFUSE_GRACE_SECONDS;
-	wait.refused = { at = try(function() return CivvisClock.now(); end, nil) };
+	wait.refused = { at = try(CivvisClock.now) };
 	emit("deal_session", { turn = turn, target = subject, kind = session.kind,
 		session = session.sessionID or -1, phase = "refusing", screen = screen,
 		deal_up = dealUp, grace = grace, unanswered = wait.silent });
@@ -18228,8 +18237,8 @@ CivvisTrade.withdrawSilentProposal = function(subject, session)
 	end
 	session.withdraw_checked = now;
 	local trade = CivvisTrade;
-	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
-	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	local pid = try(Game and Game.GetLocalPlayer, -1);
+	local turn = try(Game and Game.GetCurrentGameTurn, -1);
 	if type(pid) ~= "number" or pid < 0 or pid == subject or turn ~= session.turn
 			or try(function() return Players[subject]:IsHuman(); end, nil) ~= false then
 		return false;
@@ -18535,12 +18544,106 @@ CivvisTrade.ask = function(pid, subject, action, kind, turn, invitation)
 		DealManager.SendWorkingDeal(DealProposalAction[action], pid, subject);
 		return "direct";
 	end
-	trade.sessions[subject] = { kind = kind, action = action, turn = turn, sent = false, invitation = invitation,
-		opened_at = try(function() return CivvisClock.now(); end, nil) };
-	pcall(function() LuaEvents.CivvisDealSession(subject, true, cfg.DealSessionHoldSeconds or 4); end);
-	DiplomacyManager.RequestSession(pid, subject, "MAKE_DEAL");
-	emit("deal_session", { turn = turn, target = subject, kind = kind, action = action, phase = "opening" });
+	local session = { kind = kind, action = action, turn = turn, sent = false, invitation = invitation,
+		opened_at = try(CivvisClock.now) };
+	-- From the tick, even the first: a visit may follow in the same orders.
+	local up = trade.tradesOnTick() or (trade.turnHold ~= nil and trade.turnHold.turn == turn);
+	for _, talk in pairs(trade.sessions) do
+		up = up or (talk.turn == turn and (not talk.in_line or not talk.end_turn_hold_expired));
+	end
+	trade.sessions[subject] = session;
+	if up and cfg.DealTalksInLine ~= false then
+		trade.place = (trade.place or 0) + 1;
+		session.in_line, session.asker = trade.place, pid;
+	end
+	trade.openTalk(pid, subject, session, turn);
 	return "session";
+end;
+
+-- ★★★ ONE TALK AT A TIME: THE NEXT RIVAL IS ASKED ONCE THE LAST TALK CLOSED.
+-- The game shows one leader at a time. A session requested while another of
+-- CIVVIS's is up waits in the engine's queue, and half of those never open until
+-- the end turn goes through, when the question is too late ("CLOSED, NOT
+-- ASKED" below). Live, 73 games of 2026-12-15 to 2027-01-01: requested while
+-- another was up, 457 of 913 trade asks were heard and 19 of 178 peace and
+-- alliance offers; requested after the last talk had closed, 2,327 of 2,330
+-- and 5 of 5, half of them within 0.05 s. Waiting longer does not help the
+-- queued ones: those that open at all do so within 0.5 s of the last close.
+-- So an ask stands in CIVVIS's line (`in_line`) with its deal built, and the
+-- tick requests its session when no other is up. Where the tick asks
+-- (`tradesOnTick`) the first of a turn does too, so that a visit later in the
+-- same orders goes before it. `DealTalksInLine = false` requests them all at
+-- once, as before.
+CivvisTrade.openTalk = function(pid, subject, session, turn)
+	if not session.in_line then
+		pcall(function() LuaEvents.CivvisDealSession(subject, true, cfg.DealSessionHoldSeconds or 4); end);
+		DiplomacyManager.RequestSession(pid, subject, "MAKE_DEAL");
+	end
+	emit("deal_session", { turn = turn, target = subject, kind = session.kind, action = session.action,
+		phase = session.in_line and "in_line" or "opening" });
+end;
+
+-- ★★★ NOR WHILE A FRIENDSHIP OR DELEGATION SCREEN OF THE SEAT'S IS UP. The screen
+-- closer shuts such a screen after 0.05 s, unless a deal talk has asked it to
+-- leave the leader screen alone (`CivvisDealSession`, 4 s). A talk requested
+-- behind the visit did just that, so the visit stayed up longer than the 3 s
+-- the turn waits. Live, 92 games of 2026-12-15 to 2027-01-02: the first talk of
+-- a turn went unheard on 264 of 524 turns with a friendship, delegation, aid
+-- or war order, and on 17 of 3,709 without; as often with the visit ordered
+-- after the deal (45 of 90) as before it (376 of 758). A visit whose close is
+-- not seen counts for two seconds.
+CivvisTrade.visitUp = function(turn)
+	for _, visit in pairs(CivvisTrade.visits) do
+		if visit.turn == turn and not visit.closed
+				and (try(CivvisClock.now) or 0) - (visit.began or -2) < 2 then return true; end
+	end
+end;
+
+-- No question goes out: the ask's retry wait is given back, and the ledger
+-- says so. One that never left the line has no `id`.
+CivvisTrade.leaveUnasked = function(session, other, turn, id)
+	session.sent, session.unasked = true, { turn = turn };
+	CivvisTrade.restoreAskMarker(session.kind, other);
+	CivvisK.discardDraft(session.asker or try(Game and Game.GetLocalPlayer, -1), other);
+	emit("deal_session", { turn = turn, target = other, kind = session.kind, action = session.action,
+		session = id or -1, phase = "unasked", why = session.in_line and "turn_over_in_line" or "opened_after_end_turn" });
+end;
+
+CivvisTrade.canAskInLine = function(pid, other, session, turn)
+	if Players[other] == nil or try(function() return Players[other]:IsAlive(); end, true) == false then
+		return false;
+	end
+	local atWar = try(function() return Players[pid]:GetDiplomacy():IsAtWarWith(other); end, nil);
+	if "peace" == session.kind then return atWar ~= false; end
+	return atWar ~= true and CivvisQueue.warRequests[other] ~= turn;
+end;
+
+-- From the tick, never from inside a statement or a close. An ask whose turn
+-- is over before its talk could open is dropped as one that opened too late
+-- is: nothing went out, and the next turn asks again. A rival that still owes
+-- an answer (`turnHold`), or an opening talk of this turn that never opened,
+-- keeps the screen too.
+CivvisTrade.nextTalk = function()
+	local trade = CivvisTrade;
+	local subject, first;
+	local turn, pid = Game.GetCurrentGameTurn(), Game.GetLocalPlayer();
+	local up = trade.turnHold or trade.visitUp(turn);
+	for other, session in pairs(trade.sessions) do
+		local live = session.turn == turn and not session.end_turn_hold_expired;
+		if not session.in_line then
+			up = up or session.turn == turn;
+		elseif not live or session.asker ~= pid or not trade.canAskInLine(pid, other, session, turn) then
+			trade.sessions[other] = nil;
+			-- The turn it was asked on: `civvis_orders` finds the ask by it.
+			trade.leaveUnasked(session, other, session.turn);
+		elseif not first or session.in_line < first.in_line then
+			subject, first = other, session;
+		end
+	end
+	if first and not up then
+		first.in_line, first.opened_at = nil, first.since or try(CivvisClock.now);
+		trade.openTalk(pid, subject, first, turn);
+	end
 end;
 
 -- Whether a deal session we opened with `subject` this turn, of `kind` when
@@ -18554,13 +18657,13 @@ CivvisTrade.close = function(pid, subject, why, already_closed, detail)
 	local trade = CivvisTrade;
 	local session = trade.sessions[subject];
 	trade.sessions[subject] = nil;
-	trade.screenFreeAt = try(function() return CivvisClock.now(); end, nil);
+	trade.screenFreeAt = try(CivvisClock.now);
 	if not already_closed and session ~= nil and session.sessionID ~= nil then
 		pcall(function() DiplomacyManager.CloseSession(session.sessionID); end);
 	end
 	pcall(function() LuaEvents.CivvisDealSession(subject, false, 0); end);
 	local payload = {
-		turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
+		turn = try(Game and Game.GetCurrentGameTurn, -1),
 		target = subject, phase = "closed", why = why,
 		kind = session and session.kind or nil,
 	};
@@ -18787,7 +18890,7 @@ CivvisTrade.favorMarketTick = function()
 		end
 		market.target = nil;
 	end
-	local now = try(function() return CivvisClock.now(); end, nil);
+	local now = try(CivvisClock.now);
 	if market.committing or trade.disabled or type(now) ~= "number" or now >= market.until_at
 			or trade.inCongress()
 			or not try(function() return trade.ownsTurn(market); end, false)
@@ -18837,7 +18940,7 @@ CivvisTrade.favorMarketStart = function(pid, turn, kind, first, others, amount, 
 	local trade = CivvisTrade;
 	if cfg.DealSessions == false or cfg.DealSessions == "peace" or trade.disabled
 			or (not luxury and DealItemTypes.FAVOR == nil) then return nil; end -- Single-rival fallback.
-	local now = try(function() return CivvisClock.now(); end, nil);
+	local now = try(CivvisClock.now);
 	if type(now) ~= "number" then return nil; end
 	if trade.favorMarket ~= nil or next(trade.sessions) ~= nil or trade.turnHold ~= nil then return false; end
 	if next(trade.pending) ~= nil then return nil; end -- Let the targeted arm expire its own ask.
@@ -18930,7 +19033,7 @@ end;
 CivvisTrade.settlePeace = function(pid, subject, why, already_closed)
 	local atWar = CivvisTrade.peaceAtWar(pid, subject);
 	local enacted = atWar == false;
-	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	local turn = try(Game and Game.GetCurrentGameTurn, -1);
 	emit("peace_result", {
 		turn = turn, target = subject, accepted = true, enacted = enacted,
 		at_war = atWar, reason = why,
@@ -18944,9 +19047,9 @@ end;
 -- tick and turn-begin hooks call this, so the hot path pays no diplomacy query.
 CivvisTrade.pollPeace = function()
 	local trade = CivvisTrade;
-	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
+	local pid = try(Game and Game.GetLocalPlayer, -1);
 	if pid == nil or pid < 0 then return; end
-	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	local turn = try(Game and Game.GetCurrentGameTurn, -1);
 	local pending = {};
 	for subject, session in pairs(trade.sessions) do
 		if session.peace_pending ~= nil then
@@ -18989,10 +19092,11 @@ CivvisTrade.abandon = function(subject, why)
 	local session = trade.sessions[subject];
 	if session == nil then return false; end
 	trade.sessions[subject] = nil;
+	trade.screenFreeAt = try(CivvisClock.now);
 	trade.pending[subject] = nil;
 	trade.unanswered = trade.unanswered + 1;
 	pcall(function() LuaEvents.CivvisDealSession(subject, false, 0); end);
-	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	local turn = try(Game and Game.GetCurrentGameTurn, -1);
 	-- `queued` is whether a rival's session to us is waiting behind this one
 	-- (the shipped HasNextQueuedSession, DiplomacyActionView.lua:2469): the
 	-- state every observed pending-deal freeze was left in.
@@ -19045,7 +19149,7 @@ CivvisRivalWars = function(pid, otherId)
 	local theirs = try(function() return Players[otherId]:GetDiplomacy(); end);
 	if mine == nil or theirs == nil then return nil; end
 	local wars = {};
-	for _, id in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {}) or {}) do
+	for _, id in ipairs(try(PlayerManager and PlayerManager.GetAliveMajorIDs, {}) or {}) do
 		local third = tonumber(id);
 		if third ~= nil and third ~= pid and third ~= otherId
 				and try(function() return mine:HasMet(third); end, false)
@@ -19087,7 +19191,7 @@ CivvisAllianceCultureRacer = function(subject, config)
 	end, 0)) or 0;
 	if tourists <= 0 then return false; end
 	local bar = 0;
-	for _, other in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {}) or {}) do
+	for _, other in ipairs(try(PlayerManager and PlayerManager.GetAliveMajorIDs, {}) or {}) do
 		local id = tonumber(other);
 		if id ~= nil and id ~= subject then
 			local domestic = tonumber(try(function()
@@ -19230,7 +19334,7 @@ CivvisTrade.putQuestion = function(pid, other, session, sessionID, turn)
 		end, nil);
 	end
 	session.sent = true;
-	session.reply_at = try(function() return CivvisClock.now(); end, nil);
+	session.reply_at = try(CivvisClock.now);
 	session.end_turn_hold_expired = nil;
 	session.end_turn_hold_reported = nil;
 	-- ★★★★ THE ANSWER IS WAITED FOR, NOT TIMED OUT. The rival evaluates
@@ -19292,6 +19396,7 @@ end;
 CivvisTrade.askDeferred = function()
 	local trade = CivvisTrade;
 	if trade.waitingForVisit then trade.checkVisits(true); end
+	if next(trade.sessions) then CivvisK.guard(trade.nextTalk); end
 	if cfg.DealAskOnTick ~= true then return; end
 	local waiting = {};
 	for other, session in pairs(trade.sessions) do
@@ -19300,21 +19405,16 @@ CivvisTrade.askDeferred = function()
 		end
 	end
 	if #waiting == 0 then return; end
-	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
+	local pid = try(Game and Game.GetLocalPlayer, -1);
 	if pid == nil or pid < 0 then return; end
-	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	local turn = try(Game and Game.GetCurrentGameTurn, -1);
 	for _, entry in ipairs(waiting) do
 		local other, session = entry.other, entry.session;
 		local wait = session.ask_on_tick;
 		session.ask_on_tick = nil;
 		if trade.sessions[other] == session and not session.sent then
 			if session.end_turn_hold_expired or wait.turn ~= turn then
-				session.sent = true;
-				session.unasked = { turn = turn };
-				CivvisTrade.restoreAskMarker(session.kind, other);
-				emit("deal_session", { turn = turn, target = other, kind = session.kind,
-					action = session.action, session = wait.session or -1, phase = "unasked",
-					why = "opened_after_end_turn" });
+				trade.leaveUnasked(session, other, turn, wait.session);
 				if wait.acknowledged then CivvisTrade.close(pid, other, "opened_after_end_turn"); end
 			elseif not CivvisTrade.cashBidLapsed(pid, other) then
 				CivvisTrade.putQuestion(pid, other, session, wait.session, turn);
@@ -19531,13 +19631,13 @@ end;
 -- question; the rival's carries the verdict. Bare global for the offline
 -- regression (`deal_session_test.lua`).
 CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
-	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
+	local trade = CivvisTrade;
+	local pid = try(Game and Game.GetLocalPlayer, -1);
 	if pid == nil or pid < 0 or (fromPlayer ~= pid and toPlayer ~= pid) then return; end
 	local other = (fromPlayer == pid) and toPlayer or fromPlayer;
-	local trade = CivvisTrade;
-	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	local turn = try(Game and Game.GetCurrentGameTurn, -1);
 	-- DiplomacyActionView.lua:2745-2775 selects the active session here.
-	-- Incoming offers can reach us without an entry in our own ask ledger.
+	-- Incoming offers can reach the seat without an entry in its ask ledger.
 	if type(kVariants) == "table" and kVariants.SessionID ~= nil then
 		trade.delivered = { id = kVariants.SessionID, pid = pid, other = other, turn = turn };
 		local visit = trade.visits[other];
@@ -19547,17 +19647,19 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 		end
 	end
 	trade.missionStatement(pid, other, kVariants);
-	-- The rival whose answer we are holding the turn for has spoken.
+	-- The rival whose answer holds the turn has spoken.
 	local hold = trade.turnHold;
 	if hold ~= nil and fromPlayer == hold.target then
 		trade.turnHold = nil;
+		trade.screenFreeAt = try(CivvisClock.now);
 		emit("deal_turn_hold", { turn = hold.turn, target = hold.target,
 			phase = "released", why = "rival_spoke" });
 		-- Not from inside this dispatch: the end turn's next check withdraws.
 		trade.withdrawLater(hold, "rival_spoke");
 	end
 	local session = trade.sessions[other];
-	if session == nil then return; end
+	-- CIVVIS's talk has not opened while it stands in line: this talk is the rival's own.
+	if session == nil or session.in_line then return; end
 	-- Firaxis dispatches by StatementType and separates a MAKE_DEAL opening
 	-- acknowledgement from evaluation (DiplomacyActionView.lua:2547-2559,
 	-- 2757-2761). A greeting or another session must not consume this offer.
@@ -19608,12 +19710,7 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 		-- in 90 (one of them accepted), and none in the 223 turns after they
 		-- were closed as well (issue #9425).
 		if session.end_turn_hold_expired then
-			session.sent = true;
-			session.unasked = { turn = turn };
-			CivvisTrade.restoreAskMarker(session.kind, other);
-			emit("deal_session", { turn = turn, target = other, kind = session.kind,
-				action = session.action, session = sessionID or -1, phase = "unasked",
-				why = "opened_after_end_turn" });
+			trade.leaveUnasked(session, other, turn, sessionID);
 			if fromPlayer == other then
 				CivvisTrade.close(pid, other, "opened_after_end_turn");
 			end
@@ -19914,8 +20011,9 @@ CivvisOnDealSessionClosed = function(sessionID)
 		CivvisTrade.delivered = nil;
 	end
 	for subject, session in pairs(CivvisTrade.sessions) do
-		if session.sessionID == sessionID or (session.sessionID == nil and sessionID == nil) then
-			local pid = try(function() return Game.GetLocalPlayer(); end, -1);
+		if not session.in_line
+				and (session.sessionID == sessionID or (session.sessionID == nil and sessionID == nil)) then
+			local pid = try(Game and Game.GetLocalPlayer, -1);
 			if session.favor_quote_answered then
 				CivvisTrade.close(pid, subject, "favor_market_answered", true);
 			elseif session.peace_pending ~= nil then
@@ -20112,7 +20210,7 @@ CivvisTrade.seatHeard = function(fromPlayer, toPlayer, action)
 			if v == action then name = key; end
 		end
 		CivvisTrade.seat.heard[fromPlayer] = { action = name,
-			turn = try(function() return Game.GetCurrentGameTurn(); end, -1) };
+			turn = try(Game and Game.GetCurrentGameTurn, -1) };
 	end);
 end;
 CivvisTrade.SEAT_OUTCOME = { ACCEPTED = "accepted", REJECTED = "rejected",
@@ -20816,7 +20914,7 @@ CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
 		PROPOSE = "PROPOSED", WITHDRAW = "CLOSED" })[action];
 	trade.sessions[other] = { kind = "hotseat", action = send, verb = action, id = id,
 		answers = answers, round = round, give = give, get = get, turn = turn, sent = false,
-		opened_at = try(function() return CivvisClock.now(); end, nil) };
+		opened_at = try(CivvisClock.now) };
 	pcall(function() LuaEvents.CivvisDealSession(other, true, cfg.DealSessionHoldSeconds or 4); end);
 	local ok = CivvisK.attempt(function() DiplomacyManager.RequestSession(pid, other, "MAKE_DEAL"); end);
 	if not ok then
@@ -20871,7 +20969,7 @@ end;
 CivvisTrade.agreementBySeat = function(pid, other, turn, invitation)
 	local session = { kind = "hotseat", action = "PROPOSED", round = 1,
 		verb = invitation and "JOINT_WAR" or "PEACE", invitation = invitation,
-		turn = turn, sent = false, opened_at = try(function() return CivvisClock.now(); end, nil) };
+		turn = turn, sent = false, opened_at = try(CivvisClock.now) };
 	CivvisTrade.sessions[other] = session;
 	pcall(function() LuaEvents.CivvisDealSession(other, true, cfg.DealSessionHoldSeconds or 4); end);
 	emit("deal_session", { turn = turn, target = other, kind = "hotseat", action = "PROPOSED",
@@ -20934,7 +21032,7 @@ end;
 -- chunk-local limit.
 CivvisFellowSeat = function(other)
 	if cfg.Hotseat ~= true or cfg.HotseatFellowSeats == false then return nil; end
-	local own = try(function() return Game.GetLocalPlayer(); end, nil);
+	local own = try(Game and Game.GetLocalPlayer, nil);
 	other = tonumber(other);
 	if other == nil or other == own then return nil; end
 	for _, seat in ipairs(cfg.HotseatSeats or {}) do
@@ -21881,7 +21979,7 @@ CivvisTrade.seatSend = function(pid, other, session, sessionID, turn)
 	end
 	-- `held_ms`: from the session's request to this send, real seconds
 	-- (`CivvisClock`), the part of the seat's turn the deal took.
-	local now = try(function() return CivvisClock.now(); end, nil);
+	local now = try(CivvisClock.now);
 	local heldMs = (type(now) == "number" and type(session.opened_at) == "number"
 		and now >= session.opened_at) and math.floor((now - session.opened_at) * 1000 + 0.5) or nil;
 	emit("deal_answer", { turn = turn, to = other, to_kind = CivvisTrade.seatKind(other),
@@ -22253,9 +22351,9 @@ CivvisTrade.missionHolds = function(turn)
 end;
 
 CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
-	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
+	local pid = try(Game and Game.GetLocalPlayer, -1);
 	if pid == nil or pid < 0 or toPlayer ~= pid or fromPlayer == nil then return; end
-	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	local turn = try(Game and Game.GetCurrentGameTurn, -1);
 	local trade = CivvisTrade;
 	local pending = trade.pending[fromPlayer];
 	if pending and pending.market then return; end -- Session statement owns the verdict.
@@ -22514,7 +22612,7 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 		-- Renew the timeout without changing which turn's purchase this answers.
 		pending.asked_turn = pending.turn;
 		pending.turn = turn;
-		activeSession.reply_at = try(function() return CivvisClock.now(); end, nil);
+		activeSession.reply_at = try(CivvisClock.now);
 		activeSession.end_turn_hold_expired = nil;
 		activeSession.end_turn_hold_reported = nil;
 		CivvisK.guard(function()
@@ -23438,9 +23536,9 @@ CivvisLedger.onCombatVisBegin = function(kVisData)
 	local defender = try(function() return kVisData[CombatVisType.DEFENDER]; end);
 	local key = CivvisLedger.componentKey(attacker);
 	if key == nil then return; end
-	local pid = tonumber(try(function() return Game.GetLocalPlayer(); end, -1)) or -1;
+	local pid = tonumber(try(Game and Game.GetLocalPlayer, -1)) or -1;
 	CivvisLedger.open[key] = {
-		turn = tonumber(try(function() return Game.GetCurrentGameTurn(); end, -1)) or -1,
+		turn = tonumber(try(Game and Game.GetCurrentGameTurn, -1)) or -1,
 		-- G90: the AI phase grew ~0.5 s per combat in its window (2.0 s with
 		-- none, 5.5 s with 6+). How long each visualization holds, and whether
 		-- it ran in our turn or the AI's, says whether that time is the combat
@@ -23483,7 +23581,7 @@ CivvisLedger.onCombatVisEnd = function(kVisData)
 		CivvisFrames.finishStrikeCombat(combat.attacker.player, combat.attacker.id,
 			combat.turn, combat.defender.x, combat.defender.y, combat.defender, defenderKilled);
 	end
-	local pid = tonumber(try(function() return Game.GetLocalPlayer(); end, -1)) or -1;
+	local pid = tonumber(try(Game and Game.GetLocalPlayer, -1)) or -1;
 	if CivvisFrames ~= nil and combat.our_turn == true
 			and combat.attacker ~= nil and combat.attacker.unresolved == true then
 		CivvisFrames.finishAnonymousCombat(pid, combat.turn);
@@ -23568,13 +23666,13 @@ CivvisLedger.expectChange = function(unitId, cause)
 	if unitId == nil then return; end
 	CivvisLedger.expected_change[tostring(unitId)] = cause ~= nil and {
 		cause = cause,
-		turn = tonumber(try(function() return Game.GetCurrentGameTurn(); end, -1)) or -1,
+		turn = tonumber(try(Game and Game.GetCurrentGameTurn, -1)) or -1,
 	} or nil;
 end;
 
 CivvisLedger.onUnitRemoved = function(player, unitId)
-	local pid = tonumber(try(function() return Game.GetLocalPlayer(); end, -1)) or -1;
-	local turn = tonumber(try(function() return Game.GetCurrentGameTurn(); end, -1)) or -1;
+	local pid = tonumber(try(Game and Game.GetLocalPlayer, -1)) or -1;
+	local turn = tonumber(try(Game and Game.GetCurrentGameTurn, -1)) or -1;
 	CivvisLedger.condemnRemoved(player, unitId, turn);
 	if tonumber(player) ~= pid then return; end
 	local key = tostring(unitId);
@@ -23606,14 +23704,14 @@ end;
 -- founding a city — 24 settlers went to the barbarians in ten runs on
 -- 2026-08-28 and no ledger column could tell. This line names the captor.
 CivvisLedger.onUnitCaptured = function(currentUnitOwner, unitId, owningPlayer, capturingPlayer)
-	local pid = tonumber(try(function() return Game.GetLocalPlayer(); end, -1)) or -1;
+	local pid = tonumber(try(Game and Game.GetLocalPlayer, -1)) or -1;
 	if tonumber(currentUnitOwner) ~= pid then return; end
 	local captor = tonumber(capturingPlayer);
 	local barbarian = captor ~= nil and try(function()
 		return Players[captor]:IsBarbarian() == true;
 	end, false) == true;
 	emit("unit_captured", {
-		turn = tonumber(try(function() return Game.GetCurrentGameTurn(); end, -1)) or -1,
+		turn = tonumber(try(Game and Game.GetCurrentGameTurn, -1)) or -1,
 		unit = tonumber(unitId), unit_kind = CivvisLedger.kinds[tostring(unitId)],
 		owner = tonumber(currentUnitOwner), original_owner = tonumber(owningPlayer),
 		captor = captor, captor_is_barbarian = barbarian,
@@ -23718,7 +23816,7 @@ CivvisLedger.spyMissionRow = function(player, missionId, mission, pid)
 	local escape = CivvisLedger.spyResultName(mission.EscapeResult);
 	local succeeded, fate = CivvisLedger.spyOutcome(op, initial, escape);
 	local row = {
-		turn = tonumber(try(function() return Game.GetCurrentGameTurn(); end, -1)) or -1,
+		turn = tonumber(try(Game and Game.GetCurrentGameTurn, -1)) or -1,
 		completion_turn = CivvisK.turnHere(tonumber(mission.CompletionTurn)),
 		player = tonumber(player), mission_id = tonumber(missionId),
 		ours = tonumber(player) == pid,
@@ -23753,7 +23851,7 @@ end;
 CivvisLedger.noteSpyMission = function(player, missionId, late)
 	local key = tostring(player) .. ":" .. tostring(missionId);
 	if CivvisLedger.spy.done[key] then return true; end
-	local pid = tonumber(try(function() return Game.GetLocalPlayer(); end, -1)) or -1;
+	local pid = tonumber(try(Game and Game.GetLocalPlayer, -1)) or -1;
 	local mission = Players[player]:GetDiplomacy():GetMission(player, missionId);
 	if type(mission) ~= "table" then return false; end
 	local row = CivvisLedger.spyMissionRow(player, missionId, mission, pid);
@@ -23799,7 +23897,7 @@ end;
 -- source coordinate it is not a legal-action comparison. The Rust audit marks
 -- that absence as uncomparable instead of inventing a path.
 CivvisLedger.onUnitMoved = function(player, unitId, x, y, locallyVisible, stateChange)
-	local pid = tonumber(try(function() return Game.GetLocalPlayer(); end, -1)) or -1;
+	local pid = tonumber(try(Game and Game.GetLocalPlayer, -1)) or -1;
 	if tonumber(player) ~= pid then return; end
 	local id = tonumber(unitId);
 	local toX, toY = tonumber(x), tonumber(y);
@@ -23818,7 +23916,7 @@ CivvisLedger.onUnitMoved = function(player, unitId, x, y, locallyVisible, stateC
 		end, false);
 	end
 	emit("host_move", {
-		turn = tonumber(try(function() return Game.GetCurrentGameTurn(); end, -1)) or -1,
+		turn = tonumber(try(Game and Game.GetCurrentGameTurn, -1)) or -1,
 		unit = id, unit_kind = CivvisLedger.kinds[key],
 		from_x = from.x, from_y = from.y, x = toX, y = toY,
 		locally_visible = locallyVisible == true,
@@ -23827,10 +23925,10 @@ CivvisLedger.onUnitMoved = function(player, unitId, x, y, locallyVisible, stateC
 end;
 
 CivvisLedger.onCityOccupationChanged = function(player, cityId)
-	local pid = tonumber(try(function() return Game.GetLocalPlayer(); end, -1)) or -1;
+	local pid = tonumber(try(Game and Game.GetLocalPlayer, -1)) or -1;
 	local city = try(function() return CityManager.GetCity(player, cityId); end);
 	emit("city_occupation", {
-		turn = tonumber(try(function() return Game.GetCurrentGameTurn(); end, -1)) or -1,
+		turn = tonumber(try(Game and Game.GetCurrentGameTurn, -1)) or -1,
 		player = tonumber(player), city = tonumber(cityId),
 		name = try(function() return city:GetName(); end, nil),
 		original_owner = try(function() return city:GetOriginalOwner(); end, nil),
@@ -24004,7 +24102,10 @@ CivvisTrade.visit = function(pid, subject, statement, turn)
 	local trade = CivvisTrade;
 	local prior = trade.visits[subject];
 	local track = trade.tradesOnTick() and (not prior or prior.turn ~= turn);
-	if track then trade.visits[subject] = { pid = pid, turn = turn, statement = statement }; end
+	if track then
+		trade.visits[subject] = { pid = pid, turn = turn, statement = statement,
+			began = try(CivvisClock.now) };
+	end
 	local ok = CivvisK.attempt(function()
 		DiplomacyManager.RequestSession(pid, subject, statement);
 	end);
@@ -24859,6 +24960,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		-- `DiplomacyManager.CloseSession`). Close ours, leave a rival's to the
 		-- closers, and defer unmarked so the next frame asks again.
 		if major then
+			local queued = CivvisTrade.sessions[subject];
+			if queued ~= nil and queued.in_line and "peace" ~= queued.kind then
+				CivvisTrade.sessions[subject] = nil;
+				CivvisTrade.leaveUnasked(queued, subject, queued.turn);
+			end
 			local openSession = try(function()
 				return DiplomacyManager.FindOpenSessionID(pid, subject);
 			end, nil);
@@ -25204,9 +25310,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 					step = "friendship", submitted = ok and true or false, reason = friendWhy });
 				return ok, friendWhy;
 			end
-			local ok = CivvisK.attempt(function()
-				DiplomacyManager.RequestSession(pid, subject, "DECLARE_FRIEND");
-			end);
+			local ok = CivvisTrade.visit(pid, subject, "DECLARE_FRIEND", turn);
 			if ok then peaceAsked["DECLARE_FRIEND" .. subject] = turn; end
 			emit("alliance_request", { turn = turn, target = subject, alliance = verb,
 				step = "friendship", submitted = ok });
@@ -25414,7 +25518,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			return false, "sell_not_major";
 		end
 		local trade = CivvisTrade;
-		if trade.awaitsAnswer(pid, subject, turn) then return false, "sell_pending"; end
+		if trade.awaitsAnswer(pid, subject, turn) or trade.sessionThisTurn(subject, turn) then
+			return false, "sell_pending";
+		end
 		if try(function() return DealManager.HasPendingDeal(pid, subject); end, false) then
 			return false, "sell_host_pending";
 		end
@@ -25732,7 +25838,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			return false, "buy_already_open";
 		end
 		local trade = CivvisTrade;
-		if trade.awaitsAnswer(pid, subject, turn) then return false, "buy_pending"; end
+		if trade.awaitsAnswer(pid, subject, turn) or trade.sessionThisTurn(subject, turn) then
+			return false, "buy_pending";
+		end
 		if try(function() return DealManager.HasPendingDeal(pid, subject); end, false) then
 			return false, "buy_host_pending";
 		end
@@ -26163,6 +26271,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 
 		local slots = try(function() return culture:GetNumPolicySlots(); end, 0) or 0;
 		if #desired > slots then return false, "policy_deck_too_large"; end
+		-- In Dramatic Ages a golden card goes in with it (CivvisSoloSeat.lua). A deferral
+		-- still names the deck as the planner ordered it, for it looks for that one.
+		local ordered, golden = desiredNames, cfg.SoloEmbedded == true and CivvisSolo.golden or nil;
+		if golden and not row.confirmHeld then
+			desired, desiredNames = golden.deck(player, culture, desired, desiredNames);
+		end
 		local signature = table.concat(desiredNames, ",");
 		local samePlan = CivvisPolicy.signature == signature;
 		CivvisPolicy.signature = signature;
@@ -26267,6 +26381,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			-- same-turn frame/replan requests otherwise race the first transaction;
 			-- a later export, not another pcall, is the useful feedback signal.
 			CivvisPolicy.attempt_turn = turn;
+			if golden and golden.wanted then golden.tries = golden.tries + 1; end
 			local ok, result = pcall(function()
 				return culture:RequestPolicyChanges(clearList, addList);
 			end);
@@ -26292,7 +26407,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		if exactDeck() and not carriedOver then return true, "policy_deck_already_applied"; end
 		if CivvisPolicy.attempt_turn == turn then
 			emit("policy_deck_deferred", {
-				turn = turn, desired = desiredNames,
+				turn = turn, desired = ordered,
 				why = "same_turn_transaction_in_flight",
 			});
 			return false, "policy_deck_same_turn";
@@ -26300,7 +26415,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		local allowed, why, observed = CivvisPolicy.changeWindow(culture);
 		if not allowed then
 			emit("policy_deck_deferred", {
-				turn = turn, desired = desiredNames, why = why,
+				turn = turn, desired = ordered, why = why,
 				observation = observed,
 			});
 			return false, why;
@@ -28965,7 +29080,7 @@ CivvisTrade.checkVisits = function(tick)
 						ok, why = false, "throw";
 					elseif ok and trade.sessions[subject] then
 						-- Do not give an opening another three seconds after the visit.
-						trade.sessions[subject].opened_at = visit.at;
+						trade.sessions[subject].since = visit.at;
 					end
 				end
 				emit("trade_after_visit", { turn = visit.turn, target = subject,
@@ -30071,7 +30186,7 @@ end
 -- `WorldReligionGuard = false`. Bare globals: the chunk is at the register cap.
 CivvisReligionMajorityCounts = function()
 	local counts = {};
-	for _, id in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {}) or {}) do
+	for _, id in ipairs(try(PlayerManager and PlayerManager.GetAliveMajorIDs, {}) or {}) do
 		local p = Players[id];
 		local cities = p and try(function() return p:GetCities(); end);
 		if cities ~= nil then
@@ -36022,7 +36137,7 @@ end;
 -- UnitOperationDeactivated): the next action need not wait out the walk.
 CivvisPace.settle = function(player, unitId)
 	if not CivvisPace.on then return; end
-	local pid = tonumber(try(function() return Game.GetLocalPlayer(); end, -1));
+	local pid = tonumber(try(Game and Game.GetLocalPlayer, -1));
 	if tonumber(player) ~= pid then return; end
 	CivvisPace.settled[tonumber(unitId) or -1] = true;
 end;
@@ -39221,7 +39336,7 @@ CivvisFrames.contactWaits = function(pid)
 			or CivvisTrade.sessionThisTurn(contact.subject, contact.turn, "borders"))) then
 		return false;
 	end
-	local now = try(function() return CivvisClock.now(); end, nil);
+	local now = try(CivvisClock.now);
 	contact.since = contact.since or now;
 	contact.polls = contact.polls + 1;
 	-- Between two rivals of Single Player there is no scene and nobody to close one.
@@ -40492,7 +40607,6 @@ local function applyOrders(player, pid, turn, rows)
 		CivvisK.guard(function() CivvisTrade.aiDealCheck(pid, turn); end);
 		CivvisK.guard(function() CivvisTrade.clearOldHaggles(player, pid, turn); end);
 	end
-	if cfg.SoloEmbedded == true and CivvisSolo.dropPaths then CivvisSolo.dropPaths(pid); end
 	-- An order planned ahead that no longer fits asks for another look.
 	if CivvisFrames.foreseen and (awaiting.frame or 0) == 0 then
 		CivvisFrames.news = CivvisFrames.news or CivvisSolo.leftOpen(player, rows, refused, turn, refusedByKind);
@@ -41048,7 +41162,7 @@ local function beginTurn(player, pid, turn)
 			envoyTally.wc_rival_block_new = rivalBlock;
 		end
 		local dvp = {};
-		for _, other in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
+		for _, other in ipairs(try(PlayerManager and PlayerManager.GetAliveMajorIDs, {})) do
 			local id = tonumber(other);
 			if id ~= nil then
 				dvp[#dvp + 1] = { player = id, points = tonumber(try(function()
@@ -41771,7 +41885,7 @@ end;
 
 CivvisQueue.onLocalTurnEnd = function()
 	local w = CivvisQueue.endTurnWait;
-	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	local turn = try(Game and Game.GetCurrentGameTurn, -1);
 	CivvisQueue.parkingClosedTurn = turn;
 	CivvisQueue.congressHandoffTurn = nil;
 	if cfg.CivvisDecides then
@@ -41844,7 +41958,7 @@ CivvisQueue.checkAiPhaseStall = function()
 			or (cfg.Hotseat == true and w.stall_reported) then
 		return false;
 	end
-	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	local turn = try(Game and Game.GetCurrentGameTurn, -1);
 	if turn ~= w.turn then return false; end
 	local now = CivvisClock.now();
 	if type(now) ~= "number" or now ~= now or now < w.ended_at then return false; end
@@ -41857,7 +41971,7 @@ CivvisQueue.checkAiPhaseStall = function()
 	if not w.stall_reported and idle < limit and (cfg.Hotseat == true
 			or now - (w.checked_at or w.ended_at) < 5) then return false; end
 	w.checked_at = now;
-	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
+	local pid = try(Game and Game.GetLocalPlayer, -1);
 	local active = {};
 	for _, p in ipairs(try(function() return PlayerManager.GetAliveIDs(); end, {}) or {}) do
 		if try(function() return Players[p]:IsTurnActive(); end, false) == true then
@@ -41878,7 +41992,7 @@ CivvisQueue.checkAiPhaseStall = function()
 	w.stall_count = (w.stall_count or 0) + 1;
 	w.stall_reported = w.stall_count;
 	local sessions = {};
-	for _, p in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {}) or {}) do
+	for _, p in ipairs(try(PlayerManager and PlayerManager.GetAliveMajorIDs, {}) or {}) do
 		if p ~= pid then
 			local id = try(function() return DiplomacyManager.FindOpenSessionID(pid, p); end, nil);
 			if type(id) == "number" then sessions[#sessions + 1] = { with = p, session = id }; end
@@ -42129,14 +42243,13 @@ end;
 -- 3 s those same holds are 556 s. A session that opens after the release is
 -- closed and asked again next turn (see "CLOSED, NOT ASKED").
 --
--- ★ A PEACE OFFER'S THREE SECONDS START WHEN THE SCREEN IS FREE. All of a
--- turn's offers open together and wait for one leader screen, so the first
--- talk used up the time of the rest. Live 2026-12-28 and 29 (30 Deity games),
--- the first offer of a turn went unheard 13 times in 159 and a later one 54
--- times in 56: in civvis-t12-20261229T012213Z Germany did not hear one from
--- turn 159 to 171, behind a Macedon that never agreed. The 22 later offers
--- that were heard went out within 1.8 s of the talk before them. An enemy
--- that hears its first offer of a war accepts 63 times in 146.
+-- ★ AN ASK IN LINE HAS ITS THREE SECONDS FROM WHEN THE SCREEN IS FREE
+-- (`CivvisTrade.nextTalk`): the talks before it do not use up its time. Until
+-- 2027-01-02 all of a turn's offers opened together. Live 2026-12-28 and 29
+-- (30 Deity games), the first peace offer of a turn went unheard 13 times in
+-- 159 and a later one 54 times in 56: in civvis-t12-20261229T012213Z Germany
+-- did not hear one from turn 159 to 171, behind a Macedon that never agreed.
+-- An enemy that hears its first offer of a war accepts 63 times in 146.
 CivvisTrade.OPENING_HOLD_SECONDS = 3;
 CivvisTrade.holdSeconds = function(opening)
 	local limit = tonumber(cfg.DealAnswerHoldSeconds) or 30;
@@ -42160,49 +42273,72 @@ CivvisTrade.holdsEndTurn = function(turn)
 	-- Native 20261108T084123Z t147 forced EndTurn between a queued opening
 	-- and its answer. The abandoned-ask hold below did not cover that gap.
 	-- The talk on the screen first: nothing queued behind it runs out of time
-	-- while its answer is awaited.
+	-- while its answer or an abandoned ask's `turnHold` is awaited, and if an
+	-- active opening never opened, the line behind it lets go with it.
+	local jammed = false;
 	for _, opening in ipairs({ false, true }) do
 		for subject, session in pairs(CivvisTrade.sessions) do
 			local at = session.reply_at or session.opened_at;
-			if session.turn == turn and type(at) == "number" and opening == (session.reply_at == nil)
-					and not session.end_turn_hold_expired then
-				local now = CivvisClock.now();
-				local free = CivvisTrade.screenFreeAt;
-				if opening and session.kind == "peace" and type(free) == "number" and free > at then
-					at = free;
-				end
-				if type(now) == "number" and now >= at and now - at < CivvisTrade.holdSeconds(opening) then
-					if not session.end_turn_hold_reported then
-						session.end_turn_hold_reported = true;
-						emit("deal_active_hold", { turn = turn, target = subject, phase = "holding" });
+			if session.turn == turn and not session.in_line and type(at) == "number"
+					and opening == (session.reply_at == nil) then
+				if not session.end_turn_hold_expired then
+					local now = CivvisClock.now();
+					if type(now) == "number" and now >= at and now - at < CivvisTrade.holdSeconds(opening) then
+						if not session.end_turn_hold_reported then
+							session.end_turn_hold_reported = true;
+							emit("deal_active_hold", { turn = turn, target = subject, phase = "holding" });
+						end
+						return true;
 					end
-					return true;
+					session.end_turn_hold_expired = true;
+					emit("deal_active_hold", { turn = turn, target = subject,
+						phase = "released", why = opening and "opening_unasked" or "expired_or_clock" });
 				end
-				session.end_turn_hold_expired = true;
-				emit("deal_active_hold", { turn = turn, target = subject,
-					phase = "released", why = opening and "opening_unasked" or "expired_or_clock" });
+				if opening then jammed = true; end
 			end
 		end
 	end
 	local hold = CivvisTrade.turnHold;
-	-- Off (the default), `withdrawUnanswered` has nothing queued: false.
-	if hold == nil then return CivvisTrade.withdrawUnanswered(turn); end
-	local now = CivvisClock.now();
-	local limit = tonumber(cfg.DealAnswerHoldSeconds) or 30;
-	if hold.turn ~= turn or type(now) ~= "number" or type(hold.at) ~= "number"
-			or now < hold.at or now - hold.at >= limit then
+	if hold ~= nil then
+		local now = CivvisClock.now();
+		local limit = tonumber(cfg.DealAnswerHoldSeconds) or 30;
+		if hold.turn == turn and type(now) == "number" and type(hold.at) == "number"
+				and now >= hold.at and now - hold.at < limit then
+			if not hold.reported then
+				hold.reported = true;
+				emit("deal_turn_hold", { turn = turn, target = hold.target, phase = "holding" });
+			end
+			return true;
+		end
 		CivvisTrade.turnHold = nil;
+		if hold.turn == turn and type(now) == "number" then CivvisTrade.screenFreeAt = now; end
 		local why = hold.turn ~= turn and "turn_over" or "expired";
 		emit("deal_turn_hold", { turn = hold.turn, target = hold.target,
 			phase = "released", why = why });
 		CivvisTrade.withdrawLater(hold, why);
-		return CivvisTrade.withdrawUnanswered(turn);
 	end
-	if not hold.reported then
-		hold.reported = true;
-		emit("deal_turn_hold", { turn = turn, target = hold.target, phase = "holding" });
+	if not jammed and CivvisTrade.visitUp(turn) then return true; end
+	for subject, session in pairs(CivvisTrade.sessions) do
+		local at = session.opened_at;
+		if session.turn == turn and session.in_line and type(at) == "number"
+				and not session.end_turn_hold_expired then
+			local now = CivvisClock.now();
+			local free = CivvisTrade.screenFreeAt;
+			if type(free) == "number" and free > at then at = free; end
+			if not jammed and type(now) == "number" and now >= at
+					and now - at < CivvisTrade.holdSeconds(true) then
+				if not session.end_turn_hold_reported then
+					session.end_turn_hold_reported = true;
+					emit("deal_active_hold", { turn = turn, target = subject, phase = "holding" });
+				end
+				return true;
+			end
+			session.end_turn_hold_expired = true;
+			emit("deal_active_hold", { turn = turn, target = subject,
+				phase = "released", why = "opening_unasked" });
+		end
 	end
-	return true;
+	return CivvisTrade.withdrawUnanswered(turn);
 end;
 
 -- What the engine and the mod hold toward one rival, read only: the stall
@@ -42299,7 +42435,7 @@ CivvisTrade.withdraw = function(hold, turn)
 	-- `ask`, not `kind`: `emit` writes the row's own kind there.
 	local row = { turn = turn, target = subject, ask = hold.kind, action = hold.action,
 		session = hold.session or -1, released = hold.released, asked_turn = hold.turn };
-	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
+	local pid = try(Game and Game.GetLocalPlayer, -1);
 	if hold.turn ~= turn then
 		row.skipped = "turn_over";
 	elseif pid == nil or pid < 0 then
@@ -42410,7 +42546,7 @@ CivvisTrade.answerOrphanSessions = function(turn)
 	end
 	if seen.at ~= nil and now >= seen.at and now - seen.at < 1 then return; end
 	seen.at = now;
-	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
+	local pid = try(Game and Game.GetLocalPlayer, -1);
 	if pid == nil or pid < 0 then return; end
 	-- FindOpenSessionID also lists rivals waiting in the queue. At t106
 	-- three luxury replies arrived together. Refusing the waiting rival
@@ -42418,7 +42554,7 @@ CivvisTrade.answerOrphanSessions = function(turn)
 	-- answer only the session Civ has actually delivered to this seat.
 	local queued = try(function() return DiplomacyManager.HasQueuedSession(pid); end, false);
 	local delivered = trade.delivered;
-	for _, other in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
+	for _, other in ipairs(try(PlayerManager and PlayerManager.GetAliveMajorIDs, {})) do
 		local sessionID = other ~= pid and try(function()
 			return DiplomacyManager.FindOpenSessionID(pid, other);
 		end, nil) or nil;
@@ -42952,7 +43088,11 @@ CivvisPolicy.refreshHeld = function(turn)
 	local culture = player:GetCulture();
 	-- GovernmentScreen.lua:848. With every slot occupied a civic must
 	-- have opened editing, even if the quote happens to be zero.
-	if culture:CivicCompletedThisTurn() ~= true or not CivvisPolicy.changeWindow(culture) then return false; end
+	-- A new era opens it too (b20-modes, t61), and with it a golden card can come on
+	-- offer. The deck held now then goes out once more, and that card with it.
+	local golden = cfg.SoloEmbedded == true and CivvisSolo.golden and CivvisSolo.golden.wants(player, culture);
+	if (not golden and culture:CivicCompletedThisTurn() ~= true)
+			or not CivvisPolicy.changeWindow(culture) then return false; end
 	local government = culture:GetCurrentGovernment();
 	if type(government) ~= "number" or government < 0 then return false; end
 	local pending = CivvisPolicy.government_pending;
@@ -42967,7 +43107,7 @@ CivvisPolicy.refreshHeld = function(turn)
 		if not card or not card.PolicyType then return false; end
 		names[i + 1], current[index] = card.PolicyType, true;
 	end
-	if not CivvisPolicy.carried(pid, culture, government, current, slots) then
+	if not golden and not CivvisPolicy.carried(pid, culture, government, current, slots) then
 		local saved = CivvisPolicy.savedHand;
 		if not saved then return false; end
 		CivvisPolicy.savedHand = false;
@@ -42978,7 +43118,7 @@ CivvisPolicy.refreshHeld = function(turn)
 		last.unbound = unbound;
 	end
 	local ok, reason = applyOrder(player, pid,
-		{ kind = "policy_deck", verb = table.concat(names, ","), confirmHeld = true }, turn);
+		{ kind = "policy_deck", verb = table.concat(names, ","), confirmHeld = not golden }, turn);
 	return ok and reason == "policy_deck";
 end;
 
@@ -43387,7 +43527,7 @@ local function tick()
 			-- useful DVP/score snapshot to the pure selector below.
 			local ownTeam = tonumber(try(function() return Players[pid]:GetTeam(); end, nil));
 			local candidates = {};
-			for _, other in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
+			for _, other in ipairs(try(PlayerManager and PlayerManager.GetAliveMajorIDs, {})) do
 				local otherID = tonumber(other);
 				local otherTeam = otherID ~= nil and tonumber(try(function() return Players[otherID]:GetTeam(); end, nil)) or nil;
 				if otherID ~= nil and otherID ~= pid and (ownTeam == nil or otherTeam == nil or otherTeam ~= ownTeam) then
@@ -44072,7 +44212,7 @@ local function tick()
 		local function castBallot(trigger)
 			local ballotPlayer, ballotPid = localPlayer();
 			if ballotPlayer == nil then return; end
-			local ballotTurn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+			local ballotTurn = try(Game and Game.GetCurrentGameTurn, -1);
 			if envoyTally.ballot_turn == ballotTurn then
 				emit("wc_vote", { turn = ballotTurn, source = trigger, cast = 0, spent = 0,
 				                  why = "already_cast" });
@@ -44122,18 +44262,18 @@ local function tick()
 				Events.WorldCongressStage1.Add(function(playerID)
 					if tonumber(playerID) == pid then
 						emit("wc_vote", {
-							turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
+							turn = try(Game and Game.GetCurrentGameTurn, -1),
 							source = "stage1", cast = 0, spent = 0, why = "awaiting_popup",
 						});
 					end
 				end);
 			end);
-			emit("wc_ballot_hooked", { turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
+			emit("wc_ballot_hooked", { turn = try(Game and Game.GetCurrentGameTurn, -1),
 			                           popup = hookedLua, stage1 = hookedStage });
 		end
 		if not try(function() return player:IsTurnActive(); end, false) then return; end
 
-		local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+		local turn = try(Game and Game.GetCurrentGameTurn, -1);
 		if cfg.CivvisDecides and CivvisQueue.parkingClosedTurn == turn then
 			CivvisQueue.observeCongressHandback(turn, player);
 		end
@@ -44869,9 +45009,9 @@ local function ensureStarted(now)
 	-- ticks is never reached and the controller never starts -- which is
 	-- indistinguishable from a controller that was never loaded.
 	ticks = ticks + 1;
-	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
+	local pid = try(Game and Game.GetLocalPlayer, -1);
 	if pid == nil or pid < 0 then return; end
-	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	local turn = try(Game and Game.GetCurrentGameTurn, -1);
 	if turn == nil or turn < 1 then return; end
 	if not now and ticks < (cfg.StartAfterTicks or 3) then return; end
 	started = true;
@@ -45068,7 +45208,7 @@ local function onLocalPlayerTurnBegin()
 	-- The host can unready and hand back the same numbered turn.
 	local w = CivvisQueue.endTurnWait;
 	if w and w.emitted and cfg.Hotseat ~= true
-			and w.turn == try(function() return Game.GetCurrentGameTurn(); end, -1) then
+			and w.turn == try(Game and Game.GetCurrentGameTurn, -1) then
 		w.ended_at = nil;
 		if w.stall_reported then CivvisQueue.clearAiPhaseStall(w, "handback"); end
 	end
@@ -45108,9 +45248,9 @@ end
 -- turn_retry_settled events in 58 T9 archives followed LocalPlayerTurnEnd.
 -- The existing phase marker also reopens on a same-numbered hand-back.
 CivvisQueue.onUnitSettled = function(player, unitId)
-	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
-	if pid == nil or pid < 0 or player ~= pid then return; end
-	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	local pid = tonumber(try(Game and Game.GetLocalPlayer, -1)) or -1;
+	if pid < 0 or player ~= pid then return; end
+	local turn = tonumber(try(Game and Game.GetCurrentGameTurn, -1)) or -1;
 	if turn >= 0 and CivvisQueue.parkingClosedTurn == turn then return; end
 	local ready = CivvisQueue.noteUnitEvent(pid, player, unitId);
 	local retry = turn >= 0 and CivvisQueue.endTurnRetryTurn == turn;
@@ -45136,7 +45276,7 @@ CivvisQueue.noteUiPulse = function(source, disposition)
 	seen[source][disposition] = true;
 	emit("controller_clock", {
 		source = source, disposition = disposition,
-		turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
+		turn = try(Game and Game.GetCurrentGameTurn, -1),
 	});
 end;
 
@@ -45165,12 +45305,12 @@ CivvisQueue.onUiPulse = function(source)
 		CivvisQueue.lastUiTick = serial;
 		return;
 	end
-	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
-	if pid == nil or pid < 0 then CivvisQueue.noteUiPulse(source, "no_player"); return; end
+	local pid = tonumber(try(Game and Game.GetLocalPlayer, -1)) or -1;
+	if pid < 0 then CivvisQueue.noteUiPulse(source, "no_player"); return; end
 	ensureStarted();
 	emit("controller_wake", {
 		source = source,
-		turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
+		turn = try(Game and Game.GetCurrentGameTurn, -1),
 		active = try(function() return Players[pid]:IsTurnActive(); end, false),
 		frame = awaiting.frame or 0,
 		pending = CivvisQueue.pendingCount(),
@@ -45227,7 +45367,7 @@ CivvisQueue.pulseTickDue = function()
 			or CivvisBoard.hold.pacing then
 		return false;
 	end
-	local turn = tonumber(try(function() return Game.GetCurrentGameTurn(); end, -1)) or -1;
+	local turn = tonumber(try(Game and Game.GetCurrentGameTurn, -1)) or -1;
 	if turn < 0 or try(function() return GameConfiguration.IsPaused(); end, true) ~= false
 			or try(function() return Players[Game.GetLocalPlayer()]:IsTurnActive(); end, false) ~= true then
 		return false;
@@ -45306,14 +45446,14 @@ end;
 
 local function onTeamVictory(team, victoryType, eventID)
 	pcall(CivvisQueue.resetTimescale, "game_over");
-	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
+	local pid = tonumber(try(Game and Game.GetLocalPlayer, -1)) or -1;
 	local ourTeam = try(function()
-		return (pid ~= nil and pid >= 0) and Players[pid]:GetTeam() or -1;
+		return pid >= 0 and Players[pid]:GetTeam() or -1;
 	end, -1);
 	-- TeamVictory can arrive between turns, after the last decision export.
 	-- Capture the post-resolution counters before stopping the controller.
 	local exported, exportError = pcall(function()
-		if pid ~= nil and pid >= 0 and Players[pid] ~= nil then
+		if pid >= 0 and Players[pid] ~= nil then
 			exportState(Players[pid], pid, Game.GetCurrentGameTurn(), 0, "terminal_snapshot");
 		end
 	end);
@@ -45322,7 +45462,7 @@ local function onTeamVictory(team, victoryType, eventID)
 	if cfg.Hotseat == true and not finished then CivvisSeat.victoryStop = true; end
 	finished = true;
 	emit("victory", {
-		turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
+		turn = try(Game and Game.GetCurrentGameTurn, -1),
 		team = team, victory = victoryType,
 		-- The integer is the host's `GameInfo.Victories` index; name it here
 		-- so every outcome row is self-describing without the start-of-game
@@ -45341,7 +45481,7 @@ local function onTeamVictory(team, victoryType, eventID)
 end
 
 local function onPlayerDefeat(player, defeat, eventID)
-	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
+	local pid = try(Game and Game.GetLocalPlayer, -1);
 	if player == pid then
 		finished = true;
 		-- A seat defeated is done, one more turn or not.
@@ -45349,7 +45489,7 @@ local function onPlayerDefeat(player, defeat, eventID)
 		pcall(CivvisQueue.resetTimescale, "defeated");
 	end
 	emit("defeat", {
-		turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
+		turn = try(Game and Game.GetCurrentGameTurn, -1),
 		player = player, defeat = defeat, local_player = pid,
 		ours = (player == pid),
 	});
@@ -45371,8 +45511,8 @@ function CivvisSeat.oneMoreTurn()
 	CivvisSeat.victoryStop = nil;
 	finished = false;
 	emit("one_more_turn", {
-		turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
-		local_player = try(function() return Game.GetLocalPlayer(); end, -1),
+		turn = try(Game and Game.GetCurrentGameTurn, -1),
+		local_player = try(Game and Game.GetLocalPlayer, -1),
 	});
 end
 
@@ -45737,7 +45877,7 @@ end;
 -- from submitting a second accept before the host updates MemberIDs.
 CivvisOnAidEmergencyAvailable = function(targetPlayerID, emergencyType)
 	if finished or cfg.Play == false then return; end
-	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
+	local pid = try(Game and Game.GetLocalPlayer, -1);
 	local target = tonumber(targetPlayerID);
 	local emergency = tonumber(emergencyType);
 	local definition = emergency ~= nil and try(function()
@@ -45759,7 +45899,7 @@ CivvisOnAidEmergencyAvailable = function(targetPlayerID, emergencyType)
 	if worldGames and cfg.AutoJoinWorldGames == false then return; end
 	if spaceStation and cfg.AutoJoinSpaceStation == false then return; end
 	if nobel and cfg.AutoJoinNobelPrizes == false then return; end
-	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	local turn = try(Game and Game.GetCurrentGameTurn, -1);
 	local function report(reason, submitted)
 		emit(climate and "climate_accords_join"
 			or worldsFair and "worlds_fair_join"
@@ -45993,13 +46133,13 @@ if type(cfg.AiFixSeats) == "string" and ExposedMembers ~= nil then
 end
 function CivvisSelfPlay.flush(after)
 	emit("self_play_flush", { after = after,
-		turn = try(function() return Game.GetCurrentGameTurn(); end, -1) });
+		turn = try(Game and Game.GetCurrentGameTurn, -1) });
 end
 -- Every major still in the game: the victory row names a team, and this is
 -- who that is.
 function CivvisSelfPlay.majors()
 	local out = {};
-	for _, id in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
+	for _, id in ipairs(try(PlayerManager and PlayerManager.GetAliveMajorIDs, {})) do
 		out[#out + 1] = {
 			player = id,
 			team = try(function() return Players[id]:GetTeam(); end, -1),
@@ -46126,8 +46266,8 @@ end
 -- One `turn` row a game turn. `score` is the seat we handed over, as a lane
 -- game's is its own seat's.
 function CivvisSelfPlay.turnRow()
-	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
-	if type(turn) ~= "number" or turn < 0 or turn <= CivvisSelfPlay.lastTurn then return false; end
+	local turn = tonumber(try(Game and Game.GetCurrentGameTurn, -1)) or -1;
+	if turn < 0 or turn <= CivvisSelfPlay.lastTurn then return false; end
 	CivvisSelfPlay.lastTurn = turn;
 	turnsPlayed = turnsPlayed + 1;
 	local seat = CivvisSelfPlay.seat;
@@ -46139,7 +46279,7 @@ function CivvisSelfPlay.turnRow()
 	end
 	emit("turn", {
 		turn = turn, self_play = true, majors = majors,
-		local_player = try(function() return Game.GetLocalPlayer(); end, -1),
+		local_player = try(Game and Game.GetLocalPlayer, -1),
 		score = try(function() return Players[seat]:GetScore(); end, -1),
 	});
 	return true;
@@ -46147,9 +46287,9 @@ end
 -- Hand our seat to the autoplay manager, once, on its first turn.
 function CivvisSelfPlay.begin()
 	if CivvisSelfPlay.begun or finished then return false; end
-	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
-	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
-	if type(pid) ~= "number" or pid < 0 or type(turn) ~= "number" or turn < 1 then
+	local pid = tonumber(try(Game and Game.GetLocalPlayer, -1)) or -1;
+	local turn = tonumber(try(Game and Game.GetCurrentGameTurn, -1)) or -1;
+	if pid < 0 or turn < 1 then
 		return false;
 	end
 	CivvisSelfPlay.begun = true;
@@ -46230,9 +46370,9 @@ function CivvisSelfPlay.onAutoPlayEnd()
 	CivvisSelfPlay.over = true;
 	pcall(CivvisQueue.resetTimescale, "autoplay_end");
 	emit("autoplay_end", {
-		turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
+		turn = try(Game and Game.GetCurrentGameTurn, -1),
 		after_victory = CivvisSelfPlay.won, majors = CivvisSelfPlay.majors(),
-		local_player = try(function() return Game.GetLocalPlayer(); end, -1),
+		local_player = try(Game and Game.GetLocalPlayer, -1),
 	});
 	CivvisSelfPlay.flush("autoplay_end");
 end
@@ -46250,7 +46390,7 @@ function CivvisSelfPlay.wire()
 	end); end);
 	-- The engine's own word that it took the seat (ActionPanel.lua:1349).
 	pcall(function() LuaEvents.AutoPlayStart.Add(function()
-		emit("autoplay_start", { turn = try(function() return Game.GetCurrentGameTurn(); end, -1) });
+		emit("autoplay_start", { turn = try(Game and Game.GetCurrentGameTurn, -1) });
 	end); end);
 	-- The harness quits through the game's menu when the run is over; the
 	-- stock listener below answers that only while the agent plays.
@@ -46348,7 +46488,7 @@ function CivvisSeat.diagHolds(unit)
 	local through = id ~= nil and hold[id] or nil;
 	if through == nil then return false; end
 	-- A walk is held through the turn it finishes on, an exploration for ten.
-	local turn = try(function() return Game.GetCurrentGameTurn(); end, nil);
+	local turn = try(Game and Game.GetCurrentGameTurn, nil);
 	return type(turn) ~= "number" or turn <= through;
 end
 function CivvisSeat.diagListed(list, turn)
@@ -46713,7 +46853,7 @@ function CivvisSeat.standInPulse(source)
 	end
 	local now = CivvisClock.now();
 	if type(now) ~= "number" or now ~= now then return; end
-	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	local turn = try(Game and Game.GetCurrentGameTurn, -1);
 	local key = pid .. ":" .. tostring(turn);
 	if st.key ~= key or now < st.since then
 		st.key, st.since, st.steps, st.forced, st.at, st.said = key, now, 0, 0, nil, nil;

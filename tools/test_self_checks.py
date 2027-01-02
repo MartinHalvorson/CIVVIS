@@ -95,11 +95,15 @@ class SelfChecks(unittest.TestCase):
 
     def test_a_large_table_checks_fewer_envelopes_and_rays_and_every_other_answer(self) -> None:
         names = ["ENVELOPE", "RAY_CACHE", "LENS"]
-        for players, envelopes, rays in [("6", "1", "3"), ("8", "16", "16"), ("12", "16", "16")]:
-            on = self_checks.with_checks({}, names, self_checks.seats(["simulate", "--players", players]))
+        # Five players and nine city-states fill a map as eight players do.
+        for players, city_states, envelopes, rays in [
+                ("6", "6", "1", "3"), ("2", "9", "1", "3"), ("5", "9", "16", "16"),
+                ("8", "0", "16", "16"), ("12", "9", "16", "16")]:
+            options = ["simulate", "--players", players, "--city-states", city_states]
+            on = self_checks.with_checks({}, names, self_checks.crowded(options))
             self.assertEqual(on, {"CIVVIS_ENVELOPE_AUDIT": envelopes, "CIVVIS_RAY_CACHE_AUDIT": rays,
                                   "CIVVIS_LENS_AUDIT": "1"})
-        self.assertEqual(self_checks.seats(["--games", "3"]), 6)
+        self.assertFalse(self_checks.crowded(["--games", "3"]))
 
     def test_a_check_left_out_does_not_stop_a_game(self) -> None:
         with mock.patch.dict(os.environ, {"CIVVIS_LENS_AUDIT": "1"}):
@@ -144,6 +148,11 @@ class SelfChecks(unittest.TestCase):
                 ended = self_checks.play(self.binary, 70, 1, 0, [], kind)
                 self.assertEqual(run.call_args.kwargs["timeout"], limit)
                 self.assertEqual(ended.stopped, f"still playing after {limit} s")
+
+    def test_a_city_state_gets_a_simulation_half_a_seats_time(self) -> None:
+        for city_states, limit in [(0, 1980), (3, 2574), (9, 3600)]:
+            options = ["--players", "5", "--speed", "quick", "--city-states", str(city_states)]
+            self.assertEqual(self_checks.simulation_timeout(options), limit)
 
     def test_the_game_nearest_to_its_own_limit_is_named(self) -> None:
         took = {0: (900.0, 2400), 1: (700.0, 1200), 2: (30.0, 1200)}

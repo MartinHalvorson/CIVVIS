@@ -997,6 +997,34 @@ fn the_seat_knows_which_ground_it_has_seen() {
     );
 }
 
+#[test]
+fn fresh_orders_keep_the_ground_and_leave_out_only_the_fogged_copies() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 4,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![plot(5, 5, "TERRAIN_GRASS"), plot(5, 6, "TERRAIN_COAST")],
+    }]);
+    let state = StateSnapshot {
+        turn: 4,
+        ..StateSnapshot::default()
+    };
+    let observed = || LiveMirror::new(&snapshot, &state, 2, 7, 250, 3).game;
+    let view = observed();
+    let orders = LiveMirror::for_orders(&snapshot, &state, 2, 7, 250, 3).game;
+    assert_eq!(view.players[0].remembered_tiles.len(), 2);
+    assert!(orders.players[0].remembered_tiles.is_empty());
+    assert_eq!(orders.players[0].explored, view.players[0].explored);
+    assert_eq!(orders.players[0].explored.len(), 2);
+    for &pos in view.map.tiles.keys() {
+        assert!(orders.map.get(pos) == view.map.get(pos), "{pos:?}");
+    }
+    // A viewer can draw the same ground after a worker has reused it.
+    let after = observed();
+    assert!(after.players[0].remembered_tiles == view.players[0].remembered_tiles);
+}
+
 /// A row may name a plot past the edge of the map. The board has no tile for it, so
 /// it is not ground the seat has seen, and nothing looks for its tile.
 #[test]
@@ -15751,9 +15779,9 @@ fn both_host_state_passes_walk_only_the_step_table() {
     const SOURCE: &str = include_str!("../mirror.rs");
     let walk = ["Empire", "Economy", "Refresh", "Board", "Finish"];
     assert_eq!(
-        top_level_host_state_effects(SOURCE, "pub fn rebuild_from_state(", 0),
+        top_level_host_state_effects(SOURCE, "fn rebuild_board(", 0),
         walk,
-        "rebuild_from_state applies something outside `HOST_STATE_STEPS`"
+        "rebuild_board applies something outside `HOST_STATE_STEPS`"
     );
     assert_eq!(
         top_level_host_state_effects(SOURCE, "    pub fn sync(&mut self, snapshot:", 4),

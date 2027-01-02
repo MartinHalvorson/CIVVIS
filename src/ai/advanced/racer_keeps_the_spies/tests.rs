@@ -1175,3 +1175,128 @@ fn pad_search_and_outside_posts_prioritize_capital_and_high_pop_core_cities() {
         "second Spy prefers high-pop core city over closer 3-pop frontier town"
     );
 }
+
+#[test]
+fn a_waiting_spy_can_steal_a_work_before_the_hosts_culture_finish() {
+    let (mut g, capital, _, _) = board();
+    let spy = idle_spy(&mut g, capital);
+    let pos = g.cities[&capital].pos;
+    // The mirror filed a neighboring Theater Square under this city. The
+    // mission's odds and duration go with the district in the host menu.
+    let neighbors = g.nbrs(pos);
+    let (guessed, quoted) = (neighbors[0], neighbors[1]);
+    for target in [guessed, quoted] {
+        let tile = g.map.tiles.get_mut(&target).unwrap();
+        tile.district = Some(crate::name!("theater_square"));
+        tile.owner_city = Some(capital);
+        tile.pillaged = false;
+        Arc::make_mut(&mut g.host_observed).insert(target);
+    }
+    g.cities
+        .get_mut(&capital)
+        .unwrap()
+        .districts
+        .insert(crate::name!("theater_square"), guessed);
+    let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
+    let rival = stats.entry(1).or_default();
+    rival.foreign_tourists = Some(78);
+    rival.culture_tourists_required = Some(128);
+    rival.culture_turns_to_victory = Some(11.0);
+    stats.entry(0).or_default().domestic_tourists = Some(127);
+    let menu = [
+        ("listening_post", 50, 1.0),
+        ("great_work_heist", 4, 0.496094),
+    ];
+    let targets = menu.map(|(op, turns, odds)| {
+        let quote = crate::game::HostSpyTarget {
+            pos: if op == "great_work_heist" {
+                quoted
+            } else {
+                pos
+            },
+            turns: Some(turns),
+            success: Some(odds),
+            observed_turn: Some(g.turn),
+            ..Default::default()
+        };
+        (op.to_string(), quote)
+    });
+    Arc::make_mut(&mut g.host_unit_facts).insert(
+        spy,
+        HostUnitFacts {
+            spy_missions: Some(targets.iter().map(|(kind, _)| kind.clone()).collect()),
+            spy_targets: Some(targets.into_iter().collect()),
+            ..Default::default()
+        },
+    );
+    let heist_target = |game: &Game| {
+        game.legal_spy_actions(0, spy)
+            .into_iter()
+            .find_map(|action| match action {
+                Action::SpyMission {
+                    mission, target, ..
+                } if mission == "great_work_heist" => Some(target),
+                _ => None,
+            })
+    };
+    assert_eq!(heist_target(&g), Some(quoted));
+    let selected = |mut g: Game| {
+        let mut ai = keeps();
+        ai.enable_culture_reads_the_engine_clock();
+        ai.advanced_spies(&mut g, 0, &conquest_on(2));
+        mission(&g, spy)
+    };
+    assert_eq!(selected(g.clone()).as_deref(), Some("great_work_heist"));
+    for clock in [None, Some(-1.0), Some(4.0), Some(65.0)] {
+        let mut other = g.clone();
+        Arc::make_mut(&mut other.observed_public_empire_stats)
+            .get_mut(&1)
+            .unwrap()
+            .culture_turns_to_victory = clock;
+        assert_eq!(selected(other).as_deref(), Some("listening_post"));
+    }
+    for (op, odds, turns) in [
+        ("listening_post", Some(1.0), Some(4)),
+        ("great_work_heist", None, Some(4)),
+        ("great_work_heist", Some(0.25), Some(4)),
+        ("great_work_heist", Some(0.75), None),
+        ("great_work_heist", Some(0.75), Some(0)),
+    ] {
+        let mut other = g.clone();
+        let quote = Arc::make_mut(&mut other.host_unit_facts)
+            .get_mut(&spy)
+            .unwrap()
+            .spy_targets
+            .as_mut()
+            .unwrap()
+            .get_mut(op)
+            .unwrap();
+        quote.success = odds;
+        quote.turns = turns;
+        assert_eq!(selected(other).as_deref(), Some("listening_post"));
+    }
+    let mut legal = g.legal_spy_actions(0, spy);
+    let launch = Action::SpyMission {
+        spy,
+        mission: "disrupt_rocketry".into(),
+        target: pos,
+    };
+    legal.push(launch.clone());
+    let mut ai = keeps();
+    ai.enable_culture_reads_the_engine_clock();
+    assert_eq!(
+        ai.racer_spy_operation(&g, spy, &BTreeSet::from([1]), &legal),
+        Some(&launch)
+    );
+    let mut disabled = g.clone();
+    disabled.victory_conditions.culture = false;
+    assert_eq!(selected(disabled).as_deref(), Some("listening_post"));
+    let mut fog = g.clone();
+    Arc::make_mut(&mut fog.host_observed).remove(&quoted);
+    assert_eq!(heist_target(&fog), Some(guessed));
+    assert_eq!(selected(fog).as_deref(), Some("listening_post"));
+    let mut stale = g.clone();
+    stale.turn += 1;
+    assert_eq!(heist_target(&stale), Some(guessed));
+    assert_eq!(selected(stale).as_deref(), Some("listening_post"));
+}

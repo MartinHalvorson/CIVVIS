@@ -3752,6 +3752,37 @@ console.log(JSON.stringify({dragged, idle: draws - dragged, minis, hand: handOnC
         # A turn painted in the same refresh has shown the drag already.
         self.assertIn("dragOwesPaint = false;", function("app.js", "render"))
 
+    def test_two_threads_draw_a_world_that_turns_by_itself_every_second_refresh(self):
+        out = node(self.CLOCK + self.budget() + """
+let drawCost = 2, dragOwesPaint = false, gpuNeedsSettledPaint = false, lastIdleDraw = 0, lastMiniDraw = 0;
+let miniBehindCamera = false, cameraZoom = null, touchGesture = null, dragState = null, draws = 0, lean = true, alone = true;
+let worldTurnsAlone = true, follows = false;
+const state = {trail: {}}, window = {__civvisBeta: {}}, TURN_SEEK = {paintDue: false};
+const requestAnimationFrame = () => {}, recordPerformanceFrame = () => {}, leanEffects = () => lean;
+const advanceUserCameraMotion = () => { worldTurnsAlone = alone; return true; };
+const advanceCameraFollow = () => follows, spinRunning = () => true, planetGpuCanAnimate = () => false;
+const planetEmpireLabelsSettling = () => false, planetSkyAnimating = () => false, flatSkyAnimating = () => false;
+const animationRefreshInterval = () => 1000 / 60, drawMini = () => {}, paintMiniWithCamera = () => {};
+const anim = {moves: new Map(), slotMoves: new Map(), floats: [], sparks: [], deaths: [], blasts: []};
+const drawAnimationFrame = () => { draws++; }, noteDrawCost = () => {};
+""" + function("app.js", "animTick") + "\n}\n" + """
+const second = (cores) => {
+  Object.defineProperty(globalThis, "navigator", {value: {hardwareConcurrency: cores}, configurable: true});
+  draws = 0; for (let refresh = 0; refresh < 60; refresh++) animTick(clock += 1000 / 60);
+  return draws;
+};
+const two = second(2), four = second(4), unsaid = second(undefined);
+lean = false; const quick = second(2); lean = true;
+follows = true; const followed = second(2); follows = false;
+alone = false; const hand = second(2); alone = true;
+console.log(JSON.stringify({two, four, unsaid, quick, followed, hand, after: second(2)}));
+""")
+        self.assertEqual((out["two"], out["after"]), (30, 30))
+        # More threads, a browser that does not say, a computer that is quick enough, a
+        # unit that is followed and a hand on the globe: every refresh.
+        for name in ("four", "unsaid", "quick", "followed", "hand"):
+            self.assertEqual(out[name], 60, name)
+
     def test_names_keep_their_size_under_a_hand_and_are_made_a_few_at_a_time(self):
         out = node(self.CLOCK + """
 let hand = false, gpuNeedsSettledPaint = false, strokes = 0;

@@ -2085,6 +2085,32 @@ ground. One with 2 Movement shows only that the step took both.
 step, so they cannot drift apart. The Settler's long-walk estimate
 (`Game::step_cost`) still charges the river at a city's edge.
 
+### Going aboard or ashore (2027-01-01)
+
+The host first cuts the Movement a unit has left to its full Movement on the other
+side, and charges the step after that. CIVVIS left out the cut for every unit that
+crosses for free, so a Norwegian Builder with 6 Movement at sea was expected to
+land on Woods with 2 left and build there the same turn. In the game it has none.
+
+Recorded crossings in 140 games, each the last step of a walk over water or a
+single step onto it:
+
+| Who | Crossings | Right before | Right now |
+|---|---:|---:|---:|
+| Norway lands | 90 | 68 | 90 |
+| Norway boards | 29 | 27 | 29 |
+| Phoenicia's Settlers land | 8 | 8 | 8 |
+| Phoenicia's Settlers board | 6 | 6 | 6 |
+
+Phoenicia's Settlers are not cut: they land with the 2 extra they have at sea.
+The others who cross for free (Redcoats, Indonesia's religious units, the
+Amphibious promotion) have too few recorded crossings to tell, and are as before.
+
+Not in the simulator: a bonus tied to the tile a unit leaves seems to count in the
+cut. The Maori keep the 2 they have at sea when they land (77 of 84 that way, 41 of
+84 as CIVVIS has it), and Vietnam's units the 2 or 1 of the Woods they board from
+(63 of 63, and 57 of 63).
+
 ## What a unit brings against a city (2026-12-23)
 
 `PreviewCombat` has 158 previews of our units attacking a rival's city in the

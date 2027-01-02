@@ -187,7 +187,11 @@ impl Standings {
                 })
             })
             .collect();
-        let table = civ6::table(f64::from(game.turn) / stretch, &seats?)?;
+        let table = civ6::table_with_victories(
+            f64::from(game.turn) / stretch,
+            &seats?,
+            game.victory_conditions,
+        )?;
         Some(majors.iter().map(|seat| seat.id).zip(table).collect())
     }
 

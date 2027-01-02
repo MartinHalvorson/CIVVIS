@@ -5909,6 +5909,9 @@ pub struct AdvancedAi {
     /// The seat chose `victory_target` itself (`choose_early_victory`); no
     /// one assigned it. Read by `production-first`.
     chose_its_lane: bool,
+    /// A Culture seat at a large league table plays for Science until this is taken
+    /// back. See `advanced/deity_culture_lane_takes_science.rs`.
+    culture_waits: bool,
     /// `charge-spent-at-the-gate`: a Religion seat's spreader beside a rival
     /// city it still owes spends a charge there first. See
     /// `advanced/charge_spent_at_the_gate.rs`. Off by default.
@@ -6644,6 +6647,10 @@ pub struct AdvancedAi {
     /// `advanced/diplo_match_point_research.rs`. Off by default.
     every_lane_beelines_match_point_dvp: bool,
     // ---- append: g-k ------------------------------------------------
+    /// `industry-races-from-the-start`: at a large table without Barbarians
+    /// ProdMaxxer names its victory on turn 1, not turn 75. See
+    /// `AdvancedAi::industry_races_from_turn_one`. Off by default.
+    industry_races_from_the_start: bool,
     /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
     /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
@@ -12071,6 +12078,7 @@ impl AdvancedAi {
             frontier_massings: BTreeMap::new(),
             every_lane_beelines_match_point_dvp: false,
             // ---- append: g-k ----------------------------------------
+            industry_races_from_the_start: false,
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
