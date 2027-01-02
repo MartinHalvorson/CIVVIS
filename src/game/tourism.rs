@@ -750,7 +750,8 @@ impl Game {
         let mut heads: BTreeMap<String, usize> = BTreeMap::new();
         let (mut citizens, mut free_slots, mut theater_less_with_slot) = (0i64, 0usize, 0usize);
         // Each Theater Square city: citizens, Production, how far its chain stands
-        // (0 no Amphitheater, 1 no Museum, 2 no Broadcast Center, 3 whole) and its queue head.
+        // (0 no Amphitheater, 1 no Museum, 2 no Broadcast Center, 3 whole), its queue head,
+        // how far its Faith source stands and its free district slots.
         let mut theater_cities: Vec<serde_json::Value> = Vec::new();
         // What the cities yield in Faith a turn, before the empire's own terms.
         let mut faith_cities = 0.0;
@@ -800,11 +801,24 @@ impl Game {
                 } else {
                     3
                 };
+                // Its Faith source: 0 no Holy Site, 1 the site alone, 2 with a Shrine, 3 with a
+                // Temple; and the specialty district slots it has free.
+                let faith_stage = if !self.city_has_district_family(city, crate::name!("holy_site")) {
+                    0
+                } else if !has(crate::name!("shrine")) {
+                    1
+                } else if !has(crate::name!("temple")) {
+                    2
+                } else {
+                    3
+                };
                 theater_cities.push(serde_json::json!([
                     city.pop,
                     self.city_yields(*cid).production.round(),
                     stage,
-                    head.clone()
+                    head.clone(),
+                    faith_stage,
+                    free
                 ]));
             }
             *heads.entry(head).or_default() += 1;
