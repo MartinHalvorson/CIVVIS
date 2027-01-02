@@ -184,13 +184,17 @@ visitor instead of 150.
   all different, because the draft is drawn again until they are. A table that
   leaves the leaders to the game has to switch *No Duplicate Civilizations* on.
 
-**New games with the nine-strategy rotation.** The ten-player launcher reads
-the general Elo ratings in the game build's `data/strategy_elo.json` and leaves
-out SwingVote because Diplomatic victory is off. It always seats the top three
-eligible strategies. Two more cycle through the other five in rating order,
-wrapping at the end. Each gets two games in five when the ranking holds.
-Run `python3 tools/strategy_roster.py GAME_NUMBER` on the recorded build for
-the five names in seat order. A resumed game uses the saved lineup.
+**New games with the nine-strategy rotation.** The ten-player launcher ranks
+the strategies by the share of games each wins at this table, from
+`data/strategy_ten_players.json` in the game's build, and leaves out SwingVote
+because Diplomatic victory is off. It always seats the top three eligible
+strategies. Two more cycle through the other five in rank order, wrapping at the
+end. Each gets two games in five when the ranking holds. Run
+`python3 tools/strategy_roster.py GAME_NUMBER` on the recorded build for the five
+names in seat order. A resumed game uses the saved lineup. Games 13 to 17 took
+the ranking from the general Elo in `data/strategy_elo.json`, which comes from
+four-player tables where Diplomacy is open and a Culture player has three rivals
+to draw visitors from instead of nine.
 
 **The original draft of Series 4 and 5.** Fifty of the 76 leaders are drawn, five for each
 seat, and each seat plays one of its five at random. The five CIVVIS seats and who

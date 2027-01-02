@@ -79,6 +79,7 @@ HOTSEAT_PATHS = (
     "tools/people_elo.py",
     "deploy",
     "data/strategy_elo.json",
+    "data/strategy_ten_players.json",
     "data/civ6_leader_picker_labels.json",
 )
 #: How many commits are named before the rest are counted.
