@@ -427,7 +427,7 @@ fn a_turn_played_ahead_is_the_turn_the_table_plays() {
     for (seed, players, simultaneous) in [
         (7, ["holy", "siege"], false),
         (8, ["jack", "holy"], false),
-        (7, ["holy", "siege"], true),
+        (8, ["holy", "siege"], true),
     ] {
         let mut page = table_of(seed, players);
         let mut plain = table_of(seed, players);
@@ -604,8 +604,8 @@ fn a_return_to_the_last_picture_does_not_replay_its_paths() {
 
 #[test]
 fn a_long_rewind_keeps_the_return_trip_only_when_asked() {
-    for (simultaneous, span) in [(false, 1), (true, 5)] {
-        let mut page = table_of(7, ["holy", "siege"]);
+    for (seed, simultaneous, span) in [(7, false, 1), (8, true, 5)] {
+        let mut page = table_of(seed, ["holy", "siege"]);
         if simultaneous {
             page.game.turn_structure = crate::setup::TurnStructure::Simultaneous;
         }
