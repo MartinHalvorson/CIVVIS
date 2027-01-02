@@ -120,6 +120,32 @@ impl BasicAi {
     /// however far the borders reach. A plot in ring four or five counts for
     /// nothing. Choosing by the land also counts the free plots in those rings
     /// that the borders have yet to reach (`advanced/pantheon_by_the_land.rs`).
+    /// The most known Tundra tiles beside one free land tile within two of a city of ours.
+    fn exp_most_tundra_beside_a_site(g: &Game, pid: usize) -> usize {
+        let explored = &g.players[pid].explored;
+        let tundra = |pos: &Pos| {
+            explored.contains(pos)
+                && g.map
+                    .get(*pos)
+                    .is_some_and(|tile| matches!(tile.terrain.as_str(), "tundra" | "tundra_hills"))
+        };
+        g.player_city_ids(pid)
+            .into_iter()
+            .flat_map(|cid| {
+                let center = g.cities[&cid].pos;
+                let sites = g.wdisk(center, 2).into_iter();
+                sites.filter(move |site| *site != center && explored.contains(site))
+            })
+            .filter(|site| {
+                g.map.get(*site).is_some_and(|tile| {
+                    !g.rules.is_water(tile) && g.rules.is_passable(tile) && tile.wonder.is_none()
+                })
+            })
+            .map(|site| g.nbrs(site).iter().filter(|pos| tundra(pos)).count())
+            .max()
+            .unwrap_or(0)
+    }
+
     pub(super) fn pantheon_effect_reach(&self, g: &Game, pid: usize, effect: &str) -> f64 {
         let free_plots = if self.pantheon_by_the_land {
             Self::free_plots_the_borders_will_reach(g, pid)
@@ -557,6 +583,16 @@ impl BasicAi {
             if bbg && self.pantheon_by_the_land {
                 self.rank_pantheons_by_the_land(g, pid, &mut ranked);
             }
+            let tundra = if g.has_ability(pid, "mother_russia") {
+                Self::exp_most_tundra_beside_a_site(g, pid)
+            } else {
+                0
+            };
+            if tundra >= 3 && g.exp_free(pid, crate::game::exp_faith::AURORA) {
+                if let Some(at) = ranked.iter().position(|row| row.1 == "dance_of_the_aurora") {
+                    ranked[..=at].rotate_right(1);
+                }
+            }
             for (rank, b, score) in &ranked {
                 if g.apply(
                     pid,
@@ -566,6 +602,9 @@ impl BasicAi {
                 )
                 .is_ok()
                 {
+                    if g.exp_choices_shown(pid) {
+                        eprintln!("PANTHEON\t{}\t{}\t{tundra}\t{b}", g.seed, g.turn);
+                    }
                     think!(self.journal, Faith, Decision, "Founding the pantheon {}", plain(b);
                            "worth {score:.1} on this land, and the {} choice on the standing list",
                            match rank { 0 => "first".to_string(), _ => format!("{}th", rank + 1) });

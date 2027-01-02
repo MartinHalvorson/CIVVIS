@@ -6,9 +6,9 @@ use std::sync::OnceLock;
 /// The obstacles taken away in this process, one bit each, in the order of [`NAMES`].
 static TAKEN: OnceLock<u32> = OnceLock::new();
 
-const NAMES: [&str; 18] = [
+const NAMES: [&str; 19] = [
     "condemn", "heresy", "theo", "spread", "moves", "faith", "home", "gold1", "gold2", "gold3",
-    "abroad", "proselytizer", "deck", "deckp", "last2", "last6", "late20", "late40",
+    "abroad", "proselytizer", "deck", "deckp", "last2", "last6", "late20", "late40", "aurora",
 ];
 pub(crate) const CONDEMN: u32 = 1;
 pub(crate) const HERESY: u32 = 1 << 1;
@@ -35,6 +35,8 @@ const LAST_AFTER_SIX: u32 = 1 << 15;
 /// A rival's ship that has arrived wins twenty turns later; the next bit, forty.
 const LATE_TWENTY: u32 = 1 << 16;
 const LATE_FORTY: u32 = 1 << 17;
+/// Russia takes Dance of the Aurora where a Holy Site can have three Tundra tiles beside it.
+pub(crate) const AURORA: u32 = 1 << 18;
 
 /// Take away every obstacle named in `list`, commas between them.
 pub fn take_away(list: &str) -> Result<(), String> {
