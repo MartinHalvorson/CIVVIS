@@ -4403,8 +4403,12 @@ impl Game {
             .copied()
             .unwrap_or(0.0);
         let rock_band = unit_kind == crate::name!("rock_band");
-        let promotion_keeps_moves =
-            self.civ_effect(pid, crate::name!("promote_no_finish_moves")) > 0.0;
+        // Trial only (`TRIAL_PRICE` 37 and 38): a Rock Band's promotion does not end its
+        // turn. A gift: the most that "walk first, take the promotion with the last
+        // movement" could be worth.
+        let promotion_keeps_moves = self.civ_effect(pid, crate::name!("promote_no_finish_moves"))
+            > 0.0
+            || (rock_band && (self.trial_pays(pid, 37) || self.trial_pays(pid, 38)));
         let class = self.rules.units[unit_kind].promotion_class.as_str();
         if matches!(class, "rock_band" | "religious_apostle") {
             self.players[pid]
