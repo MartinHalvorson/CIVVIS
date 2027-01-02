@@ -6,7 +6,51 @@
 local settleOrders, openPlaces
 do
 local goals, stuck, spoiled, tired, shunned, homeless, guards, trails = {}, {}, {}, {}, {}, {}, {}, {}
+local seenCities, seenPlots = {}, {}
 local atSea = GameInfo.Technologies.TECH_SHIPBUILDING
+
+local function lastSeenActive()
+    local setting = GameConfiguration and GameConfiguration.GetValue and GameConfiguration.GetValue("CIVVIS_LAST_SEEN")
+    return setting ~= false and setting ~= 0 and setting ~= "0" and setting ~= "false"
+end
+
+-- Freeze plot ownership, districts, improvements, and yields on tiles outside
+-- active unit sight (`IsVisible == false`) to their last active sighting.
+local function plotMemory(id, plot)
+    local x, y, index = plot:GetX(), plot:GetY(), plot:GetIndex()
+    local sight = PlayersVisibility and PlayersVisibility[id]
+    if not sight or not sight:IsRevealed(x, y) then return nil end
+    local own = plot:GetOwner() == id
+    local visible = own or not lastSeenActive() or not sight.IsVisible or sight:IsVisible(x, y) == true
+    local bySeat = seenPlots[id]
+    if not bySeat then
+        bySeat = {}
+        seenPlots[id] = bySeat
+    end
+    if visible then
+        local snap = {
+            owner = plot:GetOwner(),
+            district = plot:GetDistrictType(),
+            imp = plot:GetImprovementType(),
+            feature = plot:GetFeatureType(),
+            yields = nil,
+            live = true,
+        }
+        bySeat[index] = snap
+        return snap
+    end
+    if bySeat[index] then
+        return bySeat[index]
+    end
+    return {
+        owner = -1,
+        district = -1,
+        imp = -1,
+        feature = plot:GetFeatureType(),
+        yields = nil,
+        live = false,
+    }
+end
 
 local function meleeCombatant(kind)
     if not kind then return false end
@@ -20,10 +64,40 @@ end
 
 local function knownCities(player)
     local id, sight, list = player:GetID(), PlayersVisibility[player:GetID()], {}
+    local strict = lastSeenActive() and sight and sight.IsVisible ~= nil
+    local memory = seenCities[id]
+    if not memory then
+        memory = {}
+        seenCities[id] = memory
+    end
+    local visibleNow = {}
     for _, owner in ipairs(PlayerManager.GetAlive()) do
+        local oid = owner:GetID()
         for _, city in owner:GetCities():Members() do
-            if owner:GetID() == id or sight:IsRevealed(city:GetX(), city:GetY()) then
-                list[#list+1] = {x = city:GetX(), y = city:GetY(), own = owner:GetID() == id, major = owner:IsMajor(), people = city:GetPopulation()}
+            local cx, cy = city:GetX(), city:GetY()
+            if oid == id then
+                list[#list+1] = {x = cx, y = cy, own = true, major = owner:IsMajor(), people = city:GetPopulation()}
+            elseif not strict then
+                if sight:IsRevealed(cx, cy) then
+                    list[#list+1] = {x = cx, y = cy, own = false, major = owner:IsMajor(), people = city:GetPopulation()}
+                end
+            elseif sight:IsVisible(cx, cy) == true then
+                local cplot = Map.GetPlot(cx, cy)
+                local key = cplot and cplot:GetIndex() or (cx .. "," .. cy)
+                local entry = {x = cx, y = cy, own = false, major = owner:IsMajor(), people = city:GetPopulation()}
+                memory[key], visibleNow[key] = entry, true
+                list[#list+1] = entry
+            end
+        end
+    end
+    if strict then
+        for key, entry in pairs(memory) do
+            if not visibleNow[key] then
+                if sight:IsVisible(entry.x, entry.y) == true then
+                    memory[key] = nil
+                elseif sight:IsRevealed(entry.x, entry.y) then
+                    list[#list+1] = entry
+                end
             end
         end
     end
@@ -33,10 +107,11 @@ end
 local function canSettle(player, plot, cities, taken)
     local id = player:GetID()
     if ((spoiled[id] and spoiled[id][plot:GetIndex()] or 0) > Game.GetCurrentGameTurn()) or plot:IsWater() or plot:IsImpassable() then return false end
-    local owner = plot:GetOwner()
-    if owner ~= -1 and owner ~= id or plot:GetDistrictType() >= 0 then return false end
+    local snap = plotMemory(id, plot)
+    if not snap then return false end
+    local owner = snap.owner
+    if owner ~= -1 and owner ~= id or snap.district >= 0 then return false end
     local x, y = plot:GetX(), plot:GetY()
-    if not PlayersVisibility[id]:IsRevealed(x, y) then return false end
     for _, city in ipairs(cities) do
         if Map.GetPlotDistance(x, y, city.x, city.y) <= 3 then return false end
     end
@@ -46,14 +121,14 @@ local function canSettle(player, plot, cities, taken)
     end
     -- No city stands on a Barbarian Clan outpost (BarbarianClansMode.xml) or non-removable mode improvement
     -- (Corporation, Vampire Castle), nor in an oasis, on most natural wonders or where a forest has just burned.
-    local imp = plot:GetImprovementType()
+    local imp = snap.imp
     if imp and imp >= 0 then
         local impRow = GameInfo.Improvements and GameInfo.Improvements[imp]
         if impRow and (impRow.ImprovementType == "IMPROVEMENT_BARBARIAN_CAMP" or impRow.Removable == false) then
             return false
         end
     end
-    local feature = GameInfo.Features[plot:GetFeatureType()]
+    local feature = GameInfo.Features[snap.feature]
     return not feature or feature.Settlement ~= false
 end
 
@@ -66,17 +141,25 @@ local tileYields = {
 -- only the distance from the proposed city changes. A new search checks
 -- ownership, discovery, yields and the rival's stock of luxuries again.
 local function landValue(player, id, at)
-    local owner = at:GetOwner()
-    if owner ~= -1 and owner ~= id then return false end
     local x, y = at:GetX(), at:GetY()
-    if not PlayersVisibility[id]:IsRevealed(x, y) then return false end
+    local snap = plotMemory and plotMemory(id, at)
+    if plotMemory then
+        if not snap then return false end
+    elseif not PlayersVisibility[id]:IsRevealed(x, y) then
+        return false
+    end
+    local owner = snap and snap.owner or at:GetOwner()
+    if owner ~= -1 and owner ~= id then return false end
     local value = 0
     if at:IsImpassable() then value = -1
+    elseif snap and snap.yields ~= nil then
+        value = snap.yields
     else
         for _, yield in ipairs(tileYields) do
             value = value + yield[2] * at:GetYield(GameInfo.Yields[yield[1]].Index)
         end
         value = math.max(0, value - 1)
+        if snap and snap.live then snap.yields = value end
     end
     local tile = {x = x, y = y, value = value, share = owner == id and 0.3 or 1}
     if owner == -1 then
@@ -230,7 +313,7 @@ local counted, settleTurn = {}, nil
 local function syncSettleTurn(turn)
     if settleTurn and turn < settleTurn then
         goals, stuck, spoiled, tired, shunned, homeless, guards, trails = {}, {}, {}, {}, {}, {}, {}, {}
-        counted, led = {}, {}
+        counted, led, seenCities, seenPlots = {}, {}, {}, {}
     end
     settleTurn = turn
 end
@@ -263,7 +346,8 @@ function openPlaces(player, most)
             local step = Map.GetAdjacentPlot(x, y, dir)
             local at = step and step:GetIndex()
             local terrain = step and GameInfo.Terrains[step:GetTerrainType()]
-            if at and not far[at] and sight:IsRevealed(at) and not step:IsImpassable() and (step:GetOwner() == -1 or step:GetOwner() == id)
+            local stepSnap = step and not far[at] and plotMemory(id, step)
+            if at and stepSnap and not step:IsImpassable() and (stepSnap.owner == -1 or stepSnap.owner == id)
                 and (not step:IsWater() or sea and (ocean or not terrain or terrain.TerrainType ~= "TERRAIN_OCEAN")) then
                 far[at], queue[#queue+1] = far[index] + 1, at
             end

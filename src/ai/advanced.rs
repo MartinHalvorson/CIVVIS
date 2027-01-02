@@ -6897,6 +6897,11 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// `no-city-limit-2`: settle past the plan's target by each city's own
+    /// Settler payback, mode- and rival-capped horizon, and empire Amenity
+    /// margin, with bounded parallel width and Recovery/queue protection. See
+    /// `advanced/no_city_limit.rs`. Off by default.
+    no_city_limit_2: bool,
     /// `magnus-chop-and-cluster-diamonds`: `Public Works` / `Serfdom` charge
     /// waves, Magnus Spaceport/wonder chop placement, uncrewed chop Builder
     /// supply, and multi-city district cluster diamond adjacency. See
@@ -11084,7 +11089,7 @@ mod domination_target_tests;
 pub mod gene_ledger;
 pub use gene_ledger::{
     deployment_treatments, gene_ledger as gene_ledger_rows, ledger_default_on, ledger_verdict,
-    GeneLedgerApplied, GeneVerdict, Measure, Verdict,
+    tracked_wins_pp, GeneLedgerApplied, GeneVerdict, Measure, Verdict,
 };
 
 /// `camp-tile-buyout`: the plot a Barbarian Outpost stands on is bought for
@@ -12100,6 +12105,7 @@ impl AdvancedAi {
             industry_races_from_the_start: false,
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
+            no_city_limit_2: false,
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,
@@ -15767,13 +15773,15 @@ impl AdvancedAi {
             })
         };
 
-        // Matching the leading Culture defender removes the full -40%
-        // Gathering Storm penalty between distinct Tier 3/4 governments.
-        // Lower-tier governments have zero intolerance and do not justify
-        // giving up the stronger late-game government effects.
-        let culture_match = self
-            .culture_government_match(g, pid, objective)
-            .filter(|government| unlocked(government));
+        // Keep the initial choice. When weighing a change, a match with
+        // the leading defender can cost more visitors in other markets.
+        let culture_match =
+            if g.players[pid].government.is_some() && self.racing_for_visitors(g, pid) {
+                Self::tourism_government(g, pid, unlocked)
+            } else {
+                self.culture_government_match(g, pid, objective)
+                    .filter(|government| unlocked(government))
+            };
 
         let has_faith_army_or_religion = g.players[pid].religion.is_some()
             || g.player_city_ids(pid).into_iter().any(|cid| {
@@ -21271,7 +21279,11 @@ impl AdvancedAi {
         // the plan's own turn. Zero with the gene off. See
         // `advanced/no_city_limit.rs`.
         let noted = self.no_city_limit_target.get();
-        if self.no_city_limit && noted.turn == plan.assessed_turn {
+        if self.any_no_city_limit()
+            && noted.turn == plan.assessed_turn
+            && !(self.no_city_limit_2
+                && (plan.strategy == GrandStrategy::Recovery || plan.threatened_city.is_some()))
+        {
             target.max(noted.cities)
         } else {
             target
@@ -22225,7 +22237,35 @@ impl AdvancedAi {
                         })
                     };
                     if let Some(site) = site {
-                        (920.0 + site.1 * 4.0) * self.settler_price
+                        let v2_holds = if self.no_city_limit_2 {
+                            let past_target = city_count + counts.settlers >= plan.desired_cities;
+                            let past_opening = city_count + counts.settlers
+                                >= early_settler_floor::EARLY_SETTLER_FLOOR_CITIES
+                                || g.turn
+                                    >= g.standard_duration(
+                                        early_settler_floor::EARLY_SETTLER_FLOOR_STANDARD_TURN,
+                                    );
+                            if past_target {
+                                self.no_city_limit_2_paused(
+                                    g,
+                                    pid,
+                                    plan.strategy,
+                                    plan.threatened_city,
+                                ) || site.1
+                                    < self
+                                        .no_city_limit_site_pay_floor_for_city(g, pid, cid, site.0)
+                            } else {
+                                past_opening
+                                    && !self.no_city_limit_city_pay_floor(g, pid, cid).is_finite()
+                            }
+                        } else {
+                            false
+                        };
+                        if v2_holds {
+                            -10_000.0
+                        } else {
+                            (920.0 + site.1 * 4.0) * self.settler_price
+                        }
                     } else {
                         -10_000.0
                     }
@@ -23098,7 +23138,7 @@ impl AdvancedAi {
                 // makes their Settlers cheap and their cities quick.
                 let expansion_hall = if (self.expansion_hall && self.land_grab)
                     || self.expansion_scales_with_difficulty
-                    || self.no_city_limit
+                    || self.any_no_city_limit()
                 {
                     let seats_short = self
                         .settlement_target(plan)

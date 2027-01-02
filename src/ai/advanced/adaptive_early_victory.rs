@@ -126,12 +126,7 @@ impl AdvancedAi {
             return;
         }
         let dealt = self.races_dealt(g);
-        // A seat that is alone at the table has nobody to leave it the Prophets,
-        // nor anybody whose race it could double.
         let in_company = dealt.len() > 1;
-        if in_company {
-            self.table_has_one_faith = dealt.contains(&Some(VictoryTarget::Religion));
-        }
         if self.victory_target.is_some() {
             if !self.play_for_the_next_victory(g, pid) {
                 self.leave_a_contested_religion(g, pid);
@@ -198,7 +193,6 @@ impl AdvancedAi {
         let Some(target) = target else {
             return;
         };
-        self.table_has_one_faith |= Self::a_computer_plays_for_religion(g, pid);
         let target = if Self::races_for_space_at_a_big_table(g, pid, target) {
             VictoryTarget::Science
         } else {

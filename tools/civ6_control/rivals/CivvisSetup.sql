@@ -25,7 +25,7 @@ VALUES
   ('CivvisLiveRules', 'CIVVIS competition tactics', 'Recommended. Adds economic and military rules tuned for competitive Civ VI games (e.g., aggressive opponents attack sooner with an army lead). Turn off for baseline civvis.ai simulator settings.',
    'bool', 1, 'Game', 'CIVVIS_LIVE_RULES', 'GameOptions', 218, 0, 0, 0, 0),
   ('CivvisLastSeen', 'CIVVIS last sightings', 'CIVVIS opponents remember plot details and foreign cities as they last saw them. After loading a save they must see those places again to recover their detail.',
-   'bool', 0, 'Game', 'CIVVIS_LAST_SEEN', 'GameOptions', 219, 0, 0, 0, 0),
+   'bool', 1, 'Game', 'CIVVIS_LAST_SEEN', 'GameOptions', 219, 0, 0, 0, 0),
   ('CivvisHideHUD', 'Hide HUD between turns', 'Reduce flashing by hiding the main interface and yield icons from the first CIVVIS opponent until your turn. You can still watch the map, answer leaders and open the pause menu.',
    'bool', 0, 'Game', 'CIVVIS_HIDE_HUD', 'GameOptions', 220, 0, 0, 0, 0);
 

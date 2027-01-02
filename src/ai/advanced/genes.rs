@@ -4537,6 +4537,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
+    // `no-city-limit-2`: settle past the plan's target by each city's own
+    // Settler payback, mode- and rival-capped horizon, and empire Amenity
+    // margin, with bounded parallel width and Recovery/queue protection.
+    // Opt-in; see `advanced/no_city_limit.rs`.
+    Gene { tag: "no-city-limit-2", field: "no_city_limit_2", kind: Kind::OptIn, enable: AdvancedAi::enable_no_city_limit_2, disable: AdvancedAi::disable_no_city_limit_2 },
     // `magnus-chop-and-cluster-diamonds`: slot Public Works / Serfdom past
     // Civil Engineering for due Builders, seat Magnus (+50% chop payout) in
     // Spaceport and Victory-Wonder chop cities, buy an uncrewed Spaceport or

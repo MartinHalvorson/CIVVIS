@@ -328,32 +328,42 @@ pub(crate) fn apply_fellow_seats(
 }
 
 /// Put fog-safe host standings on a reconstructed seat without manufacturing
-/// the hidden cities, wonders, or weapons that produced them.
+/// the hidden cities, wonders, or weapons that produced them. Private empire
+/// totals (`city_count`, `population`, `suzerain_count`, unit counts, and
+/// nuclear stockpiles) are recorded only for the acting seat (`owner == 0`).
 pub(super) fn apply_public_empire_stats(
     game: &mut crate::game::Game,
     owner: usize,
     source: &StatePublicEmpireStats,
 ) {
+    let is_own = owner == 0;
     let count = |value: Option<i64>| {
         value
             .filter(|value| *value >= 0)
             .and_then(|value| usize::try_from(value).ok())
     };
-    let population = source
-        .population
+    let population = is_own
+        .then_some(source.population)
+        .flatten()
         .filter(|value| *value >= 0)
         .and_then(|value| i32::try_from(value).ok());
     let observed = Arc::make_mut(&mut game.observed_public_empire_stats)
         .entry(owner)
         .or_default();
-    observed.city_count = count(source.city_count);
+    observed.city_count = is_own.then(|| count(source.city_count)).flatten();
     observed.population = population;
     observed.wonder_count = count(source.wonder_count);
-    observed.suzerain_count = count(source.suzerain_count);
-    observed.nuclear_devices = source.nuclear_devices.filter(|value| *value >= 0);
-    observed.thermonuclear_devices = source.thermonuclear_devices.filter(|value| *value >= 0);
-    observed.unit_count = count(source.unit_count);
-    observed.military_unit_count = count(source.military_unit_count);
+    observed.suzerain_count = is_own.then(|| count(source.suzerain_count)).flatten();
+    observed.nuclear_devices = is_own
+        .then_some(source.nuclear_devices)
+        .flatten()
+        .filter(|value| *value >= 0);
+    observed.thermonuclear_devices = is_own
+        .then_some(source.thermonuclear_devices)
+        .flatten()
+        .filter(|value| *value >= 0);
+    observed.unit_count = is_own.then(|| count(source.unit_count)).flatten();
+    observed.military_unit_count = is_own.then(|| count(source.military_unit_count)).flatten();
     observed.religious_conversion = source.religious_conversion.and_then(|[converted, total]| {
         let converted = count(Some(converted))?;
         let total = count(Some(total))?;

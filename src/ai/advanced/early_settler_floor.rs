@@ -286,7 +286,11 @@ impl AdvancedAi {
             return;
         }
         let at_major_war = g.at_war_with_a_major(pid);
-        let wide = self.no_city_limit_width(g, pid);
+        let wide = if self.no_city_limit {
+            self.no_city_limit_width(g, pid)
+        } else {
+            None
+        };
         let min_parallel_soldiers =
             if self.active_victory_target(g) == Some(VictoryTarget::Domination) {
                 n_cities + 1

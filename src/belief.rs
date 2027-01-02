@@ -643,9 +643,9 @@ mod tests {
         belief.observe(&view, 0);
 
         let rb1 = belief.rivals.get(&1).expect("met rival 1 tracked");
-        assert_eq!(rb1.public_city_count, 2);
+        assert_eq!(rb1.public_city_count, 1);
         assert_eq!(rb1.known_city_count, 1);
-        assert_eq!(rb1.unseen_city_count, 1);
+        assert_eq!(rb1.unseen_city_count, 0);
         assert!(
             rb1.unaccounted_military_strength > 50.0,
             "two hidden Knights must register as unaccounted public military strength: {rb1:?}"

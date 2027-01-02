@@ -180,8 +180,14 @@ fn at_the_table(g: &mut Game, person: usize) -> AdvancedAi {
 
 #[test]
 fn a_table_condemns_the_persons_faith_and_not_its_own() {
-    // Seat 1 founded Orthodoxy, which is one civilization from winning.
-    for (person, condemned) in [(3, false), (1, true)] {
+    // Default independent seats condemn a threatening religion symmetrically;
+    // explicit `table_has_one_faith` opts into cooperative team play.
+    for (opt_in, person, condemned) in [
+        (false, 3, true),
+        (false, 1, true),
+        (true, 3, false),
+        (true, 1, true),
+    ] {
         let mut g = make_board();
         g.players[2].religion = None;
         g.turn = 1;
@@ -192,8 +198,15 @@ fn a_table_condemns_the_persons_faith_and_not_its_own() {
             expires: g.turn + 20,
         });
         let mut ai = at_the_table(&mut g, person);
+        if opt_in {
+            ai.table_has_one_faith = true;
+        }
         let threat = ai.leading_religious_threat_faith(&g, 0);
-        assert_eq!(threat.is_some(), condemned, "the ballot, person {person}");
+        assert_eq!(
+            threat.is_some(),
+            condemned,
+            "{opt_in} the ballot, person {person}"
+        );
         g.spawn_test_unit("scout", 0, (6, 5));
         let apostle = g.spawn_test_unit("apostle", 1, (8, 5));
         g.units.get_mut(&apostle).unwrap().religion = Some("Orthodoxy".into());
@@ -201,7 +214,7 @@ fn a_table_condemns_the_persons_faith_and_not_its_own() {
         assert_eq!(
             !g.units.contains_key(&apostle),
             condemned,
-            "person {person}"
+            "{opt_in} person {person}"
         );
     }
 }

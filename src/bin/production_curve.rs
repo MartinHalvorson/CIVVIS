@@ -507,7 +507,6 @@ fn play_deity_no_diplo(tables: &Tables, seed: u64, index: usize) -> Vec<Value> {
     setup.ai_leaves_the_statue = true;
 
     let mut game = Game::new_with(setup);
-    game.congress_host_joiners = BTreeSet::from([measured]);
 
     let host = HostTactics {
         seed,

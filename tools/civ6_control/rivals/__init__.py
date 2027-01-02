@@ -147,15 +147,16 @@ def bonuses() -> dict[str, str]:
 
 
 def bonus_criteria() -> str:
-    """The default leaves both the gameplay database and the scripts alone."""
+    """Every bonus mode, including Match game difficulty (which suppresses Firaxis's
+    Prince bonus on CIVVIS seats while preserving stock Firaxis seats)."""
     def one(name, levels):
         matches = "".join("      <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_BONUSES"
                           f"</ConfigurationId><Value>{level}</Value></ConfigurationValueMatches>\n"
                           for level in levels)
         return f'    <Criteria id="{name}" any="1">\n{matches}    </Criteria>\n'
 
-    return (one("CivvisBonusesPicked", (*BONUS_LEVELS, *LEGACY_RAISES))
-            + one("CivvisExactOpening", EXACT_LEVELS))
+    return (one("CivvisBonusesPicked", ("difficulty", *BONUS_LEVELS, *LEGACY_RAISES))
+            + one("CivvisExactOpening", ("difficulty", *EXACT_LEVELS)))
 
 
 BONUS_ACTIONS = """    <UpdateDatabase id="CivvisBonusesModifiers" criteria="CivvisBonusesPicked">

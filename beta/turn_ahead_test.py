@@ -20,7 +20,10 @@ What is checked:
   * a page that goes on giving orders has a few forks a turn and no more;
   * an engine that is still arriving is asked again, however often it says no;
   * a step of the AI Debugger is played ahead the same way (`/debug`);
-  * `?turnahead=0`, a computer of 4 GB and a phone make none.
+  * the memory a fork is made from is given back as soon as it has been read;
+  * on a computer of 4 GB it is done while the engine and its fork fit in the
+    384 MB the page gives an engine there, and not past that;
+  * `?turnahead=0`, a computer of 2 GB and a phone make none.
 
 That a fork of the real engine plays the same turn, to the same saved game, is
 measured against a published build (docs/VIEWER_SMOOTHNESS.md).
@@ -53,10 +56,20 @@ const says = (name, value) => Object.defineProperty(navigator, name, {value, con
 says("hardwareConcurrency", 8);
 says("deviceMemory", Number(asked.get("memory") || 8));
 if (asked.has("phone")) says("userAgent", "Mozilla/5.0 (Linux; Android 16) Mobile");
-window.engines = {made: 0, gone: 0};
+window.engines = {made: 0, gone: 0, gaveBack: []};
 const Real = window.Worker;
 window.Worker = class extends Real {
   constructor(...args) { super(...args); engines.made++; }
+  // What a thread says it gave back (`GIVES_BACK`), and with `?holds=BYTES`
+  // the memory every engine says it has.
+  get onmessage() { return super.onmessage; }
+  set onmessage(hear) {
+    super.onmessage = (event) => {
+      if (event.data.gaveBack) return void engines.gaveBack.push(event.data.gaveBack);
+      if (asked.has("holds") && event.data.meter) event.data.meter.bytes = Number(asked.get("holds"));
+      hear(event);
+    };
+  }
   terminate() { engines.gone++; super.terminate(); }
   // An engine whose second part is still on its way makes no fork yet (`worker.js`).
   postMessage(message, ...rest) {
@@ -66,6 +79,17 @@ window.Worker = class extends Real {
   }
 };
 </script><script src="shim.js"></script></body></html>"""
+
+# Behind the worker as it ships: a buffer given back says how large it was.
+GIVES_BACK = """
+{
+  const given = ArrayBuffer.prototype.transfer;
+  ArrayBuffer.prototype.transfer = function (length) {
+    if (length === 0) self.postMessage({gaveBack: this.byteLength});
+    return given.call(this, length);
+  };
+}
+"""
 
 HELPERS = """
 window.END = JSON.stringify({action: {type: "end_turn"}, tiles_held: 1});
@@ -281,6 +305,21 @@ def check_not_yet(dev: Devtools) -> None:
     print("while part of the engine is on its way there is no fork, and after that there is.")
 
 
+def check_memory_given_back(dev: Devtools) -> None:
+    got = dev.evaluate("""(async () => {
+      await said("/status");
+      await ready();
+      const one = engines.gaveBack.length;
+      await said("/action", END);
+      await ready();
+      return {one, sizes: engines.gaveBack};
+    })()""")
+    # One for each fork, and the second as large as the engine had grown to.
+    assert got["one"] == 1 and len(got["sizes"]) == 2, got
+    assert got["sizes"][1] > got["sizes"][0] > 0 and got["sizes"][1] % 65536 == 0, got
+    print("the memory a fork was made from is given back once it has been read.")
+
+
 def check_none(dev: Devtools, why: str) -> None:
     got = dev.evaluate("""(async () => {
       civvisTurnReady(END);
@@ -297,6 +336,8 @@ def main() -> int:
     stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-turn-ahead-"))
     for script in ("shim.js", "worker.js"):
         shutil.copy(here / script, stage / script)
+    with (stage / "worker.js").open("a", encoding="utf-8") as shipped:
+        shipped.write(GIVES_BACK)
     (stage / "civvis.wasm").write_bytes(toy_engine(PLAYED))
     (stage / "build.json").write_text('{"commit":"test"}', encoding="utf-8")
     (stage / "index.html").write_text(PAGE, encoding="utf-8")
@@ -313,7 +354,12 @@ def main() -> int:
         ("", check_not_yet),
         ("", check_a_step),
         ("?turnahead=0", lambda dev: check_none(dev, "`?turnahead=0`")),
-        ("?memory=4", lambda dev: check_none(dev, "a computer of 4 GB")),
+        ("", check_memory_given_back),
+        (f"?memory=4&holds={192 << 20}", check_the_turn),
+        (f"?memory=4&holds={(192 << 20) + 65536}",
+         lambda dev: check_none(dev, "a computer of 4 GB, its engine past half its room")),
+        (f"?memory=8&holds={900 << 20}", check_the_turn),
+        ("?memory=2", lambda dev: check_none(dev, "a computer of 2 GB")),
         ("?phone", lambda dev: check_none(dev, "a phone")),
     ]
 
