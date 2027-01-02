@@ -369,6 +369,43 @@ least 1.64 standard errors higher. An earlier test of 720 games gave +0.54 (z +1
 the same reading and was turned down by a condition on Production, which falls: on turn
 125 from 401 a seat to 355 there, for 219 Science against 178. Turn 50 was no better.
 
+### A race from turn 1 at the table of ten (2027-01-01, off by default)
+
+Every seat of the default genome plays this opening, and `adaptive-early-victory` names
+its victory on turn 1. HammerTime named none until turn 75, and until then each rule that
+asks for a victory target stood aside. At the filmed table of ten it was behind
+JackOfAllTrades in Production, its own strength, from turn 50 on. The gene
+`industry-races-from-the-start` names Science on turn 1 there and leaves the industry its
+75 turns. On the same 360 maps (seeds 7592000 to 7592359), three HammerTime seats a map
+beside a JackOfAllTrades and a Religion seat:
+
+| | Science from turn 75 | Science from turn 1 | Difference |
+| --- | ---: | ---: | ---: |
+| Chance to win as read on turn 125, of 100 | 3.60 | 4.49 | +0.89 ± 0.28 |
+| HammerTime seats that won, of 100 | 3.98 | 5.65 | +1.67 ± 0.68 |
+| Games a CIVVIS seat won, of 100 | 49.4 | 50.3 | +0.8 ± 2.7 |
+| The other two seats, wins of 100 | 18.8 | 16.7 | -2.1 ± 1.3 |
+
+The rule was then written behind its gene and played on 360 maps that no earlier test had
+used (seeds 7594000 to 7594359), in two blocks of 180, with the pass mark set before the
+games: the chance up in both blocks with a pooled z of at least 2, and no fewer wins.
+
+| New maps | Science from turn 75 | Science from turn 1 | Difference |
+| --- | ---: | ---: | ---: |
+| Chance to win, first block | 4.13 | 5.56 | +1.42 ± 0.41 |
+| Chance to win, second block | 3.92 | 4.32 | +0.40 ± 0.36 |
+| HammerTime seats that won, of 100 | 4.26 | 5.93 | +1.67 ± 0.72 |
+| Games a CIVVIS seat won, of 100 | 46.7 | 50.6 | +3.9 ± 2.6 |
+| The other two seats, wins of 100 | 16.9 | 16.4 | -0.6 ± 1.3 |
+| Production, turn 80 | 196 | 216 | +20 ± 2 |
+| Science, turn 80 | 68 | 80 | +12 ± 1 |
+
+It passed: this seat wins more, and on both sets of maps by the same amount. For the five
+seats together the gain is not proven (+2.4 ± 1.9 games of 100 over all 720 maps). The
+same race with the industry kept to turn 120 gained less (chance +0.27 ± 0.27). The older
+finding below, Science from turn 1 winning 108 of 192 games against the turn-120 switch,
+points the same way.
+
 ## At Deity, with a victory assigned (2026-12-23)
 
 The live Deity seat's exact rules with this one added, six players at Online
