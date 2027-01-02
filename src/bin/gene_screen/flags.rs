@@ -101,7 +101,7 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--rival-rung", "RUNG | -N", "The chairs take another rung's yield bonus: this one, or N below the game's."),
             flag("--rival-pace", "", "The faithful chairs settle at the live rivals' pace."),
             flag("--rival-lanes", "LANE:WEIGHT,...", "The victories the faithful chairs play for, in these shares."),
-            flag("--rival-mod", "NAME", "The AI mod whose rules the chairs play under: rhai-5, rhai-5-live, rhai-5-moods or rhai-5-sieges."),
+            flag("--rival-mod", "NAME", "The AI mod whose rules the chairs play under: rhai-5, rhai-5-live, rhai-5-moods, rhai-5-sieges or rhai-5-table."),
             flag("--rival-victory-pace", "PCT", "What a space project costs the chairs."),
             flag("--rival-late-science", "PCT", "The share of their Science the chairs keep late in the game."),
             flag("--rival-live-yields", "", "The chairs' citizens yield what the live rivals' do."),
