@@ -4207,6 +4207,7 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "culture-opens-on-science-60", field: "culture_opens_on_science_60", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_opens_on_science_60, disable: AdvancedAi::disable_culture_opens_on_science_60 },
     Gene { tag: "culture-opens-on-science-80", field: "culture_opens_on_science_80", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_opens_on_science_80, disable: AdvancedAi::disable_culture_opens_on_science_80 },
     Gene { tag: "culture-seat-raises-wonders", field: "culture_seat_raises_wonders", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_seat_raises_wonders, disable: AdvancedAi::disable_culture_seat_raises_wonders },
+    Gene { tag: "culture-trial-quiet-table", field: "culture_trial_quiet_table", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_trial_quiet_table, disable: AdvancedAi::disable_culture_trial_quiet_table },
     Gene { tag: "culture-trade-anchor-is-the-theater", field: "culture_trade_anchor_is_the_theater", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_trade_anchor_is_the_theater, disable: AdvancedAi::disable_culture_trade_anchor_is_the_theater },
     Gene { tag: "culture-trade-floor-is-half", field: "culture_trade_floor_is_half", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_trade_floor_is_half, disable: AdvancedAi::disable_culture_trade_floor_is_half },
     // ---- append: e-f ------------------------------------------------

@@ -54,6 +54,12 @@
 //! the measurement.
 use super::*;
 
+/// Trial only (`culture-trial-quiet-table`, draft #13803, never merge): while set, no
+/// seat of this process answers a rival's Culture race, as Civilization VI's own AI
+/// does not. Set by the measured seat that carries the tag.
+pub(super) static TRIAL_QUIET_TABLE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// Percent of its Culture race a rival has run when we go to war with it.
 const WAR_AT_PERCENT: i64 = 25;
 
@@ -151,6 +157,7 @@ impl AdvancedAi {
     /// duels, where nobody else is there.
     fn answers_the_culture_race_of(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.adaptive_early_victory
+            && !TRIAL_QUIET_TABLE.load(std::sync::atomic::Ordering::Relaxed)
             && g.victory_conditions.culture
             && rival != pid
             && g.players[rival].alive

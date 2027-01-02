@@ -218,6 +218,9 @@ impl AdvancedAi {
         /// Opt-in gene `culture-seat-raises-wonders`: the Score seat's wonder claim
         /// also runs on a Culture seat; see `advanced/score_wonders.rs`.
         culture_seat_raises_wonders => enable_culture_seat_raises_wonders, disable_culture_seat_raises_wonders;
+        /// Opt-in gene `culture-trial-quiet-table`: trial only; nobody in the process
+        /// answers a rival's Culture race. See `advanced/culture_leader_war.rs`.
+        culture_trial_quiet_table => enable_culture_trial_quiet_table, disable_culture_trial_quiet_table;
         /// Opt-in gene `culture-trade-anchor-is-the-theater`: a Culture seat's city
         /// claims its trade district once its Theater Square stands; see
         /// `advanced/trade_district_follows_the_campus.rs`.

@@ -4887,6 +4887,9 @@ pub struct AdvancedAi {
     /// `culture-seat-raises-wonders`: the Score seat's wonder claim also runs on a
     /// Culture seat. See `advanced/score_wonders.rs`. Opt-in.
     culture_seat_raises_wonders: bool,
+    /// `culture-trial-quiet-table`: trial only. While a seat of the process carries it,
+    /// nobody answers a rival's Culture race. See `advanced/culture_leader_war.rs`.
+    culture_trial_quiet_table: bool,
     /// `culture-trade-anchor-is-the-theater`: on a Culture seat a city claims its
     /// trade district once its Theater Square stands, without waiting for the
     /// Amphitheater. See `advanced/trade_district_follows_the_campus.rs`. Opt-in.
@@ -25950,6 +25953,10 @@ impl AdvancedAi {
         self.journal().begin_turn(g.turn, pid);
         self.release_disabled_target(g);
         self.trial_culture_opens_on_science(g);
+        if self.culture_trial_quiet_table {
+            culture_leader_war::TRIAL_QUIET_TABLE
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         self.observe_runaway_rivals(g, pid);
         self.choose_early_victory(g, pid);
         // `unchosen-war-takes-the-first-peace`: who began each war, read from
