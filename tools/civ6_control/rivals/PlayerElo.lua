@@ -439,7 +439,7 @@ end
 local function seated(player, told)
     local mine, diplo = side(player), read(player, "GetDiplomacy")
     local seats = {{alive=true, plays=true, told=told}}
-    local teams, met, low, high = {[mine]=true}, 0, 8, 4
+    local teams, met, known, low, high = {[mine]=true}, 0, 0, 8, 4
     for _, other in ipairs(originalMajors()) do
         local id, team = other:GetID(), side(other)
         if id ~= player:GetID() then
@@ -450,19 +450,22 @@ local function seated(player, told)
             level = math.max(4, math.min(8, level))
             low, high = math.min(low, level), math.max(high, level)
             -- CIVVIS plays to win as a person does. Civ VI's own AI does not,
-            -- nor does it with our priorities: in Hot Seat, online, or when
+            -- nor does it with CIVVIS's priorities: in Hot Seat, online, or when
             -- the engine could not load.
             local seat = {alive=other:IsAlive(), elo=ladder[level], plays=appSeat(id)}
             seat.met = read(diplo, "HasMet", false, id) == true
-            if told and seat.met and seat.alive then
-                seat.told = figures(other)
-                met = met + 1
+            if told and seat.met then
+                known = known + 1
+                if seat.alive then
+                    seat.told = figures(other)
+                    met = met + 1
+                end
             end
             seats[#seats+1] = seat
         end
     end
     if #seats == 1 then return end
-    return seats, low == high and bonusNames[low] or bonusNames[low] .. " to " .. bonusNames[high], met
+    return seats, low == high and bonusNames[low] or bonusNames[low] .. " to " .. bonusNames[high], met, known
 end
 
 local finals = {}
@@ -499,7 +502,7 @@ function elo.page(id, winner, defeated)
         page.caption = games .. " recorded games    /    Prince 1000    /    Deity 1944"
     end
     if not page.you and not finished then return end
-    local seats, scale, met = seated(player, told)
+    local seats, scale, met, known = seated(player, told)
     if finished then
         local won = winner ~= nil and winner == side(player)
         page.tip = "Bonus levels use the Prince to Deity scale. CIVVIS control is rated separately.[NEWLINE]Stays offline and is never uploaded."
@@ -534,7 +537,7 @@ function elo.page(id, winner, defeated)
     page[1] = "Your Elo    " .. page.rating
     if page.early then page[2] = "Turn " .. turn .. "    /    Early estimate    /    Small sample" end
     local stakes = not seats and "Your empire only, without the result."
-        or met == 0 and "No living opponent to compare with yet."
+        or known == 0 and "No living opponent to compare with yet."
         or "A win makes it " .. rounded(win) .. ", a loss from here " .. rounded(loss) .. "."
     page[3] = comparison(page.rating) .. " " .. stakes .. " " .. strongest(page)
     if seats then

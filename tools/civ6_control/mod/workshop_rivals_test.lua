@@ -2905,6 +2905,14 @@ local function eloFollowsTheGame()
                 row.players[1].GetScore = function() error("read the fallen") end
                 local fallen = reading()
                 assert(fallen >= standing, "a rival's fall cost points on turn " .. turn .. ", " .. met .. " met: " .. standing .. ", " .. fallen)
+                if met == 1 and turn == 100 then
+                    local b, c = reportUI(row)
+                    b.RivalsButton()
+                    local promised = tonumber(c.Summary.text:match("a loss from here (%d+)%."))
+                    assert(promised and c.Title.tip:find("Compared with 0 of 4 still in play.", 1, true),
+                        "a fallen contact still leaves the stakes on the page: " .. tostring(c.Summary.text))
+                    assert(ended(row, 12) == promised, "loss after sole contact fell matches the page")
+                end
             end
         end
     end
