@@ -530,31 +530,22 @@ do
     check("failed lookup keeps the racer", run(300, 8, 6, 6), normal)
     Game.IsVictoryEnabled, enabled = query, false
 
-    -- A cast majority on an unoffered target would buy participation on
-    -- player 2. Keep the free vote and the bank with points switched off.
-    config.WcJoinCast, config.WcCarryOffered, config.WcCarryTie = true, true, true
+    -- WorldCongressPopup.lua hides GetReview() until stage 4 (after voting),
+    -- so voteWorldCongress must never query GetReview() during ballot submission.
+    local reviewQueries = 0
     wc.GetReview = function()
-        local function pick(id, target, votes)
-            return { PlayerID = id, OptionChosen = 1, ResolutionTarget = target, Votes = votes }
-        end
-        return { Resolutions = { { Type = session[1], PlayerSelections = {
-            pick(1, "4", 2), pick(2, "2", 1), pick(3, "3", 1) } } } }
+        reviewQueries = reviewQueries + 1
+        error("GetReview must not be read during voting")
     end
     check("review cannot buy a disabled point", run(300, 8, 6, 6), 0)
     check("review leaves our target", requests[1].selection, 0)
-    -- The same review is still usable to win an extra trade route.
     session = { "WC_RES_TRADE_TREATY" }
-    GameInfo.Units = { UNIT_TRADER = { Index = 7 } }
-    Players[0].GetTrade = function() return { GetOutgoingRouteCapacity = function() return 1 end } end
-    Players[0].GetUnits = function() return { Members = function()
-        return ipairs({ { GetUnitType = function() return 7 end } })
-    end } end
-    check("three votes win the extra route", run(12, 8, 6, 6), 12)
-    check("the route goes to us", requests[1].selection, 0)
+    check("trade treaty does not peek uncast review", run(12, 8, 6, 6), 0)
+    check("the free vote still targets the seat", requests[1].selection, 0)
     session = { "WC_RES_DIPLOVICTORY" }
-    config.DvJoinCast, config.DvClaimCast = true, true
     check("unexpected points row is free", run(300, 19, 18, 6), 0)
     check("unexpected row submitted", requests[1].votes, 1)
+    check("GetReview was never called during voting", reviewQueries, 0)
     wc.GetReview = nil
 
     -- Player 3 has 19 points. Player 2 has 80% of the tourists needed.

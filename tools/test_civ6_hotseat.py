@@ -2509,7 +2509,7 @@ class UnattendedTableTest(unittest.TestCase):
             for key in ("HotseatSeatsNeverWar", "HotseatFellowSeats", "HotseatSpiesSpareSeats",
                         "HotseatSparesSeatFaith", "HotseatBuysSeatFaith"):
                 self.assertIs(seat[key], False)
-                self.assertNotIn(key, normal)
+                self.assertIs(normal[key], False)
         self.assertIn("free_for_all", hotseat.SAVE_OWN)
         self.assertTrue(hotseat.table_settings(args, {})["free_for_all"])
         self.assertTrue(hotseat.settings_from_config(config)["free_for_all"])
@@ -2539,13 +2539,13 @@ class UnattendedTableTest(unittest.TestCase):
 
     def test_play_flags_reach_every_seats_settings(self) -> None:
         args = game_args(players=6, civvis_seats=2, leader=None,
-                         play_flags="--dv-join-winner --luxury-quote-proposals")
+                         play_flags="--wc-join-competitions --luxury-quote-proposals")
         config = hotseat.hotseat_config(args, Path("/tmp/run"), Path("/tmp/run/o.sqlite"))
         plain = hotseat.hotseat_config(game_args(players=6, civvis_seats=2, leader=None),
                                        Path("/tmp/run"), Path("/tmp/run/o.sqlite"))
         changed = {k for k in config if config[k] != plain.get(k)}
         self.assertTrue(changed, "the flags change the seats' settings")
-        self.assertTrue(any("Dv" in k or "Luxury" in k for k in changed), changed)
+        self.assertTrue(any("Wc" in k or "Luxury" in k for k in changed), changed)
 
     def test_the_staging_room_wants_two_humans_and_four_computers(self) -> None:
         want = hotseat.wanted_slots(6, 2)

@@ -71,6 +71,8 @@ Map = {
 check("outside hotseat nothing is refused", refused(1, "SPY_DISRUPT_ROCKETRY", 10, 10), false)
 cfg.Hotseat = true
 cfg.HotseatSeats = { 0, 1, 2 }
+check("independent by default: spy mission allowed", refused(1, "SPY_DISRUPT_ROCKETRY", 10, 10), false)
+cfg.HotseatSpiesSpareSeats = true
 for _, verb in ipairs({ "SPY_DISRUPT_ROCKETRY", "SPY_SABOTAGE_PRODUCTION", "SPY_SIPHON_FUNDS",
 		"SPY_GREAT_WORK_HEIST", "SPY_NEUTRALIZE_GOVERNOR", "SPY_RECRUIT_PARTISANS",
 		"SPY_FOMENT_UNREST", "SPY_FABRICATE_SCANDAL", "SPY_BREACH_DAM" }) do
@@ -88,9 +90,10 @@ check("an unreadable plot is no fellow seat's", refused(1, "SPY_SABOTAGE_PRODUCT
 check("a seat outside the list is not held", refused(4, "SPY_DISRUPT_ROCKETRY", 10, 10), false)
 cfg.HotseatSpiesSpareSeats = false
 check("switched off: nothing is refused", refused(1, "SPY_DISRUPT_ROCKETRY", 10, 10), false)
-cfg.HotseatSpiesSpareSeats = nil
+cfg.HotseatSpiesSpareSeats = true
 cfg.HotseatSeats = nil
 check("no seat list: nothing is refused", refused(1, "SPY_DISRUPT_ROCKETRY", 10, 10), false)
+cfg.HotseatSpiesSpareSeats = nil
 
 -- The order arm: a hostile mission at a fellow seat's city is refused before
 -- the engine is asked; the same mission at an RHAI rival's city reaches it.
@@ -112,6 +115,7 @@ end
 
 cfg.Hotseat = true
 cfg.HotseatSeats = { 0, 1, 2 }
+cfg.HotseatSpiesSpareSeats = true
 local ok, reason = spy("SPY_DISRUPT_ROCKETRY", 10, 10, 158)
 check("the order on a fellow seat's Spaceport is refused", ok, false)
 check("as a teammate's", reason, "hotseat_teammate_spy")
