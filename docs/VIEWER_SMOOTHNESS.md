@@ -7170,3 +7170,23 @@ Walks of a game at turn 50, each aimed at and then ordered, ms from the order (m
 
 - The answer itself is drawn no sooner. In one game of each pair on the four slow cores it came later (86 ms for 45), with the
   computer busier: the walk no longer waits for it either way.
+
+## A tree opens at once, and its lines meet its nodes (2027-01-02)
+
+With the technology tree just opened, the browser laid the whole tree out and painted it for every picture of the next 130 ms,
+some 10 ms each on an M5 Pro. The tree's nodes had `transition: .12s` and nothing else, which moves everything a node has: also
+the size of its text, which the fitter writes just then (`responsiveFit`). The fitter even measured the text at the size it was
+moving from, and let one civic's name stand 1.25 pixels too large.
+
+- **A node moves what a pointer moves**: its place and its ground (`transition: transform .12s, background .12s`).
+  `beta/tree_lines_test.py` goes through every rule of the page: a transition names what it moves. This was the only one that did
+  not.
+- **The lines between the nodes are drawn when the nodes stand** (`onceTreeIsLaid`, `web/assets/app_moments.js`). They were drawn
+  before the text had its size, and the nodes grew under them: at turn 60 the ends of the lines stood 65 pixels off in the middle
+  and 184 at the most in the technology tree, and 74 and 244 in the civics tree, so they led to other nodes than they should.
+  A `ResizeObserver` on the nodes calls once they are laid out and before they are shown, and again whenever one comes to another
+  size. All ends are 0 pixels off now. Nothing is measured while the tree is being written, which saves a layout as well.
+
+What the browser does for styles, layout and painting for each tree opened and shown for 0.9 s, on an M5 Pro: 93 ms before, 26 now.
+On a page slowed five times, two games each: the longest wait between two pictures 70 and 67 ms before, 51 and 52 now, and 24 and
+23 pictures in the first half second before, 28 and 28 now.
