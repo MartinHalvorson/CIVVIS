@@ -218,11 +218,24 @@ local function survey(id)
     return land
 end
 
+local function knownLandResource(id, techs, index)
+    local kind = GameInfo.Resources[index]
+    if not kind then return nil end
+    local reveal = kind.PrereqTech and GameInfo.Technologies[kind.PrereqTech]
+    if kind.PrereqTech and (not reveal or not techs:HasTech(reveal.Index)) then return nil end
+    if kind.PrereqCivic then
+        local civic = GameInfo.Civics and GameInfo.Civics[kind.PrereqCivic]
+        local culture = Players[id] and Players[id].GetCulture and Players[id]:GetCulture()
+        if not civic or (culture and culture.HasCivic and not culture:HasCivic(civic.Index)) then return nil end
+    end
+    return kind
+end
+
 -- Timber. A Lumber Mill gives a forest two Production, twice what a Mine gives a hill, and asks for no more than
 -- Construction. The way to space passes that only before Chemistry, around turn 95 at Online speed, so that until then one
 -- worked tile in seven was a forest that no Builder could improve. A rival with three such forests learns it early: once it
 -- knows Writing, for its schools come first. Only one that is behind: on Deity it lost more by the delay than it won.
-local function timber(techs, land)
+local function timber(id, techs, land)
     local mill, writing = GameInfo.Improvements.IMPROVEMENT_LUMBER_MILL, GameInfo.Technologies.TECH_WRITING
     local goal = mill and mill.PrereqTech and GameInfo.Technologies[mill.PrereqTech]
     if not goal or techs:HasTech(goal.Index) or writing and not techs:HasTech(writing.Index) then return end
@@ -231,7 +244,7 @@ local function timber(techs, land)
         if row.ImprovementType == mill.ImprovementType and not row.PrereqTech and not row.PrereqCivic then fits[row.FeatureType] = true end
     end
     for _, tile in ipairs(land) do
-        local grows = tile.resource < 0 and GameInfo.Features[tile.feature]
+        local grows = not knownLandResource(id, techs, tile.resource) and GameInfo.Features[tile.feature]
         if grows and fits[grows.FeatureType] then count = count + 1 end
     end
     if count < 3 then return end
@@ -246,7 +259,7 @@ local function timber(techs, land)
     return found
 end
 
--- The first technologies. Civ VI's AI begins with Astrology: at Prince our test rivals knew Writing on turn 42 and had the
+-- The first technologies. Civ VI's AI begins with Astrology: at Prince the test rivals knew Writing on turn 42 and had the
 -- first Campus after turn 50, twenty turns after a good player. Here a rival takes what brings most for its price: Writing,
 -- which opens its schools, and what its own land asks for (a resource that waits for an improvement, hills for Mines).
 -- Archery and Masonry come with them, for barbarians and walls. A rival that is not behind goes its usual way.
@@ -261,7 +274,7 @@ local function missing(techs, name, found)
     return left
 end
 
-local function firstStep(techs, land)
+local function firstStep(id, techs, land)
     if not landTechs then
         landTechs = {}
         for row in GameInfo.Improvement_ValidResources() do
@@ -274,9 +287,7 @@ local function firstStep(techs, land)
     local worth, hills = {}, 0
     for name, value in pairs(firstWorth) do worth[name] = value end
     for _, tile in ipairs(land) do
-        local kind = GameInfo.Resources[tile.resource]
-        local reveal = kind and kind.PrereqTech and GameInfo.Technologies[kind.PrereqTech]
-        if kind and kind.PrereqTech and (not reveal or not techs:HasTech(reveal.Index)) then kind = nil end
+        local kind = knownLandResource(id, techs, tile.resource)
         local tech = kind and landTechs[kind.ResourceType]
         if tech then worth[tech] = (worth[tech] or 0) + (resourceClass[kind.ResourceClassType] or 0)
         elseif not kind and tile.hill then hills = hills + 1 end
@@ -308,9 +319,9 @@ local function nextGoal(id, techs, forecast)
     if slow then
         local land = forecast and forecast.land or survey(id)
         if forecast then forecast.land = land end
-        local first = firstStep(techs, land)
+        local first = firstStep(id, techs, land)
         if first then return first, 0 end
-        local wood = timber(techs, land)
+        local wood = timber(id, techs, land)
         if wood then return wood, 0 end
     end
     for _, stage in ipairs(stages) do

@@ -122,12 +122,14 @@ local function foundPantheon(player, lane)
         works[row.ResourceType][row.ImprovementType] = true
     end
     local function add(what) count[what] = (count[what] or 0) + 1 end
+    local sight = PlayersVisibility and PlayersVisibility[id]
     local range = math.max(3, tonumber(GlobalParameters and GlobalParameters.CITY_MAX_BUY_PLOT_RANGE) or 3)
     for _, city in player:GetCities():Members() do
         for dx = -range, range do
             for dy = -range, range do
                 local plot = Map.GetPlotXYWithRangeCheck(city:GetX(), city:GetY(), dx, dy, range)
-                if plot and not seen[plot:GetIndex()] and (plot:GetOwner() == id or plot:GetOwner() == -1) then
+                if plot and not seen[plot:GetIndex()] and (plot:GetOwner() == id or plot:GetOwner() == -1
+                        and (not (sight and sight.IsRevealed) or sight:IsRevealed(plot:GetX(), plot:GetY()))) then
                     seen[plot:GetIndex()] = true
                     local feature, terrain = GameInfo.Features[plot:GetFeatureType()], GameInfo.Terrains[plot:GetTerrainType()]
                     local grows, ground = feature and feature.FeatureType, terrain and terrain.TerrainType or ""
@@ -136,9 +138,12 @@ local function foundPantheon(player, lane)
                     if ground == "TERRAIN_DESERT" or ground == "TERRAIN_DESERT_HILLS" then add("sand") end
                     if ground == "TERRAIN_TUNDRA" or ground == "TERRAIN_TUNDRA_HILLS" then add("cold") end
                     local kind = GameInfo.Resources[plot:GetResourceType()]
-                    -- Another mod can leave the technology blank, or delete it.
-                    local reveal = kind and kind.PrereqTech and GameInfo.Technologies[kind.PrereqTech]
-                    if kind and (not reveal or player:GetTechs():HasTech(reveal.Index)) then
+                    -- Another mod can leave the technology or civic blank, or delete it.
+                    local reveal = kind and kind.PrereqTech and GameInfo.Technologies and GameInfo.Technologies[kind.PrereqTech]
+                    local civic = kind and kind.PrereqCivic and GameInfo.Civics and GameInfo.Civics[kind.PrereqCivic]
+                    local culture = civic and player.GetCulture and player:GetCulture()
+                    if kind and (not reveal or player:GetTechs():HasTech(reveal.Index))
+                            and (not civic or not (culture and culture.HasCivic) or culture:HasCivic(civic.Index)) then
                         for improvement in pairs(works[kind.ResourceType] or {}) do add(improvement) end
                         if kind.ResourceClassType == "RESOURCECLASS_STRATEGIC" then add("strategic") end
                     end
