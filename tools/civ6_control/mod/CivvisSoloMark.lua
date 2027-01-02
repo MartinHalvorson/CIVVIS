@@ -1434,6 +1434,7 @@ end
 local offers, telling, showing, hearer = {}, {}, nil, nil;
 local wants = {}; -- by seat: the terms of its last offer
 local begun = {}; -- by seat: the turn on which it last began a talk
+local spoken; -- the turn on which the rivals last had their say
 local function say(seat, ask)
 	if ask.kind == "MAKE_DEAL" then
 		local ok, laid = pcall(lay, seat, ask.to, ask.items, true);
@@ -1488,7 +1489,7 @@ local function isAllianceDeal(items)
 end
 X.CivvisSoloSpeak = function(me)
 	local turn, offered = Game.GetCurrentGameTurn(), false;
-	telling, showing, hearer = {}, nil, me;
+	spoken, telling, showing, hearer = turn, {}, nil, me;
 	for seat = 0, 62 do
 		if (X.CivvisSoloSeats or listed)[seat] then
 			pcall(function()
@@ -2265,8 +2266,12 @@ Events.LocalPlayerTurnBegin.Add(function()
 		local taken = PlayerConfigurations[nextSeat]:GetSlotStatus() == SlotStatus.SS_TAKEN;
 		-- One that is about to speak to the person does so as a computer player. It speaks
 		-- after this and before the turn is open, and Civ VI takes a mark given back in
-		-- between for a person's still: its offer then waits unseen.
-		if Events.PlayerTurnActivated and telling[nextSeat] == nil and not speaks(nextSeat, me)
+		-- between for a person's still: its offer then waits unseen. A turn handed back has
+		-- had all of that. What the first rival has left then waits for the next turn, and
+		-- its own may open in the same step as the end (turn 90, lost in two games of two
+		-- with rival 3's friendship on the screen).
+		if Events.PlayerTurnActivated and telling[nextSeat] == nil
+				and (spoken == Game.GetCurrentGameTurn() or not speaks(nextSeat, me))
 				and not unsettled(nextSeat, me) then
 			opening = taken or mark(nextSeat, true);
 		elseif taken then

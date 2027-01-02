@@ -2946,6 +2946,17 @@ do
 	fire(g.hooks.activated, 0); g.frame(0.01); assert(g.slot[1] == 1, "and it answers as the computer player it is")
 	g = offering(3)
 	assert(g.sessions["3>0"] and g.slot[1] == 3, "another rival's offer leaves the first one marked while the turn opens")
+	-- Civ VI, 2027-01-02, turn 90: one offer a turn, and rival 3 had made it. The end was refused
+	-- while its screen was up, then Civ VI ended the turn and opened rival 1's in one go.
+	g = game()
+	g.X.CivvisSoloAsks = { { { to = 0, kind = "DECLARE_FRIEND", turn = 7 }, { to = 0, kind = "DECLARE_FRIEND", turn = 7 } } }
+	g.opening = true; g.open(0); fire(g.hooks.activated, 0); g.frame(0.01)
+	assert(g.slot[1] == 1 and #g.X.CivvisSoloAsks[1] == 1, "one thing said, one kept for the next turn")
+	g.sessions = {}; g.frame(0.01); g.frame(60)
+	fire(g.hooks.begin)
+	assert(g.slot[1] == 3, "a turn handed back is not when it speaks: it has its mark")
+	fire(g.hooks.activated, 0)
+	assert(g.slot[1] == 1, "and answers deals again once that turn is open")
 	-- With nothing for the person it has its mark.
 	g = game(); g.X.CivvisSoloAsks = { { { to = 2, kind = "MAKE_DEAL", turn = 7, items = {} } } }
 	g.opening = true; g.open(0); assert(g.slot[1] == 3, "an offer to another rival is none to the person")
