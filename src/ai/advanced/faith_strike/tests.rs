@@ -326,8 +326,15 @@ fn an_open_band_bank_holds_the_strike() {
 
 #[test]
 fn a_table_strikes_the_persons_spreaders_and_not_its_own() {
-    // Seat 1 founded the religion; the seat in the middle plays for Religion.
-    for (person, strikes) in [(3, false), (1, true)] {
+    // By default `choose_early_victory` keeps seats independent and treats
+    // human and computer founders symmetrically; `table_has_one_faith` remains
+    // opt-in for explicit cooperative team tables.
+    for (opt_in, person, strikes) in [
+        (false, 3, true),
+        (false, 1, true),
+        (true, 3, false),
+        (true, 1, true),
+    ] {
         let (mut g, _) = fixture();
         g.human_seats = [person].into();
         let mut ai = AdvancedAi::new();
@@ -335,6 +342,9 @@ fn a_table_strikes_the_persons_spreaders_and_not_its_own() {
         ai.faith_strike_wipes_the_spreaders = true;
         crate::strategies::sit_at(&mut ai, "jack:me,holy,tourist").unwrap();
         ai.choose_early_victory(&g, 0);
+        if opt_in {
+            ai.table_has_one_faith = true;
+        }
         // The race the other tests strike in, whatever the table dealt.
         ai.victory_target = Some(VictoryTarget::Religion);
         for at in [(4, 8), (5, 9), (6, 8)] {
@@ -343,7 +353,11 @@ fn a_table_strikes_the_persons_spreaders_and_not_its_own() {
         for at in [(4, 9), (6, 9), (7, 8)] {
             spreader(&mut g, "missionary", at);
         }
-        assert_eq!(ai.faith_strike_opening(&mut g, 0), strikes, "{person}");
-        assert_eq!(g.is_at_war(0, 1), strikes, "person {person}");
+        assert_eq!(
+            ai.faith_strike_opening(&mut g, 0),
+            strikes,
+            "{opt_in} {person}"
+        );
+        assert_eq!(g.is_at_war(0, 1), strikes, "{opt_in} person {person}");
     }
 }

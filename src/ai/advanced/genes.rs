@@ -4537,6 +4537,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
+    // `no-city-limit-2`: settle past the plan's target by each city's own
+    // Settler payback, mode- and rival-capped horizon, and empire Amenity
+    // margin, with bounded parallel width and Recovery/queue protection.
+    // Opt-in; see `advanced/no_city_limit.rs`.
+    Gene { tag: "no-city-limit-2", field: "no_city_limit_2", kind: Kind::OptIn, enable: AdvancedAi::enable_no_city_limit_2, disable: AdvancedAi::disable_no_city_limit_2 },
     // `magnus-chop-and-cluster-diamonds`: slot Public Works / Serfdom past
     // Civil Engineering for due Builders, seat Magnus (+50% chop payout) in
     // Spaceport and Victory-Wonder chop cities, buy an uncrewed Spaceport or
@@ -5112,6 +5117,13 @@ pub const GENES: &[Gene] = &[
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
     // ---- append: s-s ------------------------------------------------
+    // `serfdom-builder-wave`: drives the early `Feudalism` civic chain on
+    // peaceful `3+`-city non-Religion seats before Online turn 76, slots
+    // `Serfdom` or `Public Works` in free policy windows to Gold-buy
+    // five-charge Builders above emergency/upkeep/upgrade reserves, buys urgent
+    // zero-copy luxury Builders, and flips one-envoy zero-copy connected-luxury
+    // city-state suzerainties. Opt-in; see `advanced/serfdom_builder_wave.rs`.
+    Gene { tag: "serfdom-builder-wave", field: "serfdom_builder_wave", kind: Kind::OptIn, enable: AdvancedAi::enable_serfdom_builder_wave, disable: AdvancedAi::disable_serfdom_builder_wave },
     // In `TurnStructure::Simultaneous`, fire urgent stationary city/ranged
     // defense shots, one-step threatened civilian retreats, and CPL-FFA
     // visible frontier-city assault volleys at the start of the turn before
@@ -5533,6 +5545,15 @@ pub const GENES: &[Gene] = &[
     // against a known racer. See `advanced/policies/deck/spy_time.rs`.
     Gene { tag: "spies-take-machiavellianism", field: "spies_take_machiavellianism", kind: Kind::OptIn, enable: AdvancedAi::enable_spies_take_machiavellianism, disable: AdvancedAi::disable_spies_take_machiavellianism },
     // ---- append: t-z ------------------------------------------------
+    // `timed-turn-orders`: under a competitive turn clock (`--cpl-seconds-per-order 3`
+    // or `--cpl-order-limit`), redundant policy toggles, routine civilian walks
+    // and diplomatic clutter ahead of bombardments, melee captures, city
+    // foundings and post-loop World Congress ballots truncated captures and
+    // votes. Compresses visible multi-step walks into `MoveTo`, reduces policy
+    // card runs, logs Congress ballots inside the frame, and schedules combat
+    // and critical decisions first with speculative replay verification.
+    // Opt-in; see `advanced/timed_turn_orders.rs`.
+    Gene { tag: "timed-turn-orders", field: "timed_turn_orders", kind: Kind::OptIn, enable: AdvancedAi::enable_timed_turn_orders, disable: AdvancedAi::disable_timed_turn_orders },
     // `victory-clock-critical-path`: steer production and project queues along
     // the coupled Space Race critical-path bottleneck (research_ready vs
     // production_ready from victory_portfolio), unblock Tier-1 Amphitheater and

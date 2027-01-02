@@ -103,6 +103,18 @@ impl AdvancedAi {
         let settling = self.settling(g, pid, &field);
         let claims = self.claims(g, pid, &field);
         let posture = self.posture(g, pid, &field, &settling, &claims);
+        // `no-city-limit` / `no-city-limit-2`: count the free seats that pay
+        // and note the lifted settlement target the Settler paths read. The
+        // plan keeps its own number, so `posture` above leaves its expansion
+        // half when it did before. See `advanced/no_city_limit.rs`.
+        self.note_no_city_limit_target(
+            g,
+            pid,
+            settling.desired_cities,
+            &field.cities,
+            posture.strategy,
+            field.threatened_city,
+        );
         // `faith-war-is-no-front`: a running faith war's rival is not a front
         // the campaign target is chosen among. See
         // `advanced/faith_war_is_no_front.rs`.

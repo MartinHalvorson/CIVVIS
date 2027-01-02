@@ -645,8 +645,6 @@ impl AdvancedAi {
         /// Opt-in gene `last-charge-joins-the-army`; see
         /// `advanced/apostle_army.rs`.
         last_charge_joins_the_army => enable_last_charge_joins_the_army, disable_last_charge_joins_the_army;
-        /// Opt-in gene `no-city-limit`; see `advanced/no_city_limit.rs`.
-        no_city_limit => enable_no_city_limit, disable_no_city_limit;
         /// Opt-in `open-city-is-the-objective`; see
         /// `advanced/open_city_objective.rs`.
         open_city_is_the_objective => enable_open_city_is_the_objective, disable_open_city_is_the_objective;
@@ -985,6 +983,12 @@ impl AdvancedAi {
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `serfdom-builder-wave`: cross-lane `Feudalism` civic
+        /// chain, free-window `Serfdom` / `Public Works` slotting for
+        /// five-charge Gold Builder waves, urgent zero-copy luxury Builder buys,
+        /// and one-envoy zero-copy luxury suzerain flips; see
+        /// `advanced/serfdom_builder_wave.rs`.
+        serfdom_builder_wave => enable_serfdom_builder_wave, disable_serfdom_builder_wave;
         /// Opt-in gene `simultaneous-turn-initiative`: urgent stationary
         /// defense, civilian retreat, and CPL-FFA frontier assault initiative
         /// at the start of `TurnStructure::Simultaneous` turns; see
@@ -1212,6 +1216,12 @@ impl AdvancedAi {
         /// Opt-in `spies-take-machiavellianism`. See `policies/deck/spy_time.rs`.
         spies_take_machiavellianism => enable_spies_take_machiavellianism, disable_spies_take_machiavellianism;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `timed-turn-orders`: compress visible multi-step walks
+        /// into `MoveTo`, collapse redundant policy card edits, cast World
+        /// Congress ballots inside the frame, and schedule combat and key
+        /// decisions ahead of routine orders; see
+        /// `advanced/timed_turn_orders.rs`.
+        timed_turn_orders => enable_timed_turn_orders, disable_timed_turn_orders;
         /// Opt-in gene `victory-clock-critical-path`: coupled Space Race
         /// critical-path DAG bottleneck scoring, vanilla standing-Theater
         /// `Amphitheater` / `Broadcast Center` unblock, and conditional
@@ -4600,6 +4610,30 @@ impl AdvancedAi {
     /// The twin of `enable_denial_spies_fill_every_slot_3`.
     pub fn disable_denial_spies_fill_every_slot_3(&mut self) {
         self.denial_spies_fill_every_slot_3 = false;
+    }
+
+    /// Opt-in gene `no-city-limit`; see `advanced/no_city_limit.rs`.
+    pub fn enable_no_city_limit(&mut self) {
+        self.disable_no_city_limit_2();
+        self.no_city_limit = true;
+    }
+
+    /// The twin of [`Self::enable_no_city_limit`].
+    pub fn disable_no_city_limit(&mut self) {
+        self.no_city_limit = false;
+    }
+
+    /// Opt-in gene `no-city-limit-2`: settle past the plan's target by per-city
+    /// Settler payback, mode horizon, and Amenity margin; see
+    /// `advanced/no_city_limit.rs`. Exclusive with version 1.
+    pub fn enable_no_city_limit_2(&mut self) {
+        self.disable_no_city_limit();
+        self.no_city_limit_2 = true;
+    }
+
+    /// The twin of [`Self::enable_no_city_limit_2`].
+    pub fn disable_no_city_limit_2(&mut self) {
+        self.no_city_limit_2 = false;
     }
 
     // ---- append: a-b ------------------------------------------------

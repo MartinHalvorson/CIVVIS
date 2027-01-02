@@ -100,6 +100,45 @@ pub(crate) fn apply_rival_wars(
     }
 }
 
+/// Mirror the alliances between met rivals into `PlayerAside::shown_allies`, where
+/// a seat of CIVVIS's own games finds them too.
+///
+/// Each rival's `allied_with` names the met majors it is allied with; an alliance
+/// either side names binds both. The lists are rebuilt from the export each time, so
+/// one that has ended is dropped, and a rival on an older export (`None`) adds
+/// nothing. The engine's own `alliances` are left alone: nothing but who would answer
+/// a war ([`crate::game::Game::allies_who_would_answer`]) is to follow from these.
+/// Our own seat is skipped: its alliances cross as `alliance_type`.
+pub(crate) fn apply_rival_allies(
+    game: &mut crate::game::Game,
+    state: &StateSnapshot,
+    seat_of_host: &BTreeMap<usize, usize>,
+) {
+    let seats = game.players.len();
+    let rival_seat = |host: &usize| {
+        let seat = seat_of_host.get(host).copied();
+        seat.filter(|seat| *seat != 0 && *seat < seats)
+    };
+    let mut allies: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+    for rival in &state.rivals {
+        let Some(seat) = rival_seat(&rival.player) else {
+            continue;
+        };
+        for other in rival.allied_with.iter().flatten().filter_map(rival_seat) {
+            if other != seat {
+                allies.entry(seat).or_default().insert(other);
+                allies.entry(other).or_default().insert(seat);
+            }
+        }
+    }
+    for seat in 1..seats {
+        let now: Vec<usize> = allies.remove(&seat).into_iter().flatten().collect();
+        if game.players[seat].shown_allies != now {
+            game.players[seat].shown_allies = now;
+        }
+    }
+}
+
 /// Mirror the met rivals a person plays into [`Game::observed_person_rivals`].
 ///
 /// Only a hotseat install writes `person` (the mod reads it from
@@ -289,32 +328,47 @@ pub(crate) fn apply_fellow_seats(
 }
 
 /// Put fog-safe host standings on a reconstructed seat without manufacturing
-/// the hidden cities, wonders, or weapons that produced them.
+/// the hidden cities, wonders, or weapons that produced them. Private empire
+/// totals (`city_count`, `population`, `suzerain_count`, unit counts, and
+/// nuclear stockpiles) are recorded only for the acting seat (`owner == 0`).
 pub(super) fn apply_public_empire_stats(
     game: &mut crate::game::Game,
     owner: usize,
     source: &StatePublicEmpireStats,
 ) {
+    let is_own = owner == 0;
     let count = |value: Option<i64>| {
         value
             .filter(|value| *value >= 0)
             .and_then(|value| usize::try_from(value).ok())
     };
-    let population = source
-        .population
+    let population = is_own
+        .then_some(source.population)
+        .flatten()
         .filter(|value| *value >= 0)
         .and_then(|value| i32::try_from(value).ok());
     let observed = Arc::make_mut(&mut game.observed_public_empire_stats)
         .entry(owner)
         .or_default();
-    observed.city_count = count(source.city_count);
+    // A rival's full total is private. What the Religion screen lists is not.
+    observed.city_count = count(if is_own {
+        source.city_count
+    } else {
+        source.listed_cities
+    });
     observed.population = population;
     observed.wonder_count = count(source.wonder_count);
-    observed.suzerain_count = count(source.suzerain_count);
-    observed.nuclear_devices = source.nuclear_devices.filter(|value| *value >= 0);
-    observed.thermonuclear_devices = source.thermonuclear_devices.filter(|value| *value >= 0);
-    observed.unit_count = count(source.unit_count);
-    observed.military_unit_count = count(source.military_unit_count);
+    observed.suzerain_count = is_own.then(|| count(source.suzerain_count)).flatten();
+    observed.nuclear_devices = is_own
+        .then_some(source.nuclear_devices)
+        .flatten()
+        .filter(|value| *value >= 0);
+    observed.thermonuclear_devices = is_own
+        .then_some(source.thermonuclear_devices)
+        .flatten()
+        .filter(|value| *value >= 0);
+    observed.unit_count = is_own.then(|| count(source.unit_count)).flatten();
+    observed.military_unit_count = is_own.then(|| count(source.military_unit_count)).flatten();
     observed.religious_conversion = source.religious_conversion.and_then(|[converted, total]| {
         let converted = count(Some(converted))?;
         let total = count(Some(total))?;

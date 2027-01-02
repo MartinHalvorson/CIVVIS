@@ -998,3 +998,42 @@ fn a_view_rates_the_civilizations_it_has_met_and_no_city_state() {
     assert_eq!(unseen.science, science - known_science);
     assert_eq!(unseen.culture, culture - known_culture);
 }
+
+#[test]
+fn a_view_hides_unseen_rival_city_counts_and_untradable_border_civics() {
+    let mut game = Game::new_full(2, 40, 24, 86_944, 200, 1, false);
+    let minor = game.players.iter().position(|p| p.is_city_state()).unwrap();
+    for pid in [0, 1, minor] {
+        if game.player_city_ids(pid).is_empty() {
+            let settler = game.player_unit_ids(pid)[0];
+            game.found_city_for(pid, game.units[&settler].pos, None);
+        }
+        game.players[pid].civics.clear();
+    }
+    game.record_contact(0, 1);
+    game.record_contact(0, minor);
+    assert!(!game.enforces_borders(0));
+    assert!(!game.enforces_borders(1));
+    assert!(!game.enforces_borders(minor));
+
+    // Before seat 0 completes Early Empire, neither the major rival's nor the
+    // city-state's lack of Early Empire is exposed. Nobody has a religion yet, so all
+    // a seat can say is that the rival has a capital.
+    let before = game.player_decision_view(0);
+    assert_eq!(before.observed_public_empire_stats[&1].city_count, Some(1));
+    assert_eq!(before.observed_public_empire_stats[&minor].city_count, None);
+    assert_eq!(before.players[1].borders_enforced, Some(true));
+    assert_eq!(before.players[minor].borders_enforced, Some(true));
+
+    // Once seat 0 has Early Empire and is at peace, the Deal screen exposes
+    // whether a met major can offer Open Borders, while city-states stay conservative
+    // and an active war hides the major's Deal-screen agreement menu.
+    game.players[0].civics.insert(crate::name!("early_empire"));
+    let peaceful = game.player_decision_view(0);
+    assert_eq!(peaceful.players[1].borders_enforced, Some(false));
+    assert_eq!(peaceful.players[minor].borders_enforced, Some(true));
+
+    game.at_war.insert((0, 1));
+    let warring = game.player_decision_view(0);
+    assert_eq!(warring.players[1].borders_enforced, Some(true));
+}

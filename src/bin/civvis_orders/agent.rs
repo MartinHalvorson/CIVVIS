@@ -32,7 +32,7 @@ pub(super) fn victory_lane(victory: &str) -> Option<civvis::ai::AdvancedAi> {
     let target = victory.parse::<civvis::ai::VictoryTarget>().ok()?;
     let mut ai = civvis::ai::AdvancedAi::targeting(target);
     if target == civvis::ai::VictoryTarget::Domination {
-        ai.plan_wars_around_pacts();
+        ai.conquer_to_the_end();
     }
     Some(ai)
 }

@@ -8990,6 +8990,14 @@ pub struct PlayerAside {
     /// every native board.
     #[serde(default, deserialize_with = "numbered_keys")]
     pub observed_diplomatic_state: BTreeMap<usize, String>,
+    /// On the board a seat decides on, and on a game mirrored from Civilization VI:
+    /// the allies of this rival that the seat has met as well. Civilization VI's
+    /// diplomacy screen names them (`AddOverviewOtherRelationships`,
+    /// `DiplomacyActionView.lua:1524`). Neither board shows another pact between two
+    /// rivals, and this one is no rule's to read: it only says who would answer a
+    /// war ([`Game::allies_who_would_answer`]). Empty everywhere else.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shown_allies: Vec<usize>,
     /// Completed military-unit lives by the kind the unit carried when it
     /// left play. Live units are composed with this by
     /// [`Game::unit_lifetime_stats`].

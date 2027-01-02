@@ -283,7 +283,16 @@ In a new game, select a CIVVIS lineup under **Choose AI** and open
 **Advanced Setup → CIVVIS bonuses**. Pick **Lv 4 (Prince) - No bonuses**
 for the base AI or **Lv 8 (Deity)** for full Deity bonuses. You can go up
 or down independently of your own difficulty. **Match game difficulty**
-is the default and leaves Civ VI in charge of all difficulty bonuses.
+is the default: no AI bonuses for CIVVIS opponents up to Lv 4 (Prince), and
+those of your chosen game difficulty from Lv 5 (King) to Lv 8 (Deity).
+
+**The conditions of the explicit levels are fixed.** Steam updates the item on
+its own, and a desktop app that is already installed compares
+`CivvisBonusesPicked` and `CivvisExactOpening` with exactly the values it knows
+(`civ6_solo._needs_helper`). With one more value it refuses the whole item and
+asks the player to finish updating it. A new choice gets a condition of its own
+and the same files under new names, as `CivvisMatchDifficulty` does
+(`rivals.MATCH_FILES`).
 
 | CIVVIS setting | Science, Culture, Faith | Production, Gold | Unit XP | Combat Strength | Extra military units | Builders | Extra Settlers |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -2171,10 +2180,17 @@ sooner: a notice tells them when a rival's religion has reached a third of the c
 thirds. A religion of their own, soldiers against Missionaries or a war hold it up, and
 Religious Victory can be switched off in Advanced Setup.
 
-**A conqueror that cannot finish turns to Science.** A SiegeTheDay rival that had taken one original
+**SiegeTheDay stays a conqueror.** Since 2027-01-01 it plays for Domination to the last turn of every
+game (the operator: "the purpose of siege the day is to conquer other civs. that is the end goal of
+this strategy"). Two rules below had it leave for another victory, at turn 75 with three players and at
+turn 100 with more. They now hold only for a Domination seat that is not SiegeTheDay. With them it won
+more often, so this rival now takes more cities and wins fewer games; [ELO.md](ELO.md) has the numbers
+from civvis.ai's own games. It was not played again with the mod's own players.
+
+**A conqueror that cannot finish turned to Science.** A SiegeTheDay rival that had taken one original
 capital stayed on conquest to the end of the game. It ended with more cities than anybody else and
 won the least: 7 of 217 seats in one survey, where the other strategies won 9% to 18%. Since
-2026-12-29 it counts at turn 100 of an Online game: if it still lacks three or more of the rivals'
+2026-12-29 such a seat counts at turn 100 of an Online game: if it still lacks three or more of the rivals'
 capitals, it plays for Science (`conquest_is_spent` in
 `src/ai/advanced/stalled_conquest_takes_science.rs`). This needs another CIVVIS rival in the game.
 
@@ -2194,15 +2210,17 @@ on the first 160 maps. SiegeTheDay won 16 instead of 7, but the person's stand-i
 77 (within chance), so live games keep their later clock.
 
 **It keeps the way free for a war it wants.** A friendship or an alliance bars a war for 21 turns of
-an Online game. Since 2026-12-31 SiegeTheDay works out when it wants to attack each player, and signs
-no pact that would still stand then, a person's offers included
-(`src/ai/advanced/friendship_waits_for_the_war.rs`; the numbers are in [ELO.md](ELO.md)). It does
-so only where it plays conquest to the end: where only Domination and Score are open, or while it
-holds another player's original capital. Otherwise it makes friends as before.
+an Online game. SiegeTheDay works out the earliest turn it could want to attack each player, and signs
+a pact only when that is sure to end first, a person's offers included
+(`src/ai/advanced/friendship_waits_for_the_war.rs`; the numbers are in [ELO.md](ELO.md)). Since
+2027-01-01 it does so in every game, and reckons with an army that grows fast. It also
+counts the allies who would answer a war, which the mod reads where the diplomacy screen shows them
+(`allied_with`).
 
-**With three players it leaves at turn 75.** There a SiegeTheDay rival that is at peace and has taken
-no city by turn 75 of an Online game now turns to Culture on Prince and below, and to Science above
-(2026-12-29, `conquest_among_several` in the same file). It never won one of the 54 seats it had in the
+**With three players it left at turn 75.** There a SiegeTheDay rival that is at peace and has taken
+no city by turn 75 of an Online game turned to Culture on Prince and below, and to Science above
+(2026-12-29 to 2027-01-01, `conquest_among_several` in
+`src/ai/advanced/stalled_conquest_takes_science.rs`). It never won one of the 54 seats it had in the
 first survey. On 320 new maps with three players, Religious Victory off, half on Deity and half on
 Prince:
 

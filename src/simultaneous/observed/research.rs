@@ -36,14 +36,15 @@ fn guess(view: &Game, seat: usize, source: u64) -> Arc<Rules> {
         let seed =
             0x9e37_79b9 ^ seat as u64 ^ (seat as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let prior = Rules::for_game(seed, None, view.base_ruleset, view.future_era);
-        // The live export quotes every unfinished technology's cost.
-        // A hidden civic has no such quote. Its cost would give away
-        // whether it sits in the first or second randomized column.
+        // The live export quotes only what the trees show. A hidden node's
+        // cost would give away whether it sits in the first or second
+        // randomized column.
         let mut rules = Arc::clone(&view.rules);
         let sheet = Rules::edit(&mut rules);
         for (name, spec) in sheet.techs.iter_mut() {
             if spec.random_prereqs {
                 spec.requires.clone_from(&prior.techs[name].requires);
+                spec.cost = prior.techs[name].cost;
             }
         }
         for (name, spec) in sheet.civics.iter_mut() {
@@ -104,6 +105,7 @@ pub(super) fn show(view: &mut Game, seat: usize, source: u64) {
         return;
     }
     let (techs, research) = view.shown_research_tree(seat);
+    let tech_costs = view.shown_future_prices(seat);
     let (civics, progress) = shown_civics(view, seat);
     let civic_costs: Vec<_> = civics
         .keys()
@@ -115,6 +117,7 @@ pub(super) fn show(view: &mut Game, seat: usize, source: u64) {
     // engine error, never permission to give the controller the real draw.
     view.set_host_research_prerequisites(techs)
         .expect("valid observed technology tree");
+    view.price_the_shown_future(&tech_costs);
     view.set_host_civic_prerequisites(civics)
         .expect("valid observed civic tree");
     if !civic_costs.is_empty() {

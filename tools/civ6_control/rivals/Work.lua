@@ -128,8 +128,14 @@ local function foundPantheon(player, lane)
         for dx = -range, range do
             for dy = -range, range do
                 local plot = Map.GetPlotXYWithRangeCheck(city:GetX(), city:GetY(), dx, dy, range)
-                if plot and not seen[plot:GetIndex()] and (plot:GetOwner() == id or plot:GetOwner() == -1
-                        and (not (sight and sight.IsRevealed) or sight:IsRevealed(plot:GetX(), plot:GetY()))) then
+                local px, py = plot and plot:GetX(), plot and plot:GetY()
+                local ownPlot = plot and plot:GetOwner() == id
+                local hasSight = sight and sight.IsRevealed ~= nil
+                local revealedPlot = plot and (
+                    (hasSight and sight:IsRevealed(px, py)
+                        and (not (sight.IsVisible and sight:IsVisible(px, py)) or plot:GetOwner() == -1))
+                    or (not hasSight and plot:GetOwner() == -1))
+                if plot and not seen[plot:GetIndex()] and (ownPlot or revealedPlot) then
                     seen[plot:GetIndex()] = true
                     local feature, terrain = GameInfo.Features[plot:GetFeatureType()], GameInfo.Terrains[plot:GetTerrainType()]
                     local grows, ground = feature and feature.FeatureType, terrain and terrain.TerrainType or ""
@@ -198,7 +204,10 @@ local function leadSettlers(player)
             if guard:GetMovesRemaining() > 0 then UnitManager.FinishMoves(guard) end
         end
         local goal, cities, founded = Map.GetPlotByIndex(job.goal), player:GetCities(), false
-        if unit and goal and not job.lost and unit:GetX() == goal:GetX() and unit:GetY() == goal:GetY() and unit:GetMovesRemaining() > 0 then
+        local policy = GameInfo.Policies and GameInfo.Policies.POLICY_ISOLATIONISM
+        local culture = policy and policy.Index and player.GetCulture and player:GetCulture()
+        local isolationism = culture and culture.IsPolicyActive and culture:IsPolicyActive(policy.Index) == true
+        if unit and goal and not job.lost and not isolationism and unit:GetX() == goal:GetX() and unit:GetY() == goal:GetY() and unit:GetMovesRemaining() > 0 then
             if cities:IsValidFoundLocation(goal:GetX(), goal:GetY()) then
                 local before = cities:GetCount()
                 cities:Create(goal:GetX(), goal:GetY())

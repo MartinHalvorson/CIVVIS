@@ -102,6 +102,14 @@ pub(super) struct Purchases {
 }
 
 impl Purchases {
+    /// Whether `state` is a later frame's board from before this turn's last Gold purchase.
+    fn unpaid(&self, state: &civvis::mirror::StateSnapshot) -> bool {
+        self.turn == Some(state.turn)
+            && self
+                .bought
+                .is_some_and(|(frame, gold)| frame < state.frame && state.gold >= gold)
+    }
+
     /// Drop from `orders` every Gold purchase when `state` is a later frame's
     /// board that shows no less Gold than the board of the last frame that
     /// bought; then, if this frame buys, remember its frame and Gold. Returns
@@ -115,11 +123,8 @@ impl Purchases {
             self.turn = Some(state.turn);
             self.bought = None;
         }
-        let unpaid = self
-            .bought
-            .is_some_and(|(frame, gold)| frame < state.frame && state.gold >= gold);
         let mut dropped = Vec::new();
-        if unpaid {
+        if self.unpaid(state) {
             orders.retain(|order| {
                 if !spends_gold(order) {
                     return true;
@@ -153,6 +158,11 @@ struct Foundation {
 }
 
 impl PurchasesAndFounds {
+    /// Whether `keep` drops this frame's Gold purchases. Never with the gene off.
+    pub(super) fn unpaid(&self, state: &civvis::mirror::StateSnapshot) -> bool {
+        self.purchases.unpaid(state)
+    }
+
     /// City and unit ids can coincide. Match the unit at its site and
     /// leave city orders (including the first production) alone.
     pub(super) fn drop_spent_settlers(

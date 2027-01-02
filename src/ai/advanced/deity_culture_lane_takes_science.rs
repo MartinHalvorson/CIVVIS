@@ -56,7 +56,7 @@ impl AdvancedAi {
     /// Whether this is a table where a Culture seat plays for Science first and for
     /// Culture later: a large one without Barbarians, under the BBG rules, whose rivals
     /// hold a bonus.
-    fn culture_waits_here(&self, g: &Game, pid: usize) -> bool {
+    pub(super) fn culture_waits_here(&self, g: &Game, pid: usize) -> bool {
         g.base_ruleset.uses_bbg()
             && self.large_no_barbarians_planning_game(g)
             && !Self::on_level_terms(g)

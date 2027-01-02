@@ -326,12 +326,10 @@ impl OneSeat {
         Box::new(seat)
     }
 
-    /// What Civilization VI gives the live seat's game and the simulator
-    /// leaves off: the host's own moves with its ballots, once the rivals
-    /// have cast theirs (`Game::congress_host_joiners`).
+    /// Live seats cast blind World Congress ballots, so `congress_host_joiners`
+    /// remains empty in rated one-seat games as well.
     fn join_as_live(game: &mut Game, plan: &Plan) {
-        game.congress_host_joiners
-            .extend(plan.challengers.iter().copied());
+        let _ = (game, plan);
     }
 }
 
@@ -1932,7 +1930,7 @@ mod tests {
         let mut game = Game::new_with(table_setup(&options, &plan));
         assert!(game.congress_host_joiners.is_empty());
         OneSeat::join_as_live(&mut game, &plan);
-        assert!(game.congress_host_joiners.iter().copied().eq([2]));
+        assert!(game.congress_host_joiners.is_empty());
         game.congress = Some(civvis::game::CongressSession {
             convened: game.turn,
             closes: game.turn + 5,

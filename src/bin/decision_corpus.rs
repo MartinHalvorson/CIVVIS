@@ -771,7 +771,6 @@ fn build_deity_world(profile: DeityProfile, seed: u64, cfg: &WorldConfig) -> (Ga
 
     let mut world = Game::new_with(opts);
     world.native_competitions = profile == DeityProfile::Rhai5Live;
-    world.congress_host_joiners = BTreeSet::from([0]);
 
     let uses_rhai_mod = matches!(
         profile,

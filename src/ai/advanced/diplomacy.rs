@@ -1776,6 +1776,10 @@ impl AdvancedAi {
             opening,
             Action::DeclareWar { .. } | Action::DeclareWarWithCasusBelli { .. }
         );
+        // SiegeTheDay counts the allies who would answer, before it denounces too.
+        if self.allies_outweigh_the_war(g, pid, target) {
+            return None;
+        }
         if declares && self.declaration_lacks_a_capture(g, pid, target) {
             return None;
         }
@@ -2243,6 +2247,10 @@ impl AdvancedAi {
         let budget = self.envoy_order_budget.unwrap_or(usize::MAX);
         let exposed = envoy_risk::exposed(g, pid, self.envoy_order_budget);
         while g.players[pid].envoys_free > 0 && placed < budget {
+            if self.serfdom_wave_luxury_envoy(g, pid) {
+                placed += 1;
+                continue;
+            }
             let target = g
                 .players
                 .iter()

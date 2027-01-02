@@ -63,6 +63,14 @@ const WAR_AT_VISITORS: i64 = 3;
 /// Percent of its Culture race from which the leader of it can be answered.
 const LEADER_AT_PERCENT: i64 = 10;
 
+/// Wait for a real pool of domestic tourists. A lead of a visitor or
+/// two on the first turns can otherwise double a small count.
+const THEATERS_AT_HOME: i64 = 12;
+
+/// The Culture leader needs this share of the runner-up's domestic
+/// tourists to justify tying up other cities in the race for Writers.
+const THEATERS_AT_PERCENT: i64 = 140;
+
 /// Technologies and civics of a runaway rival, in percent of the most any other
 /// civilization has.
 const RUNAWAY_KNOWS_PERCENT: usize = 104;
@@ -232,6 +240,48 @@ impl AdvancedAi {
             .iter()
             .filter(move |other| other.alive && other.is_major() && other.id != rival)
             .map(|other| other.id)
+    }
+
+    /// An exceptional domestic lead and actual visitors together give
+    /// the other seats time to compete for Writers. The war threshold
+    /// alone leaves too few turns for a district and its Amphitheater.
+    /// Compare only met opponents and answer the same leaders as the
+    /// pact rule. A pair of free seats still leave each other alone.
+    pub(super) fn needs_theater_chain(&self, g: &Game, pid: usize) -> bool {
+        if self.active_victory_target(g) == Some(VictoryTarget::Culture) {
+            return true;
+        }
+        if !self.adaptive_early_victory || !self.plays_culture_free_for_all(g, pid) {
+            return false;
+        }
+        let _memo = g.query_memo();
+        let mut leader = pid;
+        let mut most = g.domestic_tourists(pid);
+        let mut next = 0;
+        for rival in Self::other_majors(g, pid).filter(|&rival| g.has_met(pid, rival)) {
+            let home = g.domestic_tourists(rival);
+            if home > most {
+                next = most;
+                most = home;
+                leader = rival;
+            } else {
+                next = next.max(home);
+            }
+        }
+        if leader == pid
+            || most < THEATERS_AT_HOME
+            || 100 * most < THEATERS_AT_PERCENT * next
+            || !self.answers_an_ordinary_leader(g, pid, leader)
+            || self.converts_a_person(g, pid, leader)
+        {
+            return false;
+        }
+        let visitors = g.foreign_tourists(leader);
+        // When the lead is already this large, the first visitor is
+        // enough. Otherwise wait for a tenth of the visible race.
+        visitors > 0
+            && (most >= 2 * next
+                || (visitors >= WAR_AT_VISITORS && 100 * visitors >= LEADER_AT_PERCENT * next))
     }
 
     /// A long trade commitment can outlast the race even while World

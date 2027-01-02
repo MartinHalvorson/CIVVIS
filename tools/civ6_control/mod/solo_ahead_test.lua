@@ -45,7 +45,9 @@ local function world(set)
 	end
 	g.unit = unit
 	function g.city(owner, id, x, y)
-		local c = { id = id, x = x, y = y, hurt = 0, builds = 7, left = 5 }
+		local c = { id = id, x = x, y = y, hurt = 0, builds = 7, left = 5, people = 3, grows = 6 }
+		function c.GetPopulation() return c.people end
+		function c.GetGrowth() return { GetTurnsUntilGrowth = function() return c.grows end } end
 		function c.GetID() return c.id end
 		function c.GetX() return c.x end
 		function c.GetY() return c.y end
@@ -70,9 +72,11 @@ local function world(set)
 			GetUnits = function() return members(g.units[id]) end, GetCities = function() return members(g.cities[id]) end,
 			GetTechs = function() return { GetResearchingTech = function() return g.research[id] end, GetResearchCost = function() return 100 end,
 				GetResearchProgress = function() return g.studied or 0 end, GetScienceYield = function() return 10 end,
+				HasBoostBeenTriggered = function(_, index) return g.boosted == "tech" .. index end,
 				GetTurnsLeft = g.turnsLeft and function() return g.turnsLeft.tech end } end,
 			GetCulture = function() return { GetProgressingCivic = function() return g.civic or 4 end, GetCultureCost = function() return 80 end,
 				GetCulturalProgress = function() return g.cultured or 0 end, GetCultureYield = function() return 5 end,
+				HasBoostBeenTriggered = function(_, index) return g.boosted == "civic" .. index end,
 				GetTurnsLeft = g.turnsLeft and function() return g.turnsLeft.civic end } end,
 			GetInfluence = function() return { GetTokensToGive = function() return g.envoys or 0 end } end,
 			GetGovernors = function() return { GetGovernorPoints = function() return g.titles or 0 end } end,
@@ -90,7 +94,9 @@ local function world(set)
 			GetValue = function() end },
 		PlayersVisibility = setmetatable({}, { __index = function() return { IsRevealed = function(_, x) return x < 60 end } end }),
 		GameInfo = { Units = { [1] = { UnitType = "UNIT_WARRIOR", Combat = 20 }, [2] = { UnitType = "UNIT_TRADER", MakeTradeRoute = true },
-			[3] = { UnitType = "UNIT_SPY" } } },
+			[3] = { UnitType = "UNIT_SPY" } },
+			Technologies = function() return pairs({ [{ Index = 1 }] = 1, [{ Index = 2 }] = 2 }) end,
+			Civics = function() return pairs({ [{ Index = 1 }] = 1 }) end },
 		Automation = { Log = function(s) g.log[#g.log + 1] = s end },
 		UI = { GetElapsedTime = function() return 0 end, IsGameCoreBusy = function() return g.busy end, IsProcessingMessages = function() return false end },
 		-- One reading of the wall clock is a tenth of a millisecond after the last.
@@ -227,11 +233,138 @@ local function heads(g, from)
 	return table.concat(at, ", ")
 end
 
--- The first turn of a game is played as ever: no engine knows it yet.
-local g = world()
-g.unit(1, 11, 1, 5, 5); g.unit(1, 12, 2, 9, 9); g.unit(1, 13, 3, 9, 9); g.city(1, 21, 5, 5); g.unit(3, 31, 1, 30, 30); g.unit(2, 41, 1, 60, 60)
-g.draws_(200)
-check("nothing is planned for an engine that knows nothing", #g.asked, 0)
+-- A game's first turn is only rehearsed: every rival answers on its true board, as ever, but
+-- its engine knows the rules and the map by then.
+local function people(g)
+	g.unit(1, 11, 1, 5, 5); g.unit(1, 12, 2, 9, 9); g.unit(1, 13, 3, 9, 9); g.city(1, 21, 5, 5); g.unit(3, 31, 1, 30, 30); g.unit(2, 41, 1, 60, 60)
+	return g
+end
+do
+	local h = people(world())
+	check("memory for both engines as the game begins", h.prepared, "2x195")
+	h.draws_(200)
+	check("both rehearse", heads(h), "1@10 ahead, 2@10 ahead")
+	check("and say who they are", h.asked[1].input:find("who 1\nground 10 early 1", 1, true) ~= nil, true)
+	h.now = h.now + 60; h.draws_(200)
+	check("once, whatever the person does", #h.asked, 2)
+	local rows = h.play(1)
+	check("nothing of it is kept", heads(h, 3), "1@10 undo")
+	check("the true board answers", rows and rows[1].verb, "NR_3")
+	check("the map is known", h.asked[3].input:find("early", 1, true), nil)
+	check("and who it is", h.asked[3].input:find("who 1", 1, true), nil)
+	check("one engine", h.starts[1], 1)
+	check("the log says why", table.concat(h.log):find("ahead seat=1 turn=10 undone rehearsal", 1, true) ~= nil, true)
+	h.close(1); h.play(2); h.close(2)
+	check("the other too", heads(h, 4), "2@10 undo")
+
+	-- A turn ended while one rehearses: that one is finished, as its engine cannot stop half
+	-- way, and the others begin none beside its orders.
+	h = people(world())
+	h.work = 400
+	while #h.asked == 0 do h.draw() end
+	check("under way", h.asked[1].done, nil)
+	h.play(1); h.draws_(200); h.close(1)
+	check("finished and taken back", heads(h), "1@10 ahead, 1@10 undo")
+	h.play(2); h.close(2)
+	check("none is begun outside the person's turn", heads(h, 3), "2@10")
+	h.turn, h.active = 11, 0
+	h.draws_(400)
+	check("from then on they plan as ever", heads(h, 4), "1@11 ahead, 2@11 ahead")
+
+	-- The person ends the turn at once.
+	h = people(world())
+	h.round()
+	check("no rehearsal at all", heads(h), "1@10, 2@10")
+	check("with all of the ground", select(2, h.asked[1].input:gsub("who 1", "")), 1)
+
+	-- It fails: a new engine in the rival's own turn.
+	h = people(world())
+	h.fail = true; h.draws_(200); h.fail = nil
+	h.play(1)
+	check("a failed rehearsal costs nothing", heads(h, #h.asked), "1@10")
+	check("but an engine", h.starts[1], 2)
+
+end
+
+-- A young rival keeps a plan made ahead only where nothing at all is new to it, and none is
+-- made where something is sure to be. Otherwise it plans in its own turn.
+do
+	local function early(set)
+		local h = people(world())
+		h.speed = 50; h.draws_(200); h.round()
+		check("it rehearses once", heads(h), "1@10 ahead, 2@10 ahead, 1@10 undo, 2@10 undo")
+		if set then set(h) end
+		h.draws_(400)
+		return h
+	end
+	local function why(h, turn)
+		return string.match(table.concat(h.log), "ahead seat=1 turn=" .. turn .. " ([^\n]*)")
+	end
+	local h = early()
+	check("a quiet turn is planned ahead", heads(h, 5), "1@11 ahead, 2@11 ahead")
+	local reads, rows = h.seats[1].reads, h.play(1)
+	check("and kept", why(h, 11), "kept")
+	check("as the answer", rows and rows[1].verb, "NR_5")
+	check("with no other question", #h.asked, 6)
+	check("or board", h.seats[1].reads, reads)
+
+	for name, happens in pairs({
+		citizen = function(h) h.cities[1][1].people = 4 end,
+		["lost citizen"] = function(h) h.cities[1][1].people = 2 end,
+		["boosted technology"] = function(h) h.boosted = "tech2" end,
+		["boosted civic"] = function(h) h.boosted = "civic1" end,
+		unit = function(h) h.unit(1, 14, 1, 5, 6) end,
+		technology = function(h) h.research[1] = -1 end,
+		civic = function(h) h.civic = -1 end,
+		["finished build"] = function(h) h.cities[1][1].builds = 0 end,
+		envoy = function(h) h.envoys = 1 end,
+		title = function(h) h.titles = 1 end,
+	}) do
+		h = early()
+		happens(h)
+		h.play(1)
+		check("a new " .. name .. " takes the plan back", why(h, 11), "undone new")
+		check("and the true board answers: " .. name, heads(h, 7), "1@11 undo")
+	end
+
+	for name, due in pairs({
+		citizen = function(h) h.cities[1][1].grows = 1 end,
+		build = function(h) h.cities[1][1].left = 1 end,
+		civic = function(h) h.cultured = 76 end,
+	}) do
+		h = early(due)
+		check("no plan with a " .. name .. " due", heads(h, 5):find("1@11 ahead", 1, true), nil)
+		h.play(1)
+		check("but its own: " .. name, h.asked[#h.asked].seat .. "@" .. h.asked[#h.asked].turn .. tostring(h.asked[#h.asked].undo), "1@11false")
+	end
+	h = early(function(h) h.cities[1][1].grows = -1; h.cities[1][1].left = -1 end)
+	check("a city that neither grows nor builds is quiet", heads(h, 5), "1@11 ahead, 2@11 ahead")
+
+	-- A technology that is due is taken for finished, and the next one chosen.
+	local function studied(h) h.studied = 95 end
+	h = early(studied)
+	check("a technology may be due", heads(h, 5), "1@11 ahead, 2@11 ahead")
+	h.research[1], h.studied = -1, 0
+	h.play(1)
+	check("it was done", why(h, 11), "kept")
+	check("with no other question", #h.asked, 6)
+	check("as foreseen, so nothing asks for another look", h.seats[1].env.CivvisSolo.news, nil)
+	h = early(studied)
+	h.play(1)
+	check("it was not", why(h, 11), "undone new")
+
+	-- Beside the orders of another rival none is begun, nor made again.
+	h = early(function(h) h.busy = true end)
+	check("the core was at work all turn", #h.asked, 4)
+	h.busy = false
+	h.play(1); h.draws_(200); h.close(1)
+	check("none beside another rival's orders", heads(h, 5), "1@11")
+	h = early()
+	h.units[2][1].x = 50
+	h.play(1); h.draws_(200); h.close(1); h.play(2)
+	check("nor another", heads(h, 5), "1@11 ahead, 2@11 ahead, 2@11 undo")
+end
+local g = people(world())
 g.round()
 check("the first round", heads(g), "1@10, 2@10")
 
@@ -258,8 +391,9 @@ g.turn, g.active = 12, 0
 g.draws_(200)
 check("the next plans go on", heads(g, 5), "1@12 ahead, 2@12 ahead")
 
--- With fewer than four cities a rival plans in its own turn, at least until turn 60 of
--- an Online game and turn 120 of a Standard one.
+-- With fewer than four cities a rival keeps no plan that anything new has come after, at
+-- least until turn 60 of an Online game and turn 120 of a Standard one. With four it does,
+-- and looks again.
 do
 	local h = world()
 	h.speed, h.active = 50, 0
@@ -268,14 +402,17 @@ do
 	h.play(1); h.close(1); h.play(2); h.close(2)
 	h.turn, h.active = 11, 0
 	h.draws_(200)
-	check("three cities on turn 11", heads(h, 3), "")
+	h.envoys = 1
 	h.play(1)
-	check("are planned for in the open turn", heads(h, 3), "1@11")
+	check("three cities on turn 11", heads(h, 3), "1@11 ahead, 2@11 ahead, 1@11 undo")
 	h.close(1); h.play(2); h.close(2)
 	h.city(1, 24, 24, 5)
 	h.turn, h.active = 12, 0
 	h.draws_(200)
-	check("the fourth city", heads(h, 5), "1@12 ahead")
+	h.envoys = 2
+	h.play(1)
+	check("the fourth city", heads(h, 7), "1@12 ahead, 2@12 ahead")
+	check("its plan stands", string.find(table.concat(h.log), "ahead seat=1 turn=12 kept", 1, true) ~= nil, true)
 	h = world()
 	h.speed, h.turn = 50, 59
 	h.round()
@@ -792,6 +929,116 @@ for _, moves in ipairs({ 0, 1 }) do
 	check("and answers", rows and rows[1].verb, "NR_" .. n + 1 + moves)
 	g.work = 0
 	g.close(2); g.turn, g.active = g.turn + 1, 0
+end
+
+-- Civ VI can be at work for seconds before a turn begins (it weighs a rival's Great Works
+-- against every place for them). A plan that is not finished goes on beside that, in the turn
+-- that is opening and between two of them, and its own turn only has to take it.
+for _, case in ipairs({ "opening", "between", "moved" }) do
+	g.draws_(200)
+	n = #g.asked
+	second.x = second.x + 1
+	g.play(1)
+	g.work = 2000
+	while #g.asked == n do g.draw() end
+	g.draws_(2)
+	check("half made", g.asked[n + 1].ahead and not g.asked[n + 1].done, true)
+	g.close(1)
+	g.busy, reads = true, g.seats[2].reads
+	if case ~= "between" then X.CivvisSoloOpen, g.active = { seat = 2, turn = g.turn, person = 0 }, 2 end
+	-- Not in a draw in which its agent reads the board itself.
+	if case == "opening" then
+		X.CivvisSoloOpen.reading = true
+		g.draws_(100)
+		check("not beside a board", g.asked[n + 1].done, nil)
+		X.CivvisSoloOpen.reading = nil
+	end
+	g.draws_(20)
+	check("finished while Civ VI works " .. case, g.asked[n + 1].done, true)
+	g.draws_(200)
+	check("nothing else is begun", #g.asked == n + 1 and g.seats[2].reads == reads, true)
+	g.busy = false
+	if case == "moved" then second.x = second.x + 1 end
+	rows = g.play(2)
+	check("its turn takes it " .. case, heads(g, n + 1), "2@" .. g.turn .. " ahead undo" .. (case == "moved" and ", 2@" .. g.turn .. " undo" or ""))
+	check("as the answer", rows and rows[1].verb, "NR_" .. #g.asked)
+	check("at once", case == "moved" or g.seats[2].waited <= 2, true)
+	g.work = 0
+	g.close(2); g.turn, g.active = g.turn + 1, 0
+end
+-- The rival that is next goes first, and a later one only while the core works.
+do
+	local h = people(world({ ours = 3 }))
+	h.draws_(200)
+	h.round(); h.draws_(200); h.round(); h.draws_(200)
+	local from = #h.asked
+	h.play(1)
+	h.units[3][1].x = h.units[3][1].x + 1
+	h.work = 2000
+	while #h.asked == from do h.draw() end
+	h.draws_(2)
+	check("the third's is half made", heads(h, from + 1) == "3@" .. h.turn .. " ahead undo" and not h.asked[from + 1].done, true)
+	h.close(1)
+	h.X.CivvisSoloOpen, h.active = { seat = 2, turn = h.turn, person = 0 }, 2
+	h.draws_(100)
+	check("the core rests: the second's turn begins", h.asked[from + 1].done, nil)
+	h.busy = true
+	h.draws_(100)
+	check("it works: the third's goes on", h.asked[from + 1].done, true)
+	h.busy, h.work = false, 0
+	h.play(2); h.close(2)
+	local rows = h.play(3)
+	check("and is ready", rows and rows[1].verb == "NR_" .. from + 1 and h.seats[3].waited <= 2, true)
+	h.close(3)
+end
+-- A draw with that work in it is no quiet one: the turn then thinks in stretches as short as
+-- ever, and the map still moves 30 times a second (60 ms a draw otherwise).
+do
+	local h = people(world())
+	h.draws_(200)
+	h.round(); h.draws_(200); h.round(); h.draws_(200)
+	local from = #h.asked
+	h.units[2][1].x = h.units[2][1].x + 1
+	h.play(1)
+	h.work = 10 ^ 7
+	while #h.asked == from do h.draw() end
+	h.close(1)
+	local last, longest = 0, 0
+	local function draws(n)
+		for _ = 1, n do
+			local dt = 1 / 60 + last
+			local before = h.now
+			h.draw(dt)
+			last = h.now - before - dt
+			longest = math.max(longest, last)
+		end
+	end
+	h.X.CivvisSoloOpen, h.active, h.busy = { seat = 2, turn = h.turn, person = 0 }, 2, true
+	draws(30)
+	check("beside the core", longest > 0.015 and longest < 0.022, true)
+	h.busy, last, longest = false, 0, 0
+	check("the plan stands", h.seats[2].env.CivvisSolo.foresaw(h.seats[2].env.Players[2], 2, h.turn), true)
+	draws(30)
+	check("and goes on no longer a draw", longest > 0.015 and longest < 0.026, true)
+end
+-- An engine that fails there is a new one by the time its agent asks.
+do
+	local h = people(world())
+	h.draws_(200)
+	h.round(); h.draws_(200); h.round(); h.draws_(200)
+	local from = #h.asked
+	h.units[2][1].x = h.units[2][1].x + 1
+	h.play(1)
+	h.work = 2000
+	while #h.asked == from do h.draw() end
+	h.close(1)
+	h.X.CivvisSoloOpen, h.active, h.busy, h.fail = { seat = 2, turn = h.turn, person = 0 }, 2, true, true
+	h.draws_(100)
+	check("the log says so", table.concat(h.log):find("plan ahead failed seat=2", 1, true) ~= nil, true)
+	h.busy, h.fail, h.work = false, nil, 0
+	local started = h.starts[2]
+	local rows = h.play(2)
+	check("and the turn is played", rows and rows[1].verb == "NR_" .. #h.asked and h.starts[2] == started + 1, true)
 end
 
 -- How much of a draw it takes: little while the core carries out orders, one a draw, and
@@ -1410,7 +1657,8 @@ do
 	check("no draw is longer for it", p[1].worst < 0.0391 and p[2].worst < 0.0391, true)
 	p = slow({ 12, chip(0.039) }, { 120, chip(0.039) })
 	check("the processor: a quarter longer", p[1].mean < 0.039 * 1.26 and p[2].mean < 0.039 * 1.26, true)
-	check("and but one draw more, where a plan begins", p[1].long <= 1 and p[2].long == 0, true)
+	-- Two parts of the first board fall into it, and the agent here takes 20 ms for each.
+	check("and but two draws more, where a board is read", p[1].long <= 2 and p[2].long == 0, true)
 	check("there as well it gets on", p[2].share > 0.1, true)
 	p = slow({ 120, chip(0.039) }, { 12, chip(0.039), true }, { 12, card(0.039), true })
 	check("what was learned holds in the next turn", p[2].mean < 0.039 * 1.26 and p[2].long <= 1, true)
@@ -1563,9 +1811,15 @@ do
 	h.draws_(200)
 	check("first rival still plans ahead", heads(h), "1@150 ahead")
 	h = loaded({ turn = 19 })
-	check("not in a young game", h.prepared, nil)
+	check("less in a young game", h.prepared, "2x208")
 	h = loaded({ start = 207, turn = 217 })
-	check("nor one that began late", h.prepared, nil)
+	check("and in one that began late", h.prepared, "2x195")
+	h.draws_(200); h.play(1)
+	check("where the first plan is a rehearsal", heads(h), "1@10 ahead, 2@10 ahead, 1@10 undo")
+	-- Loaded on turn 40 with one city: too young to plan ahead, but its engine is new.
+	h = loaded({ turn = 40 })
+	h.speed = 50; h.draws_(200); h.play(1)
+	check("a young rival of a loaded game rehearses", heads(h), "1@40 ahead, 2@40 ahead, 1@40 undo")
 	h = loaded({ turn = 300 })
 	check("no more than it takes", h.prepared, "2x400")
 end

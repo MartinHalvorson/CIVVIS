@@ -409,7 +409,7 @@ fn every_named_lane_builds_the_agent_it_names() {
     // The Domination seat goes by SiegeTheDay's name and plays its plan, and no
     // other lane does.
     for target in civvis::ai::VictoryTarget::ALL {
-        let plans = super::victory_lane(target.as_str()).map(|ai| ai.has_war_pact_plan());
+        let plans = super::victory_lane(target.as_str()).map(|ai| ai.conquers_to_the_end());
         let conquers = target == civvis::ai::VictoryTarget::Domination;
         assert_eq!(plans, Some(conquers), "{}", target.as_str());
     }

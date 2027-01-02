@@ -504,7 +504,8 @@ do
 	local _, exportPlayer = fixture({ theirPossible = { RESOURCE_ALUMINUM = 24 } })
 	local exportCatalogue = assert(loadstring("return " .. catalogueExpression))
 	setfenv(exportCatalogue, setmetatable({
-	    player = exportPlayer, pid = 7, otherId = 3,
+	    -- No column read beforehand: the helper asks for it itself.
+	    player = exportPlayer, pid = 7, otherId = 3, theirGoods = false,
 	    CivvisTradeableStrategics = tradeableStrategics,
 	    try = function(fn, fallback)
 	        local success, value = pcall(fn)
