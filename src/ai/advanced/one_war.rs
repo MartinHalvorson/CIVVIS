@@ -671,6 +671,45 @@ impl AdvancedAi {
             || (progress >= min_progress && foreign >= 15)
     }
 
+    /// In Series 5 Games 9 and 16 a Religion seat declared an embargo on
+    /// a rival it still had to convert. Neither grant nor route was in
+    /// force. With no siege planned, the war exposed its spreaders to
+    /// condemnation and sent them to peaceful civilizations first.
+    ///
+    /// Keep access when the host confirms at least half the field follows
+    /// this faith and a different one holds the rival. A visible Rock Band
+    /// or a Tourism link still gives the embargo something to stop.
+    fn embargo_costs_religious_access(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        if !self.plays_planning_rules()
+            || !g.victory_conditions.religious
+            || self.lane_lost
+            || self.active_victory_target(g) != Some(VictoryTarget::Religion)
+            || !g
+                .religious_conversion_from_host(pid)
+                .is_some_and(|(won, total)| won < total && won >= total.div_ceil(2))
+        {
+            return false;
+        }
+        let Some(faith) = g.players[pid].religion.as_deref() else {
+            return false;
+        };
+        g.observed_majority_religion
+            .get(&rival)
+            .is_some_and(|other| other != faith)
+            && !Self::active_tourism_ties_with(g, pid, rival)
+            && g.units.values().any(|unit| {
+                unit.owner == pid
+                    && unit.charges > 0
+                    && matches!(unit.kind.as_str(), "apostle" | "missionary")
+                    && unit.religion.as_deref() == Some(faith)
+            })
+            && !g.units.values().any(|unit| {
+                unit.owner == rival
+                    && unit.kind == "rock_band"
+                    && self.battlefront_unit_visible(g, pid, unit.id)
+            })
+    }
+
     /// `culture-counter-declares`: a culture rival at match point, at peace
     /// with us, whose cities we have not found — or, on multi-rival planning
     /// boards, a runaway Culture leader with no land road or far across the
@@ -694,6 +733,7 @@ impl AdvancedAi {
                 (g.player_city_ids(*rival).is_empty() && self.culture_counter_due(g, pid, *rival))
                     || self.culture_embargo_runaway(g, pid, *rival)
             })
+            .filter(|&rival| !self.embargo_costs_religious_access(g, pid, rival))
             .max_by_key(|rival| {
                 (
                     self.rival_culture_progress(g, *rival),
