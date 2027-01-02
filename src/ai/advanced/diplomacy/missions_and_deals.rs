@@ -143,6 +143,7 @@ impl AdvancedAi {
         self.holds_air_front(g, pid, rival, plan)
             || self.faith_war_keeps_the_war(g, pid, rival)
             || self.culture_leader_war_is_kept(g, pid, rival)
+            || self.the_victim_is_still_taken(g, pid, rival)
             || self.open_city_keeps_the_war(g, pid, rival)
             || self.landing_siege_keeps_the_war(g, pid, rival)
             || self.team_siege_keeps_the_war(g, pid, rival)

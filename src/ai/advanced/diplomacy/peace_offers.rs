@@ -247,7 +247,7 @@ impl AdvancedAi {
             return true;
         }
         // See `advanced/culture_leader_war.rs`.
-        if self.culture_leader_war_is_kept(g, pid, rival) {
+        if self.culture_leader_war_is_kept(g, pid, rival) || self.the_victim_is_still_taken(g, pid, rival) {
             return true;
         }
         // A threatened Science seat asks whatever stands to be won.

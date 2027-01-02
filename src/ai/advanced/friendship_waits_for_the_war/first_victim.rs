@@ -70,6 +70,11 @@ struct Terms {
     lane: bool,
     /// Whether the empire goes on with its own victory while the army fights.
     calm: bool,
+    /// Whether it signs no peace with the victim while it can still take it.
+    hold: bool,
+    /// Whether Bombers in reach count as what breaks the walls when the army
+    /// weighs its declaration.
+    open: bool,
 }
 
 fn terms() -> Option<&'static Terms> {
@@ -118,6 +123,8 @@ fn terms() -> Option<&'static Terms> {
                 near: of("near", 0.0) > 0.0,
                 lane: of("lane", 0.0) > 0.0,
                 calm: of("calm", 0.0) > 0.0,
+                hold: of("hold", 0.0) > 0.0,
+                open: of("open", 0.0) > 0.0,
             })
         })
         .as_ref()
@@ -134,6 +141,26 @@ impl AdvancedAi {
     /// Whether it keeps to conquest this turn whatever else is open.
     pub(in crate::ai::advanced) fn conquest_stays(&self, g: &Game) -> bool {
         self.plays_first_victim(g).is_some_and(|terms| g.turn < terms.stay)
+    }
+
+    /// Whether the Bombers open the walls of a city at `pos`.
+    pub(in crate::ai::advanced) fn the_wing_opens(&self, g: &Game, pid: usize, pos: Pos) -> bool {
+        self.plays_first_victim(g)
+            .is_some_and(|terms| terms.open && Self::fist_wing(g, pid).len() >= terms.fist.wing.max(1))
+            && Self::air_surge_in_range(g, pid, pos)
+    }
+
+    /// Whether the war on the victim goes on: its Bombers fly, its army is no
+    /// weaker, and the victim still has a city.
+    pub(in crate::ai::advanced) fn the_victim_is_still_taken(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        self.plays_first_victim(g).is_some_and(|terms| {
+            terms.hold
+                && self.is_the_victim(rival)
+                && g.is_at_war(pid, rival)
+                && !g.player_city_ids(rival).is_empty()
+                && Self::fist_wing(g, pid).len() >= terms.fist.wing.max(1)
+                && g.military_power(pid) >= 0.8 * g.military_power(rival)
+        })
     }
 
     /// Whether the war on the victim changes the empire's posture.

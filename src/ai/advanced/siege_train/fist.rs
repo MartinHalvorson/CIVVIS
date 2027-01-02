@@ -359,6 +359,7 @@ impl AdvancedAi {
             .filter(|uid| g.rules.units[g.units[uid].kind].is_melee_capable())
             .count();
         let breaks = g.cities[&fist.city].wall_hp <= 0
+            || self.the_wing_opens(g, pid, at)
             || (members.iter()).any(|uid| {
                 g.wdist(g.units[uid].pos, fist.rally) <= GATHERED
                     && (breaker(g, *uid) || arm_of(g, *uid) == Arm::Siege)
