@@ -1,7 +1,7 @@
 //! Compress multi-step visible walks, collapse redundant policy card edits,
 //! cast missing regular World Congress ballots inside the frame, and schedule
-//! urgent combat and key empire decisions ahead of routine orders when
-//! `timed-turn-orders` is enabled.
+//! urgent combat and key empire decisions ahead of routine orders on
+//! `TurnStructure::Simultaneous` turns when `timed-turn-orders` is enabled.
 use super::{Action, AdvancedAi, Game, Name, VictoryTarget};
 use crate::game::DealItems;
 use crate::Pos;
@@ -783,8 +783,8 @@ fn replay_indexed_and_compress(
 }
 
 impl AdvancedAi {
-    pub(crate) fn timed_turn_orders_on(&self) -> bool {
-        self.timed_turn_orders
+    pub(crate) fn timed_turn_orders_on(&self, g: &Game) -> bool {
+        self.timed_turn_orders && g.turn_structure == crate::setup::TurnStructure::Simultaneous
     }
 
     /// Reduce policy card churn, schedule combat or key peaceful decisions
@@ -800,7 +800,7 @@ impl AdvancedAi {
         raw_ordinary: &[&(usize, Action)],
         can_remap_creations: bool,
     ) -> Option<Vec<(usize, Action)>> {
-        if !self.timed_turn_orders {
+        if !self.timed_turn_orders_on(before_ordinary) {
             return None;
         }
         let mut reduced: Vec<Action> = raw_ordinary

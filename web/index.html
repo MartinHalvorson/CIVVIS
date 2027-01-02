@@ -4835,7 +4835,8 @@
   .tnode {
     position: relative; z-index: 1;
     display: grid; gap: 5px; padding: 8px 10px; color: #bcc9c3; background: #101d1a;
-    border: 1px solid #2d443d; border-radius: 9px; font-size: var(--type-control); line-height: 1.3; transition: .12s;
+    border: 1px solid #2d443d; border-radius: 9px; font-size: var(--type-control); line-height: 1.3;
+    transition: transform .12s, background .12s; /* not its text's size, which is fitted */
   }
   .tn-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; min-width: 0; }
   .tn-name { min-width: 0; color: inherit; font: 700 1.05em/1.2 Georgia, serif; overflow-wrap: anywhere; }

@@ -983,6 +983,12 @@ impl AdvancedAi {
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `serfdom-builder-wave`: cross-lane `Feudalism` civic
+        /// chain, free-window `Serfdom` / `Public Works` slotting for
+        /// five-charge Gold Builder waves, urgent zero-copy luxury Builder buys,
+        /// and one-envoy zero-copy luxury suzerain flips; see
+        /// `advanced/serfdom_builder_wave.rs`.
+        serfdom_builder_wave => enable_serfdom_builder_wave, disable_serfdom_builder_wave;
         /// Opt-in gene `simultaneous-turn-initiative`: urgent stationary
         /// defense, civilian retreat, and CPL-FFA frontier assault initiative
         /// at the start of `TurnStructure::Simultaneous` turns; see

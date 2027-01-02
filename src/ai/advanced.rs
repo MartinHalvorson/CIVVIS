@@ -8249,6 +8249,16 @@ pub struct AdvancedAi {
     /// each one's only wait is over.
     research_park_deadlines: RefCell<BTreeMap<(bool, Name), u32>>,
     // ---- append: s-s ------------------------------------------------
+    /// `serfdom-builder-wave`: drives the early `Feudalism` civic chain on
+    /// peaceful `3+`-city non-Religion seats, slots `Serfdom` / `Public Works`
+    /// in free policy windows to Gold-buy five-charge Builders, buys urgent
+    /// zero-copy luxury Builders, and flips one-envoy zero-copy luxury
+    /// city-states. See `advanced/serfdom_builder_wave.rs`. Off by default.
+    serfdom_builder_wave: bool,
+    /// `(pid, turn)` on which `serfdom-builder-wave` slotted `Serfdom` /
+    /// `Public Works` in a free window and Gold-bought a five-charge Builder,
+    /// keeping the card seated for the rest of that turn.
+    serfdom_wave_policy_turn: std::cell::Cell<Option<(usize, u32)>>,
     /// `simultaneous-turn-initiative`: urgent stationary defensive shots,
     /// one-step threatened civilian retreats, and CPL-FFA local frontier
     /// assault volleys at the start of a simultaneous turn before slow empire
@@ -11155,6 +11165,8 @@ mod post_peace_defense_hold;
 /// Version two of rapid city expansion keeps the measured-positive opening
 /// pace and safety gates without version one's forced queues, sprawl, or war.
 pub(super) mod rapid_city_expansion;
+/// `serfdom-builder-wave`: see `advanced/serfdom_builder_wave.rs`.
+mod serfdom_builder_wave;
 /// The exhaustion fallback takes seen ground before the fog. One opt-in
 /// gene; see `advanced/settler_fallback_takes_seen_ground.rs`.
 mod settler_fallback_takes_seen_ground;
@@ -12140,6 +12152,8 @@ impl AdvancedAi {
             research_parks_at_boost_line: false,
             research_park_deadlines: RefCell::default(),
             // ---- append: s-s ----------------------------------------
+            serfdom_builder_wave: false,
+            serfdom_wave_policy_turn: std::cell::Cell::new(None),
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
             science_chain_crosses_window: false,

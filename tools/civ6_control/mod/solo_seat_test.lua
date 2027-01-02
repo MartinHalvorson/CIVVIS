@@ -45,7 +45,7 @@ local function game(refuse, set, X0)
 		g.tables[key] = g.tables[key] or {}
 		return g.tables[key]
 	end
-	local hooks = { started = {}, complete = {}, fought = {}, CivvisSoloPressed = {}, CivvisSoloWar = {}, CivvisSoloPact = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {}, spares = {} }
+	local hooks = { started = {}, complete = {}, fought = {}, CivvisSoloPressed = {}, CivvisSoloWar = {}, CivvisSoloPact = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {}, spares = {}, wants = {}, era = {} }
 	-- What the interface asks waits while the game is busy (`busy`, in seconds).
 	local queue = {}
 	hooks.CivvisSoloCheckMark, hooks.CivvisSoloHeard, hooks.CivvisSoloSettle = {}, {}, {}
@@ -341,9 +341,9 @@ local function game(refuse, set, X0)
 			CivvisSoloCheckMark = event(hooks.CivvisSoloCheckMark),
 			CivvisSoloDone = event(hooks.CivvisSoloDone),
 			CivvisSoloHeard = event(hooks.CivvisSoloHeard), CivvisSoloSettle = event(hooks.CivvisSoloSettle),
-			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays), CivvisSoloSpares = event(hooks.spares),
+			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays), CivvisSoloSpares = event(hooks.spares), CivvisSoloWants = event(hooks.wants),
 			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar), CivvisSoloPact = event(hooks.CivvisSoloPact) },
-		Events = { PlayerTurnActivated = event(hooks.activated),
+		Events = { PlayerTurnActivated = event(hooks.activated), GameEraChanged = event(hooks.era),
 			LocalPlayerChanged = set and set.changes and event(hooks.changed),
 			GameCoreEventPublishComplete = set and set.changes and event(hooks.published),
 			GameCoreEventPlaybackComplete = set and set.changes and event(hooks.playback),
@@ -5685,6 +5685,47 @@ do
 	-- And without the option there is no command and no clock.
 	h = fast(1, "normal"); h.toFirst(); fire(h.hooks.moved, 1, 42, 8, 5); h.pass(.1)
 	assert(h.given == 0 and h.X.CivvisSoloRate == nil and h.X.CivvisTimeScale == nil, "off")
+end
+
+-- Civ VI chooses the Dedications of a new era as a rival's turn starts, and asks which ones
+-- the seat wants or does not (CivvisSolo.sql).
+do
+	local h = game(0, {embedded=true, lineup="site"})
+	fire(h.hooks.loaded)
+	local X, wants, saved = h.X, h.hooks.wants[1], {}
+	h.shared.GameInfo.Types = function()
+		local at, rows = 0, {"COMMEMORATION_RELIGIOUS", "UNIT_SCOUT", "COMMEMORATION_CULTURAL", "COMMEMORATION_INFRASTRUCTURE"}
+		return function() at = at + 1; return rows[at] and { Type = rows[at] } end
+	end
+	for id = 0, 2 do
+		local player = h.shared.Players[id]
+		function player:GetProperty(key) return saved[id .. key] end
+		function player:SetProperty(key, value) saved[id .. key] = value end
+	end
+	assert(not wants(1, 1) and not wants(1, 101), "no word yet: Civ VI's own choice")
+	h.era = 2
+	h.agent.CivvisK = { dedicationWish = function(id) assert(id == 1); return h.era .. ":,COMMEMORATION_INFRASTRUCTURE," end }
+	fire(h.hooks.era)
+	local function asked()
+		assert(wants(1, 2) and not wants(1, 102), "INFRASTRUCTURE is the second by name")
+		for _, other in ipairs({1, 3}) do assert(not wants(1, other) and wants(1, other + 100)) end
+	end
+	asked()
+	assert(not wants(0, 2) and not wants(0, 101), "the person chooses for themselves")
+	assert(not wants(1, 4) and not wants(1, 104), "one that the rules lack")
+	-- Civ VI holds on to a yes for twenty turns, so what it was told stands until the next era.
+	X.CivvisSoloWishes[1] = "2:,COMMEMORATION_RELIGIOUS,COMMEMORATION_CULTURAL,"
+	asked()
+	X.CivvisSoloWishes = nil
+	asked()
+	-- A plan that is ready when Civ VI asks knows better than the agent. It lasts in a save.
+	h.era = 3
+	fire(h.hooks.era)
+	X.CivvisSoloWishes[1] = "3:,COMMEMORATION_RELIGIOUS,COMMEMORATION_CULTURAL,"
+	for _ = 1, 2 do
+		assert(wants(1, 1) and wants(1, 3) and wants(1, 102) and not wants(1, 2) and not wants(1, 101))
+		X.CivvisSoloWishes = nil
+	end
 end
 
 print(packageRoot and "solo_seat_test: packaged handoffs ok" or "solo_seat_test: ok")

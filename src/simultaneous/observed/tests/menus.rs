@@ -110,11 +110,12 @@ fn a_different_hidden_draw_and_a_later_reload_leave_the_choice_alone() {
     let actual = base.rules.future_tree_layout();
     let other = Rules::for_game(880_151, None, base.base_ruleset, base.future_era);
     let mut alternate = base.clone();
-    // Alter hidden edges and civic columns. Technology costs are quoted.
+    // Alter hidden edges and columns.
     let sheet = Rules::edit(&mut alternate.rules);
     for (name, spec) in sheet.techs.iter_mut() {
         if spec.random_prereqs {
             spec.requires.clone_from(&other.techs[name].requires);
+            spec.cost = other.techs[name].cost;
         }
     }
     for (name, spec) in sheet.civics.iter_mut() {
@@ -128,6 +129,10 @@ fn a_different_hidden_draw_and_a_later_reload_leave_the_choice_alone() {
     let changed = alternate.rules.future_tree_layout();
     assert_ne!(actual.techs, changed.techs);
     assert_ne!(actual.civics, changed.civics);
+    assert!(changed
+        .techs
+        .iter()
+        .any(|(name, entry)| entry.cost != actual.techs[name].cost));
     assert!(changed
         .civics
         .iter()
@@ -146,9 +151,8 @@ fn a_different_hidden_draw_and_a_later_reload_leave_the_choice_alone() {
             let layout = v.rules.future_tree_layout();
             let again = v.player_decision_view(pid);
             assert_eq!(again.rules.future_tree_layout(), layout);
-            for (name, entry) in &layout.techs {
+            for name in layout.techs.keys() {
                 assert!(!v.host_research_prerequisites_revealed(*name));
-                assert_eq!(entry.cost, actual.techs[name].cost);
             }
             for name in layout.civics.keys() {
                 assert!(!v.host_civic_prerequisites_revealed(*name));
@@ -191,6 +195,7 @@ fn the_host_still_offers_real_future_choices_as_the_gateways_open() {
         for seen in [&*v, &again] {
             for &tech in &techs {
                 assert_eq!(seen.host_can_research(pid, tech), Some(true));
+                assert_eq!(seen.rules.techs[tech].cost, real.techs[tech].cost);
                 assert_eq!(seen.rules.techs[tech].requires, real.techs[tech].requires);
             }
             for &civic in &civics {

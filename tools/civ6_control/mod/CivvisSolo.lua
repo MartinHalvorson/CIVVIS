@@ -21,7 +21,7 @@ local X = ExposedMembers;
 X.CivvisSoloAsks, X.CivvisSoloOpen, X.CivvisSoloPerson = nil, nil, nil;
 X.CivvisSoloSeats, X.CivvisAiFixRest = nil, nil;
 X.CivvisSoloLoading = {};
-X.CivvisSoloPlans, X.CivvisSoloApp = nil, nil;
+X.CivvisSoloPlans, X.CivvisSoloApp, X.CivvisSoloWishes = nil, nil, nil;
 -- Whether CIVVIS plays seat `pid`: the seats this install was given, or the ones
 -- CivvisSoloMark.lua found in a game a person set up.
 local function ours(pid)
@@ -82,6 +82,31 @@ local function plays(pid)
 	return last ~= nil and last.turns == 1;
 end
 GameEvents.CivvisSoloPlays.Add(plays);
+-- The Dedications a seat wants, for Civ VI to choose as an era begins (CivvisSolo.sql). The
+-- interface names them by then, as "2:,COMMEMORATION_A,COMMEMORATION_B," in era 2: the seat's
+-- own plan if that is ready, or else the order its agent has (CivvisSoloSeat.lua). Civ VI asks
+-- once a turn, now and then in the turn of the rival before or the person's. What it was told
+-- first stands until the next era, in a save too: after a yes it holds a no for twenty turns,
+-- and the shortest eras last as long.
+do
+	local WISH, names = "CivvisSoloWish1", nil;
+	GameEvents.CivvisSoloWants.Add(function(pid, number)
+		if not ours(pid) then return false; end
+		if names == nil then
+			names = {};
+			for row in GameInfo.Types() do
+				if string.find(row.Type, "^COMMEMORATION_") then names[#names + 1] = row.Type; end
+			end
+			table.sort(names);
+		end
+		local player, new = Players[pid], X.CivvisSoloWishes and X.CivvisSoloWishes[pid];
+		local wish, name = player:GetProperty(WISH), names[number % 100];
+		local era = type(wish) == "string" and string.match(wish, "^%d+:");
+		if new and string.match(new, "^%d+:") ~= era then wish = new; player:SetProperty(WISH, new); end
+		if type(wish) ~= "string" or name == nil then return false; end
+		return (string.find(wish, "," .. name .. ",", 1, true) ~= nil) == (number < 100);
+	end);
+end
 -- Whose Spies Civ VI moves (CivvisSolo.sql). Not those of a rival of ours, not
 -- even while the engine rests: Civ VI holds the answer for twenty turns, and the
 -- engine is back after 1, 8 or 27. Once the engine has stopped, nobody else moves them
