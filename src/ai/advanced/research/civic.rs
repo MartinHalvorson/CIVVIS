@@ -206,6 +206,49 @@ impl AdvancedAi {
         None
     }
 
+    /// Rome could start Space Race on turn 121 of Series 5 Game 15.
+    /// Sweden already had 89/120 visitors. Sports and Rapid Deployment
+    /// took seven turns before Rome even started unlocking Music Censorship.
+    /// Leave the usual route intact until Space Race itself is offered.
+    fn band_defense_civic(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        available: &[Name],
+    ) -> Option<&'static str> {
+        use super::super::culture_strategy::CULTURE_ATOMIC_CENSORSHIP_PRESSURE;
+        if !available.contains(&crate::name!("space_race"))
+            || !g.base_ruleset.uses_bbg()
+            || !self.large_no_barbarians_planning_game(g)
+            || g.world_era < 4
+            || plan.strategy == GrandStrategy::Recovery
+            || plan.threatened_city.is_some()
+        {
+            return None;
+        }
+        let slots = g.gov_slots(pid);
+        if slots.military + slots.economic + slots.diplomatic + slots.wildcard < 8 {
+            return None;
+        }
+        // A missing finish estimate can cap pressure at 50 even with a
+        // large visitor count. Use the public count for the card threshold
+        // and require the existing runaway warning for this same rival.
+        let ours = g.domestic_tourists(pid);
+        g.players
+            .iter()
+            .any(|rival| {
+                let id = rival.id;
+                g.observed_culture_target(id).is_some_and(|target| {
+                    10 * ours >= 9 * (target - 1)
+                        && 100 * g.foreign_tourists(id)
+                            >= i64::from(CULTURE_ATOMIC_CENSORSHIP_PRESSURE) * target
+                        && self.runaway_culture_trade_threat(g, pid, id)
+                })
+            })
+            .then_some("space_race")
+    }
+
     /// Unlocks worth more now than the next government's policy slots.
     fn civic_before_the_next_government(
         &self,
@@ -253,6 +296,7 @@ impl AdvancedAi {
             // seat, finish `cold_war` -> `space_race` (Integrated Space Cell +
             // Music Censorship) before tier-4 government filler.
             .or_else(|| self.science_space_race_civic_goal(g, pid, objective, plan))
+            .or_else(|| self.band_defense_civic(g, pid, plan, available))
             // Once `space_race` and a tier-3 government are owned on a Science
             // seat, finish the `rapid_deployment` -> `globalization` branch of
             // `synthetic_technocracy`'s prerequisites first (International Space
@@ -408,6 +452,75 @@ mod tests {
             assessed_turn: g.turn,
         };
         (g, plan)
+    }
+
+    #[test]
+    fn a_leading_defender_takes_the_offered_band_defense_before_government_filler() {
+        let mut options = crate::game::GameOptions::new(6, 76, 48, 15_121, 250, 0);
+        options.barbarians = false;
+        options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+        let mut g = Game::new_with(options);
+        g.turn = 121;
+        g.world_era = 5;
+        g.record_contact(0, 1);
+        g.players[0].government = Some("communism".to_string());
+        grant_civic_ancestors(&mut g, "class_struggle");
+        grant_civic_ancestors(&mut g, "cold_war");
+        let stats = std::sync::Arc::make_mut(&mut g.observed_public_empire_stats);
+        stats.entry(0).or_default().domestic_tourists = Some(118);
+        let rival = stats.entry(1).or_default();
+        rival.domestic_tourists = Some(252);
+        rival.foreign_tourists = Some(89);
+        rival.culture_tourists_required = Some(120);
+        rival.culture_turns_to_victory = Some(-1.0);
+        std::sync::Arc::make_mut(&mut g.observed_tourism_per_turn).insert(1, 1101.0);
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        ai.enable_culture_reads_the_engine_clock();
+        let mut plan = StrategicPlan {
+            strategy: GrandStrategy::Conquest,
+            target_player: Some(1),
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        let space = crate::name!("space_race");
+        assert_eq!(ai.civic_to_adopt(&g, 0, &plan), Some(space));
+        assert_eq!(
+            ai.band_defense_civic(&g, 0, &plan, &[space]),
+            Some("space_race")
+        );
+        assert_eq!(ai.band_defense_civic(&g, 0, &plan, &[]), None);
+        for change in [
+            |g: &mut Game| g.barb_pid = Some(5),
+            |g: &mut Game| g.victory_conditions.culture = false,
+            |g: &mut Game| g.base_ruleset = crate::setup::BaseRuleset::Civ6,
+            |g: &mut Game| g.players[0].government = None,
+            |g: &mut Game| {
+                std::sync::Arc::make_mut(&mut g.observed_public_empire_stats)
+                    .get_mut(&0)
+                    .unwrap()
+                    .domestic_tourists = Some(80);
+            },
+            |g: &mut Game| {
+                std::sync::Arc::make_mut(&mut g.observed_public_empire_stats)
+                    .get_mut(&1)
+                    .unwrap()
+                    .foreign_tourists = Some(71);
+            },
+            |g: &mut Game| {
+                std::sync::Arc::make_mut(&mut g.observed_tourism_per_turn).remove(&1);
+            },
+        ] {
+            let mut copy = g.clone();
+            change(&mut copy);
+            assert_eq!(ai.band_defense_civic(&copy, 0, &plan, &[space]), None);
+        }
+        plan.strategy = GrandStrategy::Recovery;
+        assert_eq!(ai.band_defense_civic(&g, 0, &plan, &[space]), None);
+        plan.strategy = GrandStrategy::Conquest;
+        ai.set_rival_rules_frozen();
+        assert_eq!(ai.band_defense_civic(&g, 0, &plan, &[space]), None);
     }
 
     #[test]
