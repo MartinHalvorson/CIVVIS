@@ -3688,6 +3688,19 @@ pub const GENES: &[Gene] = &[
     // Builders and Traders bought into the besieged capital. See
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
+    // At the level league table a Science seat won 4.7 more of 100 games with Pingala's title
+    // for incoming routes second and its Traders at the best start; Series 5 seats took the
+    // title last, in 20 of 100 by turn 120. Opt-in; see
+    // `advanced/league_rules_against_a_bonus.rs`.
+    Gene { tag: "big-table-routes-meet-at-pingala", field: "big_table_routes_meet_at_pingala", kind: Kind::OptIn, enable: AdvancedAi::enable_big_table_routes_meet_at_pingala, disable: AdvancedAi::disable_big_table_routes_meet_at_pingala },
+    // At the level league table the seat that went for the Colosseum early won 4.8 more of
+    // 100 games. This opens the rule where the rivals have a bonus. Opt-in; see
+    // `advanced/league_rules_against_a_bonus.rs`.
+    Gene { tag: "big-table-takes-the-colosseum", field: "big_table_takes_the_colosseum", kind: Kind::OptIn, enable: AdvancedAi::enable_big_table_takes_the_colosseum, disable: AdvancedAi::disable_big_table_takes_the_colosseum },
+    // At the level league table zones, Aqueducts and Dams laid out for each other won 4.0 more
+    // of 100 games. This opens the rule where the rivals have a bonus. Opt-in; see
+    // `advanced/league_rules_against_a_bonus.rs`.
+    Gene { tag: "big-table-zones-pay-each-other", field: "big_table_zones_pay_each_other", kind: Kind::OptIn, enable: AdvancedAi::enable_big_table_zones_pay_each_other, disable: AdvancedAi::disable_big_table_zones_pay_each_other },
     // ---- append: c-d ------------------------------------------------
     // Culture loop (2027-01-02): without version two's Campus balance the Culture seat won
     // 172 for 151 of 300 at Prince and 136 for 118 at King, at the price of its early

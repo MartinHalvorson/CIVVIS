@@ -96,3 +96,34 @@ fn the_launches_come_right_after_the_routes_once_rocketry_is_known() {
     g.players[0].techs.insert(crate::name!("rocketry"));
     assert_eq!(title(&g).as_deref(), Some("space_initiative"));
 }
+
+#[test]
+fn a_live_trader_is_sent_to_the_better_start_before_its_route() {
+    let (mut g, home, second, hub) = table(10, BaseRuleset::Bbg);
+    let trader = g.spawn_unit("trader", 0, (5, 4));
+    g.units.get_mut(&trader).unwrap().moves_left = 0.0;
+    g.routes.push(crate::game::TradeRoute {
+        origin: home,
+        dest: hub,
+        owner: 0,
+        ends: g.turn + 30,
+    });
+    let none = BTreeSet::new();
+    let sent = |ai: &AdvancedAi, g: &Game, kept: &BTreeSet<u32>| {
+        ai.native_hub_trade_origin(g, 0, trader, kept)
+    };
+    assert_eq!(sent(&science(), &g, &none), None, "not a live Trader");
+    let facts = crate::game::HostUnitFacts {
+        civ6_id: Some(1000),
+        ..Default::default()
+    };
+    std::sync::Arc::make_mut(&mut g.host_unit_facts).insert(trader, facts);
+    assert_eq!(sent(&science(), &g, &none), Some(second));
+    let kept = BTreeSet::from([second, hub]);
+    assert_eq!(sent(&science(), &g, &kept), None, "each city starts one");
+    g.difficulty = "emperor".to_string();
+    assert_eq!(sent(&science(), &g, &none), None, "rivals with a bonus");
+    let mut opened = science();
+    opened.enable_big_table_routes_meet_at_pingala();
+    assert_eq!(sent(&opened, &g, &none), Some(second));
+}

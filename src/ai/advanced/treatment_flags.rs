@@ -209,6 +209,15 @@ impl AdvancedAi {
         /// forecast fails only by a Governor's 8 is held by the Governor CIVVIS can send, and
         /// it goes at once; see `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
+        /// Opt-in gene `big-table-routes-meet-at-pingala`; see
+        /// `advanced/league_rules_against_a_bonus.rs`.
+        big_table_routes_meet_at_pingala => enable_big_table_routes_meet_at_pingala, disable_big_table_routes_meet_at_pingala;
+        /// Opt-in gene `big-table-takes-the-colosseum`; see
+        /// `advanced/league_rules_against_a_bonus.rs`.
+        big_table_takes_the_colosseum => enable_big_table_takes_the_colosseum, disable_big_table_takes_the_colosseum;
+        /// Opt-in gene `big-table-zones-pay-each-other`; see
+        /// `advanced/league_rules_against_a_bonus.rs`.
+        big_table_zones_pay_each_other => enable_big_table_zones_pay_each_other, disable_big_table_zones_pay_each_other;
         // ---- append: c-d --------------------------------------------
         /// Opt-in gene `culture-theaters-lead-the-campuses`: a planning Culture
         /// seat's Theater Squares wait for no Campus; see

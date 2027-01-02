@@ -19,7 +19,8 @@
 //! Science on turn 80 and 7% more on turn 125.
 //!
 //! The rule answers where it was measured: the seats of
-//! [`AdvancedAi::plays_the_league_space_race`]. The live bridge moves its Traders itself.
+//! [`AdvancedAi::plays_the_league_space_race`], and where `league_rules_against_a_bonus.rs`
+//! opens it. The live bridge asks [`AdvancedAi::native_hub_trade_origin`] for the start.
 
 use super::*;
 
@@ -33,7 +34,7 @@ const TITLES_FOR_THE_LAUNCHES: [&str; 4] =
 
 impl AdvancedAi {
     fn gathers_its_routes(&self, g: &Game, pid: usize) -> bool {
-        self.plays_the_league_space_race(g, pid)
+        self.plays_the_league_space_race(g, pid) || self.gathers_its_routes_at_any_level(g, pid)
     }
 
     /// Pingala's next title for a seat that gathers its routes in his city, or `None`
@@ -71,16 +72,53 @@ impl AdvancedAi {
         if g.host_unit_facts.contains_key(&uid) || !self.gathers_its_routes(g, pid) {
             return None;
         }
-        let _memo = g.query_memo();
-        let best = |origin: u32| {
-            (self.best_trade_route_destination(g, pid, origin, strategy))
-                .map_or(0.0, |(value, _)| value.max(0.0))
-        };
         // A city where another Trader waits has a use for its own best route.
         let waits: Vec<Pos> = (g.units.values())
             .filter(|unit| unit.owner == pid && unit.kind == "trader" && unit.id != uid)
             .map(|unit| unit.pos)
             .collect();
+        self.better_start(g, pid, from, strategy, |cid, pos| {
+            !waits.contains(&pos) && g.can_transfer_trader(pid, uid, cid)
+        })
+    }
+
+    /// [`Self::trader_transfers_to_a_better_start`] for a Trader of a live game, whose bridge
+    /// moves it to a city before its route starts. `kept` holds the cities where another idle
+    /// Trader waits or is sent this turn. Journal: "hub-start:".
+    pub fn native_hub_trade_origin(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        kept: &BTreeSet<u32>,
+    ) -> Option<u32> {
+        g.host_unit_facts.get(&uid)?.civ6_id?;
+        let unit = (g.units.get(&uid)).filter(|unit| unit.owner == pid && unit.kind == "trader")?;
+        let from = g.city_at(unit.pos)?;
+        if g.cities[&from].owner != pid || !self.gathers_its_routes(g, pid) {
+            return None;
+        }
+        let strategy = (self.plan.as_ref()).map_or(GrandStrategy::Science, |plan| plan.strategy);
+        let to = self.better_start(g, pid, from, strategy, |cid, _| !kept.contains(&cid))?;
+        think!(self.journal(), Cities, Detail,
+               "A Trader moves from {} to {}", g.cities[&from].name, g.cities[&to].name;
+               "hub-start: the best route from there is worth 15% more");
+        Some(to)
+    }
+
+    fn better_start(
+        &self,
+        g: &Game,
+        pid: usize,
+        from: u32,
+        strategy: GrandStrategy,
+        free: impl Fn(u32, Pos) -> bool,
+    ) -> Option<u32> {
+        let _memo = g.query_memo();
+        let best = |origin: u32| {
+            (self.best_trade_route_destination(g, pid, origin, strategy))
+                .map_or(0.0, |(value, _)| value.max(0.0))
+        };
         let least = best(from) * WORTH_THE_TURN + 1e-6;
         (g.player_city_ids(pid).into_iter())
             .filter(|cid| *cid != from)
@@ -88,8 +126,7 @@ impl AdvancedAi {
                 let city = &g.cities[cid];
                 city.hp >= 200
                     && !(city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-                    && !waits.contains(&city.pos)
-                    && g.can_transfer_trader(pid, uid, *cid)
+                    && free(*cid, city.pos)
             })
             .map(|cid| (best(cid), cid))
             .filter(|(value, _)| *value > least)
