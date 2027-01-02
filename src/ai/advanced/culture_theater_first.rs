@@ -234,9 +234,13 @@ impl AdvancedAi {
 
     /// Whether another Theater Square may be claimed now: version two's gate,
     /// or `culture-theaters-lead-the-campuses` on a seat that plays the
-    /// planning rules, for which no Theater Square waits for a Campus.
+    /// planning rules, for which no Theater Square waits for a Campus. Where
+    /// the seat plays for Science first ([`Self::culture_waits_here`]) it keeps
+    /// version two's gate: see `docs/eval/2027-01-02-culture-theaters-lead-the-campuses.md`.
     fn theaters_go_ahead(&self, g: &Game, pid: usize) -> bool {
-        (self.culture_theaters_lead_the_campuses && self.plays_planning_rules())
+        (self.culture_theaters_lead_the_campuses
+            && self.plays_planning_rules()
+            && !self.culture_waits_here(g, pid))
             || Self::theaters_trail_campuses(g, pid)
     }
 
