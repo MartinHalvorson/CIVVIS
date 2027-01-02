@@ -4,6 +4,13 @@
 -- Ships in one file with CivvisSoloEmbedded.lua (verified Workshop build only)
 local cfg = CivvisControlConfig or {};
 local X = ExposedMembers;
+-- A save can be loaded from inside a game. Should LuaEvents outlast that, one listener
+-- there holds all of this. So they go at shutdown, as in the shipped ProductionPanel.lua:2475.
+local heard = {};
+local function hear(event, f)
+	event.Add(f);
+	heard[#heard + 1] = { event, f };
+end
 local function clock()
 	local ok, now = pcall(function() return Automation.GetTime(); end);
 	return ok and tonumber(now) or 0;
@@ -656,13 +663,13 @@ if cfg.RequireHarness == true then
 		Events.LensLayerOff.Add(function(layer) earlyYield(layer); end);
 	end
 	if LuaEvents and LuaEvents.PlotInfo_HideYieldIcons then
-		LuaEvents.PlotInfo_HideYieldIcons.Add(function() earlyYield(yields.Yield_Icons); end);
+		hear(LuaEvents.PlotInfo_HideYieldIcons, function() earlyYield(yields.Yield_Icons); end);
 	end
 	-- MinimapPanel.lua:242,525 can reapply the person's yield option
 	-- during a switch. LensLayerOn may arrive a draw later. Leave
 	-- the person's map alone while the switch is merely queued.
 	if LuaEvents and LuaEvents.PlotInfo_ShowYieldIcons then
-		LuaEvents.PlotInfo_ShowYieldIcons.Add(function()
+		hear(LuaEvents.PlotInfo_ShowYieldIcons, function()
 			if X.CivvisSoloRestore ~= restore or earlyYield(yields.Yield_Icons) then return; end
 			if waitHUD or (view and X.CivvisSoloViewer ~= nil) then
 				pcall(hideYield, "Yield_Icons");
@@ -816,8 +823,9 @@ if ContextPtr.SetShutdown then
 	ContextPtr:SetShutdown(function()
 		endView();
 		restore(true);
+		for _, h in ipairs(heard) do pcall(h[1].Remove, h[2]); end
+		if cfg.SoloEmbedded == true then CivvisEmbedded.shutdown(); end
 		if X.CivvisSoloMark == thisMark then
-			if cfg.SoloEmbedded == true then CivvisEmbedded.shutdown(); end
 			X.CivvisSoloApp, X.CivvisSoloReselect = nil, nil;
 			X.CivvisRivalsEngine, X.CivvisRivalsAppLane, X.CivvisRivalsTactics = nil, nil, nil;
 			X.CivvisHandicapReports, X.CivvisHandicapRelayed = nil, nil;
@@ -2015,6 +2023,8 @@ ContextPtr:SetUpdate(function(dt)
 	-- Civ VI stands still behind the end of the game, in the middle of the winner's turn,
 	-- until the person leaves or plays on (single-20261224T124449Z t140).
 	if shows("EndGameMenu") then
+		-- The person's time at that screen is not this seat's waiting.
+		if since ~= nil then since = now; end
 		if cfg.SoloEmbedded == true then CivvisEmbedded.finishFrame(); end
 		if waitHUD then betweenTurns(open, true); end
 		return;

@@ -20,6 +20,19 @@ if not civvisGame or not localGame then
     if not civvisGame then return end
 end
 
+-- A save can be loaded from inside a game. Should LuaEvents outlast that, one listener there holds this whole context.
+-- So they go at shutdown, those of PlayerElo.lua too, which is the end of this script.
+local leaving = {}
+local function hear(event, f)
+    event.Add(f)
+    leaving[#leaving + 1] = function() event.Remove(f) end
+end
+if ContextPtr.SetShutdown then
+    ContextPtr:SetShutdown(function()
+        for _, leave in ipairs(leaving) do pcall(leave) end
+    end)
+end
+
 -- The technologies a rival still needs past Mars, as far as the tree shows them
 -- to that rival (TechTree.lua:1248, :1423). If the path is hidden, also
 -- return the visible, unfinished Future Era choices separately from the
@@ -153,17 +166,17 @@ if localGame and ExposedMembers then
     -- Civ VI keeps ExposedMembers from one game to the next, and a second game of the same session runs its game script
     -- before its interface. What this context lends goes when the context does: until the new one has loaded, a rival
     -- looks at the board from the game script and never through the interface of a game that is over.
-    if ContextPtr.SetShutdown then
+    do
         local lent = {}
         for _, name in ipairs({"Wars", "Original", "Observe", "Swaps", "Beyond", "CivicOpen", "Modern", "Cards", "Cities",
             "Earning", "Crew", "Settle", "Warnings", "Deal", "QuickDeal", "Governments", "Governors"}) do
             lent["CivvisRivals" .. name] = ExposedMembers["CivvisRivals" .. name]
         end
-        ContextPtr:SetShutdown(function()
+        leaving[#leaving + 1] = function()
             for name, mine in pairs(lent) do
                 if ExposedMembers[name] == mine then ExposedMembers[name] = nil end
             end
-        end)
+        end
     end
 end
 
@@ -603,8 +616,8 @@ if Events.InputActionTriggered then
         end)
     end
 end
-LuaEvents.PartialScreenHooks_OpenReportsList.Add(attach)
-LuaEvents.PartialScreenHooks_CloseAllExcept.Add(close)
+hear(LuaEvents.PartialScreenHooks_OpenReportsList, attach)
+hear(LuaEvents.PartialScreenHooks_CloseAllExcept, close)
 for _, evName in ipairs({
     "TopPanel_OpenReportsScreen",
     "GlobalReportsList_OpenResources",
@@ -618,6 +631,6 @@ for _, evName in ipairs({
     "ReportsList_OpenMinors",
     "ReportsList_OpenCities2",
 }) do
-    if LuaEvents[evName] then LuaEvents[evName].Add(close) end
+    if LuaEvents[evName] then hear(LuaEvents[evName], close) end
 end
 attach()

@@ -321,10 +321,10 @@ makes of each mode:
   society it has met. Domination prefers the Sanguine Pact, Culture and
   Religion prefer the Voidsingers, Science prefers the Hermetic Order from the
   Medieval Era on, and otherwise the Owls of Minerva come first. It promotes
-  through all usable phases (`CivvisK.leadSociety`), builds Vampire Castles on
-  high-yield safe tiles, and uses Cultists' `UNITCOMMAND_SPREAD_DISSENT`
-  (`CivvisK.leadSocietyUnits`). Another player's Vampire counts as an
-  ordinary soldier.
+  through all usable phases (`CivvisK.leadSociety`) and builds Vampire Castles on
+  high-yield safe tiles (`CivvisK.leadSocietyUnits`). It buys no Cultists, so the
+  Voidsingers' third phase, which brings only them, gets no title. Another
+  player's Vampire counts as an ordinary soldier.
 * **Heroes & Legends.** It claims one Hero at a time through a city's Devotion
   project, the one worth most to it if the price is right. A rival that never had
   one and knows of none still free may have its Monument tell of one first
@@ -341,6 +341,9 @@ makes of each mode:
   Heroes, Great People, Settlers, and Corps/Armies. Policy fallback under
   Dramatic Ages (`fillPolicies`) respects `CivvisPolicy.isAvailable` and
   prioritizes lane-matched Golden Age Wildcard policies in open Wildcard slots.
+  The planner does not know these cards. In the Steam mod one of them gets a
+  Wildcard slot beside the planner's deck while it is on offer, and the board
+  counts that slot out (`CivvisSolo.golden`).
 
 This was read from the game's files and is tested on small models of its rules.
 A game with each mode inside Civ VI is still to be played

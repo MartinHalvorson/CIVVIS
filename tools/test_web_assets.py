@@ -2633,6 +2633,32 @@ for (const total of [1, 2, 4, 8]) {
     }
   }
 }
+
+// Play On: the Domination box lists four, and its further rows are paid for.
+const playing = (width, height, total = 6, focusRank = -1, fixedRows = null, leadFocus = -1) =>
+  chooseVictoryLayout({width, height, count:6, total, focusRank, fixedRows, leadFocus, playOn:true});
+const snug = playing(191, 474);
+eq([...brief(snug), snug.leaders, snug.whole], [1, 2, 12.5, 4, true], "four fit a laptop rail");
+eq([playing(191, 458).leaders, playing(191, 458).whole], [4, false], "a shorter rail scrolls and still lists four");
+eq(playing(191, 900, 3).leaders, 3, "three civilizations are three rows");
+eq(playing(191, 854, 6, -1, 2).leaders, 0, "the dedicated display still lists two");
+eq(layout(191, 649).leaders, 0, "and no path is longer than another before the result");
+eq([playing(191, 496, 6, 0, null, 4).rows, playing(191, 496, 6, 0, null, 4).extraRows], [2, 3],
+   "a civilization fifth in Domination and first elsewhere takes no row from the other paths");
+for (const [focusRank, leadFocus] of [[-1, -1], [2, 2], [5, 5], [0, 5], [5, 0]]) {
+  for (const width of [155, 191, 312, 572, 1010]) {
+    for (let height = 30; height < 1400; height += 7) {
+      const fit = playing(width, height, 6, focusRank, null, leadFocus), strip = fit.columns === 6;
+      if (!strip && fit.leaders !== 4) throw new Error(`${fit.leaders} listed at ${width}x${height}`);
+      if (!fit.whole) continue;
+      const band = (rows, focus) => victoryBandHeight(rows + (focus >= rows ? 1 : 0), fit.type);
+      const first = band(Math.max(fit.rows, fit.leaders), leadFocus) + PLAY_ON_EXTRA_HEIGHT;
+      const further = strip ? 0 : Math.ceil(5 / fit.columns);
+      const taken = first + further * (band(fit.rows, focusRank) + VICTORY_RIBBON_GAP);
+      if (taken > height + 1e-6) throw new Error(`${taken}px of bands in ${width}x${height}: ${brief(fit)}`);
+    }
+  }
+}
 console.log("victory fit checks passed");
 """
 
@@ -2653,6 +2679,19 @@ class TheVictoryTrackerFitsItsRoom(unittest.TestCase):
         )
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("victory fit checks passed", done.stdout)
+
+
+class DominationMetersWearTheirCivilization(unittest.TestCase):
+    """Operator, 2027-01-01: "for the domination bars per civ in the victory
+    tracker, lets color code each to match the civs color"."""
+
+    def test_the_meter_is_the_color_of_the_dot(self):
+        page = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        rule = page[page.index('.victory-track[data-key="domination"] .victory-meter b {'):]
+        self.assertIn("var(--civ);", rule[:rule.index("}")])
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        entry = source[source.index('return `<div class="victory-entry'):]
+        self.assertIn('style="--civ:${pcol(player.id)}"', entry[:entry.index("victoryMeter(")])
 
 
 @unittest.skipUnless(NODE, "needs node to draw the tracker")
@@ -2708,12 +2747,30 @@ players[0].victories.domination.cities = 1;
 players[2].victories.domination.cities = 11;
 const next = playerHudOverview();
 assert.deepEqual(paths(next), paths(first));
-assert.deepEqual(rows(next), rows(first));
-assert.match(next, /flex-grow:11;--owner:green.*flex-grow:6;--owner:blue.*flex-grow:1;--owner:red/);
+for (const id of paths(first).filter(id => id !== "domination"))
+  assert.deepEqual(rows(section(next, id)), rows(section(first, id)), id);
+// That race is still being run: capitals first, then cities, as ever.
+assert.deepEqual(rows(section(first, "domination")), ["0","1","2"]);
+assert.deepEqual(rows(section(next, "domination")), ["2","1","0"]);
+players[1].victories.domination.progress = 66.7;
+assert.deepEqual(rows(section(playerHudOverview(), "domination")), ["1","2","0"]);
+players[1].victories.domination.progress = 0;
+// Egypt now holds the most and Rome the least, and each part of the bar over
+// the rows is still where it was when Play On started.
+const parts = html => [...section(html, "domination").matchAll(/<span data-key="(\w+)" title="[^"]*" style="flex-grow:(\d+)/g)].map(m => m[1] + ":" + m[2]);
+assert.deepEqual(parts(first), ["0:8", "1:6", "2:4", "other:2"]);
+assert.deepEqual(parts(next), ["0:1", "1:6", "2:11", "other:2"]);
 players[0].alive = false;
 const gone = playerHudOverview();
 assert.match(section(gone, "diplomatic"), /data-winner .*Rome won by Diplomacy on turn 150 · Eliminated/);
 assert.doesNotMatch(section(gone, "domination"), /Rome/);
+assert.deepEqual(parts(gone), ["1:6", "2:11", "other:3"]);
+players[0].alive = true;
+assert.deepEqual(parts(playerHudOverview()), ["0:1", "1:6", "2:11", "other:2"]);
+players.push(seat(3,"Nubia",2,1));
+assert.deepEqual(parts(playerHudOverview()), ["0:1", "1:6", "2:11", "3:2"]);
+players.pop();
+players[0].alive = false;
 state.seed++;
 state.decided = null;
 const fresh = playerHudOverview();
@@ -2735,9 +2792,16 @@ assert.doesNotMatch(playerHudOverview(), /domination-shares|play-on-result/);
 // A late spectator gets the winner even if the current figures put it
 // behind two other seats. Retain the watched seat as well.
 const entries = players.map(p => ({dataset:{victoryFocus:String(p.id === 1)}}));
-const fitVictoryTracker = () => ({rows:2, type:null, trackEntries:[entries]});
+let fitted = {rows:2, type:null, trackEntries:[entries]};
+const fitVictoryTracker = () => fitted;
 syncVictoryLeaderCapacity({querySelectorAll:() => [{dataset:{winnerRank:"2"}}]});
 assert.deepEqual(entries.map(e => "away" in e.dataset), [true, false, false]);
+
+// The Domination box lists four where the other paths have room for two.
+const five = () => Array.from({length:5}, () => ({dataset:{victoryFocus:"false"}}));
+fitted = {rows:2, leaders:4, type:null, trackEntries:[five(), five()]};
+syncVictoryLeaderCapacity({querySelectorAll:() => [{dataset:{}}, {dataset:{}}]});
+assert.deepEqual(fitted.trackEntries.map(track => track.filter(e => !("away" in e.dataset)).length), [4, 2]);
 """)
         done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=20)
         self.assertEqual(done.returncode, 0, done.stderr.strip())

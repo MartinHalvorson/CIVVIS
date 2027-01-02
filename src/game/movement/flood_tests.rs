@@ -81,8 +81,12 @@ fn borrowed_tiles_keep_directional_road_prices_and_the_river_penalty() {
         let position = game.step_on_tile(unit);
         let terms = game.step_terms(unit);
         let at = |pos| position(&game.map.tiles[&pos]);
-        assert_eq!(game.price_step(unit, &terms, at(a), at(b)), outward);
-        assert_eq!(game.price_step(unit, &terms, at(b), at(a)), back);
+        let price = |from, to| {
+            game.step_from(game.movement_tables(), at(from))
+                .price_to(&terms, at(to))
+        };
+        assert_eq!(price(a, b), outward);
+        assert_eq!(price(b, a), back);
     }
 }
 

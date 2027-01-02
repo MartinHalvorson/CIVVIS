@@ -14,6 +14,19 @@ local context = string.lower(ContextPtr and ContextPtr:GetID() or "")
 if not contexts[context] then return end
 include(context .. ".lua")
 
+-- A save can be loaded from inside a game. Should LuaEvents outlast that, a listener left there answers in the next
+-- game as well. So these go at shutdown.
+local leaving = {}
+local function hear(event, f)
+    event.Add(f)
+    leaving[#leaving + 1] = function() event.Remove(f) end
+end
+if ContextPtr.SetShutdown then
+    ContextPtr:SetShutdown(function()
+        for _, leave in ipairs(leaving) do pcall(leave) end
+    end)
+end
+
 local function api()
     local fn = ExposedMembers and ExposedMembers.CivvisRivalsQuickDeal
     return type(fn) == "function" and fn or nil
@@ -627,7 +640,7 @@ if context == "qd_offerautomator" then
         if each then goods.begin(fetchJob, sellingType, subtype) end
         return startFetch(pid, fetchJob.all, items, sellingType, subtype, ...)
     end
-    LuaEvents.QD_StartAIOfferFetch.Add(OnStartAIOfferFetch)
+    hear(LuaEvents.QD_StartAIOfferFetch, OnStartAIOfferFetch)
 
     -- Quick Deals comes here with the terms Civ VI's AI has named or taken, or with none. When they are not worth it to
     -- the rival, its own go before Civ VI's AI in the same talk, once, and are listed only if that takes them.
@@ -701,7 +714,7 @@ if context == "qd_offerautomator" then
         if ExposedMembers then ExposedMembers.CivvisRivalsQDExchange = nil end
         return startExchange(pid, exchangeJob.all, isPlayerOTG, ...)
     end
-    LuaEvents.QD_StartAIGoldExchange.Add(OnStartAIGoldExchange)
+    hear(LuaEvents.QD_StartAIGoldExchange, OnStartAIGoldExchange)
 
     -- Gold for Gold is a loan. Quick Deals feels its way to the best rate Civ VI's AI gives on all the Gold of a rival. One
     -- of ours lends a stranger little, so it looks for the rate on that.
@@ -797,7 +810,7 @@ if context == "qd_offerautomator" then
         }}
         return startMtg(pid, other, delta, controlInstance, isPlayerMTG, isGoldExchange, goldRatio, ...)
     end
-    LuaEvents.QD_StartMultiTurnGoldUpdate.Add(OnStartMultiTurnGoldUpdate)
+    hear(LuaEvents.QD_StartMultiTurnGoldUpdate, OnStartMultiTurnGoldUpdate)
 
     -- The arrows of a row trade Gold now against Gold a turn. The rival names its price for that, and when it has none or
     -- Civ VI's AI refuses it, Quick Deals looks for the terms of Civ VI's AI. The row keeps its old ones unless both agree.
@@ -881,7 +894,7 @@ if context == "qd_offerautomator" then
         if not verifyAndConsume(pid, other, nil, nil, nil, false) then return end
         return startAccept(pid, other, ...)
     end
-    LuaEvents.QD_StartAIOfferAccept.Add(OnStartAIOfferAccept)
+    hear(LuaEvents.QD_StartAIOfferAccept, OnStartAIOfferAccept)
 
     EndAIOfferAccept = function(...)
         accepting = {}
@@ -900,10 +913,10 @@ if context == "qd_offerautomator" then
         invalidateSession(keep, closed ~= nil)
         return popupClose(...)
     end
-    LuaEvents.QDDealPopup_CloseRequest.Add(OnPopupCloseRequested)
+    hear(LuaEvents.QDDealPopup_CloseRequest, OnPopupCloseRequested)
 
     -- "View deal" in another mod's panel: these are the terms both sides have agreed to, and the other drafts go.
-    LuaEvents.QD_RequestDealScreen.Add(function(other)
+    hear(LuaEvents.QD_RequestDealScreen, function(other)
         local was, pid = closed, Game.GetLocalPlayer()
         closed = nil
         if not was or was.pid ~= pid then return end
@@ -922,7 +935,7 @@ if context == "qd_offerautomator" then
         invalidateSession(nil)
         return surpriseSession(...)
     end
-    LuaEvents.QD_OnSurpriseSession.Add(OnSurpriseSession)
+    hear(LuaEvents.QD_OnSurpriseSession, OnSurpriseSession)
 
     local function onTurnInvalidated()
         openingFor, opened, closed = nil, nil, nil
@@ -935,13 +948,11 @@ if context == "qd_offerautomator" then
     end
     if Events and Events.LocalPlayerTurnEnd then Events.LocalPlayerTurnEnd.Add(onTurnInvalidated) end
     if Events and Events.LocalPlayerChanged then Events.LocalPlayerChanged.Add(onTurnInvalidated) end
-    if ContextPtr and ContextPtr.SetShutdown then
-        ContextPtr:SetShutdown(function()
-            invalidateSession(nil)
-            if ExposedMembers and ExposedMembers.CivvisRivalsQDState == state then
-                ExposedMembers.CivvisRivalsQDState = nil
-            end
-        end)
+    leaving[#leaving + 1] = function()
+        invalidateSession(nil)
+        if ExposedMembers and ExposedMembers.CivvisRivalsQDState == state then
+            ExposedMembers.CivvisRivalsQDState = nil
+        end
     end
     return
 end
@@ -996,9 +1007,7 @@ if context == "qd_popuptab_purchase" and ExposedMembers and type(ITEM_TYPE_OPTIO
         end
         return setAmountTo(other, delta, controls, ...)
     end
-    if ContextPtr.SetShutdown then
-        ContextPtr:SetShutdown(function() ExposedMembers.CivvisRivalsQDGoods = nil end)
-    end
+    leaving[#leaving + 1] = function() ExposedMembers.CivvisRivalsQDGoods = nil end
 end
 
 local function onMergedOffers(offers, ...)
@@ -1035,7 +1044,7 @@ if isExchange then
 else
     OnEndAIOfferFetch = onMergedOffers
 end
-endEvent.Add(onMergedOffers)
+hear(endEvent, onMergedOffers)
 
 LuaEvents.QD_EndMultiTurnGoldUpdate.Remove(endMtg)
 OnEndMultiTurnGoldUpdate = function(offers, controlInstance, ...)
@@ -1066,7 +1075,7 @@ OnEndMultiTurnGoldUpdate = function(offers, controlInstance, ...)
     end
     return endMtg(offers, controlInstance, ...)
 end
-LuaEvents.QD_EndMultiTurnGoldUpdate.Add(OnEndMultiTurnGoldUpdate)
+hear(LuaEvents.QD_EndMultiTurnGoldUpdate, OnEndMultiTurnGoldUpdate)
 
 if type(showTab) == "function" and LuaEvents.QD_PopupShowTab then
     LuaEvents.QD_PopupShowTab.Remove(showTab)
@@ -1074,7 +1083,7 @@ if type(showTab) == "function" and LuaEvents.QD_PopupShowTab then
         clearReviewable()
         return showTab(...)
     end
-    LuaEvents.QD_PopupShowTab.Add(OnShowTab)
+    hear(LuaEvents.QD_PopupShowTab, OnShowTab)
 end
 
 OnShowDealDetails = function(other, ...)
@@ -1193,7 +1202,7 @@ PopulateAIOffer = function(offer, controls, ...)
     end
 end
 
-if LuaEvents.QDDealPopup_CloseRequest then LuaEvents.QDDealPopup_CloseRequest.Add(clearReviewable) end
-if LuaEvents.QD_OnSurpriseSession then LuaEvents.QD_OnSurpriseSession.Add(clearReviewable) end
+if LuaEvents.QDDealPopup_CloseRequest then hear(LuaEvents.QDDealPopup_CloseRequest, clearReviewable) end
+if LuaEvents.QD_OnSurpriseSession then hear(LuaEvents.QD_OnSurpriseSession, clearReviewable) end
 if Events and Events.LocalPlayerTurnEnd then Events.LocalPlayerTurnEnd.Add(clearReviewable) end
 if Events and Events.LocalPlayerChanged then Events.LocalPlayerChanged.Add(clearReviewable) end

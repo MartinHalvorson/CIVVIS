@@ -144,6 +144,30 @@ fn one_walk_measures_what_a_search_for_each_tile_does() {
     );
 }
 
+#[test]
+fn a_walk_without_a_neighbor_table_measures_the_same_steps() {
+    let mut rng = Rng::new(20_261_231);
+    let (mut game, land) = board(5, &mut rng, |_, _| {});
+    let units = walkers(&mut game, &mut rng, &land, &[]);
+    let distances = |game: &Game| {
+        units
+            .iter()
+            .map(|&uid| game.route_lengths(uid).walked.unwrap().steps)
+            .collect::<Vec<_>>()
+    };
+    // Changing the topology by hand leaves the old wrapping table in place.
+    game.map.topology = crate::world::Topology::Rectangle;
+    assert!(game.map.cached_neighbor_indices().is_none());
+    let uncached = distances(&game);
+    assert!(uncached
+        .iter()
+        .flatten()
+        .any(|&n| (8..super::UNREACHED).contains(&n)));
+    game.map = game.map.walled();
+    assert!(game.map.cached_neighbor_indices().is_some());
+    assert_eq!(distances(&game), uncached);
+}
+
 /// The same where a wall of mountains with tunnels in it crosses the map, and
 /// a few mountains elsewhere have one too.
 #[test]

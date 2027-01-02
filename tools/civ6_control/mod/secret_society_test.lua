@@ -128,7 +128,8 @@ check("on record", events[1].kind .. " " .. events[1].row.society .. " " .. even
     .. events[1].row.titles_left, "secret_society VOIDSINGERS 1 0")
 check("the board of this turn counts the title as spent", K.society.turn == 23 and K.society.spent == 0, true)
 
--- Its second phase comes with the Medieval Era, and phase 3 brings Cultists in Industrial.
+-- Its second phase comes with the Medieval Era. The third brings nothing but Cultists,
+-- a unit for Faith alone that no code of ours buys, so the title stays for a Governor.
 world.titles = 2
 check("the second phase waits for its era", lead(40), nil)
 world.era = 2
@@ -136,11 +137,10 @@ check("and is taken with it", lead(53), "VOIDSINGERS")
 check("as a promotion of that Governor", world.sent[2].operation .. " " .. world.sent[2].params.governor .. " "
     .. world.sent[2].params.promotion, "promote 13 302")
 world.era, world.titles = 4, 3
-check("phase 3 brings Cultists in Industrial Era", lead(93), "VOIDSINGERS")
-check("with the third phase promotion", world.sent[3].params.promotion, 303)
+check("no title for Cultists that nobody buys", lead(93), nil)
 world.era, world.titles = 6, 9
-check("no title for phase 4 dark summoning", lead(130), nil)
-check("so three in all", #world.sent, 3)
+check("nor for the phase behind them", lead(130), nil)
+check("so two in all", #world.sent, 2)
 
 -- What a lane has most use for goes first among those it has met.
 for lane, want in pairs({ religious = "VOIDSINGERS", culture = "VOIDSINGERS", science = "OWLS_OF_MINERVA",

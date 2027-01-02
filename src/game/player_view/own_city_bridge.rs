@@ -288,9 +288,18 @@ impl Game {
         own: &[(u32, crate::rules::Yields)],
         kept: bool,
     ) {
-        if !public_rate_audit_enabled() {
-            return;
+        if public_rate_audit_enabled() {
+            self.compare_own_yields(view, pid, own, kept);
         }
+    }
+
+    fn compare_own_yields(
+        &self,
+        view: &Game,
+        pid: usize,
+        own: &[(u32, crate::rules::Yields)],
+        kept: bool,
+    ) {
         let mut check = view.clone();
         if kept {
             check.keep_rival_yields(true);
@@ -324,7 +333,17 @@ impl Game {
             assert_eq!(Some(amenities), fresh.local_amenities.get(cid));
         }
         for (cid, districts) in &held.district_yields {
-            assert_eq!(Some(districts), fresh.district_yields.get(cid));
+            // A view that took what its city makes ahead of the routes places no citizens, and
+            // keeps a district only when something asks for it: often some of them, not all.
+            let all = fresh.district_yields.get(cid);
+            for district in districts {
+                assert!(
+                    all.is_some_and(|all| all.contains(district)),
+                    "CIVVIS_PUBLIC_RATE_AUDIT: turn {}, player {pid}, its own city {cid} keeps \
+                     {district:?}, afresh {all:?}",
+                    self.turn
+                );
+            }
         }
     }
 }

@@ -68,9 +68,9 @@ local function newDeal(from)
 end
 
 -- One table with a rival of ours (3), and one of the game's own AI (4).
-local function table_(late)
+local function table_(late, copies)
     -- `told`: Civ VI tells each answer "twice", as an event and in the leader's words; or "once"; or both "inside" the call.
-    local h = {turn = 40, ends = 251, state = 1, gold = 300, war = false, sent = {}, waiting = {}, told = "twice", printed = 0, memory = "jack|moonshot|12|0", ours = true}
+    local h = {turn = 40, ends = 251, state = 1, gold = 300, war = false, sent = {}, waiting = {}, told = "twice", printed = 0, memory = "jack|moonshot|12|0", ours = true, copies = copies}
     local function rows(list)
         for i, row in ipairs(list) do row.Index = i end
         return setmetatable(list, {__call = function()
@@ -91,7 +91,9 @@ local function table_(late)
     local function player(id)
         return {GetFavor = constant(40), GetTreasury = constant({GetGoldBalance = function() return id == ME and 250 or h.gold end, GetGoldYield = constant(25), GetTotalMaintenance = constant(5)}),
             GetStats = constant({GetMilitaryStrength = constant(200), GetTourism = constant(5)}), GetDiplomacy = constant({IsAtWarWith = function() return h.war end}),
-            GetResources = constant({GetResourceAmount = function(_, i) return i == WINE and 2 or i == IRON and 30 or 0 end, GetResourceStockpileCap = constant(50),
+            -- Without Gathering Storm a resource is a number of copies, and the two other calls do not exist.
+            GetResources = constant(h.copies and {GetResourceAmount = function(_, i) return i == WINE and 2 or i == IRON and h.copies[id] or 0 end}
+                or {GetResourceAmount = function(_, i) return i == WINE and 2 or i == IRON and 30 or 0 end, GetResourceStockpileCap = constant(50),
                 GetResourceAccumulationPerTurn = constant(2)}),
             GetDiplomaticAI = constant({GetDiplomaticStateIndex = function() return h.state end}), GetCities = constant({Members = function() return ipairs(cities) end}),
             GetProperty = function(_, key) return key == "CivvisRivalsMemory1" and h.memory or "tourist|tourist|1|0" end}
@@ -302,6 +304,18 @@ assert(h:offer({{RIVAL, F, 20}, {ME, G, 1}, {ME, W, 0, 0, 1}}):match("^REJECTED 
 assert(h:offer({{RIVAL, F, 20}, {ME, G, 1}, {ME, kinds.CAPTIVE, 0, 0, 1}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"))
 assert(h:offer({{RIVAL, F, 20}, {ME, G, 1}, {ME, R, 1, 0, IRON}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"))
 assert(h:offer({{RIVAL, F, 20}, {ME, G, 1}, {ME, A, 0, 30, pacts.OPEN_BORDERS}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"))
+-- Without Gathering Storm a deal lends a copy of Iron, and the rival has none: 30 turns of it are worth 40 Gold, not 8.
+do
+    local base = table_(nil, {[ME] = 1, [RIVAL] = 0})
+    assert(base:offer({{RIVAL, G, 30}, {ME, R, 1, 30, IRON}}):match("^ACCEPTED"), "30 Gold for its first copy")
+    assert(base:offer({{RIVAL, G, 60}, {ME, R, 1, 30, IRON}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"), "60 Gold are too much")
+    -- Its only copy is not for sale at the price of one unit, a third one is.
+    local only = table_(nil, {[ME] = 0, [RIVAL] = 1})
+    assert(only:offer({{RIVAL, R, 1, 30, IRON}, {ME, G, 20}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"), "its only copy for 20 Gold")
+    assert(only:offer({{RIVAL, R, 1, 30, IRON}, {ME, G, 60}}):match("^ACCEPTED"), "its only copy for 60 Gold")
+    local many = table_(nil, {[ME] = 0, [RIVAL] = 3})
+    assert(many:offer({{RIVAL, R, 1, 30, IRON}, {ME, G, 20}}):match("^ACCEPTED"), "a spare copy for 20 Gold")
+end
 -- A pact does not bypass the stranger loan limit either.
 assert(h:offer({{RIVAL, A, 0, 0, pacts.JOINT_WAR}, {RIVAL, G, 300}, {ME, A, 0, 0, pacts.JOINT_WAR}, {ME, G, 20, 30}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"))
 -- Nor has a city. Civ VI's AI decides, once the rival gets anything for its own.
@@ -311,6 +325,25 @@ assert(h:offer({{RIVAL, C, 0, 0, 7}, {ME, G, 9}}):match("^ACCEPTED"))
 -- A Corporation's Product neither.
 assert(h:offer({{RIVAL, W, 0, 0, 1}, {ME, G, 1}}):match("^REJECTED"))
 assert(h:offer({{RIVAL, W, 0, 0, 1}, {ME, G, 9}}):match("^ACCEPTED"))
+-- And when the rival is the one to get a Product or its captured Spy, Civ VI's AI decides as well. It was refused at any sum.
+local S = kinds.CAPTIVE
+for _, mine in ipairs({{ME, W, 0, 0, 1}, {ME, S, 0, 0, 1}}) do
+    for _, deal in ipairs({{{RIVAL, G, 1}}, {{RIVAL, G, 200}}, {{RIVAL, G, 5, 30}}, {{RIVAL, S, 0, 0, 2}}, {{RIVAL, W, 0, 0, 1}}, {{RIVAL, C, 0, 0, 7}}}) do
+        deal[#deal+1] = mine
+        assert(h:offer(deal):match("^ACCEPTED"), "the game's word stands")
+        h:offer(deal)
+        local ours = h:terms()
+        h.ours = false
+        h:offer(deal)
+        same(ours, h:terms())
+        h.ours = true
+    end
+    -- With goods of ours that have a price the deal has to be fair, and a stranger still borrows no more than it may.
+    for _, goods in ipairs({{RIVAL, F, 20}, {RIVAL, R, 1, 30, FURS}, {RIVAL, R, 10, 0, IRON}, {RIVAL, W, 0, 0, 2}, {RIVAL, A, 0, 30, pacts.OPEN_BORDERS}}) do
+        assert(h:offer({goods, mine, {ME, G, 1}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"), "no cover for underpriced goods")
+    end
+    assert(h:offer({{RIVAL, G, 300}, mine, {ME, G, 20, 30}}):match("^REJECTED LOC_DIPLO_DEAL_UNFAIR"), "nor for a loan")
+end
 
 -- A Great Work costs most on the way to a Culture victory. The mod remembers the plan of a rival it plays itself.
 local book = {{RIVAL, W, 0, 0, 2}, {ME, G, 1}}

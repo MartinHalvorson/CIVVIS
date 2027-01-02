@@ -718,8 +718,8 @@ game shows it too. A rival lends up to 50 Gold or a fifth of its treasury; a
 friend or an ally gets any loan that pays.
 
 What Civ VI's AI refuses stays refused. Gifts, peace deals and the offers a
-rival makes you stay as the game has them. A war, an alliance, a city or a
-Corporation's Product has no price here, so the game decides, as long as the
+rival makes you stay as the game has them. A war, an alliance, a city, a captured
+Spy or a Corporation's Product has no price here, so the game decides, as long as the
 rest of the deal costs the rival little and does not disguise underpriced goods.
 When the optional mod Quick Deals is installed, the same two answers decide
 there: an offer of a CIVVIS rival is listed only when Civ VI's AI takes it and

@@ -823,6 +823,25 @@ impl AdvancedAi {
             .fold(0.0, f64::max)
     }
 
+    /// The seat setting the target can start its Theater chain before
+    /// there is a meaningful visitor count. Give it the usual early BBG
+    /// construction weight. In replay, raising general urgency displaced
+    /// Liberalism and Serfdom for one Theater in Series 5 Game 15.
+    fn early_theater_defense(&self, g: &Game, pid: usize) -> bool {
+        if !self.culture_reads_the_engine_clock
+            || !g.base_ruleset.uses_bbg()
+            || !self.large_no_barbarians_planning_game(g)
+        {
+            return false;
+        }
+        let bar = g.domestic_tourists(pid);
+        g.players.iter().any(|rival| {
+            g.observed_culture_target(rival.id)
+                .is_some_and(|target| target - 1 == bar)
+                && self.runaway_culture_trade_threat(g, pid, rival.id)
+        })
+    }
+
     pub(super) fn culture_race_production_bonus(
         &self,
         g: &Game,
@@ -890,7 +909,13 @@ impl AdvancedAi {
         let offense = self.active_victory_target(g) == Some(VictoryTarget::Culture)
             || (self.active_victory_target(g).is_none() && strategy == GrandStrategy::Culture);
         let defense = if culture > 0.0 && turns <= g.standard_duration(30).max(1) as f64 {
-            self.culture_defense_urgency(g, pid) * (360.0 + culture * 120.0)
+            let urgency = self.culture_defense_urgency(g, pid);
+            let weight = if urgency == 0.0 && chain > 0.0 && self.early_theater_defense(g, pid) {
+                0.30
+            } else {
+                urgency
+            };
+            weight * (360.0 + culture * 120.0)
         } else {
             0.0
         };

@@ -55,6 +55,7 @@ local function position(case)
     local seen = {lane = case.lane or nil, speed = speeds[board.seat.speed], era = board.world_era, turnsLeft = last and last - board.turn or 100,
         gold = board.gold, income = board.gold_per_turn, favor = board.favor, military = board.military, tourism = board.tourism_per_turn,
         luxuries = board.luxury_counts, stock = board.strategic_resources, accrual = board.strategic_resource_income, cap = case.strategic_cap,
+        copies = board.seat.ruleset == "RULESET_STANDARD" or board.seat.ruleset == "RULESET_EXPANSION_1",
         works = {}, room = case.great_work_room, fuel = case.fuel, cities = {}}
     for i, city in ipairs(board.cities) do
         seen.cities[i] = {pop = city.pop, housing = city.housing, amenities = city.amenities, needed = city.amenities_needed, luxury = city.amenities_luxuries,
@@ -88,4 +89,4 @@ if arg[1] == "--write" then
     file:write(table.concat(lines, "\n"), "\n")
     file:close()
 end
-assert(#lines == 12 and deals == 168 and never > 10 and never < 60, "boards, deals and refusals: " .. #lines .. ", " .. deals .. ", " .. never)
+assert(#lines == 14 and deals == 196 and never > 10 and never < 60, "boards, deals and refusals: " .. #lines .. ", " .. deals .. ", " .. never)

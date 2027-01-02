@@ -1205,6 +1205,52 @@ fn who_boards_and_lands_for_free() {
     }
 }
 
+/// Norway lands for free, but on no more Movement than the unit has ashore: all 90
+/// landings and 29 boardings in 140 recorded games. A Builder told to land on
+/// Woods and build there the same turn stood on them with none left. Phoenicia's
+/// Settlers keep the 2 they have at sea (8 landings).
+#[test]
+fn a_free_landing_leaves_what_the_recorded_games_show() {
+    for (civ, kind, feature, to_sea, start, left) in [
+        ("Norway", "builder", Some("forest"), false, 6.0, 0.0),
+        ("Norway", "builder", Some("jungle"), false, 6.0, 0.0),
+        ("Norway", "builder", None, false, 6.0, 1.0),
+        ("Norway", "spec_ops", None, false, 6.0, 2.0),
+        ("Norway", "missionary", None, true, 4.0, 1.0),
+        ("Phoenicia", "settler", Some("jungle"), false, 4.0, 2.0),
+    ] {
+        let what = format!("{civ} {kind} {feature:?}");
+        let (mut game, land, ring) = plain_board(3_307);
+        game.players[0].civ = civ.to_string();
+        game.found_city_for(0, ring[3], None);
+        let sea = ring[0];
+        game.map.tiles.get_mut(&sea).unwrap().terrain = crate::name!("coast");
+        let tile = game.map.tiles.get_mut(&land).unwrap();
+        tile.feature = feature.map(Name::new);
+        game.players[0].techs.insert(crate::name!("shipbuilding"));
+        if feature == Some("forest") {
+            game.players[0].techs.insert(crate::name!("construction"));
+        }
+        let (from, to) = if to_sea { (land, sea) } else { (sea, land) };
+        let unit = game.spawn_unit(kind, 0, from);
+        game.units.get_mut(&unit).unwrap().moves_left = start;
+
+        let flood = game.flow(unit, from, start).into_iter();
+        let flood = flood.filter(|(pos, _)| *pos == to).map(|(_, left)| left);
+        assert_eq!(flood.collect::<Vec<_>>(), [left], "{what}, in a flood");
+        game.apply(0, &Action::MoveTo { unit, to }).unwrap();
+        assert_eq!(game.units[&unit].pos, to, "{what}");
+        assert_eq!(game.units[&unit].moves_left, left, "{what}");
+        if feature == Some("forest") {
+            let improvement = crate::name!("lumber_mill");
+            let mill = Action::Improve { unit, improvement };
+            assert!(!game.legal_actions(0).contains(&mill), "{what}");
+            game.units.get_mut(&unit).unwrap().moves_left = 2.0;
+            assert!(game.legal_actions(0).contains(&mill), "{what} next turn");
+        }
+    }
+}
+
 /// `SUPPLY_CONVOY_MOVEMENT_REQUIREMENTS`.
 #[test]
 fn a_supply_convoy_speeds_up_land_units_and_no_ship() {

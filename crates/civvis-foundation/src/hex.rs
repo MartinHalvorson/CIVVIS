@@ -198,16 +198,16 @@ pub fn wdistance(a: Pos, b: Pos, width: i32) -> i32 {
     if cfg!(all(target_arch = "wasm32", feature = "embedded-orders")) {
         return planner_wdistance(a.0, a.1, b.0, b.1, width);
     }
-    // For any integers x and dr, max(|x|, |x + dr|) = (|2x + dr| + |dr|) / 2,
-    // so distance((a.0 + s, a.1), b) = (|dr| + max(|dr|, |2(dq + s) + dr|)) / 2.
-    // All three shifted values share parity with `dr`, so the sum is even.
-    let dq = i64::from(a.0) - i64::from(b.0);
-    let dr = i64::from(a.1) - i64::from(b.1);
-    let dr_abs = dr.abs();
-    let t = (dq << 1) + dr;
-    let w2 = i64::from(width) << 1;
-    let min_t = t.abs().min((t - w2).abs()).min((t + w2).abs());
-    ((dr_abs + dr_abs.max(min_t)) >> 1) as i32
+    // Double the horizontal coordinate so each row change can cover one
+    // unit across. Only the wrap toward the other tile can shorten the trip.
+    let column = |(q, r): Pos| 2 * i64::from(q) + i64::from(r);
+    let rows = (i64::from(a.1) - i64::from(b.1)).abs();
+    let across = (column(a) - column(b)).abs();
+    let width = i64::from(width.unsigned_abs());
+    let nearest = across.min((across - 2 * width).abs());
+    // Both images have the same parity as the row difference. Every
+    // remaining pair of horizontal units costs one more step.
+    (rows + ((nearest - rows).max(0) >> 1)) as i32
 }
 
 #[inline]
@@ -253,7 +253,7 @@ mod ring_tests {
 
     #[test]
     fn wdistance_matches_three_shift_reference() {
-        for width in [0, 1, 7, 16, 74] {
+        for width in [-74, -7, -1, 0, 1, 7, 16, 74] {
             for aq in -12..=12 {
                 for ar in -6..=6 {
                     for bq in [-15, -3, 0, 5, 19] {
@@ -280,6 +280,19 @@ mod ring_tests {
 
     #[test]
     fn planner_distances_keep_the_low_word_even_at_coordinate_limits() {
+        // Walk all three images in wide coordinates, independently of both
+        // planners' shortcut. Even negating the width may overflow an i32.
+        fn reference(a: Pos, b: Pos, width: i32) -> i32 {
+            let dq = i64::from(a.0) - i64::from(b.0);
+            let dr = i64::from(a.1) - i64::from(b.1);
+            let w = i64::from(width);
+            [dq - w, dq, dq + w]
+                .into_iter()
+                .map(|q| q.abs().max(dr.abs()).max((q + dr).abs()))
+                .min()
+                .unwrap() as i32
+        }
+
         let edges = [i32::MIN, i32::MIN + 1, -1, 0, 1, i32::MAX - 1, i32::MAX];
         for width in edges {
             for aq in edges {
@@ -288,10 +301,9 @@ mod ring_tests {
                         for br in edges {
                             let a = (aq, ar);
                             let b = (bq, br);
-                            assert_eq!(
-                                planner_wdistance(aq, ar, bq, br, width),
-                                wdistance(a, b, width)
-                            );
+                            let expected = reference(a, b, width);
+                            assert_eq!(planner_wdistance(aq, ar, bq, br, width), expected);
+                            assert_eq!(wdistance(a, b, width), expected);
                         }
                     }
                 }
