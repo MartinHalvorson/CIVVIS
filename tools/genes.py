@@ -619,6 +619,10 @@ FIELDLESS = {
     # which is a different game from the sequential one every column was
     # measured on. A sequential header omits the leg.
     "turn_structure": "",
+    # `gene_screen --cpl-*` human-realism stressors (unstacking, deal refusals,
+    # input limits, ffa-raid/ffa adversarial chairs): a stress probe on the CPL
+    # table, omitted from standard headers and never pooled into the ledger.
+    "cpl_stressors": "",
 }
 #: ⭐ THE FIELD THE LEDGER'S GENES WERE MEASURED AGAINST, AND THE SECOND THING
 #: STANDING BETWEEN IT AND A BATCH THAT PLAYED A DIFFERENT GAME.
@@ -1873,6 +1877,12 @@ def reporting_batch_records(paths: list[Path],
                 "an explicit reporting-build exception."
             )
         record = source_record(path, data)
+        if record["profile"].get("cpl_stressors"):
+            raise SystemExit(
+                f"{path.name} was played under CPL human-realism stressors "
+                f"(cpl_stressors={record['profile']['cpl_stressors']!r}): a stressor probe "
+                "cannot enter reporting_batches."
+            )
         if reason:
             record["unverified"] = reason
         records.append(record)
