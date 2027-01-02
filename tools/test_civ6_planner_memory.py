@@ -209,8 +209,13 @@ class Memory(unittest.TestCase):
         b.yield=tick
         M.grow(b,24)
         assert(large==1 and b.size==91)
+        -- Even one instruction per word would mean walking the whole
+        -- table again. Keep the full charge for Faster CIVVIS turns.
+        steps=0
+        debug.sethook(function() error("rescanned the filled table") end,"",b.room)
         M.grow(b,1)
-        assert(large==2)
+        debug.sethook()
+        assert(large==2 and steps==b.room)
         b.size,b.limit,b.yield=67,67*65536,nil
         assert(b.size==67 and b.limit==67*65536 and b.g0==77 and b.g1==1.5 and b.g2==nil)
         assert(b.yield==nil and b.fuel==1024 and M.fit(b,tick)==b)
@@ -222,6 +227,15 @@ class Memory(unittest.TestCase):
         local d=M.fit(b)
         assert(d.room==124*page and M.load32(d,100*65536-4)==99 and stored(d,92*page)==0)
         assert(M.load32(d,66*65536-4)==4242 and stored(d,100*page)==0 and d[124*page]==nil)
+        -- unpack can now copy missing words back into the original range.
+        -- At the next crossing those holes must be filled before resizing.
+        b.yield=tick
+        M.copy(b,0,92*65536,128)
+        assert(stored(b,1)==nil and b[1]==0)
+        steps=0
+        assert(M.grow(b,29)==100 and large==3 and steps==128*page)
+        assert(stored(b,1)==0 and stored(b,128*page-1)==0)
+        assert(M.load32(b,66*65536-4)==4242)
         -- What a move left is collected step by step, and not without a scheduler.
         local held=setmetatable({},{__mode="v"})
         local function leave() held[1]={string.rep("y",30000000)} end
