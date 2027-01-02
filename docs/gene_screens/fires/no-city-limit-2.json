@@ -1,58 +1,126 @@
 {
   "batch": {
-    "complete_games": 6,
-    "complete_seats": 36,
+    "complete_games": 12,
+    "complete_seats": 72,
     "completion": 1.0,
     "partial": false,
-    "read": "screen complete · 36 of 36 intended seats (100.0%) · seeds 1..6 reserved",
+    "read": "screen complete · 72 of 72 intended seats (100.0%) · seeds 1..12 reserved",
     "seed_window": [
       1,
-      6
+      12
     ],
     "seed_window_played": [
       1,
-      6
+      12
     ],
-    "target_games": 6,
-    "target_seats": 36
+    "target_games": 12,
+    "target_seats": 72
   },
   "by_table": null,
   "by_target": {
     "civvis": {
-      "games": 2,
+      "games": 8,
       "genes": [
         {
           "adjusted_finish_pp": null,
           "adjusted_finish_se_pp": null,
           "adjusted_pp": null,
           "adjusted_se_pp": null,
-          "finish_delta_pp": -40.0,
+          "finish_delta_pp": 21.42857142857142,
           "finish_se_pp": null,
           "finish_z": 0.0,
-          "n_off": 1,
-          "n_on": 1,
-          "seats": 2,
-          "share_delta_pp": 0.12555955956076448,
+          "n_off": 7,
+          "n_on": 2,
+          "seats": 9,
+          "share_delta_pp": 4.667352116684806,
           "share_se_pp": null,
           "share_z": 0.0,
           "tag": "no-city-limit-2",
-          "win_delta_pp": -100.0,
-          "win_off": 1.0,
+          "win_delta_pp": -28.57142857142857,
+          "win_off": 0.2857142857142857,
           "win_on": 0.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
       ],
-      "overall_finish": 0.8,
-      "overall_share": 0.15661933463181038,
-      "overall_win": 0.5,
-      "seats": 2,
+      "overall_finish": 0.5333333333333334,
+      "overall_share": 0.17437859849815793,
+      "overall_win": 0.2222222222222222,
+      "seats": 9,
+      "wins": 2,
+      "won_by": {
+        "culture": 2
+      }
+    },
+    "culture": {
+      "games": 9,
+      "genes": [
+        {
+          "adjusted_finish_pp": -4.545454545454564,
+          "adjusted_finish_se_pp": 20.19491498413516,
+          "adjusted_pp": -9.090909090909093,
+          "adjusted_se_pp": 10.417449256853462,
+          "finish_delta_pp": -4.545454545454564,
+          "finish_se_pp": 20.19491498413516,
+          "finish_z": -0.22507916220619936,
+          "n_off": 11,
+          "n_on": 2,
+          "seats": 13,
+          "share_delta_pp": -2.111536498781624,
+          "share_se_pp": 2.7335904157644118,
+          "share_z": -0.772440701651773,
+          "tag": "no-city-limit-2",
+          "win_delta_pp": -9.090909090909093,
+          "win_off": 0.09090909090909091,
+          "win_on": 0.0,
+          "win_se_pp": 10.417449256853462,
+          "win_z": -0.8726617108241098
+        }
+      ],
+      "overall_finish": 0.5384615384615384,
+      "overall_share": 0.15768189135096003,
+      "overall_win": 0.07692307692307693,
+      "seats": 13,
       "wins": 1,
       "won_by": {
         "culture": 1
       }
     },
-    "culture": {
+    "diplomatic": {
+      "games": 4,
+      "genes": [
+        {
+          "adjusted_finish_pp": null,
+          "adjusted_finish_se_pp": null,
+          "adjusted_pp": null,
+          "adjusted_se_pp": null,
+          "finish_delta_pp": -26.66666666666666,
+          "finish_se_pp": null,
+          "finish_z": 0.0,
+          "n_off": 3,
+          "n_on": 2,
+          "seats": 5,
+          "share_delta_pp": 2.005747254134238,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "tag": "no-city-limit-2",
+          "win_delta_pp": -66.66666666666666,
+          "win_off": 0.6666666666666666,
+          "win_on": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "overall_finish": 0.5599999999999999,
+      "overall_share": 0.1780649318221347,
+      "overall_win": 0.4,
+      "seats": 5,
+      "wins": 2,
+      "won_by": {
+        "diplomatic": 2
+      }
+    },
+    "domination": {
       "games": 6,
       "genes": [
         {
@@ -60,181 +128,81 @@
           "adjusted_finish_se_pp": null,
           "adjusted_pp": null,
           "adjusted_se_pp": null,
-          "finish_delta_pp": 11.428571428571422,
+          "finish_delta_pp": -6.666666666666665,
           "finish_se_pp": null,
           "finish_z": 0.0,
-          "n_off": 7,
-          "n_on": 2,
-          "seats": 9,
-          "share_delta_pp": -2.115769569075751,
+          "n_off": 4,
+          "n_on": 3,
+          "seats": 7,
+          "share_delta_pp": -4.741321601573173,
           "share_se_pp": null,
           "share_z": 0.0,
           "tag": "no-city-limit-2",
-          "win_delta_pp": 50.0,
-          "win_off": 0.0,
-          "win_on": 0.5,
+          "win_delta_pp": 8.333333333333332,
+          "win_off": 0.25,
+          "win_on": 0.3333333333333333,
           "win_se_pp": null,
           "win_z": 0.0
         }
       ],
-      "overall_finish": 0.5111111111111112,
-      "overall_share": 0.15411331519764276,
-      "overall_win": 0.1111111111111111,
-      "seats": 9,
-      "wins": 1,
-      "won_by": {
-        "culture": 1
-      }
-    },
-    "diplomatic": {
-      "games": 1,
-      "genes": [
-        {
-          "adjusted_finish_pp": null,
-          "adjusted_finish_se_pp": null,
-          "adjusted_pp": null,
-          "adjusted_se_pp": null,
-          "finish_delta_pp": 20.000000000000007,
-          "finish_se_pp": null,
-          "finish_z": 0.0,
-          "n_off": 1,
-          "n_on": 1,
-          "seats": 2,
-          "share_delta_pp": -3.058280438545874,
-          "share_se_pp": null,
-          "share_z": 0.0,
-          "tag": "no-city-limit-2",
-          "win_delta_pp": 0.0,
-          "win_off": 0.0,
-          "win_on": 0.0,
-          "win_se_pp": null,
-          "win_z": 0.0
-        }
-      ],
-      "overall_finish": 0.7,
-      "overall_share": 0.1928255433737257,
-      "overall_win": 0.0,
-      "seats": 2,
-      "wins": 0,
-      "won_by": {}
-    },
-    "domination": {
-      "games": 4,
-      "genes": [
-        {
-          "adjusted_finish_pp": null,
-          "adjusted_finish_se_pp": null,
-          "adjusted_pp": null,
-          "adjusted_se_pp": null,
-          "finish_delta_pp": 29.999999999999993,
-          "finish_se_pp": null,
-          "finish_z": 0.0,
-          "n_off": 3,
-          "n_on": 2,
-          "seats": 5,
-          "share_delta_pp": -3.029197148926763,
-          "share_se_pp": null,
-          "share_z": 0.0,
-          "tag": "no-city-limit-2",
-          "win_delta_pp": 50.0,
-          "win_off": 0.0,
-          "win_on": 0.5,
-          "win_se_pp": null,
-          "win_z": 0.0
-        }
-      ],
-      "overall_finish": 0.32,
-      "overall_share": 0.1549773309357813,
-      "overall_win": 0.2,
-      "seats": 5,
-      "wins": 1,
-      "won_by": {
-        "diplomatic": 1
-      }
-    },
-    "production": {
-      "games": 4,
-      "genes": [
-        {
-          "adjusted_finish_pp": null,
-          "adjusted_finish_se_pp": null,
-          "adjusted_pp": null,
-          "adjusted_se_pp": null,
-          "finish_delta_pp": 25.0,
-          "finish_se_pp": null,
-          "finish_z": 0.0,
-          "n_off": 2,
-          "n_on": 4,
-          "seats": 6,
-          "share_delta_pp": 1.3786121480843572,
-          "share_se_pp": null,
-          "share_z": 0.0,
-          "tag": "no-city-limit-2",
-          "win_delta_pp": 50.0,
-          "win_off": 0.0,
-          "win_on": 0.5,
-          "win_se_pp": null,
-          "win_z": 0.0
-        }
-      ],
-      "overall_finish": 0.6666666666666666,
-      "overall_share": 0.1996397583083858,
-      "overall_win": 0.3333333333333333,
-      "seats": 6,
+      "overall_finish": 0.5714285714285715,
+      "overall_share": 0.16742413087798313,
+      "overall_win": 0.2857142857142857,
+      "seats": 7,
       "wins": 2,
       "won_by": {
         "diplomatic": 2
       }
     },
-    "religious": {
-      "games": 3,
+    "production": {
+      "games": 8,
       "genes": [
         {
-          "adjusted_finish_pp": null,
-          "adjusted_finish_se_pp": null,
-          "adjusted_pp": null,
-          "adjusted_se_pp": null,
-          "finish_delta_pp": -40.0,
-          "finish_se_pp": null,
-          "finish_z": 0.0,
-          "n_off": 2,
-          "n_on": 2,
-          "seats": 4,
-          "share_delta_pp": -2.2217907354069157,
-          "share_se_pp": null,
-          "share_z": 0.0,
+          "adjusted_finish_pp": -14.285714285714285,
+          "adjusted_finish_se_pp": 21.915462560855577,
+          "adjusted_pp": -22.857142857142858,
+          "adjusted_se_pp": 26.45128305846061,
+          "finish_delta_pp": -14.285714285714285,
+          "finish_se_pp": 21.915462560855577,
+          "finish_z": -0.65185547628964,
+          "n_off": 7,
+          "n_on": 5,
+          "seats": 12,
+          "share_delta_pp": -1.321082450423583,
+          "share_se_pp": 1.7587903060528824,
+          "share_z": -0.751131300802076,
           "tag": "no-city-limit-2",
-          "win_delta_pp": -50.0,
-          "win_off": 0.5,
-          "win_on": 0.0,
-          "win_se_pp": null,
-          "win_z": 0.0
+          "win_delta_pp": -22.857142857142858,
+          "win_off": 0.42857142857142855,
+          "win_on": 0.2,
+          "win_se_pp": 26.45128305846061,
+          "win_z": -0.8641222736388908
         }
       ],
-      "overall_finish": 0.4,
-      "overall_share": 0.13243586719189637,
-      "overall_win": 0.25,
-      "seats": 4,
-      "wins": 1,
+      "overall_finish": 0.6833333333333332,
+      "overall_share": 0.18250565614259864,
+      "overall_win": 0.3333333333333333,
+      "seats": 12,
+      "wins": 4,
       "won_by": {
-        "religious": 1
+        "diplomatic": 4
       }
     },
-    "science": {
-      "games": 3,
+    "religious": {
+      "games": 6,
       "genes": [
         {
           "adjusted_finish_pp": null,
           "adjusted_finish_se_pp": null,
           "adjusted_pp": null,
           "adjusted_se_pp": null,
-          "finish_delta_pp": 46.66666666666667,
+          "finish_delta_pp": -10.666666666666666,
           "finish_se_pp": null,
           "finish_z": 0.0,
-          "n_off": 3,
-          "n_on": 1,
-          "seats": 4,
-          "share_delta_pp": 2.5518298923675826,
+          "n_off": 5,
+          "n_on": 3,
+          "seats": 8,
+          "share_delta_pp": -4.104899598425901,
           "share_se_pp": null,
           "share_z": 0.0,
           "tag": "no-city-limit-2",
@@ -245,28 +213,62 @@
           "win_z": 0.0
         }
       ],
-      "overall_finish": 0.45,
-      "overall_share": 0.14636193168831002,
+      "overall_finish": 0.19999999999999998,
+      "overall_share": 0.13206920362916658,
       "overall_win": 0.0,
-      "seats": 4,
+      "seats": 8,
       "wins": 0,
       "won_by": {}
     },
-    "score": {
-      "games": 4,
+    "science": {
+      "games": 7,
       "genes": [
         {
           "adjusted_finish_pp": null,
           "adjusted_finish_se_pp": null,
           "adjusted_pp": null,
           "adjusted_se_pp": null,
-          "finish_delta_pp": -35.0,
+          "finish_delta_pp": 19.999999999999996,
           "finish_se_pp": null,
           "finish_z": 0.0,
-          "n_off": 4,
-          "n_on": 0,
-          "seats": 4,
-          "share_delta_pp": -20.654350179002396,
+          "n_off": 9,
+          "n_on": 1,
+          "seats": 10,
+          "share_delta_pp": 12.90835714621216,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "tag": "no-city-limit-2",
+          "win_delta_pp": -11.11111111111111,
+          "win_off": 0.1111111111111111,
+          "win_on": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "overall_finish": 0.42000000000000004,
+      "overall_share": 0.15139235325165815,
+      "overall_win": 0.1,
+      "seats": 10,
+      "wins": 1,
+      "won_by": {
+        "science": 1
+      }
+    },
+    "score": {
+      "games": 6,
+      "genes": [
+        {
+          "adjusted_finish_pp": null,
+          "adjusted_finish_se_pp": null,
+          "adjusted_pp": null,
+          "adjusted_se_pp": null,
+          "finish_delta_pp": -48.57142857142858,
+          "finish_se_pp": null,
+          "finish_z": 0.0,
+          "n_off": 7,
+          "n_on": 1,
+          "seats": 8,
+          "share_delta_pp": -7.1596754763918415,
           "share_se_pp": null,
           "share_z": 0.0,
           "tag": "no-city-limit-2",
@@ -277,10 +279,10 @@
           "win_z": 0.0
         }
       ],
-      "overall_finish": 0.35,
-      "overall_share": 0.20654350179002395,
+      "overall_finish": 0.42500000000000004,
+      "overall_share": 0.19473617692955564,
       "overall_win": 0.0,
-      "seats": 4,
+      "seats": 8,
       "wins": 0,
       "won_by": {}
     }
@@ -300,15 +302,15 @@
   "difficulty": null,
   "drift": {
     "batch": {
-      "culture": 0.3333333333333333,
-      "diplomatic": 0.5,
+      "culture": 0.25,
+      "diplomatic": 0.6666666666666666,
       "domination": 0.0,
-      "religious": 0.16666666666666666,
-      "science": 0.0,
+      "religious": 0.0,
+      "science": 0.08333333333333333,
       "score": 0.0,
       "unfinished": 0.0
     },
-    "games": 6,
+    "games": 12,
     "live_ladder": {
       "games": 304,
       "shares": {
@@ -336,106 +338,108 @@
   "endings": {
     "by_kind": {
       "culture": {
-        "games": 2,
-        "median_turn": 162,
-        "seats": 12,
-        "share": 0.3333333333333333,
+        "games": 3,
+        "median_turn": 148,
+        "seats": 18,
+        "share": 0.25,
         "won_by_field": 0
       },
       "diplomatic": {
-        "games": 3,
+        "games": 8,
         "median_turn": 162,
-        "seats": 18,
-        "share": 0.5,
+        "seats": 48,
+        "share": 0.6666666666666666,
         "won_by_field": 0
       },
-      "religious": {
+      "science": {
         "games": 1,
-        "median_turn": 168,
+        "median_turn": 177,
         "seats": 6,
-        "share": 0.16666666666666666,
+        "share": 0.08333333333333333,
         "won_by_field": 0
       }
     },
     "by_mask_target": null,
     "by_target": {
       "civvis": {
-        "seats": 2,
-        "win": 0.5,
-        "wins": 1,
+        "seats": 9,
+        "win": 0.2222222222222222,
+        "wins": 2,
         "won_by": {
-          "culture": 1
+          "culture": 2
         }
       },
       "culture": {
-        "seats": 9,
-        "win": 0.1111111111111111,
+        "seats": 13,
+        "win": 0.07692307692307693,
         "wins": 1,
         "won_by": {
           "culture": 1
         }
       },
       "diplomatic": {
-        "seats": 2,
-        "win": 0.0,
-        "wins": 0,
-        "won_by": {}
-      },
-      "domination": {
         "seats": 5,
-        "win": 0.2,
-        "wins": 1,
-        "won_by": {
-          "diplomatic": 1
-        }
-      },
-      "production": {
-        "seats": 6,
-        "win": 0.3333333333333333,
+        "win": 0.4,
         "wins": 2,
         "won_by": {
           "diplomatic": 2
         }
       },
-      "religious": {
-        "seats": 4,
-        "win": 0.25,
-        "wins": 1,
+      "domination": {
+        "seats": 7,
+        "win": 0.2857142857142857,
+        "wins": 2,
         "won_by": {
-          "religious": 1
+          "diplomatic": 2
         }
       },
-      "science": {
-        "seats": 4,
+      "production": {
+        "seats": 12,
+        "win": 0.3333333333333333,
+        "wins": 4,
+        "won_by": {
+          "diplomatic": 4
+        }
+      },
+      "religious": {
+        "seats": 8,
         "win": 0.0,
         "wins": 0,
         "won_by": {}
       },
+      "science": {
+        "seats": 10,
+        "win": 0.1,
+        "wins": 1,
+        "won_by": {
+          "science": 1
+        }
+      },
       "score": {
-        "seats": 4,
+        "seats": 8,
         "win": 0.0,
         "wins": 0,
         "won_by": {}
       }
     },
-    "games": 6,
+    "games": 12,
     "lanes": {
-      "domestic_mean": 133.77777777777777,
-      "dvp_mean": 8.472222222222221,
+      "domestic_mean": 139.18055555555554,
+      "dvp_mean": 8.36111111111111,
       "dvp_required": 20,
-      "rival_dvp_mean": 15.277777777777779,
-      "rival_tourists_mean": 108.63888888888889,
-      "seats_where_somebody_reached_the_threshold": 0.5,
-      "tourists_mean": 44.27777777777778
+      "rival_dvp_mean": 17.23611111111111,
+      "rival_tourists_mean": 117.51388888888889,
+      "seats_where_somebody_reached_the_threshold": 0.6666666666666666,
+      "tourists_mean": 42.013888888888886
     },
     "lost_to": {
-      "culture": 0.2777777777777778,
-      "diplomatic": 0.4166666666666667,
-      "religious": 0.1388888888888889,
-      "science": 0.0
+      "culture": 0.20833333333333334,
+      "diplomatic": 0.5555555555555556,
+      "religious": 0.0,
+      "science": 0.06944444444444445
     },
     "unit": "games, and the seats of those games",
-    "won_by_field": 30
+    "won_by_field": 60
   },
   "families": [
     {
@@ -449,8 +453,8 @@
         },
         {
           "label": "naval-recon",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -541,8 +545,8 @@
         },
         {
           "label": "amenity-project-preemption-2",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         }
       ],
@@ -588,8 +592,8 @@
       "cells": [
         {
           "label": "off",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -653,8 +657,8 @@
         },
         {
           "label": "conversion-majority-alarm",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -718,8 +722,8 @@
         },
         {
           "label": "campus-adjacency-threshold-2",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         }
       ],
@@ -777,8 +781,8 @@
         },
         {
           "label": "religious-veto-defence-2",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         }
       ],
@@ -830,8 +834,8 @@
         },
         {
           "label": "science-victory-drive",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -895,8 +899,8 @@
         },
         {
           "label": "chain-payback-window-2",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         }
       ],
@@ -942,8 +946,8 @@
       "cells": [
         {
           "label": "off",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -1007,8 +1011,8 @@
         },
         {
           "label": "connect-the-luxury",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -1078,8 +1082,8 @@
         },
         {
           "label": "battle-planner-3",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         }
       ],
@@ -1152,8 +1156,8 @@
         },
         {
           "label": "doomed-blow-veto",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -1217,8 +1221,8 @@
         },
         {
           "label": "policy-deck-hysteresis-2",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         }
       ],
@@ -1270,8 +1274,8 @@
         },
         {
           "label": "builder-before-the-army",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -1329,8 +1333,8 @@
         },
         {
           "label": "industry-before-the-army",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -1382,8 +1386,8 @@
       "cells": [
         {
           "label": "off",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -1441,8 +1445,8 @@
       "cells": [
         {
           "label": "off",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -1506,8 +1510,8 @@
         },
         {
           "label": "capital-prey-opens-a-front",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -1571,8 +1575,8 @@
         },
         {
           "label": "luxury-swap-asks-2",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         }
       ],
@@ -1624,8 +1628,8 @@
         },
         {
           "label": "elimination-yields-to-a-launch",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -1677,8 +1681,8 @@
       "cells": [
         {
           "label": "off",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -1742,8 +1746,8 @@
         },
         {
           "label": "merchant-confederation-earns-its-slot",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -1795,8 +1799,8 @@
       "cells": [
         {
           "label": "off",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -1860,8 +1864,8 @@
         },
         {
           "label": "culture-keeps-every-border-open",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -1913,8 +1917,8 @@
       "cells": [
         {
           "label": "off",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -1978,8 +1982,8 @@
         },
         {
           "label": "luxury-asks-pay-in-strategics",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -2031,8 +2035,8 @@
       "cells": [
         {
           "label": "off",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -2096,8 +2100,8 @@
         },
         {
           "label": "tribute-buys-the-friendship",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -2161,8 +2165,8 @@
         },
         {
           "label": "sea-scout-claims-the-queue-2",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         }
       ],
@@ -2220,8 +2224,8 @@
         },
         {
           "label": "duel-war-learns-the-castle-3",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         }
       ],
@@ -2267,8 +2271,8 @@
       "cells": [
         {
           "label": "off",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -2326,9 +2330,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 23,
-          "share": 0.16918281563182824,
-          "win": 0.08695652173913043
+          "seats": 53,
+          "share": 0.16801743393521448,
+          "win": 0.18867924528301888
         },
         {
           "label": "no-city-limit",
@@ -2338,39 +2342,39 @@
         },
         {
           "label": "no-city-limit-2",
-          "seats": 13,
-          "share": 0.1622150184975347,
-          "win": 0.3076923076923077
+          "seats": 19,
+          "share": 0.16289873691755963,
+          "win": 0.10526315789473684
         }
       ],
       "contrasts": [
         {
           "a": "off",
           "b": "no-city-limit",
-          "share_delta_pp": -8.695652173913043,
+          "share_delta_pp": -18.867924528301888,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -8.695652173913043,
+          "win_delta_pp": -18.867924528301888,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "no-city-limit-2",
-          "share_delta_pp": -0.6967797134293574,
-          "share_se_pp": 0.7716213155887854,
-          "share_z": -0.903007342270839,
-          "win_delta_pp": 22.073578595317727,
-          "win_se_pp": 15.202699924147348,
-          "win_z": 1.4519512129721746
+          "share_delta_pp": -0.5118697017654827,
+          "share_se_pp": 0.8878684121884327,
+          "share_z": -0.5765152749423959,
+          "win_delta_pp": -8.341608738828201,
+          "win_se_pp": 8.762688099034909,
+          "win_z": -0.951946325665399
         },
         {
           "a": "no-city-limit",
           "b": "no-city-limit-2",
-          "share_delta_pp": 30.76923076923077,
+          "share_delta_pp": 10.526315789473683,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 30.76923076923077,
+          "win_delta_pp": 10.526315789473683,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -2397,8 +2401,8 @@
         },
         {
           "label": "score-seat-takes-what-pays-2",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         }
       ],
@@ -2450,8 +2454,8 @@
         },
         {
           "label": "settler-brake-counts-the-wanderer",
-          "seats": 36,
-          "share": 0.16666666666666669,
+          "seats": 72,
+          "share": 0.16666666666666666,
           "win": 0.16666666666666666
         },
         {
@@ -2500,229 +2504,229 @@
     }
   ],
   "family_wise_z": 1.9599628032746734,
-  "games": 6,
+  "games": 12,
   "genes": [
     {
-      "adjusted_finish_pp": 15.652173913043471,
-      "adjusted_finish_se_pp": 9.124644316400786,
-      "adjusted_pp": 22.073578595317727,
-      "adjusted_se_pp": 15.202699924147348,
+      "adjusted_finish_pp": -5.004965243296922,
+      "adjusted_finish_se_pp": 10.204788649277925,
+      "adjusted_pp": -8.341608738828205,
+      "adjusted_se_pp": 8.762688099034909,
       "civics_inspired_share_pp": {
-        "diff": -2.402084672985982,
-        "n_off": 23,
-        "n_on": 13,
-        "se": 2.12247722180748,
-        "z": -1.1317363730953924
+        "diff": -1.6124608300148324,
+        "n_off": 53,
+        "n_on": 19,
+        "se": 2.176432411869256,
+        "z": -0.7408733766420756
       },
       "compute_cost_pct": null,
       "compute_cost_se_pct": null,
       "cost_games": null,
-      "done_delta_pp": 1.538605691855588,
-      "done_se_pp": 1.6370951767875113,
+      "done_delta_pp": -0.14967941961232523,
+      "done_se_pp": 1.6294588667118206,
       "edge_ledger": {
         "blows_struck": {
-          "diff": -23.505016722408023,
-          "n_off": 23,
-          "n_on": 13,
-          "se": 10.831366560698909,
-          "z": -2.1700878269317228
+          "diff": 3.2462760675273046,
+          "n_off": 53,
+          "n_on": 19,
+          "se": 8.683947889389101,
+          "z": 0.37382491337769574
         },
         "blows_struck_high": {
-          "diff": -2.989966555183944,
-          "n_off": 23,
-          "n_on": 13,
-          "se": 3.8505660536252084,
-          "z": -0.7765005231812522
+          "diff": 3.7696127110228375,
+          "n_off": 53,
+          "n_on": 19,
+          "se": 3.2711159928560565,
+          "z": 1.1523934703799779
         },
         "blows_struck_low": {
-          "diff": -9.628762541806019,
-          "n_off": 23,
-          "n_on": 13,
-          "se": 6.539348034477383,
-          "z": -1.4724346358444795
+          "diff": -1.1539225422045725,
+          "n_off": 53,
+          "n_on": 19,
+          "se": 3.8541931245747456,
+          "z": -0.2993940637917284
         },
         "kills_struck_high": {
-          "diff": -2.2173913043478244,
-          "n_off": 23,
-          "n_on": 13,
-          "se": 1.9155376507974078,
-          "z": -1.157581686491393
+          "diff": 1.708043694141013,
+          "n_off": 53,
+          "n_on": 19,
+          "se": 1.8675240119419563,
+          "z": 0.914603337477248
         },
         "lost_to_major_blows_10": {
-          "diff": 1.4816053511705687,
-          "n_off": 23,
-          "n_on": 13,
-          "se": 0.6149761400479989,
-          "z": 2.4092078613894343
+          "diff": 1.3674280039721949,
+          "n_off": 53,
+          "n_on": 19,
+          "se": 0.8548316647444588,
+          "z": 1.5996459424335554
         },
         "major_blows_taken": {
-          "diff": 5.879598662207359,
-          "n_off": 23,
-          "n_on": 13,
-          "se": 3.410349593689233,
-          "z": 1.7240457321699247
+          "diff": 10.750744786494538,
+          "n_off": 53,
+          "n_on": 19,
+          "se": 6.329846670938308,
+          "z": 1.6984210432542588
         },
         "major_blows_taken_10": {
-          "diff": 3.3210702341137126,
-          "n_off": 23,
-          "n_on": 13,
-          "se": 1.1462620609431076,
-          "z": 2.8973045059008955
+          "diff": 3.1370407149950346,
+          "n_off": 53,
+          "n_on": 19,
+          "se": 2.5108760780351402,
+          "z": 1.249380940157705
         }
       },
-      "finish_delta_pp": 15.652173913043471,
-      "finish_resolves_pp": 25.549004085922206,
-      "finish_se_pp": 9.124644316400786,
-      "finish_z": 1.715373593786006,
-      "forgotten_delta_pp": -0.3584624983763815,
-      "forgotten_se_pp": 0.9350845978201761,
-      "n_off": 23,
-      "n_on": 13,
+      "finish_delta_pp": -5.004965243296922,
+      "finish_resolves_pp": 28.573408217978187,
+      "finish_se_pp": 10.204788649277925,
+      "finish_z": -0.4904526115443915,
+      "forgotten_delta_pp": -0.9660782446563189,
+      "forgotten_se_pp": 1.2960521636901923,
+      "n_off": 53,
+      "n_on": 19,
       "read": "~",
       "science_end": {
-        "diff": -37.11355941889633,
-        "n_off": 23,
-        "n_on": 13,
-        "se": 47.07876558103559,
-        "z": -0.7883290685481891
+        "diff": -19.13345442744526,
+        "n_off": 53,
+        "n_on": 19,
+        "se": 24.41918391885927,
+        "z": -0.7835419271594997
       },
       "science_pace": {
-        "diff": 1.107023411371241,
-        "n_off": 23,
-        "n_on": 13,
-        "se": 1.7505616720321917,
-        "z": 0.6323818401017085
+        "diff": 0.5561072492552057,
+        "n_off": 53,
+        "n_on": 19,
+        "se": 0.997953171529279,
+        "z": 0.5572478399993642
       },
-      "seats": 36,
-      "share_delta_pp": -0.6967797134293491,
-      "share_resolves_pp": 2.160539683648599,
-      "share_se_pp": 0.7716213155887854,
-      "share_z": -0.9030073422708281,
+      "seats": 72,
+      "share_delta_pp": -0.5118697017654827,
+      "share_resolves_pp": 2.4860315541276115,
+      "share_se_pp": 0.8878684121884327,
+      "share_z": -0.5765152749423959,
       "tag": "no-city-limit-2",
       "techs_boosted_share_pp": {
-        "diff": 3.240384918526839,
-        "n_off": 23,
-        "n_on": 13,
-        "se": 2.2277261574407694,
-        "z": 1.4545705753392153
+        "diff": 0.971495083516082,
+        "n_off": 53,
+        "n_on": 19,
+        "se": 2.020194033651935,
+        "z": 0.4808919674710136
       },
       "techs_end": {
-        "diff": -0.6287625418060188,
-        "n_off": 23,
-        "n_on": 13,
-        "se": 2.657978529191,
-        "z": -0.23655666699361683
+        "diff": -0.9513406156901709,
+        "n_off": 53,
+        "n_on": 19,
+        "se": 2.1405571898760676,
+        "z": -0.4444359721803326
       },
       "time_cost_pct": null,
       "time_cost_se_pct": null,
       "unit_ledger": {
         "cities_150": {
-          "diff": -0.2909698996655514,
-          "n_off": 23,
-          "n_on": 13,
-          "se": 0.24828138580900372,
-          "z": -1.171936022176817
+          "diff": -0.6564051638530302,
+          "n_off": 53,
+          "n_on": 19,
+          "se": 0.2112251470370273,
+          "z": -3.1076089805631133
         },
         "cities_60": {
-          "diff": 0.05016722408026819,
-          "n_off": 23,
-          "n_on": 13,
-          "se": 0.19200981907616552,
-          "z": 0.26127426358528105
+          "diff": -0.16782522343594852,
+          "n_off": 53,
+          "n_on": 19,
+          "se": 0.17267233461477616,
+          "z": -0.9719288489980673
         },
         "cities_lost": {
-          "diff": 0.3076923076923077,
-          "n_off": 23,
-          "n_on": 13,
-          "se": 0.1405247584264842,
-          "z": 2.18959499477295
+          "diff": 0.31181727904667333,
+          "n_off": 53,
+          "n_on": 19,
+          "se": 0.35081913512043156,
+          "z": 0.8888263148463398
         },
         "cities_taken": {
-          "diff": -0.2173913043478261,
-          "n_off": 23,
-          "n_on": 13,
-          "se": 0.14660219814805678,
-          "z": -1.4828652441369117
+          "diff": 0.3495531281032771,
+          "n_off": 53,
+          "n_on": 19,
+          "se": 0.34383718736425833,
+          "z": 1.0166239748028283
         },
         "civilians_lost": {
-          "diff": -0.13377926421404673,
-          "n_off": 23,
-          "n_on": 13,
-          "se": 1.1757235736762621,
-          "z": -0.11378462353675926
+          "diff": -0.3336643495531293,
+          "n_off": 53,
+          "n_on": 19,
+          "se": 1.102259098370868,
+          "z": -0.30270954446761483
         },
         "districts_150": {
-          "diff": 2.0367892976588635,
-          "n_off": 23,
-          "n_on": 13,
-          "se": 1.5529962663015546,
-          "z": 1.3115223403012148
+          "diff": -1.3525322740814296,
+          "n_off": 53,
+          "n_on": 19,
+          "se": 1.2807018043913871,
+          "z": -1.0560868029105164
         },
         "loyalty_revolts": {
-          "diff": 0.03344481605351171,
-          "n_off": 23,
-          "n_on": 13,
-          "se": 0.08953003335976997,
-          "z": 0.3735597407756583
+          "diff": -0.02284011916583914,
+          "n_off": 53,
+          "n_on": 19,
+          "se": 0.06783542030830156,
+          "z": -0.33669901449765194
         },
         "production_150": {
-          "diff": 28.150969899665554,
-          "n_off": 23,
-          "n_on": 13,
-          "se": 34.23636759485548,
-          "z": 0.8222534070435572
+          "diff": -4.139056603773639,
+          "n_off": 53,
+          "n_on": 19,
+          "se": 20.25216438478356,
+          "z": -0.2043760126144105
         },
         "units_killed": {
-          "diff": -7.846153846153843,
-          "n_off": 23,
-          "n_on": 13,
-          "se": 2.971744788393698,
-          "z": -2.6402515709953964
+          "diff": 4.737835153922543,
+          "n_off": 53,
+          "n_on": 19,
+          "se": 3.6794800431681045,
+          "z": 1.2876371384917673
         },
         "units_lost": {
-          "diff": 1.9331103678929775,
-          "n_off": 23,
-          "n_on": 13,
-          "se": 2.7378102690345196,
-          "z": 0.7060790113022269
+          "diff": 1.8440913604766624,
+          "n_off": 53,
+          "n_on": 19,
+          "se": 1.8542219775296227,
+          "z": 0.9945364594014481
         },
         "units_lost_to_barbarians": {
-          "diff": -1.6287625418060196,
-          "n_off": 23,
-          "n_on": 13,
-          "se": 1.8234976606986597,
-          "z": -0.893207914060044
+          "diff": -1.3435948361469716,
+          "n_off": 53,
+          "n_on": 19,
+          "se": 1.0466474249363091,
+          "z": -1.2837129334443569
         },
         "units_lost_to_majors": {
-          "diff": 3.207357859531773,
-          "n_off": 23,
-          "n_on": 13,
-          "se": 1.7615843435325296,
-          "z": 1.8207234137310813
+          "diff": 2.933465739821251,
+          "n_off": 53,
+          "n_on": 19,
+          "se": 1.931480384904974,
+          "z": 1.5187654830704238
         }
       },
-      "win_delta_pp": 22.073578595317727,
-      "win_off": 0.08695652173913043,
-      "win_on": 0.3076923076923077,
-      "win_resolves_pp": 42.56755978761257,
-      "win_se_pp": 15.202699924147348,
+      "win_delta_pp": -8.341608738828205,
+      "win_off": 0.18867924528301888,
+      "win_on": 0.10526315789473684,
+      "win_resolves_pp": 24.535526677297742,
+      "win_se_pp": 8.762688099034909,
       "win_tranches": [
         {
-          "games": 6,
+          "games": 12,
           "position": "latest",
-          "seats": 36,
-          "win_delta_pp": 22.073578595317727,
-          "win_se_pp": 15.202699924147348,
-          "win_z": 1.4519512129721746
+          "seats": 72,
+          "win_delta_pp": -8.341608738828205,
+          "win_se_pp": 8.762688099034909,
+          "win_z": -0.9519463256653994
         }
       ],
-      "win_z": 1.4519512129721746
+      "win_z": -0.9519463256653994
     }
   ],
   "genes_by_mask": null,
   "kind": "gene_screen_analysis",
-  "overall_finish": 0.4999999999999999,
-  "overall_share": 0.16666666666666669,
+  "overall_finish": 0.5000000000000001,
+  "overall_share": 0.16666666666666666,
   "overall_win": 0.16666666666666666,
   "profile": {
     "all_seats": true,
@@ -2730,16 +2734,16 @@
     "baseline": "best",
     "batch": {
       "seed_first": 1,
-      "seed_last": 6,
-      "target_games": 6,
-      "target_seats": 36
+      "seed_last": 12,
+      "target_games": 12,
+      "target_seats": 72
     },
     "build": {
-      "binary_sha256": "1ab5853ec670c23948007a6b2bf501f27bae26bf14ec8cbe436619aa1b6d0534",
-      "commit": "a95a1a9134774ba2629678a280c0b413fbb2ea52",
+      "binary_sha256": "0fbf4435f8ba9578d0047382e3c2d4053bfe5a9736faea841cd940de27877ce6",
+      "commit": "22591ad59122acde54ad097d6ba81d9cf6b412c4",
       "commit_source": "build-tree",
       "dirty": true,
-      "genes_sha256": "944bb22a65362c9451c1d1517259c80958e622e37288f1d0245c1406fa0bef5a"
+      "genes_sha256": "309094540fe59d74e178f3d905e7cf8275da1b4fb3c7285a46a1dd38c36bf710"
     },
     "city_states": 9,
     "contested_field": "",
@@ -3732,6 +3736,7 @@
       "settler-turns-home-at-once",
       "science-feudalism-for-builders",
       "spies-take-machiavellianism",
+      "timed-turn-orders",
       "victory-clock-critical-path",
       "timing-push-upgrade-wave",
       "temple-claim-outranks-builders",
@@ -4617,6 +4622,7 @@
       0.0,
       0.0,
       0.0,
+      0.0,
       1.0,
       1.0,
       1.0,
@@ -4664,15 +4670,15 @@
   "resolution": {
     "alpha": 0.05,
     "expected_flags_by_chance": 0.0455,
-    "finish_pp": 25.549004085922206,
+    "finish_pp": 28.573408217978187,
     "genes": 1,
     "power": 0.8,
     "read": "the smallest Δ this run could resolve at 80% power; a Δ below it is inside the run's own noise",
-    "share_pp": 2.160539683648599,
-    "win_pp": 42.56755978761257
+    "share_pp": 2.4860315541276115,
+    "win_pp": 24.535526677297742
   },
   "rival_mix": null,
-  "seats": 36,
+  "seats": 72,
   "shape": "standard",
   "victory_masks": null
 }
