@@ -807,14 +807,18 @@ pub(super) fn apply_observed_host_metrics(
     }
     // Rebuild from this authoritative frame: revealing the remaining cities
     // must clear the guard so a genuine last-city capture can eliminate a seat.
-    game.unseen_city_owners = game
-        .observed_public_empire_stats
-        .iter()
-        .filter_map(|(&owner, stats)| {
-            stats
-                .city_count
-                .filter(|&count| count > game.player_city_ids(owner).len())
-                .map(|_| owner)
+    // A living major with zero located cities still owns at least one unlocated
+    // city on the map even when fog memory withholds exact foreign city counts.
+    game.unseen_city_owners = (1..game.players.len())
+        .filter(|&owner| {
+            let known = game.player_city_ids(owner).len();
+            let reported_more = game
+                .observed_public_empire_stats
+                .get(&owner)
+                .and_then(|stats| stats.city_count)
+                .is_some_and(|count| count > known);
+            reported_more
+                || (known == 0 && game.players[owner].alive && game.players[owner].is_major())
         })
         .collect();
 }

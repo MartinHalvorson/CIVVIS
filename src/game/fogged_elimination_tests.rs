@@ -74,10 +74,10 @@ fn killing_a_visible_unit_does_not_eliminate_a_rival_with_hidden_cities() {
 }
 
 #[test]
-fn a_second_view_preserves_the_public_city_count_and_hidden_city_survival() {
+fn a_second_view_preserves_hidden_city_survival_without_exposing_city_count() {
     let view = board().player_decision_view(0);
     let mut again = view.player_decision_view(0);
-    assert_eq!(again.observed_public_empire_stats[&1].city_count, Some(1));
+    assert_eq!(again.observed_public_empire_stats[&1].city_count, None);
     kill_visible_warrior(&mut again);
     assert!(again.players[1].alive);
 }
@@ -206,7 +206,8 @@ fn the_host_city_total_protects_a_rival_whose_cities_are_all_unrevealed() {
     let (snapshot, state) = host_board();
     let mut g = rebuild_from_state(&snapshot, &state, 2, 3626, 400, 0).game;
     assert!(g.player_city_ids(1).is_empty());
-    assert_eq!(g.observed_public_empire_stats[&1].city_count, Some(6));
+    assert_eq!(g.observed_public_empire_stats[&1].city_count, None);
+    assert!(g.unseen_city_owners.contains(&1));
     kill_visible_warrior(&mut g);
     assert!(g.players[1].alive);
 }

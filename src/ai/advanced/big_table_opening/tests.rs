@@ -117,10 +117,10 @@ fn beside_named_players_the_line_up_decides() {
 }
 
 #[test]
-fn beside_a_person_it_leaves_the_prophets_to_the_religion_seat() {
+fn beside_a_person_it_competes_independently_for_prophets() {
     let mut g = table(10, ALL);
     g.human_seats = [1].into();
     let ai = opened(&g, 0);
     assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
-    assert!(ai.leaves_the_prophets(&g, 0));
+    assert!(!ai.leaves_the_prophets(&g, 0));
 }
