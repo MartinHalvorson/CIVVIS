@@ -7046,7 +7046,7 @@ medians, and in brackets the difference in pairs, mean and its standard error:
 | third (16 pairs) | 2.44 → 2.31 s (-0.16 ± 0.04) | 2.98 → 2.81 s (-0.17 ± 0.04) | 3.69 → 3.46 s (-0.22 ± 0.06) | 5.09 → 4.84 s (-0.29 ± 0.07) |
 
 The first visit's gain is within twice its error. The page's process holds about 20 MB less (three pairs: 11, 14 and 33). In
-windows from 390 to 1920 pixels wide no text is cut off that was not before. Windows and Linux gain nothing from this.
+windows from 500 to 1920 pixels wide no text is cut off that was not before. Windows and Linux gain nothing from this.
 
 Looked at and left:
 
