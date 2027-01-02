@@ -383,6 +383,14 @@ fn route(method: &str, target: &str, body: &str) -> Value {
 
 fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
     let path = request_path(target);
+    SESSION.with(|cell| {
+        if let Some(session) = cell.borrow_mut().as_mut() {
+            session.kept_roads.keep();
+            if !super::kept_roads::stand_through(method, path) {
+                session.kept_roads.forget();
+            }
+        }
+    });
 
     // One half of a split screen is a page whose requests arrive here with
     // its name on them (`beta/shim.js`). The ones that concern a world are

@@ -62,6 +62,8 @@ pub mod autosearch;
 mod debugger;
 
 mod duel;
+/// The rivals' roads to victory, kept while units walk.
+mod kept_roads;
 /// A session of its own for each half of the split Sim debugger, beside the
 /// one this process plays.
 mod panes;
@@ -731,6 +733,8 @@ pub struct Session {
     /// remembering one completed batch makes that retry an acknowledgement,
     /// not a second run.
     last_autoplay_request: Option<(String, usize)>,
+    /// The rivals' victory clocks as the last answer read them.
+    kept_roads: kept_roads::KeptRoads,
     /// Who is playing each human seat: a player registered when this game
     /// began, never one of the agents already in the roster.
     human_players: BTreeMap<usize, SeatPlayer>,
@@ -2452,6 +2456,7 @@ impl Session {
             rival_strategy: None,
             seat_strategies,
             last_autoplay_request: None,
+            kept_roads: kept_roads::KeptRoads::default(),
             keeps_rival_yields: true,
             keeps_own_yields: true,
             fog_honest: true,
@@ -2643,6 +2648,7 @@ impl Session {
             rival_strategy: None,
             seat_strategies,
             last_autoplay_request: None,
+            kept_roads: kept_roads::KeptRoads::default(),
             keeps_rival_yields: true,
             keeps_own_yields: true,
             fog_honest: true,
@@ -3237,7 +3243,11 @@ impl Session {
         // the city list, each player's totals, the victory forecasts. Nothing
         // changes while the document is built, so each is answered once.
         let _memo = self.game.query_memo();
-        let clocks = victory_clocks(&self.game);
+        let clocks = if self.params.spectate {
+            victory_clocks(&self.game)
+        } else {
+            self.kept_roads.read(&self.game)
+        };
         if self.params.spectate {
             let g = &self.game;
             let summary_pid = self.acting_major();
@@ -3969,8 +3979,14 @@ impl Session {
             Ok(a) => a,
             Err(e) => return Some(format!("bad action: {e}")),
         };
-        if let Err(e) = self.game.apply(0, &action) {
-            return Some(e);
+        let line = kept_roads::last_line(&self.game);
+        let refused = self.game.apply(0, &action).err();
+        let walk = matches!(action, Action::MoveTo { .. } | Action::Move { .. });
+        if !walk || kept_roads::last_line(&self.game) != line {
+            self.kept_roads.forget();
+        }
+        if refused.is_some() {
+            return refused;
         }
         if matches!(action, Action::EndTurn) {
             let g = &mut self.game;
