@@ -1798,37 +1798,10 @@ fn recovering(g: &Game) -> StrategicPlan {
 }
 
 #[test]
-fn the_tourism_road_starts_after_the_university_unlock() {
-    let mut g = board();
-    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
-    let plan = recovering(&g);
-    let next = |game: &Game| ai.culture_tourism_research(game, 0, &plan);
-    g.players[0].techs.insert(crate::name!("currency"));
-    assert_eq!(next(&g), None);
-    g.players[0].techs.insert(crate::name!("education"));
-    for tech in [
-        "industrialization",
-        "machinery",
-        "flight",
-        "radio",
-        "computers",
-        "printing",
-        "steel",
-    ] {
-        assert_eq!(next(&g), Some(tech));
-        g.players[0].techs.insert(Name::new(tech));
-    }
-    assert_eq!(next(&g), None);
-}
-
-#[test]
 fn culture_carries_on_in_a_distant_war_but_defends_a_city_in_danger() {
     let mut g = board();
     let ai = AdvancedAi::targeting(VictoryTarget::Culture);
     let mut plan = recovering(&g);
-    g.players[0]
-        .techs
-        .extend([crate::name!("education"), crate::name!("currency")]);
     ai.keep_culture_plan(&g, 0, &mut plan);
     assert_eq!(plan.strategy, GrandStrategy::Recovery);
     g.players[0].civics.insert(crate::name!("nationalism"));
@@ -1841,10 +1814,9 @@ fn culture_carries_on_in_a_distant_war_but_defends_a_city_in_danger() {
     assert_eq!(plan.strategy, GrandStrategy::Culture);
     assert_eq!(plan.target_player, Some(1));
     assert_eq!(plan.target_city, town.target_city);
-    assert!(ai.culture_tourism_research(&g, 0, &plan).is_some());
 
-    // A warning alone holds the city's queue and the military research
-    // path. An actual attack keeps the empire in Recovery too.
+    // A warning still holds the city's queue. An actual attack keeps
+    // the empire in Recovery too.
     for (last_attacked, expected) in [
         (0, GrandStrategy::Culture),
         (g.turn - 3, GrandStrategy::Recovery),
@@ -1856,60 +1828,31 @@ fn culture_carries_on_in_a_distant_war_but_defends_a_city_in_danger() {
         ai.keep_culture_plan(&g, 0, &mut turn);
         assert_eq!(turn.strategy, expected);
         assert_eq!(turn.threatened_city, Some(cid));
-        assert_eq!(ai.culture_tourism_research(&g, 0, &turn), None);
     }
 }
 
 #[test]
-fn an_active_military_counter_keeps_its_research_and_target() {
+fn an_active_military_counter_keeps_its_strategy_and_target() {
     let mut g = board();
     let ai = AdvancedAi::targeting(VictoryTarget::Culture);
     g.players[0].civics.insert(crate::name!("nationalism"));
-    g.players[0]
-        .techs
-        .extend([crate::name!("education"), crate::name!("currency")]);
     let mut plan = recovering(&g);
     plan.strategy = GrandStrategy::Conquest;
     let target = plan.target_city;
     ai.keep_culture_plan(&g, 0, &mut plan);
     assert_eq!(plan.strategy, GrandStrategy::Conquest);
     assert_eq!(plan.target_city, target);
-    assert_eq!(ai.culture_tourism_research(&g, 0, &plan), None);
-}
-
-#[test]
-fn a_major_war_brings_steel_forward_after_flight() {
-    let mut g = board();
-    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
-    let plan = recovering(&g);
-    g.players[0].techs.extend([
-        crate::name!("currency"),
-        crate::name!("education"),
-        crate::name!("industrialization"),
-        crate::name!("machinery"),
-    ]);
-    g.at_war.insert((0, 1));
-    g.board_written();
-    let next = |game: &Game| ai.culture_tourism_research(game, 0, &plan);
-    assert_eq!(next(&g), Some("flight"));
-    g.players[0].techs.insert(crate::name!("flight"));
-    assert_eq!(next(&g), Some("steel"));
-    g.players[0].techs.insert(crate::name!("steel"));
-    assert_eq!(next(&g), Some("radio"));
 }
 
 #[test]
 fn a_live_or_frozen_seat_keeps_the_assessed_plan() {
     let mut g = board();
     g.players[0].civics.insert(crate::name!("nationalism"));
-    g.players[0]
-        .techs
-        .extend([crate::name!("education"), crate::name!("currency")]);
     let unaffected = |ai: &AdvancedAi, game: &Game| {
         let mut plan = recovering(game);
         ai.keep_culture_plan(game, 0, &mut plan);
         assert_eq!(plan.strategy, GrandStrategy::Recovery);
-        assert_eq!(ai.culture_tourism_research(game, 0, &plan), None);
+        assert!(!ai.racing_for_visitors(game, 0));
     };
     let mut live = AdvancedAi::targeting(VictoryTarget::Culture);
     live.set_keeps_its_assignment();
@@ -1937,38 +1880,131 @@ fn a_live_or_frozen_seat_keeps_the_assessed_plan() {
     unaffected(&ai, &g);
 }
 
-#[test]
-fn a_free_for_all_can_start_flight_before_printing() {
-    let mut g = board();
-    g.turn = 115;
-    g.world_era = 4;
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
-    ai.skip_opening_book();
-    g.players[0].techs.extend(
-        g.rules
-            .techs
-            .iter()
-            .filter(|(_, spec)| spec.era < 3)
-            .map(|(id, _)| *id),
-    );
-    g.players[0].techs.extend(
-        g.rules.tech_ancestors["flight"]
-            .iter()
-            .map(|tech| Name::new(tech)),
-    );
-    g.players[0].techs.remove(&crate::name!("printing"));
-    g.players[0].research = None;
-    g.board_written();
-    let mut plan = recovering(&g);
-    plan.strategy = GrandStrategy::Culture;
-    let available = g.available_techs(0);
-    assert!(available.contains(&crate::name!("printing")));
-    assert!(available.contains(&crate::name!("flight")));
-    ai.advanced_research(&mut g, 0, &plan);
-    assert_eq!(g.players[0].research.as_deref(), Some("flight"));
+fn tourism_markets(governments: &[&str]) -> Game {
+    let mut g = Game::new_full(governments.len() + 1, 45, 30, 79_217, 250, 0, false);
+    g.current = 0;
+    g.turn = 140;
+    g.players[0].government = Some("merchant_republic".to_owned());
+    g.players[0].civics.extend([
+        crate::name!("exploration"),
+        crate::name!("class_struggle"),
+        crate::name!("suffrage"),
+    ]);
+    for (index, government) in governments.iter().enumerate() {
+        let rival = index + 1;
+        g.record_contact(0, rival);
+        g.players[rival].government = Some((*government).to_owned());
+        Arc::make_mut(&mut g.observed_public_empire_stats)
+            .entry(rival)
+            .or_default()
+            .domestic_tourists = Some(if rival == 1 { 200 } else { 100 });
+    }
+    g.open_government(0);
+    g
+}
 
-    // A change in priorities leaves research in progress alone.
-    g.players[0].research = Some("printing".to_owned());
-    ai.advanced_research(&mut g, 0, &plan);
-    assert_eq!(g.players[0].research.as_deref(), Some("printing"));
+#[test]
+fn four_markets_can_outweigh_the_leading_defender() {
+    let mut g = tourism_markets(&[
+        "communism",
+        "democracy",
+        "democracy",
+        "democracy",
+        "democracy",
+    ]);
+    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    assert_eq!(
+        ai.culture_government_match(&g, 0, GrandStrategy::Culture)
+            .as_deref(),
+        Some("communism")
+    );
+    ai.strategic_government(&mut g, 0, GrandStrategy::Culture);
+    assert_eq!(g.players[0].government.as_deref(), Some("democracy"));
+}
+
+#[test]
+fn a_split_field_can_reward_waiting_for_a_better_match() {
+    let mut g = tourism_markets(&[
+        "communism",
+        "democracy",
+        "democracy",
+        "monarchy",
+        "theocracy",
+    ]);
+    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.strategic_government(&mut g, 0, GrandStrategy::Culture);
+    assert_eq!(
+        g.players[0].government.as_deref(),
+        Some("merchant_republic")
+    );
+    g.players[4].government = Some("democracy".to_owned());
+    g.board_written();
+    g.open_government(0);
+    ai.strategic_government(&mut g, 0, GrandStrategy::Culture);
+    assert_eq!(
+        g.players[0].government.as_deref(),
+        Some("democracy"),
+        "equal losses justify the extra policy slots"
+    );
+}
+
+#[test]
+fn only_living_markets_in_contact_can_outweigh_the_defender() {
+    let mut g = tourism_markets(&[
+        "communism",
+        "democracy",
+        "democracy",
+        "democracy",
+        "democracy",
+    ]);
+    g.players[0].met.remove(&2);
+    g.players[0].met.remove(&3);
+    g.players[4].alive = false;
+    g.board_written();
+    AdvancedAi::targeting(VictoryTarget::Culture).strategic_government(
+        &mut g,
+        0,
+        GrandStrategy::Culture,
+    );
+    assert_eq!(g.players[0].government.as_deref(), Some("communism"));
+}
+
+#[test]
+fn a_match_does_not_justify_anarchy_or_a_locked_government() {
+    let g = tourism_markets(&[
+        "communism",
+        "democracy",
+        "democracy",
+        "democracy",
+        "democracy",
+    ]);
+    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    let mut locked = g.clone();
+    locked.players[0].civics.remove(&crate::name!("suffrage"));
+    let mut used = g.clone();
+    used.players[0]
+        .past_governments
+        .insert("democracy".to_owned());
+    for mut game in [locked, used] {
+        ai.strategic_government(&mut game, 0, GrandStrategy::Culture);
+        assert_eq!(
+            game.players[0].government.as_deref(),
+            Some("merchant_republic")
+        );
+    }
+}
+
+#[test]
+fn a_frozen_culture_seat_keeps_matching_the_leader() {
+    let mut g = tourism_markets(&[
+        "communism",
+        "democracy",
+        "democracy",
+        "democracy",
+        "democracy",
+    ]);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.set_rival_rules_frozen();
+    ai.strategic_government(&mut g, 0, GrandStrategy::Culture);
+    assert_eq!(g.players[0].government.as_deref(), Some("communism"));
 }

@@ -616,7 +616,6 @@ impl AdvancedAi {
     ) -> Option<&'static str> {
         self.city_defense_technology(g, pid, goals)
             .or_else(|| self.early_unlock_technology(g, pid, goals))
-            .or_else(|| self.culture_tourism_research(g, pid, plan))
             .or_else(|| self.war_technology(g, pid, plan, goals))
             .or_else(|| self.lane_technology(g, pid, goals))
             // Last, so no lane loses its own opening to it: a Campus building

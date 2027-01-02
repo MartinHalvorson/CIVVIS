@@ -46,27 +46,23 @@ impl AdvancedAi {
             && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
     }
 
-    /// Only routine Expansion and Recovery can give way. In particular,
-    /// keep a Conquest plan that directly counters a rival's victory.
-    fn can_press_for_culture(&self, g: &Game, pid: usize, plan: &StrategicPlan) -> bool {
+    pub(super) fn racing_for_visitors(&self, g: &Game, pid: usize) -> bool {
         self.active_victory_target(g) == Some(VictoryTarget::Culture)
             && !self.lane_lost
-            && matches!(
-                plan.strategy,
-                GrandStrategy::Culture | GrandStrategy::Expansion | GrandStrategy::Recovery
-            )
             && self.plays_culture_free_for_all(g, pid)
     }
 
     /// Nationalism opens the Faith reserve for Rock Bands. A distant war
     /// can leave that Faith in the treasury through the end of the game.
-    /// Keep military targets and the stored assessment intact. A threat
-    /// still reserves the city and its military research. If any city was
-    /// also hit this turn or in the previous three, keep the wartime plan.
+    /// Keep military targets, direct counters to another victory and the
+    /// stored assessment intact. If a city is threatened and any city was
+    /// hit this turn or in the previous three, keep the wartime plan.
     pub(super) fn keep_culture_plan(&self, g: &Game, pid: usize, plan: &mut StrategicPlan) {
-        if plan.strategy == GrandStrategy::Culture
-            || !g.players[pid].civics.contains(&crate::name!("nationalism"))
-            || !self.can_press_for_culture(g, pid, plan)
+        if !matches!(
+            plan.strategy,
+            GrandStrategy::Expansion | GrandStrategy::Recovery
+        ) || !g.players[pid].civics.contains(&crate::name!("nationalism"))
+            || !self.racing_for_visitors(g, pid)
         {
             return;
         }
@@ -87,41 +83,64 @@ impl AdvancedAi {
         plan.strategy = GrandStrategy::Culture;
     }
 
-    /// Once Universities and Markets are open, invest in factories and
-    /// keep Archers upgradeable to Crossbowmen. After Flight, a major
-    /// war brings Steel's Urban Defenses ahead of Radio and Computers.
-    /// A threatened city keeps the usual wartime research order.
-    pub(super) fn culture_tourism_research(
-        &self,
+    /// Compare the Tourism lost to differing governments across known
+    /// markets. A visitor from the rival with the most domestic tourists
+    /// also lowers the bar by one, so that market counts twice. When
+    /// governments are split, a zero-intolerance government can beat
+    /// any single match. On a tie take the first modern government.
+    pub(super) fn tourism_government(
         g: &Game,
         pid: usize,
-        plan: &StrategicPlan,
-    ) -> Option<&'static str> {
-        let known = &g.players[pid].techs;
-        if !known.contains(&crate::name!("education"))
-            || !known.contains(&crate::name!("currency"))
-            || plan.threatened_city.is_some()
-            || !self.can_press_for_culture(g, pid, plan)
-        {
-            return None;
-        }
-        if known.contains(&crate::name!("flight"))
-            && !known.contains(&crate::name!("steel"))
-            && g.at_war_with_a_major(pid)
-        {
-            return Some("steel");
-        }
-        [
-            "industrialization",
-            "machinery",
-            "flight",
-            "radio",
-            "computers",
-            "printing",
-            "steel",
-        ]
-        .into_iter()
-        .find(|tech| !known.contains(&Name::new(tech)))
+        unlocked: impl Fn(&str) -> bool,
+    ) -> Option<String> {
+        let player = &g.players[pid];
+        let current = player.government.as_deref()?;
+        let rules = &g.rules.governments;
+        let mut choices = rules
+            .iter()
+            .filter(|(id, spec)| {
+                spec.tourism_intolerance > 0.0
+                    && unlocked(id.as_str())
+                    && !player.past_governments.contains(id.as_str())
+            })
+            .peekable();
+        choices.peek()?;
+
+        let _memo = g.query_memo();
+        let markets: Vec<_> = g
+            .players
+            .iter()
+            .filter(|p| p.id != pid && p.alive && p.is_major() && g.has_met(pid, p.id))
+            .filter_map(|p| {
+                let id = p.government.as_deref()?;
+                Some((p.id, id, rules.get(id)?.tourism_intolerance))
+            })
+            .collect();
+        let &(leader, _, _) = markets
+            .iter()
+            .max_by_key(|&&(id, _, _)| (g.domestic_tourists(id), id))?;
+        // The government term of Game::international_tourism_multiplier.
+        let loss = |candidate: &str, own: f64| {
+            markets
+                .iter()
+                .map(|&(id, government, other)| {
+                    if government == candidate {
+                        0.0
+                    } else if id == leader {
+                        2.0 * (own + other)
+                    } else {
+                        own + other
+                    }
+                })
+                .sum::<f64>()
+        };
+        let here = rules.get(current)?.tourism_intolerance;
+        let stay = loss(current, here);
+        let (best, cost) = choices
+            .map(|(id, spec)| (id.as_str(), loss(id.as_str(), spec.tourism_intolerance)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))?;
+        let take = cost < stay || (cost == stay && here == 0.0);
+        Some(if take { best } else { current }.to_owned())
     }
 
     /// After the core tourism technologies, Culture stops compulsory Campus

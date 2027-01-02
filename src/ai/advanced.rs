@@ -15729,13 +15729,14 @@ impl AdvancedAi {
             })
         };
 
-        // Matching the leading Culture defender removes the full -40%
-        // Gathering Storm penalty between distinct Tier 3/4 governments.
-        // Lower-tier governments have zero intolerance and do not justify
-        // giving up the stronger late-game government effects.
-        let culture_match = self
-            .culture_government_match(g, pid, objective)
-            .filter(|government| unlocked(government));
+        // In a free-for-all a match with the leading defender can lose
+        // more visitors across the other markets than it brings home.
+        let culture_match = if self.racing_for_visitors(g, pid) {
+            Self::tourism_government(g, pid, unlocked)
+        } else {
+            self.culture_government_match(g, pid, objective)
+                .filter(|government| unlocked(government))
+        };
 
         let has_faith_army_or_religion = g.players[pid].religion.is_some()
             || g.player_city_ids(pid).into_iter().any(|cid| {
