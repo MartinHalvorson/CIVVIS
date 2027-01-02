@@ -150,10 +150,10 @@ local function stopped()
 	return type(X.CivvisSoloPlanner) == "table" and type(seats) == "table" and next(seats) ~= nil
 		and X.CivvisAiFixRest == nil;
 end
--- From then on Civ VI moves this rival's Spies. It takes those on a mission as well, and
--- that is safe as long as our engine gives them no orders after it (lab game of 12-31, t215).
--- After a load it does again. So the record goes first, and `freeSpies` then treats
--- this save like one of version 18.
+-- From then on Civ VI moves this rival's Spies. In the lab game of 12-31 (t215) it took those
+-- on a mission as well, and what crashed Civ VI was an order of our engine's after that.
+-- There is none before the next load. So the record goes first, and `freeSpies` then
+-- treats this save like one of version 18.
 local function handSpies(pid)
 	if handed[pid] then return; end
 	local player = Players[pid];

@@ -133,7 +133,8 @@ local function proposing(why)
 	local deals, core = h.shared.DealManager, h.shared.UI
 	local send = deals.SendWorkingDeal
 	deals.HasPendingDeal = function(a, b)
-		if a == 0 then
+		-- Seat 1 is next: whether to mark it (`unsettled`) is asked apart from this.
+		if a == 0 and b ~= 1 then
 			h.looks = h.looks + 1
 			assert(h.atWork == nil or h.allowed, "looked a proposal up while the core works")
 		end
@@ -173,23 +174,22 @@ for _, why in ipairs({ "busy", "processing" }) do
 	fire(h.hooks.begin); frames(h, 200); assert(#h.talks == 3, "once more in the next turn")
 
 	-- The core works as the turn begins: no look then, but one as soon as it rests.
-	h = proposing(why); h.atWork = true
-	h.left["0>1"], h.left["0>3"] = true, true
+	h = proposing(why); h.atWork = true; h.left["0>3"] = true
 	fire(h.hooks.begin); frames(h, 50)
 	assert(#h.talks == 0); h.atWork = nil
 	frames(h, 15); assert(h.looks > 0 and #h.talks == 0, "theirs may still be answered")
-	frames(h, 100); assert(next(h.left) == nil and #h.talks == 2, "left for good after a busy start")
+	frames(h, 100); assert(next(h.left) == nil and #h.talks == 1, "left for good after a busy start")
 	-- The turn is over by then: dropped, and looked up no more.
-	h = proposing(why); h.atWork = true; h.left["0>1"] = true
+	h = proposing(why); h.atWork = true; h.left["0>3"] = true
 	fire(h.hooks.begin); frames(h, 50); h.active, h.atWork = 9, nil
 	h.looks = 0; frames(h, 100); assert(h.looks == 0 and #h.talks == 0)
 	h.active = 0; frames(h, 100); assert(h.looks == 0, "until their next turn")
 	fire(h.hooks.begin); frames(h, 60); assert(next(h.left) == nil and #h.talks == 1)
 	-- It never rests: after half a minute it is done all the same (`rested`), for
 	-- such a proposal can be what keeps the game at work.
-	h = proposing(why); h.atWork = true; h.left["0>1"] = true
+	h = proposing(why); h.atWork = true; h.left["0>3"] = true
 	fire(h.hooks.begin); frames(h, 290); assert(#h.talks == 0)
-	h.allowed = true; frames(h, 20); assert(#h.talks == 1 and h.talks[1] == "0>1 MAKE_DEAL")
+	h.allowed = true; frames(h, 20); assert(#h.talks == 1 and h.talks[1] == "0>3 MAKE_DEAL")
 	h.allowed = nil; frames(h, 280); h.allowed = true; frames(h, 330)
 	assert(next(h.left) == nil and #h.talks == 1)
 end
