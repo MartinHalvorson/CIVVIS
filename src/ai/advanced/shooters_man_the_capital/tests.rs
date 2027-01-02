@@ -873,3 +873,117 @@ fn a_garrisoned_engine_is_not_counted_as_a_soldier() {
     let reading = gene_on().shooters_man_reading(&g, 0).unwrap();
     assert_eq!((reading.engines, reading.soldiers), (0, 1));
 }
+
+/// Guarda on turn 31. The Georgian party is closer to the unwalled
+/// second city than to Lisbon. A local Archer can take the empty centre.
+fn frontier_opening() -> (Game, AdvancedAi, Pos, u32, u32) {
+    let (mut g, home) = watch_board();
+    g.turn = 31;
+    let town = at(14, 10);
+    g.found_city_for(0, town, None);
+    g.players[1]
+        .observed_diplomatic_state
+        .insert(0, "UNFRIENDLY".into());
+    Arc::make_mut(&mut g.observed_military_power).extend([(0, 100.0), (1, 370.0)]);
+    let local = spawn(&mut g, "archer", 0, at(15, 10));
+    let other = spawn(&mut g, "archer", 0, at(12, 10));
+    spawn(&mut g, "warrior", 1, at(16, 10));
+    spawn(&mut g, "archer", 1, at(15, 9));
+    assert_eq!(g.cities[&g.city_at(home).unwrap()].owner, 0);
+    (g, gene_on(), town, local, other)
+}
+
+#[test]
+fn an_opening_recall_leaves_one_shooter_inside_the_exposed_city() {
+    let (mut g, mut ai, town, local, other) = frontier_opening();
+    let called = ai.plan_shooters_man_the_capital(&mut g, 0);
+    assert!(called.contains(&local) && called.contains(&other));
+    assert_eq!(g.units[&local].pos, town);
+    assert!(g.wdist(g.units[&other].pos, at(10, 10)) <= 1);
+}
+
+#[test]
+fn a_visible_invasion_can_unlock_archery_before_the_war() {
+    let (mut g, mut ai, _, local, other) = frontier_opening();
+    g.remove_unit(local);
+    g.remove_unit(other);
+    g.players[0].techs.clear();
+    g.players[0].techs.insert(name!("animal_husbandry"));
+    assert_eq!(ai.opening_archery_goal(&g, 0), None);
+    ai.base.garrison_under_fire = true;
+    assert_eq!(ai.opening_archery_goal(&g, 0), Some(name!("archery")));
+    let mut religion = AdvancedAi::targeting(VictoryTarget::Religion);
+    religion.base.garrison_under_fire = true;
+    assert_eq!(religion.opening_archery_goal(&g, 0), None);
+    g.players[0].techs.insert(name!("astrology"));
+    assert_eq!(religion.opening_archery_goal(&g, 0), Some(name!("archery")));
+    g.players[1].observed_diplomatic_state.clear();
+    assert_eq!(ai.opening_archery_goal(&g, 0), None);
+}
+
+#[test]
+fn an_opening_alarm_requires_visible_capturers_and_a_stronger_hostile_major() {
+    let (g, ai, town, _, _) = frontier_opening();
+    let cid = g.city_at(town).unwrap();
+    let alarm = |g: &Game| ai.opening_invasion_at(g, 0, cid, 1);
+    assert!(alarm(&g));
+    let mut missing = g.clone();
+    Arc::make_mut(&mut missing.observed_military_power).clear();
+    assert!(!alarm(&missing));
+    let mut weak = g.clone();
+    Arc::make_mut(&mut weak.observed_military_power).insert(1, 200.0);
+    assert!(!alarm(&weak));
+    let mut fog = g.clone();
+    Arc::make_mut(&mut fog.host_observed).remove(&at(16, 10));
+    assert!(!alarm(&fog));
+    let mut distant = g.clone();
+    let capturer = distant.unit_ids_at(at(16, 10))[0];
+    distant.remove_unit(capturer);
+    spawn(&mut distant, "warrior", 1, at(18, 10));
+    assert!(!alarm(&distant));
+    spawn(&mut distant, "archer", 1, at(16, 10));
+    assert!(!alarm(&distant), "two ranged units cannot capture");
+    let mut walled = g.clone();
+    Arc::make_mut(&mut walled.observed_city_max_wall_hp).insert(cid, 100);
+    assert!(!alarm(&walled));
+    let mut treaty = g.clone();
+    treaty.peace_treaties.insert((0, 1), g.turn + 3);
+    assert!(!alarm(&treaty));
+    let mut peaceful = g.clone();
+    peaceful.players[1].observed_diplomatic_state.clear();
+    assert!(!alarm(&peaceful));
+    war(&mut peaceful, 0, 1);
+    assert!(alarm(&peaceful));
+}
+
+#[test]
+fn a_local_post_never_empties_the_capital_or_displaces_an_existing_guard() {
+    let (g, ai, town, local, other) = frontier_opening();
+    let reading = ai.shooters_man_reading(&g, 0).unwrap();
+    let post = |g: &Game| ai.opening_relief_post(g, 0, &reading, &[local, other]);
+    assert_eq!(post(&g), Some((local, town)));
+    assert_eq!(ai.opening_relief_post(&g, 0, &reading, &[local]), None);
+    let mut damaged = g.clone();
+    let capital = g.city_at(reading.home).unwrap();
+    damaged.cities.get_mut(&capital).unwrap().hp -= 1;
+    assert_eq!(post(&damaged), None);
+    let mut fighting = g.clone();
+    war(&mut fighting, 0, 1);
+    let wartime = ai.shooters_man_reading(&fighting, 0).unwrap();
+    assert_eq!(
+        ai.opening_relief_post(&fighting, 0, &wartime, &[local, other]),
+        None
+    );
+    let mut occupied = g.clone();
+    spawn(&mut occupied, "warrior", 0, town);
+    assert_eq!(post(&occupied), None);
+    let mut pressure = g.clone();
+    spawn(&mut pressure, "warrior", 1, at(11, 10));
+    assert_eq!(post(&pressure), None);
+    let mut spent = g.clone();
+    spent.units.get_mut(&local).unwrap().moves_left = 0.0;
+    assert_eq!(post(&spent), None);
+    let mut late = g.clone();
+    late.players[0].techs.insert(name!("military_science"));
+    assert_eq!(post(&late), None);
+}
