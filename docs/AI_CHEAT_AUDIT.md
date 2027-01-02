@@ -709,16 +709,15 @@ initial audit of `CivvisControl` and `LiveMirror` has been closed on `main`:
 
 ### B. Zero-Bonus Prince Under Both `"Match game difficulty"` and `"Lv 4 (Prince) - No bonuses"` (`CivvisBonusOptions.sql`, #13773)
 - **Out-of-the-Box Default (`CIVVIS_BONUSES = 'difficulty'`, `"Match game
-  difficulty"`, #13773)**: Included in `CivvisBonusesPicked` and
-  `CivvisExactOpening` (`CivvisOpening.sql`, `Bonuses.lua`,
-  `CivvisHotseatHandicap.lua`) with `HandicapFairPrince = true`. On Settler
-  through Lv 4 (Prince), CIVVIS seats detach all 7 `HIGH_DIFFICULTY_*`
-  `TraitModifiers` (`+8%` Science/Culture/Faith, `+20%` Production/Gold,
-  `+10%` unit XP, `+1` Standard-ruleset tech/civic boost) and play with **0 AI
-  bonuses**; on King through Deity (`ai5`–`ai8`), `"Match game difficulty"`
-  matches the selected game difficulty while leaving stock Firaxis seats
-  (`"stock"`) intact in split games and preserving pre-existing saves via
-  `"refused"`.
+  difficulty"`, #13773)**: Loads the exact opening and gameplay bonus scripts
+  (`CivvisOpening*.sql`, `rivals/Bonuses.lua`, `CivvisHotseatHandicap.lua`)
+  with `HandicapFairPrince = true`. On Settler through Lv 4 (Prince), CIVVIS
+  seats detach all 7 `HIGH_DIFFICULTY_*` `TraitModifiers` (`+8%`
+  Science/Culture/Faith, `+20%` Production/Gold, `+10%` unit XP, `+1`
+  Standard-ruleset tech/civic boost) and play with **0 AI bonuses**; on King
+  through Deity (`ai5`–`ai8`), `"Match game difficulty"` matches the selected
+  game difficulty while leaving stock Firaxis seats (`"stock"`) intact in split
+  games and preserving pre-existing saves via `"refused"`.
 - **Difficulty-Independent Zero-Bonus Option (`CIVVIS_BONUSES = 'fair4'`,
   `"Lv 4 (Prince) - No bonuses"`)**: Detaches all `HIGH_DIFFICULTY_*`
   `TraitModifiers` and deletes the `AiOnly = 1` `DISTRICT_CITY_CENTER`
