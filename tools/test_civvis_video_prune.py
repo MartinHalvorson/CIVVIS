@@ -60,12 +60,12 @@ class Case(unittest.TestCase):
 
 
 class Recordings(Case):
-    def test_it_goes_three_days_after_its_video_was_verified(self):
+    def test_it_goes_two_days_after_its_video_was_verified(self):
         film = self.file(self.films / "tag/01.mp4")
         self.receipt(film)
-        self.prune(days=2.9)
+        self.prune(days=1.9)
         self.assertTrue(film.exists())
-        self.prune(days=3.1)
+        self.prune(days=2.1)
         self.assertFalse(film.exists(), "the finished video left the Desktop; that must not matter")
 
     def test_without_a_verified_video_it_stays_and_is_counted(self):
