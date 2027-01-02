@@ -608,7 +608,12 @@ impl AdvancedAi {
         // 2. Strip futile Spaceport reassignments whose remaining flight clock
         // cannot cover travel + establish + `disrupt_rocketry`, then dispatch
         // idle Spies to the highest-priority viable rival Spaceport.
-        let mut best: Option<((i64, i64, Reverse<u32>), u32, Action)> = None;
+        struct SpaceportCandidate {
+            key: (i64, i64, Reverse<u32>),
+            city: u32,
+            action: Action,
+        }
+        let mut best: Option<SpaceportCandidate> = None;
         let mut futile_cities = BTreeSet::new();
         for action in legal.iter() {
             let Action::AssignSpy { city: cid, .. } = action else {
@@ -626,7 +631,7 @@ impl AdvancedAi {
                 || !Self::city_has_known_active_spaceport(g, pid, dest)
             {
                 continue;
-            }
+            };
             let race = g.victory_races(rival, 0);
             if race.science_projects < 1 {
                 continue;
@@ -642,8 +647,12 @@ impl AdvancedAi {
             }
             let prod_scaled = (g.city_yields(*cid).production * 100.0).round() as i64;
             let key = (priority, prod_scaled, Reverse(*cid));
-            if best.as_ref().is_none_or(|(best_key, _, _)| key > *best_key) {
-                best = Some((key, *cid, action.clone()));
+            if best.as_ref().is_none_or(|cand| key > cand.key) {
+                best = Some(SpaceportCandidate {
+                    key,
+                    city: *cid,
+                    action: action.clone(),
+                });
             }
         }
         if !futile_cities.is_empty() {
@@ -652,9 +661,11 @@ impl AdvancedAi {
             });
         }
 
-        let Some((_, target_cid, assign_action)) = best else {
+        let Some(chosen) = best else {
             return false;
         };
+        let target_cid = chosen.city;
+        let assign_action = chosen.action;
         if g.apply(pid, &assign_action).is_ok() {
             *g.players[pid]
                 .counters
