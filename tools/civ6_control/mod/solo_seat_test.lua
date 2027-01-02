@@ -5616,10 +5616,19 @@ do
 	local h = game(0, {embedded=true, lineup="site"})
 	fire(h.hooks.loaded)
 	local X, wants, saved = h.X, h.hooks.wants[1], {}
-	h.shared.GameInfo.Types = function()
-		local at, rows = 0, {"COMMEMORATION_RELIGIOUS", "UNIT_SCOUT", "COMMEMORATION_CULTURAL", "COMMEMORATION_INFRASTRUCTURE"}
-		return function() at = at + 1; return rows[at] and { Type = rows[at] } end
+	local function rows(field, list)
+		return function()
+			local at = 0
+			return function() at = at + 1; return list[at] and { [field] = list[at] } end
+		end
 	end
+	-- A mod added AERONAUTICAL after the strategies were made: it has no number.
+	h.shared.GameInfo.Types = rows("Type", {"COMMEMORATION_RELIGIOUS", "UNIT_SCOUT", "COMMEMORATION_CULTURAL",
+		"COMMEMORATION_INFRASTRUCTURE", "COMMEMORATION_AERONAUTICAL"})
+	h.shared.GameInfo.Strategies = rows("StrategyType", {"CIVVIS_ENGINE_SEAT", "VICTORY_STRATEGY_RELIGIOUS_VICTORY",
+		"CIVVIS_ENGINE_SEAT_WANTS_COMMEMORATION_RELIGIOUS", "CIVVIS_ENGINE_SEAT_SPURNS_COMMEMORATION_RELIGIOUS",
+		"CIVVIS_ENGINE_SEAT_WANTS_COMMEMORATION_CULTURAL", "CIVVIS_ENGINE_SEAT_SPURNS_COMMEMORATION_CULTURAL",
+		"CIVVIS_ENGINE_SEAT_WANTS_COMMEMORATION_INFRASTRUCTURE", "CIVVIS_ENGINE_SEAT_SPURNS_COMMEMORATION_INFRASTRUCTURE"})
 	for id = 0, 2 do
 		local player = h.shared.Players[id]
 		function player:GetProperty(key) return saved[id .. key] end

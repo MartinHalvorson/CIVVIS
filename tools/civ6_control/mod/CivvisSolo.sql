@@ -22,6 +22,7 @@
 -- name, plus 100 for the second kind. Five rivals of five then took what was asked for (t61 of a
 -- Small game). Without the second kind Civ VI's religious strategy kept Exodus of the
 -- Evangelists first for three of them. The two lists of each are as that game had them.
+-- Those that a mod adds after this keep Civ VI's own choice.
 --
 -- Steam may update AI fix between launches of the companion. Register
 -- the complete strategy once, including the lists with nullable keys.

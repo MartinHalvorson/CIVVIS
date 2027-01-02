@@ -1391,6 +1391,11 @@ class NativeLists(unittest.TestCase):
                 self.assertEqual(db.execute(lists).fetchall(), [
                     (number + 100 * (1 - favored), "COMMEMORATION_" + name, favored, "Commemorations", 1, "KIND_VICTORY_STRATEGY", 2)
                     for favored in (1, 0) for number, name in enumerate(sorted(dedications), 1)])
+                # It reads them from the strategies: one that a mod adds later (Harmony in Diversity does) shifts none.
+                db.execute("INSERT INTO Types(Type, Kind) VALUES ('COMMEMORATION_AERONAUTICAL', 'KIND_COMMEMORATION')")
+                wants = "CIVVIS_ENGINE_SEAT_WANTS_"
+                made = db.execute("SELECT StrategyType FROM Strategies WHERE StrategyType GLOB ?", (wants + "*",))
+                self.assertEqual(sorted(row[0][len(wants):] for row in made), ["COMMEMORATION_" + name for name in sorted(dedications)])
 
     def test_ruleset_filter_and_special_replacements(self):
         shipped = set(json.loads((rivals.DATA / "civ6_type_names.json").read_text(encoding="utf-8")))

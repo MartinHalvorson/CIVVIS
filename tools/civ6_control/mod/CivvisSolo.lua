@@ -93,9 +93,11 @@ do
 	GameEvents.CivvisSoloWants.Add(function(pid, number)
 		if not ours(pid) then return false; end
 		if names == nil then
+			-- From the strategies, not from all there are: a mod may add Dedications of its own
+			-- after CivvisSolo.sql has counted, and every number would mean another one.
 			names = {};
-			for row in GameInfo.Types() do
-				if string.find(row.Type, "^COMMEMORATION_") then names[#names + 1] = row.Type; end
+			for row in GameInfo.Strategies() do
+				names[#names + 1] = string.match(row.StrategyType, "^CIVVIS_ENGINE_SEAT_WANTS_(COMMEMORATION_.+)$");
 			end
 			table.sort(names);
 		end
