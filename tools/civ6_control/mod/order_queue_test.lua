@@ -192,7 +192,7 @@ local player = setmetatable({
 	GetGovernors = function()
 		return {
 			HasGovernor = function(_, hash) return hash == "GOVERNOR_THE_MERCHANT" end,
-			GetGovernor = function() return nil end,
+			GetGovernor = function() return host.governor end,
 		}
 	end,
 	GetUnits = function()
@@ -2311,6 +2311,50 @@ check("same-turn governor request is submitted once", #host.governor_requests, 1
 local retried = applyOrder(player, PID, governorRow, 8)
 check("unassigned governor retries next turn", retried, true)
 check("next-turn governor request is submitted", #host.governor_requests, 2)
+
+-- 9b. Civ VI's own AI moves a rival's Governor while the turn ends. Sent back every turn he
+-- never settles, so he stays there: 10 turns, then 20, then 40. Single Player only.
+do
+	local home, other = { GetID = function() return 42 end, GetOwner = function() return PID end },
+		{ GetID = function() return 43 end, GetOwner = function() return PID end }
+	local settings
+	for i = 1, 60 do
+		local name, value = debug.getupvalue(applyOrders, i)
+		if name == "cfg" then settings = value; break end
+	end
+	local solo = rawget(settings, "SoloSeat")
+	local function sent(turn)
+		local before = #host.governor_requests
+		local ok, why = applyOrder(player, PID, governorRow, turn)
+		check("accepted and requested agree, turn " .. turn, ok, #host.governor_requests > before)
+		return ok, why
+	end
+	host.cities[43] = true
+	host.governor = { GetNeutralizedTurns = function() return 0 end, GetAssignedCity = function() return other end }
+	check("another kind of game sends him every turn", sent(9), true)
+	check("as before", sent(10), true)
+	rawset(settings, "SoloSeat", true)
+	local ok, why = sent(11)
+	check("a rival's Governor stays where the game put him", ok, false)
+	check("the refusal is named", why, "governor_moved_on")
+	local resent = {}
+	for turn = 12, 200 do if sent(turn) then resent[#resent + 1] = turn end end
+	check("sent again more and more seldom", table.concat(resent, " "), "50 90 130 170")
+	host.governor.GetAssignedCity = function() return nil end
+	check("an idle Governor is sent at once", sent(201), true)
+	host.governor.GetAssignedCity = function() return home end
+	check("one who arrived is no case for this", sent(202), true)
+	host.governor.GetAssignedCity = function() return other end
+	governorRow.subject = 43
+	host.governor.GetAssignedCity = function() return home end
+	check("another city is a new wish", sent(203), true)
+	check("with a short wait of its own", sent(212), false)
+	check("which ends", sent(213), true)
+	check("and the next is twice as long", sent(232), false)
+	check("until then", sent(233), true)
+	rawset(settings, "SoloSeat", solo)
+	host.governor, governorRow.subject = nil, 42
+end
 
 -- A queued repair belongs to the plot and frame at native actuation, not to
 -- the Builder's initial plot or the current frame when a later tick wakes it.

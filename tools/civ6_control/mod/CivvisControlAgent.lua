@@ -7595,6 +7595,29 @@ CivvisK.governorPost = {};
 -- first submits APPOINT_GOVERNOR and waits for GovernorAppointed before it opens the
 -- assignment flow, so retain that target across the asynchronous engine boundary.
 local pendingGovernorAssignments = {};
+-- Where each rival's Governors were last sent: seat, then Governor. While a rival's turn
+-- ends, Civ VI's own AI has the seat for a moment (`quietly`, CivvisSoloMark.lua) and may
+-- move a Governor to the city it likes better. Sent back every turn, he settles nowhere:
+-- Victor went to Calgary 20 turns in a row and was back in Vancouver each time (six
+-- civilizations without Better Balanced Game, turns 56 to 75, 2027-01-02). So he stays
+-- where he was put, 10 turns the first time, then 20, then 40.
+CivvisK.governorSent = {};
+CivvisK.sendGovernor = function(pid, governor, owner, city, turn)
+	local sent = CivvisK.governorSent[pid] or {};
+	CivvisK.governorSent[pid] = sent;
+	local last = sent[governor];
+	local again = last ~= nil and last.owner == owner and last.city == city;
+	sent[governor] = { owner = owner, city = city, turn = turn,
+		wait = again and math.min(last.wait * (last.turn < turn and 2 or 1), 40) or 10 };
+end
+CivvisK.governorStays = function(pid, governor, appointed, owner, city, turn)
+	local last = (CivvisK.governorSent[pid] or {})[governor];
+	if cfg.SoloSeat ~= true or last == nil or last.owner ~= owner or last.city ~= city
+			or last.turn >= turn or turn >= last.turn + last.wait then return false; end
+	-- An idle Governor is always sent: only one with a city of his own can settle there.
+	local at = appointed ~= nil and try(function() return appointed:GetAssignedCity(); end) or nil;
+	return at ~= nil and not try(function() return at:GetOwner() == owner and at:GetID() == city; end, false);
+end
 
 local function chooseGovernor(player, pid)
 	-- OFF BY DEFAULT: CIVVIS owns Governor strategy. This legacy blocker fallback
@@ -18032,6 +18055,7 @@ local function onGovernorAppointed(playerID, governorID)
 	pendingGovernorAssignments[playerID] = nil;
 	local ok = requestGovernorAssignment(
 		playerID, governorID, pending.city_player, pending.city);
+	if ok then CivvisK.sendGovernor(playerID, governorID, pending.city_player, pending.city, pending.turn); end
 	emit("governor_assignment", {
 		turn = try(Game and Game.GetCurrentGameTurn, -1),
 		player = playerID, governor = governorID,
@@ -24667,8 +24691,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 					and pending.turn == turn then
 				return false, "governor_assign_pending";
 			end
+			if CivvisK.governorStays(pid, governor.Index, appointed, cityOwner, subject, turn) then
+				return false, "governor_moved_on";
+			end
 			local ok = requestGovernorAssignment(
 				pid, governor.Index, cityOwner, subject);
+			if ok then CivvisK.sendGovernor(pid, governor.Index, cityOwner, subject, turn); end
 			if ok and kind == "governor_assign" then
 				pendingGovernorAssignments[pid] = {
 					kind = "assign", governor = governor.Index,
@@ -24687,7 +24715,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		end
 		pendingGovernorAssignments[pid] = {
 			kind = "appoint", governor = governor.Index,
-			city_player = cityOwner, city = subject,
+			city_player = cityOwner, city = subject, turn = turn,
 		};
 		local params = {};
 		-- The shipped GovernorPanel sends row INDEXES in operation parameters.
