@@ -36,6 +36,13 @@ rival, add the level's difference from Prince to its reference. This extrapolate
 the effect of bonuses. The board forecast already includes control, so it
 continues to receive only the handicap and the control flag.
 
+A rival counts as CIVVIS's only when the engine plays it. In Hot Seat, online, or
+when the engine could not load, Civ VI's own AI plays it with CIVVIS priorities, and
+the handicap alone rates it. An engine that stops during a game leaves the rating
+of the rivals it played. A start after the Ancient era has no benchmark for the
+empire. The estimate then starts from the rivals' handicap, so that a loss alone
+cannot read as strength.
+
 ## From a position to a rating
 
 1. Compare the empire with unbonused seats at the same turn and table size.
@@ -48,15 +55,26 @@ continues to receive only the handicap and the control flag.
    each. A pace below Prince further reduces confidence in the stronger estimate.
    Average the two estimates' win chances against the actual field, then convert
    the result back to Elo.
-3. Update for the board. Compare only met rivals, using their mean to fill
-   missing board values. Weight this forecast by the fraction of living rivals
-   met and give the remaining weight to the surviving seats' ratings. Meeting
-   one struggling neighbour gives little evidence about four unseen rivals.
-   An observable expedition in flight keeps its arrival forecast.
+3. Update for the board. Compare only met rivals, and take an unmet one to be as
+   likely to win as the met ones are on average. Weight this forecast by the
+   fraction of rivals met and give the remaining weight to the surviving seats'
+   ratings. Meeting one struggling neighbour gives little evidence about four
+   unseen rivals. A met rival that falls stays met, with an empire of nothing. So
+   its fall makes neither the unmet ones stronger nor the board less certain, and
+   does not lower the rating. The one exception is a fall that brings another
+   rival closer to a Culture victory, as the player is then worse off. A rival
+   that fell before contact leaves the count. An observable expedition in flight
+   counts by its arrival in both parts, so a rival's launch never raises the
+   rating.
 4. Apply the existing win and placement adjustments to that expectation. A win
    earns at least the strongest rival's rating. A defeat cannot improve the
-   starting estimate. If teams or unknown handicaps prevent a reliable comparison,
-   the mod falls back to the original empire-only reading.
+   starting estimate. Both are worth exactly what the page gave for them on the
+   same figures: the place among the losers is an estimate from those figures, and
+   the end of the game adds nothing to it. So a defeat never raises the rating. An
+   eliminated player has no cities left and ends lower than the last page said.
+   Whatever cannot be read of them counts as nothing. If teams or unknown
+   handicaps prevent a reliable comparison, the mod falls back to the original
+   empire-only reading.
 
 ## How well it predicts outcomes
 
@@ -78,7 +96,7 @@ is average squared error against a win (1) or loss (0). Lower is better.
 | Duels, turns 10–49, 350 games | 0.101 | 0.079 | 0.096 | 0.081 |
 
 As a separate check, fit on starts before December 31, 2026 UTC. On the next
-128 six-player games the Elo error fell from 0.559 to 0.302. CIVVIS won 85% of
+128 six-player games the Elo error fell from 0.559 to 0.303. CIVVIS won 85% of
 those games, a sharp shift from the full sample. Accuracy can drift as the
 agent improves. The unchanged 1,512-game board model can overlap these records.
 The split holds out games from the new calibration only. These checks measure

@@ -2729,6 +2729,7 @@ handoff()
 local function ratedWorld(hotseat)
     local row = world("mixed", hotseat, hotseat)
     row.endPanel, row.turn, row.seat = {}, 100, 0
+    row.env.ExposedMembers.CivvisSoloSeats, row.env.ExposedMembers.CivvisAiFixRest = {true, true, true, true, true}, ","
     row.info.GameSpeeds[1].CostMultiplier = 50
     row.info.Difficulties = {[-44]={DifficultyType="DIFFICULTY_PRINCE"}, [-88]={DifficultyType="DIFFICULTY_DEITY"}}
     row.info.Eras = {[0]={EraType="ERA_ANCIENT"}, [1]={EraType="ERA_MEDIEVAL"}}
@@ -2807,7 +2808,7 @@ local function eloFollowsTheGame()
                 assert(win >= best, "as well as the best of those beaten")
                 assert(win - loss <= 380 + 10 or win == best, "no game moves anybody further but that")
                 assert(ended(table_(size, 1, level, turn), 10) == win, "the win is worth what the page said")
-                assert(ended(table_(size, 1, level, turn), 11) < now or size < 1, "a loss ends lower")
+                assert(ended(table_(size, 1, level, turn), 11) == loss, "and so is the loss")
                 last = now
             end
             -- The same empire against stronger and weaker tables.
@@ -2847,12 +2848,29 @@ local function eloFollowsTheGame()
     assert(won - ours <= 40, "and so has the player: " .. ours .. ", " .. won)
     assert(race({[0]={19, 9}, [3]={19, 9}}) < ours, "two that arrive together")
     assert(race({[3]={19, 0}}) == race({[3]={19, -1}}), "none under way")
+    -- Nor does it help that only the one who launched has been met.
+    for _, turn in ipairs({12, 60, 150}) do
+        for _, left in ipairs({1, 10, 50}) do
+            local function alone(speed)
+                local row = table_(1.5, 1, nil, turn)
+                for i=2,5 do row.players[0].met[i] = nil end
+                local stats = row.players[1].stats
+                stats.GetScienceVictoryPoints, stats.GetScienceVictoryPointsPerTurn = constant(0), constant(speed)
+                stats.GetScienceVictoryPointsTotalNeeded = constant(left)
+                return read(row)
+            end
+            assert(alone(1) <= alone(0), "a rival's launch earned points on turn " .. turn .. ", " .. left .. " turns from arriving")
+        end
+    end
     -- Against the same boards a win over five CIVVIS seats is worth at
     -- least as much as a win over three CIVVIS seats and two stock seats.
     for _, turn in ipairs({30, 100, 160}) do
         local function against(mode)
             local row = table_(1, 1, nil, turn)
             row.mode = mode
+            if mode == "split" then
+                row.env.ExposedMembers.CivvisSoloSeats, row.env.ExposedMembers.CivvisAiFixRest = {[1]=true, [3]=true, [5]=true}, ",2,4,"
+            end
             return read(row)
         end
         local civvis, win = against("mixed")
@@ -2868,6 +2886,37 @@ local function eloFollowsTheGame()
         row.players[i].GetScore = function() error("read the fallen") end
     end
     assert(read(row) > base)
+    -- Nor does a fall cost the player anything, whoever else they have met: a small one's
+    -- makes the others no stronger, and the fallen one remains known.
+    for _, turn in ipairs({12, 60, 100, 160}) do
+        for _, met in ipairs({1, 2, 4, 5}) do
+            for _, sizes in ipairs({{1, 0.05}, {1, 0.3}, {1, 2}, {0.4, 0.3}, {2, 1}}) do
+                row = table_(sizes[1], 1, nil, turn)
+                row:empire(1, sizes[2])
+                for i=met+1,5 do row.players[0].met[i] = nil end
+                local function reading()
+                    row.details = {}
+                    local _, c, _, _, _, lua = reportUI(row)
+                    lua.InGameTopOptionsMenu_Show()
+                    return assert(tonumber(c.PauseElo.text:match("(%d+)$")))
+                end
+                local standing = reading()
+                row.players[1].IsAlive, row.players[1].WasEverAlive = constant(false), constant(true)
+                row.players[1].GetScore = function() error("read the fallen") end
+                local fallen = reading()
+                assert(fallen >= standing, "a rival's fall cost points on turn " .. turn .. ", " .. met .. " met: " .. standing .. ", " .. fallen)
+            end
+        end
+    end
+    -- With no chance left the defeat itself changes nothing, however the losers compare.
+    row = table_(1, 1, -88, 160)
+    row.env.ExposedMembers.CivvisSoloSeats, row.env.ExposedMembers.CivvisAiFixRest = {}, nil
+    row:empire(1, 8)
+    row.players[0].stats.GetMilitaryStrength = constant(3 * row.players[0].stats.GetMilitaryStrength())
+    for _, city in ipairs(row.players[0].cities) do city.GetYield = constant(3 * city.GetYield()) end
+    local last = read(row)
+    local final = ended(row, 11)
+    assert(final <= last, "a defeat earned points: " .. last .. ", " .. final)
     -- Nobody is told of a player they have not met. The met ones stand for them.
     row = table_(1, 1, nil, 160)
     for i=3,5 do
@@ -2953,6 +3002,26 @@ local function playerElo()
     row:empire(0, 0, true)
     assert(view()==400 and c.Summary.text:find("^Below Prince%."), "nothing left to rate")
 
+    -- Rivals are CIVVIS's only while its engine plays them. Without it Civ VI's own AI does, also in Hot Seat.
+    local function against(seats, rest, hotseat)
+        row=ratedWorld(hotseat)
+        row.env.ExposedMembers.CivvisSoloSeats, row.env.ExposedMembers.CivvisAiFixRest = seats, rest
+        if hotseat then for i=1,5 do row.players[i].IsHuman=constant(false) end end
+        row:empire(0, 1, true)
+        row:meet()
+        buttons,c,_,ctx,events,lua=reportUI(row)
+        return view(), c.Title.tip:match("CIVVIS controls (%d of %d) opponents")
+    end
+    local all = {true, true, true, true, true}
+    local played, count = against(all, ",")
+    assert(count=="5 of 5")
+    for _, case in ipairs({{{}, nil}, {nil, nil}, {all, ",", true}}) do
+        local stock, none = against(case[1], case[2], case[3])
+        assert(none=="0 of 5" and stock<played-500, "Civ VI's AI is not rated as CIVVIS")
+    end
+    local stopped, none = against(all, nil)
+    assert(none=="0 of 5" and stopped==played, "an engine that stops late leaves the rating of those it played")
+
     -- The first result stays: EndGameMenu_Shown, opening Reports and One More Turn change nothing.
     row=ratedWorld()
     row:empire(0, 1, true)
@@ -2995,6 +3064,23 @@ local function playerElo()
     assert(fallen<lost, "out of the game, whoever wins it")
     assert(finish(function(r) deity(r) r:empire(0, 0, true) r.players[0].IsAlive=constant(false) end)<1500,
         "Deity opponents are no credit for being beaten by them")
+    -- Where nothing can be read of the fallen player, nothing is what they have left. Their
+    -- rivals' level would make up for the defeat.
+    for _, hard in ipairs({false, true}) do
+        local r = ratedWorld()
+        r:empire(0, 0.1, true)
+        r:meet()
+        if hard then deity(r) end
+        local b, controls, _, _, e = reportUI(r)
+        b.RivalsButton()
+        local last = assert(tonumber(controls.Title.text:match("(%d+)$")))
+        local p = r.players[0]
+        p.IsAlive = constant(false)
+        for _, name in ipairs({"GetScore", "GetTechs", "GetCulture", "GetStats", "GetTreasury", "GetCities"}) do p[name] = function() error("no such player") end end
+        e.PlayerDefeat(0)
+        local final = assert(tonumber(controls.FinalElo.text:match("(%d+)$")))
+        assert(final <= last, "being eliminated earned points: " .. last .. ", " .. final)
+    end
     local duel = function(r) r.env.PlayerManager.GetWasEverAliveMajors=constant({r.players[0],r.players[2]}) end
     assert(finish(function(r) r.winner=10 duel(r) end)<win, "one opponent is less to beat than five")
     local rating, panel = finish(function(r) r.winner=12 duel(r) end)
@@ -3028,7 +3114,10 @@ local function playerElo()
     -- A late start says nothing of the empire: the opponents' level and the result remain.
     rating,panel=finish(function(r) r.winner=10 r.era=1 end)
     assert(rating>2220 and rating<=2610 and panel.Caption.text:find("Result only") and panel.EloTable.hidden and not panel.Guide.hidden)
-    assert(finish(function(r) r.winner=12 r.era=1 end)<2220)
+    for _, hard in ipairs({false, true}) do
+        rating,panel=finish(function(r) r.winner=12 r.era=1 if hard then deity(r) end end)
+        assert(rating<=(hard and 1944 or 1000) and not panel.Summary.text:find("Beyond Deity"), "a loss alone is no proof of strength")
+    end
 
     -- The app borrowed the view when a rival won. Rate the person even
     -- though the local seat at that moment is a computer marked human.
@@ -3037,7 +3126,6 @@ local function playerElo()
     row:meet()
     row.seat=1
     row.players[1].IsHuman=constant(true)
-    row.env.ExposedMembers.CivvisSoloSeats={[1]=true}
     row.env.ExposedMembers.CivvisSoloOpen={seat=1,person=0}
     buttons,c,_,ctx,events,lua=reportUI(row)
     row.details={}

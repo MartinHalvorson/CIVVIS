@@ -18085,7 +18085,7 @@ CivvisTrade.COUNTER_HOLD_SECONDS = 3;
 -- turn's hold, so the window restarts when the refusal lands. An unreadable
 -- clock leaves the window where it was.
 CivvisTrade.restartReplyWindow = function(session)
-	local now = try(function() return CivvisClock.now(); end, nil);
+	local now = try(CivvisClock.now);
 	if type(now) == "number" then session.reply_at = now; end
 end;
 -- ★★ OPT-IN (`DealCounterRefuse`, off unless set): A REFUSAL LEFT ON THE DEAL
@@ -18181,7 +18181,7 @@ CivvisTrade.refuseInSession = function(pid, subject, session, turn, screen, deal
 	local trade = CivvisTrade;
 	local wait = session.counter_wait;
 	local grace = tonumber(cfg.DealCounterRefuseGraceSeconds) or trade.COUNTER_REFUSE_GRACE_SECONDS;
-	wait.refused = { at = try(function() return CivvisClock.now(); end, nil) };
+	wait.refused = { at = try(CivvisClock.now) };
 	emit("deal_session", { turn = turn, target = subject, kind = session.kind,
 		session = session.sessionID or -1, phase = "refusing", screen = screen,
 		deal_up = dealUp, grace = grace, unanswered = wait.silent });
@@ -18545,15 +18545,16 @@ CivvisTrade.ask = function(pid, subject, action, kind, turn, invitation)
 		return "direct";
 	end
 	local session = { kind = kind, action = action, turn = turn, sent = false, invitation = invitation,
-		opened_at = try(function() return CivvisClock.now(); end, nil) };
-	trade.sessions[subject] = session;
+		opened_at = try(CivvisClock.now) };
+	-- From the tick, even the first: a visit may follow in the same orders.
+	local up = trade.tradesOnTick();
 	for _, talk in pairs(trade.sessions) do
-		if talk ~= session and talk.turn == turn and not talk.end_turn_hold_expired
-				and cfg.DealTalksInLine ~= false then
-			trade.place = (trade.place or 0) + 1;
-			session.in_line, session.asker = trade.place, pid;
-			break;
-		end
+		up = up or talk.turn == turn and not talk.end_turn_hold_expired;
+	end
+	trade.sessions[subject] = session;
+	if up and cfg.DealTalksInLine ~= false then
+		trade.place = (trade.place or 0) + 1;
+		session.in_line, session.asker = trade.place, pid;
 	end
 	trade.openTalk(pid, subject, session, turn);
 	return "session";
@@ -18568,9 +18569,11 @@ end;
 -- alliance offers; requested after the last talk had closed, 2,327 of 2,330
 -- and 5 of 5, half of them within 0.05 s. Waiting longer does not help the
 -- queued ones: those that open at all do so within 0.5 s of the last close.
--- So a later ask of the turn stands in our own line (`in_line`) with its deal
--- built, and the tick requests its session when no other is up.
--- `DealTalksInLine = false` requests them all at once, as before.
+-- So an ask stands in our own line (`in_line`) with its deal built, and the
+-- tick requests its session when no other is up. Where the tick asks
+-- (`tradesOnTick`) the first of a turn does too, so that a visit later in the
+-- same orders goes before it. `DealTalksInLine = false` requests them all at
+-- once, as before.
 CivvisTrade.openTalk = function(pid, subject, session, turn)
 	if not session.in_line then
 		pcall(function() LuaEvents.CivvisDealSession(subject, true, cfg.DealSessionHoldSeconds or 4); end);
@@ -18578,6 +18581,22 @@ CivvisTrade.openTalk = function(pid, subject, session, turn)
 	end
 	emit("deal_session", { turn = turn, target = subject, kind = session.kind, action = session.action,
 		phase = session.in_line and "in_line" or "opening" });
+end;
+
+-- ★★★ NOR WHILE A FRIENDSHIP OR DELEGATION SCREEN OF OURS IS UP. The screen
+-- closer shuts such a screen after 0.05 s, unless a deal talk has asked it to
+-- leave the leader screen alone (`CivvisDealSession`, 4 s). A talk requested
+-- behind the visit did just that, so the visit stayed up longer than the 3 s
+-- the turn waits. Live, 92 games of 2026-12-15 to 2027-01-02: the first talk of
+-- a turn went unheard on 264 of 524 turns with a friendship, delegation, aid
+-- or war order, and on 17 of 3,709 without; as often with the visit ordered
+-- after the deal (45 of 90) as before it (376 of 758). A visit whose close we
+-- do not see counts for two seconds.
+CivvisTrade.visitUp = function(turn)
+	for _, visit in pairs(CivvisTrade.visits) do
+		if visit.turn == turn and not visit.closed
+				and (try(CivvisClock.now) or 0) - (visit.began or -2) < 2 then return true; end
+	end
 end;
 
 -- No question goes out: the ask's retry wait is given back, and the ledger
@@ -18596,8 +18615,8 @@ end;
 CivvisTrade.nextTalk = function()
 	local trade = CivvisTrade;
 	local subject, first;
-	local up = trade.turnHold;
 	local turn, pid = Game.GetCurrentGameTurn(), Game.GetLocalPlayer();
+	local up = trade.turnHold or trade.visitUp(turn);
 	for other, session in pairs(trade.sessions) do
 		local live = session.turn == turn and not session.end_turn_hold_expired;
 		if not session.in_line then
@@ -18611,7 +18630,7 @@ CivvisTrade.nextTalk = function()
 		end
 	end
 	if first and not up then
-		first.in_line, first.opened_at = nil, try(function() return CivvisClock.now(); end, nil);
+		first.in_line, first.opened_at = nil, first.since or try(CivvisClock.now);
 		trade.openTalk(pid, subject, first, turn);
 	end
 end;
@@ -18627,7 +18646,7 @@ CivvisTrade.close = function(pid, subject, why, already_closed, detail)
 	local trade = CivvisTrade;
 	local session = trade.sessions[subject];
 	trade.sessions[subject] = nil;
-	trade.screenFreeAt = try(function() return CivvisClock.now(); end, nil);
+	trade.screenFreeAt = try(CivvisClock.now);
 	if not already_closed and session ~= nil and session.sessionID ~= nil then
 		pcall(function() DiplomacyManager.CloseSession(session.sessionID); end);
 	end
@@ -18860,7 +18879,7 @@ CivvisTrade.favorMarketTick = function()
 		end
 		market.target = nil;
 	end
-	local now = try(function() return CivvisClock.now(); end, nil);
+	local now = try(CivvisClock.now);
 	if market.committing or trade.disabled or type(now) ~= "number" or now >= market.until_at
 			or trade.inCongress()
 			or not try(function() return trade.ownsTurn(market); end, false)
@@ -18910,7 +18929,7 @@ CivvisTrade.favorMarketStart = function(pid, turn, kind, first, others, amount, 
 	local trade = CivvisTrade;
 	if cfg.DealSessions == false or cfg.DealSessions == "peace" or trade.disabled
 			or (not luxury and DealItemTypes.FAVOR == nil) then return nil; end -- Single-rival fallback.
-	local now = try(function() return CivvisClock.now(); end, nil);
+	local now = try(CivvisClock.now);
 	if type(now) ~= "number" then return nil; end
 	if trade.favorMarket ~= nil or next(trade.sessions) ~= nil or trade.turnHold ~= nil then return false; end
 	if next(trade.pending) ~= nil then return nil; end -- Let the targeted arm expire its own ask.
@@ -19303,7 +19322,7 @@ CivvisTrade.putQuestion = function(pid, other, session, sessionID, turn)
 		end, nil);
 	end
 	session.sent = true;
-	session.reply_at = try(function() return CivvisClock.now(); end, nil);
+	session.reply_at = try(CivvisClock.now);
 	session.end_turn_hold_expired = nil;
 	session.end_turn_hold_reported = nil;
 	-- ★★★★ THE ANSWER IS WAITED FOR, NOT TIMED OUT. The rival evaluates
@@ -20882,7 +20901,7 @@ CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
 		PROPOSE = "PROPOSED", WITHDRAW = "CLOSED" })[action];
 	trade.sessions[other] = { kind = "hotseat", action = send, verb = action, id = id,
 		answers = answers, round = round, give = give, get = get, turn = turn, sent = false,
-		opened_at = try(function() return CivvisClock.now(); end, nil) };
+		opened_at = try(CivvisClock.now) };
 	pcall(function() LuaEvents.CivvisDealSession(other, true, cfg.DealSessionHoldSeconds or 4); end);
 	local ok = CivvisK.attempt(function() DiplomacyManager.RequestSession(pid, other, "MAKE_DEAL"); end);
 	if not ok then
@@ -20937,7 +20956,7 @@ end;
 CivvisTrade.agreementBySeat = function(pid, other, turn, invitation)
 	local session = { kind = "hotseat", action = "PROPOSED", round = 1,
 		verb = invitation and "JOINT_WAR" or "PEACE", invitation = invitation,
-		turn = turn, sent = false, opened_at = try(function() return CivvisClock.now(); end, nil) };
+		turn = turn, sent = false, opened_at = try(CivvisClock.now) };
 	CivvisTrade.sessions[other] = session;
 	pcall(function() LuaEvents.CivvisDealSession(other, true, cfg.DealSessionHoldSeconds or 4); end);
 	emit("deal_session", { turn = turn, target = other, kind = "hotseat", action = "PROPOSED",
@@ -21947,7 +21966,7 @@ CivvisTrade.seatSend = function(pid, other, session, sessionID, turn)
 	end
 	-- `held_ms`: from the session's request to this send, real seconds
 	-- (`CivvisClock`), the part of the seat's turn the deal took.
-	local now = try(function() return CivvisClock.now(); end, nil);
+	local now = try(CivvisClock.now);
 	local heldMs = (type(now) == "number" and type(session.opened_at) == "number"
 		and now >= session.opened_at) and math.floor((now - session.opened_at) * 1000 + 0.5) or nil;
 	emit("deal_answer", { turn = turn, to = other, to_kind = CivvisTrade.seatKind(other),
@@ -22580,7 +22599,7 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 		-- Renew the timeout without changing which turn's purchase this answers.
 		pending.asked_turn = pending.turn;
 		pending.turn = turn;
-		activeSession.reply_at = try(function() return CivvisClock.now(); end, nil);
+		activeSession.reply_at = try(CivvisClock.now);
 		activeSession.end_turn_hold_expired = nil;
 		activeSession.end_turn_hold_reported = nil;
 		CivvisK.guard(function()
@@ -24070,7 +24089,10 @@ CivvisTrade.visit = function(pid, subject, statement, turn)
 	local trade = CivvisTrade;
 	local prior = trade.visits[subject];
 	local track = trade.tradesOnTick() and (not prior or prior.turn ~= turn);
-	if track then trade.visits[subject] = { pid = pid, turn = turn, statement = statement }; end
+	if track then
+		trade.visits[subject] = { pid = pid, turn = turn, statement = statement,
+			began = try(CivvisClock.now) };
+	end
 	local ok = CivvisK.attempt(function()
 		DiplomacyManager.RequestSession(pid, subject, statement);
 	end);
@@ -25270,9 +25292,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 					step = "friendship", submitted = ok and true or false, reason = friendWhy });
 				return ok, friendWhy;
 			end
-			local ok = CivvisK.attempt(function()
-				DiplomacyManager.RequestSession(pid, subject, "DECLARE_FRIEND");
-			end);
+			local ok = CivvisTrade.visit(pid, subject, "DECLARE_FRIEND", turn);
 			if ok then peaceAsked["DECLARE_FRIEND" .. subject] = turn; end
 			emit("alliance_request", { turn = turn, target = subject, alliance = verb,
 				step = "friendship", submitted = ok });
@@ -29038,7 +29058,7 @@ CivvisTrade.checkVisits = function(tick)
 						ok, why = false, "throw";
 					elseif ok and trade.sessions[subject] then
 						-- Do not give an opening another three seconds after the visit.
-						trade.sessions[subject].opened_at = visit.at;
+						trade.sessions[subject].since = visit.at;
 					end
 				end
 				emit("trade_after_visit", { turn = visit.turn, target = subject,
@@ -39294,7 +39314,7 @@ CivvisFrames.contactWaits = function(pid)
 			or CivvisTrade.sessionThisTurn(contact.subject, contact.turn, "borders"))) then
 		return false;
 	end
-	local now = try(function() return CivvisClock.now(); end, nil);
+	local now = try(CivvisClock.now);
 	contact.since = contact.since or now;
 	contact.polls = contact.polls + 1;
 	-- Between two rivals of Single Player there is no scene and nobody to close one.
@@ -40565,7 +40585,6 @@ local function applyOrders(player, pid, turn, rows)
 		CivvisK.guard(function() CivvisTrade.aiDealCheck(pid, turn); end);
 		CivvisK.guard(function() CivvisTrade.clearOldHaggles(player, pid, turn); end);
 	end
-	if cfg.SoloEmbedded == true and CivvisSolo.dropPaths then CivvisSolo.dropPaths(pid); end
 	-- An order planned ahead that no longer fits asks for another look.
 	if CivvisFrames.foreseen and (awaiting.frame or 0) == 0 then
 		CivvisFrames.news = CivvisFrames.news or CivvisSolo.leftOpen(player, rows, refused, turn, refusedByKind);
