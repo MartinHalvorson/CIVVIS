@@ -7337,6 +7337,11 @@ toward `sealed_border_owners`, so the passage-purchase lane can pay the seat
 that actually blocks the road instead of only the one whose city is in fog.
 Three tests pin the four openings — Suzerain, war, a grant, no border yet.
 
+Since #13767 the mod no longer reads a rival's civics, so the key could only
+say yes or nothing, and the mirror takes both for a shut border. Since #13789 a
+rival's record comes without it: the deal menu that answered it cost a question
+to the game for every rival on every look.
+
 The rest of the `did_not_move` column is not one rule: frame-1/2 re-orders
 for units that already spent their moves (`fr2` orders inside our own land
 fail 53 %), barbarian zone of control (`zoc_adj` on 24 of the 141 unexplained

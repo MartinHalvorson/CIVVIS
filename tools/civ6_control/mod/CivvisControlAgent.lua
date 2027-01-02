@@ -309,12 +309,13 @@ function CivvisWarDeclarations.isValid(diplomacy, target, statement)
     if ok and type(allowed) == "boolean" then return allowed; end
     return nil;
 end
-function CivvisWarDeclarations.canDeclareAny(diplomacy, target)
+-- `facts` is the answer `permissions` already gave for this target: the board
+-- needs both, and each type is a question to the game.
+function CivvisWarDeclarations.canDeclareAny(diplomacy, target, facts)
     local unknown = false;
-    for statement in pairs(CivvisWarDeclarations.statements) do
-        local allowed = CivvisWarDeclarations.isValid(diplomacy, target, statement);
-        if allowed == true then return true; end
-        if allowed == nil then unknown = true; end
+    for _, fact in ipairs(facts or CivvisWarDeclarations.permissions(diplomacy, target)) do
+        if fact.allowed == true then return true; end
+        if fact.allowed == nil then unknown = true; end
     end
     if unknown then return nil; end
     return false;
@@ -1604,10 +1605,11 @@ end;
 -- lacks. Kept as a bare global because the control agent is already at the
 -- Lua 5.1 main-chunk local ceiling; the exporter and its offline regression
 -- both call the same predicate instead of maintaining two trade catalogues.
-CivvisTradeableLuxuries = function(player, pid, otherId)
+-- `goods` is that column where the board has read it already (`theirGoods`).
+CivvisTradeableLuxuries = function(player, pid, otherId, goods)
 	local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, otherId);
 	if deal == nil then return nil; end
-	local possible = DealManager.GetPossibleDealItems(
+	local possible = goods or DealManager.GetPossibleDealItems(
 		otherId, pid, DealItemTypes.RESOURCES, deal) or {};
 	local resources = player:GetResources();
 	if resources == nil then return nil; end
@@ -1781,7 +1783,7 @@ end;
 -- Quantities in one column of the deal screen for this pair of players.
 -- Read their existing deal only: never clear, add to, price or submit it.
 -- DiplomacyDealView.lua:1715,1722-1725 reads and displays this same MaxAmount.
-CivvisK.offerAmounts = function(player, pid, otherId, ours, checkLuxuries)
+CivvisK.offerAmounts = function(player, pid, otherId, ours, checkLuxuries, goods)
 	local diplomacy = player:GetDiplomacy();
 	if diplomacy == nil or not diplomacy:HasMet(otherId)
 			or diplomacy:IsAtWarWith(otherId) or not Players[otherId]:IsMajor() then
@@ -1789,7 +1791,7 @@ CivvisK.offerAmounts = function(player, pid, otherId, ours, checkLuxuries)
 	end
 	local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, otherId);
 	if deal == nil then return nil; end
-	local possible = DealManager.GetPossibleDealItems(
+	local possible = goods or DealManager.GetPossibleDealItems(
 		ours and pid or otherId, ours and otherId or pid, DealItemTypes.RESOURCES, deal);
 	if type(possible) ~= "table" then return nil; end
 	-- Absence is evidence only on an empty working deal with no hidden
@@ -1825,8 +1827,18 @@ CivvisK.offerAmounts = function(player, pid, otherId, ours, checkLuxuries)
 	return out;
 end;
 
-CivvisTradeableStrategics = function(player, pid, otherId)
-	return CivvisK.offerAmounts(player, pid, otherId, false);
+CivvisTradeableStrategics = function(player, pid, otherId, goods)
+	return CivvisK.offerAmounts(player, pid, otherId, false, nil, goods);
+end;
+
+-- The resources in a rival's column of the deal screen. The game puts that
+-- list together anew for every question, so one board asks once and takes the
+-- luxuries and the strategics from the same answer. nil where it cannot be read.
+CivvisK.theirGoods = function(pid, otherId)
+	return try(function()
+		local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, otherId);
+		return deal and DealManager.GetPossibleDealItems(otherId, pid, DealItemTypes.RESOURCES, deal);
+	end, nil);
 end;
 
 -- `siege-buys-the-gun-resource`: put `ask` of the strategic `name` from
@@ -14089,9 +14101,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 				other, "GetTechs", GameInfo.Technologies, "HasTech");
 			local theirCivics = CivvisK.readRivalTree(
 				other, "GetCulture", GameInfo.Civics, "HasCivic");
+			local theirGoods = CivvisK.theirGoods(pid, otherId);
 			local theirLuxuries = try(function()
-				return CivvisTradeableLuxuries(player, pid, otherId);
+				return CivvisTradeableLuxuries(player, pid, otherId, theirGoods);
 			end, nil);
+			local wars = CivvisWarDeclarations.permissions(diplomacy, otherId);
 			local completeLuxuryMenu;
 			rivals[#rivals + 1] = {
 				player = otherId,
@@ -14166,31 +14180,14 @@ local function exportState(player, pid, turn, frame, eventKind)
 				open_borders = try(function()
 					return diplomacy:HasOpenBordersFrom(otherId);
 				end, nil),
-				-- Whether THEIR border exists at all. Civilization VI shuts a
-				-- civilization's territory to foreign units only once it holds
-				-- Early Empire ("unlocks the abilities to enforce borders and
-				-- grant Open Borders"; CIVIC_ENFORCE_BORDERS hangs off it). The
-				-- mirror does not model a rival's civics and used to answer
-				-- "free passage" for every rival whose city it could see: run
-				-- 184456Z sent 37 military steps into a rival's closed border
-				-- and none arrived. nil when the host cannot be asked; the
-				-- mirror reads nil as enforced.
-				enforces_borders = try(function()
-					if diplomacy:HasOpenBordersFrom(otherId) == true then return true; end
-					if diplomacy:IsAtWarWith(otherId) == true then return nil; end
-					local agreements = DealItemTypes and DealItemTypes.AGREEMENTS;
-					local ob = DealAgreementTypes and DealAgreementTypes.OPEN_BORDERS;
-					if agreements == nil or ob == nil or DealManager == nil then return nil; end
-					for _, item in ipairs(DealManager.GetPossibleDealItems(otherId, pid, agreements) or {}) do
-						if item.SubType == ob then return true; end
-					end
-					return nil;
-				end, nil),
+				-- No `enforces_borders`: a rival's civics are its own business, and the
+				-- deal screen only ever said yes or nothing. The mirror reads a rival
+				-- without the key as one whose border is shut, the same as yes.
 				-- At least one named declaration is currently legal. The order path
 				-- repeats the native validation for the exact selected war type.
 				-- An unavailable API stays unknown, not an invented treaty.
-				can_declare = CivvisWarDeclarations.canDeclareAny(diplomacy, otherId),
-				war_declarations = CivvisWarDeclarations.permissions(diplomacy, otherId),
+				can_declare = CivvisWarDeclarations.canDeclareAny(diplomacy, otherId, wars),
+				war_declarations = wars,
 				-- ★★★★★ THE RELATIONSHIP ITSELF, ONE-TO-ONE. `can_declare` says a war is
 				-- LEGAL; nothing said whether it was ruinous. Every war, peace,
 				-- denounce and alliance decision on the board was taken blind to the
@@ -14433,7 +14430,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 					return CivvisK.offerAmounts(player, pid, otherId, true);
 				end, nil),
 				tradeable_strategics = try(function()
-					return CivvisTradeableStrategics(player, pid, otherId);
+					return CivvisTradeableStrategics(player, pid, otherId, theirGoods);
 				end, nil),
 				-- Our Spies this rival holds captive (`CivvisCaptivesHeld`).
 				captives_of_ours = try(function()
