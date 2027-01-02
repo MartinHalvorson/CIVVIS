@@ -332,7 +332,7 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
             record_replan(game, pid);
             continue;
         }
-        let before_ordinary = ai.timed_turn_orders_on().then(|| view.clone());
+        let before_ordinary = ai.timed_turn_orders_on(&view).then(|| view.clone());
         let ordinary_begin = plan_ordinary(ai, &mut view, pid);
         // Extract the small outputs needed from `view` and drop it before
         // mutating `game` (`adopt_notes`, `city_directives`, and
