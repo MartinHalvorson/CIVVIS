@@ -283,6 +283,15 @@ check("one that is let go", CivvisTiles.settledOrders(), false)
 CivvisCitizenGrowth.managed["3:1"] = nil
 upvalue(CivvisTiles.settledOrders, "pendingReligionChoice", { religion = 1 })
 check("a religion asked for", CivvisTiles.settledOrders(), false)
+upvalue(CivvisTiles.settledOrders, "pendingReligionChoice", { mode = "found", confirm_requested = true })
+check("and its beliefs", CivvisTiles.settledOrders(), true)
+upvalue(CivvisTiles.settledOrders, "pendingReligionChoice", { mode = "evangelize", add_requested = false })
+check("an Apostle's belief to ask for", CivvisTiles.settledOrders(), false)
+upvalue(CivvisTiles.settledOrders, "pendingReligionChoice", { mode = "evangelize", add_requested = true })
+check("one that is asked for", CivvisTiles.settledOrders(), true)
+CivvisCitizenGrowth.managed["3:1"] = "recovering"
+check("with a focus on its way back", CivvisTiles.settledOrders(), false)
+CivvisCitizenGrowth.managed["3:1"] = nil
 
 -- A board read ahead of the turn orders nothing: the two calls that `settledOrders`
 -- answers for are the only ones in all that the export can reach.

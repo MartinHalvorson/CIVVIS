@@ -137,6 +137,30 @@ fn the_next_stage_waits_for_its_technology_and_a_spaceport() {
 }
 
 #[test]
+fn a_mended_wall_is_whole_and_not_mended_again() {
+    let mend = Item::Project {
+        project: Name::new("repair_outer_defenses"),
+    };
+    let (mut game, id) = city_with("encampment", vec![mend.clone()]);
+    game.turn = 20;
+    let city = game.cities.get_mut(&id).unwrap();
+    city.buildings.push(Name::new("walls"));
+    (city.wall_hp, city.encampment_wall_hp) = (60, 40);
+    offer(&mut game, id, &[mend.clone(), unit("builder")]);
+    game.cities.get_mut(&id).unwrap().queue.clear();
+    assert!(game.can_produce(0, id, &mend), "it is broken");
+    game.cities.get_mut(&id).unwrap().queue = vec![mend.clone()];
+    assert!(game.foresee_finished_build(0, id));
+    assert!(game.cities[&id].queue.is_empty());
+    let city = &game.cities[&id];
+    let whole = game.city_max_wall_hp(city);
+    assert!(whole > 60);
+    assert_eq!((city.wall_hp, city.encampment_wall_hp), (whole, whole));
+    assert!(!game.can_produce(0, id, &mend), "nothing left to mend");
+    assert!(game.can_produce(0, id, &unit("builder")), "as before");
+}
+
+#[test]
 fn nothing_under_way_is_nothing_to_foresee() {
     let (mut game, id) = city_with("campus", Vec::new());
     assert!(!game.foresee_finished_build(0, id));
