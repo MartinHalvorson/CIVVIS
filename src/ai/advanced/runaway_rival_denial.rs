@@ -449,10 +449,6 @@ impl AdvancedAi {
         if g.apply(pid, &action).is_err() {
             return false;
         }
-        *g.players[pid]
-            .counters
-            .entry("runaway_culture_defense_buys".to_string())
-            .or_insert(0) += 1;
         if self.journal().wants(crate::reasoning::Level::Decision) {
             let city_name = g.cities[&city].name.clone();
             think!(self.journal(), Economy, Decision,
@@ -585,10 +581,6 @@ impl AdvancedAi {
                             .cloned()
                         {
                             if g.apply(pid, &disrupt).is_ok() {
-                                *g.players[pid]
-                                    .counters
-                                    .entry("runaway_denial_disrupts".to_string())
-                                    .or_insert(0) += 1;
                                 self.spy_orders_until.insert(
                                     spy_id,
                                     g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
@@ -667,10 +659,6 @@ impl AdvancedAi {
         let target_cid = chosen.city;
         let assign_action = chosen.action;
         if g.apply(pid, &assign_action).is_ok() {
-            *g.players[pid]
-                .counters
-                .entry("runaway_denial_spy_posts".to_string())
-                .or_insert(0) += 1;
             self.spy_orders_until.insert(
                 spy_id,
                 g.turn + g.standard_duration(SPY_TRAVEL_ORDER_PATIENCE),
