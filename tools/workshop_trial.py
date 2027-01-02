@@ -23,10 +23,13 @@ that save in another clean profile. Only reuse trusted local openings.
 `pace` splits a rival's turn into thinking and waiting (workshop_game.py).
 Civ VI's clock runs three times as fast here as in a person's game, and what
 waits for that clock ends sooner: use --clock 1 to see what a person sees.
-The lab also hides every march and battle with Quick Movement and Quick
-Combat. --animations shows them at --clock 1, and plays the rivals' normally,
-three times as fast, or skipped, whatever the save says. To compare them, run
-it once with each on the same --opening.
+The lab also draws the interface alone, hides every march and battle with
+Quick Movement and Quick Combat, and has neither VSync nor the frame pace of a
+person's game. --animations draws the map as they have it, at --clock 1, and
+plays the rivals' marches and battles normally, three times as fast, or
+skipped, whatever the save says. To compare them, run it once with each on the
+same --opening. Every order waits for the next drawn frame, so --vsync off
+shows what the screen's own pace costs. Leave the game's window in view.
 The reported wall times are sampled at the lab's half-second interval.
 Game CPU time includes rendering, the host and all players. An identical
 opening does not guarantee identical later boards.
@@ -372,16 +375,26 @@ def set_animations(script: Path, mode: str) -> None:
         raise ValueError("this build has no setting for opponent animations")
 
 
+def show_map(options: Path, vsync: bool) -> None:
+    """Draw as a person's game does: Civ VI ships with VSync on and its own frame limiter off."""
+    missing = [key for name, wanted in (
+        ("UserOptions.txt", {"QuickMovement": 0, "QuickCombat": 0}),
+        ("GraphicsOptions.txt", {"UIOnlyRendering": 0, "VSync": int(vsync)}),
+        ("AppOptions.txt", {"TickIntervalInMS": 0})) for key in lab.set_options(options / name, wanted)]
+    if missing:
+        raise RuntimeError("missing trial options: " + ", ".join(missing))
+
+
 ANIMATIONS = re.compile(r"CIVVIS_SOLO animations seconds=([\d.]+) shown=([\d.]+) works=(true|false)\s*")
 
 
-def animation_report(records: Path, mode: str) -> dict:
+def animation_report(records: Path, mode: str, vsync: bool = True) -> dict:
     """Whether Civ VI's clock ran faster, as the mod measured it against a real one."""
     with records.open(encoding="utf-8-sig", errors="replace") as lines:
         found = [match for match in map(ANIMATIONS.fullmatch, lines) if match]
     if len(found) > 1 or (found and mode != "fast"):
         raise ValueError("unexpected measurements of the animation speed")
-    result = {"mode": mode}
+    result = {"mode": mode, "vsync": vsync}
     if mode == "fast":
         # Under a second of marches and battles is too little to tell.
         result["works"] = found[0][3] == "true" if found else None
@@ -643,7 +656,7 @@ class Trial(lab.Game):
                  clock: int = 3, live_rules: bool = False, modes: Iterable[str] = (),
                  map_script: str = DEFAULT_MAP, start_era: str = DEFAULT_ERA, no_bonuses: bool = False,
                  independent_seats: bool = False, last_seen: bool = False, hide_hud: bool = False,
-                 animations: str | None = None):
+                 animations: str | None = None, vsync: bool = True):
         self.fresh, self.homes = first == 1, homes
         self.slot = homes.new() if homes else None
         number = self.slot.number if self.slot else (1 if self.fresh else 2)
@@ -660,7 +673,7 @@ class Trial(lab.Game):
             raise ValueError("animations need the game's own clock")
         self.last_seen = last_seen
         self.hide_hud = hide_hud
-        self.animations = animations
+        self.animations, self.vsync = animations, vsync
         self.use_saved_memory = last_seen and packaged_memory(content)
         self.no_bonuses, self.independent_seats = no_bonuses, independent_seats
         self.map_script, self.start_era = map_script, start_era
@@ -688,9 +701,8 @@ class Trial(lab.Game):
         lab.make_home(self.number, save_every_turn=True)
         if self.check_handoffs:
             handoff_options(self.root / lab.OPTIONS, self.fresh, animate=self.trace_mixer)
-        if self.animations and lab.set_options(self.root / lab.OPTIONS / "UserOptions.txt",
-                                               {"QuickMovement": 0, "QuickCombat": 0}):
-            raise RuntimeError("missing trial animation options")
+        if self.animations:
+            show_map(self.root / lab.OPTIONS, self.vsync)
         setup = lab.civ6_play.build_parser().parse_args([
             "--tag", lab.SEAT, "--difficulty", "DIFFICULTY_PRINCE", "--map-size", self.size,
             "--map", self.map_script,
@@ -880,7 +892,7 @@ class Trial(lab.Game):
         report = {**result, "board": board, "ruleset": self.ruleset, "size": self.size, "lineup": self.lineup,
                   "modes": self.modes, "live_rules": self.live_rules, "clock": self.clock, "timing": self.timing()}
         if self.animations:
-            report["animations"] = animation_report(records, self.animations)
+            report["animations"] = animation_report(records, self.animations, self.vsync)
         if self.no_bonuses:
             if self.fresh and bonuses != "fair4":
                 raise ValueError("game did not resolve the no-bonus setting")
@@ -940,7 +952,7 @@ def profile(shared_lab: bool = False):
 def matched(folder: Path, content: Path, size: str, lineup: str, ruleset: str, rounds: int,
             clock: int = 3, *, shared_lab: bool = False, live_rules: bool = False, modes: Iterable[str] = (),
             map_script: str = DEFAULT_MAP, start_era: str = DEFAULT_ERA, no_bonuses: bool = False,
-            animations: str | None = None) -> dict:
+            animations: str | None = None, vsync: bool = True) -> dict:
     """Start each measurement on the same human turn of the same unmodified game."""
     requested = {"map_size": size, "lineup": lineup, "ruleset": ruleset}
     modes = sorted(set(modes))
@@ -981,7 +993,7 @@ def matched(folder: Path, content: Path, size: str, lineup: str, ruleset: str, r
         raise ValueError("different opening or trial settings")
     with profile(shared_lab) as homes:
         test = Trial(content, size, lineup, ruleset, first + rounds - 1, first=first, opening=body,
-                     clock=clock, homes=homes, animations=animations, **settings)
+                     clock=clock, homes=homes, animations=animations, vsync=vsync, **settings)
         result = test.exercise()
         if lineup == "site" and hashlib.sha256(test.draw.encode()).hexdigest() != details.get("draw_sha256"):
             raise ValueError("the assignment changed from the saved opening")
@@ -1006,7 +1018,8 @@ def main() -> None:
     p.add_argument("--clock", type=int, choices=range(1, 5),
                    help="speed of the game's own clock (3); 1 waits as long as a person's game does")
     p.add_argument("--animations", choices=("normal", "fast", "skip"),
-                   help="show marches and battles at --clock 1, the rivals' like this")
+                   help="draw the map at --clock 1 as a person's game does, the rivals' marches and battles like this")
+    p.add_argument("--vsync", choices=("on", "off"), default="on", help="with --animations: wait for the screen, or not")
     p.add_argument("--ruleset", choices=RULESETS, default=RULESETS[0])
     p.add_argument("--map-size", choices=SIZES, default="MAPSIZE_TINY")
     p.add_argument("--map", choices=lab.civ6_play.OPTIONS["map_type"], default=DEFAULT_MAP,
@@ -1030,6 +1043,8 @@ def main() -> None:
     args = p.parse_args()
     if args.animations and (args.clock not in (None, 1) or args.check_handoffs or args.compare_native or args.reload):
         p.error("--animations needs --clock 1 and no other check")
+    if args.vsync == "off" and not args.animations:
+        p.error("--vsync off needs --animations")
     args.clock = args.clock or (1 if args.animations else 3)
     if args.hide_hud and not args.check_handoffs:
         p.error("--hide-hud requires --check-handoffs")
@@ -1065,7 +1080,7 @@ def main() -> None:
     verify(args.content)
     settings = dict(clock=args.clock, live_rules=args.live_rules, modes=args.game_mode,
                     map_script=args.map, start_era=args.start_era, no_bonuses=args.no_bonuses,
-                    animations=args.animations)
+                    animations=args.animations, vsync=args.vsync == "on")
     if args.opening:
         result = matched(args.opening, args.content, args.map_size, args.lineup, args.ruleset, args.turns,
                          shared_lab=args.shared_lab, **settings)

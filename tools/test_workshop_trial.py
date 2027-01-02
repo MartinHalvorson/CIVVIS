@@ -492,7 +492,7 @@ class TrialTests(unittest.TestCase):
         log = self.root / "Automation.log"
         line = "CIVVIS_SOLO animations seconds=1.20 shown=3.58 works=true\n"
         log.write_text("CIVVIS_SOLO .\n" + line)
-        self.assertEqual(w.animation_report(log, "fast"), dict(mode="fast", works=True, seconds=1.2, shown=3.58))
+        self.assertEqual(w.animation_report(log, "fast"), dict(mode="fast", vsync=True, works=True, seconds=1.2, shown=3.58))
         for mode, text in (("normal", line), ("skip", line), ("fast", line + line)):
             log.write_text(text)
             with self.assertRaisesRegex(ValueError, "unexpected measurements"):
@@ -500,8 +500,23 @@ class TrialTests(unittest.TestCase):
         log.write_text(line.replace("true", "false"))
         self.assertIs(w.animation_report(log, "fast")["works"], False)
         log.write_text("CIVVIS_SOLO .\n")
-        self.assertEqual(w.animation_report(log, "fast"), dict(mode="fast", works=None))
-        self.assertEqual(w.animation_report(log, "skip"), dict(mode="skip"))
+        self.assertEqual(w.animation_report(log, "fast"), dict(mode="fast", vsync=True, works=None))
+        self.assertEqual(w.animation_report(log, "skip", False), dict(mode="skip", vsync=False))
+
+    def test_animations_are_drawn_as_a_person_has_them(self):
+        files = {"UserOptions.txt": "QuickCombat 1\nQuickMovement 1\n", "GraphicsOptions.txt": "UIOnlyRendering 1\nVSync 0\n",
+                 "AppOptions.txt": "TickIntervalInMS 5\nMaxJobThreads 1\n"}
+        for vsync in (True, False):
+            for name, text in files.items():
+                (self.root / name).write_text(text)
+            w.show_map(self.root, vsync)
+            self.assertEqual({name: (self.root / name).read_text() for name in files},
+                             {"UserOptions.txt": "QuickCombat 0\nQuickMovement 0\n",
+                              "GraphicsOptions.txt": f"UIOnlyRendering 0\nVSync {int(vsync)}\n",
+                              "AppOptions.txt": "TickIntervalInMS 0\nMaxJobThreads 1\n"})
+        (self.root / "GraphicsOptions.txt").write_text("VSync 0\n")
+        with self.assertRaisesRegex(RuntimeError, "UIOnlyRendering"):
+            w.show_map(self.root, True)
 
     def lua51(self):
         try:
