@@ -223,7 +223,12 @@ impl AdvancedAi {
     /// Send an Embassy or a Delegation to the rival that likes us best, the
     /// Embassy first: it takes the place of an earlier Delegation. The cadence
     /// is the basic controller's.
-    pub(super) fn send_a_mission(&mut self, g: &mut Game, pid: usize, denied: Option<usize>) {
+    pub(in crate::ai::advanced) fn send_a_mission(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        denied: Option<usize>,
+    ) {
         if g.turn % 8 != pid as u32 % 8 && !self.mission_cadence_due(g, pid) {
             return;
         }
@@ -243,14 +248,22 @@ impl AdvancedAi {
                     && !g.denounced_active(pid, other.id)
                     && !g.denounced_active(other.id, pid)
                     && Some(other.id) != denied
-                    && grievances(other.id) < 50.0
+                    // `friends-host-our-embassy`: an old war stops no mission to a
+                    // rival that takes it, and none goes where none lands.
+                    && (grievances(other.id) < 50.0 || self.takes_our_mission(g, pid, other.id))
+                    && !self.no_mission_lands_at(g, other.id)
                     // `delegations-reach-every-rival`: not one that already
                     // hosts our mission or was just asked.
                     && self.mission_partner_open(g, pid, other.id)
             })
             .max_by(|left, right| {
-                g.relationship_opinion(pid, left.id)
-                    .total_cmp(&g.relationship_opinion(pid, right.id))
+                let order = |other: usize| self.mission_order(g, pid, other);
+                order(left.id)
+                    .cmp(&order(right.id))
+                    .then(
+                        g.relationship_opinion(pid, left.id)
+                            .total_cmp(&g.relationship_opinion(pid, right.id)),
+                    )
                     .then(right.id.cmp(&left.id))
             })
             .map(|other| other.id);
@@ -269,8 +282,10 @@ impl AdvancedAi {
         } else {
             return;
         };
-        let _ = g.apply(pid, &action);
-        self.record_mission_ask(g, &action);
+        let sent = g.apply(pid, &action).is_ok();
+        if sent || !self.forgets_a_refused_mission(g) {
+            self.record_mission_ask(g, &action);
+        }
     }
 }
 

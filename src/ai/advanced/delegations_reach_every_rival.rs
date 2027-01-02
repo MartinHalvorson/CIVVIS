@@ -57,7 +57,10 @@ impl AdvancedAi {
         {
             return false;
         }
-        let retry = g.standard_duration(MISSION_RETRY_TURNS);
+        // `friends-host-our-embassy`: sooner where we stand well. `None` off.
+        let retry = self
+            .mission_asks_again(g, pid, other)
+            .unwrap_or_else(|| g.standard_duration(MISSION_RETRY_TURNS));
         if self
             .delegations_asked
             .get(&other)

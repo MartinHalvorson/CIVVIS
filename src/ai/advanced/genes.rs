@@ -4200,6 +4200,10 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // Series 5, ten players (2027-01-01): half of all rival-turns at peace stood without
+    // a mission of ours, and a quarter of those of a friendship. Opt-in; see
+    // `advanced/friends_host_our_embassy.rs`.
+    Gene { tag: "friends-host-our-embassy", field: "friends_host_our_embassy", kind: Kind::OptIn, enable: AdvancedAi::enable_friends_host_our_embassy, disable: AdvancedAi::disable_friends_host_our_embassy },
     // Series 5 Game 7 (2026-12-29): Neutral RHAI rivals took our friendship in
     // 10 of 17 asks while at war with another person's seat and in 0 of 22
     // otherwise, and were asked about once in 20 turns. Live only. Opt-in; see

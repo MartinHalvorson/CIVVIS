@@ -471,6 +471,10 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `friends-host-our-embassy`: the one mission a turn goes to a
+        /// rival that can take it, friends first among them; see
+        /// `advanced/friends_host_our_embassy.rs`.
+        friends_host_our_embassy => enable_friends_host_our_embassy, disable_friends_host_our_embassy;
         /// Opt-in gene `friendship-asks-the-embattled`: a cold rival at war
         /// with another person is asked for a friendship every few turns; see
         /// `advanced/friendship_asks_the_embattled.rs`.
