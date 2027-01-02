@@ -9116,6 +9116,12 @@ pub struct AdvancedAi {
     /// See `advanced/policies/deck/spy_time.rs`. Off by default.
     spies_take_machiavellianism: bool,
     // ---- append: t-z ------------------------------------------------
+    /// `timed-turn-orders`: compress visible multi-step walks into `MoveTo`,
+    /// collapse redundant policy card edits, cast missing regular World
+    /// Congress ballots inside the frame, and schedule urgent combat and key
+    /// decisions ahead of routine orders. See
+    /// `advanced/timed_turn_orders.rs`. Off by default.
+    timed_turn_orders: bool,
     /// The majors whose friendship ask the live bridge drops unsent, by seat.
     /// Empty on a native board. See `advanced/refused_friendship_waits.rs`.
     unheard_friendships: BTreeSet<usize>,
@@ -11223,6 +11229,8 @@ mod threatened_capital_trains_its_shooters;
 /// its land defender while its menu sells one. See
 /// `advanced/threatened_city_purchase.rs`.
 mod threatened_city_purchase;
+/// `timed-turn-orders`: see `advanced/timed_turn_orders.rs`.
+mod timed_turn_orders;
 /// `timing-push-upgrade-wave`: see `advanced/timing_push_wave.rs`.
 mod timing_push_wave;
 /// `unfriendly-soldiers-make-a-neighbour`: see
@@ -12145,6 +12153,7 @@ impl AdvancedAi {
             science_gold_buys_the_library: false,
             stalled_expansion_hands_over_the_lane: false,
             // ---- append: t-z ----------------------------------------
+            timed_turn_orders: false,
             trader_braves_the_far_raid: false,
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,

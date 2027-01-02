@@ -132,3 +132,67 @@ fn independent_draws_can_reach_every_split_and_both_short_and_full_paths() {
     assert!(counts.into_iter().all(|n| n > 0), "{counts:?}");
     assert!(direct.contains(&1) && direct.contains(&4));
 }
+
+/// The ten League games of Series 5 whose trees were seen: see [`column_before`].
+#[test]
+fn better_balanced_games_prices_put_the_gateways_between_the_columns() {
+    let rules = Rules::base(crate::setup::BaseRuleset::Bbg);
+    let early = [
+        "composites",
+        "guidance_systems",
+        "lasers",
+        "satellites",
+        "stealth_technology",
+        "telecommunications",
+    ];
+    let gateways = ["nanotechnology", "nuclear_fusion", "robotics"];
+    let mut directly = 0;
+    for seed in 0..512 {
+        let layout = FutureTreeLayout::generate(&rules, seed).unwrap();
+        let of = |name: &Name| &layout.techs[name];
+        let offworld = &of(&crate::name!("offworld_mission")).requires;
+        for (name, node) in &layout.techs {
+            let parents = || node.requires.iter().map(|parent| parent.as_str());
+            assert!(parents().count() > 0, "{name}");
+            if node.cost == 2200.0 {
+                assert!(parents().all(|parent| early.contains(&parent)), "{name}");
+                assert!(!offworld.contains(name), "{name} opens nothing");
+            } else if node.cost == 2300.0 {
+                assert!(parents().all(|parent| gateways.contains(&parent)), "{name}");
+            }
+        }
+        if offworld
+            .iter()
+            .all(|parent| gateways.contains(&parent.as_str()))
+        {
+            directly += 1;
+            assert!(layout.techs.values().all(|node| node.cost != 2300.0));
+        } else {
+            assert!(offworld.iter().all(|parent| of(parent).cost == 2300.0));
+        }
+        let saved = Rules::for_game(
+            seed,
+            Some(&layout),
+            crate::setup::BaseRuleset::Bbg,
+            crate::setup::FutureEra::Classic,
+        );
+        assert_eq!(saved.future_tree_layout(), layout);
+    }
+    assert!(directly > 0, "an empty second column");
+}
+
+/// A League game saved before 2027-01-02 keeps the tree it was played on.
+#[test]
+fn an_older_league_save_still_loads() {
+    let mut saved = branching();
+    for (tech, cost) in [("offworld_mission", 2625.0), ("future_tech", 2730.0)] {
+        saved.techs.get_mut(&Name::new(tech)).unwrap().cost = cost;
+    }
+    let restored = Rules::for_game(
+        9876,
+        Some(&saved),
+        crate::setup::BaseRuleset::Bbg,
+        crate::setup::FutureEra::Classic,
+    );
+    assert!(restored.tech_ancestors["offworld_mission"].contains("cybernetics"));
+}

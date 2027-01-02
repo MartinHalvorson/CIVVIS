@@ -36,7 +36,8 @@
 //!   turns and waited 9.1 on average: Apprenticeship 13.5 turns in 22 seats.
 //! - Switches to the highest-value available alternative (`!= N`) that is not
 //!   itself at an imminent boost line (preferring already-boosted nodes). If no
-//!   such alternative exists, finishes `N` normally without stalling.
+//!   such alternative exists, finishes `N` normally without stalling. Once a
+//!   Science seat races for its launches, only one on their road will do.
 //!
 //! Exact no-op when off, on `AdvancedAi::legacy()`, and on frozen rival chairs.
 
@@ -423,6 +424,32 @@ impl AdvancedAi {
         (eta <= max_wait).then(|| (eta, trigger.to_string()))
     }
 
+    /// Whether a filler is off the road to every launch technology still to come.
+    /// Once the Science seat races for its launches, its Science decides the turn
+    /// they come. A filler nothing on the road needs costs all it takes, and the
+    /// boost pays two fifths of one technology.
+    ///
+    /// In Game 17 of Series 5 Nuclear Fusion, the last way to the hidden
+    /// technologies before Offworld Mission, waited three turns for a Nuclear Power
+    /// Plant at Electricity, Computers and Telecommunications.
+    fn leaves_the_launch_road(&self, g: &Game, pid: usize, filler: Name) -> bool {
+        if self.science_endgame_research_goal(g, pid).is_none() {
+            return false;
+        }
+        // The road to a technology still hidden is a guess.
+        let shown = |tech: &Name| {
+            g.rules.techs.get(*tech).is_some_and(|spec| {
+                !spec.random_prereqs || g.host_research_prerequisites_revealed(*tech)
+            })
+        };
+        !g.rules
+            .space_race_techs()
+            .iter()
+            .map(|tech| Name::new(tech))
+            .filter(|tech| !g.players[pid].techs.contains(tech) && shown(tech))
+            .any(|tech| filler == tech || self.tech_leads_to(g, filler.as_str(), tech.as_str()))
+    }
+
     fn pick_parking_alternative(
         &self,
         g: &Game,
@@ -448,6 +475,7 @@ impl AdvancedAi {
             .filter(|cand| {
                 *cand != parked
                     && offered(*cand)
+                    && !(techs && self.leaves_the_launch_road(g, pid, *cand))
                     && self
                         .node_boost_park_reason(g, pid, plan, *cand, techs)
                         .is_none()
