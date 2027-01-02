@@ -8201,6 +8201,8 @@ pub struct AdvancedAi {
     victim: Option<friendship_waits_for_the_war::Victim>,
     victim_rests_until: u32,
     fist: Option<siege_train::Fist>,
+    /// The ships' city. See `siege_train/armada.rs`.
+    armada: Option<siege_train::Armada>,
     /// That plan's war is on: the seat plays the Domination army for the points
     /// its captures add.
     points_war_is_on: bool,

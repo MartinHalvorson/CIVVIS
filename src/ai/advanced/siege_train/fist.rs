@@ -43,7 +43,7 @@ pub(in crate::ai::advanced) struct FistTerms {
     pub(in crate::ai::advanced) assault: usize,
 }
 
-fn fist_census() -> bool {
+pub(super) fn fist_census() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("CIVVIS_X_FIST").is_some())
 }
@@ -818,7 +818,7 @@ impl AdvancedAi {
     }
 
     /// The blow worth most from where `uid` stands, if one is worth it.
-    fn fist_strikes(&mut self, g: &mut Game, pid: usize, uid: u32, cid: u32, force: &[u32]) -> bool {
+    pub(super) fn fist_strikes(&mut self, g: &mut Game, pid: usize, uid: u32, cid: u32, force: &[u32]) -> bool {
         let Some(unit) = g.units.get(&uid) else { return false };
         if unit.attacks_left <= 0 || unit.moves_left <= 0.0 {
             return false;

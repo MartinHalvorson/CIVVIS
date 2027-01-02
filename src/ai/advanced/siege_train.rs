@@ -5483,7 +5483,9 @@ mod capture_tests;
 mod breach_tests;
 
 mod breach_window;
+mod armada;
 mod fist;
+pub(super) use armada::Armada;
 pub(super) use fist::{Fist, FistTerms};
 
 /// `siege-guns-take-a-reachable-post`: a gun that cannot close on its post

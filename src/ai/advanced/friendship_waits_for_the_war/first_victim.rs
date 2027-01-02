@@ -75,6 +75,8 @@ struct Terms {
     /// Whether Bombers in reach count as what breaks the walls when the army
     /// weighs its declaration.
     open: bool,
+    /// Warships with guns that go for a city from the sea; 0 turns that off.
+    fleet: usize,
 }
 
 fn terms() -> Option<&'static Terms> {
@@ -125,6 +127,7 @@ fn terms() -> Option<&'static Terms> {
                 calm: of("calm", 0.0) > 0.0,
                 hold: of("hold", 0.0) > 0.0,
                 open: of("open", 0.0) > 0.0,
+                fleet: of("fleet", 0.0) as usize,
             })
         })
         .as_ref()
@@ -143,6 +146,10 @@ impl AdvancedAi {
         self.plays_first_victim(g).is_some_and(|terms| g.turn < terms.stay)
     }
 
+    pub(in crate::ai::advanced) fn fleet_wanted(&self, g: &Game) -> usize {
+        self.plays_first_victim(g).map_or(0, |terms| terms.fleet)
+    }
+
     /// Whether the Bombers open the walls of a city at `pos`.
     pub(in crate::ai::advanced) fn the_wing_opens(&self, g: &Game, pid: usize, pos: Pos) -> bool {
         self.plays_first_victim(g)
@@ -154,7 +161,7 @@ impl AdvancedAi {
     /// weaker, and the victim still has a city.
     pub(in crate::ai::advanced) fn the_victim_is_still_taken(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.plays_first_victim(g).is_some_and(|terms| {
-            terms.hold
+            (terms.fleet > 0 && self.the_armada_fights(g, pid, rival)) || terms.hold
                 && self.is_the_victim(rival)
                 && g.is_at_war(pid, rival)
                 && !g.player_city_ids(rival).is_empty()
@@ -224,12 +231,17 @@ impl AdvancedAi {
             id != pid && Some(id) != not && g.players[id].alive && g.players[id].is_major() && g.is_at_war(pid, id)
         });
         let mut best: Option<(f64, usize)> = None;
+        let by_sea = (terms.fleet > 0).then(|| self.rivals_on_our_sea(g, pid));
         for rival in self.order_of_wars(g, pid) {
             if Some(rival) == not || attacker.is_some_and(|enemy| enemy != rival) {
                 continue;
             }
             let tiles = Self::tiles_between(g, pid, rival);
-            if tiles > terms.reach || !self.rival_reachable_by_land(g, pid, rival) {
+            let reached = match &by_sea {
+                Some(rivals) => rivals.contains(&rival),
+                None => tiles <= terms.reach && self.rival_reachable_by_land(g, pid, rival),
+            };
+            if !reached {
                 continue;
             }
             let value = f64::from(tiles) + self.steady_rival_power(g, rival) / 25.0;
