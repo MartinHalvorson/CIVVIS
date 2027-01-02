@@ -1434,7 +1434,6 @@ end
 local offers, telling, showing, hearer = {}, {}, nil, nil;
 local wants = {}; -- by seat: the terms of its last offer
 local begun = {}; -- by seat: the turn on which it last began a talk
-local spoken; -- the turn on which the rivals last had their say
 local function say(seat, ask)
 	if ask.kind == "MAKE_DEAL" then
 		local ok, laid = pcall(lay, seat, ask.to, ask.items, true);
@@ -1489,7 +1488,7 @@ local function isAllianceDeal(items)
 end
 X.CivvisSoloSpeak = function(me)
 	local turn, offered = Game.GetCurrentGameTurn(), false;
-	spoken, telling, showing, hearer = turn, {}, nil, me;
+	telling, showing, hearer = {}, nil, me;
 	for seat = 0, 62 do
 		if (X.CivvisSoloSeats or listed)[seat] then
 			pcall(function()
@@ -2052,6 +2051,7 @@ end
 -- while it waits, and the agent acts on what is published. With no seat to play it
 -- stays hidden (`show`), and costs a game without the program nothing at all.
 local since, seat, peeked, pulsed, drawn = nil, nil, 0, 0, 0;
+local faced; -- with `opening` below
 -- Civ VI's End Turn button names every *person* it is waiting for, and a rival CIVVIS
 -- plays is marked as one for its turn: WAITING FOR JOHN CURTIN, met or not
 -- (ActionPanel.lua:777, `SetEndTurnWaiting`). With no other person in the game the
@@ -2098,6 +2098,7 @@ ContextPtr:SetUpdate(function(dt)
 	local busy = released(dt);
 	local open = X.CivvisSoloOpen;
 	updateView(open, dt);
+	pcall(faced, dt);
 	if type(open) ~= "table" then pcall(pressed); end
 	pcall(quietButton, open);
 	-- A slow handoff can finish on the first frame of our own turn.
@@ -2234,10 +2235,48 @@ Events.LocalPlayerTurnEnd.Add(function() endPerson(); end);
 local retryRoster;
 -- The person's turn is open: from here to its end the first rival answers their deals.
 local opening = false;
+-- ★ A RIVAL'S OFFER HOLDS CIV VI'S NOTICES BACK while it is on the screen
+-- (DiplomacyActionView.lua:2116). A turn that ends then ("Auto End Turn" does it) has the
+-- first rival's open before any notice of the end, and each old notice that comes late
+-- takes the mark off once more: Civ VI's own AI played turn 90 in 4 of 14 games from one
+-- save (2027-01-02). So the first rival stays marked from such a talk until its screen has
+-- been gone for half a second. Nobody can deal with it there: the screen shows the rival
+-- that spoke, and closes after its talk (DiplomacyActionView.lua:2496).
+local facing = nil; -- seconds since that screen closed, 0 while it is up
+faced = function(dt)
+	local me = home();
+	if me == nil then facing = nil; return; end
+	local spoke = showing ~= nil and me == hearer and begun[showing] == Game.GetCurrentGameTurn();
+	if not spoke and facing == nil then return; end
+	local up = shows("DiplomacyActionView");
+	if (not up and facing == nil) or UI.IsGameCoreBusy() or UI.IsProcessingMessages()
+			or Players[me]:IsTurnActive() ~= true then
+		return;
+	end
+	local nextSeat = X.CivvisSoloAfter(me, true);
+	if nextSeat == nil then facing = nil; return; end
+	local talk = spoke and DiplomacyManager.FindOpenSessionID(showing, me) ~= nil;
+	if facing == nil and not talk then return; end
+	local taken = PlayerConfigurations[nextSeat]:GetSlotStatus() == SlotStatus.SS_TAKEN;
+	-- What it has open with the person itself needs a computer player.
+	if telling[nextSeat] ~= nil or unsettled(nextSeat, me) then
+		if facing ~= nil and taken then X.CivvisSoloMark(nextSeat, false); end
+		facing = nil;
+	elseif talk or (up and facing == 0) then
+		if taken or mark(nextSeat, true) then facing = 0; end
+	elseif UI.HasSentTurnComplete() ~= true then
+		facing = facing + dt;
+		if facing < 0.5 then return; end
+		facing = nil;
+		-- Not open yet: then the turn's opening takes the mark off.
+		if taken and not opening then X.CivvisSoloMark(nextSeat, false); end
+	end
+end
 if Events.PlayerTurnActivated then
 	Events.PlayerTurnActivated.Add(function(pid)
 		if not opening or X.CivvisSoloMark ~= thisMark or pid ~= home() then return; end
 		opening = false;
+		if facing ~= nil then return; end
 		-- Pressed already: the end is on its way, or even the rival's turn is open.
 		local nextSeat = X.CivvisSoloAfter(pid, true);
 		if nextSeat ~= nil and UI.HasSentTurnComplete() ~= true
@@ -2266,15 +2305,11 @@ Events.LocalPlayerTurnBegin.Add(function()
 		local taken = PlayerConfigurations[nextSeat]:GetSlotStatus() == SlotStatus.SS_TAKEN;
 		-- One that is about to speak to the person does so as a computer player. It speaks
 		-- after this and before the turn is open, and Civ VI takes a mark given back in
-		-- between for a person's still: its offer then waits unseen. A turn handed back has
-		-- had all of that. What the first rival has left then waits for the next turn, and
-		-- its own may open in the same step as the end (turn 90, lost in two games of two
-		-- with rival 3's friendship on the screen).
-		if Events.PlayerTurnActivated and telling[nextSeat] == nil
-				and (spoken == Game.GetCurrentGameTurn() or not speaks(nextSeat, me))
+		-- between for a person's still: its offer then waits unseen.
+		if Events.PlayerTurnActivated and telling[nextSeat] == nil and not speaks(nextSeat, me)
 				and not unsettled(nextSeat, me) then
 			opening = taken or mark(nextSeat, true);
-		elseif taken then
+		elseif taken and facing == nil then
 			X.CivvisSoloMark(nextSeat, false);
 		end
 	end
