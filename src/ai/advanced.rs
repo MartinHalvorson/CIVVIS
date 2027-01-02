@@ -4884,6 +4884,9 @@ pub struct AdvancedAi {
     /// Trial state of `culture-opens-on-science-60` and `-80`: the seat left the
     /// Culture lane for its opening and returns to it.
     culture_opening_on_science: bool,
+    /// `culture-seat-raises-wonders`: the Score seat's wonder claim also runs on a
+    /// Culture seat. See `advanced/score_wonders.rs`. Opt-in.
+    culture_seat_raises_wonders: bool,
     /// `culture-trade-anchor-is-the-theater`: on a Culture seat a city claims its
     /// trade district once its Theater Square stands, without waiting for the
     /// Amphitheater. See `advanced/trade_district_follows_the_campus.rs`. Opt-in.

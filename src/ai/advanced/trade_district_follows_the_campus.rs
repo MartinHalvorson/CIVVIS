@@ -338,7 +338,7 @@ impl AdvancedAi {
     /// Whether `item` is a Theater Square or a building of one (the
     /// Amphitheater, either Museum, the Broadcast Center and their
     /// replacements): the heads a Culture seat's claim never passes.
-    fn is_theater_item(g: &Game, item: &Item) -> bool {
+    pub(super) fn is_theater_item(g: &Game, item: &Item) -> bool {
         let theater = |district: Name| g.district_family(district) == "theater_square";
         match item {
             Item::District { district, .. } => theater(*district),

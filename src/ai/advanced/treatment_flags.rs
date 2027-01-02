@@ -215,6 +215,9 @@ impl AdvancedAi {
         culture_opens_on_science_60 => enable_culture_opens_on_science_60, disable_culture_opens_on_science_60;
         /// Opt-in gene `culture-opens-on-science-80`: the same until Online turn 80.
         culture_opens_on_science_80 => enable_culture_opens_on_science_80, disable_culture_opens_on_science_80;
+        /// Opt-in gene `culture-seat-raises-wonders`: the Score seat's wonder claim
+        /// also runs on a Culture seat; see `advanced/score_wonders.rs`.
+        culture_seat_raises_wonders => enable_culture_seat_raises_wonders, disable_culture_seat_raises_wonders;
         /// Opt-in gene `culture-trade-anchor-is-the-theater`: a Culture seat's city
         /// claims its trade district once its Theater Square stands; see
         /// `advanced/trade_district_follows_the_campus.rs`.

@@ -181,7 +181,13 @@ impl AdvancedAi {
 
     /// Whether the gene acts: on, on a Score target.
     pub(super) fn score_wonders_on(&self) -> bool {
-        self.score_seat_raises_wonders_2 && self.victory_target == Some(VictoryTarget::Score)
+        self.score_seat_raises_wonders_2
+            && (self.victory_target == Some(VictoryTarget::Score) || self.culture_wonders_on())
+    }
+
+    /// Trial (`culture-seat-raises-wonders`): the claim on a Culture seat.
+    fn culture_wonders_on(&self) -> bool {
+        self.culture_seat_raises_wonders && self.victory_target == Some(VictoryTarget::Culture)
     }
 
     /// Whether version 2's rules apply.
@@ -310,6 +316,11 @@ impl AdvancedAi {
             return true;
         };
         if self.production_build_turns(g, pid, cid, head) <= SCORE_WONDER_LET_FINISH_TURNS {
+            return false;
+        }
+        // Trial (`culture-seat-raises-wonders`): a Theater Square and its buildings
+        // keep their queue.
+        if self.culture_wonders_on() && Self::is_theater_item(g, head) {
             return false;
         }
         match head {
