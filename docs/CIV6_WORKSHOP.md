@@ -224,6 +224,12 @@ army can go to war earlier. Uncheck **CIVVIS competition tactics**
 in **Single Player → Advanced Setup** for the civvis.ai settings.
 **Faster CIVVIS turns** works independently.
 
+**Turns getting slower in a long game?** Save, close Civ VI, start it again and
+load the save. On a computer with little memory Windows moves more and more of
+a long game to the disk, and a fresh start brings it back. On a laptop with
+4 GB, a Small map and five rivals, turns around turn 150 took 49 to 154 seconds.
+After the restart the next 13 took 29 to 43 seconds.
+
 If the interface flashing between rivals bothers you, check **Hide HUD
 between turns** in **Single Player → Advanced Setup** before starting a game.
 The main interface and yield icons disappear once when the first CIVVIS
