@@ -6930,7 +6930,7 @@ const STRANGE_PANE_STYLE = `
   .strange-result.lost, .strange-result.fell { --sr-ink: #ff8f7e; }
   .strange-result.over { --sr-ink: #c9d2cd; }
   #strange-result .sr-kicker { color: var(--sr-ink); font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
-  #strange-result .sr-title { font-size: 17px; font-weight: 750; }
+  #strange-result .sr-title { font-size: 17px; font-weight: 800; }
   #strange-result .sr-verdict { color: #d3dcd7; }
   #strange-result .sr-meta { color: #9fb0a8; font-size: 11px; }
   #strange-result .sr-actions { display: flex; gap: 8px; margin-top: 8px; }
@@ -11400,7 +11400,7 @@ const TOMORROW_STYLE = `
   html.tomorrow .spec-controls #restart-sim.primary .sub { color: var(--muted); }
   html.tomorrow .autoplay-bar #autoplaybtn {
     color: #17130c; background: linear-gradient(135deg, #d8b663, #b58435); border-color: #d8b763;
-    box-shadow: 0 7px 22px #0006, inset 0 1px #fff4; font-weight: 850;
+    box-shadow: 0 7px 22px #0006, inset 0 1px #fff4; font-weight: 900;
   }
   html.tomorrow .autoplay-bar #autoplaybtn:hover {
     color: #120f09; background: linear-gradient(135deg, #e2c26f, #c18f3e); border-color: #e2c370;

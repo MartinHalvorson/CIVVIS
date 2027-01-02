@@ -376,7 +376,7 @@ class Simulator(unittest.TestCase):
             "  .head-links > #civ6betalink {\n"
             "    display: block; align-content: center;\n"
             "    grid-column: 1 / -1; white-space: pre; text-transform: none; text-align: center;\n"
-            "    padding-block: 1px; font-size: 13px; font-weight: 750; line-height: 1.3;\n"
+            "    padding-block: 1px; font-size: 13px; font-weight: 800; line-height: 1.3;\n"
             "  }\n",
             VIEWER,
         )
@@ -392,7 +392,7 @@ class Simulator(unittest.TestCase):
         # column) and the Steam link 12px (11px). The four names are 10px
         # since 2026-12-30, 10.5px where the column has room for it, and the
         # list Other drops down keeps its 10.5px.
-        self.assertIn("color: var(--muted); font-size: calc(var(--type-caption) + 1px); font-weight: 650;", VIEWER)
+        self.assertIn("color: var(--muted); font-size: calc(var(--type-caption) + 1px); font-weight: 700;", VIEWER)
         self.assertIn("  --type-caption: 9.5px;\n", VIEWER)
         self.assertIn("  --type-label: 10px;\n", VIEWER)
         self.assertIn("    #side .brand:has(> .head-links:not([hidden])) #civ6betalink { font-size: 12px; letter-spacing: 0; }\n", VIEWER)

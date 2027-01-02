@@ -21766,7 +21766,7 @@ function drawSkyCaption(place, crew, alpha, note, above) {
   cx.fillStyle = "#d7e6ef";
   cx.fillText(place.name.toUpperCase(), place.x, top);
   if (note) {
-    cx.font = "650 10px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
+    cx.font = "700 10px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
     cx.strokeText(note, place.x, top + 14);
     cx.fillStyle = "#8fa6b3";
     cx.fillText(note, place.x, top + 14);
@@ -24947,15 +24947,15 @@ function drawPlanetMap() {
     } else if (scale > (cityState ? PLANET_CITY_STATE_NAME_SCALE : PLANET_MAJOR_CITY_LABEL_SCALE)) {
       const labelSize = cityState ? Math.max(9, Math.min(11, 8 * scale)) : Math.max(11, Math.min(15, 10.5 * scale));
       const labelInk = cityNameInk(city.owner, cityState ? "#d8ddd9" : "#fff4d4");
-      if (typeof drawCityStrokedText === "function") drawCityStrokedText(cx, city.name, cell.center.x, cell.center.y - r - 5, cityState ? 650 : 800, labelSize, labelInk, "#07100f", cityState ? 2.4 : 3.5, "alphabetic");
-      else { cx.font = `${cityState ? 650 : 800} ${labelSize}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`; cx.textAlign = "center"; cx.fillStyle = labelInk; cx.strokeStyle = "#07100f"; cx.lineWidth = cityState ? 2.4 : 3.5; cx.strokeText(city.name, cell.center.x, cell.center.y - r - 5); cx.fillText(city.name, cell.center.x, cell.center.y - r - 5); }
+      if (typeof drawCityStrokedText === "function") drawCityStrokedText(cx, city.name, cell.center.x, cell.center.y - r - 5, cityState ? 700 : 800, labelSize, labelInk, "#07100f", cityState ? 2.4 : 3.5, "alphabetic");
+      else { cx.font = `${cityState ? 700 : 800} ${labelSize}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`; cx.textAlign = "center"; cx.fillStyle = labelInk; cx.strokeStyle = "#07100f"; cx.lineWidth = cityState ? 2.4 : 3.5; cx.strokeText(city.name, cell.center.x, cell.center.y - r - 5); cx.fillText(city.name, cell.center.x, cell.center.y - r - 5); }
       const governor = cityGovernor(city);
       if (governor) {
         const posting = `⚑ ${governor.name}${governor.status === "established" ? "" : ` · ${governor.turns_remaining}T`}`;
         const govSize = Math.max(9, Math.min(12, 9 * scale));
         const govInk = governor.status === "disabled" ? "#f08b82" : governor.status === "establishing" ? "#8ed9ec" : "#f5d27a";
         if (typeof drawCityStrokedText === "function") drawCityStrokedText(cx, posting, cell.center.x, cell.center.y + r + 10, 750, govSize, govInk, "#07100f", 3, "alphabetic");
-        else { cx.font = `750 ${govSize}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`; cx.strokeStyle = "#07100f"; cx.lineWidth = 3; cx.strokeText(posting, cell.center.x, cell.center.y + r + 10); cx.fillStyle = govInk; cx.fillText(posting, cell.center.x, cell.center.y + r + 10); }
+        else { cx.font = `800 ${govSize}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`; cx.strokeStyle = "#07100f"; cx.lineWidth = 3; cx.strokeText(posting, cell.center.x, cell.center.y + r + 10); cx.fillStyle = govInk; cx.fillText(posting, cell.center.x, cell.center.y + r + 10); }
       }
     }
     if (cityState) cx.restore();
