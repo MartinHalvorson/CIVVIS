@@ -160,14 +160,15 @@ def lua(model: dict) -> str:
     def array(row):
         return "{" + ", ".join(str(x) for x in row) + "}"
 
-    lines = ["local calibration = {", f"    games = {model['games']}, midpoint = {model['midpoint']},",
+    # The joined report has little room left for top-level Lua registers.
+    lines = ["local calibration = (function() return {", f"    games = {model['games']}, midpoint = {model['midpoint']},",
              "    ratings = {" + ", ".join(f"{k} = {v}" for k, v in model["ratings"].items()) + "},",
              "    turns = " + array(model["turns"]) + ","]
     for name in ("slopes", "duel", "six"):
         lines.append("    " + name + " = {")
         lines.extend("        " + array(row) + "," for row in model[name])
         lines.append("    },")
-    return "\n".join(lines) + "\n}\n"
+    return "\n".join(lines) + "\n} end)()\n"
 
 
 def updated(source: str, model: dict) -> str:

@@ -100,7 +100,7 @@ local function atTurn(rows, turn, knots)
 end
 
 -- BEGIN calibrated by tools/game_elo/player.py
-local calibration = {
+local calibration = (function() return {
     games = 860, midpoint = -0.64,
     ratings = {duel = 1504, six = 2059, all = 2226, noDiplo = 2012, neither = 1808},
     turns = {10, 15, 20, 25, 30, 40, 50, 60, 75, 90, 105, 120, 140, 160, 180, 200},
@@ -145,7 +145,7 @@ local calibration = {
         {2244.52, 2948.79, 23.67},
         {2375.55, 3132.69, 25.22},
     },
-}
+} end)()
 -- END calibrated
 
 -- With two and six seats measured, interpolate in log number of opponents.
