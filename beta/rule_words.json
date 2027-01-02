@@ -1399,7 +1399,7 @@
     "nearly-built-keeps-its-queue": "Work a few turns from done is not interrupted for a Settler or a guard.",
     "never-an-empty-queue-2": "An idle city builds something other than a soldier, or nothing.",
     "no-city-limit": "Lifts the limit on cities: every site that should earn back its Settler before the game ends is settled.",
-    "no-city-limit-2": "Settles past the city target only where a city’s own Settler cost pays back before the mode horizon with safe Amenities.",
+    "no-city-limit-2": "Fair-play seats settle past the target only where a city’s Settler pays before the mode horizon; Emperor+ bonus seats go wide.",
     "nuclear-goal-needs-a-launcher": "Nuclear weapons are never a goal: no Manhattan Project, no devices and no research toward them.",
     "nusantara-settles-the-shore": "As Indonesia, it prefers a shore site to a similar one inland.",
     "objective-board": "Each turn the army works from one ranked list of goals, each with a force and a deadline.",
