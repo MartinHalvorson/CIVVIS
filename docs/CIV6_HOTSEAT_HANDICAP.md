@@ -133,9 +133,10 @@ under **Choose AI** in game options. Network play is experimental. See
 Choose **Lv 4 (Prince) - No bonuses** for the base CIVVIS AI. It stores
 the difficulty in the save without attaching any AI bonuses. **Prince with
 Firaxis bonuses** keeps the old Prince choice, including on older saves.
-**Match game difficulty** uses the native game. Single Player overwrites
-individual Computer difficulty rows when launching. For an explicit level
-from Settler through Deity, `CivvisOpening.sql` checks the three AI-only
+**Match game difficulty** gives CIVVIS opponents nothing up to Prince and the
+game difficulty's own amounts from King on. Single Player overwrites
+individual Computer difficulty rows when launching. For that choice and for
+an explicit level from Settler through Deity, `CivvisOpening.sql` checks the three AI-only
 starting-unit rows for each regular era and the seven core difficulty
 effects before moving them to the gameplay script.
 If a rules mod removed one, the original rows stay in place. Otherwise

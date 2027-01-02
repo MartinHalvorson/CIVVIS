@@ -333,6 +333,10 @@ def _needs_helper(item: Path) -> bool:
             if (name in solo.PANELS or name == f"{solo.ADAPTER}.lua"
                     or re.fullmatch(r"CivvisPlanner[0-9]*\.lua", name)):
                 required[name] = "InGameActions/ImportFiles"
+        # Version 21 and older have none of these.
+        if declared.intersection(rivals.MATCH_FILES.values()):
+            for action in ET.fromstring(f"<Actions>{rivals.MATCH_ACTIONS}</Actions>"):
+                required[action.findtext("File")] = f"InGameActions/{action.tag}"
         # Each UI context brings its own same-named Lua script.
         files = set(required) | {name[:-4] + ".lua" for name in required if name.endswith(".xml")}
         # Conditional imports (e.g. Quick Deals) and files added after
@@ -361,8 +365,10 @@ def _needs_helper(item: Path) -> bool:
                 if old:
                     expected.discard("fair4")
                 actual = levels.get(criterion, set())
-                matched = actual.intersection((*rivals.BONUS_LEVELS, "difficulty"))
-                if matched not in (expected, expected | {"difficulty"}):
+                if actual.intersection((*rivals.BONUS_LEVELS, "difficulty")) != expected:
+                    raise ValueError(f"Incorrect difficulty choices for {name}")
+            elif name in rivals.MATCH_FILES.values():
+                if levels.get(criterion) != {"difficulty"}:
                     raise ValueError(f"Incorrect difficulty choices for {name}")
             elif name == "CivvisVotes.sql":
                 if criterion not in rules:

@@ -283,7 +283,16 @@ In a new game, select a CIVVIS lineup under **Choose AI** and open
 **Advanced Setup → CIVVIS bonuses**. Pick **Lv 4 (Prince) - No bonuses**
 for the base AI or **Lv 8 (Deity)** for full Deity bonuses. You can go up
 or down independently of your own difficulty. **Match game difficulty**
-is the default and leaves Civ VI in charge of all difficulty bonuses.
+is the default: no AI bonuses for CIVVIS opponents up to Lv 4 (Prince), and
+those of your chosen game difficulty from Lv 5 (King) to Lv 8 (Deity).
+
+**The conditions of the explicit levels are fixed.** Steam updates the item on
+its own, and a desktop app that is already installed compares
+`CivvisBonusesPicked` and `CivvisExactOpening` with exactly the values it knows
+(`civ6_solo._needs_helper`). With one more value it refuses the whole item and
+asks the player to finish updating it. A new choice gets a condition of its own
+and the same files under new names, as `CivvisMatchDifficulty` does
+(`rivals.MATCH_FILES`).
 
 | CIVVIS setting | Science, Culture, Faith | Production, Gold | Unit XP | Combat Strength | Extra military units | Builders | Extra Settlers |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

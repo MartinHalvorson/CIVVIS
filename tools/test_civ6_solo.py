@@ -310,7 +310,7 @@ class InPlace(unittest.TestCase):
         self.assertEqual({file.name for file in helper.iterdir()} - {solo.solo.MANIFEST},
                          {f.text for f in info.findall("Files/File")})
         self.assertEqual(info.findtext("FrontEndActions/UpdateDatabase/File"), solo.solo.OPTIONS)
-        for name, text in rivals.bonuses().items():
+        for name, text in {**rivals.bonuses(), **rivals.match_bonuses()}.items():
             script = helper / name.replace("Civvis", "CivvisCompanion", 1)
             self.assertTrue(script.read_text(encoding="utf-8").endswith(text))
         for key in rivals.BONUS_LEVELS:
@@ -625,6 +625,35 @@ class InPlace(unittest.TestCase):
         root.getroot().set("version", "9")
         root.write(manifest, encoding="utf-8")
         setup.write_text(text.replace("'fair4'", "'missing'"), encoding="utf-8")
+        self.assertFalse(solo._needs_helper(item))
+
+    def test_an_item_with_and_without_match_game_difficulty(self) -> None:
+        item = rivals.build(self.root / "other" / rivals.PUBLIC_ITEM)
+        self.assertFalse(solo._needs_helper(item))
+        manifest = item / rivals.MANIFEST
+        original = manifest.read_text(encoding="utf-8")
+        # An app that is already installed has this check too. It refuses one more value here.
+        row = rivals.MATCH_CRITERIA.splitlines(True)[1]
+        for name in ("CivvisBonusesPicked", "CivvisExactOpening"):
+            line = f'    <Criteria id="{name}" any="1">\n'
+            self.assertEqual(original.count(line), 1)
+            manifest.write_text(original.replace(line, line + row), encoding="utf-8")
+            with self.subTest(name=name), self.assertRaisesRegex(SystemExit, "Incorrect difficulty choices"):
+                solo._needs_helper(item)
+        # Its own condition has to stay the one choice, and all three files have to load.
+        manifest.write_text(original.replace("<Value>difficulty</Value>", "<Value>ai8</Value>"), encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "Incorrect difficulty choices for CivvisBonusesMatch"):
+            solo._needs_helper(item)
+        manifest.write_text(original.replace("      <File>CivvisOpeningMatch.sql</File>\n", ""), encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "CivvisOpeningMatch.sql"):
+            solo._needs_helper(item)
+        # Version 21 and older have none of it.
+        old = original.replace(rivals.MATCH_CRITERIA, "").replace(rivals.MATCH_ACTIONS, "")
+        for name in rivals.MATCH_FILES.values():
+            old = old.replace(f"    <File>{name}</File>\n", "")
+            (item / name).unlink()
+        self.assertNotRegex(old, r"Civvis\w*Match")
+        manifest.write_text(old, encoding="utf-8")
         self.assertFalse(solo._needs_helper(item))
 
     def test_keep_the_helper_until_the_whole_item_is_installed(self) -> None:
