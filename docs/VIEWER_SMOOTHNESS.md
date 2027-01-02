@@ -7225,4 +7225,3 @@ moving from, and let one civic's name stand 1.25 pixels too large.
 What the browser does for styles, layout and painting for each tree opened and shown for 0.9 s, on an M5 Pro: 93 ms before, 26 now.
 On a page slowed five times, two games each: the longest wait between two pictures 70 and 67 ms before, 51 and 52 now, and 24 and
 23 pictures in the first half second before, 28 and 28 now.
-||||||| b47bd1837
