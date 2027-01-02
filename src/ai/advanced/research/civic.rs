@@ -20,6 +20,9 @@ impl AdvancedAi {
         let mut available = g.available_civics(pid);
         available.retain(|civic| Self::host_offers_civic(g, pid, *civic));
         let goal = self.forced_civic(g, pid, plan, &available);
+        // Refine only the route already selected by the civic ladder.
+        // A unit, defense or victory goal of its own keeps the slot.
+        let goal = self.band_defense_civic(g, pid, goal, &available).or(goal);
         let step = goal.and_then(|goal| {
             let steps = available
                 .iter()
@@ -209,21 +212,22 @@ impl AdvancedAi {
     /// Rome could start Space Race on turn 121 of Series 5 Game 15.
     /// Sweden already had 89/120 visitors. Sports and Rapid Deployment
     /// took seven turns before Rome even started unlocking Music Censorship.
-    /// Leave the usual route intact until Space Race itself is offered.
+    /// Recovery was already pursuing Synthetic Technocracy. Move one
+    /// of its required steps ahead of the others without adding a civic.
     fn band_defense_civic(
         &self,
         g: &Game,
         pid: usize,
-        plan: &StrategicPlan,
+        goal: Option<&str>,
         available: &[Name],
     ) -> Option<&'static str> {
         use super::super::culture_strategy::CULTURE_ATOMIC_CENSORSHIP_PRESSURE;
-        if !available.contains(&crate::name!("space_race"))
+        if goal != Some("synthetic_technocracy")
+            || !self.civic_leads_to(g, "space_race", "synthetic_technocracy")
+            || !available.contains(&crate::name!("space_race"))
             || !g.base_ruleset.uses_bbg()
             || !self.large_no_barbarians_planning_game(g)
             || g.world_era < 4
-            || plan.strategy == GrandStrategy::Recovery
-            || plan.threatened_city.is_some()
         {
             return None;
         }
@@ -296,7 +300,6 @@ impl AdvancedAi {
             // seat, finish `cold_war` -> `space_race` (Integrated Space Cell +
             // Music Censorship) before tier-4 government filler.
             .or_else(|| self.science_space_race_civic_goal(g, pid, objective, plan))
-            .or_else(|| self.band_defense_civic(g, pid, plan, available))
             // Once `space_race` and a tier-3 government are owned on a Science
             // seat, finish the `rapid_deployment` -> `globalization` branch of
             // `synthetic_technocracy`'s prerequisites first (International Space
@@ -474,23 +477,24 @@ mod tests {
         rival.culture_tourists_required = Some(120);
         rival.culture_turns_to_victory = Some(-1.0);
         std::sync::Arc::make_mut(&mut g.observed_tourism_per_turn).insert(1, 1101.0);
-        let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
         ai.enable_culture_reads_the_engine_clock();
-        let mut plan = StrategicPlan {
-            strategy: GrandStrategy::Conquest,
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
             target_player: Some(1),
             target_city: None,
-            threatened_city: None,
+            threatened_city: Some(1),
             desired_cities: 6,
             assessed_turn: g.turn,
         };
         let space = crate::name!("space_race");
+        let goal = Some("synthetic_technocracy");
         assert_eq!(ai.civic_to_adopt(&g, 0, &plan), Some(space));
         assert_eq!(
-            ai.band_defense_civic(&g, 0, &plan, &[space]),
+            ai.band_defense_civic(&g, 0, goal, &[space]),
             Some("space_race")
         );
-        assert_eq!(ai.band_defense_civic(&g, 0, &plan, &[]), None);
+        assert_eq!(ai.band_defense_civic(&g, 0, goal, &[]), None);
         for change in [
             |g: &mut Game| g.barb_pid = Some(5),
             |g: &mut Game| g.victory_conditions.culture = false,
@@ -514,13 +518,13 @@ mod tests {
         ] {
             let mut copy = g.clone();
             change(&mut copy);
-            assert_eq!(ai.band_defense_civic(&copy, 0, &plan, &[space]), None);
+            assert_eq!(ai.band_defense_civic(&copy, 0, goal, &[space]), None);
         }
-        plan.strategy = GrandStrategy::Recovery;
-        assert_eq!(ai.band_defense_civic(&g, 0, &plan, &[space]), None);
-        plan.strategy = GrandStrategy::Conquest;
+        for urgent in [None, Some("mobilization"), Some("rapid_deployment")] {
+            assert_eq!(ai.band_defense_civic(&g, 0, urgent, &[space]), None);
+        }
         ai.set_rival_rules_frozen();
-        assert_eq!(ai.band_defense_civic(&g, 0, &plan, &[space]), None);
+        assert_eq!(ai.band_defense_civic(&g, 0, goal, &[space]), None);
     }
 
     #[test]
