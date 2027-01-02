@@ -9539,6 +9539,10 @@ pub struct AdvancedAi {
     vanguard_holds_the_opening: bool,
     /// A named Workshop rival uses the same sea opening as its simulated seat.
     workshop_sea_opening: bool,
+    /// `titles-follow-the-plan-through-war`: at a large league table a seat at war
+    /// gives its Governor titles in the order of its victory, not to Victor first. See
+    /// `advanced/titles_follow_the_plan_through_war.rs`.
+    titles_follow_the_plan_through_war: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -9992,9 +9996,13 @@ mod stalled_spreader;
 /// `advanced/stalled_surge_takes_the_peace.rs`.
 mod stalled_surge_takes_the_peace;
 mod standing_production;
+
 /// `statue-outranks-the-lost-race`: see
 /// `advanced/statue_outranks_the_lost_race.rs`.
 mod statue_outranks_the_lost_race;
+/// `titles-follow-the-plan-through-war`: a seat at war keeps its Governor titles on the
+/// governors that pay.
+mod titles_follow_the_plan_through_war;
 
 /// `racer-keeps-the-spies`: see `advanced/racer_keeps_the_spies.rs`.
 mod racer_keeps_the_spies;
@@ -12177,6 +12185,7 @@ impl AdvancedAi {
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,
             world_religion_condemns_the_faith_2: false,
+            titles_follow_the_plan_through_war: false,
             ..Default::default()
         }
     }
