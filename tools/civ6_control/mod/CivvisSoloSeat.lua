@@ -1002,8 +1002,8 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		-- the seat without a technology or a civic asks for itself (`leftOpen`). So does a
 		-- civic that was finished: the game lets the seat change its cards on that turn.
 		--
-		-- Nor can it choose where nothing is left. Civ VI's own AI dedicates a new age just
-		-- before the rival's turn opens: on turn 145 all nine had theirs, and eight of them
+		-- Nor can it choose where nothing is left. Civ VI makes a rival's Dedications just
+		-- before its turn opens (CivvisSolo.sql): on turn 145 all nine had theirs, and eight
 		-- looked again for nothing, 10 s of that round (2027-01-02).
 		local NOW = { titles = true, beliefs = true, pantheon = true, dedication = true };
 		local function waits(player, early, key, value)
