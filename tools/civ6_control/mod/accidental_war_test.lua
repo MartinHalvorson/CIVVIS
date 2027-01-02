@@ -294,8 +294,7 @@ do
 	-- the pre-existing assault/sortie guard, a coastal raid, a nuclear
 	-- launch from a carrier or a silo, and the shared priority attack
 	-- and trade plunder check. tactical_commands_test.lua exercises both.
-	-- And the walk onto a plot the unit ahead is leaving (`followAtOnce`).
-	check("source_guards_every_attack_path", guards, 12)
+	check("source_guards_every_attack_path", guards, 11)
 end
 
 if failures > 0 then

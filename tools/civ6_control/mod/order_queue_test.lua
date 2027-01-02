@@ -2956,151 +2956,32 @@ do
 		check("heal the arriving Apostle once", ops(42), "UNITOPERATION_RELIGIOUS_HEAL")
 	end
 
-	-- In Single Player the whole column is asked to walk at once: Civ VI carries out one
-	-- request after the other. What the interface shows comes later.
+	-- Three in a column. Once all is done the second sets off, and in that same pass
+	-- the third must not take its plot for one that stays taken.
 	do
 		local config
 		for i = 1, 60 do
 			local name, value = debug.getupvalue(applyOrders, i)
 			if name == "cfg" then config = value; break end
 		end
-		local LAST = 1507340
+		local LAST, walk = 1507340, "UNITOPERATION_MOVE_TO"
 		withRivalTurn(config, function(mode)
-			local early, done = mode == "built-in", false
-			if early then CivvisSolo.allDone = function() return done end end
-			local function start(...)
-				done = false
-				column()
-				host.units[LAST] = {id = LAST, kind = "UNIT_ARCHER", x = 3, y = 5, moves = 2}
-				applyOrders(player, PID, 7, {...})
-				queue.drain(player, PID, 7)
-			end
-			local last = function() return row(LAST, "MOVE_TO", 4, 5) end
-			local walk = early and "UNITOPERATION_MOVE_TO" or ""
-			-- The orders may name the last one first.
-			start(last(), follow(), row(BEHIND, "FORTIFY"), lead())
-			check(mode .. " the second walks at once", ops(BEHIND), walk)
-			check(mode .. " and so does the third", ops(LAST), walk)
-			if early then
-				local order = {}
-				for _, op in ipairs(host.ops) do order[#order + 1] = op.id end
-				check("in the order of the column", table.concat(order, ","), AHEAD .. "," .. BEHIND .. "," .. LAST)
-				check("to the plots that are left", host.units[BEHIND].pendingX .. "," .. host.units[LAST].pendingX, "5,4")
-				-- The one ahead is shown to have left, the others not yet.
-				host.arrive(AHEAD); queue.drain(player, PID, 7)
-				check("nothing is asked twice", ops(BEHIND) .. ops(LAST), walk .. walk)
-				check("both are still awaited", queue.pending[BEHIND] ~= nil and queue.pending[LAST] ~= nil, true)
-				-- They arrive with no movement left. What follows still goes out.
-				host.units[BEHIND].moves, host.units[LAST].moves = 1, 1
-				host.arrive(BEHIND); host.arrive(LAST)
-				for _ = 1, 3 do queue.drain(player, PID, 7) end
-				check("the second fortifies where it arrived", ops(BEHIND), "UNITOPERATION_MOVE_TO,UNITOPERATION_FORTIFY")
-				check("and the queue is empty", queue.pendingCount() + queue.watching, 0)
-				check("with no refusal", queue.stats.refused, 0)
-
-				-- What follows is checked on the next pass, as behind every walk. Civ VI can
-				-- still show the walk as under way: then it is ended first.
-				start(lead(), follow(), row(BEHIND, "RANGE_ATTACK", 7, 5))
-				host.units[BEHIND].activity, host.allow_cancel = "operation", true
-				host.arrive(AHEAD); host.arrive(BEHIND)
-				check("its landing wakes only its own unit's orders", queue.noteUnitEvent(PID, PID, BEHIND), true)
-				queue.drain(player, PID, 7)
-				check("no shot while the walk was only just seen to land", ops(BEHIND), walk)
-				queue.drain(player, PID, 7)
-				check("the walk is ended first", #host.commands > 0 and host.commands[#host.commands].id, BEHIND)
-				check("then it shoots", ops(BEHIND), walk .. ",UNITOPERATION_RANGE_ATTACK")
-				host.allow_cancel = false
-
-				-- With nothing behind it, a landing is no reason to run the whole queue.
-				start(lead(), follow())
-				host.arrive(AHEAD); host.arrive(BEHIND)
-				check("a landing with nothing behind it wakes nobody", queue.noteUnitEvent(PID, PID, BEHIND), false)
-				queue.drain(player, PID, 7)
-				check("and is done on the next pass", queue.pending[BEHIND], nil)
-
-				-- More than it can walk this turn: that is cut to its reach, so it waits.
-				column(); host.units[BEHIND].x = 3
-				applyOrders(player, PID, 7, {lead(), follow()})
-				check("two plots with two moves left are asked for at once", ops(BEHIND), walk)
-				column(); host.units[BEHIND].x = 2
-				applyOrders(player, PID, 7, {lead(), follow()})
-				check("three are not", ops(BEHIND), "")
-
-				-- It ran out of movement on the way. The map can be behind, so that says
-				-- nothing until all is done. Then nobody waits for the rest of it.
-				start(lead(), follow())
-				host.arrive(AHEAD); host.units[BEHIND].moves = 0
-				for _ = 1, 4 do queue.drain(player, PID, 7) end
-				check("a unit shown without movement can still arrive", queue.pending[BEHIND] ~= nil, true)
-				done = true
-				for _ = 1, 2 do queue.drain(player, PID, 7) end
-				check("but not once all is done", queue.pending[BEHIND], nil)
-				check("nor is it asked again", ops(BEHIND), walk)
-
-				-- The one ahead leaves its formation first, so its walk is in the queue.
-				local can = UnitManager.CanStartCommand
-				UnitManager.CanStartCommand = function() return true end
-				start(row(AHEAD, "EXIT_FORMATION"), lead(), follow())
-				check("the one ahead walks when its turn comes", ops(AHEAD), walk)
-				check("and the second right behind it", ops(BEHIND), walk)
-				queue.drain(player, PID, 7)
-				check("once", ops(BEHIND), walk)
-				UnitManager.CanStartCommand = can
-
-				-- The second of three was not taken up. The third waits for it once more.
-				start(lead(), follow(), last(), row(LAST, "RANGE_ATTACK", 7, 5))
-				host.units[BEHIND].pendingX, host.units[LAST].pendingX = nil, nil
-				host.arrive(AHEAD); done = true
-				for _ = 1, 2 do queue.drain(player, PID, 7) end
-				check("the second is asked again", ops(BEHIND), walk .. "," .. walk)
-				check("the third is still there", queue.pending[LAST] ~= nil, true)
-				done = false; host.arrive(BEHIND)
-				queue.drain(player, PID, 7)
-				check("and walks behind it", ops(LAST), walk .. "," .. walk)
-				host.arrive(LAST)
-				for _ = 1, 2 do queue.drain(player, PID, 7) end
-				check("to shoot from there", ops(LAST), walk .. "," .. walk .. ",UNITOPERATION_RANGE_ATTACK")
-
-				-- A walk that Civ VI did not take up is asked for again once all is done.
-				start(lead(), follow())
-				host.units[BEHIND].pendingX = nil
-				host.arrive(AHEAD); queue.drain(player, PID, 7)
-				check("it gets time to show", ops(BEHIND), walk)
-				done = true
-				for _ = 1, 2 do queue.drain(player, PID, 7) end
-				check("then it is asked again", ops(BEHIND), walk .. "," .. walk)
-				host.arrive(BEHIND); queue.drain(player, PID, 7)
-				check("and lands", queue.pendingCount() + queue.watching, 0)
-
-				-- The one ahead did not leave: nobody waits for it once all is done.
-				start(lead(), follow())
-				done = true
-				for _ = 1, 3 do queue.drain(player, PID, 7) end
-				check("a plot that stays taken ends the wait", queue.pending[BEHIND], nil)
-				check("by its name", queue.stats.refusals.queue_move_departure_not_clear, 1)
-				check("with one request in all", ops(BEHIND), walk)
-			end
-			-- Nor does a walk go out at once that would start a war.
-			if early then
-				local ledger
-				for i = 1, 60 do
-					local name, value = debug.getupvalue(queue.followAtOnce, i)
-					if name == "CivvisLedger" then ledger = value end
-				end
-				ledger = ledger or CivvisLedger
-				local asks = ledger.warStarters
-				ledger.warStarters = function(_, x) return x == 5 and { 4 } or nil end
-				start(lead(), follow())
-				check("a walk that starts a war is not asked for", ops(BEHIND), "")
-				check("the one ahead walks", ops(AHEAD), walk)
-				ledger.warStarters = asks
-			end
-			-- Nobody walks onto a plot that no accepted walk leaves.
-			host.refuse[AHEAD] = nil
-			column(); host.refuse[AHEAD] = { UNITOPERATION_MOVE_TO = true }
-			applyOrders(player, PID, 7, {lead(), follow()})
-			check(mode .. " no walk behind one that was refused", ops(BEHIND), "")
-			host.refuse[AHEAD] = nil
+			if mode ~= "built-in" then return end
+			local done = false
+			CivvisSolo.allDone = function() return done end
+			column()
+			host.units[LAST] = {id = LAST, kind = "UNIT_ARCHER", x = 3, y = 5, moves = 2}
+			applyOrders(player, PID, 7, {lead(), follow(), row(LAST, "MOVE_TO", 4, 5), row(LAST, "RANGE_ATTACK", 7, 5)})
+			host.arrive(AHEAD); done = true
+			queue.drain(player, PID, 7)
+			check("the second of three sets off", ops(BEHIND), walk)
+			check("the third waits for it", queue.pending[LAST] ~= nil, true)
+			done = false; host.arrive(BEHIND)
+			queue.drain(player, PID, 7)
+			check("and walks behind it", ops(LAST), walk)
+			host.arrive(LAST)
+			for _ = 1, 2 do queue.drain(player, PID, 7) end
+			check("to shoot from there", ops(LAST), walk .. ",UNITOPERATION_RANGE_ATTACK")
 		end)
 	end
 
@@ -3680,9 +3561,6 @@ do
 			if name == "cfg" then config = value; break end
 		end
 		local oldTurn = Game.GetCurrentGameTurn
-		-- As if the built-in engine had not asked for the walk at once (above).
-		local atOnce = queue.followAtOnce
-		queue.followAtOnce = function() end
 		withRivalTurn(config, function(mode)
 			local function start(archer)
 				Game.GetCurrentGameTurn = function() return 7 end
@@ -3783,7 +3661,6 @@ do
 				UI.HasSentTurnComplete = oldSent
 			end
 		end)
-		queue.followAtOnce = atOnce
 		Game.GetCurrentGameTurn = oldTurn
 	end
 
@@ -4161,9 +4038,7 @@ do
 		check(mode .. " crosses in one request", ops(HURT), MOVE)
 		for _, problem in ipairs({"revised", "late", "detour", "departing", "held", "healthy"}) do
 			withdrawal(problem)
-			-- The first plot is being left: the built-in engine asks for that leg at once.
-			check(mode .. " keeps column check " .. problem, ops(HURT),
-				problem == "departing" and mode == "built-in" and MOVE or "")
+			check(mode .. " keeps column check " .. problem, ops(HURT), "")
 		end
 	end)
 	-- Same game t77. A Horseman is behind an Archer and can stop
