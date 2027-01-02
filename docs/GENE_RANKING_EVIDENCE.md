@@ -150,6 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `banks-before-projects` | off (unmeasured) | Opt-in gene `banks-before-projects`: in a league game a Stock Exchange, a Bank or a Water Mill comes before a project that can be repeated; see `advanced/banks_before_projects.rs`. | 1 \| 1 |
 | `culture-theaters-lead-the-campuses` | off (unmeasured) | Opt-in gene `culture-theaters-lead-the-campuses`: a planning Culture seat's Theater Squares wait for no Campus; see `advanced/culture_theater_first.rs`. | 1 \| 1 |
 | `idle-patrols-rest` | off (unmeasured) | Opt-in gene `idle-patrols-rest`: a soldier with nothing to do rests ten turns at its post. | 1 \| 1 |
 | `industry-races-from-the-start` | off (unmeasured) | Opt-in gene `industry-races-from-the-start`: at a large table without Barbarians ProdMaxxer plays for Science from turn 1, not turn 75; see `advanced/production_first.rs`. | 1 \| 1 |

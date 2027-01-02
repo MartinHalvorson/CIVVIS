@@ -890,6 +890,7 @@ impl AdvancedAi {
         self.keep_the_opening_builds(g, pid, plan, &before);
         self.finish_what_was_begun(g, pid, plan, &mut before);
         self.keep_the_lane_builds(g, pid, plan, &mut before);
+        self.build_before_the_projects(g, pid, plan);
         self.guard_the_cities(g, pid, plan);
         self.hand_queues_to_the_defense(g, pid, plan, &war, &before, continents_shooter);
         if early_prod_hook {

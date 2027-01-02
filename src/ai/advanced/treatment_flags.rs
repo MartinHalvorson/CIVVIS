@@ -209,6 +209,10 @@ impl AdvancedAi {
         /// forecast fails only by a Governor's 8 is held by the Governor CIVVIS can send, and
         /// it goes at once; see `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
+        /// Opt-in gene `banks-before-projects`: in a league game a Stock Exchange,
+        /// a Bank or a Water Mill comes before a project that can be repeated;
+        /// see `advanced/banks_before_projects.rs`.
+        banks_before_projects => enable_banks_before_projects, disable_banks_before_projects;
         // ---- append: c-d --------------------------------------------
         /// Opt-in gene `culture-theaters-lead-the-campuses`: a planning Culture
         /// seat's Theater Squares wait for no Campus; see

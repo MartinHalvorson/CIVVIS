@@ -41,6 +41,7 @@ mod assessment;
 mod attack_goes_once_a_turn;
 /// `banked-settler-resumes`: see `advanced/banked_settler_resumes.rs`.
 mod banked_settler_resumes;
+mod banks_before_projects;
 /// `besieged-capital-holds-the-chest`: see
 /// `advanced/besieged_capital_holds_the_chest.rs`.
 mod besieged_capital_holds_the_chest;
@@ -4874,6 +4875,10 @@ pub struct AdvancedAi {
     /// building branches stand down, so the Gold is kept for the war. See
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
+    /// `banks-before-projects`: in a league game a Stock Exchange, a Bank or a
+    /// Water Mill comes before a project that can be repeated. See
+    /// `advanced/banks_before_projects.rs`.
+    banks_before_projects: bool,
     // ---- append: c-d ------------------------------------------------
     /// SiegeTheDay's own plan, set by [`AdvancedAi::conquer_to_the_end`] and by no
     /// gene: conquest to the last turn, and no friendship or alliance with a rival
@@ -12095,6 +12100,7 @@ impl AdvancedAi {
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
+            banks_before_projects: false,
             // ---- append: c-d ----------------------------------------
             culture_theaters_lead_the_campuses: false,
             congress_results: BTreeMap::new(),
@@ -23213,7 +23219,16 @@ impl AdvancedAi {
                     Self::building_adjacency_yields(g, city, spec),
                     plan.strategy,
                 ) * 42.0;
+                // See `banks_before_projects`.
+                let route_gold = self.yield_value(
+                    Yields {
+                        gold: self.counted_route_gold(g, pid, cid, spec),
+                        ..Yields::default()
+                    },
+                    plan.strategy,
+                ) * 42.0;
                 self.yield_value(spec.yields, plan.strategy) * 42.0
+                    + route_gold
                     + adjacency_yields
                     + power_unlock
                     + powered_now

@@ -3688,6 +3688,11 @@ pub const GENES: &[Gene] = &[
     // Builders and Traders bought into the besieged capital. See
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
+    // 95 filmed seats: a Stock Exchange added 34 Gold a turn for 165 Production,
+    // and 13% of our Commercial Hubs held one on turn 125 while a fifth of our
+    // Production went into repeatable projects. Opt-in; see
+    // `advanced/banks_before_projects.rs`.
+    Gene { tag: "banks-before-projects", field: "banks_before_projects", kind: Kind::OptIn, enable: AdvancedAi::enable_banks_before_projects, disable: AdvancedAi::disable_banks_before_projects },
     // ---- append: c-d ------------------------------------------------
     // Culture loop (2027-01-02): without version two's Campus balance the Culture seat won
     // 172 for 151 of 300 at Prince and 136 for 118 at King, at the price of its early
