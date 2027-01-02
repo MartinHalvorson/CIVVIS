@@ -7282,7 +7282,11 @@ computer showed 17 to 28 pictures a second then, on the cores the engine wanted 
 
 A walk ordered by hand at turn 60, seen from the order until the camera rests, map at 16 tiles across (means of 12 to 14 orders):
 
-ORDERS
+| | pictures a second | now | the map's script for each order | now | order to answer drawn | now |
+|---|---:|---:|---:|---:|---:|---:|
+| four slow cores, two games each | 28, 28 | 41, 43 | 218, 220 ms | 103, 112 | 74, 70 ms | 80, 79 |
+| two slow cores | 28 | 43 | 212 | 122 | 66 | 81 |
+| M5 Pro | 35 | 58 | 89 | 38 | 10 | 13 |
 
 The answer comes a little later, as it paints the whole way, and the picture after it at once. Painted whole at the same place of
 the camera, the map differs in the shade of the grid alone: its lines are drawn by the batch, and one that two batches share is
