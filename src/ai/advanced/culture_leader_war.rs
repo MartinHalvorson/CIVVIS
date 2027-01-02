@@ -301,19 +301,22 @@ impl AdvancedAi {
         peers >= 5
     }
 
-    /// Withhold a pact from a rival whose race CIVVIS is answering.
-    /// An alliance also grants Open Borders for its full term.
-    pub(super) fn culture_leader_bars_pact(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        let large_nobarb_bbg_bar = self.large_no_barbarians_planning_game(g)
+    pub(super) fn early_bbg_culture_pact_threat(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        self.large_no_barbarians_planning_game(g)
             && g.base_ruleset.uses_bbg()
             && g.world_era >= EARLY_CULTURE_ERA
             && g.foreign_tourists(rival) >= EARLY_CULTURE_TOURISTS
-            && self.is_culture_threat_at(g, pid, rival, EARLY_CULTURE_PRESSURE);
+            && self.is_culture_threat_at(g, pid, rival, EARLY_CULTURE_PRESSURE)
+    }
+
+    /// Withhold a pact from a rival whose race CIVVIS is answering.
+    /// An alliance also grants Open Borders for its full term.
+    pub(super) fn culture_leader_bars_pact(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.a_person_runs_away(g, pid, rival)
             || self.space_race_bars_pact(g, pid, rival)
             || (g.foreign_tourists(rival) > 0 && self.answers_the_culture_race_of(g, pid, rival))
             || (g.base_ruleset.uses_bbg() && self.is_culture_open_borders_threat(g, pid, rival))
-            || large_nobarb_bbg_bar
+            || self.early_bbg_culture_pact_threat(g, pid, rival)
             || self.runaway_culture_trade_threat(g, pid, rival)
     }
 

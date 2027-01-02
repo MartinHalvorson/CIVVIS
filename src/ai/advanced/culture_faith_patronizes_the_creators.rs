@@ -49,6 +49,83 @@ const CULTURE_PATRONAGE_RESERVE: f64 = 100.0;
 const CULTURE_PATRONAGE_BAND_RESERVE: f64 = 700.0;
 
 impl AdvancedAi {
+    /// Germany had 180 of 210 points and earned eight per turn. A rival
+    /// could earn Poe in two turns and Sweden took him on the next one
+    /// (Series 5 Game 15, turn 116). Public point totals are anonymous.
+    /// Rome was only three turns from a free claim. Paying there would
+    /// also have left too little Faith for its later Scientist.
+    pub fn contests_writer(&self, g: &Game, pid: usize, price: f64, cost: f64, rate: f64) -> bool {
+        let kind = "writer";
+        let player = &g.players[pid];
+        if !self.culture_reads_the_engine_clock
+            || !self.large_no_barbarians_planning_game(g)
+            || !g.base_ruleset.uses_bbg()
+            || !g.victory_conditions.culture
+            || player.religion.is_some()
+            || matches!(
+                self.active_victory_target(g),
+                Some(VictoryTarget::Religion | VictoryTarget::Culture)
+            )
+            || !price.is_finite()
+            || price <= 0.0
+            || player.faith < price + CULTURE_PATRONAGE_RESERVE
+            || !rate.is_finite()
+            || rate < 0.0
+            || !cost.is_finite()
+            || cost <= 0.0
+        {
+            return false;
+        }
+        // Require an actual vacancy. A building under construction is too
+        // uncertain to spend a different victory plan's Faith on.
+        if !player
+            .live_open_great_work_slots
+            .as_ref()
+            .is_some_and(|slots| slots.contains("writing"))
+            || g.live_great_person_offer_individual(pid, kind).is_none()
+            || !g.great_person_class_offered_now(pid, kind)
+            || g.live_great_person_offer_passed(pid, kind)
+            || !g.great_person_class_earnable(pid, kind)
+            || !g.can_activate_current_great_person(pid, kind)
+        {
+            return false;
+        }
+        let Some(&ours) = player.gpp.get(kind) else {
+            return false;
+        };
+        let Some(rivals) = player
+            .live_great_person_rival_points
+            .as_ref()
+            .and_then(|r| r.get(kind))
+        else {
+            return false;
+        };
+        // Save Faith for the primary strategy when a free Writer is
+        // close. Only bid for a claim a rival can reach within two turns
+        // when even three turns of our own income would fall short.
+        if ours + 3.0 * rate >= cost
+            || !rivals
+                .iter()
+                .any(|&[points, gain]| points + 2.0 * gain >= cost)
+        {
+            return false;
+        }
+        // Only a player close to setting the tourist target can raise it.
+        // Require both the domestic lead and the existing early pact warning.
+        let domestic = g.domestic_tourists(pid);
+        g.players.iter().any(|rival| {
+            let id = rival.id;
+            g.observed_culture_target(id).is_some_and(|target| {
+                let bar = target - 1;
+                bar >= super::culture_strategy::CULTURE_THREAT_MIN_TOURISTS
+                    && 4 * domestic >= 3 * bar
+                    && g.domestic_tourists(id) > bar
+                    && !g.shares_the_win(pid, id)
+                    && self.early_bbg_culture_pact_threat(g, pid, id)
+            })
+        })
+    }
+
     /// The Faith a Culture seat keeps before patronizing a creator.
     pub(super) fn culture_patronage_reserve(g: &Game, pid: usize) -> f64 {
         let civics = &g.players[pid].civics;
