@@ -334,3 +334,107 @@ fn wartime_fallback_keeps_the_capital_safe_and_needs_a_visible_supported_capture
         );
     }
 }
+
+fn exposed_opening() -> (Game, AdvancedAi, u32) {
+    use std::sync::Arc;
+    let (mut g, ai, cid, [_, gun, second]) = native_frontier_approach();
+    g.remove_unit(gun);
+    g.remove_unit(second);
+    g.spawn_test_unit("warrior", 1, (15, 4));
+    g.spawn_test_unit("warrior", 1, (16, 4));
+    g.players[1]
+        .observed_diplomatic_state
+        .insert(0, "UNFRIENDLY".into());
+    g.players[0].gold = 102.0;
+    let offers = Arc::make_mut(&mut g.host_purchasable)
+        .get_mut(&cid)
+        .unwrap();
+    offers.insert(
+        "unit:warrior".into(),
+        crate::game::HostPurchaseEntry {
+            gold: Some(80.0),
+            faith: None,
+        },
+    );
+    let builds = Arc::make_mut(&mut g.host_buildable).entry(cid).or_default();
+    for (name, turns) in [("warrior", 15.0), ("archer", 22.0)] {
+        let key = Game::production_block_key(&Item::Unit {
+            unit: Name::new(name),
+        });
+        builds.insert(
+            key,
+            crate::game::HostMenuEntry {
+                cost: None,
+                turns: Some(turns),
+            },
+        );
+    }
+    (g, ai, cid)
+}
+
+#[test]
+fn the_empty_opening_frontier_can_buy_a_real_guard_before_a_slow_queue() {
+    let (mut g, mut ai, cid) = exposed_opening();
+    g.units.values_mut().find(|u| u.pos == (16, 4)).unwrap().hp = 58;
+    let queue = g.cities[&cid].queue.clone();
+    assert!(ai.threatened_city_defender_purchase(&mut g, 0, None));
+    assert_eq!(bought_kinds(&g, cid), ["warrior"]);
+    assert_eq!(g.players[0].gold, 22.0);
+    assert_eq!(g.cities[&cid].queue, queue);
+    assert!(ai.defender_purchase_on_cooldown(&g, cid));
+}
+
+#[test]
+fn no_opening_spend_without_a_visible_column_a_free_post_and_slow_quotes() {
+    use std::sync::Arc;
+    let (g, mut ai, cid) = exposed_opening();
+    let mut check = |mut game: Game| {
+        let gold = game.players[0].gold;
+        assert!(!ai.threatened_city_defender_purchase(&mut game, 0, None));
+        assert_eq!(game.players[0].gold, gold);
+    };
+    let mut fog = g.clone();
+    Arc::make_mut(&mut fog.host_observed).remove(&(16, 4));
+    check(fog);
+    let mut wounded = g.clone();
+    wounded
+        .units
+        .values_mut()
+        .find(|u| u.pos == (16, 4))
+        .unwrap()
+        .hp = 49;
+    check(wounded);
+    let mut outclassed = g.clone();
+    outclassed
+        .units
+        .values_mut()
+        .find(|u| u.pos == (16, 4))
+        .unwrap()
+        .kind = crate::name!("swordsman");
+    check(outclassed);
+    let mut treaty = g.clone();
+    treaty.peace_treaties.insert((0, 1), g.turn + 1);
+    check(treaty);
+    let mut near = g.clone();
+    near.spawn_test_unit("warrior", 0, (11, 4));
+    check(near);
+    let mut poor = g.clone();
+    poor.players[0].gold = 79.0;
+    check(poor);
+    let mut walled = g.clone();
+    Arc::make_mut(&mut walled.observed_city_max_wall_hp).insert(cid, 100);
+    check(walled);
+    for turns in [None, Some(3.0), Some(f64::NAN)] {
+        let mut quick = g.clone();
+        let key = Game::production_block_key(&Item::Unit {
+            unit: crate::name!("warrior"),
+        });
+        Arc::make_mut(&mut quick.host_buildable)
+            .get_mut(&cid)
+            .unwrap()
+            .get_mut(&key)
+            .unwrap()
+            .turns = turns;
+        check(quick);
+    }
+}
