@@ -252,7 +252,11 @@ impl Game {
         if player.is_minor {
             return None;
         }
-        let row = RouteTrait::of_civ(&player.civ)?;
+        let Some(row) = RouteTrait::of_civ(&player.civ) else {
+            return self
+                .exp_perk(pid, crate::game::exp_perks::EMBASSY)
+                .then_some(RouteTrait::GrandEmbassy);
+        };
         let Some((leader, by_default)) = row.leader() else {
             return Some(row);
         };

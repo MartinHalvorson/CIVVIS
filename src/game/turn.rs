@@ -577,6 +577,7 @@ impl Game {
         }
         self.settle_gold_budget(pid, gold);
         self.players[pid].faith += faith;
+        self.exp_send_prophet(pid);
         self.study_with_science(pid, sci);
         self.finish_paid_technology(pid);
         self.study_with_culture(pid, cul);

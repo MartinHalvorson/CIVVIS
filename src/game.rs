@@ -4,6 +4,7 @@ use serde::ser::SerializeMap;
 mod army_sums;
 mod duel_deals;
 #[cfg(test)]
+pub mod exp_perks;
 mod favor_migration_tests;
 mod host_policy_windows;
 pub use duel_deals::DuelTrades;
