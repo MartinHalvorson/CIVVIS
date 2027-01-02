@@ -155,6 +155,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `industry-races-from-the-start` | off (unmeasured) | Opt-in gene `industry-races-from-the-start`: at a large table without Barbarians ProdMaxxer plays for Science from turn 1, not turn 75; see `advanced/production_first.rs`. | 1 \| 1 |
 | `no-city-limit-2` | off (unmeasured) | Opt-in gene `no-city-limit-2`: settle past the plan's target by per-city Settler payback, mode horizon, and Amenity margin; see `advanced/no_city_limit.rs`. | 1 \| 2 |
 | `runaway-rival-denial` | off (unmeasured) | Opt-in gene `runaway-rival-denial`: tracks the 10-turn public Tourism-gap slope and Space Race ETA to embargo closing rivals, buy emergency Culture buildings, and preposition Spaceport Spies; see `advanced/runaway_rival_denial.rs`. | 1 \| 1 |
+| `timed-turn-orders` | off (unmeasured) | Opt-in gene `timed-turn-orders`: compress visible multi-step walks into `MoveTo`, collapse redundant policy card edits, cast World Congress ballots inside the frame, and schedule combat and key decisions ahead of routine orders; see `advanced/timed_turn_orders.rs`. | 1 \| 1 |
 
 ## Removed from the code
 
