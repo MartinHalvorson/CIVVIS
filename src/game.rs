@@ -571,6 +571,9 @@ mod experience;
 mod government_legacies;
 mod great_people;
 mod growth;
+/// A game as a turn that is kept holds it. See `game/kept.rs`.
+mod kept;
+pub use kept::KeptGame;
 mod hidden_future_tree;
 mod notes;
 mod policy_ledger;
