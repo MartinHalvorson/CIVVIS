@@ -535,6 +535,8 @@ fn main() {
         "--time-clocks",
         "--brief",
         "--tell",
+        "--price",
+        "--ours-civ",
     ];
     let (pairs, remainder) = args[1..].as_chunks::<2>();
     assert!(remainder.is_empty(), "every option needs a value");
@@ -573,6 +575,11 @@ fn main() {
     let brief = option(&args, "--brief", "no") == "yes";
     // What the last holdouts against a faith thought, on standard error.
     let tell = option(&args, "--tell", "no") == "yes";
+    // Trial only: see `civvis::game::TRIAL_PRICE`.
+    let price: u8 = number(&args, "--price", "0");
+    civvis::game::TRIAL_PRICE.store(price, std::sync::atomic::Ordering::Relaxed);
+    // Trial only: the civilization the seat named `ours` plays; the others are dealt.
+    let ours_civ = option(&args, "--ours-civ", "");
     assert!(games > 0 && jobs > 0 && every > 0 && players >= 2);
     assert!(
         matches!(field.as_str(), "site" | "screen" | "roster"),
@@ -634,6 +641,15 @@ fn main() {
                 options.handicap_exempt = (0..players).collect();
                 options.barbarian_difficulty.clone_from(&difficulty);
                 options.fixed_barbarian_level = true;
+                if !ours_civ.is_empty() {
+                    if let Some(place) = plan.tables[&seed]
+                        .iter()
+                        .position(|label| label == "ours")
+                    {
+                        options.civs = vec![String::new(); place];
+                        options.civs.push(ours_civ.clone());
+                    }
+                }
                 for (seat, label) in plan.tables[&seed].iter().enumerate() {
                     let agent = &plan.agents[label];
                     if agent.level() > 0 {
@@ -788,7 +804,21 @@ fn main() {
             }
         }
         let mut faith_trace: Vec<Value> = Vec::new();
+        let mut culture_road: Vec<Value> = Vec::new();
+        let mut road_turn = 0;
+        // Trial only: the seat named `ours`, which the price is paid to and whose road is
+        // logged. A roster's majors are the first seats of the game.
+        if let Some(plan) = &roster {
+            game.trial_seat = plan.tables[&seed].iter().position(|label| label == "ours");
+        }
         while game.winner.is_none() && game.turn <= game.max_turns {
+            if road_turn != game.turn && game.turn.is_multiple_of(10) {
+                road_turn = game.turn;
+                if let Some(pid) = game.trial_seat() {
+                    assert!(majors.contains(&pid), "the seat named `ours` is a major");
+                    culture_road.push(json!([game.turn, game.trial_culture_road(pid)]));
+                }
+            }
             if faith_turn != Some(game.turn) {
                 faith_turn = Some(game.turn);
                 told.clear();
@@ -928,6 +958,7 @@ fn main() {
             "victory": game.victory_type,
             "alive": majors.iter().map(|&pid| game.players[pid].alive).collect::<Vec<_>>(),
             "pulse": pulse, "samples": samples, "holdouts": faith_trace,
+            "culture_road": culture_road,
             "condemned": majors.iter().map(|&pid| game.players[pid].counters.iter()
                 .filter(|(name, _)| name.starts_with("condemned:"))
                 .map(|(_, n)| *n).sum::<i64>()).collect::<Vec<_>>(),

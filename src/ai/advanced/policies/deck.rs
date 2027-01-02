@@ -428,6 +428,41 @@ impl AdvancedAi {
         self.repair_the_amenities(g, now, &mut deck);
         self.slot_the_held_art(g, now, &mut deck);
         self.add_the_cards_of_the_age(g, now, &mut deck);
+        // Trial only (`TRIAL_PRICE` 9): the seat named `ours` wants the creators' cards
+        // in its Wildcard seats, the ones that pay most points first.
+        if g.trial_pays(now.pid, 9) {
+            let cities_with = |family: Name| {
+                now.cities
+                    .iter()
+                    .filter(|cid| {
+                        g.cities[*cid]
+                            .buildings
+                            .iter()
+                            .any(|building| g.building_is_family(*building, family))
+                    })
+                    .count() as f64
+            };
+            let mut pays: Vec<(f64, &'static str)> = vec![
+                (
+                    4.0 + 4.0 * cities_with(crate::name!("broadcast_center")),
+                    "symphonies",
+                ),
+                (2.0 + 2.0 * cities_with(crate::name!("art_museum")), "frescoes"),
+                (2.0, "literary_tradition"),
+            ];
+            pays.retain(|(_, card)| {
+                let card = Name::new(card);
+                g.players[now.pid].policies.contains(&card) || g.policy_available(now.pid, card)
+            });
+            pays.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let seats = g.gov_slots(now.pid).wildcard.max(0) as usize;
+            for card in ["symphonies", "frescoes", "literary_tradition"] {
+                deck.leave_out(card);
+            }
+            for (_, card) in pays.iter().take(seats).rev() {
+                deck.lead_with(*card);
+            }
+        }
         self.answer_the_races(g, now, &mut deck);
         deck.builder = self.builder_charge_window_card(g, now.pid);
         if let Some(card) = deck.builder {

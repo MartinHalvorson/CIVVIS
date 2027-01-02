@@ -1680,6 +1680,40 @@ impl Game {
         for (kind, amount) in earn_extra.iter_mut() {
             *amount *= empire_multiplier(kind);
         }
+        // Trial only (`TRIAL_PRICE` 6): the seat named `ours` earns what Literary Tradition,
+        // Frescoes and Symphonies pay, from their civics on, without slotting them.
+        // (`TRIAL_PRICE` 7): twice the points for Artists, Musicians and Writers.
+        if self.trial_pays(pid, 6) {
+            let holds = |civic: Name| player.civics.contains(&civic);
+            let count = |family: Name| {
+                self.player_city_ids(pid)
+                    .iter()
+                    .filter(|cid| {
+                        self.cities[*cid]
+                            .buildings
+                            .iter()
+                            .any(|building| self.building_is_family(*building, family))
+                    })
+                    .count() as f64
+            };
+            if holds(crate::name!("drama_poetry")) {
+                earn_slots[8] += 2.0;
+                earn_present[8] = true;
+            }
+            if holds(crate::name!("humanism")) {
+                earn_slots[1] += 2.0 + 2.0 * count(crate::name!("art_museum"));
+                earn_present[1] = true;
+            }
+            if holds(crate::name!("opera_ballet")) {
+                earn_slots[5] += 4.0 + 4.0 * count(crate::name!("broadcast_center"));
+                earn_present[5] = true;
+            }
+        }
+        if self.trial_pays(pid, 7) {
+            for slot in [1, 5, 8] {
+                earn_slots[slot] *= 2.0;
+            }
+        }
         (earn_slots, earn_present, earn_extra)
     }
 

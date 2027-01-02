@@ -151,6 +151,13 @@ impl AdvancedAi {
         } else {
             base_reserve
         };
+        // Trial only (`TRIAL_PRICE` 12): the seat named `ours` keeps 100 Faith and no
+        // more before it patronizes a creator, whatever its religion and its band bank.
+        let reserve = if g.trial_pays(pid, 12) {
+            CULTURE_PATRONAGE_RESERVE
+        } else {
+            reserve
+        };
         let mut bought: Vec<&str> = Vec::new();
         loop {
             let bank = g.players[pid].faith;

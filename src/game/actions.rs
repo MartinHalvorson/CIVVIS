@@ -2625,6 +2625,24 @@ impl Game {
         let visitors = self.visiting_tourists_from(pid, host, per_visitor);
         self.add_targeted_tourism(pid, host, tourism);
         let drawn = self.visiting_tourists_from(pid, host, per_visitor) - visitors;
+        // Trial only: what the concerts of the seat named `ours` came to, for its log.
+        if self.trial_seat() == Some(pid) {
+            let at_war = self.is_at_war(pid, host);
+            let counters = &mut self.players[pid].counters;
+            for (key, add) in [
+                ("trial_concerts".to_string(), 1),
+                ("trial_concert_tourism".to_string(), tourism as i64),
+                ("trial_concert_venue".to_string(), venue_tourism as i64),
+                ("trial_concert_drawn".to_string(), drawn),
+                ("trial_concert_broke_up".to_string(), i64::from(retires)),
+                ("trial_concert_at_war".to_string(), i64::from(at_war)),
+                (format!("trial_concert_played_at:{effective_level}"), 1),
+                (format!("trial_concert_band_level:{}", band.level), 1),
+                (format!("trial_concert_tier:{tier}"), 1),
+            ] {
+                *counters.entry(key).or_insert(0) += add;
+            }
+        }
         self.players[pid].counters.insert(
             format!("rock_concert:{uid}:{},{}", position.0, position.1),
             1,

@@ -300,6 +300,8 @@ impl<'a> Table<'a> {
         // carry (`CivvisWcJoinCast`, `DvJoinCast`). See `host_joiners`.
         world.congress_host_joiners =
             host_joiners(profile.players, |index| self.rival_chair(index).is_some());
+        // Trial only (`--price`): the first measured seat is the trial seat.
+        world.trial_seat = (0..profile.players).find(|&index| self.rival_chair(index).is_none());
         // `--no-measured-pacts`: see `MEASURED_PACTS_OFF`.
         if MEASURED_PACTS_OFF.get().is_some() {
             world.seats_without_pacts = (0..profile.players)
