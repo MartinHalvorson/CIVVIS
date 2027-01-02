@@ -4111,6 +4111,8 @@ const responsiveTypeSizeObserver = typeof ResizeObserver === "function"
       paintMapOnceAfter(() => {
         for (const entry of entries) {
           const root = entry.target, {width, height} = entry.contentRect;
+          // Put away: nothing of it shows, and it comes back as it was.
+          if (!width && !height) continue;
           const asWide = responsiveTypeWidths.get(root) === width;
           responsiveTypeWidths.set(root, width);
           syncResponsiveTypeBox(root, width, height);
@@ -31046,17 +31048,19 @@ function openCityScreen(id) {
   if (id !== undefined) cityScreenId = id;
   if (cityScreenId === null) return;
   // A city is worked on over the map, so the screens that cover it close.
-  if (arriving) closeScreens("cityscreen");
-  document.getElementById("cityscreen").classList.add("open");
-  if (arriving) bringToFront("cityscreen");
-  document.body.classList.add("city-open");
+  if (arriving) { closeScreens("cityscreen"); bringToFront("cityscreen"); }
   const city = state && state.cities.find(candidate =>
     candidate.id === cityScreenId && cityCanBeRead(candidate));
   if (city && arriving) {
     selCity = city;
+    // Where the open map's middle is, is read off the page: before the page is
+    // changed, or it is laid out for that alone.
+    centerOn(city.pos);
     if (sel) { sel = null; clearUnitIntel(); drawUbar(); }
-    centerOn(city.pos); draw();
   }
+  document.getElementById("cityscreen").classList.add("open");
+  document.body.classList.add("city-open");
+  if (city && arriving) gpuNeedsSettledPaint = true;    // the next frame paints its tiles, with the panel
   drawCityScreen();
 }
 function closeCityScreen() {
@@ -31627,6 +31631,14 @@ function cityBuildRow({glyph, name, note, cost, onclick, title, current}) {
     (note ? ` <span class="build-note">${note}</span>` : "") + `</span> ` +
     `<span class="build-cost">${cost}</span></${onclick ? "button" : "div"}>`;
 }
+// An open city is drawn again with every state, and once more when the engine has
+// said what the money is short for: mostly the same words, which stay as they are,
+// with their sizes, the place in the list and the button the keyboard is on.
+function writeWhereNew(element, markup) {
+  if (element.saysNow === markup) return false;
+  element.innerHTML = element.saysNow = markup;
+  return true;
+}
 function drawCityScreen() {
   if (!cityScreenOpen()) return;
   if (!state || SPEC) { closeCityScreen(); return; }
@@ -31759,9 +31771,9 @@ function drawCityScreen() {
         `</div>`;
     }
   }
-  document.getElementById("cityscreen-dossier").innerHTML = dossier;
+  writeWhereNew(document.getElementById("cityscreen-dossier"), dossier);
   if (rival) {
-    document.getElementById("cityscreen-build").innerHTML =
+    writeWhereNew(document.getElementById("cityscreen-build"),
       `<div class="build-head"><div class="build-title">${escapeAttr(
         titleCase(state.players[city.owner]?.civ || "Rival"))} city</div></div>` +
       `<div class="build-scroll"><div class="city-group"><div class="city-group-head">Producing ` +
@@ -31770,7 +31782,7 @@ function drawCityScreen() {
         `${current.unit ? "⚔" : prodGlyph(current)}</span>` +
         `<span class="build-text"><span class="build-name">${escapeAttr(itemPlainName(current))}</span>` +
         prog(banked, queueCost, "#d7b66a") + `</span></div>` : "") +
-      `</div><div class="empty-state">Open to you through your Access Level.</div></div>`;
+      `</div><div class="empty-state">Open to you through your Access Level.</div></div>`);
     return;
   }
 
@@ -31964,9 +31976,8 @@ function drawCityScreen() {
   // A repaint happens on every observation, and it must not throw the list
   // back to its top under a person who was reading the foot of it.
   const column = document.getElementById("cityscreen-build");
-  const scrolled = column.querySelector(".build-scroll")?.scrollTop || 0;
-  column.innerHTML = build;
-  if (scrolled) column.querySelector(".build-scroll").scrollTop = scrolled;
+  if (!writeWhereNew(column, build)) return;
+  if (cityBuildScrolled) column.querySelector(".build-scroll").scrollTop = cityBuildScrolled;
   // Whether the fold is open is the player's, and it has to outlive a repaint
   // too.
   const plots = column.querySelector(".city-plots");
@@ -31975,6 +31986,12 @@ function drawCityScreen() {
 // Shut on the first city screen of the session, and whatever the player last
 // chose after that.
 let cityPlotsOpen = false;
+// How far the list is scrolled, as it says itself: asked while the screen is
+// drawn, it had the page laid out in between.
+let cityBuildScrolled = 0;
+document.getElementById("cityscreen-build")?.addEventListener("scroll", event => {
+  if (event.target.isConnected) cityBuildScrolled = event.target.scrollTop;
+}, {capture:true, passive:true});
 
 // Civ 6's unit panel leads with the unit's name and the four numbers a player
 // actually decides on — health, combat strength, ranged strength and the
@@ -34723,14 +34740,19 @@ function openTree(kind, redraw = false) {
   tree.dataset.kind = kind;
   tree.classList.add("open");
   if (!redraw) bringToFront("tree");
-  drawTreeLines(holder, specs, known, current, plan);
   treeSignature = treeStateSignature(kind);
-  if (kept) { holder.scrollLeft = kept.left; holder.scrollTop = kept.top; return; }
-  // Open where the decisions are: the column holding the current study, or
-  // the first one with anything still open in it.
-  const frontier = holder.querySelector(".tcol.frontier");
-  holder.scrollLeft = frontier ? Math.max(0, frontier.offsetLeft - holder.offsetLeft) : 0;
-  holder.scrollTop = 0;
+  let placed = false;
+  onceTreeIsLaid(holder, () => {
+    drawTreeLines(holder, specs, known, current, plan);
+    if (placed) return;
+    placed = true;
+    if (kept) { holder.scrollLeft = kept.left; holder.scrollTop = kept.top; return; }
+    // Open where the decisions are: the column holding the current study, or
+    // the first one with anything still open in it.
+    const frontier = holder.querySelector(".tcol.frontier");
+    holder.scrollLeft = frontier ? Math.max(0, frontier.offsetLeft - holder.offsetLeft) : 0;
+    holder.scrollTop = 0;
+  });
 }
 // What an open tree was drawn from. A state that moves any of it redraws the
 // tree in place, so a tree left open on the live mirror follows the game.
@@ -34749,53 +34771,6 @@ function refreshOpenTree() {
   const tree = document.getElementById("tree");
   if (!tree || !tree.classList.contains("open") || !treeKind) return;
   if (treeStateSignature(treeKind) !== treeSignature) openTree(treeKind, true);
-}
-// The lines of the tree. A node's own box gives the ends of each curve, so the
-// layout stays with the stylesheet; the gutters between the era columns are
-// where the lines show, and the nodes sit above them. Hovering a node lights
-// the whole chain still standing between the player and it.
-const SVG_NS = "http://www.w3.org/2000/svg";
-function drawTreeLines(holder, specs, known, current, plan) {
-  const nodes = new Map([...holder.querySelectorAll(".tnode[data-n]")]
-    .map(node => [node.dataset.n, node]));
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("class", "tlines");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("width", holder.scrollWidth);
-  svg.setAttribute("height", holder.scrollHeight);
-  const onPath = n => n === current || plan.includes(n);
-  for (const [name, node] of nodes) {
-    for (const need of specs[name].requires) {
-      const from = nodes.get(need);
-      if (!from) continue;
-      const x1 = from.offsetLeft + from.offsetWidth, y1 = from.offsetTop + from.offsetHeight / 2;
-      const y2 = node.offsetTop + node.offsetHeight / 2;
-      // Two nodes of one era stack in one column, so that line bows out into
-      // the gutter and comes back rather than running through the column.
-      const sameColumn = from.parentElement === node.parentElement;
-      const x2 = sameColumn ? x1 : node.offsetLeft;
-      const bend = sameColumn ? 18 : Math.max(16, (x2 - x1) / 2);
-      const line = document.createElementNS(SVG_NS, "path");
-      line.setAttribute("d", sameColumn
-        ? `M${x1} ${y1}C${x1 + bend} ${y1} ${x1 + bend} ${y2} ${x2} ${y2}`
-        : `M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`);
-      line.setAttribute("class", onPath(name) && (onPath(need) || known.has(need)) ? "on-path"
-        : known.has(name) ? "studied" : known.has(need) ? "open" : "");
-      line.dataset.from = need;
-      line.dataset.to = name;
-      svg.append(line);
-    }
-  }
-  holder.append(svg);
-  holder.onmouseover = event => {
-    const node = event.target.closest?.(".tnode[data-n]");
-    const chain = new Set(node ? [node.dataset.n] : []);
-    for (const name of chain)
-      if (!known.has(name)) for (const need of specs[name].requires) chain.add(need);
-    for (const line of svg.children)
-      line.classList.toggle("lit", chain.has(line.dataset.to) && chain.has(line.dataset.from) &&
-        !known.has(line.dataset.to));
-  };
 }
 // A plan is what to study next, in order, for each tree. The game studies one
 // thing at a time, so the page holds the rest and starts the next step itself
