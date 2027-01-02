@@ -48,9 +48,9 @@ local function game(embedded)
 end
 local function fire(name, ...) for _, f in ipairs(events[name] or {}) do f(...) end end
 -- One draw of the game's: what the agent is woken for, "tick" or "between".
-local function draw()
+local function draw(glance)
 	CivvisFrames.wakeHeld = nil
-	peek()
+	peek(0.01, glance)
 	return CivvisFrames.wakeHeld and (CivvisSolo.between and "between" or "tick") or nil
 end
 local function draws(n) local out; for _ = 1, n do out = draw() or out end; return out end
@@ -127,6 +127,22 @@ draws(20); solo.allDone(); check(sent[#sent][3].Turn, 91, "the next turn asks fo
 ExposedMembers.CivvisSoloOpen.done = sent[#sent][3].Id
 solo.allDone(); draws(10); check(solo.allDone(), true, "and hears")
 
+-- Between two peeks the seat glances at the game. That finds the same things a draw
+-- sooner, and counts for nothing: not for a tick, not for `allDone`, not for an answer
+-- put to another player.
+solo = ask(); local asks = 0; solo.answer = function() asks = asks + 1 end
+for _ = 1, 50 do check(draw(true), nil, "glances alone bring no tick") end
+check(solo.beats, 0, "and count for nothing"); check(asks, 0, "nor are others answered")
+check(solo.draws, 50, "but they are draws"); check(math.abs(solo.time - 0.5) < 1e-9, true, "and take their time")
+check(solo.allDone(), false, "too young by the peeks"); check(#sent, 0, "so nothing is asked")
+draws(4); draw(true); check(draw(), "tick", "the fifth peek is the tick, whatever lies between"); check(asks, 5, "five answers")
+fire("GameCoreEventPlaybackComplete")
+check(draw(true), "between", "shown: a glance goes on"); check(draw(true), nil, "once"); check(draws(4), nil, "nor does a peek")
+check(draw(true), nil, "no tick for the glance before the fifth"); check(draw(), "tick", "the ticks keep their pace")
+CivvisQueue.carriedOut = function() return true end
+check(draw(true), "tick", "a glance finds the orders carried out: the next step, and it counts")
+CivvisQueue.carriedOut = plain
+
 -- The turn opens as soon as the units have their moves back, and a unit that stays short
 -- holds it as long as it always did. The agent's part is run as it stands there.
 local function opening(embedded)
@@ -173,9 +189,46 @@ check(draw(), "tick", "the moves come back with a tick"); check(seat.tick(), tru
 check(draws(4), nil, "and nothing is left to look for")
 draw(); seat.next(); for _, u in ipairs(seat.units) do u.left = 0 end; seat.tick(); seat.back()
 check(draw(), "between", "the seat is woken"); check(draws(3), nil, "once, should the agent have other work first")
+draws(4); seat.next(); seat.units[2].left = 1; seat.tick()
+check(draw(true), nil, "still short"); seat.back(); check(draw(true), "between", "a glance opens the turn too")
 seat = opening(nil)
 seat.tick(); seat.back()
 check(seat.wait(9), 5, "the desktop app's rivals open at their fifth peek")
+
+-- The agent's own wish for a tick (a city that has yet to appear, say) waits for the next
+-- peek, as its limits are counted in those. A glance brings a tick for what it saw itself.
+do
+	game(true)
+	local file = assert(io.open(here .. "/CivvisControlAgent.lua")); local source = file:read("*a"); file:close()
+	local part = assert(source:match("\n(CivvisQueue%.onPeekPulse = function%(.-\nend;)"))
+	local ticks, landed = 0, false
+	CivvisFrames = {}
+	CivvisQueue.pulseTickDue = function() return false end
+	CivvisQueue.ordersLanded = function() return landed end
+	setfenv(assert(loadstring(part)), setmetatable({ cfg = { CivvisDecides = true }, awaiting = { turn = 90 }, finished = false, inTick = false,
+		CivvisK = { considerOwed = function() end }, CivvisBoard = { hold = {} }, CivvisTiles = {}, emit = function() end,
+		CivvisClock = { now = function() end, stamp = function() end },
+		tick = function() ticks = ticks + 1 end }, { __index = _G }))()
+	local seat = peek
+	local function both(glance) seat(0.01, glance); CivvisQueue.onPeekPulse(); return ticks end
+	CivvisFrames.wakeHeld = true
+	check(both(true), 0, "not at a glance"); check(both(true), 0, "nor at the next"); check(both(), 1, "at the peek")
+	CivvisQueue.carriedOut = function() return true end
+	check(both(true), 2, "the seat saw the orders carried out"); CivvisQueue.carriedOut = plain
+	check(both(true), 2, "once"); landed = true; check(both(true), 3, "an answer is taken up at a glance")
+	-- And an answer there is, however soon it is asked for again. The desktop app's comes
+	-- from a file, which is read every 20 ms at most.
+	part = assert(source:match("\n(CivvisQueue%.ordersLanded = function%(.-\nend;)"))
+	for _, embedded in ipairs({ true, false }) do
+		local now, answer = 5, nil
+		setfenv(assert(loadstring(part)), setmetatable({ cfg = { CivvisDecides = true, SoloEmbedded = embedded }, awaiting = { turn = 90 },
+			CivvisClock = { now = function() return now end }, ordersReady = function() return answer end }, { __index = _G }))()
+		CivvisQueue.peekSeconds, CivvisQueue.ordersPeekAt = function() return 0.02 end, nil
+		check(CivvisQueue.ordersLanded(), false, "no answer yet")
+		now, answer = 5.008, 3; check(CivvisQueue.ordersLanded(), embedded, "8 ms later it is there")
+		now = 5.021; check(CivvisQueue.ordersLanded(), true, "and 21 ms later for both")
+	end
+end
 
 -- The game's side: only the seat whose turn it is, and only this turn.
 do

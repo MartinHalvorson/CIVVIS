@@ -45141,24 +45141,28 @@ CivvisQueue.peekSeconds = function()
 end;
 -- Single Player (CivvisSoloSeat.lua): whether Civ VI has done what this seat last
 -- asked for. It takes a request up only when the script is done, so an idle core
--- means nothing before the next draw (`beats`). ActionPanel.lua asks the same of
+-- means nothing before the next look (`draws`), nor within 15 ms: a computer that draws
+-- 50 times a second has always asked after 20. ActionPanel.lua asks the same of
 -- `UI.IsProcessingMessages` before it ends a turn.
 CivvisQueue.noteOrder = function()
-	local beats = cfg.SoloSeat == true and CivvisSolo ~= nil and CivvisSolo.beats;
-	if type(beats) ~= "number" then return; end
+	local solo = cfg.SoloSeat == true and CivvisSolo or nil;
+	if type(solo) ~= "table" or type(solo.beats) ~= "number" then return; end
 	local open = ExposedMembers.CivvisSoloOpen;
 	local inPeek = type(open) == "table" and open.polling == true;
-	-- A peek has counted itself. After any other event one more can follow
+	-- A look has counted itself. After any other event one more can follow
 	-- within the same draw.
-	CivvisQueue.orderBeat = beats + (inPeek and 0 or 1);
+	local more = inPeek and 0 or 1;
+	CivvisQueue.orderBeat = solo.beats + more;
+	CivvisQueue.orderDraw, CivvisQueue.orderTime = solo.draws + more, solo.time;
 end;
 CivvisQueue.ordersDone = function()
-	return CivvisSolo.beats > (CivvisQueue.orderBeat or 0)
+	return CivvisSolo.draws > (CivvisQueue.orderDraw or 0)
+		and CivvisSolo.time - (CivvisQueue.orderTime or 0) >= 0.015
 		and try(function() return UI.IsGameCoreBusy() or UI.IsProcessingMessages(); end, true) == false;
 end;
--- True once for each answer, on the first peek that finds its orders carried out.
--- The seat looks at the board again, or ends its turn, on that peek and not on the
--- next fifth one, 0.12 s apart at 120 Hz and 0.17 s at 60.
+-- True once for each answer, on the first look that finds its orders carried out.
+-- The seat looks at the board again, or ends its turn, on that look and not on the
+-- next tick, 0.12 s apart at 120 Hz and 0.17 s at 60.
 --
 -- With orders still queued the same moment is when a follow-up can go: its unit has
 -- walked, or the one ahead has left the plot. On turns 106 to 109 of a Standard game
@@ -45168,9 +45172,9 @@ end;
 CivvisQueue.carriedOut = function()
 	if not awaiting.done then return false; end
 	if CivvisQueue.pendingCount() > 0 then
-		if cfg.SoloSeat ~= true or CivvisQueue.earlyBeat == CivvisQueue.orderBeat
+		if cfg.SoloSeat ~= true or CivvisQueue.earlyDraw == CivvisQueue.orderDraw
 				or not CivvisQueue.ordersDone() then return false; end
-		CivvisQueue.earlyBeat, CivvisQueue.early = CivvisQueue.orderBeat, true;
+		CivvisQueue.earlyDraw, CivvisQueue.early = CivvisQueue.orderDraw, true;
 		return true;
 	end
 	if awaiting.carriedOut or not CivvisQueue.ordersDone() then return false; end
@@ -45199,6 +45203,8 @@ CivvisQueue.ordersLanded = function()
 	-- takes them, and still bounds the publish batches' peeks to ~66 a second.
 	local bound = CivvisQueue.peekSeconds();
 	if cfg.Hotseat == true and cfg.HotseatFastTurns == true then bound = bound * 0.75; end
+	-- The built-in engine's answer is in memory, and there is no query to hold back.
+	if cfg.SoloEmbedded == true then bound = 0; end
 	if last ~= nil and now >= last
 			and now - last < bound then
 		return false;
@@ -45446,6 +45452,9 @@ CivvisQueue.onPeekPulse = function()
 	-- A turn held for founding, production or the last native city blow:
 	-- one peek per held tick, until the host settles or the bound runs out.
 	if CivvisFrames.wakeHeld or CivvisFrames.wakeCityBlow == awaiting.turn then
+		-- These ticks count, so a glance between two peeks (CivvisSoloSeat.lua) brings one
+		-- only for what it has seen itself.
+		if CivvisFrames.wakeHeld ~= "seen" and CivvisSolo ~= nil and CivvisSolo.glance == true then return; end
 		CivvisFrames.wakeHeld = false;
 		tick();
 		return;
