@@ -11483,6 +11483,24 @@ function CivvisK.routeStamp(player, pid, active, base)
 	return table.concat(parts, "|");
 end
 
+-- What is held of a strategic resource. A board read ahead of the turn tells what the turn
+-- opens with: the game adds what comes in and takes what units and Power Plants burn before
+-- the rival plays. A plan that did not know this put Battleships in two queues on coal that
+-- was burnt by then. The game refused both, the cities stood idle and the rival had to think
+-- again (turns 123 and 126 of a game with six civilizations, 2027-01-02).
+--
+-- Right for 365 of 389 stocks on turns 123 to 149 of two games, where the stock as it stood
+-- was for 298. Imports (GetResourceImportPerTurn) come in at another time.
+function CivvisK.stock(resources, kind)
+	local held = resources:GetResourceAmount(kind);
+	if not CivvisSolo.coming or type(held) ~= "number" or not (held >= 0 and held < math.huge) then return held; end
+	return try(function()
+		local left = held + resources:GetResourceAccumulationPerTurn(kind) + resources:GetBonusResourcePerTurn(kind)
+			- resources:GetUnitResourceDemandPerTurn(kind) - resources:GetPowerResourceDemandPerTurn(kind);
+		return math.max(0, math.min(left, resources:GetResourceStockpileCap(kind)));
+	end, held);
+end
+
 -- The slow parts of the coming board, 16 ms a draw and 32 once they have taken
 -- 0.8 s, like the terrain (`exportTiles`): the routes, and what each city can
 -- build and buy (about 2 ms a city at turn 88). Orders wait for the board, so
@@ -15857,7 +15875,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			for row in GameInfo.Resources() do
 				if row.ResourceClassType == "RESOURCECLASS_STRATEGIC" then
 					local amount = try(function()
-						return resources:GetResourceAmount(row.ResourceType);
+						return CivvisK.stock(resources, row.ResourceType);
 					end, nil);
 					if type(amount) == "number" and amount >= 0 and amount < math.huge then
 						out[row.ResourceType] = amount;
