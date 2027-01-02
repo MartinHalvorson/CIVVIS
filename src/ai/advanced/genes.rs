@@ -5078,6 +5078,10 @@ pub const GENES: &[Gene] = &[
     // by payback, workshops first in research, until turn 120, then Science.
     // See `advanced/production_first.rs`.
     Gene { tag: "production-first", field: "production_first", kind: Kind::OptIn, enable: AdvancedAi::enable_production_first, disable: AdvancedAi::disable_production_first },
+    // Series 5, ten players (2027-01-01): ProdMaxxer named no victory until turn 75,
+    // so the rules that ask for one stood aside, and it made less Production than
+    // JackOfAllTrades from turn 50 on. Opt-in; see `advanced/production_first.rs`.
+    Gene { tag: "industry-races-from-the-start", field: "industry_races_from_the_start", kind: Kind::OptIn, enable: AdvancedAi::enable_industry_races_from_the_start, disable: AdvancedAi::disable_industry_races_from_the_start },
     // The filmed Religion seats of 2026-12-24 and 25 learned Cartography on turns
     // 94 to 100 and met their last rivals after it. 400 paired simulated Prince
     // tables: as many won, our win 3.1 turns sooner. Opt-in; see

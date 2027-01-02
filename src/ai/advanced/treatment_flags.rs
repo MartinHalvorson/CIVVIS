@@ -957,6 +957,10 @@ impl AdvancedAi {
         /// soonest, counted in Production, and research the workshops first;
         /// then play for Science. See `advanced/production_first.rs`.
         production_first => enable_production_first, disable_production_first;
+        /// Opt-in gene `industry-races-from-the-start`: at a large table without
+        /// Barbarians ProdMaxxer plays for Science from turn 1, not turn 75; see
+        /// `advanced/production_first.rs`.
+        industry_races_from_the_start => enable_industry_races_from_the_start, disable_industry_races_from_the_start;
         /// A coastal Religion founder with a rival still to meet researches
         /// Cartography first. See
         /// `advanced/religion_founder_heads_for_the_ocean.rs`.
