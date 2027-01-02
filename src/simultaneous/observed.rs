@@ -1,8 +1,8 @@
 //! Simultaneous practice with a player's observation as the entire planning world.
 
 use super::{
-    checked_cycle, provisional::Slots, Ai, Bindings, Game, OrderReceipt, PlannedSeat,
-    SimultaneousCensus,
+    checked_cycle_each, planning_stream, provisional::Slots, Ai, Bindings, Game, OrderReceipt,
+    PlannedSeat, PlanningRole, SimultaneousCensus,
 };
 use std::num::NonZeroUsize;
 
@@ -74,43 +74,52 @@ fn observed_cycle<A: Ai>(
         census.aborted = true;
         return false;
     };
-    checked_cycle(g, census, receipts, slots, |prepared| {
-        prepared
-            .into_iter()
-            .map(|(seat, world)| {
-                let ai = &mut ais[seat];
-                let plan = if world.players[seat].is_major() {
-                    let mut major = record_observed(world, seat, ai, slots)?;
-                    if let Some(cap) = limit {
-                        major.actions.truncate(cap.get());
-                    }
-                    major
-                } else {
-                    PlannedSeat::record(world, seat, ai)
-                };
-                Some((seat, plan))
-            })
-            .collect()
-    })
+    checked_cycle_each(
+        g,
+        census,
+        receipts,
+        slots,
+        |seat, rolling, seed, cycle_turn| {
+            let ai = &mut ais[seat];
+            let plan = if rolling.players[seat].is_major() {
+                let saved_rng =
+                    std::mem::replace(&mut rolling.rng, planning_stream(seed, cycle_turn, seat));
+                rolling.set_planning_role(PlanningRole::Seat);
+                let major = record_observed(rolling, seat, ai, slots);
+                rolling.set_planning_role(PlanningRole::Rolling);
+                rolling.rng = saved_rng;
+                let mut major = major?;
+                if let Some(cap) = limit {
+                    major.actions.truncate(cap.get());
+                }
+                major
+            } else {
+                let mut world = rolling.clone();
+                world.set_planning_role(PlanningRole::Seat);
+                world.rng = planning_stream(seed, cycle_turn, seat);
+                PlannedSeat::record(world, seat, ai)
+            };
+            Some(plan)
+        },
+    )
 }
 
 fn record_observed(
-    world: Game,
+    world: &Game,
     seat: usize,
     ai: &mut impl Ai,
     slots: Slots,
 ) -> Option<PlannedSeat> {
     // Keep the executor's own receipts out of the planner. The view has an
     // empty log but normally carries the graphs for the end-of-game screen.
-    let upkeep = Bindings::from_plan(&world, seat, world.log.len());
+    let upkeep = Bindings::from_plan(world, seat, world.log.len());
     // Compare touched ids against their original records at commit. A
     // visible opponent has private fields blanked in the view, which alone
     // would make a hit on an untouched defender look like a conflict.
     let before = world.units.snapshot();
     let mut view = world.player_decision_view(seat);
-    show_settler_lens(&world, &mut view, seat);
+    show_settler_lens(world, &mut view, seat);
     research::show(&mut view, seat, world.rules.id());
-    drop(world);
     view.chronicle = Default::default();
     view.log.track_creations();
     let allowance = slots.orders(&mut view, seat);
