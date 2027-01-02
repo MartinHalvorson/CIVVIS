@@ -515,7 +515,7 @@ function drawTetraNet(flags = null) {
     drawCityIcon(cx, point.x, point.y, r, color, cityState ? "#10151d" : pcol2(city.owner),
                  cityState, Boolean(city.is_capital));
     if (city.is_capital || step >= 21) {
-      cx.font = `750 ${step >= 21 ? 12 : 10}px system-ui, sans-serif`;
+      cx.font = `800 ${step >= 21 ? 12 : 10}px system-ui, sans-serif`;
       cx.textAlign = "center"; cx.fillStyle = "#fff4d4"; cx.strokeStyle = "#091016"; cx.lineWidth = 3;
       cx.strokeText(city.name, point.x, point.y - r - 4);
       cx.fillText(city.name, point.x, point.y - r - 4);
