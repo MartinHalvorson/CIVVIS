@@ -51,7 +51,8 @@
 //!    tile with the least such cost: off the enemy melee's reach first, then
 //!    nearest the city.
 //! 4. **The rest** march to the city: candidates out of reach of every post
-//!    go to the cheapest free tile within two, instead of the Engage march.
+//!    go to the cheapest free tile within two. In Civilization VI a shooter
+//!    cut off by a besieger can go around occupied posts to get a shot.
 //!
 //! **Blows,** in each unit's own step, from its post. Targets beside the city
 //! come first, then a kill, then the most damage.
@@ -63,7 +64,9 @@
 //!   of the roll (no advance) and that it survives, or a surviving kill when
 //!   another candidate of the same city can step into the emptied centre this
 //!   turn. That candidate is moved in at once.
-//! - A marching soldier strikes only a kill it survives.
+//! - A marching soldier strikes a kill it survives. In Civilization VI it
+//!   can also help clear a capturer blocking an exposed city from two tiles
+//!   out, if it can withstand the exchange and the likely reply.
 //!
 //! **Who wins where.**
 //! - A posted unit's step returns before the siege step (and the Anvil within
@@ -1268,6 +1271,66 @@ impl AdvancedAi {
         Some(false)
     }
 
+    /// An observed land attacker that can take the city. Both a shooter
+    /// trying to get a line of fire and infantry behind it see the same front.
+    fn blocks_city(g: &Game, centre: Pos, id: u32) -> bool {
+        let Some(enemy) = g.units.get(&id) else {
+            return false;
+        };
+        let spec = &g.rules.units[enemy.kind];
+        g.host_observed.contains(&enemy.pos)
+            && g.wdist(enemy.pos, centre) == 1
+            && g.players[enemy.owner].is_major()
+            && spec.domain.as_deref() != Some("sea")
+            && spec.is_melee_capable()
+            && !g.is_embarked(enemy)
+    }
+
+    /// A march to within two tiles can keep alternating between two hills
+    /// when the nearest posts are occupied. Route around the line to an
+    /// open firing position. Stay close enough to remain on this city's
+    /// roster next turn and check the safety of the actual step.
+    fn approach_blocked_city(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        at: Pos,
+        threats: &[Threat],
+    ) {
+        let range = g.unit_attack_range(uid).max(1);
+        let mut stands: Vec<_> = g
+            .wdisk(at, 2)
+            .into_iter()
+            .filter(|&p| g.host_observed.contains(&p) && open_for(g, pid, uid, p))
+            .filter(|&p| {
+                p == at
+                    || threats.iter().any(|t| {
+                        Self::blocks_city(g, at, t.uid)
+                            && g.wdist(t.pos, p) <= range
+                            && g.unit_has_line_of_sight_from(uid, p, t.pos)
+                    })
+            })
+            .collect();
+        let here = g.units[&uid].pos;
+        stands.sort_by_key_shared(|&p| (g.wdist(here, p), g.wdist(p, at), p));
+        for stand in stands {
+            let step = g.route_step_avoiding_when(uid, stand, |p| {
+                g.wdist(p, at) > HOLD_RADIUS
+                    || !g.host_observed.contains(&p)
+                    || !open_for(g, pid, uid, p)
+            });
+            if let Some(next) = step {
+                if g.can_move(uid, next)
+                    && post_death_chance(g, uid, next, threats) < 0.05
+                    && self.base.path_move(g, pid, uid, next)
+                {
+                    break;
+                }
+            }
+        }
+    }
+
     /// Walk a soldier that cannot reach the city this turn towards it, as far
     /// as this turn's movement goes, until it stands within two tiles.
     ///
@@ -1337,8 +1400,7 @@ impl AdvancedAi {
             .is_some_and(|city| city.wall_hp > 0);
         let (walls_doomed_or_down, breach_capturers) =
             self.breach_relief_capturers_at(g, pid, post.city);
-        // Lazily compute local threats only when v2 needs to verify post-strike
-        // survival for a Ring melee attack.
+        // Read local threats once when checking survival after a melee attack.
         let mut ring_threats: Option<Vec<Threat>> = None;
         let mut best: Option<(BlowKey, Action, bool, bool)> = None;
         let mut consider = |key: BlowKey, action: Action, advances: bool, breach_focus: bool| {
@@ -1425,6 +1487,24 @@ impl AdvancedAi {
                     // or a kill with the centre refilled (checked below).
                     HoldRole::Centre => survives,
                     HoldRole::Ring => survives,
+                    HoldRole::March
+                        if !may_kill
+                            && !city_has_walls
+                            && self.plays_planning_rules()
+                            && pid == crate::game::MIRRORED_SEAT
+                            && g.wdist(here, centre) == 2
+                            && unit.hp >= battle_planner::RETURN_HP
+                            && taken * roll < hp * 0.6
+                            && Self::blocks_city(g, centre, did) =>
+                    {
+                        // The second rank may be the only troops in contact.
+                        // A nonlethal blow leaves the soldier here, without
+                        // fortification, and the target can still hit back.
+                        let threats = ring_threats
+                            .get_or_insert_with(|| self.hold_threats(g, pid, centre, true));
+                        let remaining = unit.hp - (taken * roll).ceil() as i32;
+                        post_death_chance_at_hp(g, uid, here, remaining, None, threats, true) < 0.25
+                    }
                     HoldRole::Shooter | HoldRole::March => survives && kills,
                 };
                 // A defender may survive the exchange and still die on
@@ -2693,7 +2773,21 @@ impl AdvancedAi {
                     posts.push((uid, post(now, role)));
                 }
                 None => {
-                    self.hold_march(g, pid, uid, at);
+                    if shooter
+                        && soon
+                        && self.plays_planning_rules()
+                        && pid == crate::game::MIRRORED_SEAT
+                        && g.host_observed.contains(&at)
+                        && g.wdist(here, at) == HOLD_RADIUS
+                        && threats.iter().any(|t| Self::blocks_city(g, at, t.uid))
+                    {
+                        // Keep a shot already available from three tiles out.
+                        if !shot(here) {
+                            self.approach_blocked_city(g, pid, uid, at, &threats);
+                        }
+                    } else {
+                        self.hold_march(g, pid, uid, at);
+                    }
                     let now = g.units.get(&uid).map(|unit| unit.pos).unwrap_or(here);
                     posts.push((uid, post(now, HoldRole::March)));
                 }

@@ -16,6 +16,8 @@ use super::board_note::{BeforeTurn, Note};
 use super::planned_actions::Crossed;
 use super::*;
 
+#[path = "decision/creator.rs"]
+mod creator;
 #[path = "decision/incoming_peace.rs"]
 mod incoming_peace;
 #[cfg(any(target_arch = "wasm32", test))]
@@ -128,6 +130,9 @@ fn play_turn<'a>(
     turn.keep_the_sequence();
     turn.evacuate_writings();
     turn.pass_great_people();
+    if let Some(note) = creator::append(turn.ai, &turn.mirror.game, state, &mut turn.orders) {
+        turn.notes.push(note);
+    }
     if corporation::enabled(state) {
         corporation::reserve_offer(&mut turn.orders);
     }
@@ -335,6 +340,10 @@ impl<'a> Turn<'a> {
         planned.mark_observed_by(0);
         let friend_gift = set_the_gift_aside(ai, mirror, state, &mut planned);
         ai.hold_lane_alliances(!state.seat.computer);
+        if state.seat.computer {
+            // In Single Player every order of a rival holds up the person's game for a draw.
+            ai.enable_idle_patrols_rest();
+        }
         ai.native_plan_for_space_people(&mut planned, state);
         if let Some((deadline, late)) = &late_pads {
             ai.native_plan_skips_late_first_pads(&mut planned, *deadline, late);

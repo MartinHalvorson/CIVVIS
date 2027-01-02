@@ -75,7 +75,7 @@ fn log(seed: u64) -> String {
 
 fn assert_same(raw: &str, label: &str) {
     assert_eq!(
-        latest_state_range_bounded(raw),
+        latest_state_range(raw, None),
         latest_state_range_scan(raw, None),
         "typed selection differs on {label}:\n{raw}"
     );
@@ -126,10 +126,29 @@ fn the_bounded_walk_picks_the_newest_board_of_a_live_shaped_log() {
     }
     let last = raw.rfind("{\"frame\":2").unwrap();
     assert_same(&raw, "monotonic live shape");
-    let (range, stamp) = latest_state_range_bounded(&raw).unwrap();
+    let (range, stamp) = latest_state_range(&raw, None).unwrap();
     assert_eq!(stamp, (300, 2));
     assert_eq!(range.0, last);
     let value = latest_state_value_bounded(&raw).unwrap().unwrap();
     assert_eq!(value["turn"], 300);
     assert_eq!(value["frame"], 2);
+}
+
+#[test]
+fn an_escaped_turn_can_beat_the_largest_literal_turn() {
+    for key in [
+        r"\u0074urn",
+        r"t\u0075rn",
+        r"tu\u0072n",
+        r"tur\u006e",
+        r"tur\u006E",
+    ] {
+        for extra in ["", r#","nested":{"turn":2}"#, r#","turn":1"#] {
+            let raw = format!(
+                "{{\"kind\":\"state\",\"turn\":5}}\n{{\"kind\":\"state\"{extra},\"{key}\":9,\"frame\":3}}"
+            );
+            assert_same(&raw, key);
+            assert_eq!(latest_state_range(&raw, None).unwrap().1, (9, 3));
+        }
+    }
 }

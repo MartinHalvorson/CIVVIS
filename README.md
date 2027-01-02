@@ -1,6 +1,6 @@
 # [CIVVIS.ai](https://www.civvis.ai/) (CIV VI Simulator)
 
-On a quest to fix Civ 6 AI!
+On a sidequest to fix Civ 6 AI!
 
 All for fun. Playable [state-of-the-art Civ 6 AI Steam mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201) is out now. Everything from me is free, open source, and runs locally.
 
@@ -22,7 +22,7 @@ Please don't try to use AI or cheats against other players in multiplayer online
 
 11/5/26 - [First Lv 8 win](https://www.youtube.com/watch?v=Gu5cxEIGTuE&list=PLWcKlP8e8iy4&index=37)
 
-8/25/26 - [First Lv 4 win](https://www.youtube.com/watch?v=-ft0Ah99J1g&list=PLecirlzIUSSo&index=6) (Lv 4 is the highest no-cheat AI Firaxis has)
+8/25/26 - [First Lv 4 win](https://www.youtube.com/watch?v=-ft0Ah99J1g&list=PLecirlzIUSSo&index=6) (Lv 4 is the highest no-cheat AI the original Firaxis Civ 6 has)
 
 8/16/26 - [First Lv 1 win](https://www.youtube.com/watch?v=0RSjsQb9A4I&list=PLecirlzIUSSo&index=3)
 

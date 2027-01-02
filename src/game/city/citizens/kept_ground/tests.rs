@@ -157,3 +157,33 @@ fn a_tile_in_a_drought_is_asked_each_time() {
     let asked = asked.iter().filter(|tile| tile.is_asked_afresh);
     assert_eq!(asked.map(|tile| tile.pos).collect::<Vec<_>>(), [pos]);
 }
+
+/// BBG's Chichen Itza pays the Rainforest of every city of its owner, and the ground of the
+/// others stays as it was.
+#[test]
+fn a_wonder_that_pays_the_whole_empires_land_pays_the_other_cities_at_once() {
+    let (mut game, city, around) = board();
+    game.base_ruleset = BaseRuleset::Bbg;
+    game.rules = Rules::base(BaseRuleset::Bbg);
+    let pos = around[0];
+    game.map.tiles.get_mut(&pos).unwrap().feature = Some(crate::name!("jungle"));
+    let center = game.cities[&city].pos;
+    let free = |game: &Game, at: Pos| {
+        let tile = &game.map.tiles[&at];
+        tile.owner_city.is_none() && !game.rules.terrains[&tile.terrain].water
+    };
+    let site = (game.map.tiles.keys().copied())
+        .find(|&at| game.wdist(center, at) > 5 && free(&game, at))
+        .unwrap();
+    let sister = game.place_city(0, site, None);
+    let bare = food_and_production(&game, city, pos);
+
+    let plot = *(game.cities[&sister].owned_tiles.iter())
+        .find(|&&at| at != site)
+        .unwrap();
+    let wonders = &mut game.cities.get_mut(&sister).unwrap().wonders;
+    wonders.insert(crate::name!("chichen_itza"), plot);
+    game.board_written();
+    assert!(!is_good(&game, city));
+    assert!(food_and_production(&game, city, pos).1 > bare.1);
+}

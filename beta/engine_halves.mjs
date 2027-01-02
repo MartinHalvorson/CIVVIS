@@ -1334,7 +1334,11 @@ export async function publish(lane, { say = () => {}, worlds = null, cache = nul
   // How far a watched opening goes on the parts up to each but the last.
   if (whole.length < 2) table.turns = goes.map((limit) => LIMITS[limit]);
   // And how many are soon over, if the thread asks (`inHalves`).
-  if (cuts.length > 1) table.cut = cuts.length + (later.length ? 1 : 0);
+  if (cuts.length > 1) {
+    table.cut = cuts.length + (later.length ? 1 : 0);
+    // How long the engine itself is, which may come in place of the later ones.
+    table.whole = bytes.length;
+  }
   fs.writeFileSync(shimPath, shim.replace(PLACEHOLDER, () => `const ENGINE_HALVES = ${JSON.stringify(table)};`));
   const number = (value) => value.toLocaleString("en-US");
   say(`   ${played.length} worlds ${kept ? "from cached counts" : "counted"}: `

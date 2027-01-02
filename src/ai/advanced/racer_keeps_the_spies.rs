@@ -33,8 +33,9 @@
 //!    Spaceport we have seen. Before the first launch, the native pad
 //!    search checks the capital, then visible construction, then city size;
 //! 3. in a racer's city it runs Disrupt Rocketry when offered, and otherwise
-//!    only Listening Post or Gain Sources, so it keeps its slot for the
-//!    disruption.
+//!    normally runs Listening Post or Gain Sources to keep its slot. A
+//!    host-quoted heist can beat an imminent Culture finish that a long
+//!    Listening Post would outlast.
 //!
 //! The leading racer is the one with the most space projects landed, where
 //! a racer one project behind but making [`RACER_SCIENCE_EDGE`] times the
@@ -708,20 +709,71 @@ impl AdvancedAi {
         running.is_some_and(|operation| RACER_SPY_SAFE_OPERATIONS.contains(&operation.as_str()))
     }
 
-    /// The operation a Spy in a racer's city runs under the gene: Disrupt
-    /// Rocketry when offered, else the first offered of
-    /// [`RACER_SPY_SAFE_OPERATIONS`]. `None` leaves the Spy where it is.
-    pub(crate) fn racer_spy_operation(legal: &[Action]) -> Option<&Action> {
+    /// In Series 5 Game 11 Brazil was eleven turns from Culture on the
+    /// public clock. Two Spies could steal a Great Work in four turns.
+    /// Both started fifty-turn Listening Posts while waiting for a pad.
+    fn heist_before_culture_finish(
+        &self,
+        g: &Game,
+        spy: u32,
+        threats: &BTreeSet<usize>,
+        target: Pos,
+    ) -> bool {
+        let Some(city) = g.spies.get(&spy).and_then(|agent| agent.city) else {
+            return false;
+        };
+        let Some(rival) = g.cities.get(&city).map(|city| city.owner) else {
+            return false;
+        };
+        if !self.plays_planning_rules() || !self.deny_leaders || !threats.contains(&rival) {
+            return false;
+        }
+        let Some(Some(finish)) = self.engine_culture_clock(g, rival) else {
+            return false;
+        };
+        let Some(heist) = g.current_spy_offer(spy, "great_work_heist") else {
+            return false;
+        };
+        // Risk a slot only for an urgent finish, with at least two chances
+        // in five to succeed and time for the theft to take effect.
+        heist.pos == target
+            && heist
+                .success
+                .is_some_and(|odds| (0.4..=1.0).contains(&odds))
+            && heist.turns.is_some_and(|n| n > 0 && f64::from(n) < finish)
+            && finish <= super::denial_nearest_finish::DENIAL_URGENT_FINISH
+            && g.current_spy_offer(spy, "listening_post")
+                .and_then(|offer| offer.turns)
+                .is_some_and(|n| f64::from(n) > finish)
+    }
+
+    /// Keep a launch disruption first. Only replace a waiting Listening
+    /// Post when the legal heist beats the Culture clock.
+    pub(crate) fn racer_spy_operation<'a>(
+        &self,
+        g: &Game,
+        spy: u32,
+        threats: &BTreeSet<usize>,
+        legal: &'a [Action],
+    ) -> Option<&'a Action> {
         let offered = |wanted: &str| {
             legal.iter().find(
                 |action| matches!(action, Action::SpyMission { mission, .. } if mission == wanted),
             )
         };
-        offered("disrupt_rocketry").or_else(|| {
-            RACER_SPY_SAFE_OPERATIONS
-                .iter()
-                .find_map(|wanted| offered(wanted))
-        })
+        if let Some(disrupt) = offered("disrupt_rocketry") {
+            return Some(disrupt);
+        }
+        if offered("listening_post").is_some() {
+            if let Some(heist @ Action::SpyMission { target, .. }) = offered("great_work_heist") {
+                if self.heist_before_culture_finish(g, spy, threats, *target) {
+                    return Some(heist);
+                }
+            }
+        }
+        RACER_SPY_SAFE_OPERATIONS
+            .iter()
+            .find_map(|wanted| offered(wanted))
     }
 
     /// Under the gene, a journal note when the Spy claim wants a Spy, holds

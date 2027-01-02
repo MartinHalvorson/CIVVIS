@@ -1,6 +1,6 @@
 -- How strongly the local player is playing this game, as an Elo that follows
 -- its outcome. Calculated on demand without storing a history. See
--- docs/CIV6_WORKSHOP.md for the recorded games it was fitted to.
+-- docs/PLAYER_ELO.md for the recorded games and the calibration.
 if not localGame then return end
 
 -- Closed off, as one script has room for so many names: `elo.page` and who sits
@@ -12,7 +12,7 @@ do
 local resultAge = 20
 local ladder = {[4]=1000, [5]=1386, [6]=1662, [7]=1866, [8]=1944}
 
-local rounded, figures, playsLike, reading, games
+local rounded, figures, playsLike, reading, games, calibrated
 do
 -- BEGIN fitted by tools/game_elo/civ6.py
 local model = (function() return {
@@ -56,10 +56,12 @@ local launches = {"PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_LAUNCH_MOON_LANDING
     "PROJECT_LAUNCH_EXOPLANET_EXPEDITION"}
 function figures(player, own)
     local stats, treasury = read(player, "GetStats"), read(player, "GetTreasury")
-    local cities, production = 0, 0
-    for _, city in player:GetCities():Members() do
-        cities = cities + 1
-        if own then production = production + read(city, "GetYield", 0, YieldTypes.PRODUCTION) end
+    local cities, production, held = 0, 0, read(player, "GetCities")
+    if held then
+        for _, city in held:Members() do
+            cities = cities + 1
+            if own then production = production + read(city, "GetYield", 0, YieldTypes.PRODUCTION) end
+        end
     end
     local told = {read(player, "GetScore", 0), read(stats, "GetMilitaryStrength", 0), cities,
         read(stats, "GetNumTechsResearched", 0), production,
@@ -87,8 +89,8 @@ function figures(player, own)
 end
 
 -- The value of a list of rows at this turn, on straight lines between the knots.
-local function atTurn(rows, turn)
-    local knots = model.knots
+local function atTurn(rows, turn, knots)
+    knots = knots or model.knots
     turn = math.max(knots[1], math.min(knots[#knots], turn))
     local i = 1
     while i < #knots - 1 and turn >= knots[i+1] do i = i + 1 end
@@ -99,6 +101,103 @@ local function atTurn(rows, turn)
     return row
 end
 
+-- BEGIN calibrated by tools/game_elo/player.py
+local calibration = (function() return {
+    games = 860, midpoint = -0.64,
+    ratings = {duel = 1504, six = 2059, all = 2226, noDiplo = 2012, neither = 1808},
+    turns = {10, 15, 20, 25, 30, 40, 50, 60, 75, 90, 105, 120, 140, 160, 180, 200},
+    slopes = {
+        {115.21, 0.0, 26.43, 0.0, 183.2, 93.0, 0.0, 0.0, 0.0},
+        {142.79, 0.0, 0.0, 4.93, 244.78, 72.05, 16.47, 0.0, 101.83},
+        {0.0, 0.94, 1.87, 0.0, 1.32, 1.04, 0.0, 0.0, 0.35},
+    },
+    duel = {
+        {1203.78, 1443.29, 11.66},
+        {1235.54, 1480.68, 12.07},
+        {1294.9, 1551.59, 12.78},
+        {1347.51, 1615.79, 13.41},
+        {1398.24, 1677.72, 14.02},
+        {1488.83, 1792.54, 14.96},
+        {1569.45, 1896.34, 15.83},
+        {1645.7, 2068.68, 16.97},
+        {1766.77, 2259.25, 18.41},
+        {1873.8, 2400.81, 19.64},
+        {1963.91, 2542.05, 20.67},
+        {2034.46, 2653.74, 21.4},
+        {2107.2, 2774.33, 22.12},
+        {2156.99, 2862.86, 22.66},
+        {2184.19, 2917.63, 22.92},
+        {2197.93, 2957.56, 23.05},
+    },
+    six = {
+        {1200.12, 1438.37, 11.64},
+        {1229.17, 1473.38, 11.99},
+        {1286.35, 1541.18, 12.71},
+        {1334.65, 1601.09, 13.24},
+        {1379.86, 1658.03, 13.73},
+        {1471.67, 1770.6, 14.67},
+        {1552.48, 1870.09, 15.51},
+        {1627.39, 2036.59, 16.6},
+        {1737.38, 2221.84, 17.98},
+        {1851.18, 2367.95, 19.28},
+        {1946.91, 2511.99, 20.38},
+        {2032.13, 2638.86, 21.32},
+        {2136.91, 2789.91, 22.45},
+        {2189.69, 2871.69, 23.07},
+        {2244.52, 2948.79, 23.67},
+        {2375.55, 3132.69, 25.22},
+    },
+} end)()
+-- END calibrated
+
+-- With two and six seats measured, interpolate in log number of opponents.
+-- A custom victory set without a sample uses the pooled six-player fit.
+local function reference(count)
+    local ratings = calibration.ratings
+    local six = ratings.six
+    if Game.IsVictoryEnabled(victories.siege) and Game.IsVictoryEnabled(victories.tourist)
+        and Game.IsVictoryEnabled(victories.moonshot) then
+        if not Game.IsVictoryEnabled(victories.swing) then
+            six = Game.IsVictoryEnabled(victories.holy) and ratings.noDiplo or ratings.neither
+        elseif Game.IsVictoryEnabled(victories.holy) then
+            six = ratings.all
+        end
+    end
+    local part = math.min(1, math.log(count - 1) / math.log(5))
+    return ratings.duel + part * (six - ratings.duel), part
+end
+
+-- How much this empire changes the odds of an unbonused seat on the
+-- same turn. Use the measured outcome of those seats as the intercept.
+local function performance(seat, turn, rating, part, field)
+    local duel = atTurn(calibration.duel, turn, calibration.turns)
+    local six = atTurn(calibration.six, turn, calibration.turns)
+    local late, evidence = math.min(1, turn / 160), 0
+    for h, slope in ipairs(calibration.slopes) do
+        local difference = -duel[h] - part * (six[h] - duel[h])
+        for i, value in ipairs(slope) do difference = difference + value * seat[i] end
+        if h == 3 then
+            evidence = difference - calibration.midpoint
+        else
+            rating = rating + (h == 1 and 1 - late or late) * difference
+        end
+    end
+    -- Similar empires can play very differently. Interpolate between
+    -- the original handicap estimate and the unbonused seat's results
+    -- using same-map, same-turn comparisons against ordinary Prince.
+    local pace = playsLike(seat, turn)
+    local lower = math.min(pace, rating)
+    -- Below even Prince pace, both examples may be too optimistic. Discount
+    -- the strong one by the shortfall in units of the measured pace error.
+    evidence = evidence + math.min(0, pace - ladder[4]) / atTurn(model.unsure, turn)
+    -- Average the two win probabilities, then invert multiplayer Elo.
+    -- Compute the losses directly too, to avoid cancellation near a sure win.
+    local weight = 1 / (1 + math.exp(-evidence))
+    local high, low = math.exp(rating / perLogit), math.exp(lower / perLogit)
+    local a, b = weight / (field + high), (1 - weight) / (field + low)
+    return perLogit * math.log((a * high + b * low) / (a + b))
+end
+
 -- The rating of those who hold such an empire by this turn.
 function playsLike(seat, turn)
     local row = atTurn(model.play, turn)
@@ -107,34 +206,28 @@ function playsLike(seat, turn)
     return rating
 end
 
--- What each living player's rating and figures are worth against the others'.
--- `bare` leaves out the ratings and who plays to win: the board alone.
-local function worth(seats, weights, turn, bare)
-    local phase, count, rows, mean = turn / (turn + model.halfWay), 0, {}, {}
+-- What each living player's rating and figures are worth, the figures by how far
+-- they are above an empire that has nothing. A rival nobody has met yet is taken
+-- to be as strong as the met ones are on average. The fallen among those count
+-- with nothing left, so that no fall makes the others look stronger.
+local function worth(seats, weights, turn)
+    local phase, w, boards, met, sum = turn / (turn + model.halfWay), {}, {}, 0, 0
+    for i, value in ipairs(weights[1]) do w[i] = (1 - phase) * value + phase * weights[2][i] end
     for n, seat in ipairs(seats) do
-        if seat.alive then
-            local row = {bare and 0 or seat.elo / perLogit}
-            for i, value in ipairs(seat.told) do
-                if i ~= 5 then row[#row+1] = value end
+        if n == 1 or seat.met then
+            local board = 0
+            for i, value in ipairs(seat.alive and seat.told or {}) do
+                -- Production is private, so it has no weight.
+                if i ~= 5 then board = board + (value - math.log(model.floors[i] or 1)) * w[i < 5 and i + 1 or i] end
             end
-            rows[n], count = row, count + 1
-            for i, value in ipairs(row) do mean[i] = (mean[i] or 0) + value end
+            boards[n] = board
+            if n > 1 then met, sum = met + 1, sum + math.exp(board) end
         end
     end
     local out = {}
     for n, seat in ipairs(seats) do
-        local row, sum = rows[n], 0
-        if row then
-            for i, value in ipairs(row) do
-                sum = sum + (value - mean[i] / count) * ((1 - phase) * weights[1][i] + phase * weights[2][i])
-            end
-            if seat.plays and not bare then
-                for i, value in ipairs({1, math.log(#seats - 1)}) do
-                    sum = sum + value * ((1 - phase) * weights[1][#row+i] + phase * weights[2][#row+i])
-                end
-            end
-        end
-        out[n] = row and sum or -1e6
+        out[n] = seat.alive and (boards[n] or math.log(sum / met)) + seat.elo / perLogit * w[1]
+            + (seat.plays and w[12] + w[13] * math.log(#seats - 1) or 0) or -1e6
     end
     return out
 end
@@ -144,7 +237,7 @@ end
 local function chances(worths, due)
     local top, sum, out = math.max(unpack(worths)), 0, {}
     for i, value in ipairs(worths) do
-        out[i] = math.exp(math.max(value - top, -700))
+        out[i] = math.exp(value - top)
         sum = sum + out[i]
     end
     local open = 1
@@ -190,53 +283,57 @@ local function moved(above, chance0, stands0, chance, stands)
 end
 
 -- `seats` has the player first. `result` is nil while the game goes on, else
--- true for a win. A board nobody can be compared on leaves the rating the
--- player's own empire suggests. `factor` is how much longer than an Online
--- game this one is.
+-- true for a win. The end leaves exactly what the page said it would: nothing
+-- more is known of a loser's place. A board nobody can be compared on leaves the
+-- rating the player's own empire suggests, and a loss there is the last place.
+-- `factor` is how much longer than an Online game this one is.
 function reading(seats, turn, result, factor)
-    local me, level, faced, best = seats[1], 0, 0, 0
+    local controller, part = reference(#seats)
+    local me, level, met, unmet, best, field = seats[1], 0, 0, 0, 0, 0
     for i = 2, #seats do
-        best = math.max(best, seats[i].elo)
-        level = level + seats[i].elo / (#seats - 1)
-        if seats[i].alive and seats[i].met then faced = faced + 1 end
+        local rival = seats[i]
+        -- Count the controller in Elo expectations and the victory floor.
+        -- The board forecast already accounts for it via seat.plays, so
+        -- its input remains the handicap alone.
+        rival.rating = rival.elo + (rival.plays and controller - ladder[4] or 0)
+        best = math.max(best, rival.rating)
+        field = field + math.exp(rival.rating / perLogit)
+        -- Nothing is known of an empire in a late start. Take it for one at
+        -- its rivals' difficulty, not for as good as CIVVIS: it may have lost.
+        level = level + rival.elo / (#seats - 1)
+        if rival.met then met = met + 1 elseif rival.alive then unmet = unmet + 1 end
     end
-    local own, trust, error = level, 0, 0
-    if me.told then
-        error = atTurn(model.unsure, turn)
-        trust = model.newcomer ^ 2 / (model.newcomer ^ 2 + error ^ 2)
-        own = trust * playsLike(me.told, turn) + (1 - trust) * level
+    local own = me.told and performance(me.told, turn, controller, part, field) or level
+    local flat, scaled = {}, {}
+    for i, seat in ipairs(seats) do
+        local rating = i == 1 and own or seat.rating
+        flat[i], scaled[i] = rating / perLogit, model.placeScale * rating / perLogit
     end
-    local ramp = me.told and faced > 0 and math.max(0, math.min(1, (turn - 1) / model.ramp)) or 0
-    local sum, due = {0, 0, 0, 0}, arriving(seats, factor or 1)
-    -- The rating could as well be some way above or below: three points of a normal spread.
-    for _, at in ipairs({{-1, 1/6}, {0, 2/3}, {1, 1/6}}) do
-        me.elo = own + at[1] * math.sqrt(3 * trust) * error
-        local flat, scaled = {}, {}
-        for i, seat in ipairs(seats) do flat[i], scaled[i] = seat.elo / perLogit, model.placeScale * seat.elo / perLogit end
-        local chance0, stands0 = chances(flat), ahead(scaled)
-        local chance, stands = chance0, stands0
-        if ramp > 0 then
-            chance = chance + ramp * (chances(worth(seats, model.win, turn), due) - chance)
-            stands = stands + ramp * (ahead(worth(seats, model.order, turn), due) - stands)
-        end
-        for i, value in ipairs({chance0, stands0, chance, stands}) do sum[i] = sum[i] + at[2] * value end
+    local chance0, stands0 = chances(flat), ahead(scaled)
+    for i = 2, #seats do
+        if not seats[i].alive then flat[i], scaled[i] = -1e6, -1e6 end
     end
-    me.elo = own
-    if result ~= nil then
-        sum[3], sum[4] = result and 1 or 0, result and 1 or 0
-        if not result and me.told and faced > 0 then
-            -- The losers finish in the order of how close to winning each was.
-            local final = worth(seats, model.win, turn, true)
-            -- A place is a place, however close it was.
-            for i, seat in ipairs(seats) do final[i] = (seat.won and 1e6 or final[i]) * 1e6 end
-            sum[4] = ahead(final)
-        end
+    local chance, stands = chances(flat), ahead(scaled)
+    if me.told and met > 0 then
+        -- One besieged neighbour says little about the rest of the field.
+        -- Fall back on the remaining seats' own ratings in proportion to how
+        -- many are unknown. One who was met and has fallen is known. A visible
+        -- expedition counts in both: seeing one does not reveal anything about
+        -- the unknown seats.
+        local due = arriving(seats, factor or 1)
+        local ramp = met / (met + unmet) * math.min(1, math.max(0, (turn - 1) / model.ramp))
+        me.elo = playsLike(me.told, turn)
+        chance = ramp * chances(worth(seats, model.win, turn), due) + (1 - ramp) * chances(flat, due)
+        stands = ramp * ahead(worth(seats, model.order, turn), due) + (1 - ramp) * ahead(scaled, due)
+    elseif result == false then
+        chance, stands = 0, 0
     end
-    local change, win, loss = moved(best - own, unpack(sum))
-    return own + change, own + win, own + loss, own
+    local change, win, loss = moved(best - own, chance0, stands0, chance, stands)
+    if result ~= nil then change = result and win or loss end
+    return own + change, own + win, own + loss, own, chance
 end
 
-games = model.games
+games, calibrated = model.games, calibration.games
 end
 
 -- For the table on the page: Online turn, median Firaxis score / Science /
@@ -337,12 +434,12 @@ function person()
 end
 
 -- The table as the player knows it: them first, then each original rival.
--- A rival not met yet counts as the mean of the met ones. Nothing for a
--- team game, for other people or for a difficulty nobody confirmed.
-local function seated(player, winner, told)
+-- Nothing for a team game, for other people or for a difficulty nobody
+-- confirmed.
+local function seated(player, told)
     local mine, diplo = side(player), read(player, "GetDiplomacy")
-    local seats = {{alive=player:IsAlive(), plays=true, told=told, won=winner == mine}}
-    local teams, met, low, high = {[mine]=true}, 0, 8, 4
+    local seats = {{alive=true, plays=true, told=told}}
+    local teams, met, known, low, high = {[mine]=true}, 0, 0, 8, 4
     for _, other in ipairs(originalMajors()) do
         local id, team = other:GetID(), side(other)
         if id ~= player:GetID() then
@@ -352,28 +449,23 @@ local function seated(player, winner, told)
             if not bonusNames[level] then return end
             level = math.max(4, math.min(8, level))
             low, high = math.min(low, level), math.max(high, level)
-            -- CIVVIS plays to win as a person does. Civ VI's own AI does not.
-            local seat = {alive=other:IsAlive(), elo=ladder[level], won=winner == team, plays=civvisSeat(id) or appSeat(id)}
-            seat.met = seat.alive and read(diplo, "HasMet", false, id) == true
+            -- CIVVIS plays to win as a person does. Civ VI's own AI does not,
+            -- nor does it with CIVVIS's priorities: in Hot Seat, online, or when
+            -- the engine could not load.
+            local seat = {alive=other:IsAlive(), elo=ladder[level], plays=appSeat(id)}
+            seat.met = read(diplo, "HasMet", false, id) == true
             if told and seat.met then
-                seat.told = figures(other)
-                met = met + 1
+                known = known + 1
+                if seat.alive then
+                    seat.told = figures(other)
+                    met = met + 1
+                end
             end
             seats[#seats+1] = seat
         end
     end
     if #seats == 1 then return end
-    for i = 1, told and #told or 0 do
-        local mean = 0
-        for n = 2, #seats do if seats[n].met then mean = mean + seats[n].told[i] / met end end
-        for n = 2, #seats do
-            if not seats[n].met then
-                seats[n].told = seats[n].told or {}
-                seats[n].told[i] = mean
-            end
-        end
-    end
-    return seats, low == high and bonusNames[low] or bonusNames[low] .. " to " .. bonusNames[high], met
+    return seats, low == high and bonusNames[low] or bonusNames[low] .. " to " .. bonusNames[high], met, known
 end
 
 local finals = {}
@@ -394,6 +486,9 @@ function elo.page(id, winner, defeated)
     local score = read(player, "GetScore")
     local science = read(read(player, "GetTechs"), "GetScienceYield")
     local culture = read(read(player, "GetCulture"), "GetCultureYield")
+    -- What cannot be read of a player out of the game is nothing. Without it
+    -- the estimate would start from the rivals' level, and a fall could pay.
+    if defeated or not player:IsAlive() then score, science, culture = score or 0, science or 0, culture or 0 end
     local page = {"Your Elo", "Turn " .. turn .. "    /    Provisional    /    This game only", elo=true}
     local first = benchmarks[1][1]
     local told
@@ -407,17 +502,17 @@ function elo.page(id, winner, defeated)
         page.caption = games .. " recorded games    /    Prince 1000    /    Deity 1944"
     end
     if not page.you and not finished then return end
-    local seats, scale, met = seated(player, winner, told)
+    local seats, scale, met, known = seated(player, told)
     if finished then
         local won = winner ~= nil and winner == side(player)
-        page.tip = "Opponent difficulty uses the Firaxis scale. Levels outside Prince to Deity use the nearest benchmark.[NEWLINE]Stays offline and is never uploaded."
+        page.tip = "Bonus levels use the Prince to Deity scale. CIVVIS control is rated separately.[NEWLINE]Stays offline and is never uploaded."
         if seats then
             local count = #seats - 1
             page.final = rounded((reading(seats, age, won, factor)))
             page[1] = "Your Elo    " .. page.final
             page[2] = (won and "Victory" or "Defeat") .. "    /    Turn " .. turn .. "    /    This game only"
             page[3] = comparison(page.final) .. (told and " " or " Result only. ") .. count .. (count == 1 and " AI opponent" or " AI opponents")
-                .. " rated at " .. scale .. "."
+                .. " at " .. scale .. " difficulty."
         elseif told then
             page.final = rounded(playsLike(told, age))
             page[1] = "Your Elo    " .. page.final
@@ -437,13 +532,28 @@ function elo.page(id, winner, defeated)
     end
     local now, win, loss
     if seats then now, win, loss = reading(seats, age, nil, factor) else now = playsLike(told, age) end
+    page.scale = "Stock AI scale    /    Prince " .. ladder[4] .. "    /    Emperor " .. ladder[6] .. "    /    Deity " .. ladder[8]
     page.rating, page.early = rounded(now), age < resultAge
     page[1] = "Your Elo    " .. page.rating
     if page.early then page[2] = "Turn " .. turn .. "    /    Early estimate    /    Small sample" end
     local stakes = not seats and "Your empire only, without the result."
-        or met == 0 and "You have met nobody to compare with yet."
+        or known == 0 and "No living opponent to compare with yet."
         or "A win makes it " .. rounded(win) .. ", a loss from here " .. rounded(loss) .. "."
     page[3] = comparison(page.rating) .. " " .. stakes .. " " .. strongest(page)
+    if seats then
+        -- The list of seats left to Civ VI goes away once the engine stops.
+        local running = ExposedMembers and type(ExposedMembers.CivvisAiFixRest) == "string"
+        local controlled, living = 0, 0
+        for i = 2, #seats do
+            if running and seats[i].plays then controlled = controlled + 1 end
+            if seats[i].alive then living = living + 1 end
+        end
+        page.detail = "CIVVIS controls " .. controlled .. " of " .. (#seats - 1) .. " opponents. "
+            .. "Compared with " .. met .. " of " .. living .. " still in play."
+        if met < living then page.detail = page.detail .. " Limited information." end
+        page.tip = page.tip .. "[NEWLINE]" .. page.detail .. "[NEWLINE]Calibrated on " .. calibrated
+            .. " games against unmodified AI. Bonus levels and CIVVIS control count separately."
+    end
     return page
 end
 end
@@ -456,7 +566,7 @@ do
         Controls.PauseElo:SetHide(true)
     end
     local pauseAttached = false
-    LuaEvents.InGameTopOptionsMenu_Show.Add(function()
+    hear(LuaEvents.InGameTopOptionsMenu_Show, function()
         hidePauseElo()
         if GameConfiguration.IsAnyMultiplayer() then
             -- Hot Seat can open this same menu between players.
@@ -476,6 +586,8 @@ do
         if page.rating then
             text = (page.early and "Early Elo    " or "Est. Elo    ") .. page.rating
             tip = page[2] .. "[NEWLINE]" .. page[3]
+                .. "[NEWLINE]" .. page.scale
+                .. (page.detail and "[NEWLINE]" .. page.detail or "")
                 .. "[NEWLINE]Stopping here counts as neither a win nor a loss."
         end
         label:SetText(text)
@@ -530,4 +642,4 @@ end)
 if GameConfiguration.IsAnyMultiplayer() then
     Events.LocalPlayerChanged.Add(function() Controls.FinalElo:SetHide(true) end)
 end
-LuaEvents.EndGameMenu_Shown.Add(function() endMenu() end)
+hear(LuaEvents.EndGameMenu_Shown, function() endMenu() end)

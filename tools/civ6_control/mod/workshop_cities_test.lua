@@ -79,7 +79,10 @@ local info = {
         {ProjectType = "PROJECT_SEND_AID", SpaceRace = false}, {ProjectType = "PROJECT_TRAIN_ATHLETES", SpaceRace = false},
         {ProjectType = "PROJECT_TRAIN_ASTRONAUTS", SpaceRace = false},
         {ProjectType = "PROJECT_DECOMMISSION_COAL_POWER_PLANT", SpaceRace = false},
-        {ProjectType = "PROJECT_LAUNCH_EARTH_SATELLITE", SpaceRace = true}, {ProjectType = "PROJECT_LAUNCH_MOON_LANDING", SpaceRace = true}}),
+        {ProjectType = "PROJECT_LAUNCH_EARTH_SATELLITE", SpaceRace = true}, {ProjectType = "PROJECT_LAUNCH_MOON_LANDING", SpaceRace = true},
+        {ProjectType = "PROJECT_CREATE_HERO_HERCULES", SpaceRace = false, MaxPlayerInstances = 1}, {ProjectType = "ANOTHER_MODS_HERO_PROJECT", SpaceRace = false},
+        {ProjectType = "PROJECT_DISCOVER_NEXT_HERO", SpaceRace = false}, {ProjectType = "PROJECT_MANHATTAN_PROJECT", SpaceRace = false, MaxPlayerInstances = 1},
+        {ProjectType = "PROJECT_REPAIR_OUTER_DEFENSES", SpaceRace = false, OuterDefenseRepair = true}}),
     Units = rows("UnitType", {{UnitType = "UNIT_SETTLER", Combat = 0, FoundCity = true, PopulationCost = 1}, {UnitType = "UNIT_WARRIOR", Combat = 20},
         {UnitType = "UNIT_BUILDER", Combat = 0, BuildCharges = 3}, {UnitType = "UNIT_TRADER", Combat = 0},
         {UnitType = "UNIT_SCOUT", Combat = 10, PromotionClass = "PROMOTION_CLASS_RECON"},
@@ -310,13 +313,16 @@ local function direct(cities, options)
             return own
         end}), GetPlotByIndex = function(index)
             if index > 100 then return plots[index] end
+            if options.missingPlots and options.missingPlots[index] then return nil end
+            local resource = (options.resources or {})[index]
             return {GetIndex = constant(index), GetX = constant(index * 10), GetY = constant(index * 10 + 1),
                 CanHaveDistrict = function(_, district, owner, town)
                     assert(owner == 1 and list[town] and info.Districts[district])
                     return not (list[town].spec.barred or {})[index]
                 end,
                 GetWorkerCount = constant((options.workers or options.worked or {})[index] or 0),
-                GetImprovementType = constant((options.improvements or {})[index] or -1), GetResourceType = constant(-1),
+                GetImprovementType = constant((options.improvements or {})[index] or -1),
+                GetResourceType = constant(resource and info.Resources[resource].Index or -1),
                 GetOwner = constant(1), GetAdjacencyYield = function(_, owner, town, district, yield)
                     assert(owner == 1 and list[town] and info.Districts[district])
                     local wanted = {DISTRICT_THEATER = 12, DISTRICT_SPACEPORT = 13, DISTRICT_INDUSTRIAL_ZONE = 13,
@@ -1448,6 +1454,12 @@ gets({now = GRANARY, left = 3, can = {GREAT}, shore = {7}, pace = 30}, {science 
 gets({now = GRANARY, left = 4, can = {GREAT}, shore = {7}, pace = 30}, {science = 30, knows = HISTORY}, GREAT .. " 7")
 gets({now = AID, can = {GREAT}, shore = {7}, pace = 30}, {science = 30, knows = HISTORY}, nil) -- a contest of the World Congress goes on
 gets({can = {OXFORD, LIBRARY}, shore = {7}, pace = 30}, {science = 30, knows = {TECH_SCIENTIFIC_THEORY = true}}, OXFORD .. " 7")
+-- Wonder placement checks only resources the rival has unlocked and revealed, and skips missing plots.
+gets({can = {GREAT}, shore = {7, 8}, pace = 30}, {science = 30, knows = HISTORY, resources = {[7] = "RESOURCE_OIL"}}, GREAT .. " 7")
+gets({can = {GREAT}, shore = {7, 8}, pace = 30}, {science = 30, knows = {CIVIC_RECORDED_HISTORY = true, TECH_REFINING = true}, resources = {[7] = "RESOURCE_OIL"}}, GREAT .. " 8")
+gets({can = {GREAT}, shore = {7, 8}, pace = 30}, {science = 30, knows = {CIVIC_RECORDED_HISTORY = true, TECH_REFINING = true}, resources = {[7] = "RESOURCE_OIL"}, hidden = true}, GREAT .. " 7")
+gets({can = {GREAT}, shore = {7, 8}, pace = 30}, {science = 30, knows = HISTORY, resources = {[7] = "RESOURCE_COAL"}}, GREAT .. " 8")
+gets({can = {GREAT}, shore = {7, 8}, pace = 30}, {science = 30, knows = HISTORY, missingPlots = {[7] = true}}, GREAT .. " 8")
 race({{can = {GREAT, LIBRARY}, shore = {7}, pace = 20}, {can = {GREAT, LIBRARY}, shore = {8}, pace = 30}}, {science = 30, knows = HISTORY}, {LIBRARY, GREAT .. " 8"})
 -- Boosts a city can earn. The research tells what comes up next and in which order (Research.lua, coming).
 do
@@ -1567,5 +1579,30 @@ end
 -- The charges Work.lua used itself count (3 of 3 here).
 gets({can = {BUILDER, LIBRARY}, land = bare}, {crew = {3}}, LIBRARY)
 gets({can = {BUILDER, LIBRARY}, land = bare}, {crew = {3}, used = {3}}, BUILDER)
+
+-- Only the first civilization to devote a Monument to a Hero gets that Hero: a city at it goes on. HeroClasses names the project,
+-- also for a Hero of another mod. Without Heroes & Legends nothing is in it; the tests before this one go without the table.
+do
+    info.HeroClasses = rows("HeroClassType", {{HeroClassType = "HEROCLASS_HERCULES", CreationProjectType = "PROJECT_CREATE_HERO_HERCULES"},
+        {HeroClassType = "HEROCLASS_GOLEM", CreationProjectType = "ANOTHER_MODS_HERO_PROJECT"}})
+    for _, hero in ipairs({"PROJECT_CREATE_HERO_HERCULES", "ANOTHER_MODS_HERO_PROJECT"}) do
+        gets({now = hero, can = {LIBRARY}}, nil, nil)
+        gets({now = hero, can = {LIBRARY}}, {war = 2}, nil)
+        gets({now = hero, can = {BUILDER, LIBRARY}, land = bare}, nil, nil)
+        -- The Great Library goes to another city, however long the Hero takes.
+        local science = {science = 30, knows = HISTORY, count = 5}
+        local both = direct({{now = hero, left = 10, can = {GREAT}, shore = {7}, pace = 60}, {now = WALLS, can = {GREAT}, shore = {8}, pace = 45}}, science)
+        assert(not both[1] and both[2] == GREAT .. " 8", "the Hero goes on, the other city builds the wonder")
+        -- The site of a Campus is laid out, and the city is told its Hero again until it is done.
+        local held = {}
+        gets({now = hero, can = {CAMPUS, hero}, tiles = {1, 3}, laid = CAMPUS .. " 3"}, {match = held}, hero)
+        gets({now = hero, can = {hero}}, {turn = 61, match = held}, hero)
+    end
+    -- These give the same later, and wait for a school as before.
+    for _, now in ipairs({GRANTS, "PROJECT_DISCOVER_NEXT_HERO", "PROJECT_MANHATTAN_PROJECT", "PROJECT_REPAIR_OUTER_DEFENSES", AID}) do
+        gets({now = now, can = {LIBRARY}}, nil, LIBRARY)
+    end
+    info.HeroClasses = nil
+end
 
 print("ok: city orders")

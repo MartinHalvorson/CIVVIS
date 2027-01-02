@@ -163,6 +163,9 @@ def cpu_sample(data: bytes, agents: list[str], turns: list[int]) -> dict:
 class _LuaCases(worker.Instance):
     """Save the Wasm replies used in the native comparison for the Lua driver."""
 
+    def __init__(self, wasm: Path):
+        super().__init__(wasm, fresh_matches=True)
+
     def record(self, events: Path, agents: list[str], stream) -> dict:
         self.stream = stream
         # Solo constructs the engine for the board's seat. The genome
@@ -221,7 +224,7 @@ end
 
 def replay(directory: Path, wasm: Path, recordings: tuple[Path, ...], groups: list[list[str]],
            samples: dict | None = None, compiled: Path | None = None) -> list[dict]:
-    """Reuse Wasm per group, then let any free worker check the next Lua game."""
+    """Share compiled code per group. Like Lua, give each seat fresh memory."""
     driver = "local measure=true\n" + DRIVER if samples is not None else DRIVER
     indices = range(len(groups))
 
@@ -298,23 +301,23 @@ def search_helpers(pages: dict[str, str]) -> list[str]:
                    for name in re.findall(r"^F\[\d+\]=D\.X\.(\w+)(?:\(F\[\d+\]\))?$", page, re.MULTILINE)})
 
 
-# Lua keeps a rival's memory in one table, 16 bytes to a word, and a table only
-# doubles: 64 MB of the player's memory up to here, 128 MB one word further.
+# One word of the linear memory takes 16 bytes in a Lua array. When the
+# exact-size allocation is unavailable the ordinary array doubles at 16 MiB.
 ROOM = 1 << 24
 
 
 def crowded(replays: list[dict]) -> str | None:
-    """Which recordings take a rival's memory past the size where Lua's doubles.
+    """Which recordings cross the first large resize of the fallback table.
 
     A warning and no failure: the rival plays on. Long games pass it at some turn
     anyway, and the assault did when this was written.
     """
     most = {events: max(row["memory_bytes"] for replay in replays for row in replay[events].values())
             for events in replays[0]}
-    over = [f"{events} {size / (1 << 20):.1f} MB" for events, size in most.items()
+    over = [f"{events} {size / (1 << 20):.1f} MiB" for events, size in most.items()
             if size > ROOM and events != worker.ASSAULT]
-    return (f"::warning title=A rival's planner takes twice the memory::Past {ROOM >> 20} MB a rival "
-            f"can take 128 MB of the player's memory, not 64: {', '.join(over)}") if over else None
+    return (f"::warning title=Planner memory on a fresh seat::Above {ROOM >> 20} MiB of linear memory "
+            f"the fallback Lua array can grow from 64 to 128 MiB. Affected recordings: {', '.join(over)}") if over else None
 
 
 def compile_and_test(jobs: int, directory: Path, samples: dict | None = None) -> tuple[dict, dict]:

@@ -539,3 +539,69 @@ fn large_nobarb_guards_second_spaceport_with_three_spies_and_during_committed_re
     g.spies.get_mut(&spy_ids[1]).unwrap().city = Some(cities[HOME]);
     assert_eq!(frozen.spaceport_guard_post(&g, 0, &plan, &racers), None);
 }
+
+#[test]
+fn spare_second_spy_in_covered_spaceport_city_guards_uncovered_second_pad() {
+    let mut g = Game::new_full(8, 84, 54, 41_909, 250, 0, false);
+    g.barb_pid = None;
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    for pid in 0..8 {
+        for uid in g.player_unit_ids(pid) {
+            g.remove_unit(uid);
+        }
+    }
+    let pad1 = g.found_city_for(0, (8, 8), None);
+    let pad2 = g.found_city_for(0, (4, 14), None);
+    let rival = g.found_city_for(1, (18, 8), None);
+    for pid in 2..8 {
+        g.found_city_for(pid, (20 + (pid as i32) * 7, 20), None);
+    }
+    g.current = 0;
+    g.turn = 169;
+    g.at_war.clear();
+    g.record_contact(0, 1);
+    for cid in [pad1, pad2, rival] {
+        g.players[0].explored.insert(g.cities[&cid].pos);
+    }
+    spaceport(&mut g, pad1, (9, 8));
+    spaceport(&mut g, pad2, (5, 14));
+    g.players[0]
+        .science_projects
+        .insert("exoplanet_expedition".to_string());
+    g.players[1]
+        .science_projects
+        .insert("launch_mars_colony".to_string());
+
+    // Spy 1 already covers pad1; Spy 2 returned idle to pad1 (e.g. capital);
+    // Spy 3 is abroad in the rival racer's city. Pad2 is uncovered.
+    let guard = spy(&mut g, pad1);
+    let spare = spy(&mut g, pad1);
+    let _abroad = spy(&mut g, rival);
+    g.spies.get_mut(&guard).unwrap().mission = Some(crate::game::SpyMission {
+        kind: "counterspy".to_string(),
+        city: pad1,
+        target: (9, 8),
+        started: g.turn,
+        ends: g.turn + 8,
+    });
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+    };
+    let racers = BTreeSet::from([1]);
+    assert_eq!(
+        ai.spaceport_guard_post(&g, 0, &plan, &racers),
+        Some((spare, pad2)),
+        "spare second Spy in an already-covered pad city moves to cover the unguarded second Spaceport"
+    );
+}

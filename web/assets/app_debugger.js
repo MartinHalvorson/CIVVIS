@@ -565,7 +565,11 @@ const DEBUG_BAR_STYLE = `
   @keyframes dbg-travel-nudge { 50% { transform: translateX(var(--dbg-nudge)); } }
   /* A steady outline remains after three gentle pulses, or from the start
      for a reader who has asked for less motion. */
-  #debugbar .dbg-ask-list button.dbg-suggest { position: relative; border-color: #ffd23f; background: #403419; }
+  #debugbar .dbg-ask-list button.dbg-suggest, #debugbar [data-dbg="autoplay"].dbg-suggest {
+    position: relative; border-color: #ffd23f; background: #403419;
+  }
+  #debugbar.dbg-tight .dbg-suggest #dbg-run-word { display: inline; }
+  #debugbar.dbg-tight .dbg-suggest #dbg-run-sign { display: none; }
   #debugbar button.dbg-suggest::after {
     content: ""; position: absolute; inset: -3px; border: 2px solid #ffd23f; border-radius: inherit;
     pointer-events: none; animation: dbg-suggest 1.5s ease-in-out 3;
@@ -972,6 +976,10 @@ let debugTwin = null, debugTwinned = false;
 
 function debugTimeline() {
   return state && !SPEC && state.debug ? state.debug : null;
+}
+// The played civilization can be out before the world has a winner.
+function debugTimelineEnded(mine = state.players.find(player => player.id === 0)) {
+  return gameFinished(state) || mine?.alive === false || state.debug.stopped?.kind === "end";
 }
 function debugSay(text, pos = null) {
   debugNoteText = text || "";
@@ -2602,7 +2610,8 @@ function debugFit(bar) {
   const low = DEBUG_PANE === null && innerHeight <= 500 && innerWidth > innerHeight && (window.CIVVIS_PHONE_BOX === true || width >= 640);
   bar.classList.toggle("dbg-low", low);
   const stacked = low || width <= (DEBUG_PANE !== null ? DEBUG_PANE_STACKED_UNDER : DEBUG_STACKED_UNDER);
-  const fitKey = `${width}:${low ? 1 : 0}`;
+  const merged = bar.classList.contains("dbg-merged");
+  const fitKey = `${width}:${low ? 1 : 0}:${merged ? 1 : 0}`;
   const fresh = fitKey !== debugFitted;
   if (fresh) {
     debugFitted = fitKey;
@@ -2633,8 +2642,11 @@ function debugFit(bar) {
   };
   if (stacked || DEBUG_PANE !== null) bar.classList.add("dbg-tight");
   if (!has("dbg-tight") && !has("dbg-snug") && (tall() || crowded(".dbg-note"))) bar.classList.add("dbg-snug");
-  if (!has("dbg-tight") && (tall() || overflow())) bar.classList.add("dbg-tight");
-  if (!has("dbg-stacked") && (tall() || overflow())) bar.classList.add("dbg-stacked", "dbg-tight");
+  // The shared panel needs the space for its invitation and both results
+  // even after the turn buttons have given up their words.
+  const cramped = () => tall() || overflow() || (merged && crowded(".dbg-note"));
+  if (!has("dbg-tight") && cramped()) bar.classList.add("dbg-tight");
+  if (!has("dbg-stacked") && cramped()) bar.classList.add("dbg-stacked", "dbg-tight");
 }
 // The box begins where the map area does, at the right side of the left
 // panel, and the map area stands under it. Where that is and how tall the box
@@ -2702,6 +2714,7 @@ function debugDeckNow() {
     turn: state.turn,
     limit: Number.isFinite(state.turn_limit) && state.turn_limit > 0 ? state.turn_limit : null,
     timeline,
+    ended: debugTimelineEnded(mine),
     idle: debugDeckIdle(),
     running: debugRunning, stopping: debugStopAsked, played: debugPlayed, asked: debugAsked, goal: debugGoal,
     strategy: debugStrategy() || "",
@@ -2987,6 +3000,7 @@ function debugAnswer(button) {
     debugSplitOpen("row", null, ask.kind === "branch" ? button.value : ask.name);
     // A timeline that could not branch just now is still being asked about.
     if (!debugSplit) debugAsk = ask;
+    else if (ask.suggest && button.value !== debugStrategy()) debugSplit.suggestAutoPlay = true;
   } else if (how === "flip" && ask.kind === "gene") {
     // The same Civ AI with the gene picked the other way, and both halves
     // played on from here by agents that sit down on this turn.
@@ -3193,6 +3207,10 @@ function debugDrawDeck(bar, deck) {
   // turns: of the turns asked for, or so far when it plays until stopped.
   const run = bar.querySelector('[data-dbg="autoplay"]');
   run.disabled = !(deck.running || idle);
+  run.setAttribute("aria-label", deck.running ? "Stop" : "Auto-play");
+  const turns = document.getElementById("dbg-turns");
+  const suggest = debugAutoPlayHint(turns, deck);
+  run.classList.toggle("dbg-suggest", suggest);
   const runSign = deck.running ? (deck.stopping ? "…" : "⏹\uFE0E") : "▶▶";
   const runCount = !deck.running ? "" : deck.asked === null ? `${deck.played}` : `${deck.played}/${deck.asked}`;
   for (const [id, text] of [["dbg-run-sign", runSign], ["dbg-run-word", deck.running ? "Stop" : "Auto-play"], ["dbg-run-count", runCount]]) debugWords(id, text);
@@ -3202,7 +3220,7 @@ function debugDrawDeck(bar, deck) {
   debugOfferAgents(agent, debugAsk && debugAsk.kind === "switch" ? debugAsk.name : deck.strategy);
   agent.disabled = !idle;
   agent.closest(".dbg-field").hidden = agent.options.length === 0;
-  document.getElementById("dbg-turns").disabled = !idle;
+  turns.disabled = !idle;
 
   const turnBox = document.getElementById("dbg-turn");
   turnBox.disabled = !idle;
@@ -3304,9 +3322,10 @@ function debugDrawDeck(bar, deck) {
   field("nuclear").checked = breaks.nuclear === true;
 
   const note = document.getElementById("dbg-note");
-  const html = escapeAttr(deck.note) +
-    (deck.show ? `<button data-dbg="show" title="Centre the map there">Show</button>` : "");
-  if (note.innerHTML !== html) { note.innerHTML = html; note.title = deck.note; }
+  const words = suggest ? "Click Auto-play to finish both timelines." : deck.note;
+  const html = escapeAttr(words) +
+    (!suggest && deck.show ? `<button data-dbg="show" title="Centre the map there">Show</button>` : "");
+  if (note.innerHTML !== html) { note.innerHTML = html; note.title = words; }
 }
 
 // ------------------------------------------------------------------ split
@@ -3633,10 +3652,61 @@ function debugSplitTell(letter, message) {
   const pane = debugSplit ? debugSplit.panes[letter] : null;
   if (pane && pane.frame.contentWindow) pane.frame.contentWindow.postMessage(message, location.origin);
 }
-// What the host's deck is drawn from: half A's account of its own, while the
-// halves are locked and A has given one. Otherwise the host shows no deck.
+// The shared panel normally shows A's controls. During Indefinite it counts
+// the leading game's turns and keeps Stop available while B catches up.
 function debugSplitDeck() {
-  return debugSplit && debugSplit.locked ? debugSplit.panes.a.deck || null : null;
+  const panel = debugSplit && debugSplit.locked ? debugSplit.panes.a.deck : null;
+  if (!panel) return null;
+  if (debugSplit.playOut) {
+    const {leader, from, stopping} = debugSplit.playOut;
+    const deck = debugSplit.panes[leader || "a"].deck;
+    return {...deck, idle: false, running: true, stopping, asked: null, played: deck.turn - from};
+  }
+  const other = debugSplit.panes.b.deck;
+  if (panel.timeline.stopped?.kind === "end" && panel.idle && other?.idle && panel.strategy !== other.strategy) {
+    if (other.ended) return {...panel, note: `A ended on turn ${panel.turn}. B ended on turn ${other.turn}.`, show: false};
+    const note = other.note ? `B · ${other.note}` : `A ended on turn ${panel.turn}. B paused on turn ${other.turn}.`;
+    return {...panel, note, show: false};
+  }
+  return panel;
+}
+// Indefinite plays a locked pair together until one game ends. A normally
+// leads. If A ends first, B takes over after its last follow has landed.
+function debugPlayOut() {
+  const run = debugSplit.playOut;
+  if (run) {
+    run.stopping = true;
+    if (run.leader) debugSplitTell(run.leader, {civvis: "pane-stop"});
+  } else {
+    const {a, b} = debugSplit.panes;
+    const leader = a.deck.ended ? "b" : "a";
+    const deck = debugSplit.panes[leader].deck;
+    if (deck.ended || !deck.idle) return;
+    debugSplit.playOut = {leader, from: deck.turn, stopping: false};
+    debugSplitRun(null, [leader]);
+  }
+  drawDebugSplit();
+}
+function debugPlayOutDone() {
+  debugSplit.playOut = null;
+  debugSplit.running = 0;
+}
+function debugPlayOutNext() {
+  const run = debugSplit.playOut;
+  if (!run || run.leader) return;
+  const {a, b} = debugSplit.panes;
+  // Until B reaches A's last turn, its stop can be the breakpoint that
+  // this run resumed from. A failed follow also lets go of the panel.
+  if (b.deck.ended || (b.settled?.wanted === a.deck.turn && b.settled.turn < a.deck.turn)) {
+    debugPlayOutDone();
+    return;
+  }
+  if (!b.deck.idle || b.deck.turn < a.deck.turn) return;
+  if (run.stopping || b.deck.timeline.stopped) debugPlayOutDone();
+  else {
+    run.leader = "b";
+    debugSplitRun(null, ["b"]);
+  }
 }
 // Where the timeline of a split branches. It branches on the turn Branch was
 // pressed on, from the moment it is pressed: one timeline up to there, two
@@ -3702,12 +3772,34 @@ function debugSplitFork() {
   // drawing reads (`tree.forked`).
   return {turn: Math.min(shared, from), forked: true, first, last};
 }
+// The first comparison borrows the Turns picker only while it has a shared
+// panel. A choice made by hand on that panel is kept instead.
+function debugAutoPlayHint(turns, deck) {
+  if (!debugSplit?.suggestAutoPlay) return false;
+  const {a, b} = debugSplit.panes;
+  if (deck.turn !== debugSplit.from || debugSplit.running || deck.ended || b.deck?.ended || a.strategy === b.strategy) {
+    debugSplit.suggestAutoPlay = false;
+    return false;
+  }
+  if (!deck.idle || !b.deck?.idle || b.deck.turn !== deck.turn || !a.agreed || !b.agreed) return false;
+  if (!debugSplit.previousTurns) {
+    debugSplit.previousTurns = turns.value;
+    turns.value = "indefinite";
+  }
+  return true;
+}
+function debugResetAutoPlayHint() {
+  if (debugSplit.previousTurns) document.getElementById("dbg-turns").value = debugSplit.previousTurns;
+  debugSplit.previousTurns = null;
+  debugSplit.suggestAutoPlay = false;
+}
 // Open or close the lock. It closes only on two halves that stand on the
 // same turn, which is where it then keeps them.
 function debugSplitLock(on) {
   if (!debugSplit || debugSplit.busy || debugSplit.running > 0) return;
   const {a, b} = debugSplit.panes;
   if (on && (a.turn === null || a.turn !== b.turn)) return;
+  if (!on) debugResetAutoPlayHint();
   debugSplit.locked = on;
   debugPopOpen = null;
   // The decks as they stand under the new lock are still to come.
@@ -3765,11 +3857,23 @@ const DEBUG_REMOTE_FIELDS = "#dbg-turns, [data-dbg-field], [data-dbg-layer], [da
 function debugRemote(kind, target) {
   const held = target instanceof Element ? target.closest(kind === "pane-press"
     ? "[data-dbg], [data-dbg-goto], [data-dbg-drop], [data-dbg-cond-remove]" : `#dbg-turn, ${DEBUG_REMOTE_FIELDS}`) : null;
-  if (!held || held.disabled || !debugSplitDeck() || debugSplit.busy) return;
+  const deck = debugSplitDeck();
+  if (!held || held.disabled || !deck || debugSplit.busy) return;
   const key = debugRemoteKey(held);
+  if (held.id === "dbg-turns") {
+    debugSplit.previousTurns = null;
+    debugSplit.suggestAutoPlay = false;
+    drawDebugBar(false);
+  }
+  const {a, b} = debugSplit.panes;
+  if (held.dataset.dbg === "autoplay" && (debugSplit.playOut || (deck.idle && b.deck &&
+      a.strategy !== b.strategy && document.getElementById("dbg-turns").value === "indefinite"))) {
+    debugPlayOut();
+    return;
+  }
   // Which view a page shows is the page's own: each half is told.
   if (key === '[data-dbg="solo-ui"]') {
-    for (const letter of ["a", "b"]) debugSplitTell(letter, {civvis: "pane-solo", on: !debugSplitDeck().solo});
+    for (const letter of ["a", "b"]) debugSplitTell(letter, {civvis: "pane-solo", on: !deck.solo});
     return;
   }
   const fields = [...new Set([held, ...debugBar.querySelectorAll(DEBUG_REMOTE_FIELDS)])]
@@ -4128,6 +4232,7 @@ function debugSplitRun(until, runners) {
 // turn; unlocked, each is run by itself. The same button stops them.
 function debugVersusRun() {
   if (!debugSplit || debugSplit.busy) return;
+  if (debugSplit.playOut) { debugPlayOut(); return; }
   if (debugSplit.running > 0) {
     for (const letter of ["a", "b"]) debugSplitTell(letter, {civvis: "pane-stop"});
     debugSplit.running = 0;
@@ -4178,6 +4283,7 @@ function debugMirrored(body) {
 async function debugSplitClose(keep) {
   if (!debugSplit || debugSplit.busy || !debugSplit.shown) return;
   const split = debugSplit, kept = split.panes[keep];
+  debugResetAutoPlayHint();
   split.busy = true;
   debugHold(true);
   split.host.classList.add("dbg-closing");
@@ -4246,11 +4352,16 @@ window.addEventListener("message", event => {
     debugSplitReady();
     // A pane that moved because it was following is not followed back. A
     // twin that was played with it has only its state to read.
+    if (debugSplit.playOut && debugSplit.panes[other].deck.ended) return;
     if (debugSplit.locked && data.how !== "follow" && data.how !== "boot")
-      debugSplitTell(other, {civvis: "pane-follow", turn: data.turn, how: data.twinned ? "twin" : data.how});
+      debugSplitTell(other, {civvis: "pane-follow", turn: data.turn, playOut: !!debugSplit.playOut,
+        how: data.twinned ? "twin" : data.how});
   } else if (data.civvis === "pane-did") {
     // What one locked half did without its turn moving, the other does too.
     if (!debugSplit.locked || !data.body) return;
+    // A victory during the turn can leave the turn number unchanged. The
+    // other strategy plays that turn itself when it takes over.
+    if (debugSplit.playOut && data.body.op === "step") return;
     if (data.twinned) debugSplitTell(other, {civvis: "pane-follow", turn: debugSplit.panes[letter].turn, how: "twin"});
     else debugSplitTell(other, {civvis: "pane-op", body: debugMirrored(data.body)});
   } else if (data.civvis === "pane-marks") {
@@ -4322,10 +4433,19 @@ window.addEventListener("message", event => {
       pane.own = pane.turn = data.turn;
       strangeMovedThere(letter);
     }
+    if (letter === "b") debugPlayOutNext();
     drawDebugSplit();
   } else if (data.civvis === "pane-ran") {
-    debugSplit.running = Math.max(0, debugSplit.running - 1);
-    if (debugSplit.running === 0) debugSplit.until = null;
+    const run = debugSplit.playOut;
+    if (run && run.leader === letter) {
+      if (letter === "a" && !run.stopping && debugSplit.panes.a.deck.ended) {
+        run.leader = null;
+        debugPlayOutNext();
+      } else debugPlayOutDone();
+    } else {
+      debugSplit.running = Math.max(0, debugSplit.running - 1);
+      if (debugSplit.running === 0) debugSplit.until = null;
+    }
     drawDebugSplit();
   } else if (data.civvis === "pane-search") {
     // Autosearch pressed on a half's own panel: the search is this page's,
@@ -4606,8 +4726,8 @@ async function debugPlayAhead(turns, held = state) {
   } catch (error) { said.error = String(error.message || error); }
   window.parent.postMessage(said, location.origin);
 }
-async function debugFollow(turn, how, hold = false) {
-  debugFollowWanted = {turn, how};
+async function debugFollow(turn, how, hold = false, playOut = false) {
+  debugFollowWanted = {turn, how, playOut};
   if (debugFollowing) return;
   debugFollowing = true;
   debugHolding = hold === true && DEBUG_PANE !== null;
@@ -4622,9 +4742,10 @@ async function debugFollow(turn, how, hold = false) {
         if (debugFollowWanted === wanted) debugFollowWanted = null;
         continue;
       }
-      // A game that is over has no turn to play on to, and every turn before
-      // its last to go back to.
-      if (!debugTimeline() || state.turn === wanted.turn || (gameFinished(state) && wanted.turn > state.turn)) {
+      // A locked step can already be queued when the seat falls. Keep
+      // that half at its result, with every earlier turn still reachable.
+      if (!debugTimeline() || state.turn === wanted.turn ||
+          (wanted.turn > state.turn && (wanted.playOut ? debugTimelineEnded() : gameFinished(state)))) {
         if (debugFollowWanted === wanted) debugFollowWanted = null;
         continue;
       }
@@ -4699,7 +4820,7 @@ if (DEBUG_PANE !== null) {
     if (event.source !== window.parent || event.origin !== location.origin) return;
     const data = event.data;
     if (!data || typeof data.civvis !== "string") return;
-    if (data.civvis === "pane-follow") debugInTurn(() => debugFollow(data.turn, data.how, data.hold));
+    if (data.civvis === "pane-follow") debugInTurn(() => debugFollow(data.turn, data.how, data.hold, data.playOut));
     else if (data.civvis === "pane-show") { strangeDrawBack = data.back === true && !!debugShow; if (debugShow) debugShow(data.ahead); }
     else if (data.civvis === "pane-huds") strangePaneHuds(data.on === true);
     else if (data.civvis === "pane-lock") {
@@ -6809,7 +6930,7 @@ const STRANGE_PANE_STYLE = `
   .strange-result.lost, .strange-result.fell { --sr-ink: #ff8f7e; }
   .strange-result.over { --sr-ink: #c9d2cd; }
   #strange-result .sr-kicker { color: var(--sr-ink); font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
-  #strange-result .sr-title { font-size: 17px; font-weight: 750; }
+  #strange-result .sr-title { font-size: 17px; font-weight: 800; }
   #strange-result .sr-verdict { color: #d3dcd7; }
   #strange-result .sr-meta { color: #9fb0a8; font-size: 11px; }
   #strange-result .sr-actions { display: flex; gap: 8px; margin-top: 8px; }
@@ -11279,7 +11400,7 @@ const TOMORROW_STYLE = `
   html.tomorrow .spec-controls #restart-sim.primary .sub { color: var(--muted); }
   html.tomorrow .autoplay-bar #autoplaybtn {
     color: #17130c; background: linear-gradient(135deg, #d8b663, #b58435); border-color: #d8b763;
-    box-shadow: 0 7px 22px #0006, inset 0 1px #fff4; font-weight: 850;
+    box-shadow: 0 7px 22px #0006, inset 0 1px #fff4; font-weight: 900;
   }
   html.tomorrow .autoplay-bar #autoplaybtn:hover {
     color: #120f09; background: linear-gradient(135deg, #e2c26f, #c18f3e); border-color: #e2c370;

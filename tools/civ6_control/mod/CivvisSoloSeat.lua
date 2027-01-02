@@ -21,7 +21,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- same call so the first decision has the ruleset and player id.
 	CivvisControlConfig.StartAfterTicks = CivvisControlConfig.StartAfterTicks or 1;
 	CivvisSolo = { seat = tonumber(CivvisControlConfig.HotseatSeat), shipped = {
-		Game = Game, Events = Events, UI = UI, GameConfiguration = GameConfiguration,
+		Game = Game, Events = Events, LuaEvents = LuaEvents, UI = UI, GameConfiguration = GameConfiguration,
 		DiplomacyManager = DiplomacyManager, DealManager = DealManager } };
 	-- Restore the shared defaults on every assignment. Culture and Religion
 	-- can have different experimental lists even though they use one switch.
@@ -577,16 +577,20 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- the game takes 55 to 117 a second, on a slow computer too. FORTIFY still goes out:
 	-- it is worth Strength.
 	--
-	-- Civ VI carries out one request a draw, so each costs a sixtieth of a second on most
-	-- displays. A quarter of all were `UNITCOMMAND_CANCEL`, two for a unit whose walk of
-	-- the turn before had not reached its end (turns 145 to 149, nine rivals, 2026-12-31:
-	-- 871 of 3,432). Any operation asked for takes that walk's place by itself:
-	-- without the cancels 459 of 462 such units moved as told, of those with no walk left
-	-- 543 of 550. A walk that nothing took the place of is cancelled behind the turn's
-	-- first orders. None of 58 such units had moved by then or later.
+	-- Every request costs 10 to 14 ms of the person's wait, 50 on a slow processor. A
+	-- quarter of all were `UNITCOMMAND_CANCEL`, for a unit with a walk still to go (turns
+	-- 145 to 149, nine rivals, 2026-12-31: 871 of 3,432). Any operation asked for takes
+	-- that walk's place by itself: without the cancels 459 of 462 such units moved as
+	-- told, of those with no walk left 543 of 550.
+	--
+	-- A walk that nothing takes the place of stays as well. Civ VI's own AI plans one
+	-- anew each turn for the units it believes it commands, so a cancel lasted one turn:
+	-- 38 to 41 went out a round once idle soldiers rested. The walk cannot happen. Civ VI
+	-- takes it up as a turn ends, and by then `settle` (CivvisSolo.lua) has used up the
+	-- moves of every unit, whichever way the turn ends.
 	if CivvisControlConfig.SoloEmbedded == true then
 		local shipped, idle = UnitManager, {};
-		local left, clans = {}, nil;
+		local left, leftOn, clans = {}, nil, nil;
 		for _, name in ipairs({ "SKIP_TURN", "ALERT", "SLEEP" }) do
 			pcall(function() idle[GameInfo.UnitOperations["UNITOPERATION_" .. name].Hash] = true; end);
 		end
@@ -603,7 +607,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				return shipped.RequestCommand(...);
 			end,
 		}, { __index = shipped });
-		-- Whether this unit's old walk needs no cancel now (`cancelQueuedPaths`). One that
+		-- Whether this unit's old walk needs no cancel (`cancelQueuedPaths`). One that
 		-- the game is carrying out does, and so does every one where a clan can be hired
 		-- or sent away: that command goes to the unit before any order.
 		function CivvisSolo.leavesPath(id, underway, named)
@@ -612,25 +616,15 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				clans = not ok or row ~= nil;
 			end
 			if underway or clans then return false; end
-			if not named then left[id] = true; end
+			if not named then
+				local turn = Game.GetCurrentGameTurn();
+				if leftOn ~= turn then left, leftOn = {}, turn; end
+				left[id] = true;
+			end
 			return true;
 		end
 		-- The planner's board shows such a walk as cancelled, as it was before.
 		function CivvisSolo.leftPath(id) return left[id] == true; end
-		-- The turn's first orders are out.
-		function CivvisSolo.dropPaths(pid)
-			local walks = left;
-			left = {};
-			for id in pairs(walks) do
-				pcall(function()
-					local unit = UnitManager.GetUnit(pid, id);
-					local cancel = GameInfo.UnitCommands["UNITCOMMAND_CANCEL"].Hash;
-					if unit and shipped.GetQueuedDestination(unit) ~= nil and shipped.CanStartCommand(unit, cancel, false, true) == true then
-						shipped.RequestCommand(unit, cancel);
-					end
-				end);
-			end
-		end
 	end
 	-- What the agent's readers ask of a seat that the planner inside the game plays.
 	do
@@ -762,19 +756,46 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- hurt. What was finished, learned, met or offered in between breaks nothing. The
 	-- early board still shows it under way, so the plan leaves it alone, and `news` has
 	-- the seat look again once the orders are out. In a late turn not all of it is worth
-	-- another look (`patient`), and of the enemies only the person's break a plan then: on
+	-- another look (`patient`), and of the enemies only the person's break a plan then, by a move: on
 	-- 1,440 simulated maps seats whose plans no enemy near them broke won 1.9 +/- 1.0 points
 	-- more often and scored 0.2 +/- 0.5% more. In late rounds with nine rivals one or two such
 	-- plans were made again while the person waited, and as many while others moved.
 	do
 		local NEAR, HURT, REACH = 4, 10, 8;
-		local reading, plan = nil, nil;
-		local function each(player, list, visit)
+		local reading, plan, checking = nil, nil, nil;
+		-- `pause`, if given, can end the draw before each of them. None of the game's own
+		-- lists and units is kept over that: a unit can be gone by the next draw.
+		local function each(player, list, visit, pause)
 			local held = player[list](player);
-			if held ~= nil then for _, thing in held:Members() do visit(thing); end end
+			if held == nil then return; end
+			if not pause then
+				for _, thing in held:Members() do visit(thing); end
+				return;
+			end
+			local ids = {};
+			for _, thing in held:Members() do ids[#ids + 1] = thing:GetID(); end
+			held = nil;
+			for _, id in ipairs(ids) do
+				pause();
+				local thing = player[list](player):FindID(id);
+				if thing ~= nil then visit(thing); end
+			end
+		end
+		-- Ends the draw once `read.limit` seconds are used, or after 32 things without a clock.
+		local function paced(read)
+			return function()
+				local now = CivvisK.wallSeconds();
+				if now and read.slice then
+					if now - read.slice < read.limit then return; end
+				else
+					read.things = (read.things or 0) + 1;
+					if read.things % 32 ~= 0 then return; end
+				end
+				coroutine.yield();
+			end
 		end
 		-- What a plan rests on, as this seat sees it. An error here means no plan.
-		local function ground(player, pid)
+		local function ground(player, pid, pause)
 			local g = { own = {}, cities = {}, wars = {}, foes = {}, crises = {} };
 			each(player, "GetUnits", function(unit)
 				local row = GameInfo.Units[unit:GetUnitType()];
@@ -782,23 +803,22 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				-- A Trader walks its route by itself, and a Spy its mission.
 				local errand = kind == "UNIT_SPY" or (row and (row.MakeTradeRoute == true or row.MakeTradeRoute == 1));
 				g.own[unit:GetID()] = { kind = kind, x = unit:GetX(), y = unit:GetY(), hurt = unit:GetDamage(), errand = errand };
-			end);
+			end, pause);
 			each(player, "GetCities", function(city)
 				local x, y = city:GetX(), city:GetY();
 				local center = CityManager.GetDistrictAt(Map.GetPlot(x, y));
 				local hurt = center and (center:GetDamage(DefenseTypes.DISTRICT_GARRISON) or 0)
 					+ (center:GetDamage(DefenseTypes.DISTRICT_OUTER) or 0) or 0;
 				g.cities[city:GetID()] = { x = x, y = y, hurt = hurt };
-			end);
-			local diplomacy = player:GetDiplomacy();
+			end, pause);
 			for id = 0, 63 do
 				local other = id ~= pid and Players[id];
-				if other and other:IsAlive() and (other:IsBarbarian() or diplomacy:IsAtWarWith(id)) then
+				if other and other:IsAlive() and (other:IsBarbarian() or player:GetDiplomacy():IsAtWarWith(id)) then
 					g.wars[id] = true;
 					each(other, "GetUnits", function(unit)
 						local seen, x, y = CivvisUnitVisible(pid, unit);
 						if seen then g.foes[id .. ":" .. unit:GetID()] = { x = x, y = y, hurt = unit:GetDamage() }; end
-					end);
+					end, pause);
 				end
 			end
 			-- A special session of the World Congress starts one between two turns.
@@ -847,11 +867,14 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end
 			for id in pairs(now.cities) do if not was.cities[id] then return "cities"; end end
 			local moved = {};
-			local person = patient(turn) and "^" .. tostring(CivvisSolo.person()) .. ":" or "";
+			-- The person has played when a rival's turn opens: a unit of theirs that was hurt
+			-- since then was hurt by another rival, and that is no move of theirs.
+			local late = patient(turn);
+			local person = late and "^" .. tostring(CivvisSolo.person()) .. ":" or "";
 			local function compare(one, other)
 				for id, foe in pairs(one) do
 					local is = other[id];
-					if (not is or is.x ~= foe.x or is.y ~= foe.y or is.hurt ~= foe.hurt) and string.find(id, person) then
+					if (not is or is.x ~= foe.x or is.y ~= foe.y or (not late and is.hurt ~= foe.hurt)) and string.find(id, person) then
 						moved[#moved + 1] = foe;
 					end
 				end
@@ -997,7 +1020,17 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		-- `then_research`, `then_civic` and the like come beside the plan, for the case that
 		-- the technology or the civic is done by now. They become plain orders if it is.
 		-- A Governor title spent that way needs no look of its own.
+		--
+		-- Or for a Hero whom the agent leads this turn, or a soldier it has just sent at a
+		-- clan's camp: the board shows either with no moves left, but the plan was made
+		-- before that, on a full turn's moves.
 		function CivvisSolo.premature(row)
+			if row.kind == "unit" then
+				local unit, clans = tonumber(row.subject), CivvisK.clans;
+				if unit and (CivvisK.heroes.led[unit] or clans.cleared[unit] and clans.turn == Game.GetCurrentGameTurn()) then
+					return true;
+				end
+			end
 			local waiting = CivvisSolo.unfinished;
 			if waiting == nil then return false; end
 			local kind = string.match(row.kind, "^then_(.+)$");
@@ -1132,7 +1165,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				read.thread = coroutine.create(function()
 					CivvisK.arrive();
 					read.pause();
-					local early = { turn = turn, ground = ground(player, pid) };
+					local early = { turn = turn, ground = ground(player, pid, paced(read)) };
 					if round > now and close(early.ground, early.ground.foes, REACH) then return; end
 					early.asked, early.finishing = asked(player, pid), finishing(player);
 					read.research = early.finishing.research ~= nil;
@@ -1149,13 +1182,27 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			return plan ~= nil and "done";
 		end
 		-- Whether the plan for the coming turn is broken already. Called by the scheduler
-		-- while another rival's orders are carried out (`renew`).
-		function CivvisSolo.stale()
+		-- while another rival's orders are carried out (`renew`), and with a `limit` of so
+		-- many seconds a draw while the person plays (`recheck`): "more" until it is known.
+		-- What changes in between is seen by the next check, or by `foresaw`.
+		function CivvisSolo.stale(limit)
 			local early, pid = plan, CivvisSolo.seat;
-			if early == nil or reading ~= nil then return false; end
+			if early == nil or reading ~= nil then checking = nil; return false; end
+			if not limit or not checking or checking.plan ~= early then
+				local read = { plan = early };
+				read.thread = coroutine.create(function()
+					return broken(early.ground, ground(Players[pid], pid, limit and paced(read)), early.turn);
+				end);
+				checking = read;
+			end
+			local read = checking;
+			read.limit, read.slice = limit, limit and CivvisK.wallSeconds();
 			CivvisSolo.looking = true;
-			local ok, why = pcall(function() return broken(early.ground, ground(Players[pid], pid), early.turn); end);
+			local ok, why = coroutine.resume(read.thread);
 			CivvisSolo.looking = nil;
+			if ok and coroutine.status(read.thread) == "suspended" then return "more"; end
+			checking = nil;
+			if not ok then CivvisK.noteError(why, "look at a plan"); end
 			return ok and why ~= nil;
 		end
 		-- This seat's turn has opened (`beginTurn`, in the thread that reads its board).
@@ -1261,6 +1308,128 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			return now - asked.back >= 10 and now - stirred >= 10;
 		end
 	end
+	-- ★ DRAMATIC AGES: A GOLDEN AGE PAYS THROUGH ITS CARDS ALONE. The mode takes the
+	-- dedications away and offers golden cards for the Wildcard slots instead
+	-- (Byzantium_Gaul_DramaticAges_MODE.xml). The planner has no word for them, so its
+	-- deck filled every slot: three rivals held none in 25 turns of Golden Age
+	-- (b20-modes, t61-t85).
+	--
+	-- So one Wildcard slot goes to a golden card while one is on offer. The board counts
+	-- that slot out (`beside`), and the planner picks its best cards for the rest.
+	-- Neither side then takes the other's card out again. Without the mode every deck
+	-- goes out as the planner wrote it.
+	do
+		-- How often the card `wanted` was asked for and did not come. After two requests
+		-- they are left alone until the next Golden Age: one card that the game refuses
+		-- could hold up the whole deck it goes out with.
+		local golden = { tries = 0 };
+		CivvisSolo.golden = golden;
+		-- Some pay nothing without one of these districts, and Sakdina only while a
+		-- project runs. They may fill an empty slot (`fillPolicies`), but do not take
+		-- the place of a working card.
+		local needs = {
+			POLICY_FREE_ENQUIRY = { "DISTRICT_CAMPUS", "DISTRICT_COMMERCIAL_HUB", "DISTRICT_HARBOR" },
+			POLICY_HEARTBEAT_OF_STEAM = { "DISTRICT_CAMPUS" },
+			POLICY_SKY_AND_STARS = { "DISTRICT_SPACEPORT", "DISTRICT_AERODROME" },
+			POLICY_EXODUS_OF_THE_EVANGELISTS = { "DISTRICT_HOLY_SITE" },
+			POLICY_SAKDINA = {},
+		};
+		local function pays(player, name)
+			if needs[name] == nil then return true; end
+			for _, district in player:GetDistricts():Members() do
+				local kind = district:IsComplete() and GameInfo.Districts[district:GetType()].DistrictType;
+				for _, base in ipairs(needs[name]) do
+					if kind and (kind == base or CivvisK.replacesDistrict(kind, base)) then return true; end
+				end
+			end
+			return false;
+		end
+		local function kindOf(name) return tostring(CivvisPolicy.slotType(name)); end
+		-- The golden cards this seat holds, or else the one to take, whose name is then in
+		-- `wanted`. And the host's slots by kind, and how each card is held: 0 for these
+		-- golden ones, 1 in a slot of its own kind, 2 in a Wildcard slot.
+		local function read(player, culture)
+			golden.wanted = nil;
+			local order = CivvisPolicy.goldenOrder();
+			if order == nil then return {}; end
+			local cards, room, held = {}, { SLOT_WILDCARD = 0 }, {};
+			local function offered(card)
+				local more = card and GameInfo.Policies_XP1[card.PolicyType];
+				return more and (more.RequiresGoldenAge == true or more.RequiresGoldenAge == 1)
+					and CivvisPolicy.isAvailable(culture, card.Hash) == true;
+			end
+			for i = 0, culture:GetNumPolicySlots() - 1 do
+				local index = culture:GetSlotPolicy(i);
+				local kind = kindOf(GameInfo.GovernmentSlots[culture:GetSlotType(i)].GovernmentSlotType);
+				local card = index >= 0 and GameInfo.Policies[index];
+				room[kind], held[index] = (room[kind] or 0) + 1, kind == "SLOT_WILDCARD" and 2 or 1;
+				if offered(card) then cards[#cards + 1], held[index], golden.tries = card, 0, 0; end
+			end
+			if #cards > 0 or room.SLOT_WILDCARD == 0 then return cards, room, held; end
+			local any = false;
+			for _, name in ipairs(order) do
+				local card = GameInfo.Policies[name];
+				if offered(card) then
+					any = true;
+					if golden.tries < 2 and pays(player, name) then
+						golden.wanted, held[card.Index] = name, 0;
+						return { card }, room, held;
+					end
+				end
+			end
+			if not any then golden.tries = 0; end
+			return {};
+		end
+		-- Whatever fails here, the planner's deck and board go on without it.
+		local function safely(player, culture)
+			local ok, cards, room, held = pcall(read, player, culture);
+			if ok then return cards, room, held; end
+			golden.wanted = nil;
+			return {};
+		end
+		function golden.wants(player, culture)
+			safely(player, culture);
+			return golden.wanted;
+		end
+		-- The planner's deck with the golden card in it. That one is seated first, then the
+		-- cards now in a slot of their own kind, those in a Wildcard slot, and the new ones.
+		-- What is left over stands back: the seat does without it today. The planner sees
+		-- what it holds and can trade it at the next free change. A deck that does not fit
+		-- without the golden card either (it was for another government) goes on as it is,
+		-- to be refused.
+		function golden.deck(player, culture, desired, names)
+			local cards, room, held = safely(player, culture);
+			if #cards == 0 then return desired, names; end
+			local deck, list, left = {}, {}, 0;
+			for rank = 0, 3 do
+				for _, card in ipairs(rank == 0 and cards or desired) do
+					if (held[card.Index] or 3) == rank then
+						local kind = kindOf(card.GovernmentSlotType);
+						if (room[kind] or 0) == 0 then kind = "SLOT_WILDCARD"; end
+						if room[kind] > 0 then
+							room[kind] = room[kind] - 1;
+							deck[#deck + 1], list[#list + 1] = card, card.PolicyType;
+						else
+							left = left + 1;
+						end
+					end
+				end
+			end
+			if left > #cards then golden.wanted = nil; return desired, names; end
+			table.sort(list);
+			return deck, list;
+		end
+		-- The slots the planner has to fill.
+		function golden.beside(player, culture, details)
+			local cards, _, held = safely(player, culture);
+			if #cards == 0 then return details; end
+			local rest = {};
+			for _, slot in ipairs(details) do
+				if held[culture:GetSlotPolicy(slot.slot)] ~= 0 then rest[#rest + 1] = slot; end
+			end
+			return rest;
+		end
+	end
 -- END only for the built-in engine
 	-- The turn's beginning and end, as this seat sees them.
 	CivvisSolo.begin, CivvisSolo.done = {}, {};
@@ -1273,6 +1442,23 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	Events = setmetatable({}, { __index = function(_, key)
 		return CivvisSolo.events[key] or CivvisSolo.shipped.Events[key];
 	end });
+	-- A save can be loaded from inside a game. Should LuaEvents outlast that, one listener
+	-- there holds this whole agent, and would hear the next game as well. So each is noted,
+	-- and goes as the context does (solo.py).
+	CivvisSolo.heard = {};
+	LuaEvents = setmetatable({}, { __index = function(known, key)
+		local event = CivvisSolo.shipped.LuaEvents[key];
+		if event == nil then return; end
+		known[key] = setmetatable({ Remove = event.Remove, Add = function(f)
+			event.Add(f);
+			CivvisSolo.heard[#CivvisSolo.heard + 1] = { event, f };
+		end }, { __call = function(_, ...) return event(...); end });
+		return known[key];
+	end });
+	function CivvisSolo.leave()
+		for _, h in ipairs(CivvisSolo.heard) do pcall(h[1].Remove, h[2]); end
+		CivvisSolo.heard = {};
+	end
 	CivvisSolo.shipped.Events.PlayerTurnActivated.Add(function(pid)
 		if pid ~= CivvisSolo.seat or not CivvisSolo.reserved() then return; end
 		if CivvisSolo.readNamedLane then

@@ -154,12 +154,15 @@ impl Kept {
         bonuses: &CityTileBonuses,
         tiles: &[WorkTile],
     ) -> Self {
-        let places = |tiles: &[WorkTile]| tiles.iter().map(|tile| tile.pos).collect::<Vec<_>>();
         // The same tiles have the same ones beside them.
         let same_places = kept.filter(|kept| {
             kept.asked == asked
                 && kept.owned == city.owned_tiles
-                && places(&kept.tiles) == places(tiles)
+                && kept
+                    .tiles
+                    .iter()
+                    .map(|tile| tile.pos)
+                    .eq(tiles.iter().map(|tile| tile.pos))
         });
         let map = &game.map.tiles;
         let mut kept = match same_places {
@@ -354,16 +357,7 @@ impl Game {
         let farm = citizen_names().farm;
         let tables = super::super::worked_yield_tables(&self.rules);
         let map_tiles = self.map.tiles.values().as_slice();
-        let dense_flat = self.map.sphere().is_none()
-            && self.map.tiles.is_complete_dense()
-            && matches!(
-                self.map.topology,
-                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
-            );
-        let width = self.map.width;
-        let height = self.map.height;
-        let wraps = self.map.topology == crate::world::Topology::Cylinder;
-        let slot_slice = self.map.tiles.slot_slice();
+        let lookup = self.map.tile_lookup();
         let work_range = self.city_work_range(city.id);
         // ★ Borders reach ring 5, citizens only ring 3 in stock rules
         // (or wider under Workable 4th Ring mods when observed). A city's
@@ -374,24 +368,7 @@ impl Game {
             if in_reach.is_none() && (pos == city.pos || self.wdist(city.pos, pos) > work_range) {
                 continue;
             }
-            let on_a_flat_map = || {
-                if !dense_flat || (pos.1 as u32) >= (height as u32) {
-                    return None;
-                }
-                let mut col = pos.0 + (pos.1 >> 1);
-                if (col as u32) >= (width as u32) {
-                    if !wraps {
-                        return None;
-                    }
-                    col += if col < 0 { width } else { -width };
-                    if (col as u32) >= (width as u32) {
-                        col = col.rem_euclid(width);
-                    }
-                }
-                Some(slot_slice[(pos.1 * width + col) as usize] as usize)
-            };
-            let index = on_a_flat_map().or_else(|| self.map.tiles.index_of(pos));
-            let index = index.expect("a city holds tiles of its map");
+            let index = lookup.index_of(pos).expect("a city holds tiles of its map");
             let tile = &map_tiles[index];
             if tile.district.is_some() || tile.is_a_building_site() || tile.wonder.is_some() {
                 continue;

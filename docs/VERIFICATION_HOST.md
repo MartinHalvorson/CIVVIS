@@ -28,7 +28,7 @@ had never been seen by a CI run. This page is how any Mac gets the same loop.
 | `deploy/com.civvis.run-prune.plist` | `~/Library/LaunchAgents/…` | `civvis-run-prune.sh` hourly |
 | `deploy/com.civvis.worktree-prune.plist` | `~/Library/LaunchAgents/…` | `civvis-worktree-prune.sh` hourly |
 | `tools/ops/civvis_cache_prune.py` | `com.civvis.cache-prune`, by `civvis_collab.py bootstrap` | deletes build folders idle for 48 h, every 2 h |
-| `tools/ops/civvis_video_prune.py` | `com.civvis.video-prune`, by its own `--install` | deletes recordings 3 days after their video passed its checks, and idle working copies, every 6 h |
+| `tools/ops/civvis_video_prune.py` | `com.civvis.video-prune`, by its own `--install` | deletes recordings 2 days after their video passed its checks, and idle working copies, every 6 h |
 | `tools/ops/civvis_trash_prune.py` | `com.civvis.trash-prune`, by its own `--install` | deletes what has been in the Trash for two days, every hour; macOS asks once whether it may control Finder |
 | `tools/ops/win_clips.py` | — (started by the ladder's Terminal host) | records the games `~/.civvis-win-clips` asks for and saves the wins to the Desktop as 4K YouTube masters (`win_clip_master.py`); see [Keeping the wins](#keeping-the-wins) |
 | `tools/ops/civvis-install-host-automation.sh` | — | wires all of the above, idempotently |

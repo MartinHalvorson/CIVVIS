@@ -263,7 +263,11 @@ impl AdvancedAi {
         // conquest wins.
         if (deal.friendship || deal.alliance.is_some())
             && (self.faith_war_v2_bars_pact(g, pid, partner)
-                || self.culture_leader_bars_pact(g, pid, partner)
+                || (if deal.alliance.is_some() || deal.open_borders {
+                    self.culture_leader_bars_pact(g, pid, partner)
+                } else {
+                    self.culture_leader_bars_friendship(g, pid, partner)
+                })
                 || self.campaign_bars_pact(g, pid, partner)
                 || self.only_opposing_team(g, pid, partner)
                 || self.conquest_bars_pacts(g, pid))
@@ -3231,12 +3235,13 @@ impl AdvancedAi {
                     continue;
                 }
                 // `racer-keeps-the-spies`: in a space racer's city, Disrupt
-                // Rocketry when offered, else only a safe operation, and the
-                // Spy keeps its slot. Never taken with the gene off. A theft at
-                // good odds first under `racer-spies-steal-while-they-wait`.
+                // Rocketry first. The safe fallback can yield to an urgent
+                // Culture heist when the host quotes both operations.
                 if Self::racer_spy_city_is_a_racers(g, &racer_spy_racers, current_city) {
                     let theft = self.racer_spy_steal(g, spy_id, current_city, &legal);
-                    if let Some(action) = theft.or_else(|| Self::racer_spy_operation(&legal)) {
+                    if let Some(action) = theft.or_else(|| {
+                        self.racer_spy_operation(g, spy_id, &culture_spy_threats, &legal)
+                    }) {
                         let _ = g.apply(pid, action);
                         self.spy_orders_until.insert(
                             spy_id,

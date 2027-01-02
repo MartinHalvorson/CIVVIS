@@ -1,7 +1,7 @@
 "use strict";
 // CIVVIS Arena Stats: the record that persists between simulations, carved out of
 // app.js. The ledger in the viewer's own browser, the three views of it
-// (victory types, player strategies, civilizations) and the section of the
+// (player strategies, victory types, civilizations) and the section of the
 // victory panel, under the tracker, that prints whichever view was chosen last.
 //
 // ⚠ THIS SCRIPT IS LOADED BEFORE app.js, for the reason app_palette.js gives
@@ -38,14 +38,17 @@
 // existed has no day to give, and gives none rather than a guess.
 const SIMULATION_STATS_KEY = "civvis-simulation-stats-v1";
 const SIM_STATS_VIEW_KEY = "civvis-sim-stats-view-v1";
-// In the order the buttons stand, on one line (operator, 2026-12-06: "have
-// victory types, strategies, civs all on the same line in that order").
+// The buttons follow this order. The first view is the default.
 const SIM_STATS_VIEWS = {
-  victories: {label: "Victory types", title: "Wins by victory type"},
   strategies: {label: "Strategies", table: "agents",
     title: "Win–loss record by player strategy: each Civ AI Agent, and anyone who sat down to play (hover a CIVVIS strategy for its playbook)"},
+  victories: {label: "Victory types", title: "Wins by victory type"},
   civs: {label: "Civs", title: "Win–loss record by civilization"},
 };
+const SIM_STATS_VIEW_ORDER = Object.keys(SIM_STATS_VIEWS);
+function simStatsViewOrDefault(view) {
+  return SIM_STATS_VIEW_ORDER.includes(view) ? view : SIM_STATS_VIEW_ORDER[0];
+}
 let simulationStats = (() => {
   try {
     const saved = JSON.parse(localStorage.getItem(SIMULATION_STATS_KEY) || "{}");
@@ -54,10 +57,9 @@ let simulationStats = (() => {
   return {};
 })();
 let simStatsView = (() => {
-  try {
-    const saved = localStorage.getItem(SIM_STATS_VIEW_KEY);
-    return SIM_STATS_VIEWS[saved] ? saved : "civs";
-  } catch (_) { return "civs"; }
+  let saved;
+  try { saved = localStorage.getItem(SIM_STATS_VIEW_KEY); } catch (_) {}
+  return simStatsViewOrDefault(saved);
 })();
 let simulationStatsVersion = 0;
 let simStatsSectionCache = null;
@@ -65,7 +67,7 @@ function saveSimulationStats() {
   try { localStorage.setItem(SIMULATION_STATS_KEY, JSON.stringify(simulationStats)); } catch (_) {}
 }
 function rememberSimStatsView(view) {
-  simStatsView = SIM_STATS_VIEWS[view] ? view : "civs";
+  simStatsView = simStatsViewOrDefault(view);
   simulationStatsVersion++;
   try { localStorage.setItem(SIM_STATS_VIEW_KEY, simStatsView); } catch (_) {}
 }
@@ -254,7 +256,7 @@ function simulationStatsSection() {
     // A ledger with nothing in it has no views to choose between, and the panel
     // gives the whole section up until the first game finishes (`sim-stats-none`).
     (games ? `<div class="sim-stats-controls" role="group" aria-label="CIVVIS Arena Stats record view">` +
-      viewButton("victories") + viewButton("strategies") + viewButton("civs") +
+      SIM_STATS_VIEW_ORDER.map(viewButton).join("") +
       `</div>` +
       // Games on record and no player strategy among them: every one was
       // played by the house fleet, whose seats are nobody's record.

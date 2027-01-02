@@ -157,7 +157,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 14px 18px;
+    gap: 14px 8px;
     flex-wrap: wrap;
     padding-top: 20px;
     padding-bottom: 18px;
@@ -252,62 +252,10 @@
     border-color: #ff8a82;
     box-shadow: 0 6px 18px rgba(179, 38, 30, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.22);
   }
-  /* With YouTube, the channel's top playlists, one to a line (operator,
-     2026-11-22: "list top playlists under youtube. maybe in a vertical
-     list"). Since 2026-12-04 the list stands at the button's right, joined
-     to it as one control the height of the row: hung under the button it
-     read as a second, half-empty row of links (operator: "please fix the
-     github/youtube/suggest positioning. looks like 2 weird rows right
-     now"). GitHub, YouTube and Suggest Feature are one row, every link the
-     same height. */
-  .utility-group { display: flex; align-items: stretch; }
-  .utility-group > .utility-link.is-youtube { border-radius: 3px 0 0 3px; }
-  .utility-group > .utility-link.is-youtube { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
-  .utility-group > .utility-link.is-youtube:hover,
-  .utility-group > .utility-link.is-youtube:focus-visible { transform: none; }
-  .utility-lists { display: grid; align-content: center; gap: 0; margin: 0; padding: 0 7px 0 4px; border: 1px solid var(--yt-edge); border-left: 0; border-radius: 0 3px 3px 0; background: var(--panel); list-style: none; }
-  .utility-lists {
-    padding: 0 8px 0 5px;
-    border-color: color-mix(in srgb, var(--yt-edge) 75%, var(--border-strong));
-    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-    background-image: linear-gradient(180deg, #1b2431 0%, #151c27 100%);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  }
-  .utility-list {
-    display: flex; align-items: center; gap: 5px; padding: 1px 3px; border-radius: 2px;
-    color: var(--text); font-size: 11.5px; font-weight: 600; line-height: 1.3; text-decoration: none; white-space: nowrap;
-  }
-  .utility-list svg { width: 13px; height: 13px; flex: none; color: var(--yt-mark); }
-  .utility-list:hover,
-  .utility-list:focus-visible { color: #fff; text-decoration: underline; }
-  .utility-list:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  /* When the utility buttons no longer fit beside the title, move them
-     flush-left on one clean row before switching to a 2-over-1 grid on
-     narrow tablets and one column on phones. */
-  @media (max-width: 979px) {
-    .utility-nav { flex: 1 0 100%; justify-content: flex-start; margin-left: 0; }
-  }
-  @media (max-width: 759px) {
-    .utility-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1 0 100%; margin-left: 0; }
-    .utility-nav > .utility-link { justify-content: center; }
-    .utility-nav > #report-open,
-    .utility-nav > .utility-link:last-child { grid-column: 1 / -1; }
-    .utility-group > .utility-link.is-youtube { flex: 1 0 auto; justify-content: center; }
-  }
-  @media (max-width: 559px) {
-    .utility-nav { grid-template-columns: minmax(0, 1fr); }
-  }
-  /* The site's pages stand in one row across the top of every page, over
-     the title and the project's links (operator, 2026-11-24: "try
-     putting the vertical menu from home... civ across the top
-     instad"); until then they were a column to the left of the title.
-     The row wraps onto a second line on a narrow screen, and every name
-     stands on one line (operator, 2026-11-21: "make sure it fits on one
-     line"). */
+  /* Home keeps the two sets of links together above the title. */
   .site-nav { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: stretch; gap: 5px; }
-  .site-brand { display: flex; align-items: center; gap: 18px; min-width: 0; }
-  .site-lockup { min-width: 0; }
-  .site-tagline span { display: block; }
+  .site-brand { order: 1; flex: 1 0 100%; min-width: 0; }
+  .site-lockup { display: flex; align-items: baseline; gap: 16px; }
   .site-tagline a { color: var(--accent); text-decoration: underline; text-underline-offset: .16em; }
   .site-tagline a:hover, .site-tagline a:focus-visible { color: #fff; }
   .site-link {
@@ -458,13 +406,45 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
-    .utility-lists { padding: 0; }
-    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
-    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
   }
-  @media (pointer: coarse) and (min-width: 760px) {
-    .utility-lists { grid-auto-flow: column; }
-    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
+
+  .site-nav > *, .site-folder > .site-link { flex: 1 0 auto; }
+  .site-nav > .site-link, .site-folder > .site-link { justify-content: center; min-height: 40px; border-radius: var(--radius-sm); }
+  @media (min-width: 760px) {
+    .site-nav { flex: 1 1 auto; gap: 8px; }
+  }
+  @media (max-width: 1139px) {
+    .utility-link.is-github small { display: none; }
+    .utility-link { padding-inline: 8px; }
+  }
+  @media (max-width: 1023px) {
+    .site-header, .site-nav, .utility-nav { gap: 6px; }
+    .site-nav > .site-link, .site-folder > .site-link { padding-inline: 5px; letter-spacing: normal; }
+    #report-open { max-width: 148px; font-size: 11.5px; white-space: normal; text-wrap: balance; }
+  }
+  @media (max-width: 759px) {
+    .site-header { padding-block: 12px; }
+    .utility-nav { width: 100%; }
+    .utility-nav > .utility-link { flex: 1 0 auto; justify-content: center; }
+    #report-open { max-width: none; flex: 2 1 124px; }
+    .site-brand { margin-top: 6px; }
+    .site-lockup { display: block; }
+    .site-tagline { text-wrap: balance; }
+  }
+  @media (max-width: 559px), (min-width: 760px) and (max-width: 859px) {
+    .site-nav > .site-link, .site-folder > .site-link { padding-inline: 3px; font-size: 10px; }
+    .site-header .utility-link { font-size: 12px; gap: 4px; padding-inline: 5px; }
+    .site-header .utility-link svg { width: 15px; height: 15px; }
+    #report-open { font-size: 11px; }
+  }
+  @media (max-width: 559px) {
+    #report-open { flex-basis: 108px; }
+  }
+  @media (max-width: 379px) {
+    .site-header { padding-inline: 8px; }
+    .site-nav { gap: 4px; }
+    .site-nav > .site-link, .site-folder > .site-link { padding-inline: 1px; }
+    .site-link[href$="/debugger"]::after, #report-open svg { display: none; }
   }
 
   /* The report dialog: a visitor's bug or feature request, headed for the
@@ -576,14 +556,16 @@
     background: linear-gradient(110deg, #20344a, #1a2432 65%, #20344a);
     border-radius: var(--radius-md) var(--radius-md) 0 0;
   }
-  .series h2 { font: bold 26px/1.25 var(--display); color: #fff; }
+  .series h2 { font: bold 26px/1.25 var(--display); color: #fff; text-wrap: balance; }
+  .series-head .series-description { flex-basis: 100%; }
   .series-total { color: var(--text); font-size: 16px; }
   .series-total strong { color: var(--accent); font-size: 24px; line-height: 1; }
   .series table { width: 100%; border-spacing: 0; font-size: 14px; line-height: 1.35; text-align: left; }
-  .series th, .series td { padding: 7px 8px; border-bottom: 1px solid var(--border); }
-  @media (min-width: 760px) {
+  .series th, .series td { padding: 9px 7px; border-bottom: 1px solid var(--border); }
+  @media (min-width: 900px) {
     .series th:first-child { padding-left: var(--inset); }
     .series .series-watch { padding-right: var(--inset); }
+    .series-results .series-score, .series-results .series-settings small { white-space: nowrap; }
   }
   .series thead th {
     color: #b6c6d9; background: #131c28; font-size: 11px; white-space: nowrap;
@@ -592,19 +574,26 @@
   .series .is-ongoing { background: #192e38; box-shadow: inset 3px 0 #66e0bd; }
   .series tbody tr:hover, .series tbody tr:focus-within { background: var(--panel-raised); }
   .series small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
-  .series-active { margin-left: 5px; font-size: 11px; color: #66e0bd; }
+  .series thead small { font-size: 10px; }
+  .series-settings small { text-wrap: balance; }
+  .series-settings .series-rules { color: #b6c6d9; }
+  .series-rules strong, .series-key strong { color: var(--accent); }
+  .series-prefix { display: none; }
+  .series-results th b { font-size: 23px; line-height: 1; color: #fff; }
+  .series-active { font-size: 11px; color: #66e0bd; }
+  .series-active:not([hidden]) { display: block; }
   .series-active::before { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 4px 1px 0; background: currentColor; border-radius: 50%; }
-  .series td.series-bonus, .series-stars { color: var(--gold); letter-spacing: 2px; }
-  .series-stars span { letter-spacing: normal; }
+  .series td.series-bonus { color: var(--gold); letter-spacing: 2px; }
+  .series-bonus span { letter-spacing: normal; }
   .series-score { text-align: center; color: #fff; font-size: 18px; font-weight: 700; }
-  .series-rate { width: 22%; }
+  .series-rate { width: 13%; }
   .series-rate span { display: inline-block; width: 3.4em; font-weight: 600; }
   .series-rate i {
     display: inline-block; width: calc(100% - 3.4em); height: 6px; vertical-align: middle; border-radius: 4px;
     background: linear-gradient(to right, var(--accent) var(--won), #35475d var(--won));
   }
   .series-watch { text-align: right; }
-  .series-play, .series-key a, .series-archives a { color: var(--accent); text-decoration: none; font-weight: 600; }
+  .series-play, .series-key a { color: var(--accent); text-decoration: none; font-weight: 600; }
   .series-play { display: inline-flex; gap: 7px; align-items: center; min-height: 36px; font-size: 13px; }
   .series-play::before {
     content: ""; width: 19px; height: 13px; border-radius: 4px; background: var(--yt);
@@ -612,50 +601,64 @@
   }
   .series a:hover, .series a:focus-visible { color: #fff; text-decoration: underline; }
   .series-key { font-size: 12px; padding-block: 10px; }
-  .series-archives { background: #141d29; border-radius: 0 0 var(--radius-md) var(--radius-md); }
-  .series-archives a {
-    display: grid; grid-template-columns: 20% 1fr 8em auto; align-items: center;
-    padding: 3px var(--inset); border-top: 1px solid var(--border); font-size: 14px; color: var(--text);
+  .series-archives { background: #141d29; }
+  .series-unrated { color: var(--muted); font-size: 12px; text-align: center; }
+  @media (min-width: 900px) and (max-width: 1059px) {
+    .series table { font-size: 13px; }
+    .series th, .series td { padding-inline: 5px; }
+    .series small { font-size: 11px; }
+    .series-rate { width: auto; }
+    .series-rate i, .series-play span { display: none; }
+    .series-play { min-width: 44px; justify-content: end; }
   }
-  .series-archives .series-stars { font-size: 13px; }
-  .series-archives .series-description { font-size: 13px; color: var(--muted); font-weight: 400; }
-  @media (max-width: 759px) {
+  @media (max-width: 899px) {
     .series-head { padding-block: 12px; }
     .series-total, .series-total strong { font-size: 15px; }
-    .series table, .series thead, .series tbody { display: block; }
-    .series tr {
-      display: grid; grid-template-columns: 1fr 1.15fr .65fr 62px; align-items: center;
-      padding: 7px var(--inset); border-bottom: 1px solid var(--border);
+    .series table, .series tbody { display: block; }
+    .series thead { position: absolute; clip-path: inset(50%); }
+    .series thead th { display: block; }
+    .series tbody tr {
+      display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; align-items: center;
+      padding: 4px var(--inset) 12px; border-bottom: 1px solid var(--border);
     }
-    .series thead tr { background: #131c28; }
     .series tr > :is(th, td) { padding: 0; border: 0; }
-    .series tr > th:first-child, .series-watch { grid-row: 1 / 3; }
-    .series-watch { grid-column: 4; }
-    .series-score { grid-column: 3; grid-row: 1; font-size: 16px; }
-    .series-rate { text-align: center; width: auto; color: var(--muted); font-size: 12px; }
+    .series tbody th { grid-area: 1 / 1 / 2 / 3; }
+    .series-prefix { display: inline; }
+    .series-active { margin-left: 6px; }
+    .series-active:not([hidden]) { display: inline; }
+    .series-version { grid-area: 2 / 1 / 3 / 3; }
+    .series-results .series-version::before { content: "CIVVIS "; font-weight: bold; }
+    .series-opponent { grid-area: 2 / 3 / 3 / 5; font-weight: bold; }
+    .series-level { grid-area: 3 / 3 / 4 / 5; }
+    .series-bonus { grid-area: 4 / 3 / 5 / 5; }
+    .series-settings { grid-area: 3 / 1 / 5 / 3; }
+    .series td:is(.series-level, .series-settings) { padding-top: 5px; }
+    .series-score { grid-area: 1 / 2; justify-self: end; font-size: 16px; }
+    .series-rate { grid-area: 1 / 3; text-align: center; width: auto; color: var(--accent); }
     .series-rate span { width: auto; }
-    .series thead span, .series thead .series-rate, .series thead .series-bonus, .series-rate i { display: none; }
-    .series .series-bonus { grid-column: 2; grid-row: 2; }
+    .series-rate i { display: none; }
+    .series-unrated { grid-area: 1 / 2 / 2 / 4; }
+    .series-watch { grid-area: 1 / 4; }
     .series-play { justify-content: flex-end; min-width: 44px; min-height: 44px; }
-    .series-play span { display: none; }
     .series-play::before { width: 25px; height: 17px; border-radius: 5px; }
-    .series-archives a { grid-template-columns: 1fr auto 60px; padding-block: 6px; line-height: 1.35; }
-    .series-archives .series-description { grid-column: 1 / 3; font-size: 12px; }
-    .series-archives .series-stars { grid-area: 1 / 2; font-size: 12px; }
-    .series-archives .series-play { grid-area: 1 / 3 / 3 / 4; }
   }
   @media (max-width: 559px) {
     .series h2 { font-size: 23px; }
     .series table { font-size: 13px; }
-    .series-active:not([hidden]) { display: block; margin-left: 0; }
-    .series thead th { font-size: 10px; letter-spacing: 0; }
     .series small { font-size: 11px; }
+    .series tbody tr { grid-template-columns: minmax(0, 1fr) 54px 54px 44px; }
+    .series tbody th { grid-column: 1; }
+    .series-play span { display: none; }
+    .series-version, .series-settings { grid-column: 1 / 5; width: 50%; }
+    .series-opponent, .series-level, .series-bonus { grid-column: 1 / 5; width: 48%; justify-self: end; }
+    .series-results .series-version::before { display: block; }
+    .series-results .series-version span { color: var(--muted); font-size: 11px; }
+    .series-opponent { align-self: start; }
+    .series-active:not([hidden]) { display: block; margin: 0; }
   }
   @media (max-width: 374px) {
     .series { --inset: 8px; }
     .series table { font-size: 12px; }
-    .series small { font-size: 10px; }
-    .series tr { grid-template-columns: 1fr 1.15fr .55fr 52px; }
   }
 
   .start-here {
@@ -1030,16 +1033,10 @@ CIVVIS AI fix</a>
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.8 18.3 5.1 18.3 5.1c.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3z"/></svg>
         <span>GitHub <small>Everything open source, free</small></span>
       </a>
-      <div class="utility-group">
-        <a class="utility-link is-youtube" href="https://www.youtube.com/@civvis" target="_blank" rel="noreferrer">
-          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2C0 8.1 0 12 0 12s0 3.9.5 5.8a3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1c.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8zM9.5 15.6V8.4l6.3 3.6-6.3 3.6z"/></svg>
-          YouTube
-        </a>
-        <ul class="utility-lists" aria-label="Top playlists">
-          <li><a class="utility-list" href="https://www.youtube.com/playlist?list=PLWcKlP8e8iy4" target="_blank" rel="noreferrer"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 6h12v2H4zm0 4h12v2H4zm0 4h8v2H4zm10 0v6l5-3z"/></svg>Lv 8 Deity Wins</a></li>
-          <li><a class="utility-list" href="https://www.youtube.com/playlist?list=PLecirlzIUSSo" target="_blank" rel="noreferrer"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 6h12v2H4zm0 4h12v2H4zm0 4h8v2H4zm10 0v6l5-3z"/></svg>Lv 1 - 7 Archive</a></li>
-        </ul>
-      </div>
+      <a class="utility-link is-youtube" href="https://www.youtube.com/@civvis" target="_blank" rel="noreferrer">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2C0 8.1 0 12 0 12s0 3.9.5 5.8a3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1c.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8zM9.5 15.6V8.4l6.3 3.6-6.3 3.6z"/></svg>
+        YouTube
+      </a>
       <button class="utility-link" type="button" id="report-open" title="File a feature idea or bug report directly — no GitHub account required">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C6.5 2 2 5.9 2 10.7c0 2.8 1.5 5.3 3.9 6.9L5 22l4.6-2.4c.8.2 1.6.3 2.4.3 5.5 0 10-3.9 10-8.7S17.5 2 12 2zm-1 4.5h2v6h-2v-6zm0 7.5h2v2h-2v-2z"/></svg>
         Suggest Feature / Report Issue
@@ -1055,50 +1052,68 @@ CIVVIS AI fix</a>
 
     <section class="series" id="series" aria-labelledby="series-title" hidden>
       <header class="series-head">
-        <div>
-          <h2 id="series-title">CIVVIS vs RHAI</h2>
-          <p>Free-for-all · CIVVIS plays half the seats at Lv 4 Prince with no AI bonuses.</p>
-        </div>
+        <h2 id="series-title">CIVVIS vs Other Top AI Opponents</h2>
         <p class="series-total"><strong></strong> <span></span></p>
+        <p class="series-description">CIVVIS plays all series at Lv 4 Prince with no AI bonuses. Half the seats are CIVVIS AI players and half the seats are RHAI players.</p>
       </header>
       <table aria-labelledby="series-title">
         <thead>
           <tr>
             <th scope="col">Series</th>
-            <th scope="col">RHAI <span>difficulty</span></th>
-            <th scope="col" class="series-bonus">Cheat level</th>
-            <th scope="col" class="series-score"><span>CIVVIS </span>W–L</th>
+            <th scope="col">CIVVIS Version<small>Game dates</small></th>
+            <th scope="col">Opponent</th>
+            <th scope="col">Opponent<br>Difficulty</th>
+            <th scope="col">Cheat<br>Rating</th>
+            <th scope="col">Settings</th>
+            <th scope="col" class="series-score">CIVVIS<br>W–L</th>
             <th scope="col" class="series-rate">Win rate</th>
             <th scope="col" class="series-watch">YouTube</th>
           </tr>
         </thead>
-        <tbody></tbody>
+        <tbody class="series-results"></tbody>
+        <tbody class="series-archives" aria-label="Selected Firaxis games">
+          <tr>
+            <th scope="row">Deity wins</th>
+            <td class="series-version">Video dates<small>Nov–Dec 2026</small></td>
+            <td class="series-opponent">Firaxis<small>All six victory types</small></td>
+            <td class="series-level">Lv 8 Deity</td>
+            <td class="series-bonus" aria-label="Cheat rating 4">★★★★</td>
+            <td class="series-settings">6P · Continents<small>2P · Pangaea</small></td>
+            <td class="series-unrated" colspan="2">Selected wins</td>
+            <td class="series-watch"><a class="series-play" href="https://www.youtube.com/playlist?list=PLWcKlP8e8iy4" target="_blank" rel="noreferrer" aria-label="Watch the Firaxis Lv 8 Deity wins playlist on YouTube"><span>Playlist</span></a></td>
+          </tr>
+          <tr>
+            <th scope="row">Archive</th>
+            <td class="series-version">Video dates<small>Aug–Nov 2026</small></td>
+            <td class="series-opponent">Firaxis</td>
+            <td class="series-level">Lv 1–7<small>Settler to Immortal</small></td>
+            <td class="series-bonus" aria-label="Cheat rating 0 to 3"><span>0–3 ★</span></td>
+            <td class="series-settings">Various maps</td>
+            <td class="series-unrated" colspan="2">Selected games</td>
+            <td class="series-watch"><a class="series-play" href="https://www.youtube.com/playlist?list=PLecirlzIUSSo" target="_blank" rel="noreferrer" aria-label="Watch the Firaxis Lv 1–7 archive playlist on YouTube"><span>Playlist</span></a></td>
+          </tr>
+        </tbody>
       </table>
       <template id="series-row">
         <tr>
-          <th scope="row"><b></b> <span class="series-active" hidden>Ongoing</span><small></small></th>
+          <th scope="row"><span class="series-prefix">Series </span><b></b><span class="series-active" hidden>Ongoing</span></th>
+          <td class="series-version"><span></span><small></small></td>
+          <td class="series-opponent">RHAI<small></small></td>
           <td class="series-level"></td>
           <td class="series-bonus"></td>
+          <td class="series-settings"><span></span><small class="series-map"></small><small class="series-rules"></small></td>
           <td class="series-score"></td>
           <td class="series-rate"><span></span><i aria-hidden="true"></i></td>
           <td class="series-watch"><a class="series-play" target="_blank" rel="noreferrer"><span>Playlist</span></a></td>
         </tr>
       </template>
       <div class="series-key">
-        <p>Each ★ marks one level above Prince. RomanHoliday’s AI Rework (RHAI) adds one ★ for AI-only discounts.</p>
+        <div>
+          <p><strong>No Diplo</strong> turns off Diplomatic Victory. The World Congress still meets. These CPL FFA games require 25% less Tourism per visitor.</p>
+          <p>CIVVIS versions show the base releases for the first and latest builds in each series.</p>
+          <p>Each ★ marks one level above Prince. RomanHoliday’s AI Rework (RHAI) adds one ★ for AI-only discounts.</p>
+        </div>
         <a href="https://civvis.ai/github/blob/main/docs/SERIES.md" target="_blank" rel="noreferrer">Game log &amp; settings ↗</a>
-      </div>
-      <div class="series-archives">
-        <a href="https://www.youtube.com/playlist?list=PLWcKlP8e8iy4" target="_blank" rel="noreferrer">
-          <b>Lv 8 Deity Wins</b><span class="series-description">Firaxis AI · All six victory types</span>
-          <span class="series-stars" role="img" aria-label="Cheat level 4">★★★★</span>
-          <span class="series-play"><span>Playlist</span></span>
-        </a>
-        <a href="https://www.youtube.com/playlist?list=PLecirlzIUSSo" target="_blank" rel="noreferrer">
-          <b>Lv 1–7 Archive</b><span class="series-description">Firaxis AI · Settler to Immortal</span>
-          <span class="series-stars" role="img" aria-label="Cheat levels 0 to 3"><span>Up to</span> ★★★</span>
-          <span class="series-play"><span>Playlist</span></span>
-        </a>
       </div>
     </section>
 
@@ -1127,7 +1142,7 @@ CIVVIS AI fix</a>
     <section class="res-block home-elo" id="elo" aria-labelledby="home-elo-title" hidden>
       <header class="res-side-head">
         <div class="res-side-name">
-          <h2 class="res-side-title" id="home-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>
+          <h2 class="res-side-title" id="home-elo-title" data-fair-title>ELO Leaderboard (Experimental work-in-progress)</h2>
           <p class="fair-elo-scale" data-fair-scale>Firaxis play · Scale of Cheating: no stars</p>
         </div>
         <p class="home-bench-more"><a href="../steam-mod-civvis-ai-fix/#strategies" title="See playbooks and counterplay for all 9 CIVVIS AI strategies">Meet the 9 strategies</a> <span class="home-bench-sep" aria-hidden="true">·</span> <a href="../charts/elo-rankings/#elo-over-time" title="View historical Elo trend lines for CIVVIS strategies and Firaxis AI levels">Elo over time</a></p>
@@ -1397,20 +1412,29 @@ CIVVIS AI fix</a>
     const records = JSON.parse(document.getElementById("series-data").textContent);
     if (!records?.length) return;
     const section = document.getElementById("series");
-    const body = section.querySelector("tbody");
+    const body = section.querySelector(".series-results");
     const template = document.getElementById("series-row");
     let wins = 0, games = 0;
     for (const r of records) {
       const row = template.content.firstElementChild.cloneNode(true);
       const name = "Series " + r.series;
-      row.querySelector("b").textContent = name;
+      row.querySelector("b").textContent = r.series;
       row.classList.toggle("is-ongoing", r.ongoing);
       row.querySelector(".series-active").hidden = !r.ongoing;
-      row.querySelector("small").textContent = r.players + "P · " + r.map;
+      row.querySelector(".series-version span").textContent = r.version;
+      row.querySelector(".series-version small").textContent = r.dates;
+      row.querySelector(".series-opponent small").textContent = r.opponentVersion;
+      row.querySelector(".series-opponent").title = r.release;
+      row.querySelector(".series-settings span").textContent = r.settings;
+      row.querySelector(".series-map").textContent = r.players + "P · " + r.map + " · " + r.speed;
+      const rules = row.querySelector(".series-rules");
+      const victories = document.createElement(r.victories === "No Diplo" ? "strong" : "span");
+      victories.textContent = r.victories;
+      rules.append(victories, " · " + r.barbarians);
       row.querySelector(".series-level").textContent = "Lv " + r.level + " " + r.difficulty;
       const bonus = row.querySelector(".series-bonus");
       bonus.textContent = "★".repeat(r.stars);
-      bonus.setAttribute("aria-label", "Cheat level " + r.stars);
+      bonus.setAttribute("aria-label", "Cheat rating " + r.stars);
       const score = row.querySelector(".series-score");
       score.textContent = r.wins + "–" + r.losses;
       score.setAttribute("aria-label", "CIVVIS wins " + r.wins + ", losses " + r.losses);
@@ -1425,7 +1449,7 @@ CIVVIS AI fix</a>
       games += r.wins + r.losses;
     }
     section.querySelector(".series-total strong").textContent = wins + " wins";
-    section.querySelector(".series-total span").textContent = "in " + games + " games";
+    section.querySelector(".series-total span").textContent = "in " + games + " games vs RHAI";
     section.hidden = false;
   })();
   </script>

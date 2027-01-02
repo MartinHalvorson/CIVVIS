@@ -41,15 +41,16 @@ pub struct InputCapture(Rc<RefCell<State>>);
 /// An active decision's capture. Dropping it also detaches the reader hook.
 pub struct RequestCapture(Rc<RefCell<State>>);
 
+fn absolute(path: &Path) -> io::Result<PathBuf> {
+    Ok(if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(path)
+    })
+}
+
 impl InputCapture {
     pub fn create(directory: &Path, source: &Path) -> io::Result<Self> {
-        let absolute = |path: &Path| -> io::Result<PathBuf> {
-            Ok(if path.is_absolute() {
-                path.to_path_buf()
-            } else {
-                std::env::current_dir()?.join(path)
-            })
-        };
         let directory = absolute(directory)?;
         std::fs::create_dir(&directory)?;
         let open = |name| {
@@ -127,16 +128,42 @@ impl Drop for RequestCapture {
     }
 }
 
+/// A replay pipe supplies one new inode per recorded mirror read. It has
+/// no seekable contents for a ledger to open between those reads. Give the
+/// ledger the last successful read of this request, never a previous one.
+/// Ordinary files stay live even during capture.
+#[cfg(unix)]
+pub fn pipe_snapshot(path: &Path) -> io::Result<Option<Rc<String>>> {
+    use std::os::unix::fs::FileTypeExt;
+    ACTIVE.with(|active| {
+        let slot = active.borrow();
+        let Some(shared) = slot.as_ref() else {
+            return Ok(None);
+        };
+        if !std::fs::metadata(path)?.file_type().is_fifo() {
+            return Ok(None);
+        }
+        let state = shared.borrow();
+        let snapshot = state.reads.last().and_then(|read| read.snapshot_id);
+        let current = state
+            .previous
+            .as_ref()
+            .filter(|(id, _)| snapshot == Some(*id));
+        if let Some((_, text)) = current {
+            if state.failure.is_none() && state.source == absolute(path)? {
+                return Ok(Some(text.clone()));
+            }
+        }
+        Err(io::Error::other("no current capture for this pipe"))
+    })
+}
+
 pub(super) fn observe(path: &Path, result: &io::Result<Rc<String>>) {
     ACTIVE.with(|active| {
         let slot = active.borrow();
         let Some(shared) = slot.as_ref() else { return };
         let mut state = shared.borrow_mut();
-        let path = if path.is_absolute() {
-            path.to_path_buf()
-        } else if let Ok(cwd) = std::env::current_dir() {
-            cwd.join(path)
-        } else {
+        let Ok(path) = absolute(path) else {
             state.failure = Some("cannot resolve input path".to_string());
             return;
         };

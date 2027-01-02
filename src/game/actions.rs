@@ -709,7 +709,7 @@ impl Game {
             };
             let peer_now_embarked = self.is_embarked(&self.units[&peer]);
             let peer_preclamp = peer_was_embarked != peer_now_embarked
-                && !self.unit_ignores_embark_disembark_cost(&self.units[&peer]);
+                && self.step_terms(&self.units[&peer]).cut_at_the_shore;
             let peer_moves = if peer_preclamp {
                 let dest_max = self.unit_max_moves(peer);
                 (self.units[&peer].moves_left.min(dest_max) - peer_cost).max(0.0)
@@ -743,8 +743,8 @@ impl Game {
             }
         }
         let now_embarked = self.is_embarked(&self.units[&uid]);
-        let preclamp_embark = was_embarked != now_embarked
-            && !self.unit_ignores_embark_disembark_cost(&self.units[&uid]);
+        let preclamp_embark =
+            was_embarked != now_embarked && self.step_terms(&self.units[&uid]).cut_at_the_shore;
         let new_moves = if preclamp_embark {
             // Civ VI clamps a unit's remaining movement to the destination
             // domain's max allowance before deducting embark/disembark cost

@@ -697,6 +697,22 @@ fn what_is_known_of_a_way_holds_for_its_own_ground_alone() {
 }
 
 #[test]
+fn departure_keeps_every_quarter_left_and_refills_only_at_night() {
+    for day in [13, 20, 43] {
+        let zero = u32::MAX - 5 * day;
+        for whole in 1..day {
+            for n in 1..=4 {
+                let night = zero + n * day;
+                for left in 1..day {
+                    assert_eq!(departure(night - left, zero, day, whole), (night, left));
+                }
+                assert_eq!(departure(night, zero, day, whole), (night + day, whole));
+            }
+        }
+    }
+}
+
+#[test]
 fn road_cost_orders_both_full_counts_like_the_pair() {
     let counts = [0, 1, 65_535, 65_536, 1 << 31, u32::MAX - 1, u32::MAX];
     let pairs = counts.into_iter().flat_map(|a| counts.map(|b| (a, b)));

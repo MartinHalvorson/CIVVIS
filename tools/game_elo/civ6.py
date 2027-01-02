@@ -108,7 +108,7 @@ def seat_of(row: dict, production, cities=None) -> dict:
             "arrives": arrives(row)}
 
 
-def take(ledger: str, out: Path) -> None:
+def take(ledger: str, out: Path, *, player_calibration: bool = False) -> None:
     listing = subprocess.run(["git", "ls-tree", "--name-only", f"{ledger}:runs"], capture_output=True, text=True,
                              check=True, cwd=ROOT).stdout.split()
     files = subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=ROOT)
@@ -130,21 +130,31 @@ def take(ledger: str, out: Path) -> None:
             if not day or day[1] < SINCE:
                 continue
             summary = blob(f"runs/{name}/summary.json")
-            game = summary and game_of(name, json.loads(summary), blob)
+            game = summary and game_of(name, json.loads(summary), blob, player_calibration=player_calibration)
             if game:
                 rows.write(json.dumps(game) + "\n")
                 kept += 1
+    files.stdin.close()
+    files.stdout.close()
+    if files.wait():
+        raise RuntimeError("git cat-file failed while extracting the games")
     print(f"{kept} games in {out}")
 
 
-def game_of(name: str, summary: dict, blob) -> dict | None:
+def game_of(name: str, summary: dict, blob, *, player_calibration: bool = False) -> dict | None:
     """One recorded game, or None where it says nothing of who wins against whom."""
     outcome, seat = summary.get("outcome") or {}, summary.get("seat") or {}
     level = str(summary.get("difficulty") or "").removeprefix("DIFFICULTY_").lower()
     players = seat.get("players") or 0
-    if not (summary.get("configured") is True and outcome.get("kind") == "victory" and level in LEVELS
+    # The player fit needs a binary result against stock opponents. An
+    # elimination is a loss even when the eventual winner is unknown.
+    eliminated = player_calibration and outcome.get("kind") == "defeat"
+    if player_calibration and (players not in SIZES or summary.get("rival_mods_active", seat.get("rival_mods"))):
+        return None
+    victory = outcome.get("kind") == "victory" and 0 <= outcome.get("team", -1) < players
+    if not (summary.get("configured") is True and (victory or eliminated) and level in LEVELS
             and seat.get("local_player") == 0 and seat.get("isolated_action_probes") is not True
-            and summary.get("speed") == "GAMESPEED_ONLINE" and 0 <= outcome.get("team", -1) < players):
+            and summary.get("speed") == "GAMESPEED_ONLINE"):
         return None
     events = blob(f"runs/{name}/events.jsonl.gz")
     if not events:
@@ -172,8 +182,13 @@ def game_of(name: str, summary: dict, blob) -> dict | None:
             if 0 < rival["player"] < players:
                 seats[rival["player"]] = seat_of(rival, made.get(turn, {}).get(str(rival["player"])))
         samples.append({"turn": turn, "seats": seats})
-    return {"run": name, "level": level, "players": players, "winner": outcome["team"], "end": outcome["turn"],
-            "victory": outcome.get("victory_type"), "samples": samples} if samples else None
+    if not samples:
+        return None
+    game = {"run": name, "level": level, "players": players, "winner": -1 if eliminated else outcome["team"],
+            "end": outcome["turn"], "victory": outcome.get("victory_type"), "samples": samples}
+    if player_calibration:
+        game.update(seed=seat.get("map_seed"), off=summary.get("victories_off") or [])
+    return game
 
 
 # --- the fit -------------------------------------------------------------------

@@ -158,16 +158,36 @@ impl AdvancedAi {
     /// one of ten: 49 of 1,444 seats won so and 30 of 1,436 at turn 120, with
     /// every seat bound by the live rules.
     fn production_first_share(&self, g: &Game, pid: usize) -> f64 {
-        let sooner = self.plays_industry_first
-            && !Self::on_level_terms(g)
-            && (!self.plays_as_a_live_seat(g, pid) || self.large_no_barbarians_planning_game(g))
-            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
-            && self.industry_feeds(g, pid).is_none();
-        if sooner {
+        if self.industry_closes_sooner(g, pid) {
             BESIDE_SHARE
         } else {
             OPENING_SHARE
         }
+    }
+
+    /// Whether ProdMaxxer's opening closes on turn 75; see
+    /// [`Self::production_first_share`].
+    fn industry_closes_sooner(&self, g: &Game, pid: usize) -> bool {
+        self.plays_industry_first
+            && !Self::on_level_terms(g)
+            && (!self.plays_as_a_live_seat(g, pid) || self.large_no_barbarians_planning_game(g))
+            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
+            && self.industry_feeds(g, pid).is_none()
+    }
+
+    /// `industry-races-from-the-start`: at a large table without Barbarians, above
+    /// Prince, ProdMaxxer names its victory on turn 1, while its industry goes on to
+    /// turn 75 as before.
+    ///
+    /// The default genome's seats play this opening too, and name Science on turn 1
+    /// (`adaptive-early-victory`). ProdMaxxer named nothing until turn 75, and until
+    /// then every rule that asks for a victory target stood aside. On 352 maps of the
+    /// filmed table of ten it made 67 Production on turn 50 and 315 on turn 100 where
+    /// JackOfAllTrades made 75 and 391, and won 3.9 of 100 seats to Jack's 8.8.
+    fn industry_races_from_turn_one(&self, g: &Game, pid: usize) -> bool {
+        self.industry_races_from_the_start
+            && self.large_no_barbarians_planning_game(g)
+            && self.industry_closes_sooner(g, pid)
     }
 
     /// Whether the opening is still being played.
@@ -322,7 +342,9 @@ impl AdvancedAi {
     pub(super) fn production_first_names_its_victory(&mut self, g: &Game, pid: usize) {
         let named = self.industry_feeds(g, pid);
         if !self.grows_industry_first()
-            || (self.production_first_open(g, pid) && named.is_none())
+            || (self.production_first_open(g, pid)
+                && named.is_none()
+                && !self.industry_races_from_turn_one(g, pid))
             || self.base.minor
             || self.base.barb
             || (self.victory_target.is_some() && !self.chose_its_lane)

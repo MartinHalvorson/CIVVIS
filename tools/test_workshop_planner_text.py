@@ -354,7 +354,7 @@ for line in io.lines(arg[1]) do
     local want,hex=line:match("^(%d) (%x*)$")
     local text=hex:gsub("..",function(h) return string.char(tonumber(h,16)) end)
     assert(says(text)==tonumber(want),hex)
-    assert(m.sent==nil)
+    assert(m.sent==false)
 end
 assert(asked==0)
 -- The answer is about this request, and only while it stands in memory.

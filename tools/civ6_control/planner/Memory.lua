@@ -69,8 +69,11 @@ do
                 -- cannot be collected before the fallback.
                 zeros = string.rep("\0",n)
             end
+            -- Every field a seat is given later has its place from the
+            -- start. One that Lua has to find room for makes it resize the
+            -- whole table, back to the next power of two.
             local t = {[0]=0, size=0, limit=0, fuel=0, yield=false, g0=0, room=words,
-                byte(zeros,1,n)}
+                sent=false, sent_at=0, byte(zeros,1,n)}
             -- On a move, extra global keys can make Lua resize the table
             -- before the stack is collected. Reserve them inside the
             -- coroutine. M.fit then restores the seat's current values.
@@ -149,6 +152,7 @@ do
         end
         return #spare
     end
+    function M.release() spare = {} end
     function M.new(tick)
         local m,failed = table.remove(spare),nil
         if not m then

@@ -676,11 +676,37 @@ class HomeRankings(unittest.TestCase):
             (4, 7, 4, 10, "Pangaea"), (5, 6, 3, 10, "Pangaea"), (3, 6, 3, 6, "Continents"),
             (6, 4, 1, 10, "Pangaea"), (2, 4, 1, 6, "Continents"),
         ])
+        self.assertEqual({r["series"]: r["settings"] for r in records}, {
+            2: "Firaxis Defaults", 3: "Firaxis Defaults", 4: "CPL FFA", 5: "CPL FFA", 6: "CPL FFA",
+        })
+        self.assertEqual({r["series"]: (r["speed"], r["victories"], r["barbarians"]) for r in records}, {
+            2: ("Online", "All victories", "Barbs on"),
+            3: ("Quick", "All victories", "Barbs on"),
+            4: ("Online", "No Diplo", "No barbs"),
+            5: ("Online", "No Diplo", "No barbs"),
+            6: ("Online", "No Diplo", "No barbs"),
+        })
+        self.assertEqual([(r["version"], r["dates"], r["opponentVersion"]) for r in records if not r["ongoing"]], [
+            ("v0.7.16–v0.7.17", "Dec 28, 2026", "v5.224 Beta"),
+            ("v0.7.15–v0.7.16", "Dec 26–28, 2026", "v5.222 Beta"),
+            ("v0.7.19–v0.7.20", "Dec 30–31, 2026", "v5.227 Beta"),
+            ("v0.7.10–v0.7.14", "Dec 23–26, 2026", "v5.222 Beta"),
+        ])
         self.assertEqual([r["series"] for r in records if r["ongoing"]], [5])
+        self.assertEqual(records[1]["dates"], "Since Dec 28, 2026")
+        self.assertTrue(records[1]["version"].startswith("v0.7.17–v"))
+        self.assertIn("v5.224 / v5.227", records[1]["opponentVersion"])
         self.assertEqual([(r["wins"], r["losses"]) for r in records if not r["ongoing"]],
                          [(0, 3), (9, 1), (3, 0), (11, 0)])
         log = (ROOT / "docs/SERIES.md").read_text(encoding="utf-8")
+        self.assertIn("| Culture | Earliest: a quarter less Tourism needed", log)
+        # The introduction describes every series in the comparison table.
+        for key, pattern in (("Players", r"^(\d+) CIVVIS, \1 RHAI$"), ("CIVVIS level", r"^4, Prince$")):
+            line = next(line for line in log.splitlines() if line.startswith(f"| {key} |"))
+            for cell in line.strip("| ").split("|")[1:]:
+                self.assertRegex(cell.strip(), pattern)
         series = log.split("### Series 5\n")[1].split("### Series 6\n")[0]
+        self.assertIn("Congress", series)
         winners = re.findall(r"^\| \d+ .*?\| (CIVVIS|RHAI)\b", series, re.M)
         self.assertEqual((records[1]["wins"], records[1]["losses"]), (winners.count("CIVVIS"), winners.count("RHAI")))
 
@@ -688,6 +714,10 @@ class HomeRankings(unittest.TestCase):
             tree = pathlib.Path(scratch)
             path = tree / "docs" / "SERIES.md"
             path.parent.mkdir()
+            # The victory switch is independent of the league preset and barbarians.
+            path.write_text(log.replace("| Diplomatic | Diplomatic | Diplomatic |",
+                                        "| Diplomatic | none | Diplomatic |"), encoding="utf-8")
+            self.assertEqual(home_rankings.series_records(tree)[1], {**records[1], "victories": "All victories"})
             game = f"| {len(winners) + 1} | build | seed | seats | CIVVIS, Culture, turn 120 (no film) |\n"
             path.write_text(log.replace(series, series.rstrip() + "\n" + game + "\n"), encoding="utf-8")
             records[1]["wins"] += 1
@@ -705,27 +735,51 @@ class HomeRankings(unittest.TestCase):
             page.write_text(LANDING, encoding="utf-8")
             self.assertEqual(home_rankings.main(["home_rankings.py", str(ROOT), str(page)]), 0)
             rows = json.loads(home_rankings.SERIES_SLOT.search(page.read_text(encoding="utf-8"))[2])
-            for width in (305, 390, 760, 1280):
+            for width in (305, 390, 560, 760, 900, 1060, 1280):
                 opened(dev, f"{page.as_uri()}?{width}", width, phone=width < 760)
-                shown = dev.evaluate("""(() => {
+                shown = dev.evaluate(r"""(() => {
                   const s = document.getElementById('series');
                   return {
                     fits: s.offsetHeight > 0 && s.getBoundingClientRect().bottom <= document.querySelector('.start-here').getBoundingClientRect().top
                       && [...s.querySelectorAll('*'), s].every(x => !x.clientWidth || x.scrollWidth <= x.clientWidth + 1),
                     total: s.querySelector('.series-total').innerText,
-                    records: [...s.querySelectorAll('tbody tr')].map(tr => [
+                    title: s.querySelector('h2').innerText,
+                    columns: [...s.querySelectorAll('thead th')].map(th => th.innerText.split('\n').join(' ')),
+                    description: s.querySelector('.series-head .series-description').innerText,
+                    note: s.querySelector('.series-key p').innerText,
+                    noDiplo: [...s.querySelectorAll('.series-rules strong')].map(el => el.closest('tr').querySelector('b').innerText),
+                    records: [...s.querySelectorAll('.series-results tr')].map(tr => [
                       tr.querySelector('b').innerText, tr.querySelector('.series-active').offsetHeight > 0,
-                      ...[...tr.cells].slice(1, 5).map(cell => cell.innerText)]),
+                      ...[...tr.cells].slice(1, -1).map(cell => cell.offsetHeight && cell.innerText)]),
+                    archives: [...s.querySelectorAll('.series-archives tr')].map(tr =>
+                      [...tr.cells].slice(0, -1).map(cell => cell.offsetHeight && cell.innerText)),
                     links: [...s.querySelectorAll('a[href*="youtube.com"]')].map(a => a.href)
                   };
                 })()""")
                 self.assertTrue(shown["fits"], width)
                 wins, total = sum(r["wins"] for r in rows), sum(r["wins"] + r["losses"] for r in rows)
-                self.assertEqual(shown["total"], f"{wins} wins in {total} games")
+                self.assertEqual(shown["title"], "CIVVIS vs Other Top AI Opponents")
+                self.assertEqual(shown["total"], f"{wins} wins in {total} games vs RHAI")
+                self.assertEqual(shown["columns"], [
+                    "SERIES", "CIVVIS VERSION GAME DATES", "OPPONENT", "OPPONENT DIFFICULTY",
+                    "CHEAT RATING", "SETTINGS", "CIVVIS W–L", "WIN RATE", "YOUTUBE"])
+                self.assertEqual(shown["description"], "CIVVIS plays all series at Lv 4 Prince with no AI bonuses. "
+                                 "Half the seats are CIVVIS AI players and half the seats are RHAI players.")
+                self.assertEqual(shown["noDiplo"], ["4", "5", "6"])
+                self.assertIn("No Diplo turns off Diplomatic Victory. The World Congress still meets.", shown["note"])
+                self.assertIn("25% less Tourism per visitor", shown["note"])
                 self.assertEqual(shown["records"], [
-                    [f"Series {r['series']}", r["ongoing"], f"Lv {r['level']} {r['difficulty']}", "★" * r["stars"],
+                    [str(r["series"]), r["ongoing"], f"{r['version']}\n{r['dates']}", f"RHAI\n{r['opponentVersion']}",
+                     f"Lv {r['level']} {r['difficulty']}", "★" * r["stars"],
+                     f"{r['settings']}\n{r['players']}P · {r['map']} · {r['speed']}\n{r['victories']} · {r['barbarians']}",
                      f"{r['wins']}–{r['losses']}", f"{int(100 * r['wins'] / (r['wins'] + r['losses']) + .5)}%"]
                     for r in rows])
+                self.assertEqual(shown["archives"], [
+                    ["Deity wins", "Video dates\nNov–Dec 2026", "Firaxis\nAll six victory types", "Lv 8 Deity",
+                     "★★★★", "6P · Continents\n2P · Pangaea", "Selected wins"],
+                    ["Archive", "Video dates\nAug–Nov 2026", "Firaxis", "Lv 1–7\nSettler to Immortal",
+                     "0–3 ★", "Various maps", "Selected games"],
+                ])
                 self.assertEqual(shown["links"], ["https://www.youtube.com/" + target for target in (
                     "playlist?list=PLc7LyQ8hb0Es", "playlist?list=PLStlJHLSl0ZY", "playlist?list=PLJHTWO7j-qpY",
                     "playlist?list=PLKTlu_X5Laeo", "watch?v=O1Krd3ulljA&list=PLFgHzFIVy5gw",
@@ -1010,13 +1064,7 @@ class HomeRankings(unittest.TestCase):
         self.assertIn("Standard RHAI builds (v3.2.8, v5.222 Beta) add extra AI-only bonuses", TOURNAMENTS)
         self.assertIn("+1\\u2605 extra AI-only bonuses", script)
 
-    def test_github_and_youtube_stand_out_and_the_top_playlists_are_listed_under_youtube(self):
-        # Operator 2026-11-22: "make the GitHub, dev progress stand out a bit
-        # more. at (everything open source, free) to the github part. Dev
-        # Progress button can change to "YouTube". We should have direct
-        # links to watching our top playlists: Lv 8 Deity Wins, Lv 1 - 7
-        # Archive." And later that day: "list top playlists under youtube.
-        # maybe in a vertical list".
+    def test_github_and_youtube_stand_out_and_youtube_links_to_the_channel(self):
         for name, page in PAGES.items():
             self.assertIn("<span>GitHub <small>Everything open source, free</small></span>", page, name)
             self.assertRegex(
@@ -1033,45 +1081,14 @@ class HomeRankings(unittest.TestCase):
             self.assertNotIn("Dev Progress", page, name)
             self.assertIn(".utility-link.is-github { border-color: var(--accent); background: var(--action-bg); }", page, name)
             self.assertIn(".utility-link.is-youtube { border-color: var(--yt-edge); background: var(--yt); }", page, name)
-            # The playlists are a list under the YouTube button, one to a
-            # line, in the header of every page: the button and its list are
-            # one group of the row, and the list is all the group holds
-            # after the button.
-            group = re.search(
-                r'<div class="utility-group">\s*<a class="utility-link is-youtube" [^>]+>.*?</a>\s*'
-                r'<ul class="utility-lists" aria-label="Top playlists">(.*?)</ul>\s*</div>',
-                page,
-                re.S,
-            )
-            self.assertIsNotNone(group, name)
-            lists = re.findall(
-                r'<li><a class="utility-list" href="https://www\.youtube\.com/playlist\?list=([\w-]+)" target="_blank" rel="noreferrer">'
-                r"<svg[^>]*>.*?</svg>([^<]+)</a></li>",
-                group[1],
-            )
-            self.assertEqual(lists, [("PLWcKlP8e8iy4", "Lv 8 Deity Wins"), ("PLecirlzIUSSo", "Lv 1 - 7 Archive")], name)
-            self.assertEqual(group[1].count("<li>"), 2, name)
-            # Since 2026-12-04 the list stands at the button's right, joined
-            # to it, and GitHub, YouTube and Suggest Feature are one row of
-            # links the same height (operator: "please fix the
-            # github/youtube/suggest positioning. looks like 2 weird rows
-            # right now"): hung under the button, the list was a second,
-            # half-empty row.
-            self.assertIn(".utility-group { display: flex; align-items: stretch; }", page, name)
-            self.assertIn(".utility-group > .utility-link.is-youtube { border-radius: 3px 0 0 3px; }", page, name)
-            self.assertIn(
-                ".utility-lists { display: grid; align-content: center; gap: 0; margin: 0; padding: 0 7px 0 4px; "
-                "border: 1px solid var(--yt-edge); border-left: 0; border-radius: 0 3px 3px 0; background: var(--panel); list-style: none; }",
-                page,
-                name,
-            )
             self.assertIn(
                 ".utility-nav { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: flex-end; gap: 8px; margin-left: auto; }",
                 page,
                 name,
             )
             self.assertNotIn("align-items: flex-start; justify-content: flex-end", page, name)
-            self.assertNotIn(".utility-group { display: grid;", page, name)
+            if name == "landing":
+                continue  # Home fits the buttons beside the site links.
             # When the utility row drops under the title it aligns flush-left
             # before becoming a 2-over-1 grid on narrow tablets and 1 column on phones.
             self.assertIn(

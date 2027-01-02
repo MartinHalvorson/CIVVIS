@@ -80,6 +80,9 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `idle-patrols-rest`: a soldier with nothing to do rests ten turns at
+        /// its post. See `BasicAi::rests_at_its_post`.
+        base.idle_patrols_rest => enable_idle_patrols_rest, disable_idle_patrols_rest;
         /// Keep siege guns out of basic defensive purchases and training.
         base.siege_never_displaces_field_defenders => enable_siege_never_displaces_field_defenders, disable_siege_never_displaces_field_defenders;
         /// Opt-in gene `adaptive-and-diplomat-monuments`; see
@@ -577,6 +580,10 @@ impl AdvancedAi {
         /// `advanced/diplo_match_point_research.rs`.
         every_lane_beelines_match_point_dvp => enable_every_lane_beelines_match_point_dvp, disable_every_lane_beelines_match_point_dvp;
         // ---- append: g-k --------------------------------------------
+        /// Opt-in gene `industry-races-from-the-start`: at a large table without
+        /// Barbarians ProdMaxxer plays for Science from turn 1, not turn 75; see
+        /// `advanced/production_first.rs`.
+        industry_races_from_the_start => enable_industry_races_from_the_start, disable_industry_races_from_the_start;
         /// Opt-in `idle-army-takes-the-open-city`; see
         /// `advanced/score_takes_what_pays.rs`.
         idle_army_takes_the_open_city => enable_idle_army_takes_the_open_city, disable_idle_army_takes_the_open_city;

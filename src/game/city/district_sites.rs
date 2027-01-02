@@ -691,35 +691,14 @@ impl Game {
         let flat_cylinder_width = (self.map.sphere().is_none()
             && self.map.topology == crate::world::Topology::Cylinder)
             .then_some(self.map.width);
-        let flat_rectangle =
-            self.map.sphere().is_none() && self.map.topology == crate::world::Topology::Rectangle;
-        let dense_flat =
-            (flat_cylinder_width.is_some() || flat_rectangle) && self.map.tiles.is_complete_dense();
-        let map_width = self.map.width;
-        let map_height = self.map.height;
-        let slot_slice = self.map.tiles.slot_slice();
+        let lookup = self.map.tile_lookup();
         let adj = self.map.cached_neighbor_indices();
         let city_slots = self.city_by_pos.slots().as_slice();
         let city_is_capital = self.city_has_palace(city);
 
         with_site_rule_tables(&self.rules, |stables| {
             for &pos in &city.owned_tiles {
-                let pos_idx_opt = if dense_flat && pos.1 >= 0 && pos.1 < map_height {
-                    let mut col = pos.0 + (pos.1 >> 1);
-                    if flat_cylinder_width.is_some() {
-                        if col < 0 || col >= map_width {
-                            col = col.rem_euclid(map_width);
-                        }
-                        Some(slot_slice[(pos.1 * map_width + col) as usize] as usize)
-                    } else if col >= 0 && col < map_width {
-                        Some(slot_slice[(pos.1 * map_width + col) as usize] as usize)
-                    } else {
-                        None
-                    }
-                } else {
-                    self.map.tiles.index_of(pos)
-                };
-                let Some(pos_idx) = pos_idx_opt else {
+                let Some(pos_idx) = lookup.index_of(pos) else {
                     scan.has_offgrid = true;
                     if let Some(foundation) = self.map.tiles[&pos].district_foundation.as_ref() {
                         let d = foundation.district;

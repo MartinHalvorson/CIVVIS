@@ -98,6 +98,9 @@
   const ENGINE_IN_PARTS = Boolean(ENGINE_CUT && ENGINE_HELD.parts && ENGINE_HELD.whole !== WASM_URL &&
     [WASM_URL, ...ENGINE_CUT].join() === [ENGINE_HELD.parts.whole, ...partsNamed(ENGINE_HELD.parts)].join());
   const ENGINE_KEPT = ENGINE_HELD.whole === WASM_URL || ENGINE_IN_PARTS;
+  // Another page of the site fetched those parts (`ENGINE_PREFETCH` in
+  // beta/cache_bust.py), and the simulator has not been opened with them.
+  const ENGINE_AHEAD = ENGINE_IN_PARTS && ENGINE_HELD.parts.ahead === true;
   // The version of an engine of this site's by its address, or "" if it or one
   // of the files it is `held` in is none.
   const engineVersion = (whole, held) => {
@@ -134,7 +137,7 @@
     const { turns, cut, versions, from } = ENGINE_STARTS;
     const held = Object.keys(from).find((version) => new URL(ENGINE_DELTAS[version], here).href === ENGINE_FROM.delta);
     return held ? { parts: from[held].parts.map((part) => new URL(part, here).href), bytes: from[held].bytes,
-      turns, cut, versions, held: false, from: ENGINE_FROM.held } : null;
+      turns, cut, versions, delta: ENGINE_FROM.delta, held: false, from: ENGINE_FROM.held } : null;
   })();
 
   // Everything the engine answers. A path not in here is a real file, such as
@@ -1389,6 +1392,7 @@
   // script runs before the page says it is the site's (web/index.html), so the
   // next visit reads the note not knowing that, and it was written knowing it.
   const NEXT_WORLD_KEY = "civvis-next-world";
+  const WORLD_AHEAD_KEY = "civvis-world-ahead";
   const NEXT_WORLD_AFTER_MS = 8000;
   const NEXT_WORLD_READ_MS = 1000; // how long its file may still take once the engine has answered
   const nextWorldUrl = (seed, what = "json") => new URL(`next-world/${seed}.${what}${new URL(WASM_URL).search}`, here).href;
@@ -1481,7 +1485,9 @@
     if (world === null) return null;
     if (new URL(window.location.href).searchParams.has("game")) return null;
     if (typeof DecompressionStream !== "function") return null;
-    if (ENGINE_KEPT) return world === OPENING_BANK ? worldAhead() : null;
+    // (A visitor from another page of the site has seen none of the bank's worlds.)
+    const next = ENGINE_KEPT && world === OPENING_BANK ? worldAhead() : null;
+    if (next || (ENGINE_KEPT && !ENGINE_AHEAD)) return next;
     // The engine keeps its own pace when the shim names none (off the
     // published site), and the bank records which that is. A page with a
     // world of its own names no pace at all, and its world was baked so.
@@ -1491,8 +1497,15 @@
         settings.between_game_countdown_ms !== OPENING_BANK.settings.between_game_countdown_ms) return null;
     const seeds = Object.keys(world.seeds);
     if (!seeds.length) return null;
-    const seed = seeds[Math.floor(Math.random() * seeds.length)];
-    const url = new URL(`assets/openings/${world.at || ""}${seed}.json.gz?v=${world.seeds[seed]}`, here).href;
+    const fileOf = (seed) => new URL(`assets/openings/${world.at || ""}${seed}.json.gz?v=${world.seeds[seed]}`, here).href;
+    // Another page of the site has drawn one of them for this visit and fetched it
+    // (`ENGINE_PREFETCH` in beta/cache_bust.py). Once: the visit after draws its own.
+    let fetched = null;
+    if (world === OPENING_BANK) {
+      try { fetched = localStorage.getItem(WORLD_AHEAD_KEY); localStorage.removeItem(WORLD_AHEAD_KEY); } catch (_) {}
+    }
+    const seed = seeds.find((one) => fileOf(one) === fetched) ?? seeds[Math.floor(Math.random() * seeds.length)];
+    const url = fileOf(seed);
     const read = bakedFile(url).then((opening) => {
       if (!opening || !opening.state || !opening.rules) return null;
       const map = opening.state.map;
@@ -1523,7 +1536,16 @@
     // The front page's own worlds are made while the first part is still on its
     // way: what its page asks for one is what the stages before the last are for.
     const opens = baked !== null && PAGE_MODE === null;
-    return { parts: ENGINE_CUT, bytes: ENGINE_HALVES.bytes, opens, turns: ENGINE_HALVES.turns, cut: ENGINE_HALVES.cut, held: ENGINE_IN_PARTS,
+    // With all of them in the cache it starts on the first as well, and the whole engine is
+    // put together of them behind the world. (Safari fetches nothing ahead.) A computer that
+    // runs two threads at most has none to do that on: there it is put together first, and
+    // the world goes on no later than it did, where after ten turns on the first it was 1.4 s
+    // behind.
+    const near = ENGINE_AHEAD && baked !== null && !baked.ahead && PAGE_MODE !== "moneyball" && !ENGINE_FILES.length &&
+      navigator.hardwareConcurrency > 2;
+    if (ENGINE_AHEAD) partsHeld();
+    return { parts: ENGINE_CUT, bytes: ENGINE_HALVES.bytes, opens, turns: ENGINE_HALVES.turns, cut: ENGINE_HALVES.cut, whole: ENGINE_HALVES.whole,
+      held: ENGINE_IN_PARTS && !near, ...(near && { near }),
       ...(ENGINE_START && { start: { ...ENGINE_START, opens } }) };
   })();
   if (worker && ENGINE_PARTS) worker.postMessage({ engineHalves: ENGINE_PARTS });
@@ -2970,8 +2992,8 @@
       // `whole`: a part was not to be had, and the engine came whole.
       // `patched`: they were made of an older engine, and lie nowhere.
       if (loading.whole) engineHeld();
-      else if (loading.patched) {
-        report.patched = true;
+      else if (loading.patched || loading.joined) {
+        report[loading.patched ? "patched" : "joined"] = true;
         keepWholeEngine();
       } else partsHeld();
     }

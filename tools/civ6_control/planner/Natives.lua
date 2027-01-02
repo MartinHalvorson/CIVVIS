@@ -81,7 +81,7 @@ do
         local find, byte = string.find, string.byte
         return function(m,a,n)
             local text = m.sent
-            m.sent = nil
+            m.sent = false
             if not text or a~=m.sent_at or n~=#text then return ordinary(m,a,n) end
             local from, last = 1, 0
             while true do

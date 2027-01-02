@@ -85,6 +85,8 @@ mod host_deaths;
 mod kept_ground;
 mod laser_power;
 mod league_board;
+mod log_version;
+use log_version::Version as LogVersion;
 mod military_retirements;
 pub(crate) use military_retirements::military_disbands_this_turn;
 mod native_builder_denials;
@@ -601,23 +603,37 @@ impl Snapshot {
     }
 
     fn merge_plots(&mut self, chunk: &TilesChunk, frame: u32) {
-        self.width = self.width.max(chunk.width);
-        self.height = self.height.max(chunk.height);
-        self.transfers
-            .retain(|transfer| transfer.turn == chunk.turn);
-        for plot in &chunk.plots {
+        self.write_plots(
+            (chunk.turn, frame),
+            chunk.width,
+            chunk.height,
+            chunk.plots.iter().cloned(),
+        );
+    }
+
+    // A caller that keeps its chunk lends us the plots. The event reader
+    // gives them up, names and all, as soon as it has read the row.
+    fn write_plots(
+        &mut self,
+        written: (u32, u32),
+        width: i32,
+        height: i32,
+        plots: impl IntoIterator<Item = Plot>,
+    ) {
+        self.width = self.width.max(width);
+        self.height = self.height.max(height);
+        self.transfers.retain(|transfer| transfer.turn == written.0);
+        for plot in plots {
             if let Some(city) = plot.oc {
                 if plot.wo.is_none()
                     && plot.vis
                     && plot.dc == Some(true)
                     && plot.d.as_deref() == Some("DISTRICT_WONDER")
                 {
-                    self.remember_transfer(plot, city, chunk.turn);
+                    self.remember_transfer(&plot, city, written.0);
                 }
             }
-            let written = (chunk.turn, frame);
-            self.revealed
-                .insert((plot.x, plot.y), plot.clone(), written);
+            self.revealed.insert((plot.x, plot.y), plot, written);
         }
     }
 
@@ -807,11 +823,11 @@ pub fn snapshot_from_events_at(
     }
     let mut keep = generation.is_some();
     for &(start, end) in &head[done..] {
-        if let Some(chunk) = tiles_chunk(&raw[start..end]) {
+        if let Some(chunk) = TileUpdate::read(&raw[start..end]) {
             if !chunk.plots.is_empty() {
                 if turn.is_none_or(|limit| chunk.turn <= limit) {
-                    merge_chunk(&mut snapshot, &raw[start..end], &chunk);
                     max_turn = max_turn.max(chunk.turn);
+                    chunk.merge(&mut snapshot);
                 } else {
                     // A later request with a higher limit would merge this
                     // chunk here; never keep a prefix that skipped it.
@@ -835,9 +851,9 @@ pub fn snapshot_from_events_at(
     }
     for (start, end) in post_state_tiles(&raw, &ranges, split, board) {
         let line = &raw[start..end];
-        if let Some(chunk) = tiles_chunk(line) {
+        if let Some(chunk) = TileUpdate::read(line) {
             if !chunk.plots.is_empty() && turn.is_none_or(|limit| chunk.turn <= limit) {
-                merge_chunk(&mut snapshot, line, &chunk);
+                chunk.merge(&mut snapshot);
             }
         }
     }
@@ -886,18 +902,71 @@ struct SnapshotPrefix {
     snapshot: Snapshot,
 }
 
-/// Merge one parsed `tiles` chunk as a sweep, or as a delta when its line says so.
-fn merge_chunk(snapshot: &mut Snapshot, line: &str, chunk: &TilesChunk) {
-    let stamp = serde_json::from_str::<TilesDeltaStamp>(line).unwrap_or_default();
-    let frame = stamp
-        .frame
-        .as_u64()
-        .and_then(|f| u32::try_from(f).ok())
-        .unwrap_or(0);
-    if !stamp.delta {
-        snapshot.turn = snapshot.turn.max(chunk.turn);
+/// One tile event in a log. Read the stamp along with the chunk so that
+/// finding two fields does not require a second pass over all the plots.
+/// Callers constructing a `TilesChunk` can still leave the stamp out.
+#[cfg_attr(test, derive(Debug))]
+#[derive(Deserialize)]
+struct TileUpdate {
+    turn: u32,
+    width: i32,
+    height: i32,
+    // Validate the chunk number just as TilesChunk does.
+    #[serde(default, rename = "chunk")]
+    _chunk: u32,
+    #[serde(default)]
+    plots: Vec<Plot>,
+    #[serde(default)]
+    delta: bool,
+    #[serde(default)]
+    frame: serde_json::Value,
+}
+
+impl TileUpdate {
+    fn read(line: &str) -> Option<Self> {
+        // Serde also accepts a struct as a sequence. Only a named record
+        // can safely combine fields that used to be read separately.
+        #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
+        if line.starts_with('{') {
+            if let Ok(row) = serde_json::from_str::<Self>(line) {
+                #[cfg(test)]
+                {
+                    let separate = Self::from_chunk(tiles_chunk(line).unwrap(), line);
+                    assert_eq!(format!("{row:?}"), format!("{separate:?}"));
+                }
+                return Some(row);
+            }
+        }
+        // The Workshop reads chunks from its tape. For a malformed log row,
+        // repair only the chunk. A bad stamp cannot discard the plots, and
+        // repairing a plot cannot change the stamp.
+        Some(Self::from_chunk(tiles_chunk(line)?, line))
     }
-    snapshot.merge_plots(chunk, frame);
+
+    fn from_chunk(chunk: TilesChunk, line: &str) -> Self {
+        let stamp = serde_json::from_str::<TilesDeltaStamp>(line).unwrap_or_default();
+        Self {
+            turn: chunk.turn,
+            width: chunk.width,
+            height: chunk.height,
+            _chunk: chunk.chunk,
+            plots: chunk.plots,
+            delta: stamp.delta,
+            frame: stamp.frame,
+        }
+    }
+
+    fn merge(self, snapshot: &mut Snapshot) {
+        let frame = self
+            .frame
+            .as_u64()
+            .and_then(|f| u32::try_from(f).ok())
+            .unwrap_or(0);
+        if !self.delta {
+            snapshot.turn = snapshot.turn.max(self.turn);
+        }
+        snapshot.write_plots((self.turn, frame), self.width, self.height, self.plots);
+    }
 }
 
 // The live reader requests one turn, but late-game logs contain hundreds of
@@ -1012,6 +1081,7 @@ thread_local! {
 
 struct EventsRead {
     path: std::path::PathBuf,
+    prefix: Option<log_version::Prefix>,
     text: std::rc::Rc<String>,
     /// Bumped on every full read; the same while the log only grows, so
     /// anything derived from a prefix of the text stays valid under it.
@@ -1047,9 +1117,12 @@ struct EventsRead {
 
 struct RequestedStateDecode {
     raw_len: usize,
-    turn: u32,
+    turn: Option<u32>,
     range: (usize, usize),
     state: StateSnapshot,
+    // The raw viewer accepts rows the planner can reject. Only share the
+    // location when this row wins even against every unparsed upper bound.
+    wins_raw: bool,
 }
 
 impl EventsRead {
@@ -1092,7 +1165,7 @@ impl EventsRead {
         std::ptr::eq(self.text.as_ptr(), raw.as_ptr()) && self.text.len() == raw.len()
     }
 
-    fn has_requested_state(&self, raw: &str, turn: u32) -> bool {
+    fn has_requested_state(&self, raw: &str, turn: Option<u32>) -> bool {
         self.is_current_text(raw)
             && self
                 .requested_state
@@ -1140,7 +1213,7 @@ pub fn read_events(path: &std::path::Path) -> std::io::Result<std::rc::Rc<String
 struct EventLog<'a> {
     path: &'a std::path::Path,
     #[cfg(unix)]
-    open: Option<(std::fs::File, std::fs::Metadata)>,
+    open: Option<(std::fs::File, LogVersion)>,
 }
 
 impl<'a> EventLog<'a> {
@@ -1173,17 +1246,15 @@ impl<'a> EventLog<'a> {
         // can supply a different snapshot on every open of a pipe.
         #[cfg(unix)]
         if info.is_file() {
-            use std::os::unix::fs::MetadataExt;
-            let identity = |m: &std::fs::Metadata| (m.dev(), m.ino(), m.ctime(), m.ctime_nsec());
             if let Some((file, was)) = &mut self.open {
-                if identity(info) == identity(was) {
+                if LogVersion::of(info) == *was {
                     return read(file);
                 }
             }
             let mut file = std::fs::File::open(self.path)?;
             let opened = file.metadata().ok().filter(std::fs::Metadata::is_file);
             let bytes = read(&mut file)?;
-            self.open = opened.map(|m| (file, m));
+            self.open = opened.map(|m| (file, LogVersion::of(&m)));
             return Ok(bytes);
         }
         read(&mut std::fs::File::open(self.path)?)
@@ -1211,6 +1282,7 @@ pub fn append_embedded_board(path: &std::path::Path, lines: &str, reset: bool, t
             });
             *slot = Some(EventsRead {
                 path: path.to_owned(),
+                prefix: None,
                 text: Default::default(),
                 generation,
                 hits: Default::default(),
@@ -1247,45 +1319,26 @@ fn read_events_uncaptured(log: &mut EventLog<'_>) -> std::io::Result<std::rc::Rc
         return Ok(text);
     }
 
-    const TAIL: u64 = 4096;
     let info = std::fs::metadata(path)?;
-    let len = info.len();
-    // Look at the kept text without taking a handle to it: a handle held here
-    // would make the append below copy the whole log, as it once did.
-    let cached_meta = EVENTS_READ.with(|cell| {
-        cell.borrow()
-            .as_ref()
-            .filter(|read| read.path == path)
-            .map(|read| (read.text.len() as u64, read.text.ends_with('\n')))
+    let version = LogVersion::of(&info);
+    // Do not hold a copy of the text across the read. A worker between
+    // frames can then grow the only copy in place.
+    let prefix = EVENTS_READ.with_borrow(|slot| {
+        let read = slot.as_ref().filter(|read| read.path == path)?;
+        let from = read
+            .prefix
+            .as_ref()?
+            .check_from(version, &read.text, info.len())?;
+        Some((read.text.len(), from))
     });
-    if let Some((have, ends_newline)) = cached_meta {
-        if len == have {
-            // Same size: unchanged only if the tail still matches.
-            let from = have.saturating_sub(TAIL);
-            let tail = log.read_from(&info, from)?;
-            let matched = EVENTS_READ.with(|cell| {
-                cell.borrow()
-                    .as_ref()
-                    .filter(|read| read.path == path && read.text.len() as u64 == have)
-                    .filter(|read| tail == read.text.as_bytes()[from as usize..])
-                    .map(|read| read.text.clone())
-            });
-            if let Some(text) = matched {
-                return Ok(text);
-            }
-        } else if len > have && ends_newline {
-            let from = have.saturating_sub(TAIL);
-            let bytes = log.read_from(&info, from)?;
-            let split = (have - from) as usize;
-            let appended = EVENTS_READ.with(|cell| {
-                let mut slot = cell.borrow_mut();
-                let read = slot
-                    .as_mut()
-                    .filter(|read| read.path == path && read.text.len() as u64 == have)?;
-                if bytes.len() < split || bytes[..split] != read.text.as_bytes()[from as usize..] {
-                    return None;
-                }
-                let added = &bytes[split..];
+    if let Some((have, from)) = prefix {
+        let bytes = log.read_from(&info, from as u64)?;
+        let kept = EVENTS_READ.with_borrow_mut(|slot| {
+            let read = slot
+                .as_mut()
+                .filter(|read| read.path == path && read.text.len() == have)?;
+            let added = bytes.strip_prefix(&read.text.as_bytes()[from..])?;
+            if !added.is_empty() {
                 let keep = added.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
                 let more = std::str::from_utf8(&added[..keep]).ok()?;
                 if !more.is_empty() {
@@ -1305,13 +1358,14 @@ fn read_events_uncaptured(log: &mut EventLog<'_>) -> std::io::Result<std::rc::Rc
                         }
                     }
                     #[cfg(not(target_arch = "wasm32"))]
-                    read.recent.append_file(&read.text, have as usize);
+                    read.recent.append_file(&read.text, have);
+                    read.prefix = Some(version.keep(&read.text));
                 }
-                Some(read.text.clone())
-            });
-            if let Some(text) = appended {
-                return Ok(text);
             }
+            Some(read.text.clone())
+        });
+        if let Some(text) = kept {
+            return Ok(text);
         }
     }
     let bytes = std::fs::read(path)?;
@@ -1326,6 +1380,7 @@ fn read_events_uncaptured(log: &mut EventLog<'_>) -> std::io::Result<std::rc::Rc
     EVENTS_READ.with(|cell| {
         *cell.borrow_mut() = Some(EventsRead {
             path: path.to_path_buf(),
+            prefix: Some(version.keep(&text)),
             text: text.clone(),
             generation,
             hits: Default::default(),
@@ -1340,7 +1395,7 @@ fn read_events_uncaptured(log: &mut EventLog<'_>) -> std::io::Result<std::rc::Rc
             climate: Default::default(),
             previews: Default::default(),
             prizes: None,
-            dedications: Default::default(),
+            dedications: dedication_history::Kept::file(),
             requested_state: None,
             #[cfg(not(target_arch = "wasm32"))]
             receipt_states: None,
@@ -1782,9 +1837,6 @@ pub(crate) fn latest_state_range(
     raw: &str,
     turn: Option<u32>,
 ) -> Option<((usize, usize), (u32, u32))> {
-    let Some(turn) = turn else {
-        return latest_state_range_bounded(raw);
-    };
     if let Some(stamp) = EVENTS_READ.with(|cell| {
         let read = cell.borrow();
         let read = read
@@ -1795,23 +1847,18 @@ pub(crate) fn latest_state_range(
     }) {
         return Some(stamp);
     }
-    let (range, state) = requested_state(raw, turn)?;
-    let stamp = (state.turn, state.frame);
+    let decoded = select_state(raw, turn)?;
+    let stamp = (decoded.range, (decoded.state.turn, decoded.state.frame));
     EVENTS_READ.with(|cell| {
         if let Some(read) = cell
             .borrow_mut()
             .as_mut()
             .filter(|read| read.is_current_text(raw))
         {
-            read.requested_state = Some(RequestedStateDecode {
-                raw_len: raw.len(),
-                turn,
-                range,
-                state,
-            });
+            read.requested_state = Some(decoded);
         }
     });
-    Some((range, stamp))
+    Some(stamp)
 }
 
 /// A growing file usually ends on the board being requested. Read that
@@ -1857,9 +1904,42 @@ fn by_turn_bound_newest_first(order: &mut [(u32, (usize, usize))]) {
     order.sort_unstable_by_shared(|a, b| b.0.cmp(&a.0).then(b.1 .0.cmp(&a.1 .0)));
 }
 
+type LocatedState = ((usize, usize), StateSnapshot);
+
+fn select_state(raw: &str, turn: Option<u32>) -> Option<RequestedStateDecode> {
+    let ((range, state), wins_raw) = match turn {
+        Some(turn) => (requested_state(raw, turn)?, false),
+        None => latest_state_range_bounded(raw)?,
+    };
+    Some(RequestedStateDecode {
+        raw_len: raw.len(),
+        turn,
+        range,
+        state,
+        wins_raw,
+    })
+}
+
+/// A key that spells any letter of "turn" as a Unicode escape can hide a
+/// larger turn than all the literal keys on the line. Try that board even
+/// if it also mentions a smaller, unescaped turn. The value reader needs
+/// its full walk in this case, just as it does for an overflowing integer.
+fn board_turn_bound(line: &str) -> (Option<u32>, bool) {
+    let bytes = line.as_bytes();
+    if memchr::memmem::find_iter(bytes, b"\\u00").any(|i| {
+        matches!(
+            bytes.get(i + 4..i + 6),
+            Some(b"74" | b"75" | b"72" | b"6e" | b"6E")
+        )
+    }) {
+        return (Some(u32::MAX), true);
+    }
+    turn_upper_bound(line)
+}
+
 /// ★★★ THE NEWEST BOARD WITHOUT PARSING EVERY OLDER ONE.
 ///
-/// With no turn requested, [`latest_state_range_scan`] ran the full typed
+/// With no turn requested, [`scan_state`] ran the full typed
 /// parse ([`state_from_json`]: a `Value`, a clone, a struct) of EVERY state
 /// record in the log to keep the last one with the highest turn. The live
 /// mirror's throwaway rebuild (`civvis play --mirror`, started by
@@ -1872,20 +1952,23 @@ fn by_turn_bound_newest_first(order: &mut [(u32, (usize, usize))]) {
 /// The selection is unchanged: the last record of the highest turn. Records
 /// are tried in [`by_turn_bound_newest_first`] order and the walk stops once
 /// no remaining record can beat the best -- a bound below its turn, or the
-/// same bound on an earlier line. A typed state's `turn` is a `u32` the line
-/// spells, so a line that spells none cannot be one.
-fn latest_state_range_bounded(raw: &str) -> Option<((usize, usize), (u32, u32))> {
+/// same bound on an earlier line. Keep the board itself for the state reader.
+fn latest_state_range_bounded(raw: &str) -> Option<(LocatedState, bool)> {
     let mut order = Vec::new();
-    for (start, end) in line_ranges_containing(raw, "\"state\"") {
-        if let (Some(bound), _) = turn_upper_bound(&raw[start..end]) {
+    let mut bounded = true;
+    for &(start, end) in line_ranges_containing_rc(raw, "\"state\"").iter() {
+        let (bound, overflow) = board_turn_bound(&raw[start..end]);
+        bounded &= !overflow && bound.is_some();
+        if let Some(bound) = bound {
             order.push((bound, (start, end)));
         }
     }
     by_turn_bound_newest_first(&mut order);
-    let mut best: Option<(u32, (usize, usize), u32)> = None;
+    let highest = *order.first()?;
+    let mut best: Option<LocatedState> = None;
     for (bound, range) in order {
-        if let Some((turn, at, _)) = best {
-            if bound < turn || (bound == turn && range.0 < at.0) {
+        if let Some((at, state)) = &best {
+            if (bound, range.0) < (state.turn, at.0) {
                 break;
             }
         }
@@ -1893,43 +1976,37 @@ fn latest_state_range_bounded(raw: &str) -> Option<((usize, usize), (u32, u32))>
             continue;
         };
         if state.turn > bound {
-            // The premise above failed (an escaped key?); trust the walk.
-            return latest_state_range_scan(raw, None);
-        }
-        let newer = best.is_none_or(|(turn, at, _)| {
-            state.turn > turn || (state.turn == turn && range.0 > at.0)
-        });
-        if newer {
-            best = Some((state.turn, range, state.frame));
-        }
-    }
-    best.map(|(turn, range, frame)| (range, (turn, frame)))
-}
-
-/// Every state record in turn, in log order: the reference selection, and the
-/// path for a requested turn (whose lexical hints already skip other boards).
-fn latest_state_range_scan(raw: &str, turn: Option<u32>) -> Option<((usize, usize), (u32, u32))> {
-    let mut best: Option<(u32, (usize, usize), u32)> = None;
-    for (start, end) in line_ranges_containing(raw, "\"state\"") {
-        let line = &raw[start..end];
-        if !state_line_can_match_turn_in_log(raw, (start, end), turn) {
-            continue;
-        }
-        let Some(state) = event_board(line) else {
-            continue;
-        };
-        if turn.is_some_and(|want| state.turn != want) {
-            continue;
+            return Some((scan_state(raw, None)?, false));
         }
         if best
             .as_ref()
-            .map(|(best_turn, _, _)| state.turn >= *best_turn)
-            .unwrap_or(true)
+            .is_none_or(|(at, had)| (state.turn, range.0) > (had.turn, at.0))
         {
-            best = Some((state.turn, (start, end), state.frame));
+            best = Some((range, state));
         }
     }
-    best.map(|(turn, range, frame)| (range, (turn, frame)))
+    let (range, state) = best?;
+    let wins_raw = bounded && state.turn > 0 && highest == (state.turn, range);
+    Some(((range, state), wins_raw))
+}
+
+#[cfg(test)]
+fn latest_state_range_scan(raw: &str, turn: Option<u32>) -> Option<((usize, usize), (u32, u32))> {
+    scan_state(raw, turn).map(|(range, state)| (range, (state.turn, state.frame)))
+}
+
+/// Reference selection in file order. The last board wins a tie, even when
+/// a reload wrote an earlier frame number.
+fn scan_state(raw: &str, turn: Option<u32>) -> Option<LocatedState> {
+    line_ranges_containing(raw, "\"state\"")
+        .into_iter()
+        .filter(|&range| state_line_can_match_turn_in_log(raw, range, turn))
+        .filter_map(|(start, end)| {
+            let state = event_board(&raw[start..end])?;
+            turn.is_none_or(|t| t == state.turn)
+                .then_some(((start, end), state))
+        })
+        .max_by_key(|(_, state)| state.turn)
 }
 
 /// What decides on which untouched board a snapshot is laid.
@@ -4182,29 +4259,18 @@ fn event_board(line: &str) -> Option<StateSnapshot> {
 pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<StateSnapshot> {
     let mut log = EventLog::new(path);
     let raw = log.read().ok()?;
-    let ((best_start, _), mut state) = if let Some(want) = turn {
-        EVENTS_READ
-            .with(|cell| {
-                let mut read = cell.borrow_mut();
-                let read = read
-                    .as_mut()
-                    .filter(|read| read.has_requested_state(&raw, want))?;
-                read.requested_state
-                    .take()
-                    .map(|decoded| (decoded.range, decoded.state))
-            })
-            .or_else(|| requested_state(&raw, want))?
-    } else {
-        // Unpinned readers still pick the latest record of the highest
-        // valid turn, including logs that go backwards after a reload.
-        line_ranges_containing_rc(&raw, "\"state\"")
-            .iter()
-            .copied()
-            .filter_map(|(start, end)| {
-                event_board(&raw[start..end]).map(|state| ((start, end), state))
-            })
-            .max_by_key(|(_, state)| state.turn)?
-    };
+    let RequestedStateDecode {
+        range: (best_start, _),
+        mut state,
+        ..
+    } = EVENTS_READ
+        .with_borrow_mut(|slot| {
+            let read = slot
+                .as_mut()
+                .filter(|read| read.has_requested_state(&raw, turn))?;
+            read.requested_state.take()
+        })
+        .or_else(|| select_state(&raw, turn))?;
 
     // Only combat evidence visible at the selected frame belongs to it.
     // In the old dispatch, a line naming both strings was processed for a
@@ -7357,14 +7423,14 @@ pub fn state_value_from_events(
 /// holds a record the walk's own rule reads unusually (a turn past `u32`, or a
 /// state with no integer turn, which it reads as 0 and lets anything replace),
 /// or the newest turn is 0; those logs keep the walk.
-fn latest_state_value_bounded(raw: &str) -> Option<Option<serde_json::Value>> {
+fn search_state_value(raw: &str) -> Option<Option<serde_json::Value>> {
     let kind_is = |value: &serde_json::Value, kind: &str| {
         value.get("kind").and_then(|k| k.as_str()) == Some(kind)
     };
     let mut order = Vec::new();
     for (start, end) in line_ranges_containing(raw, "\"state\"") {
         let line = &raw[start..end];
-        match turn_upper_bound(line) {
+        match board_turn_bound(line) {
             (_, true) => return None,
             (Some(bound), false) => order.push((bound, (start, end))),
             (None, false) => {
@@ -7402,18 +7468,44 @@ fn latest_state_value_bounded(raw: &str) -> Option<Option<serde_json::Value>> {
             best = Some((turn, range, value));
         }
     }
-    let Some((turn, _, mut state)) = best else {
+    let Some((turn, _, state)) = best else {
         return Some(None);
     };
     if turn == 0 {
         return None;
     }
+    Some(Some(state))
+}
+
+/// A board matching the highest bound is also the raw viewer's newest
+/// record. Reopen just that range to retain all fields for dumps and edits.
+fn proven_state_value(raw: &str) -> Option<serde_json::Value> {
+    let (turn, (start, end)) = EVENTS_READ.with_borrow(|slot| {
+        let read = slot
+            .as_ref()
+            .filter(|read| read.has_requested_state(raw, None))?;
+        let decoded = read.requested_state.as_ref()?;
+        decoded
+            .wins_raw
+            .then_some((decoded.state.turn, decoded.range))
+    })?;
+    let value: serde_json::Value = serde_json::from_str(&raw[start..end]).ok()?;
+    (value["kind"] == "state" && value["turn"].as_u64() == Some(turn.into())).then_some(value)
+}
+
+fn latest_state_value_bounded(raw: &str) -> Option<Option<serde_json::Value>> {
+    let Some(mut state) = proven_state_value(raw)
+        .map(Some)
+        .or_else(|| search_state_value(raw))?
+    else {
+        return Some(None);
+    };
     // The newest seat, wherever it sits; the walk keeps the last one too.
     let seat = line_ranges_containing(raw, "\"seat\"")
         .into_iter()
         .rev()
         .filter_map(|(start, end)| serde_json::from_str::<serde_json::Value>(&raw[start..end]).ok())
-        .find(|value| kind_is(value, "seat"));
+        .find(|value| value["kind"] == "seat");
     if let (Some(object), Some(seat)) = (state.as_object_mut(), seat) {
         object.insert("seat".into(), seat);
     }
@@ -8127,6 +8219,7 @@ pub(crate) struct HostStepCtx<'a> {
     /// `CIVVIS_SYNC_NO_TERRAIN`, the sync path's bisect switch. Never set on the
     /// rebuild path.
     skip_terrain: bool,
+    purpose: BoardPurpose,
     /// [`HostPass::laid`].
     laid: Option<&'a kept_ground::Laid>,
     /// [`Mirror::last_treasury`], differenced by the sync-only derived income
@@ -8140,10 +8233,20 @@ static NO_CITY_IDS: std::collections::BTreeMap<i64, u32> = std::collections::BTr
 static NO_UNIT_IDS: std::collections::BTreeMap<i64, u32> = std::collections::BTreeMap::new();
 static NO_HOST_SEATS: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
 
+/// Only a board built solely for a fresh order request can leave out
+/// the copies of tiles used to draw fog. The terrain and exploration
+/// that the planner reads are present in either case.
+#[derive(Clone, Copy)]
+enum BoardPurpose {
+    Observation,
+    FreshOrders,
+}
+
 /// The constants of one host-state pass, fixed before the first step runs.
 #[derive(Clone, Copy)]
 pub(crate) struct HostPass<'a> {
     mode: MirrorMode,
+    purpose: BoardPurpose,
     /// The horizon the rebuild was asked for. Unused on the sync path, which
     /// never rewrites it.
     max_turns: u32,
@@ -8169,6 +8272,7 @@ impl<'a> HostStepCtx<'a> {
     ) -> Self {
         HostStepCtx {
             mode: pass.mode,
+            purpose: pass.purpose,
             game,
             snapshot,
             state,
@@ -8772,12 +8876,11 @@ fn step_territory(ctx: &mut HostStepCtx<'_>) {
 }
 
 fn step_tile_memory(ctx: &mut HostStepCtx<'_>) {
-    // ⚠ AFTER territory, not before. `apply_terrain` already recorded the seat's memory
-    // of every revealed plot, but ownership is written there — so a memory taken earlier
-    // would say every fogged tile is unowned, and `obs.rs` reads `memory.owner` for
-    // exactly those tiles. Re-recording is idempotent and costs one pass over the
-    // revealed set.
-    apply_tile_memory(ctx.game, ctx.snapshot);
+    // Record the ground after territory so a tile keeps its owner
+    // when it passes under fog. A fresh order request has no map to draw.
+    if let BoardPurpose::Observation = ctx.purpose {
+        apply_tile_memory(ctx.game, ctx.snapshot);
+    }
 }
 
 fn step_city_memory(ctx: &mut HostStepCtx<'_>) {
@@ -9079,6 +9182,26 @@ pub fn rebuild_from_state(
     max_turns: u32,
     frontier_depth: u32,
 ) -> Reconstruction {
+    rebuild_board(
+        snapshot,
+        state,
+        players,
+        seed,
+        max_turns,
+        frontier_depth,
+        BoardPurpose::Observation,
+    )
+}
+
+fn rebuild_board(
+    snapshot: &Snapshot,
+    state: &StateSnapshot,
+    players: usize,
+    seed: u64,
+    max_turns: u32,
+    frontier_depth: u32,
+    purpose: BoardPurpose,
+) -> Reconstruction {
     let listed = (state.minors.iter())
         .filter(|minor| minor.is_city_state())
         .count();
@@ -9093,6 +9216,7 @@ pub fn rebuild_from_state(
     // nothing, the other reconciles one against its Civilization VI ids.
     let pass = HostPass {
         mode: MirrorMode::Rebuild,
+        purpose,
         max_turns,
         frontier_depth,
         // The bisect switch belongs to the sync path; a rebuild always applies
@@ -10420,6 +10544,32 @@ impl LiveMirror {
         frontier_depth: u32,
     ) -> LiveMirror {
         let rebuilt = rebuild_from_state(snapshot, state, players, seed, max_turns, frontier_depth);
+        Self::from_board(rebuilt, state)
+    }
+
+    /// Plan one request without preparing a fogged map for a viewer.
+    /// Use [`Self::new`] for observations and for boards that will be synced.
+    pub fn for_orders(
+        snapshot: &Snapshot,
+        state: &StateSnapshot,
+        players: usize,
+        seed: u64,
+        max_turns: u32,
+        frontier_depth: u32,
+    ) -> Self {
+        let rebuilt = rebuild_board(
+            snapshot,
+            state,
+            players,
+            seed,
+            max_turns,
+            frontier_depth,
+            BoardPurpose::FreshOrders,
+        );
+        Self::from_board(rebuilt, state)
+    }
+
+    fn from_board(rebuilt: Reconstruction, state: &StateSnapshot) -> Self {
         let mut uid_of = std::collections::BTreeMap::new();
         for (uid, civ6) in &rebuilt.unit_ids {
             uid_of.insert(*civ6, *uid);
@@ -10585,6 +10735,7 @@ impl LiveMirror {
         // The constants of this pass; the steps of `HOST_STATE_STEPS` read them.
         let pass = HostPass {
             mode: MirrorMode::Sync,
+            purpose: BoardPurpose::Observation,
             // The horizon is the reconstruction's answer — a sync never rewrites
             // it, so the step that would is not on this path.
             max_turns: 0,

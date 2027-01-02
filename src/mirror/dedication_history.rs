@@ -192,25 +192,64 @@ pub(super) struct Kept {
     pub(super) history: History,
     /// Every board that starts before this byte has been read.
     pub(super) seen: usize,
+    /// A file keeps the whole log, so an earlier request can start over.
+    /// In the Workshop only the compactor advances the saved prefix.
+    file_turn: Option<u32>,
+}
+
+impl Kept {
+    pub(super) fn file() -> Self {
+        Self {
+            file_turn: Some(0),
+            ..Self::default()
+        }
+    }
+
+    fn through(&mut self, raw: &str, boards: &[(usize, usize)], turn: u32) -> Option<Counts> {
+        let new = boards.partition_point(|&(start, _)| start < self.seen);
+        let mut rows = boards[new..].iter().filter_map(|&(start, end)| {
+            let observation = serde_json::from_str::<Observation>(&raw[start..end]).ok()?;
+            Some((start, observation))
+        });
+        if let Some(last) = &mut self.file_turn {
+            *last = turn;
+            self.seen = raw.len();
+            for (start, observation) in rows.by_ref() {
+                if observation.turn > turn {
+                    self.seen = start;
+                    break;
+                }
+                self.history.observe(observation);
+            }
+            if self.seen == raw.len() {
+                return self.history.last.clone();
+            }
+        }
+        // A reload can put earlier turns after a future one. They still
+        // count for this request, but cannot enter the prefix out of order.
+        let mut history = self.history.clone();
+        for (_, observation) in rows {
+            if observation.turn <= turn {
+                history.observe(observation);
+            }
+        }
+        history.last
+    }
 }
 
 /// Read no future turn.
 pub(super) fn through(raw: &str, turn: u32) -> Option<Counts> {
-    let (mut history, seen) = EVENTS_READ
-        .with_borrow(|slot| {
-            let read = slot.as_ref().filter(|read| read.is_current_text(raw))?;
-            Some((read.dedications.history.clone(), read.dedications.seen))
-        })
-        .unwrap_or_default();
     let boards = line_ranges_containing_rc(raw, "\"state\"");
-    let new = boards.partition_point(|&(start, _)| start < seen);
-    for &(start, end) in &boards[new..] {
-        match serde_json::from_str::<Observation>(&raw[start..end]) {
-            Ok(observation) if observation.turn <= turn => history.observe(observation),
-            _ => {}
-        }
-    }
-    history.last
+    EVENTS_READ.with_borrow_mut(|slot| {
+        let mut fresh = Kept::default();
+        let kept = slot
+            .as_mut()
+            .filter(|read| read.is_current_text(raw))
+            .map(|read| &mut read.dedications)
+            .filter(|kept| kept.file_turn.is_none_or(|last| last <= turn))
+            .unwrap_or(&mut fresh);
+        kept.through(raw, &boards, turn)
+    })
 }
 
 #[cfg(test)]

@@ -75,3 +75,62 @@ fn removing_old_embedded_terrain_renumbers_the_remaining_rows() {
     assert_eq!(line_ranges_containing(&kept, "\"tiles\"").len(), 2);
     assert_eq!(format!("{:?}", board(7)), format!("{before:?}"));
 }
+
+#[test]
+fn tiles_after_a_skipped_sweep_apply_only_to_this_board() {
+    let path = Path::new("/seat/tiles-after-reload.jsonl");
+    let raw = [
+        r#"{"kind":"tiles","turn":2,"width":8,"height":8,"plots":[{"x":1,"y":1,"o":2}]}"#,
+        r#"{"kind":"state","turn":2}"#,
+        r#"{"kind":"tiles","turn":3,"width":8,"height":8,"plots":[{"x":2,"y":2}]}"#,
+        r#"{"kind":"tiles","turn":6,"width":8,"height":8,"plots":[{"x":6,"y":6}]}"#,
+        r#"{"kind":"tiles","turn":4,"frame":1,"delta":true,"width":8,"height":8,"plots":[{"x":1,"y":1,"o":4}]}"#,
+        r#"{"kind":"state","turn":4,"frame":1}"#,
+        r#"{"kind":"state","turn":6}"#,
+    ];
+    let board = |turn| snapshot_from_events_at(path, Some(turn)).unwrap();
+    append_embedded_events(path, &raw[..2].join("\n"), true);
+    let first = board(2);
+    append_embedded_events(path, &raw[2..].join("\n"), false);
+    let reloaded = board(4);
+    assert_eq!(reloaded.turn, 3, "the delta is not a sweep");
+    assert_eq!(reloaded.plot((1, 1)).unwrap().o, 4);
+    assert!(reloaded.is_revealed((2, 2)));
+    assert!(!reloaded.is_revealed((6, 6)));
+    let later = board(6);
+    assert!(later.is_revealed((6, 6)));
+    assert_eq!(later.plot((1, 1)).unwrap().o, 4);
+    assert_eq!(first.plot((1, 1)).unwrap().o, 2);
+    assert!(!first.is_revealed((2, 2)));
+    assert_eq!(format!("{:?}", board(2)), format!("{first:?}"));
+    assert_eq!(format!("{:?}", board(4)), format!("{reloaded:?}"));
+}
+
+#[test]
+fn reading_the_stamp_together_with_the_tiles_keeps_the_two_independent() {
+    let line = |stamp: &str| {
+        format!(
+            r#"{{"kind":"tiles","turn":4,"width":8,"height":8,"plots":[{{"x":1,"y":2,"t":"TERRAIN_GRASS"}}],{stamp}}}"#
+        )
+    };
+    for (stamp, sweep, frame) in [
+        (r#""delta":true,"frame":3"#, 0, 3),
+        (r#""delta":true,"frame":"3""#, 0, 0),
+        (r#""delta":true,"frame":4294967296"#, 0, 0),
+        (r#""delta":true,"frame":3,"frame":5"#, 4, 0),
+        (r#""delta":"yes","frame":2"#, 4, 0),
+        (r#""other":{"delta":true},"fr\u0061me":8"#, 4, 8),
+        (r#""delta":true,"frame":6,"chunk":-1"#, 0, 6),
+    ] {
+        let mut map = Snapshot::default();
+        TileUpdate::read(&line(stamp)).unwrap().merge(&mut map);
+        let plot = map.revealed.known(&(1, 2)).unwrap();
+        assert_eq!(map.turn, sweep, "{stamp}");
+        assert_eq!(plot.written(), (4, frame), "{stamp}");
+        assert_eq!(plot.plot().t.as_deref(), Some("TERRAIN_GRASS"));
+    }
+    // A sequence can decode as a struct too. The original five fields
+    // remain the only accepted layout for positional input.
+    let extra = r#"[4,8,8,0,[{"x":1,"y":2,"t":"tiles"}],true,2]"#;
+    assert!(TileUpdate::read(extra).is_none());
+}

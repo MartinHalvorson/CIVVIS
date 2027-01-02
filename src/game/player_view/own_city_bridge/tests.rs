@@ -251,6 +251,54 @@ fn where_only_routes_part_the_two_the_view_takes_the_rest() {
     assert!(!takes_all_but_the_routes(&game, &view, home));
 }
 
+/// A view that has what `home` makes ahead of its routes, and has been asked for the yields of
+/// one of its two districts.
+fn a_view_that_keeps_one_district_of_two() -> (Game, Game, u32) {
+    let (mut game, home, abroad) = two_empires();
+    game.players[0].civ = "Egypt".to_string();
+    game.routes = vec![route(&game, abroad, home, 1)];
+    let plots = game.nbrs(game.cities[&home].pos);
+    for (district, &at) in ["campus", "holy_site"].into_iter().zip(&plots) {
+        let district = Name::new(district);
+        game.map.tiles.get_mut(&at).unwrap().district = Some(district);
+        let city = game.cities.get_mut(&home).unwrap();
+        city.districts.insert(district, at);
+    }
+    game.board_written();
+    let mut view = game.player_decision_view(0);
+    view.keep_rival_yields(true);
+    view.keep_own_yields(true);
+    assert!(takes_all_but_the_routes(&game, &view, home));
+    let _ = view
+        .query_memo
+        .own_yields
+        .borrow_mut()
+        .district_yields
+        .remove(&home);
+    view.district_yields(crate::name!("campus"), plots[0]);
+    let kept = |view: &Game| view.query_memo.own_yields.borrow().district_yields[&home].len();
+    assert_eq!(kept(&view), 1);
+    (game, view, home)
+}
+
+#[test]
+fn a_view_may_keep_some_of_a_citys_districts() {
+    let (game, view, home) = a_view_that_keeps_one_district_of_two();
+    let own = [(home, view.clone().city_yields(home))];
+    game.compare_own_yields(&view, 0, &own, true);
+}
+
+#[test]
+#[should_panic(expected = "keeps (\"campus\"")]
+fn a_district_kept_with_other_yields_is_found() {
+    let (game, view, home) = a_view_that_keeps_one_district_of_two();
+    let own = [(home, view.clone().city_yields(home))];
+    let mut held = view.query_memo.own_yields.borrow_mut();
+    held.district_yields.get_mut(&home).unwrap()[0].2.science += 1.0;
+    drop(held);
+    game.compare_own_yields(&view, 0, &own, true);
+}
+
 /// A city short of Food places its citizens by what its routes bring.
 #[test]
 fn a_city_its_routes_feed_is_worked_out_where_they_are_not_known() {
