@@ -878,6 +878,10 @@ impl AdvancedAi {
                         || (deal.from == partner && deal.to == pid))
             })
         };
+        // `friends-become-allies-in-time`: the friends these bars step aside for.
+        let carried: Vec<bool> = (0..g.players.len())
+            .map(|other| other != pid && self.an_alliance_carries_on(g, pid, other))
+            .collect();
         for (kind, require_friend) in candidates {
             if g.players[pid]
                 .alliances
@@ -904,12 +908,14 @@ impl AdvancedAi {
                                 && !self.campaign_bars_pact(g, pid, other.id)))
                         && !pending_with(g, other.id)
                         && !g.alliance_kind_taken(pid, other.id, kind)
-                        && g.players[pid]
-                            .grievances
-                            .get(&other.id)
-                            .copied()
-                            .unwrap_or(0.0)
-                            < 75.0
+                        && !self.the_friendship_still_runs(g, pid, other.id)
+                        && (carried[other.id]
+                            || g.players[pid]
+                                .grievances
+                                .get(&other.id)
+                                .copied()
+                                .unwrap_or(0.0)
+                                < 75.0)
                         && self.rival_victory_pressure(g, other.id).progress < 82
                         // A rival whose clock the Domination army answers is no
                         // ally: the friendship bundled here makes the denial war
@@ -928,7 +934,8 @@ impl AdvancedAi {
                         // science threat the yield it is winning with, and any
                         // alliance makes the denial war illegal for its whole
                         // term. See `advanced/science_threat_denial.rs`.
-                        && !self.science_denial_refuses_alliance(&science_threats, other.id)
+                        && ((carried[other.id] && kind != research_alliance::ALLY_RESEARCH_KIND)
+                            || !self.science_denial_refuses_alliance(&science_threats, other.id))
                         // `research-alliance-first`: a culture threat, or a
                         // partner inside the cool-down on our last ask. Never off.
                         && !self.research_alliance_barred(g, pid, other.id)
@@ -1019,7 +1026,10 @@ impl AdvancedAi {
                         };
                         // `culture-seat-allies`: the nearest partner first. Zero off.
                         let near = self.culture_seat_ally_nearness(g, pid, other);
-                        friendship + connected + complement + science + near
+                        // `friends-become-allies-in-time`: the friendship that ends
+                        // first. Zero off.
+                        let ending = self.ending_friendship_first(g, pid, other);
+                        friendship + connected + complement + science + near + ending
                             - g.players[pid]
                                 .grievances
                                 .get(&other)

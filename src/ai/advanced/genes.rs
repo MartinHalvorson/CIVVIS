@@ -4200,6 +4200,10 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // Series 5, ten players (2027-01-01): 246 of 412 pacts with RHAI ran out after 20
+    // turns; an alliance signed late in the friendship carries them to 33 to 38. Opt-in;
+    // see `advanced/friends_become_allies.rs`.
+    Gene { tag: "friends-become-allies-in-time", field: "friends_become_allies_in_time", kind: Kind::OptIn, enable: AdvancedAi::enable_friends_become_allies_in_time, disable: AdvancedAi::disable_friends_become_allies_in_time },
     // Series 5 Game 7 (2026-12-29): Neutral RHAI rivals took our friendship in
     // 10 of 17 asks while at war with another person's seat and in 0 of 22
     // otherwise, and were asked about once in 20 turns. Live only. Opt-in; see

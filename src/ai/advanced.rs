@@ -5928,6 +5928,10 @@ pub struct AdvancedAi {
     /// `advanced/faith_war_at_match_point_2.rs`. Off by default.
     converter_gets_no_pact: bool,
     // ---- append: e-f ------------------------------------------------
+    /// `friends-become-allies-in-time`: a declared friend is asked for an alliance in
+    /// the last turns of the friendship. See `advanced/friends_become_allies.rs`. Off
+    /// by default.
+    friends_become_allies_in_time: bool,
     /// `friendship-asks-the-embattled`: a cold rival at war with another
     /// person is asked for a friendship every few turns. See
     /// `advanced/friendship_asks_the_embattled.rs`. Off by default.
@@ -10354,6 +10358,8 @@ mod apostle_evangelizes_unspent;
 /// and a religious unit steps out of a raider's reach. Two opt-in genes; see
 /// `advanced/missionary_field.rs`.
 mod apostle_evasion;
+/// `friends-become-allies-in-time`: see `advanced/friends_become_allies.rs`.
+mod friends_become_allies;
 /// `friendship-asks-the-embattled`: see
 /// `advanced/friendship_asks_the_embattled.rs`.
 mod friendship_asks_the_embattled;
@@ -12075,6 +12081,7 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
+            friends_become_allies_in_time: false,
             friendship_asks_the_embattled: false,
             free_technologies_count_as_science: false,
             exalted_goddess_buys_the_coastal_guard: false,

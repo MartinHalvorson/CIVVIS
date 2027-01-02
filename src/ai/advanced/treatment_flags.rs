@@ -471,6 +471,10 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `friends-become-allies-in-time`: a declared friend is asked for
+        /// an alliance in the last turns of the friendship; see
+        /// `advanced/friends_become_allies.rs`.
+        friends_become_allies_in_time => enable_friends_become_allies_in_time, disable_friends_become_allies_in_time;
         /// Opt-in gene `friendship-asks-the-embattled`: a cold rival at war
         /// with another person is asked for a friendship every few turns; see
         /// `advanced/friendship_asks_the_embattled.rs`.

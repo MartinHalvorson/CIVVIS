@@ -98,6 +98,8 @@ impl AdvancedAi {
         };
         let bar = if !friend_when_asked && g.are_friends(pid, partner) {
             ALLIANCE_FRIENDSHIP_STEP_TURNS
+        } else if self.an_alliance_carries_on(g, pid, partner) {
+            super::friends_become_allies::ASK_AGAIN
         } else {
             ALLIANCE_REFUSAL_TURNS
         };
