@@ -276,7 +276,11 @@ impl AdvancedAi {
         // `friendship-asks-the-neutral`: our Delegation first, and one ask a
         // Neutral spell. Never reached with the gene off.
         if self.neutral_rival_may_be_asked(g, pid, other) {
-            if let Some(wait) = self.neutral_friendship_wait(g, pid, other) {
+            // A partner whose pact has just run out needs no introduction
+            // at the filmed table of ten.
+            let pact_just_ended =
+                lapsed.contains(&other) && self.large_no_barbarians_planning_game(g);
+            if let Some(wait) = self.neutral_friendship_wait(g, pid, other, pact_just_ended) {
                 return Some(wait);
             }
         }
@@ -364,7 +368,7 @@ impl AdvancedAi {
             return Some("faith-war-at-match-point-2: their faith threatens our religious veto");
         }
         // See `advanced/culture_leader_war.rs`.
-        if self.culture_leader_bars_pact(g, pid, other) {
+        if self.culture_leader_bars_friendship(g, pid, other) {
             return Some(
                 "they run away with the game or its Culture race, or have more bonuses than we do",
             );
