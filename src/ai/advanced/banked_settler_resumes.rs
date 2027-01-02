@@ -64,7 +64,7 @@ impl AdvancedAi {
         settler: &Item,
         soldiers: &mut Option<Vec<Pos>>,
     ) -> Option<Item> {
-        if !self.any_no_city_limit() {
+        if !self.no_city_limit {
             return None;
         }
         let quote = |item: &Item| {

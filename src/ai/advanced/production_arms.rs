@@ -521,7 +521,7 @@ impl AdvancedAi {
         // `expansion_hall_district`.
         // `no-city-limit` prices the Plaza the same way while seats that
         // pay are still free.
-        let expansion_path = if self.expansion_hall_district || self.any_no_city_limit() {
+        let expansion_path = if self.expansion_hall_district || self.no_city_limit {
             let seats_short = self
                 .settlement_target(plan)
                 .saturating_sub(city_count + counts.settlers) as f64;

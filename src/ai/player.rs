@@ -332,6 +332,7 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
             record_replan(game, pid);
             continue;
         }
+        let before_ordinary = ai.timed_turn_orders_on().then(|| view.clone());
         let ordinary_begin = plan_ordinary(ai, &mut view, pid);
         // Extract the small outputs needed from `view` and drop it before
         // mutating `game` (`adopt_notes`, `city_directives`, and
@@ -339,6 +340,15 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // execution leaves `Arc::strong_count == 2` on `Player`,
         // `PlayerAside`, `Counters`, `ExploredSet`, `Unit`, `City`, and
         // `MemoryUnder`, forcing copy-on-write clones on every board write.
+        let timed_ordinary = before_ordinary.and_then(|before| {
+            let raw = if ai.districts_price_the_improvement_on() {
+                final_production_only(view.log.since(ordinary_begin))
+            } else {
+                view.log.since(ordinary_begin).collect()
+            };
+            let can_remap_creations = before.next_id == game.next_id && !finishing.fires_on(game);
+            ai.prepare_timed_turn_orders(&before, &view, pid, &raw, can_remap_creations)
+        });
         let view_counters = view.players[pid].counters.clone();
         let view_food_bias = view.players[pid].citizen_food_bias;
         let view_directives_changed = game.players[pid].citizen_food_bias.to_bits()
@@ -382,7 +392,9 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // Produce orders this frame are dropped — so a District the planner
         // re-sited before ending its turn never lands on (and bulldozes) the
         // first site. Off, every logged action executes as before.
-        let ordinary: Vec<&(usize, Action)> = if ai.districts_price_the_improvement_on() {
+        let ordinary: Vec<&(usize, Action)> = if let Some(timed) = &timed_ordinary {
+            timed.iter().collect()
+        } else if ai.districts_price_the_improvement_on() {
             final_production_only(view_log.since(ordinary_begin))
         } else {
             view_log.since(ordinary_begin).collect()

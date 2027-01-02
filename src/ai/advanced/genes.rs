@@ -5538,6 +5538,15 @@ pub const GENES: &[Gene] = &[
     // against a known racer. See `advanced/policies/deck/spy_time.rs`.
     Gene { tag: "spies-take-machiavellianism", field: "spies_take_machiavellianism", kind: Kind::OptIn, enable: AdvancedAi::enable_spies_take_machiavellianism, disable: AdvancedAi::disable_spies_take_machiavellianism },
     // ---- append: t-z ------------------------------------------------
+    // `timed-turn-orders`: under a competitive turn clock (`--cpl-seconds-per-order 3`
+    // or `--cpl-order-limit`), redundant policy toggles, routine civilian walks
+    // and diplomatic clutter ahead of bombardments, melee captures, city
+    // foundings and post-loop World Congress ballots truncated captures and
+    // votes. Compresses visible multi-step walks into `MoveTo`, reduces policy
+    // card runs, logs Congress ballots inside the frame, and schedules combat
+    // and critical decisions first with speculative replay verification.
+    // Opt-in; see `advanced/timed_turn_orders.rs`.
+    Gene { tag: "timed-turn-orders", field: "timed_turn_orders", kind: Kind::OptIn, enable: AdvancedAi::enable_timed_turn_orders, disable: AdvancedAi::disable_timed_turn_orders },
     // `victory-clock-critical-path`: steer production and project queues along
     // the coupled Space Race critical-path bottleneck (research_ready vs
     // production_ready from victory_portfolio), unblock Tier-1 Amphitheater and

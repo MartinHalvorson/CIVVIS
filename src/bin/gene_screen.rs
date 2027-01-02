@@ -885,8 +885,9 @@ struct Gene {
     /// On in the explicit deployment genome, or the universe state for a tag
     /// the native screen cannot price. See `gene_ledger.rs`.
     default_on: bool,
-    /// The ledger's pooled on−off win difference in points — the gene's
-    /// tracked wins over every screen that priced it (`win_diff_pp`).
+    /// Tracked win-rate delta in percentage points on the current reporting
+    /// window (`civvis::ai::tracked_wins_pp`), falling back to the ledger's
+    /// pooled `win_diff_pp` when no reporting batch has priced the tag, or
     /// `None` for an unmeasured gene. Decides which version of a family is
     /// the best; see `best_version`.
     tracked_wins: Option<f64>,
@@ -1007,7 +1008,7 @@ fn gene_table() -> Vec<Gene> {
             after_setup_on: gene.universe_on(),
             stock_on: gene.stock_on(),
             default_on: ledger_default(gene.tag, gene.universe_on()),
-            tracked_wins: civvis::ai::ledger_verdict(gene.tag).and_then(|row| row.win_diff_pp),
+            tracked_wins: civvis::ai::tracked_wins_pp(gene.tag),
             restore_order: None,
             flip: if gene.universe_on() {
                 gene.disable
@@ -12886,6 +12887,34 @@ mod tests {
         assert_eq!(held, vec![1.0, 0.0]);
         let held = on_probabilities(&genes, &[true, false], 0.5, 0.75, &[vec![0, 1]]);
         assert_eq!(held, vec![0.75, 0.0]);
+    }
+
+    #[test]
+    fn gene_table_populates_tracked_wins_from_active_reporting_window_for_best_version() {
+        let table = gene_table();
+        let cat_v1 = table
+            .iter()
+            .position(|gene| gene.tag == "campus-adjacency-threshold")
+            .expect("campus-adjacency-threshold in gene_table");
+        let cat_v2 = table
+            .iter()
+            .position(|gene| gene.tag == "campus-adjacency-threshold-2")
+            .expect("campus-adjacency-threshold-2 in gene_table");
+        assert_eq!(
+            table[cat_v1].tracked_wins,
+            civvis::ai::tracked_wins_pp("campus-adjacency-threshold")
+        );
+        assert_eq!(
+            table[cat_v2].tracked_wins,
+            civvis::ai::tracked_wins_pp("campus-adjacency-threshold-2")
+        );
+        assert!(
+            table[cat_v2].tracked_wins > table[cat_v1].tracked_wins,
+            "v2 ({:?}) must exceed v1 ({:?}) on the reporting window",
+            table[cat_v2].tracked_wins,
+            table[cat_v1].tracked_wins
+        );
+        assert_eq!(best_version(&table, &[cat_v1, cat_v2]), Some(cat_v2));
     }
 
     /// A planted improvement reads as one: version 2 beats off and beats

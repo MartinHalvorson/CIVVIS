@@ -1309,10 +1309,12 @@ let pendingStrike = null;
 function unitMoveDuration(unitId, steps) {
   return 90 + 90 * Math.min(4, steps);
 }
+// A walk that set off before the engine's answer waits at its end for it.
+const walkIsOver = (move, now) => !move.early && now - move.t0 >= move.dur;
 function retireUnitMoves(now) {
   // The empire lens skips all units. Even if it covers the entire walk,
   // the animation loop must be able to stop and the next order start fresh.
-  for (const [id, move] of anim.moves) if (now - move.t0 >= move.dur) anim.moves.delete(id);
+  for (const [id, move] of anim.moves) if (walkIsOver(move, now)) anim.moves.delete(id);
   for (const [id, move] of anim.slotMoves) if (now - move.t0 >= move.dur) anim.slotMoves.delete(id);
 }
 function hexDistUI(a, b) {
@@ -1401,25 +1403,14 @@ function animateDiff(prev, next) {
         adjustStack(nu);
       } else {
         const positions = hasRoute ? route : [pu.pos, nu.pos];
-        const current = cur ? sampleUnitMove(cur, now) : null;
-        let nearX = current?.x ?? cam.x, nearY = current?.y ?? cam.y;
-        const mapPoints = positions.map(pos => {
-          const point = unitMapPoint(pos, nearX, nearY);
-          nearX = point.x; nearY = point.y;
-          return point;
-        });
-        if (current) mapPoints[0] = {x:current.x, y:current.y, lift:current.lift};
-        const start = mapPoints[0], end = mapPoints[mapPoints.length - 1];
-        const steps = Math.max(1, mapPoints.length - 1);
-        // A second step can arrive while the first is still in flight.
-        const dur = unitMoveDuration(nu.id, steps);
+        // The unit may be on this very walk already (`setOffAtOnce`).
+        const underWay = cur?.early && positions.map(key).join(" ") === cur.positions.map(key).join(" ");
+        const move = underWay ? cur : walkAlong(nu.id, positions, now, cur);
+        move.early = false;
+        const dur = Math.max(1, move.t0 + move.dur - now);
         adjustStack(pu, dur);
         adjustStack(nu, dur);
-        anim.moves.set(nu.id, {mapX:start.x, mapY:start.y, mapLift:start.lift,
-                                mapPoints, steps, positions, fromClearance:current?.clearance,
-                                fromArc:current && current.e < 1 ? current.arc : 0,
-                                fromCells:interruptedWalkOrigin(cur, current),
-                                t0: now, dur, turn: end.turn || 0 });
+        anim.moves.set(nu.id, move);
       }
     }
     if (unitHasHealth(nu) && unitHasHealth(pu) && nu.hp < pu.hp) {
@@ -4120,6 +4111,8 @@ const responsiveTypeSizeObserver = typeof ResizeObserver === "function"
       paintMapOnceAfter(() => {
         for (const entry of entries) {
           const root = entry.target, {width, height} = entry.contentRect;
+          // Put away: nothing of it shows, and it comes back as it was.
+          if (!width && !height) continue;
           const asWide = responsiveTypeWidths.get(root) === width;
           responsiveTypeWidths.set(root, width);
           syncResponsiveTypeBox(root, width, height);
@@ -7541,11 +7534,13 @@ async function send(action) {
   try {
     if (["attack", "ranged", "theological_attack"].includes(action.type) && action.unit !== undefined)
       pendingStrike = { id: action.unit, to: action.target };
+    if (action.type === "move_to") setOffAtOnce(action.unit, action.to);
     const answer = await orderAnswer("/action", {action});
     // Drawing it hands the turn on from a unit that has spent itself (`handTurnOn`).
     unitOrdered = action.unit ?? null;
     try { render(answer); } finally { unitOrdered = null; }
   } finally {
+    turnBackEarly(action.unit);
     if (advancing) {
       turnAdvancePending = false;
       drawTurnLoop();
@@ -29617,12 +29612,25 @@ function arrangementSeat() {
 //
 // Both corner boxes publish their height so the notification rail and the
 // arena rail can stand off whichever is taller.
-function publishSoloHeight(element, property) {
-  const area = document.getElementById("maparea");
-  if (!area || !element) return;
+function soloHeight(element, property) {
   const hidden = element.style.display === "none" || element.hidden ||
     (property === "--solo-action-height" && !civ6Frame()) || getComputedStyle(element).display === "none";
-  setCssProp(area.style, property, `${hidden ? 0 : Math.round(element.getBoundingClientRect().height)}px`);
+  return `${hidden ? 0 : Math.round(element.getBoundingClientRect().height)}px`;
+}
+function publishSoloHeight(element, property) {
+  const area = document.getElementById("maparea");
+  if (area && element) setCssProp(area.style, property, soloHeight(element, property));
+}
+// A corner's height, once its words may have changed. Reading it lays the page
+// out, and the corners are painted one to four times for each order. Where they
+// are watched (`cornersWatched`, by a ResizeObserver) a height that changed is
+// published before the next paint anyway, so it is read here only while none is
+// published: a panel shown again at the size it had gives the watcher nothing to say.
+let cornersWatched = false;
+function publishCornerHeight(element, property) {
+  const area = document.getElementById("maparea");
+  if (cornersWatched && area && parseFloat(area.style.getPropertyValue(property)) > 0) return;
+  publishSoloHeight(element, property);
 }
 
 // Civ 6's top panel writes a rate as `+12` / `-3`, and a stock as a plain
@@ -31040,17 +31048,19 @@ function openCityScreen(id) {
   if (id !== undefined) cityScreenId = id;
   if (cityScreenId === null) return;
   // A city is worked on over the map, so the screens that cover it close.
-  if (arriving) closeScreens("cityscreen");
-  document.getElementById("cityscreen").classList.add("open");
-  if (arriving) bringToFront("cityscreen");
-  document.body.classList.add("city-open");
+  if (arriving) { closeScreens("cityscreen"); bringToFront("cityscreen"); }
   const city = state && state.cities.find(candidate =>
     candidate.id === cityScreenId && cityCanBeRead(candidate));
   if (city && arriving) {
     selCity = city;
+    // Where the open map's middle is, is read off the page: before the page is
+    // changed, or it is laid out for that alone.
+    centerOn(city.pos);
     if (sel) { sel = null; clearUnitIntel(); drawUbar(); }
-    centerOn(city.pos); draw();
   }
+  document.getElementById("cityscreen").classList.add("open");
+  document.body.classList.add("city-open");
+  if (city && arriving) gpuNeedsSettledPaint = true;    // the next frame paints its tiles, with the panel
   drawCityScreen();
 }
 function closeCityScreen() {
@@ -31621,6 +31631,14 @@ function cityBuildRow({glyph, name, note, cost, onclick, title, current}) {
     (note ? ` <span class="build-note">${note}</span>` : "") + `</span> ` +
     `<span class="build-cost">${cost}</span></${onclick ? "button" : "div"}>`;
 }
+// An open city is drawn again with every state, and once more when the engine has
+// said what the money is short for: mostly the same words, which stay as they are,
+// with their sizes, the place in the list and the button the keyboard is on.
+function writeWhereNew(element, markup) {
+  if (element.saysNow === markup) return false;
+  element.innerHTML = element.saysNow = markup;
+  return true;
+}
 function drawCityScreen() {
   if (!cityScreenOpen()) return;
   if (!state || SPEC) { closeCityScreen(); return; }
@@ -31753,9 +31771,9 @@ function drawCityScreen() {
         `</div>`;
     }
   }
-  document.getElementById("cityscreen-dossier").innerHTML = dossier;
+  writeWhereNew(document.getElementById("cityscreen-dossier"), dossier);
   if (rival) {
-    document.getElementById("cityscreen-build").innerHTML =
+    writeWhereNew(document.getElementById("cityscreen-build"),
       `<div class="build-head"><div class="build-title">${escapeAttr(
         titleCase(state.players[city.owner]?.civ || "Rival"))} city</div></div>` +
       `<div class="build-scroll"><div class="city-group"><div class="city-group-head">Producing ` +
@@ -31764,7 +31782,7 @@ function drawCityScreen() {
         `${current.unit ? "⚔" : prodGlyph(current)}</span>` +
         `<span class="build-text"><span class="build-name">${escapeAttr(itemPlainName(current))}</span>` +
         prog(banked, queueCost, "#d7b66a") + `</span></div>` : "") +
-      `</div><div class="empty-state">Open to you through your Access Level.</div></div>`;
+      `</div><div class="empty-state">Open to you through your Access Level.</div></div>`);
     return;
   }
 
@@ -31958,9 +31976,8 @@ function drawCityScreen() {
   // A repaint happens on every observation, and it must not throw the list
   // back to its top under a person who was reading the foot of it.
   const column = document.getElementById("cityscreen-build");
-  const scrolled = column.querySelector(".build-scroll")?.scrollTop || 0;
-  column.innerHTML = build;
-  if (scrolled) column.querySelector(".build-scroll").scrollTop = scrolled;
+  if (!writeWhereNew(column, build)) return;
+  if (cityBuildScrolled) column.querySelector(".build-scroll").scrollTop = cityBuildScrolled;
   // Whether the fold is open is the player's, and it has to outlive a repaint
   // too.
   const plots = column.querySelector(".city-plots");
@@ -31969,6 +31986,12 @@ function drawCityScreen() {
 // Shut on the first city screen of the session, and whatever the player last
 // chose after that.
 let cityPlotsOpen = false;
+// How far the list is scrolled, as it says itself: asked while the screen is
+// drawn, it had the page laid out in between.
+let cityBuildScrolled = 0;
+document.getElementById("cityscreen-build")?.addEventListener("scroll", event => {
+  if (event.target.isConnected) cityBuildScrolled = event.target.scrollTop;
+}, {capture:true, passive:true});
 
 // Civ 6's unit panel leads with the unit's name and the four numbers a player
 // actually decides on — health, combat strength, ranged strength and the
@@ -32168,7 +32191,7 @@ function drawUbar() {
   h += `<button type="button" aria-label="Deselect unit" title="Deselect unit" onclick='sel=null;draw();drawUbar();drawTurnLoop()'>✕</button>`;
   if (standing) {
     const travel = unitTravelOrder(u);
-    h += `<div class="small" style="margin-top:6px">${
+    h += `<div class="small" data-key="doing" style="margin-top:6px">${
       standing === "skip" ? "Skipping this turn"
       : travel ? `Travelling: it walks on each turn until it arrives. Halt stops it.`
       : standing === "explore" ? "Exploring"
@@ -32176,9 +32199,16 @@ function drawUbar() {
       : standing === "heal" ? "Healing until whole again"
       : "Sleeping until disturbed"}</div>`;
   }
-  bar.innerHTML = h;
+  // Patched, not written anew: none of the page's fonts has the signs on the
+  // buttons, and the browser looks through the system's for each sign whenever
+  // its button is made. That was most of what the page was laid out for after
+  // an order, and from one order to the next the buttons are nearly the same.
+  // The focus leaves the bar, as it did when the button that had it was gone:
+  // Space is the next order, not that button again.
+  if (bar.contains(document.activeElement)) document.activeElement.blur();
+  patchHudMarkup(bar, h);
   bar.style.display = "block";
-  publishSoloHeight(bar, "--solo-unit-height");
+  publishCornerHeight(bar, "--solo-unit-height");
 }
 
 function prog(v, total, color) {
@@ -38129,7 +38159,9 @@ async function orderTravel(unitId, to) {
   const at = state.units.find(candidate => candidate.id === unitId), from = at && key(at.pos);
   unitOrders.set(unitId, {order: "goto", to: [to[0], to[1]], turn: state.turn});
   drawUbar(); drawTurnLoop();
-  const answer = await walkTravellers([unitId]);
+  setOffAtOnce(unitId, to);
+  let answer;
+  try { answer = await walkTravellers([unitId]); } finally { turnBackEarly(unitId); }
   const unit = state.units.find(candidate => candidate.id === unitId), tile = TMAP.get(key(to));
   if (!answer || !unit || !tile) return;
   // No way there: the order is gone already, and this says why.
@@ -38417,6 +38449,13 @@ function drawTurnLoop() {
   paintActionCorner();
   syncAutoplayLabel();
 }
+// The words on End turn, written when they change: the button is drawn three or
+// four times an order, and a sign costs the browser a search of the system's fonts.
+function sayOnTurnButton(button, html) {
+  if (button._said === html) return;
+  button._said = html;
+  button.innerHTML = html;
+}
 function drawTurnButton() {
   const rail = document.getElementById("notify");
   const button = document.getElementById("endturn");
@@ -38454,15 +38493,15 @@ function drawTurnButton() {
   // control that quietly does nothing while an agent plays.
   if (autoplaying && !over && !eliminated) {
     button.classList.remove("blocked");
-    button.innerHTML = `An agent is playing<span class="endturn-hint">Stop auto-play to take the seat back</span>`;
+    sayOnTurnButton(button, `An agent is playing<span class="endturn-hint">Stop auto-play to take the seat back</span>`);
     button.title = "Your seat is on loan until auto-play finishes or is stopped.";
     return;
   }
   if (over || eliminated) {
     button.classList.remove("blocked");
-    button.innerHTML = eliminated && !over
+    sayOnTurnButton(button, eliminated && !over
       ? `You have been defeated<span class="endturn-hint">Start another below</span>`
-      : `The game is over<span class="endturn-hint">Start another below</span>`;
+      : `The game is over<span class="endturn-hint">Start another below</span>`);
     button.title = eliminated && !over
       ? "Your last city is gone. Start a new game from Game setup."
       : "This world has reached its result. Start a new game from Game setup.";
@@ -38470,17 +38509,18 @@ function drawTurnButton() {
   }
   if (turnAdvancePending) {
     button.classList.remove("blocked");
-    button.innerHTML = `Please wait<span class="endturn-hint">The other civilizations are taking their turns</span>`;
+    sayOnTurnButton(button, `Please wait<span class="endturn-hint">The other civilizations are taking their turns</span>`);
     button.title = "Your next turn will be ready when the other civilizations finish.";
     return;
   }
   // A captured city comes first: the engine takes no other order until it is answered.
   const next = blockers[0];
   button.classList.toggle("blocked", !!next);
-  button.innerHTML = next
+  const words = next
     ? `${next.icon} ${next.button || next.label}` +
       (next.hint ? `<span class="endturn-hint">${escapeAttr(next.hint)}</span>` : "")
     : "Next turn";
+  sayOnTurnButton(button, words);
   button.title = next ? next.detail : settlerAsleepWithNoCity() ? "You have no city yet, and your Settler is asleep." : "Everything is settled. End your turn.";
   // Nothing is left to order: the browser build plays the rivals' turn on a copy
   // of its engine meanwhile (`beta/shim.js`, "the next turn, played ahead").
@@ -38643,17 +38683,6 @@ function settlerAsleepWithNoCity() {
   return myUnits().find(unit => unit.type === "settler" && ["sleep", "alert"].includes(unitOrder(unit))) || null;
 }
 function wakeUnit(id) { unitOrders.delete(id); selectUnitById(id); }
-// The corner's height, once its words may have changed. Reading it lays the page
-// out, and the corner is painted four times for one press of Next turn. Where the
-// panels are watched (`cornersWatched`, by a ResizeObserver) a height that changed
-// is published before the next paint anyway, so it is read here only while none is
-// published: a panel shown again at the size it had gives the watcher nothing to say.
-let cornersWatched = false;
-function publishActionHeight(panel) {
-  const area = document.getElementById("maparea");
-  if (cornersWatched && area && parseFloat(area.style.getPropertyValue("--solo-action-height")) > 0) return;
-  publishSoloHeight(panel, "--solo-action-height");
-}
 function paintActionCorner() {
   const panel = document.getElementById("actionpanel");
   const head = document.getElementById("actionhead");
@@ -38696,7 +38725,7 @@ function paintActionCorner() {
     : sleeper ? actionOption({icon: "⚑", name: "Wake your Settler", note: "", onclick: `wakeUnit(${sleeper.id})`}) : "";
   if (list !== actionOptionsHtml) { actionOptionsHtml = list; options.innerHTML = list; }
   panel.classList.toggle("asks", !!list && (cornerAsks(next) || !!sleeper));
-  publishActionHeight(panel);
+  publishCornerHeight(panel, "--solo-action-height");
 }
 function advanceTurn(force = false) {
   if (!state || SPEC || turnAdvancePending) return;
@@ -39536,12 +39565,16 @@ document.getElementById("autoplayturns").onchange = () => syncAutoplayLabel();
 syncAutoplayLabel();
 // The two corner boxes publish their height whenever it changes — an option
 // list that grows, a unit panel that appears — so the rails above them
-// follow without waiting for the next observation.
+// follow without waiting for the next observation. Both are read before either
+// is written: what the first says is every panel's to follow, so the second
+// would have the page styled again before it could be read.
 {
   const corner = typeof ResizeObserver === "function"
     ? new ResizeObserver(() => {
-        publishSoloHeight(document.getElementById("actionpanel"), "--solo-action-height");
-        publishSoloHeight(document.getElementById("ubar"), "--solo-unit-height");
+        const panel = document.getElementById("actionpanel"), bar = document.getElementById("ubar");
+        const action = soloHeight(panel, "--solo-action-height"), unit = soloHeight(bar, "--solo-unit-height");
+        setCssProp(area.style, "--solo-action-height", action);
+        setCssProp(area.style, "--solo-unit-height", unit);
       })
     : null;
   if (corner) for (const id of ["actionpanel", "ubar"]) {

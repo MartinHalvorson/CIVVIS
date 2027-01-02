@@ -220,20 +220,21 @@ const NO_CITY_LIMIT_SEATS_COUNTED: usize = 24;
 const NO_CITY_LIMIT_RECOUNT_TURNS: u32 = 3;
 
 /// `no-city-limit-2` expected game end share on BBG or 8+ major tables:
-/// Online turn 135 of 250.
-pub(crate) const NO_CITY_LIMIT_V2_COMPETITIVE_END_SHARE: f64 = 0.54;
+/// Online turn 140 of 250.
+pub(crate) const NO_CITY_LIMIT_V2_COMPETITIVE_END_SHARE: f64 = 0.56;
 
 /// `no-city-limit-2` expected game end share on Standard 6-player tables:
-/// Online turn 157.5 of 250.
-pub(crate) const NO_CITY_LIMIT_V2_STANDARD_END_SHARE: f64 = 0.63;
+/// Online turn 162.5 of 250.
+pub(crate) const NO_CITY_LIMIT_V2_STANDARD_END_SHARE: f64 = 0.65;
 
 /// `no-city-limit-2` bare-site share of [`NO_CITY_LIMIT_YIELD_SLOPE`]:
 /// worth-0 snow does not earn 75% of a par-60 seat.
-pub(crate) const NO_CITY_LIMIT_V2_BARE_SHARE: f64 = 0.35;
+pub(crate) const NO_CITY_LIMIT_V2_BARE_SHARE: f64 = 0.45;
 
-/// `no-city-limit-2` compounding home return per standard turn (6% per Online
-/// turn, pricing home building compounding and district cost inflation).
-pub(crate) const NO_CITY_LIMIT_V2_ALTERNATIVE_RETURN: f64 = 0.06 / 1.5;
+/// `no-city-limit-2` home return per standard turn (4% per Online turn,
+/// matching [`NO_CITY_LIMIT_ALTERNATIVE_RETURN`] against the mode-aware
+/// horizon).
+pub(crate) const NO_CITY_LIMIT_V2_ALTERNATIVE_RETURN: f64 = NO_CITY_LIMIT_ALTERNATIVE_RETURN;
 
 /// Minimum owned cities before empire-wide Amenity strain taxes 0-luxury seats.
 pub(crate) const NO_CITY_LIMIT_V2_AMENITY_MIN_CITIES: usize = 6;
@@ -246,7 +247,7 @@ pub(crate) const NO_CITY_LIMIT_V2_AMENITY_LUXURY_RING: i32 = 2;
 
 /// Standard-turn yield drag added to `alternative` under Amenity strain when a
 /// candidate site connects no new luxury resource.
-pub(crate) const NO_CITY_LIMIT_V2_AMENITY_DRAG: f64 = 1.5;
+pub(crate) const NO_CITY_LIMIT_V2_AMENITY_DRAG: f64 = 0.75;
 
 /// Minimum cities before `no-city-limit-2` opens a 2-wide parallel pipeline.
 pub(crate) const NO_CITY_LIMIT_V2_PARALLEL_MIN_CITIES: usize = 4;
@@ -280,6 +281,7 @@ const NO_CITY_LIMIT_V2_MIN_CULTURE_TARGET: i64 = 15;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct NoCityLimitTarget {
     pub(crate) turn: u32,
+    pub(crate) wanted: usize,
     pub(crate) cities: usize,
     counted_turn: u32,
     counted_held: usize,
@@ -324,8 +326,8 @@ impl AdvancedAi {
     }
 
     /// [`Self::settler_pay_floor`] under `no-city-limit-2`: tighter bare-land
-    /// yield share, 6%/Online-turn compounding home alternative, and optional
-    /// per-standard-turn Amenity deficit drag.
+    /// yield share, 4%/Online-turn home alternative over the mode-aware
+    /// closure horizon, and optional per-standard-turn Amenity deficit drag.
     pub(super) fn settler_pay_floor_v2(
         turns_left: f64,
         standard_per_turn: f64,
@@ -359,7 +361,7 @@ impl AdvancedAi {
     }
 
     /// Expected game end turn for Settler payback: fixed `0.78 * max_turns`
-    /// under version 1, or mode-aware (`0.54` on BBG / 8+ majors, `0.63` on
+    /// under version 1, or mode-aware (`0.56` on BBG / 8+ majors, `0.65` on
     /// Standard 6-player tables) capped by met rivals' public Space and
     /// Tourism closure clocks under `no-city-limit-2`.
     pub(super) fn no_city_limit_expected_end_turn(&self, g: &Game, pid: usize) -> f64 {
@@ -681,6 +683,33 @@ impl AdvancedAi {
         }
     }
 
+    /// Whether `no-city-limit-2` is actively expanding past `plan.desired_cities`:
+    /// owned cities plus walking and queued Settlers have reached
+    /// `plan.desired_cities`, and payback-positive free seats lift
+    /// `settlement_target(plan)` strictly above `plan.desired_cities`.
+    pub(super) fn no_city_limit_2_post_target(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> bool {
+        if !self.no_city_limit_2 {
+            return false;
+        }
+        let (walkers, queued) = Self::early_settler_census(g, pid);
+        g.player_city_ids(pid).len() + walkers + queued >= plan.desired_cities
+            && self.settlement_target(plan) > plan.desired_cities
+    }
+
+    /// Post-target parallel Settler width under `no-city-limit-2` on this board.
+    pub(super) fn no_city_limit_2_width(&self, g: &Game, pid: usize) -> usize {
+        let cities = g.player_city_ids(pid).len();
+        let soldiers = self.counts(g, pid).military;
+        let at_major_war = g.at_war_with_a_major(pid);
+        let has_hall = Self::player_holds_ancestral_hall(g, pid);
+        Self::no_city_limit_2_width_for(cities, soldiers, at_major_war, has_hall)
+    }
+
     /// The Settlers that may be walking or in production at once for an
     /// empire of `cities` cities fielding `soldiers` soldiers. See the
     /// module.
@@ -692,25 +721,28 @@ impl AdvancedAi {
         }
     }
 
-    /// [`Self::no_city_limit_width_for`] (v1) or
-    /// [`Self::no_city_limit_2_width_for`] (v2) on this board, `None` with the
-    /// gene family off.
+    /// [`Self::no_city_limit_width_for`] (v1) or post-target
+    /// [`Self::no_city_limit_2_width`] (v2, once `cities + walkers + queued`
+    /// reaches `desired_cities` and payback-positive seats lift the target
+    /// above it), `None` with the gene family off or while v2 is still below
+    /// `desired_cities`.
     pub(super) fn no_city_limit_width(&self, g: &Game, pid: usize) -> Option<usize> {
         if self.no_city_limit {
             let cities = g.player_city_ids(pid).len();
             let soldiers = self.counts(g, pid).military;
             Some(Self::no_city_limit_width_for(cities, soldiers))
         } else if self.no_city_limit_2 {
+            let noted = self.no_city_limit_target.get();
+            let (walkers, queued) = Self::early_settler_census(g, pid);
             let cities = g.player_city_ids(pid).len();
-            let soldiers = self.counts(g, pid).military;
-            let at_major_war = g.at_war_with_a_major(pid);
-            let has_hall = Self::player_holds_ancestral_hall(g, pid);
-            Some(Self::no_city_limit_2_width_for(
-                cities,
-                soldiers,
-                at_major_war,
-                has_hall,
-            ))
+            if noted.turn == g.turn
+                && noted.cities > noted.wanted
+                && cities + walkers + queued >= noted.wanted
+            {
+                Some(self.no_city_limit_2_width(g, pid))
+            } else {
+                None
+            }
         } else {
             None
         }
@@ -718,7 +750,9 @@ impl AdvancedAi {
 
     /// See the module: count the free seats that pay and note the lifted
     /// settlement target for this turn. `wanted` is the plan's own target and
-    /// is returned to no caller changed. Exact no-op with the gene family off.
+    /// is returned to no caller changed. Exact no-op with the gene family off,
+    /// and under `no-city-limit-2` notes `cities = 0` without scanning until
+    /// `cities.len() + walkers + queued >= wanted`.
     pub(super) fn note_no_city_limit_target(
         &self,
         g: &Game,
@@ -734,6 +768,7 @@ impl AdvancedAi {
         let last = self.no_city_limit_target.get();
         let mut noted = NoCityLimitTarget {
             turn: g.turn,
+            wanted,
             cities: 0,
             ..last
         };
@@ -747,15 +782,19 @@ impl AdvancedAi {
             self.no_city_limit_target.set(noted);
             return;
         }
-        if self.no_city_limit_2_paused(g, pid, strategy, threatened_city) {
+        let (walkers, queued) = Self::early_settler_census(g, pid);
+        if self.no_city_limit_2
+            && (cities.len() + walkers + queued < wanted
+                || self.no_city_limit_2_paused(g, pid, strategy, threatened_city))
+        {
             self.no_city_limit_target.set(NoCityLimitTarget {
                 turn: g.turn,
+                wanted,
                 cities: 0,
                 ..NoCityLimitTarget::default()
             });
             return;
         }
-        let (walkers, _) = Self::early_settler_census(g, pid);
         let (end_tenth, strained) = if self.no_city_limit_2 {
             (
                 (self.no_city_limit_expected_end_turn(g, pid) * 10.0).round() as u32,
@@ -798,7 +837,11 @@ impl AdvancedAi {
         }
         let free = noted.free;
         let lifted = wanted.max(cities.len() + walkers + free);
-        noted.cities = lifted;
+        noted.cities = if self.no_city_limit_2 && lifted <= wanted {
+            0
+        } else {
+            lifted
+        };
         self.no_city_limit_target.set(noted);
         if let Some((floor, best)) = counted {
             if lifted > wanted

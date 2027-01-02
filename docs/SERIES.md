@@ -384,6 +384,15 @@ cities to two after turn 138. The game ran without a reload. Another full-screen
 window hid it, and the camera received about 5 to 15 pictures a second instead
 of 28.
 
+Japan won Game 18 by Science on turn 148, tying the series 9–9. Rome had 262 of
+the 275 visiting tourists it needed to win by Culture, and had gained 69 since
+turn 143. India had launched the last space project too. Japan played HammerTime:
+all four launches between turns 122 and 136, Offworld Mission on turn 144, then
+laser stations that took its expedition from 1 to 14 light-years a turn. Scotland,
+the CIVVIS Religion player, fell from nine cities to one after turn 100. The game
+ran without a reload. Another full-screen window hid it until about turn 86, and
+the camera received about 7 to 15 pictures a second there instead of 28.
+
 | Game | Build | Map seed | Seats (0 first) | Winner |
 |---:|---|---:|---|---|
 | 1 | `828725c25b` | 699629185 | 0 PERICLES · 1 TOKUGAWA **Holy** · 2 RAMSES **Tourist** · 3 MVEMBA **Jack** · 4 POUNDMAKER · 5 MATTHIAS_CORVINUS **Moonshot** · 6 SEJONG **Siege** · 7 LUDWIG · 8 TRAJAN · 9 AMBIORIX | RHAI, Greece, Culture, turn 132 |
@@ -403,6 +412,7 @@ of 28.
 | 15 | `de3b9c1680` | 1453045249 | 0 HAMMURABI **Jack** · 1 BASIL · 2 KRISTINA · 3 PEDRO **Holy** · 4 GILGAMESH · 5 DIDO · 6 PHILIP_II **Forward** · 7 MONTEZUMA · 8 TRAJAN **Siege** · 9 BARBAROSSA **Moonshot** | RHAI v5.227, Sweden, Culture, turn 133 |
 | 16 | `8b38a2f2a6` | -105777407 | 0 SUNDIATA_KEITA **Holy** · 1 JAYAVARMAN **Forward** · 2 KRISTINA · 3 LADY_TRIEU · 4 ABRAHAM_LINCOLN · 5 LAUTARO **Jack** · 6 SALADIN · 7 PACHACUTI · 8 AMANITORE **Tally** · 9 TOKUGAWA **Foundry** | RHAI v5.227, America, Culture, turn 135 |
 | 17 | `6400c3852c` | -54403839 | 0 LAUTARO **Jack** · 1 KUBLAI_KHAN_MONGOLIA **Moonshot** · 2 JOAO_III **Tourist** · 3 JADWIGA · 4 HARALD_ALT **Forward** · 5 MVEMBA · 6 SHAKA · 7 JOHN_CURTIN · 8 CLEOPATRA_ALT **Holy** · 9 MANSA_MUSA | CIVVIS CultureShock, Science, turn 152 (vs RHAI v5.227) |
+| 18 | `2075fea040` | 667035137 | 0 TOKUGAWA **Foundry** · 1 TOMYRIS **Moonshot** · 2 SALADIN_ALT · 3 TRAJAN · 4 POUNDMAKER **Tally** · 5 GANDHI · 6 LADY_SIX_SKY **Tourist** · 7 ROBERT_THE_BRUCE **Holy** · 8 HARDRADA · 9 PHILIP_II | CIVVIS HammerTime, Science, turn 148 (vs RHAI v5.227) |
 
 ### Series 6
 
