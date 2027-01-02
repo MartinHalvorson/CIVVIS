@@ -7000,3 +7000,28 @@ standard error:
   asks to save data or calls itself 2G or 3G, as before.
 - A browser that has the engine is sent the scripts only. Most builds change one of them and not the engine, and what has not
   changed comes from its cache. It opens on a world of its own, as it did.
+
+## Two slow cores: fewer pictures of a turning world, sooner turns (2027-01-01)
+
+From about turn 20 on the engine is what a slow computer waits for. On one of two cores that are 4 to 5 times slower than an
+M5 Pro it has to share them with everything else. Processor time from turn 60 to turn 100 of a first visit, in an M5 Pro's
+milliseconds, medians of two: the engine 2,785, the page 1,607, the browser's graphics process with its compositors 2,202, the
+compilers 1,145.
+
+A picture of a world that turns by itself costs all of them but the engine and the compilers. The page drew 47 a second there,
+and 35 of them reached the screen, one in ten more than 50 ms after the last. Now a lean page on a computer that runs two
+threads at most draws such a world at every second refresh of a 60 Hz screen (`WATCH_TWO_THREADS_MS` in `web/assets/app.js`).
+
+| 2 slow cores, one world | as it was | now | difference in pairs |
+|---|---|---|---|
+| turn 10 (8 openings) | 8.9 s | 8.6 s | -0.3 ± 0.5 s |
+| turn 60 (6 games) | 32.3 s | 30.4 s | -2.4 ± 1.8 s |
+| turn 80 | 45.2 s | 41.7 s | -3.6 ± 1.8 s |
+| turn 100 | 59.3 s | 53.7 s | -5.5 ± 1.9 s |
+| pictures on the screen | 35 a second | 28 a second | |
+
+- A hand on the camera, a unit that is followed and a flight get every refresh, as before. So does every computer of more
+  threads, and one of two that is quick enough not to be lean.
+- With four such cores the screen shows 52 pictures a second, and every second refresh would show 29. Turn 100 would come 2.6 ±
+  1.2 s sooner of 36. That is not worth it: the engine has a core to itself there.
+- A world that does not turn at all would bring turn 100 sooner by 4.3 ± 1.9 s with two cores and by 3.0 ± 1.0 with four.

@@ -107,7 +107,6 @@ impl AdvancedAi {
             || !owner.is_major()
             || !g.has_met(pid, owner.id)
             || g.shares_the_win(pid, owner.id)
-            || !owner.techs.contains(&crate::name!("offworld_mission"))
             || !owner.science_projects.contains("exoplanet_expedition")
         {
             return None;
@@ -155,6 +154,11 @@ impl AdvancedAi {
             .as_ref()?
             .get("disrupt_rocketry")?;
         let odds = quote.success?;
+        if !owner.techs.contains(&crate::name!("offworld_mission"))
+            && !Self::early_laser_window(g, pid, spy, owner.id, clock)
+        {
+            return None;
+        }
         if !(LASER_DISRUPT_MIN_ODDS..=1.0).contains(&odds)
             || g.spies.values().any(|other| {
                 other.id != spy
@@ -178,6 +182,42 @@ impl AdvancedAi {
                     if *id == spy && mission == "disrupt_rocketry" && *target == quote.pos)
             })
             .cloned()
+    }
+
+    /// On Deity 042750Z the public standings showed Australia's only
+    /// flight at 1/25, but did not name its techs. At t157 a 74% four-turn
+    /// disruption gave way to travel to a Moon rival. Australia accelerated
+    /// at t166 and won at t170. A preemptive hit risks the Spy before a
+    /// laser is known, so require a sole launcher, better than even odds
+    /// and room for the mission followed by another full mission window.
+    fn early_laser_window(g: &Game, pid: usize, spy: u32, rival: usize, clock: f64) -> bool {
+        let Some(offer) = g.current_spy_offer(spy, "disrupt_rocketry") else {
+            return false;
+        };
+        pid == crate::game::MIRRORED_SEAT
+            && g.players[rival].techs.is_empty()
+            && offer.success.is_some_and(|odds| odds >= 0.6)
+            && offer
+                .turns
+                .is_some_and(|turns| turns > 0 && clock > 2.0 * f64::from(turns))
+            && !g.players.iter().any(|other| {
+                other.id != rival
+                    && other.alive
+                    && other.is_major()
+                    && other.science_projects.contains("exoplanet_expedition")
+            })
+            && g.host_observed.contains(&offer.pos)
+            && g.map.get(offer.pos).is_some_and(|tile| {
+                !tile.pillaged
+                    && tile.district_foundation.is_none()
+                    && tile
+                        .district
+                        .is_some_and(|district| g.district_family(district) == "spaceport")
+                    && tile
+                        .owner_city
+                        .and_then(|cid| g.cities.get(&cid))
+                        .is_some_and(|city| city.owner == rival)
+            })
     }
 
     /// The rivals whose every pad is a target. Empty with the gene off.
