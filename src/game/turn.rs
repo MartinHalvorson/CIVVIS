@@ -576,6 +576,8 @@ impl Game {
             self.chronicle.turn_stats_mut().push(row);
         }
         self.settle_gold_budget(pid, gold);
+        // Trial only (`TRIAL_PRICE` 14): half as much Faith again for the seat named `ours`.
+        let faith = if self.trial_pays(pid, 14) { faith * 1.5 } else { faith };
         self.players[pid].faith += faith;
         self.study_with_science(pid, sci);
         self.finish_paid_technology(pid);

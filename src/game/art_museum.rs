@@ -518,12 +518,15 @@ impl Game {
             })
             .collect();
         for (hall, works) in self.art_by_hall(city, pieces, themes) {
+            // Trial only (`TRIAL_PRICE` 13): every full Art Museum of the seat named
+            // `ours` is themed, as if its works had been moved between its cities.
+            let gift = self.trial_pays(city.owner, 13);
             let themed = hall == crate::name!("art_museum")
                 && works.len() == 3
-                && themed_art(&works).is_some();
+                && (gift || themed_art(&works).is_some());
             let again = repeated_artist_pays(self, hall);
             for (i, &piece) in works.iter().enumerate() {
-                let new = works[..i].iter().all(|by| by.creator != piece.creator);
+                let new = (gift && themed) || works[..i].iter().all(|by| by.creator != piece.creator);
                 let printed = print(piece);
                 let (culture, tourism) = if new { (art.culture, printed) } else { again };
                 let times = if themed { 2.0 } else { 1.0 };

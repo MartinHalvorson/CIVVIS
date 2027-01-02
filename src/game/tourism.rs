@@ -695,6 +695,7 @@ fn at_population(citizens: i32, ten: f64, twenty: f64) -> f64 {
 /// for a Campus. 9: the seat asks for the creators' cards itself (a rule, not a gift).
 /// 10: three art slots in every Amphitheater. 11: Cultural Heritage before the Cold War road.
 /// 12: Faith patronizes the creators from 100 Faith up, ahead of the band bank.
+/// 13: every full Art Museum is themed. 14: half as much Faith again.
 pub static TRIAL_PRICE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 impl Game {
@@ -862,6 +863,7 @@ impl Game {
             "inquisitors": units(crate::name!("inquisitor")),
             "people": player.great_people.len(),
             "religion": player.religion.is_some(),
+            "themed": self.themed_buildings(pid),
             "wildcards": self.gov_slots(pid).wildcard,
             "government": player.government.clone(),
             "gold_per_turn": player.gold_per_turn,
