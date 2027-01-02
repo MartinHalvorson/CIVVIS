@@ -182,6 +182,37 @@ fn an_expedition_about_to_arrive_has_as_good_as_won() {
     assert_eq!(table(156.0, &seats).unwrap()[3].now, 0.0);
 }
 
+/// The launch of the only rival met says nothing about the four others, so nobody else
+/// gains by it, and the nearer it is to arriving the less they have left.
+#[test]
+fn a_launch_by_the_only_rival_met_helps_nobody_else() {
+    let at = |turn: f64, arrives: Option<f64>| {
+        let mut seats = table_of(DEITY_EMPIRE, 4, PRINCE_EMPIRE);
+        for seat in &mut seats[1..] {
+            seat.ours = true;
+        }
+        for seat in &mut seats[2..] {
+            seat.figures = None;
+        }
+        seats[1].figures.as_mut().unwrap().arrives = arrives;
+        let table = table(turn, &seats).unwrap();
+        let total: f64 = table.iter().map(|seat| seat.now).sum();
+        assert!((total - 1.0).abs() < 1e-9, "{total}");
+        table
+    };
+    for turn in [12.0, 60.0, 156.0] {
+        let mut last = at(turn, None);
+        for left in [50.0, 10.0, 1.0] {
+            let next = at(turn, Some(left));
+            let (before, after) = (last[0].reading.unwrap(), next[0].reading.unwrap());
+            assert!(after.elo <= before.elo, "turn {turn}, {left} to go");
+            assert!(next[0].now < last[0].now && next[2].now < last[2].now);
+            last = next;
+        }
+        assert!(last[1].now > 0.85, "{}", last[1].now);
+    }
+}
+
 #[test]
 fn nobody_is_read_before_there_is_something_to_read() {
     let mut seats = table_of(PRINCE_EMPIRE, 6, PRINCE_EMPIRE);
