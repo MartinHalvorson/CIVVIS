@@ -7524,6 +7524,7 @@ context, each wrapped in `try(…, nil)`:
 | `our_grievances_against_them`, `grievances_against_us` | `GetGrievancesAgainst` — ONE signed balance per pair, `> 0` ours against them, `< 0` theirs against us; the mod reads both seats and splits it | `DiplomacyActionView_WorldCongressTab.lua:42`, `_AllianceRow.lua:46` |
 | `grievance_change_per_turn` | `Game.GetGameDiplomacy():GetGrievanceChangePerTurn(them, us)` | `_WorldCongressTab.lua:78` |
 | `alliance_type`, `alliance_level`, `alliance_turns_left` | `GetAllianceType` (`-1` = none) → `GameInfo.Alliances[i].AllianceType`, `GetAllianceLevel`, `GetAllianceTurnsUntilExpiration` | `DiplomacyRibbon_Expansion1.lua:24-27`, `_AllianceTab.lua:44` |
+| `allied_with` (2027-01-01), the met majors it is allied with; `PlayerAside::shown_allies` on the board, where SiegeTheDay counts them as answering a war | `third:GetDiplomaticAI():GetDiplomaticStateIndex(rival)` → `DIPLO_STATE_ALLIED` | `DiplomacyActionView.lua:1524-1577` |
 | `our_denounce_turn`, `their_denounce_turn`, `friendship_turn`, `denounce_time_limit` | `GetDenounceTurn` (each seat), `GetDeclaredFriendshipTurn`, `GetDenounceTimeLimit` | `DiplomacyActionView.lua:1486-1511` |
 | `visibility`, `their_visibility_on_us` | `GetVisibilityOn` (the `GameInfo.Visibilities` index, 0–4) | `DiplomacyActionView.lua:992` |
 | `open_borders_granted` | `theirs:HasOpenBordersFrom(us)` — the grant WE make | `DiplomacyActionView.lua:1429` |
