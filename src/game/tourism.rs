@@ -2216,7 +2216,7 @@ impl Game {
     /// its share of the Great Works housed, or of all our Tourism where a Trade Route runs.
     /// It adds no yield, so a review of yields alone reads it as nothing.
     pub(crate) fn tourism_a_card_brings(&self, pid: usize, card: Name) -> f64 {
-        let Some(spec) = self.rules.policies.get(&card) else {
+        let Some(spec) = self.rules.policies.get(card) else {
             return 0.0;
         };
         let pct = |effect: &str| spec.effects.get(effect).copied().unwrap_or(0.0) / 100.0;
