@@ -16,6 +16,7 @@ industry-races-from-the-start
 napoleon-carries-the-entrenching-tool
 napoleon-masses-before-the-walls
 naval-recon-2
+plan-cards-earn-their-seats
 power-the-laboratory-2
 science-seat-races-the-congress
 science-threat-denial
