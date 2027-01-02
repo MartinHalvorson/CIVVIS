@@ -702,6 +702,7 @@ fn at_population(citizens: i32, ten: f64, twenty: f64) -> f64 {
 /// 21, 22: the seat's concerts play one, or two, performance levels higher.
 /// 23, 24: a Culture seat on Monarchy climbs sideways to Theocracy, or to the Merchant Republic.
 /// 25: a Culture seat with three Holy Sites leads its policy deck with Scripture.
+/// 26, 27: a Culture plan of the seat counts a point of Faith as 2.0, or 3.5, in place of 0.8.
 pub static TRIAL_PRICE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 impl Game {

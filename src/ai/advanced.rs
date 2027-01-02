@@ -15224,6 +15224,14 @@ impl AdvancedAi {
         // replacement: the Science lane's 4.2 always wins, and with
         // `research_economy` off the floor is 0.0 and this line is a no-op.
         let science = science.max(self.research_weight);
+        // Trial only (`TRIAL_PRICE` 26 and 27): a Culture plan of the trial seat counts a
+        // point of Faith as 2.0, or 3.5, in place of 0.8.
+        let trial_faith = TRIAL_FAITH_WEIGHT.get();
+        let faith = if trial_faith > 0.0 && strategy == GrandStrategy::Culture {
+            trial_faith
+        } else {
+            faith
+        };
         // See `tally_culture`: on the tally seat a point of culture buys at
         // least what a point of science buys.
         let culture = if self.tally_culture && strategy != GrandStrategy::Culture {
@@ -25650,6 +25658,12 @@ impl AdvancedAi {
     }
 }
 
+thread_local! {
+    /// Trial only (`TRIAL_PRICE` 26 and 27): what a Culture plan counts a point of Faith as
+    /// during the trial seat's own turn; 0.0 leaves the lane's own figure.
+    static TRIAL_FAITH_WEIGHT: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+}
+
 impl Ai for AdvancedAi {
     fn fork(&self) -> Option<Box<dyn Ai + Send>> {
         Some(Box::new(self.clone()))
@@ -25720,6 +25734,14 @@ impl Ai for AdvancedAi {
     }
 
     fn take_turn(&mut self, g: &mut Game, pid: usize) {
+        // Trial only (`TRIAL_PRICE` 26 and 27): see `TRIAL_FAITH_WEIGHT`.
+        TRIAL_FAITH_WEIGHT.set(if g.trial_pays(pid, 26) {
+            2.0
+        } else if g.trial_pays(pid, 27) {
+            3.5
+        } else {
+            0.0
+        });
         // A certain last-source restoration is a real model action before
         // the plan (and its evidence-limited view) sees this turn's economy.
         // The Firaxis bridge plans on a host board and does not use this path.
@@ -25729,6 +25751,7 @@ impl Ai for AdvancedAi {
         } else {
             self.plan_observed_turn(g, pid);
         }
+        TRIAL_FAITH_WEIGHT.set(0.0);
     }
 
     fn uses_player_observation(&self) -> bool {
