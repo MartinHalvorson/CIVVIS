@@ -185,13 +185,17 @@ impl AdvancedAi {
     /// Percent of the way to a Culture Victory: its visitors against the most
     /// any other civilization keeps at home.
     fn culture_race_percent(g: &Game, runner: usize) -> i64 {
+        // World Rankings includes the defense of unmet players. Its target
+        // is one visitor above the domestic count used for these thresholds.
         let at_home = g
-            .players
-            .iter()
-            .filter(|other| other.alive && other.is_major() && other.id != runner)
-            .map(|other| g.domestic_tourists(other.id))
-            .max()
-            .unwrap_or(0)
+            .observed_culture_target(runner)
+            .map(|target| target - 1)
+            .unwrap_or_else(|| {
+                Self::other_majors(g, runner)
+                    .map(|other| g.domestic_tourists(other))
+                    .max()
+                    .unwrap_or(0)
+            })
             .max(1);
         100 * g.foreign_tourists(runner) / at_home
     }
