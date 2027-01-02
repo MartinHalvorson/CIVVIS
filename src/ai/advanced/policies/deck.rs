@@ -486,6 +486,24 @@ impl AdvancedAi {
         if deck.orders_stay {
             deck.lead_with("religious_orders");
         }
+        // Trial only (`TRIAL_PRICE` 25): a Culture seat with three Holy Sites leads its
+        // deck with Scripture: Faith buys its Rock Bands.
+        if g.trial_pays(now.pid, 25) && now.objective == GrandStrategy::Culture {
+            let scripture = crate::name!("scripture");
+            let holy_sites = now
+                .cities
+                .iter()
+                .filter(|cid| {
+                    g.city_has_district_family(&g.cities[*cid], crate::name!("holy_site"))
+                })
+                .count();
+            if holy_sites >= 3
+                && (g.players[now.pid].policies.contains(&scripture)
+                    || g.policy_available(now.pid, scripture))
+            {
+                deck.lead_with("scripture");
+            }
+        }
         deck.protected = deck.cards.iter().copied().collect();
         deck
     }
