@@ -391,13 +391,17 @@ local last = {two[1].steps[#two[1].steps], two[2].steps[#two[2].steps]}
 assert(last[1] ~= last[2], "nor end on one tile")
 
 -- An enemy within two tiles of the goal turns it to another place. With one of our soldiers on the tile it goes there.
-local function guarded(more)
+local function guarded(more, extra)
     local units = {{1, SETTLER, 3, 5}}
     for _, unit in ipairs(more) do units[#units+1] = unit end
-    return world(put(plain(16, 11), 7, 5, "P"), {cities = {{1, 3, 5}}, war = {[2] = true}, units = units})
+    local opts = {cities = {{1, 3, 5}}, war = {[2] = true}, units = units}
+    for k, v in pairs(extra or {}) do opts[k] = v end
+    return world(put(plain(16, 11), 7, 5, "P"), opts)
 end
 assert(guarded({{2, WARRIOR, 8, 5}}).settle(1)[1].goal ~= 5 * 16 + 7)
-assert(guarded({{3, WARRIOR, 8, 5}}).settle(1)[1].goal == 5 * 16 + 7, "at peace with that one")
+assert(guarded({{3, WARRIOR, 8, 5}}).settle(1)[1].goal ~= 5 * 16 + 7, "unallied major can declare surprise war")
+assert(guarded({{3, WARRIOR, 8, 5}}, {friends = {[3] = true}}).settle(1)[1].goal == 5 * 16 + 7, "bound by friendship or treaty")
+assert(guarded({{3, WARRIOR, 8, 5}, {1, WARRIOR, 7, 5}}).settle(1)[1].goal == 5 * 16 + 7, "escorted Settler settles beside unallied major")
 assert(guarded({{2, WARRIOR, 8, 5}, {1, WARRIOR, 7, 5}}).settle(1)[1].goal == 5 * 16 + 7)
 assert(guarded({{6, WARRIOR, 8, 5}}).settle(1)[1].goal ~= 5 * 16 + 7, "barbarians")
 assert(guarded({{6, SCOUT, 8, 5}}).settle(1)[1].goal == 5 * 16 + 7, "their Scout is harmless")
@@ -520,11 +524,17 @@ if escorts then
         local function shadowed(options) return beside({{1, SETTLER, 5, 5}, {0, WARRIOR, 7, 5}}, options) end
         h = shadowed()
         assert(far(h, h.settle(1)[1].steps, 7, 5) > 2, "out of the reach of a person's Warrior")
-        for _, friendly in ipairs({{friends = {[0] = true}}, {people = {}}, {people = {[0] = true, [1] = true, [2] = true}, own = true}}) do
-            h = shadowed(friendly)
-            if friendly.own then h.units[2].owner = 2 end
-            assert(h.settle(1)[1].goal == 5 * 16 + 7 and #h.settle(1)[1].steps > 0, "no war is possible, or it is no person's")
+        h = shadowed({friends = {[0] = true}})
+        assert(h.settle(1)[1].goal == 5 * 16 + 7 and #h.settle(1)[1].steps > 0, "no war is possible with a friend")
+        -- Computer neighbors capable of declaring war are treated symmetrically with human neighbors.
+        for _, unallied in ipairs({{people = {}}, {people = {[0] = true, [1] = true, [2] = true}, own = true}}) do
+            h = shadowed(unallied)
+            if unallied.own then h.units[2].owner = 2 end
+            assert(far(h, h.settle(1)[1].steps, 7, 5) > 2, "computer and human neighbors follow the same rule")
         end
+        h = shadowed({people = {[0] = true, [1] = true, [2] = true}, friends = {[2] = true}, own = true})
+        h.units[2].owner = 2
+        assert(h.settle(1)[1].goal == 5 * 16 + 7 and #h.settle(1)[1].steps > 0, "a friend's Warrior is safe")
         h = shadowed()
         h.units[2].hidden = true
         assert(h.settle(1)[1].goal == 5 * 16 + 7, "nobody knows of it")
@@ -888,5 +898,24 @@ do
     assert(revealed.gain == 1.5 and revealed.resource == info.Resources.RESOURCE_IRON.Index, "revealed Iron scores once Bronze Working is known")
     info.Resources.RESOURCE_IRON.PrereqTech = nil
     info.Technologies.TECH_BRONZE_WORKING, info.Technologies[2] = nil, nil
+end
+-- A newly founded foreign city in stale fog is unseen until actively sighted,
+-- and once sighted stays remembered when fog closes back over it.
+do
+    local fogMap = put(plain(16, 11), 7, 5, "P")
+    local w = world(fogMap, {cities = {{1, 2, 5}}, units = {{1, SETTLER, 4, 5}}})
+    for _, plot in pairs(w.plots) do
+        if apart(plot.x, plot.y, 10, 5) <= 2 then plot.foggy = true end
+    end
+    w:city(0, 10, 5, 6)
+    assert(w.settle(1)[1].goal == w.at(7, 5).index, "unseen fog city is not detected before active sight")
+    for _, plot in pairs(w.plots) do plot.foggy = false end
+    w.turn = w.turn + 1
+    assert(w.settle(1)[1].goal ~= w.at(7, 5).index, "actively sighted city blocks adjacent settling")
+    for _, plot in pairs(w.plots) do
+        if apart(plot.x, plot.y, 10, 5) <= 2 then plot.foggy = true end
+    end
+    w.turn = w.turn + 1
+    assert(w.settle(1)[1].goal ~= w.at(7, 5).index, "last-seen city stays remembered after re-entering fog")
 end
 print("workshop_settle_test: ok")

@@ -1322,7 +1322,7 @@ local function boostLand(player, kind)
     for _, city in player:GetCities():Members() do
         for _, index in pairs(Map.GetCityPlots():GetPurchasedPlots(city) or {}) do
             local plot = Map.GetPlotByIndex(index)
-            if plot and plot:GetImprovementType() == kind.built.Index and plot:GetResourceType() == kind.on.Index then return true end
+            if plot and plot:GetImprovementType() == kind.built.Index and knownResource(plot, player) and plot:GetResourceType() == kind.on.Index then return true end
         end
     end
     return false
