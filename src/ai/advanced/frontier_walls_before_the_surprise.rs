@@ -522,12 +522,18 @@ impl AdvancedAi {
         let has_shooter = g.units.values().any(|u| {
             u.owner == pid && u.hp > 0 && Self::early_archers_shooter(&g.rules.units[u.kind])
         });
+        let settler = Item::Unit {
+            unit: crate::name!("settler"),
+        };
         for cid in g.player_city_ids(pid) {
             let city = &g.cities[&cid];
             let walled = g.city_max_wall_hp(city) > 0;
             if city.is_capital
                 || city.original_owner != pid
                 || !g.host_buildable.contains_key(&cid)
+                // A prior claim can already have moved the paid Settler
+                // off the queue. Check saved work as well as the head.
+                || g.item_invested_production(cid, &settler) > 0.0
                 || (walled && has_shooter)
                 || (!walled
                     && (g.players[pid].techs.contains(&crate::name!("masonry"))
@@ -546,13 +552,7 @@ impl AdvancedAi {
                         Item::Project { project } => *project == "holy_site_prayers",
                         _ => false,
                     };
-                if prophet
-                    || (matches!(head, Item::Unit { unit } if unit == "settler")
-                        && g.item_invested_production(cid, head) > 0.0)
-                    || Self::active_queue_is_defensive(g, head)
-                    || g.host_production_turns(cid, head)
-                        .is_some_and(|t| t > 0.0 && t <= FRONTIER_SETTLER_FINISH_TURNS)
-                {
+                if prophet || Self::active_queue_is_defensive(g, head) {
                     continue;
                 }
             }
@@ -586,6 +586,18 @@ impl AdvancedAi {
             let Some((turns, _, unit)) = best else {
                 continue;
             };
+            // Coba's idle queue can receive a two-turn Builder earlier
+            // in this pass. Only displace a quick build if it has no
+            // investment and a defender can arrive strictly sooner.
+            if city.queue.first().is_some_and(|head| {
+                g.host_production_turns(cid, head).is_some_and(|t| {
+                    t > 0.0
+                        && t <= FRONTIER_SETTLER_FINISH_TURNS
+                        && (t <= turns || g.item_invested_production(cid, head) > 0.0)
+                })
+            }) {
+                continue;
+            }
             let item = Item::Unit { unit };
             let resuming = g.item_invested_production(cid, &item) > 0.0;
             let Some(rival) = g.players.iter().map(|p| p.id).find(|&other| {

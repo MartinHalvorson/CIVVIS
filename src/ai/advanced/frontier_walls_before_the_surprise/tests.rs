@@ -952,3 +952,36 @@ fn paid_shooter_can_resume_when_the_gun_moves_out_of_view_but_both_escorts_remai
     armed().claim_frontier_walls_before_the_surprise(&mut g, 0);
     assert_eq!(g.cities[&cid].queue.first(), Some(&archer));
 }
+
+#[test]
+fn only_a_faster_guard_can_displace_a_fresh_short_build() {
+    let (mut g, cid, settler) = exposed_queue(false);
+    let builder = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    quote_native(&mut g, cid, &builder, 2.0);
+    g.cities.get_mut(&cid).unwrap().queue = vec![builder.clone()];
+    let check = |mut game: Game, expected: &Item| {
+        armed().claim_frontier_walls_before_the_surprise(&mut game, 0);
+        assert_eq!(game.cities[&cid].queue.first(), Some(expected));
+    };
+    check(
+        g.clone(),
+        &Item::Unit {
+            unit: crate::name!("warrior"),
+        },
+    );
+    let mut paid = g.clone();
+    paid.cities.get_mut(&cid).unwrap().production = 7.0;
+    check(paid, &builder);
+    let mut saved = g.clone();
+    saved
+        .cities
+        .get_mut(&cid)
+        .unwrap()
+        .production_progress
+        .insert(Game::item_progress_key(&settler), 56.0);
+    check(saved, &builder);
+    quote_native(&mut g, cid, &builder, 1.0);
+    check(g, &builder);
+}
