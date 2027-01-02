@@ -842,24 +842,77 @@ if cfg.RequireHarness == true then
 		end);
 	end
 end
--- "Skip opponent animations" in Advanced Setup (rivals/CivvisSetup.sql), off unless chosen.
+-- "Opponent animations" in Advanced Setup (rivals/CivvisSetup.sql), as in Civ VI unless chosen.
 -- Civ VI plays every march and battle in the person's sight before it lets a turn end,
 -- and a rival's order waits for it too. At the end of the rivals' turns alone that was
--- 7 s of a round of 19 to 21 on turns 89 to 92 of a Huge game (#13714). With this its own
--- two quick settings are on from the person's End Turn to their next turn. Not in the turn
--- of anybody they are at war with,
--- barbarians included: an attack on them is theirs to see.
+-- 7 s of a round of 19 to 21 on turns 89 to 92 of a Huge game (#13714).
 --
--- Options.lua:237-238 changes them in the same way in a running game. What the person
--- chose stays in `Options` and comes back from there, so a choice made on the options
--- screen while rivals play is kept as well.
-local skip = { on = false, seat = nil };
-function skip.apply(pid)
-	if X.CivvisSoloMark ~= thisMark or not skip.on then return; end
-	skip.seat = pid;
+-- `fast` plays them at three times the speed with Civ VI's own command `timescale`
+-- (Automation_Profile.lua:208 gives commands this way). 60 recorded games ran at 3 from
+-- turn 1 on. Quick Combat leaves 0.66 s of a battle; a scale of 2 made it 0.38 (#3966).
+-- Only while one plays: the rest of the map, a talk and the menu keep their pace.
+-- `skip` turns Civ VI's own two quick settings on, as Options.lua:237-238 does in a
+-- running game. What the person chose stays in `Options` and comes back from there, so a
+-- choice made on the options screen while rivals play is kept as well.
+--
+-- Neither in the turn of anybody the person is at war with, barbarians included: an
+-- attack on them is theirs to see.
+local hurry = { FAST = 3, ui = 0, wall = 0 };
+function hurry.peaceful(pid)
 	local me = X.CivvisSoloPerson;
-	local hide = me ~= nil and pid ~= me and not GameConfiguration.IsAnyMultiplayer()
+	return me ~= nil and pid ~= nil and pid ~= me and not GameConfiguration.IsAnyMultiplayer()
 		and Players[me]:GetDiplomacy():IsAtWarWith(pid) == false;
+end
+-- All contexts read the real time from `rate` (CivvisSoloSeat.lua). The planner takes the
+-- scale for its own (CivvisSoloEmbedded.lua, `advance`).
+function hurry.pace()
+	local rate = X.CivvisSoloMark == thisMark and hurry.rate;
+	if not rate then return; end
+	local want = hurry.mode == "fast" and (hurry.march or hurry.battle) and gaze.left <= gaze.PAUSE - 0.5
+		and hurry.peaceful(hurry.seat) and not mapCovered() and hurry.FAST or 1;
+	if want == rate.scale then return; end
+	local ui = UI.GetElapsedTime();
+	if not pcall(function() AutoProfiler.RunCommand("timescale " .. want); end) then hurry.mode = nil; return; end
+	rate.offset = ui / rate.scale + rate.offset - ui / want;
+	rate.scale, X.CivvisTimeScale = want, want;
+	if hurry.works == nil then hurry.check(ui, want); end
+end
+-- Where the command does nothing, Civ VI's clock runs no faster with it than SQLite's,
+-- and after a second of it in all it is not given again.
+function hurry.check(ui, want)
+	local ok, rows = pcall(DB.Query, "SELECT (julianday('now') - 2440587.5) * 86400 AS seconds");
+	local wall = ok and type(rows) == "table" and rows[1] and tonumber(rows[1].seconds);
+	local from = hurry.from;
+	hurry.from = want > 1 and wall and { ui = ui, wall = wall } or nil;
+	if want > 1 or not from or not wall then return; end
+	hurry.ui, hurry.wall = hurry.ui + ui - from.ui, hurry.wall + wall - from.wall;
+	if hurry.wall < 1 then return; end
+	hurry.works = hurry.ui > hurry.wall * 2;
+	if not hurry.works then hurry.mode = nil; end
+	pcall(function()
+		Automation.Log(string.format("CIVVIS_SOLO animations seconds=%.2f shown=%.2f works=%s\n", hurry.wall, hurry.ui, tostring(hurry.works)));
+		Automation.Log("CIVVIS_SOLO .\n");
+	end);
+end
+-- Each draw: real seconds from Civ VI's.
+function hurry.draw(dt)
+	local rate = hurry.rate;
+	if not rate then return dt; end
+	local scale = rate.scale;
+	if hurry.march or hurry.battle then
+		-- An end that never came does not hold the scale for longer.
+		hurry.long = (hurry.long or 0) + dt / scale;
+		if hurry.long > LATE then hurry.march, hurry.battle = nil, nil; end
+	end
+	pcall(hurry.pace);
+	return dt / scale;
+end
+function hurry.turn(pid)
+	if X.CivvisSoloMark ~= thisMark then return; end
+	if pid ~= hurry.seat then hurry.seat, hurry.march, hurry.battle = pid, nil, nil; end
+	pcall(hurry.pace);
+	if hurry.mode ~= "skip" then return; end
+	local hide = hurry.peaceful(pid);
 	for name, quick in pairs({ QuickMovement = UserConfiguration.IsQuickMovement, QuickCombat = UserConfiguration.IsQuickCombat }) do
 		local own = Options.GetUserOption("Gameplay", name);
 		if (own == 0 or own == 1) and not UserConfiguration.IsValueLocked(name) then
@@ -868,19 +921,37 @@ function skip.apply(pid)
 		end
 	end
 end
+function hurry.choose(mode)
+	hurry.mode = (mode == "skip" or mode == "fast" and tonumber(X.CivvisTimeScale or 1) == 1) and mode or nil;
+	if hurry.mode == "fast" then
+		hurry.rate = { scale = 1, offset = 0 };
+		X.CivvisSoloRate = hurry.rate;
+	end
+end
 if Events.PlayerTurnActivated then
-	hear(Events.PlayerTurnActivated, function(pid) pcall(skip.apply, pid); end);
-	hear(Events.LocalPlayerTurnBegin, function()
-		if Game.GetLocalPlayer() == X.CivvisSoloPerson then pcall(skip.apply, X.CivvisSoloPerson); end
+	local function on(name, f) if Events[name] then hear(Events[name], f); end end
+	local function plays(what, value)
+		return function()
+			if not hurry.rate then return; end
+			hurry[what], hurry.long = value, 0;
+			pcall(hurry.pace);
+		end;
+	end
+	on("PlayerTurnActivated", function(pid) pcall(hurry.turn, pid); end);
+	on("LocalPlayerTurnBegin", function()
+		if Game.GetLocalPlayer() == X.CivvisSoloPerson then pcall(hurry.turn, X.CivvisSoloPerson); end
 	end);
 	-- War declared in the middle of a rival's turn: what follows is shown.
-	if Events.DiplomacyDeclareWar then
-		hear(Events.DiplomacyDeclareWar, function() if skip.seat then pcall(skip.apply, skip.seat); end end);
-	end
+	on("DiplomacyDeclareWar", function() if hurry.seat then pcall(hurry.turn, hurry.seat); end end);
+	on("UnitMoved", plays("march", true));
+	on("GameCoreEventPlaybackComplete", plays("march", nil));
+	on("CombatVisBegin", plays("battle", true));
+	on("CombatVisEnd", plays("battle", nil));
 end
 if ContextPtr.SetShutdown then
 	ContextPtr:SetShutdown(function()
-		pcall(skip.apply, X.CivvisSoloPerson);
+		pcall(hurry.turn, X.CivvisSoloPerson);
+		if hurry.rate then X.CivvisSoloRate, X.CivvisTimeScale = nil, nil; end
 		endView();
 		restore(true);
 		for _, h in ipairs(heard) do pcall(h[1].Remove, h[2]); end
@@ -2131,6 +2202,8 @@ ContextPtr:SetUpdate(function(dt)
 	local now = clock();
 	if since ~= nil and now - drawn > 5 then since = since + now - drawn - 5; end
 	drawn = now;
+	local shown = dt;
+	dt = hurry.draw(dt);
 	local busy = released(dt);
 	local open = X.CivvisSoloOpen;
 	updateView(open, dt);
@@ -2150,7 +2223,7 @@ ContextPtr:SetUpdate(function(dt)
 	end
 	if told ~= nil and told ~= open then told = nil; Controls.Notice:SetHide(true); end
 	if type(open) ~= "table" then
-		if cfg.SoloEmbedded == true then CivvisEmbedded.advance(nil, dt); end
+		if cfg.SoloEmbedded == true then CivvisEmbedded.advance(nil, shown); end
 		since, seat = nil, nil;
 		if home() == nil then return; end
 		pcall(handedBack, dt);
@@ -2175,7 +2248,7 @@ ContextPtr:SetUpdate(function(dt)
 	end
 	if cfg.SoloEmbedded == true then
 		open.panning = panning and dt < 1 / 30;
-		if CivvisEmbedded.advance(open, dt, panning) then since = clock(); end
+		if CivvisEmbedded.advance(open, shown, panning) then since = clock(); end
 	end
 	-- Whatever goes wrong in a talk, the turn is still ended.
 	open.work = (UI.IsGameCoreBusy() or UI.IsProcessingMessages()) and (open.work or 0) + math.min(dt, 0.1) or 0;
@@ -2643,8 +2716,8 @@ local function show()
 			if playing then
 				local got, value = pcall(GameConfiguration.GetValue, "CIVVIS_HIDE_HUD");
 				hideHUD = got and (value == true or value == 1);
-				got, value = pcall(GameConfiguration.GetValue, "CIVVIS_SKIP_ANIMATIONS");
-				skip.on = got and (value == true or value == 1);
+				got, value = pcall(GameConfiguration.GetValue, "CIVVIS_ANIMATIONS");
+				hurry.choose(got and value);
 			end
 			if playing and canPair then pcall(function() LuaEvents.CivvisSoloPlaying(); end); end
 		else

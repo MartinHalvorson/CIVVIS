@@ -367,12 +367,15 @@ class RivalsBuild(unittest.TestCase):
             """)), [("CivvisHideHUD", "Hide HUD between turns", "bool", 0)])
             self.assertEqual(list(db.execute("""
                 SELECT ParameterId, Name, Domain, DefaultValue FROM Parameters
-                WHERE ConfigurationId='CIVVIS_SKIP_ANIMATIONS' AND ConfigurationGroup='Game'
+                WHERE ConfigurationId='CIVVIS_ANIMATIONS' AND ConfigurationGroup='Game'
                   AND GroupId='GameOptions' AND Visible AND NOT ReadOnly
                   AND SupportsSinglePlayer AND NOT SupportsHotSeat
                   AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)
-            """)), [("CivvisSkipAnimations", "Skip opponent animations", "bool", 0)])
-            for option in ("CivvisHideHUD", "CivvisSkipAnimations"):
+            """)), [("CivvisAnimations", "Opponent animations", "CivvisAnimations", "normal")])
+            self.assertEqual(list(db.execute("""
+                SELECT Value, Name FROM DomainValues WHERE Domain='CivvisAnimations' ORDER BY SortIndex
+            """)), [("normal", "Normal"), ("fast", "Fast"), ("skip", "Skip")])
+            for option in ("CivvisHideHUD", "CivvisAnimations"):
                 for setting, value in (("WORLD_BUILDER", "1"), ("CIVVIS_LINEUP", "firaxis")):
                     self.assertTrue(db.execute("""
                         SELECT 1 FROM ParameterDependencies WHERE ParameterId=?

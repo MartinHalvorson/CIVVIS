@@ -434,9 +434,9 @@ end
             self.assertTrue(shown.CivvisHideHUD.Visible and shown.CivvisHideHUD.Enabled)
             self.assertIs(shown.CivvisHideHUD.Value, False)
             self.assertIs(g.settings.CIVVIS_HIDE_HUD, False)
-            self.assertTrue(shown.CivvisSkipAnimations.Visible and shown.CivvisSkipAnimations.Enabled)
-            self.assertIs(shown.CivvisSkipAnimations.Value, False)
-            self.assertIs(g.settings.CIVVIS_SKIP_ANIMATIONS, False)
+            self.assertTrue(shown.CivvisAnimations.Visible and shown.CivvisAnimations.Enabled)
+            self.assertEqual(shown.CivvisAnimations.Value.Value, "normal")
+            self.assertEqual(g.settings.CIVVIS_ANIMATIONS, "normal")
             return shown
 
         values = ("ai1", "ai2", "ai3", "fair4", "ai4", "ai5", "ai6", "ai7", "ai8", "lv9", "lv10")
@@ -459,7 +459,7 @@ end
                         expected = {which, "CivvisShowStrategies", "CivvisOpenBook"} if local else {which}
                         if lobby == "single":
                             expected |= {"CivvisQuickTurns", "CivvisLiveRules", "CivvisLastSeen", "CivvisHideHUD",
-                                         "CivvisSkipAnimations"}
+                                         "CivvisAnimations"}
                         if era in verify.START_ERAS:
                             expected.add("CivvisBonuses")
                         self.assertEqual(set(params), expected, (lobby, rules, era, choice))
@@ -479,6 +479,9 @@ end
                             g.menu.SetParameterValue(g.menu, check_switches(True, False).CivvisQuickTurns, False)
                             g.menu.SetParameterValue(g.menu, check_switches(False, False).CivvisLiveRules, True)
                             check_switches(False, True)
+                            for value in ("fast", "skip", "normal"):
+                                self.assertEqual(g.choose("CivvisAnimations", value).CivvisAnimations.Value.Value, value)
+                                self.assertEqual(g.settings.CIVVIS_ANIMATIONS, value)
                         if params.CivvisBonuses:
                             self.assertEqual(g.settings.CIVVIS_BONUSES, "difficulty")
                             for value in values:

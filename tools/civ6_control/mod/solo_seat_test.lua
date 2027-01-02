@@ -292,8 +292,8 @@ local function game(refuse, set, X0)
 					if set and set.hideHUD ~= nil then return set.hideHUD end
 					return
 				end
-				if key == "CIVVIS_SKIP_ANIMATIONS" then
-					if set and set.skipAnimations ~= nil then return set.skipAnimations end
+				if key == "CIVVIS_ANIMATIONS" then
+					if set and set.animations ~= nil then return set.animations end
 					return
 				end
 				if key == "RULESET" then return set and set.rules or "RULESET_EXPANSION_2" end
@@ -5551,11 +5551,11 @@ for _, embedded in ipairs({ true, false }) do
 	if embedded then assert(h.scheduler.rests(1)) end
 end
 
--- "Skip opponent animations": Civ VI's two quick settings are on while anybody plays whom the
+-- "Opponent animations: skip": Civ VI's two quick settings are on while anybody plays whom the
 -- person is at peace with, and as the person set them at every other moment.
 do
 	local function quick(option, own, locked)
-		local h = game(0, { embedded = true, lineup = "site", skipAnimations = option })
+		local h = game(0, { embedded = true, lineup = "site", animations = option })
 		local now, writes = { QuickMovement = own.QuickMovement == 1, QuickCombat = own.QuickCombat == 1 }, 0
 		h.shared.Options = { GetUserOption = function(group, name) assert(group == "Gameplay"); return own[name] end }
 		h.shared.UserConfiguration = {
@@ -5572,7 +5572,7 @@ do
 		return h, is, function() return writes end
 	end
 	local shown = { QuickMovement = 0, QuickCombat = 0 }
-	for _, option in ipairs({ true, 1 }) do
+	do local option = "skip"
 		local h, is, writes = quick(option, shown)
 		h.open(0); is(false, false, "the person's own turn")
 		h.close(0); h.open(1); is(true, true, "a rival at peace")
@@ -5587,23 +5587,95 @@ do
 	end
 	-- What the person chose themselves stays, also when they choose it while rivals play.
 	local own = { QuickMovement = 1, QuickCombat = 0 }
-	local h, is = quick(true, own)
+	local h, is = quick("skip", own)
 	h.toFirst(); is(true, true, "both for a rival")
 	own.QuickMovement, own.QuickCombat = 0, 1
 	h.close(1); h.open(0); is(false, true, "the new choice in the person's turn")
 	h.war = "0>1"; h.close(0); h.open(1); is(false, true, "and against an enemy")
 	-- Leaving the game in the middle of a rival's turn.
-	h, is = quick(true, shown); h.toFirst(); is(true, true, "a rival's turn"); h.shutdown(); is(false, false, "left the game")
+	h, is = quick("skip", shown); h.toFirst(); is(true, true, "a rival's turn"); h.shutdown(); is(false, false, "left the game")
 	-- One that the game has locked is not touched, nor is an option that cannot be read.
-	h, is = quick(true, shown, "QuickCombat"); h.toFirst(); is(true, false, "a locked setting")
-	h, is = quick(true, { QuickMovement = 0 }); h.toFirst(); is(true, false, "an unreadable option")
+	h, is = quick("skip", shown, "QuickCombat"); h.toFirst(); is(true, false, "a locked setting")
+	h, is = quick("skip", { QuickMovement = 0 }); h.toFirst(); is(true, false, "an unreadable option")
 	-- Off, as every game is that did not ask for it: nothing is ever written.
-	for _, option in ipairs({ false, 0, "nil" }) do
+	for _, option in ipairs({ "normal", "", "nil" }) do
 		local writes
 		if option == "nil" then option = nil end
 		h, is, writes = quick(option, shown); h.toFirst(); h.close(1); h.open(2); is(false, false, "off")
 		h.shutdown(); assert(writes() == 0, "off never touches the settings")
 	end
+end
+
+-- "Opponent animations: fast": Civ VI's clock runs three times as fast while a march or a
+-- battle of somebody at peace with the person plays, and at no other moment.
+do
+	-- `power`: what the command does. `wall` is SQLite's clock, `ui` Civ VI's.
+	local function fast(power, option)
+		local h = game(0, { embedded = true, lineup = "site", animations = option or "fast", changes = true })
+		h.wall, h.ui, h.scale, h.given = 1000, 50, 1, 0
+		h.shared.Options = { GetUserOption = function() return 0 end }
+		h.shared.UserConfiguration = { SetValue = function() error("fast leaves the options alone") end,
+			IsQuickMovement = function() return false end, IsQuickCombat = function() return false end }
+		h.shared.AutoProfiler = { RunCommand = function(text)
+			if h.refuse_scale then error("no console") end
+			h.given = h.given + 1
+			h.scale = math.max(1, tonumber(text:match("^timescale (%d)$")) * power)
+		end }
+		h.shared.UI.GetElapsedTime = function() return h.ui end
+		h.shared.DB = { Query = function(text) assert(text:find("julianday", 1, true)); return { { seconds = h.wall } } end }
+		-- Real seconds of drawing at 50 draws a second.
+		function h.pass(t) for _ = 1, t * 50 do h.wall, h.ui = h.wall + .02, h.ui + .02 * h.scale; h.frame(.02 * h.scale) end end
+		fire(h.hooks.loaded)
+		return h
+	end
+	local function real(h) local r = h.X.CivvisSoloRate; return h.ui / r.scale + r.offset end
+	local h = fast(1)
+	h.open(0); fire(h.hooks.moved, 0, 9, 1, 1); assert(h.scale == 1, "the person's own march")
+	h.close(0); h.open(1); h.pass(.1); assert(h.scale == 1, "nothing plays")
+	local began, from = real(h), h.wall
+	fire(h.hooks.moved, 1, 42, 8, 5); assert(h.scale == 3 and h.X.CivvisTimeScale == 3, "a march")
+	-- The planner hears how long a draw was by Civ VI's clock and divides. Our waits are real.
+	local told, advance = {}, h.scheduler.advance
+	h.scheduler.advance = function(open, dt, ...) told[#told + 1] = dt; return advance(open, dt, ...) end
+	h.processing = true; h.pass(.02); h.processing = false; h.scheduler.advance = advance
+	assert(#told == 1 and math.abs(told[1] - .06) < 1e-9 and math.abs(h.X.CivvisSoloOpen.work - .02) < 1e-9, "whose seconds")
+	h.pass(.4); assert(h.scale == 3)
+	fire(h.hooks.playback); assert(h.scale == 1 and h.X.CivvisTimeScale == 1, "its end")
+	fire(h.hooks.attack, { { playerID = 1 }, { playerID = 2 }, x = 6, y = 5 }); assert(h.scale == 3, "a battle")
+	h.pass(.4); fire(h.hooks.done); assert(h.scale == 1, "its end")
+	h.pass(.2)
+	assert(math.abs((real(h) - began) - (h.wall - from)) < 1e-6, "the agents' clock keeps real time")
+	h.shared.CivvisClock = { raw = function() return h.ui end, now = function() return -1 end }
+	h.other(2)
+	local rate = h.X.CivvisSoloRate
+	assert(math.abs(h.shared.CivvisClock.now() - real(h)) < 1e-9 and rate.offset ~= 0, "each agent reads that clock")
+	h.X.CivvisSoloRate = nil; assert(h.shared.CivvisClock.now() == -1, "and its own without one"); h.X.CivvisSoloRate = rate
+	-- An end that never comes.
+	fire(h.hooks.attack, { { playerID = 1 }, { playerID = 2 }, x = 6, y = 5 }); h.pass(4.5); assert(h.scale == 3)
+	h.pass(1); assert(h.scale == 1, "a battle without an end")
+	fire(h.hooks.moved, 1, 42, 8, 5); assert(h.scale == 3); h.close(1); h.open(2); assert(h.scale == 1, "the next one's turn")
+	-- At war, and a war that begins while a march plays.
+	h.war = "0>2"; fire(h.hooks.moved, 2, 42, 8, 5); assert(h.scale == 1, "an enemy's march")
+	h.close(2); h.open(3); fire(h.hooks.moved, 3, 42, 8, 5); assert(h.scale == 3)
+	h.war = "0>3"; fire(h.hooks.warred, 3, 0); assert(h.scale == 1, "an attack on the person")
+	h.war = nil
+	-- The pause menu, and the person's own hand on the map.
+	h.close(3); h.open(4); fire(h.hooks.moved, 4, 42, 8, 5); assert(h.scale == 3)
+	h.menu = { IsHidden = function() return false end }; h.pass(.04); assert(h.scale == 1, "the menu is open")
+	h.menu = nil; h.pass(.04); assert(h.scale == 3)
+	h.shutdown(); assert(h.scale == 1 and h.X.CivvisTimeScale == nil and h.X.CivvisSoloRate == nil, "left the game")
+	h = fast(1); h.toFirst(); fire(h.hooks.moved, 1, 42, 8, 5); assert(h.scale == 3)
+	h.close(1); h.open(0); assert(h.scale == 1, "the person's turn")
+	-- A Civ VI that takes the command and does nothing: a second of it, then never again.
+	h = fast(0); h.toFirst()
+	for _ = 1, 4 do fire(h.hooks.moved, 1, 42, 8, 5); h.pass(.4); fire(h.hooks.playback) end
+	assert(h.given == 6, "given again: " .. h.given)
+	-- One that refuses it.
+	h = fast(1); h.refuse_scale = true; h.toFirst(); fire(h.hooks.moved, 1, 42, 8, 5)
+	h.refuse_scale = nil; h.pass(.1); assert(h.given == 0 and h.X.CivvisTimeScale ~= 3, "asked once")
+	-- And without the option there is no command and no clock.
+	h = fast(1, "normal"); h.toFirst(); fire(h.hooks.moved, 1, 42, 8, 5); h.pass(.1)
+	assert(h.given == 0 and h.X.CivvisSoloRate == nil and h.X.CivvisTimeScale == nil, "off")
 end
 
 print(packageRoot and "solo_seat_test: packaged handoffs ok" or "solo_seat_test: ok")

@@ -237,13 +237,14 @@ opponent starts. They stay off until your next turn. You can still watch
 the map, answer leaders and press Esc to open the pause menu. The option
 starts off and older saves keep their usual interface.
 
-**Want shorter waits late in a big game?** Check **Skip opponent animations**
-in the same place. Civ VI plays every march and battle you can see before a
-turn ends. With this option it skips them for everybody you are at peace with.
-You still see the moves of anyone you are at war with, and of barbarians, as
-your own **Quick Movement** and **Quick Combat** options say. Your own turn
-does not change. The camera does not follow the moves it skips. The option
-starts off, and a game has to be started with it.
+**Want shorter waits late in a big game?** Set **Opponent animations** in the
+same place. Civ VI plays every march and battle you can see before a turn
+ends. **Fast** shows them all at three times the speed. **Skip** leaves the
+marches out, and the camera does not follow them. Battles are then as short as
+with Quick Combat. Both are only for those you are at peace with. You see
+anyone you are at war with, and barbarians, as your own **Quick Movement** and
+**Quick Combat** options say, and your own turn does not change. The option
+starts at **Normal**, and a game has to be started with it.
 
 New Single Player and Hot Seat games have **Show CIVVIS strategies** on
 by default. After you meet a CIVVIS opponent, hover over their leader portrait
@@ -1135,12 +1136,15 @@ must return on the player's active turn. Each report gives the number of
 complete waits in `handoffs.hidden_waits`. With the command above, expect
 five in the fresh game, two on reload and five in the animated replay.
 
-To check **Skip opponent animations**, play the same save with and without
-it, with Quick Movement and Quick Combat off in Options. Compare the time
-between `closing` and the next rival, and the whole wait, over ten late
-rounds. Then let a rival declare war and attack: the attack must be shown.
+To check **Opponent animations**, play the same save at all three settings,
+with Quick Movement and Quick Combat off in Options. Compare `orders`, `last`
+and `closing` in the `CIVVIS_SOLO time` lines, and the whole wait, over ten
+late rounds. At **Fast** one line `CIVVIS_SOLO animations` says whether Civ VI
+took the speed (`works=true`, `shown` about three times `seconds`). Then let a
+rival declare war and attack: the attack must be shown at its usual speed.
 After the last rival, and after leaving the game in the middle of a rival's
-turn, both options must be as they were.
+turn, both options and the speed of the map must be as they were. Listen for
+music or speech that changes its pace at **Fast**.
 
 To stress movement and diplomacy, repeat with `--start-era ERA_INFORMATION`
 and `--turns 12`. Keep that report separately as `late-handoffs.json`.

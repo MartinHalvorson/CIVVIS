@@ -1354,6 +1354,16 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			return false;
 		end
 	end
+	-- "Opponent animations: fast" speeds Civ VI's clock up while one plays (CivvisSoloMark.lua,
+	-- `hurry`). A wait here is in real seconds all the same.
+	if CivvisClock ~= nil then
+		local now = CivvisClock.now;
+		function CivvisClock.now()
+			local rate, ui = ExposedMembers.CivvisSoloRate, CivvisClock.raw();
+			if rate == nil or ui == nil then return now(); end
+			return ui / rate.scale + rate.offset;
+		end
+	end
 	-- ★ WHAT CIV VI HAS DONE IS READ AS SOON AS IT SHOWS.
 	--
 	-- A unit's plot changes here when the game plays back its events, and none of 307 ends

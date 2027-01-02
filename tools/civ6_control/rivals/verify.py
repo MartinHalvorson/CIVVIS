@@ -171,15 +171,15 @@ def _check_cache(cache: Path, payload: dict, *, bench_setup: dict | None = None)
             ("CivvisLiveRules", "CIVVIS_LIVE_RULES", "CIVVIS competition tactics", "1"),
             ("CivvisLastSeen", "CIVVIS_LAST_SEEN", "CIVVIS last sightings", "1"),
             ("CivvisHideHUD", "CIVVIS_HIDE_HUD", "Hide HUD between turns", "0"),
-            ("CivvisSkipAnimations", "CIVVIS_SKIP_ANIMATIONS", "Skip opponent animations", "0"),
+            ("CivvisAnimations", "CIVVIS_ANIMATIONS", "Opponent animations", "normal"),
         ):
             if not db.execute("""
-                SELECT 1 FROM Parameters WHERE ParameterId=? AND Domain='bool'
+                SELECT 1 FROM Parameters WHERE ParameterId=? AND Domain=?
                   AND ConfigurationId=? AND ConfigurationGroup='Game'
                   AND GroupId='GameOptions' AND Visible AND NOT ReadOnly AND CAST(DefaultValue AS TEXT)=?
                   AND SupportsSinglePlayer AND NOT SupportsHotSeat
                   AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)
-            """, (param, setting, default)).fetchone():
+            """, (param, "CivvisAnimations" if param == "CivvisAnimations" else "bool", setting, default)).fetchone():
                 raise ValueError(f"{label} must default to {default} and be available only in Single Player")
         if options.get("CivvisNetworkLineup") != (bench_setup or {}).get("lineup", "firaxis") or not db.execute("""
             SELECT 1 FROM Parameters WHERE ParameterId='CivvisNetworkLineup' AND ConfigurationId='CIVVIS_LINEUP'
