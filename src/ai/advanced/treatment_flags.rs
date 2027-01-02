@@ -1210,6 +1210,12 @@ impl AdvancedAi {
         /// Opt-in `spies-take-machiavellianism`. See `policies/deck/spy_time.rs`.
         spies_take_machiavellianism => enable_spies_take_machiavellianism, disable_spies_take_machiavellianism;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `timed-turn-orders`: compress visible multi-step walks
+        /// into `MoveTo`, collapse redundant policy card edits, cast World
+        /// Congress ballots inside the frame, and schedule combat and key
+        /// decisions ahead of routine orders; see
+        /// `advanced/timed_turn_orders.rs`.
+        timed_turn_orders => enable_timed_turn_orders, disable_timed_turn_orders;
         /// Opt-in gene `victory-clock-critical-path`: coupled Space Race
         /// critical-path DAG bottleneck scoring, vanilla standing-Theater
         /// `Amphitheater` / `Broadcast Center` unblock, and conditional

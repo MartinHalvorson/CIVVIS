@@ -1645,6 +1645,9 @@ impl AdvancedAi {
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);
         if g.winner.is_none() && g.current == pid {
+            if self.timed_turn_orders && self.learns.is_none() {
+                self.finish_tournament_ballots(g, pid);
+            }
             g.fortify_idle_soldiers(pid);
             let _ = g.apply(pid, &Action::EndTurn);
         }
