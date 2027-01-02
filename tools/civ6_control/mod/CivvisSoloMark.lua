@@ -2156,14 +2156,16 @@ ContextPtr:SetUpdate(function(dt)
 		if not asked and not busy and not pcall(finish, open, dt) then press(open); end
 	end
 	peeked, pulsed = peeked + dt, pulsed + dt;
-	-- A suspended board can use the next draw, even on a fast
-	-- display. Leave ordinary order and combat polling at 20 ms.
-	if open.reading or peeked >= 0.02 then
-		peeked = 0;
+	-- A suspended board can use the next draw, even on a fast display. Everything that is
+	-- counted in polls keeps its 20 ms, which is every second draw at 60 Hz. A rival of
+	-- the built-in engine looks in between as well, whether Civ VI is done (`glance`).
+	local glance = not open.reading and peeked < 0.02;
+	if not glance or cfg.SoloEmbedded == true then
+		if not glance then peeked = 0; end
 		-- A read started inside this poll can resume on the very next
 		-- poll. A publication before the poll still skips this draw.
 		open.polling = true;
-		pcall(function() LuaEvents.CivvisControlPeek(); end);
+		pcall(function() LuaEvents.CivvisControlPeek(cfg.SoloEmbedded == true and dt or nil, glance); end);
 		if open.reading and open.readSlice and not open.close then notePlaybackActivity(open.seat); end
 		open.polling, open.readSlice = nil, nil;
 	end

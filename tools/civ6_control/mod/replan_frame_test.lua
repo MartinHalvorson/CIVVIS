@@ -370,7 +370,7 @@ do
 	local cfg, oldUI, oldSolo = CivvisControlConfig, rawget(_G, "UI"), rawget(_G, "CivvisSolo")
 	local busy, person = false, 0
 	rawget(_G, "CivvisClock").now = function() return clock end
-	CivvisSolo = { beats = 5, person = function() return person end }
+	CivvisSolo = { beats = 5, draws = 5, time = 5, person = function() return person end }
 	UI = { IsGameCoreBusy = function() return busy end, IsProcessingMessages = function() return false end }
 	local function from(contact)
 		clock, busy, cfg.SoloSeat = 200, false, true

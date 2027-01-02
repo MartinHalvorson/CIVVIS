@@ -1510,19 +1510,25 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- A fight the person cannot see is never drawn, so its `CombatVisEnd` never
 	-- comes and every shot held the turn for the whole grace (18 s a strike,
 	-- solo-20261224T052741Z t17-t19). The gameplay side says which fights are over.
-	CivvisSolo.beats = 0;
-	LuaEvents.CivvisControlPeek.Add(function()
+	--
+	-- The clock looks every 20 ms (`beats`), and every fifth look is a tick. The built-in
+	-- engine's rivals also get the draws in between (`glance`). Those count for nothing that
+	-- is counted in looks or ticks. They only find out a draw sooner that the turn can open,
+	-- that the answer is there, or that the orders are carried out.
+	CivvisSolo.beats, CivvisSolo.draws, CivvisSolo.time = 0, 0, 0;
+	LuaEvents.CivvisControlPeek.Add(function(dt, glance)
 		if not CivvisSolo.open() then
 			for to in pairs(CivvisSolo.asking) do CivvisSolo.dropAsk(to); end
 			return;
 		end
-		CivvisSolo.answer();
+		if not glance then CivvisSolo.answer(); end
 		if CivvisFrames == nil then return; end
-		CivvisSolo.beats = CivvisSolo.beats + 1;
+		CivvisSolo.glance, CivvisSolo.draws, CivvisSolo.time = glance, CivvisSolo.draws + 1, CivvisSolo.time + (dt or 0.02);
+		if not glance then CivvisSolo.beats = CivvisSolo.beats + 1; end
 		local shown = CivvisSolo.playedBack ~= nil and CivvisSolo.playedBack();
 		CivvisSolo.between = nil;
 		if CivvisQueue ~= nil then CivvisQueue.early = nil; end
-		if CivvisSolo.beats % 5 ~= 0 then
+		if glance or CivvisSolo.beats % 5 ~= 0 then
 			-- An early look at the queue (`carriedOut`) is between two ticks as well.
 			local carried = CivvisQueue.carriedOut();
 			-- The turn can open: its units have their moves back. At the end of a turn each
@@ -1537,7 +1543,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			ExposedMembers.CivvisSoloFights = nil;
 			for _, fight in ipairs(fights) do pcall(CivvisSolo.fought, fight); end
 		end
-		CivvisFrames.wakeHeld = true;
+		CivvisFrames.wakeHeld = glance and "seen" or true;
 	end);
 	function CivvisSolo.fought(fight)
 		local turn = CivvisSolo.counted(fight.turn);

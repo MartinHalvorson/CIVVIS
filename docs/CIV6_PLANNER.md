@@ -157,7 +157,7 @@ carried out (`ahead` in `CivvisSoloEmbedded.lua`).
    study, all on the board that the plan leaves. These orders have names of their own (`then_civic`, `then_research`) and are
    carried out only if the civic or technology is done when the turn opens.
 2. When the rival's turn opens and its units have their moves back (it looks at every
-   peek, `CivvisBoard.movesAreBack`), the agent compares what the plan rests on
+   draw, `CivvisBoard.movesAreBack`), the agent compares what the plan rests on
    (`CivvisSolo.foresaw`): war and peace, its units and cities and their health,
    and every enemy within four tiles of them. From turn 75 on, of the enemies only
    your units count: a rival still answers what you do near it. A blow at a plot its
@@ -166,6 +166,13 @@ carried out (`ahead` in `CivvisSoloEmbedded.lua`).
    offered in between then asks for a normal later look at the true board.
 4. If not, the planner takes the plan back (`undo`) and answers as if it had never
    made one. A plan that was not ready in time is dropped the same way.
+
+While a rival's turn is open, `CivvisSoloMark.lua` raises `CivvisControlPeek` every 20 ms, and
+every fifth of these is a tick of the agent. All limits are counted in these two, so they
+last equally long on every display. On the draws in between the rival takes a glance
+(`CivvisSolo.glance`). It finds out a draw sooner that the units have their moves back,
+that the answer is there or that the orders are carried out, and counts for nothing else.
+An order is never taken for carried out within 15 ms.
 
 Every later look costs a board to read and a plan to wait for. From turn 75 on a
 rival that planned ahead looks again only for what cannot wait: an offer, a belief, a

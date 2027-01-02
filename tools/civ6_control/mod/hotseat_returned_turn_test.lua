@@ -435,7 +435,7 @@ do
 		s.busy, s.talking, s.queued = false, false, 0
 		local awaiting = { done = true }
 		s.awaiting, s.env.awaiting = awaiting, awaiting
-		s.env.CivvisSolo = { beats = 7 }
+		s.env.CivvisSolo = { beats = 7, draws = 7, time = 1 }
 		s.env.ExposedMembers.CivvisSoloOpen = { polling = true }
 		s.env.UI = { IsGameCoreBusy = function() return s.busy end,
 			IsProcessingMessages = function() return s.talking end }
@@ -445,6 +445,11 @@ do
 			setfenv(chunk, s.env)
 			chunk()
 		end
+		-- So many draws pass, of a 50 Hz display unless told otherwise.
+		function s.pass(draws, dt)
+			local c = s.env.CivvisSolo
+			c.draws, c.time = c.draws + draws, c.time + draws * (dt or 0.02)
+		end
 		s.q.unitOrderAt = 100
 		s.q.noteOrder()
 		return s
@@ -452,7 +457,7 @@ do
 	local s = solo({ Hotseat = true, SoloSeat = true })
 	assert(s.q.carriedOut() == false, "the core has not taken the orders up yet")
 	assert(s.q.unitsSettling(6, 100.001) == true, "nor may the turn end in the same breath")
-	s.env.CivvisSolo.beats = 8
+	s.pass(1)
 	s.busy = true
 	assert(s.q.carriedOut() == false and s.q.unitsSettling(6, 100.03) == true, "a busy core still holds")
 	s.busy, s.talking = false, true
@@ -461,11 +466,11 @@ do
 	assert(s.q.carriedOut() == true and s.q.early == true, "a queued order gets one early look")
 	s.q.early = nil
 	assert(s.q.carriedOut() == false and s.q.early == nil, "...and keeps the usual pace after it")
-	s.env.CivvisSolo.beats = 12
+	s.pass(4)
 	assert(s.q.carriedOut() == false, "on every later draw too")
 	s.q.noteOrder()
 	assert(s.q.carriedOut() == false, "a follow-up has gone out: not in its own draw")
-	s.env.CivvisSolo.beats, s.busy = 13, true
+	s.pass(1); s.busy = true
 	assert(s.q.carriedOut() == false and s.q.early == nil, "nor while the core is busy with it")
 	s.busy = false
 	assert(s.q.carriedOut() == true and s.q.early == true, "then it brings an early look of its own")
@@ -483,15 +488,24 @@ do
 	s.env.ExposedMembers.CivvisSoloOpen.polling = nil
 	s.awaiting.done = true
 	s.q.noteOrder()
-	s.env.CivvisSolo.beats = 14
+	s.pass(1)
 	assert(s.q.carriedOut() == false, "that peek may be of the same draw")
-	s.env.CivvisSolo.beats = 15
+	s.pass(1)
 	assert(s.q.carriedOut() == true, "the one after is not")
 	s.env.UI.IsGameCoreBusy = function() error("no such question") end
 	s.awaiting.carriedOut = nil
 	assert(s.q.carriedOut() == false, "a core that cannot be asked counts as busy")
+	-- A quick display: the next draw, but never sooner than 15 ms after the order.
+	for _, case in ipairs({ { 1/60, 1 }, { 1/100, 2 }, { 1/120, 2 }, { 1/144, 3 }, { 1/20, 1 } }) do
+		local q = solo({ Hotseat = true, SoloSeat = true })
+		for n = 1, case[2] do
+			assert(q.q.carriedOut() == false, "too soon at " .. 1 / case[1] .. " Hz, draw " .. n)
+			q.pass(1, case[1])
+		end
+		assert(q.q.carriedOut() == true, "too late at " .. 1 / case[1] .. " Hz")
+	end
 	local h = solo({ Hotseat = true })
-	h.env.CivvisSolo.beats = 20
+	h.pass(13)
 	h.queued = 1
 	assert(h.q.carriedOut() == false and h.q.early == nil, "no early look in a Hot Seat game")
 	h.queued = 0

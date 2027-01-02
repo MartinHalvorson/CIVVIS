@@ -348,7 +348,7 @@ local function game(refuse, set, X0)
 			Notice = { SetHide = function(_, hide) g.notice = not hide and g.text or nil end } },
 		LuaEvents = { PlotInfo_ShowYieldIcons = event(hooks.icons), PlotInfo_HideYieldIcons = event(hooks.iconsOff),
 			CivvisControlPeek = setmetatable({ Add = function(f) hooks.peek[#hooks.peek + 1] = f end },
-			{ __call = function() fire(hooks.peek) end }), CivvisControlPulse = function() end },
+			{ __call = function(_, ...) fire(hooks.peek, ...) end }), CivvisControlPulse = function() end },
 	}
 	-- The tests of the switch of the local player ask for it.
 	X.CivvisSoloSwitch = set and set.changes and not set.quiet or nil
@@ -928,21 +928,24 @@ for _, mode in ipairs({"pair", "publish", "frame", "early", "new", "refresh", "m
 end
 
 -- A suspended map read gets a poll every draw, including on a
--- 120 Hz display. Once finished, ordinary polls keep their cadence.
+-- 120 Hz display. Once finished, ordinary polls keep their cadence,
+-- and the draws between them get a glance, which says that it is one.
 do
 	local h = game(0, {embedded=true, lineup="site", changes=true, quiet=true})
 	fire(h.hooks.loaded); h.toFirst()
-	local polls, open = 0, h.X.CivvisSoloOpen
-	h.hooks.peek[#h.hooks.peek+1] = function()
-		assert(open.polling and not open.readSlice)
-		open.readSlice, polls = 100, polls + 1
+	local polls, glances, open = 0, 0, h.X.CivvisSoloOpen
+	h.hooks.peek[#h.hooks.peek+1] = function(dt, glance)
+		assert(open.polling and not open.readSlice and dt == 1/120)
+		open.readSlice = 100
+		if glance then glances = glances + 1 else polls = polls + 1 end
 	end
 	open.reading = true
 	for _ = 1, 6 do h.frame(1/120) end
-	assert(polls == 6 and not open.polling and not open.readSlice, "map scan skipped a draw or retained the deadline")
+	assert(polls == 6 and glances == 0 and not open.polling and not open.readSlice, "map scan skipped a draw or retained the deadline")
 	open.reading = nil
 	for _ = 1, 6 do h.frame(1/120) end
 	assert(polls == 8, "ordinary polls accelerated")
+	assert(glances == 4 and not open.polling and not open.readSlice, "a draw without a look at Civ VI")
 end
 
 -- Rivals end their turns without the local player ever changing: every
