@@ -3683,6 +3683,7 @@ const UNIT_KEYS: FieldCheck = fields![
 
 const PUBLIC_STATS_KEYS: FieldCheck = fields![
     "city_count",
+    "listed_cities",
     "population",
     "food",
     "production",
