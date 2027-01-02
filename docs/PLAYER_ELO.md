@@ -36,6 +36,13 @@ rival, add the level's difference from Prince to its reference. This extrapolate
 the effect of bonuses. The board forecast already includes control, so it
 continues to receive only the handicap and the control flag.
 
+A rival counts as CIVVIS's only when the engine plays it. In Hot Seat, online, or
+when the engine could not load, Civ VI's own AI plays it with CIVVIS priorities, and
+the handicap alone rates it. An engine that stops during a game leaves the rating
+of the rivals it played. A start after the Ancient era has no benchmark for the
+empire. The estimate then starts from the rivals' handicap, so that a loss alone
+cannot read as strength.
+
 ## From a position to a rating
 
 1. Compare the empire with unbonused seats at the same turn and table size.
@@ -52,7 +59,8 @@ continues to receive only the handicap and the control flag.
    missing board values. Weight this forecast by the fraction of living rivals
    met and give the remaining weight to the surviving seats' ratings. Meeting
    one struggling neighbour gives little evidence about four unseen rivals.
-   An observable expedition in flight keeps its arrival forecast.
+   An observable expedition in flight counts by its arrival in both parts, so a
+   rival's launch never raises the rating.
 4. Apply the existing win and placement adjustments to that expectation. A win
    earns at least the strongest rival's rating. A defeat cannot improve the
    starting estimate. If teams or unknown handicaps prevent a reliable comparison,

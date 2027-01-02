@@ -301,7 +301,9 @@ function reading(seats, turn, result, factor)
         rival.rating = rival.elo + (rival.plays and controller - ladder[4] or 0)
         best = math.max(best, rival.rating)
         field = field + math.exp(rival.rating / perLogit)
-        level = level + rival.rating / (#seats - 1)
+        -- Nothing is known of an empire in a late start. Take it for one at
+        -- its rivals' difficulty, not for as good as CIVVIS: it may have lost.
+        level = level + rival.elo / (#seats - 1)
         if rival.alive then
             alive = alive + 1
             if rival.met then faced = faced + 1 end
@@ -321,12 +323,13 @@ function reading(seats, turn, result, factor)
     if me.told and faced > 0 then
         -- One besieged neighbour says little about the rest of the field.
         -- Fall back on the remaining seats' own ratings in proportion to how
-        -- many are unknown. A visible expedition has its own clock.
+        -- many are unknown. A visible expedition counts in both: seeing one
+        -- does not reveal anything about the unknown seats.
         local due = arriving(seats, factor or 1)
-        local ramp = due and 1 or faced / alive * math.min(1, math.max(0, (turn - 1) / model.ramp))
+        local ramp = faced / alive * math.min(1, math.max(0, (turn - 1) / model.ramp))
         me.elo = playsLike(me.told, turn)
-        chance = ramp * chances(worth(seats, model.win, turn), due) + (1 - ramp) * chance
-        stands = ramp * ahead(worth(seats, model.order, turn), due) + (1 - ramp) * stands
+        chance = ramp * chances(worth(seats, model.win, turn), due) + (1 - ramp) * chances(flat, due)
+        stands = ramp * ahead(worth(seats, model.order, turn), due) + (1 - ramp) * ahead(scaled, due)
     end
     if result ~= nil then
         chance, stands = result and 1 or 0, result and 1 or 0
@@ -457,8 +460,10 @@ local function seated(player, winner, told)
             if not bonusNames[level] then return end
             level = math.max(4, math.min(8, level))
             low, high = math.min(low, level), math.max(high, level)
-            -- CIVVIS plays to win as a person does. Civ VI's own AI does not.
-            local seat = {alive=other:IsAlive(), elo=ladder[level], won=winner == team, plays=civvisSeat(id) or appSeat(id)}
+            -- CIVVIS plays to win as a person does. Civ VI's own AI does not,
+            -- nor does it with our priorities: in Hot Seat, online, or when
+            -- the engine could not load.
+            local seat = {alive=other:IsAlive(), elo=ladder[level], won=winner == team, plays=appSeat(id)}
             seat.met = seat.alive and read(diplo, "HasMet", false, id) == true
             if told and seat.met then
                 seat.told = figures(other)
@@ -551,9 +556,11 @@ function elo.page(id, winner, defeated)
         or "A win makes it " .. rounded(win) .. ", a loss from here " .. rounded(loss) .. "."
     page[3] = comparison(page.rating) .. " " .. stakes .. " " .. strongest(page)
     if seats then
+        -- The list of seats left to Civ VI goes away once the engine stops.
+        local running = ExposedMembers and type(ExposedMembers.CivvisAiFixRest) == "string"
         local controlled, living = 0, 0
         for i = 2, #seats do
-            if seats[i].plays then controlled = controlled + 1 end
+            if running and seats[i].plays then controlled = controlled + 1 end
             if seats[i].alive then living = living + 1 end
         end
         page.detail = "CIVVIS controls " .. controlled .. " of " .. (#seats - 1) .. " opponents. "
