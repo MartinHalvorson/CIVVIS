@@ -378,7 +378,7 @@ fn whoever_is_playing_watches_no_other_civilization() {
     load_uploaded(&mut mirror, &frame).unwrap();
     assert_eq!(mirror.state()["own_seat_only"], true);
     refused(&mut mirror);
-    load_uploaded(&mut mirror, &json!({"game": game, "mirror_player": 0})).unwrap();
+    load_uploaded(&mut mirror, json!({"game": game, "mirror_player": 0})).unwrap();
     allowed(&mut mirror);
 
     // A world nobody plays is watched from anywhere.
