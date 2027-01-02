@@ -970,6 +970,23 @@ impl Game {
                         .map(|what| (what.to_string(), *paid))
                 })
                 .collect::<std::collections::BTreeMap<String, i64>>(),
+            // City-states by type: how many live, the seat's envoys there, and how many it leads.
+            "envoys": self
+                .players
+                .iter()
+                .filter(|p| p.alive && p.is_city_state())
+                .fold(
+                    std::collections::BTreeMap::<String, [i64; 3]>::new(),
+                    |mut by_type, minor| {
+                        let entry = by_type
+                            .entry(self.cs_type(&minor.civ).to_string())
+                            .or_default();
+                        entry[0] += 1;
+                        entry[1] += self.envoys_at(pid, minor.id);
+                        entry[2] += i64::from(self.suzerain_of(minor.id) == Some(pid));
+                        by_type
+                    },
+                ),
             "stage_bonus": (1..=4)
                 .map(|level| {
                     (0..=2)
