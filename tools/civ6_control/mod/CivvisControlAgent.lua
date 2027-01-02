@@ -39229,6 +39229,7 @@ CivvisFrames.observe = function(player, pid, turn, asking)
 	-- opening board. On re-entry consume its count exactly once,
 	-- including zero, before deciding whether to ask for more orders.
 	if cfg.SoloEmbedded == true then
+		if CivvisSolo.titlesSpent then CivvisSolo.titlesSpent(player, turn); end
 		-- Ground that was known opens no look: a unit went by. New ground does, and
 		-- so does something of our own that this turn's last board did not have.
 		local late = turn >= CivvisFrames.GROUND_LOOKS_TO;
