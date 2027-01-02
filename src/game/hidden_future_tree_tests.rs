@@ -114,16 +114,17 @@ fn a_shown_node_waits_for_every_parent_to_be_shown() {
 
 #[test]
 fn a_hidden_node_carries_the_seats_guess_and_a_shown_one_the_draw() {
-    // A game whose guess for some hidden node differs from the draw, so the
-    // test cannot pass on the draw alone.
+    // A game whose guess for some hidden node differs from the draw in its
+    // parents and its column, so the test cannot pass on the draw alone.
     let g = (880_100..880_400)
         .map(at_the_future_era)
         .find(|g| {
             let guess = g.rules.with_guessed_future_techs(guess_seed(g.seed, 0));
-            let (shown, _) = g.shown_research_tree(0);
             randomized(g).iter().any(|name| {
-                !shown.contains_key(name)
-                    && guess.techs[name].requires != g.rules.techs[name].requires
+                let (guess, drawn) = (&guess.techs[name], &g.rules.techs[name]);
+                !g.shows_technology(0, name)
+                    && guess.requires != drawn.requires
+                    && guess.cost != drawn.cost
             })
         })
         .expect("a game whose guess differs from its draw");
@@ -140,7 +141,13 @@ fn a_hidden_node_carries_the_seats_guess_and_a_shown_one_the_draw() {
             assert!(!view.host_research_prerequisites_revealed(name));
             assert_eq!(planned.requires, guess.techs[&name].requires, "{name}");
         }
-        assert_eq!(planned.cost, g.rules.techs[&name].cost, "{name}");
+        // Civilization VI prices what it shows, and nothing else.
+        let priced = if g.shows_technology(0, &name) {
+            &g.rules
+        } else {
+            &guess
+        };
+        assert_eq!(planned.cost, priced.techs[&name].cost, "{name}");
     }
     assert_eq!(view.host_research_eligibility[&0], can);
     // The authoritative board keeps its draw.

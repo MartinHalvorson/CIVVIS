@@ -5071,13 +5071,13 @@ impl RuleSheet {
 
 impl Rules {
     /// The future technology tree a seat guesses before Civilization VI shows
-    /// it: the randomized technologies' prerequisites drawn again from
-    /// `seed`, with every cost and every fixed technology unchanged.
+    /// it: the randomized technologies' prerequisites and prices drawn again from
+    /// `seed`, with every fixed technology unchanged.
     ///
     /// The live mirror is built on its own seed. On the live board, every
     /// node the host has not revealed carries the mirror's own draw
-    /// (`Game::set_host_research_prerequisites`), and the host's quotes give
-    /// every node's real cost. A simulated seat's view plans on this guess
+    /// (`Game::set_host_research_prerequisites`), and the host quotes only the
+    /// nodes it has revealed. A simulated seat's view plans on this guess
     /// the same way (`Game::plan_on_the_shown_research_tree`).
     pub fn with_guessed_future_techs(&self, seed: u64) -> Rules {
         let mut rules = self.sheet.clone();
@@ -5094,6 +5094,7 @@ impl Rules {
         for (name, entry) in layout {
             if let Some(spec) = rules.techs.get_mut(name) {
                 spec.requires = entry.requires;
+                spec.cost = entry.cost;
             }
         }
         rules.index_tech_ancestors();

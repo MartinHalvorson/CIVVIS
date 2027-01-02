@@ -10269,7 +10269,16 @@ CivvisMenus.treeVisibility = function(manager, method)
 	end
 end
 
--- An unreadable shuffled node cannot be named by its price or boost.
+-- TechTree.lua:1247: a technology tree with no IsTechRevealed hides nothing. A
+-- shuffled tree hides everything it cannot answer for.
+CivvisMenus.techVisibility = function(techs, shuffled)
+	if not shuffled and try(function() return techs.IsTechRevealed == nil end) then
+		return function() return true; end
+	end
+	return CivvisMenus.treeVisibility(techs, "IsTechRevealed");
+end
+
+-- An unreadable hidden node cannot be named by its price or boost.
 CivvisMenus.shown = function(visible, index)
 	local ok, answer = pcall(visible, index);
 	return ok and answer == true;
@@ -10277,16 +10286,14 @@ end
 
 -- TechTree.lua:1112/1114 reads these for every node, including locked and
 -- non-current technologies. The host progress already includes earned boosts.
--- Under Tech & Civic Shuffle (`GAMEMODE_TREE_RANDOMIZER` /
--- `CAPABILITY_TREE_RANDOMIZER`), never export unrevealed nodes
--- (`TechTree.lua:1248`, `IsTechRevealed == false`) so hidden shuffled costs
--- cannot leak through the state snapshot.
+-- Never quote an unrevealed node (`TechTree.lua:1248`, `IsTechRevealed ==
+-- false`), in any game. The tree shows it without its name, and the
+-- Civilopedia gives the database's cost, not the one this game drew. The drawn
+-- cost says which column of the future era a hidden technology sits in.
 CivvisMenus.research_quote = function(techs, row, visible)
 	if techs == nil then return nil; end
-	if visible == nil and CivvisMenus.treeShuffled() then
-		visible = CivvisMenus.treeVisibility(techs, "IsTechRevealed");
-	end
-	if visible and not CivvisMenus.shown(visible, row.Index) then return nil; end
+	visible = visible or CivvisMenus.techVisibility(techs, CivvisMenus.treeShuffled());
+	if not CivvisMenus.shown(visible, row.Index) then return nil; end
 	local quote = try(function()
 		return { t = row.TechnologyType,
 			c = techs:GetResearchCost(row.Index),
@@ -14787,7 +14794,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 	CivvisExportClock.mark("minors");
 	local ptechs = try(function() return player:GetTechs(); end);
 	local shuffle = CivvisMenus.treeShuffled();
-	local techVisible = shuffle and CivvisMenus.treeVisibility(ptechs, "IsTechRevealed");
+	local techVisible = ptechs and CivvisMenus.techVisibility(ptechs, shuffle);
 	if ptechs ~= nil then
 		local completed = CivvisMenus.nodeReader(ptechs, "HasTech");
 		local boosted = CivvisMenus.nodeReader(ptechs, "HasBoostBeenTriggered");
