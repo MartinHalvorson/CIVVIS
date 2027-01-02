@@ -123,7 +123,6 @@ local function foundPantheon(player, lane)
     end
     local function add(what) count[what] = (count[what] or 0) + 1 end
     local sight = PlayersVisibility and PlayersVisibility[id]
-    local resources = player.GetResources and player:GetResources()
     local range = math.max(3, tonumber(GlobalParameters and GlobalParameters.CITY_MAX_BUY_PLOT_RANGE) or 3)
     for _, city in player:GetCities():Members() do
         for dx = -range, range do
@@ -149,8 +148,7 @@ local function foundPantheon(player, lane)
                     local reveal = kind and kind.PrereqTech and GameInfo.Technologies and GameInfo.Technologies[kind.PrereqTech]
                     local civic = kind and kind.PrereqCivic and GameInfo.Civics and GameInfo.Civics[kind.PrereqCivic]
                     local culture = civic and player.GetCulture and player:GetCulture()
-                    local visibleRes = not (resources and resources.IsResourceVisible) or (kind and resources:IsResourceVisible(kind.Hash) == true)
-                    if kind and visibleRes and (not reveal or player:GetTechs():HasTech(reveal.Index))
+                    if kind and (not reveal or player:GetTechs():HasTech(reveal.Index))
                             and (not civic or not (culture and culture.HasCivic) or culture:HasCivic(civic.Index)) then
                         for improvement in pairs(works[kind.ResourceType] or {}) do add(improvement) end
                         if kind.ResourceClassType == "RESOURCECLASS_STRATEGIC" then add("strategic") end

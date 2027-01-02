@@ -221,8 +221,6 @@ end
 local function knownLandResource(id, techs, index)
     local kind = GameInfo.Resources[index]
     if not kind then return nil end
-    local resources = Players[id] and Players[id].GetResources and Players[id]:GetResources()
-    if resources and resources.IsResourceVisible and not resources:IsResourceVisible(kind.Hash) then return nil end
     local reveal = kind.PrereqTech and GameInfo.Technologies[kind.PrereqTech]
     if kind.PrereqTech and (not reveal or not techs:HasTech(reveal.Index)) then return nil end
     if kind.PrereqCivic then
