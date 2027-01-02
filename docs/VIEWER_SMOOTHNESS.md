@@ -6567,8 +6567,8 @@ game, ms:
 
 | | played ahead, each game | not, each game |
 |---|---:|---:|
-| from ending the turn to the new one drawn | 190, 227 | 443, 656, 451 |
-| a unit's move | 84, 105 | 87, 132, 91 |
+| from ending the turn to the new one drawn | 190, 227, 214 | 443, 656, 451 |
+| a unit's move | 84, 105, 100 | 87, 132, 91 |
 
 One game differs from the next by more than the two kinds do in a unit's move: no
 cost of it shows there. Games in which the turns without it had waited four
