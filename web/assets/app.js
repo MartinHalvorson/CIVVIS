@@ -38482,7 +38482,7 @@ function drawTurnButton() {
   button.title = next ? next.detail : settlerAsleepWithNoCity() ? "You have no city yet, and your Settler is asleep." : "Everything is settled. End your turn.";
   // Nothing is left to order: the browser build plays the rivals' turn on a copy
   // of its engine meanwhile (`beta/shim.js`, "the next turn, played ahead").
-  if (!next) window.civvisTurnReady?.(orderBody({action: {type: "end_turn"}}));
+  if (!next) window.civvisTurnReady?.(orderBody({action: {type: "end_turn"}}), "/action", handOnMap);
 }
 
 // ---------------------------------------------------------- action corner
@@ -39842,6 +39842,7 @@ const MAX_SPINNING_PAINT_SHARE = .75;
 const HAND_TURN_WAIT = 6, HAND_TURN_WAIT_MS = 1000, HAND_ON_CAMERA_MS = 150;
 let cameraHandAt = -Infinity, turnGivesWayUntil = 0;
 function handOnCamera(now) { return now - cameraHandAt < HAND_ON_CAMERA_MS; }
+function handOnMap(now) { return handOnCamera(now) || now - handDragAt < HAND_ON_CAMERA_MS; }
 function animationPaintInterval(now, spinning, gpuOverlay = false) {
   if (!gpuOverlay && handOnCamera(now)) return 0;
   // Do not miss alternate refreshes because rAF arrives a fraction earlier

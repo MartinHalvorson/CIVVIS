@@ -276,6 +276,11 @@ const NO_CITY_LIMIT_V2_CULTURE_CLOSURE_STD_TURNS: u32 = 24;
 /// Minimum Culture Victory tourist target before the 80% closure cap applies.
 const NO_CITY_LIMIT_V2_MIN_CULTURE_TARGET: i64 = 15;
 
+/// Emperor's place on `Game::seat_cheat_level` (2 of 6, matching
+/// `adaptive_early_victory::LAUNCH_BONUS_LEVEL`): seats explicitly granted
+/// Emperor+ handicap bonuses retain version 1's pre-target wide expansion.
+pub(crate) const NO_CITY_LIMIT_V2_BONUS_CHEAT_LEVEL: usize = 2;
+
 /// The lifted settlement target, with the turn it was noted on, and the
 /// count of free seats behind it with the board that count was taken on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -283,6 +288,7 @@ pub(crate) struct NoCityLimitTarget {
     pub(crate) turn: u32,
     pub(crate) wanted: usize,
     pub(crate) cities: usize,
+    pub(crate) v2_fair: bool,
     counted_turn: u32,
     counted_held: usize,
     counted_walkers: usize,
@@ -365,7 +371,7 @@ impl AdvancedAi {
     /// Standard 6-player tables) capped by met rivals' public Space and
     /// Tourism closure clocks under `no-city-limit-2`.
     pub(super) fn no_city_limit_expected_end_turn(&self, g: &Game, pid: usize) -> f64 {
-        if !self.no_city_limit_2 {
+        if !self.v2_no_city_limit_for(g, pid) {
             return f64::from(g.max_turns) * NO_CITY_LIMIT_EXPECTED_END_SHARE;
         }
         let majors = g.players.iter().filter(|p| p.is_major()).count();
@@ -501,10 +507,10 @@ impl AdvancedAi {
     /// `cid`'s own Settler cost and production multiplier so an Ancestral Hall
     /// city's discount never leaks to unboosted cities under `no-city-limit-2`.
     pub(super) fn no_city_limit_city_pay_floor(&self, g: &Game, pid: usize, cid: u32) -> f64 {
-        if self.no_city_limit {
+        if self.v1_no_city_limit_for(g, pid) {
             return self.no_city_limit_pay_floor(g, pid);
         }
-        if !self.no_city_limit_2 {
+        if !self.v2_no_city_limit_for(g, pid) {
             return 0.0;
         }
         self.no_city_limit_city_pay_floor_with_drag(g, pid, cid, 0.0)
@@ -520,10 +526,10 @@ impl AdvancedAi {
         cid: u32,
         site: Pos,
     ) -> f64 {
-        if self.no_city_limit {
+        if self.v1_no_city_limit_for(g, pid) {
             return self.no_city_limit_pay_floor(g, pid);
         }
-        if !self.no_city_limit_2 {
+        if !self.v2_no_city_limit_for(g, pid) {
             return 0.0;
         }
         let drag = if Self::no_city_limit_amenity_strained(g, pid)
@@ -540,7 +546,7 @@ impl AdvancedAi {
     /// trains: its cost, after the city's Settler modifiers, where it is
     /// cheapest. Zero with the gene family off.
     pub(super) fn no_city_limit_pay_floor(&self, g: &Game, pid: usize) -> f64 {
-        if self.no_city_limit_2 {
+        if self.v2_no_city_limit_for(g, pid) {
             return g
                 .player_city_ids(pid)
                 .into_iter()
@@ -548,7 +554,7 @@ impl AdvancedAi {
                 .min_by(|a, b| a.total_cmp(b))
                 .unwrap_or(f64::INFINITY);
         }
-        if !self.no_city_limit {
+        if !self.v1_no_city_limit_for(g, pid) {
             return 0.0;
         }
         let settler = Self::early_settler_item();
@@ -574,6 +580,27 @@ impl AdvancedAi {
     #[inline]
     pub(super) fn any_no_city_limit(&self) -> bool {
         self.no_city_limit || self.no_city_limit_2
+    }
+
+    /// Whether `pid` plays version 1's wide expansion curve on this board:
+    /// either `no-city-limit` is on, or `no-city-limit-2` is on for a seat
+    /// explicitly granted Emperor+ handicap bonuses (`seat_cheat_level >= 2`).
+    #[inline]
+    pub(super) fn v1_no_city_limit_for(&self, g: &Game, pid: usize) -> bool {
+        self.no_city_limit
+            || (self.no_city_limit_2
+                && g.seat_cheat_level(pid)
+                    .is_some_and(|level| level >= NO_CITY_LIMIT_V2_BONUS_CHEAT_LEVEL))
+    }
+
+    /// Whether `pid` plays `no-city-limit-2`'s fair-play post-target payback
+    /// discipline (`seat_cheat_level < 2` or `None`).
+    #[inline]
+    pub(super) fn v2_no_city_limit_for(&self, g: &Game, pid: usize) -> bool {
+        self.no_city_limit_2
+            && !g
+                .seat_cheat_level(pid)
+                .is_some_and(|level| level >= NO_CITY_LIMIT_V2_BONUS_CHEAT_LEVEL)
     }
 
     /// Whether this agent settles by the payback test: every seat it can
@@ -617,7 +644,7 @@ impl AdvancedAi {
         strategy: GrandStrategy,
         threatened_city: Option<u32>,
     ) -> bool {
-        self.no_city_limit_2
+        self.v2_no_city_limit_for(g, pid)
             && (strategy == GrandStrategy::Recovery
                 || threatened_city.is_some()
                 || Self::no_city_limit_2_outgunned_war(g, pid))
@@ -693,7 +720,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> bool {
-        if !self.no_city_limit_2 {
+        if !self.v2_no_city_limit_for(g, pid) {
             return false;
         }
         let (walkers, queued) = Self::early_settler_census(g, pid);
@@ -727,11 +754,11 @@ impl AdvancedAi {
     /// above it), `None` with the gene family off or while v2 is still below
     /// `desired_cities`.
     pub(super) fn no_city_limit_width(&self, g: &Game, pid: usize) -> Option<usize> {
-        if self.no_city_limit {
+        if self.v1_no_city_limit_for(g, pid) {
             let cities = g.player_city_ids(pid).len();
             let soldiers = self.counts(g, pid).military;
             Some(Self::no_city_limit_width_for(cities, soldiers))
-        } else if self.no_city_limit_2 {
+        } else if self.v2_no_city_limit_for(g, pid) {
             let noted = self.no_city_limit_target.get();
             let (walkers, queued) = Self::early_settler_census(g, pid);
             let cities = g.player_city_ids(pid).len();
@@ -765,11 +792,13 @@ impl AdvancedAi {
         if !self.any_no_city_limit() {
             return;
         }
+        let v2_fair = self.v2_no_city_limit_for(g, pid);
         let last = self.no_city_limit_target.get();
         let mut noted = NoCityLimitTarget {
             turn: g.turn,
             wanted,
             cities: 0,
+            v2_fair,
             ..last
         };
         if self.base.minor
@@ -783,7 +812,7 @@ impl AdvancedAi {
             return;
         }
         let (walkers, queued) = Self::early_settler_census(g, pid);
-        if self.no_city_limit_2
+        if v2_fair
             && (cities.len() + walkers + queued < wanted
                 || self.no_city_limit_2_paused(g, pid, strategy, threatened_city))
         {
@@ -791,11 +820,12 @@ impl AdvancedAi {
                 turn: g.turn,
                 wanted,
                 cities: 0,
+                v2_fair,
                 ..NoCityLimitTarget::default()
             });
             return;
         }
-        let (end_tenth, strained) = if self.no_city_limit_2 {
+        let (end_tenth, strained) = if v2_fair {
             (
                 (self.no_city_limit_expected_end_turn(g, pid) * 10.0).round() as u32,
                 Self::no_city_limit_amenity_strained(g, pid),
@@ -810,6 +840,7 @@ impl AdvancedAi {
         let fresh = last.counted_turn > 0
             && g.turn >= last.counted_turn
             && g.turn < last.counted_turn + NO_CITY_LIMIT_RECOUNT_TURNS
+            && last.v2_fair == v2_fair
             && last.counted_held == cities.len()
             && last.counted_walkers == walkers
             && last.counted_end_tenth == end_tenth
@@ -821,7 +852,7 @@ impl AdvancedAi {
             let floor = pay_floor.max(gate_floor);
             let (free, best) = if !floor.is_finite() {
                 (0, None)
-            } else if self.no_city_limit_2 {
+            } else if v2_fair {
                 self.no_city_limit_free_seats_v2(g, pid, cities, gate_floor, strained, walkers)
             } else {
                 let origins: Vec<Pos> = cities.iter().map(|cid| g.cities[cid].pos).collect();
@@ -837,7 +868,7 @@ impl AdvancedAi {
         }
         let free = noted.free;
         let lifted = wanted.max(cities.len() + walkers + free);
-        noted.cities = if self.no_city_limit_2 && lifted <= wanted {
+        noted.cities = if v2_fair && lifted <= wanted {
             0
         } else {
             lifted
@@ -851,7 +882,7 @@ impl AdvancedAi {
                 let best = best.map_or(String::new(), |(site, worth)| {
                     format!(", the best {site:?} worth {worth:.1}")
                 });
-                if self.no_city_limit_2 {
+                if v2_fair {
                     think!(self.journal(), Expansion, Detail,
                         "No city limit v2: {lifted} cities pay";
                         "no-city-limit-2: {} cities and {walkers} walking against {wanted} planned; \
@@ -1122,7 +1153,7 @@ impl AdvancedAi {
         let noted = self.no_city_limit_target.get();
         if self.any_no_city_limit()
             && noted.turn == plan.assessed_turn
-            && !(self.no_city_limit_2
+            && !(noted.v2_fair
                 && (plan.strategy == GrandStrategy::Recovery || plan.threatened_city.is_some()))
         {
             plan.desired_cities.max(noted.cities)

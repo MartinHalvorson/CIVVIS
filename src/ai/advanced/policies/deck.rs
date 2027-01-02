@@ -317,6 +317,7 @@ impl AdvancedAi {
         self.measure_the_legacy(g, &now, &mut deck);
         self.drop_cards_that_no_longer_suit(g, &now, &deck);
         self.seat_the_wanted(g, &now, &mut deck);
+        self.seat_what_earns_more(g, &now, &deck);
     }
 
     // A successor card removes its predecessor from the policy menu.  An

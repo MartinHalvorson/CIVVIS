@@ -1341,7 +1341,7 @@ async function debugStep() {
     // Who steps once steps again: the browser build plays that turn on a copy of
     // its engine meanwhile (`beta/shim.js`, "the next turn, played ahead").
     if (window.civvisTurnReady && stepped && DEBUG_PANE === null && debuggerView() && !gameFinished(state))
-      window.civvisTurnReady(JSON.stringify({op: "step", strategy: debugStrategy()}), "/debug");
+      window.civvisTurnReady(JSON.stringify({op: "step", strategy: debugStrategy()}), "/debug", handOnMap);
   }
 }
 // One action of the agent's turn in a few words, and where on the map it was.
