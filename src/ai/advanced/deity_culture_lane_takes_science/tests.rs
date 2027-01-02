@@ -1,6 +1,7 @@
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 use crate::ai::advanced::VictoryTarget;
+use crate::setup::GameSpeed;
 
 #[test]
 fn deity_culture_lane_takes_science_is_opt_in() {
@@ -145,6 +146,7 @@ fn a_culture_seat_at_a_large_league_table_comes_back_to_culture() {
         let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
         for (turn, lane) in [(1, science), (59, science), (60, late), (61, late)] {
             g.turn = turn;
+            ai.open_science_for_culture(&g, 0);
             ai.hand_over_the_deity_culture_lane(&g, 0);
             assert_eq!(ai.victory_target, lane, "{ruleset:?} turn {turn}");
         }
@@ -155,4 +157,146 @@ fn a_culture_seat_at_a_large_league_table_comes_back_to_culture() {
         moonshot.hand_over_the_deity_culture_lane(&g, 0);
         assert_eq!(moonshot.victory_target, science, "a Science seat stays");
     }
+}
+
+fn arena(players: usize) -> Game {
+    let mut g = Game::new_full(players, 60, 40, 936_813, 250, 0, false);
+    g.difficulty = "prince".into();
+    g.game_speed = GameSpeed::Online;
+    g
+}
+
+#[test]
+fn cultureshock_opens_on_science_and_returns_to_culture() {
+    let mut g = arena(6);
+    let (mut ai, _) = crate::strategies::planner_named("tourist").unwrap();
+    assert_eq!(g.turn, 1);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Culture));
+    ai.plan_observed_turn(&mut g.clone(), 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
+    assert!(ai.culture_waits);
+    g.turn = 80;
+    ai.plan_observed_turn(&mut g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Culture));
+    assert!(!ai.culture_waits);
+}
+
+#[test]
+fn the_opening_scales_with_costs_and_only_returns_once() {
+    for (players, speed, back) in [
+        (4, GameSpeed::Online, 80),
+        (5, GameSpeed::Quick, 108),
+        (6, GameSpeed::Standard, 160),
+        (6, GameSpeed::Epic, 240),
+    ] {
+        let mut g = arena(players);
+        g.game_speed = speed;
+        g.max_turns = speed.turn_limit();
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        for turn in [1, 1, back - 1] {
+            g.turn = turn;
+            ai.open_science_for_culture(&g, 0);
+            assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
+        }
+        g.turn = back;
+        ai.open_science_for_culture(&g, 0);
+        assert_eq!(ai.victory_target(), Some(VictoryTarget::Culture));
+        ai.retarget(VictoryTarget::Science);
+        g.turn += 1;
+        ai.open_science_for_culture(&g, 0);
+        assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
+    }
+}
+
+#[test]
+fn the_arena_opening_needs_time_both_races_and_a_solo_seat_on_level_terms() {
+    let stays = |g: &Game| {
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        ai.open_science_for_culture(g, 0);
+        assert_eq!(ai.victory_target(), Some(VictoryTarget::Culture));
+        assert!(!ai.culture_waits);
+    };
+    for seats in [2, 3, 7, 8] {
+        stays(&arena(seats));
+    }
+    let g = arena(6);
+    let excluded: &[fn(&mut Game)] = &[
+        |g| g.turn = 2,
+        |g| g.start_era = 1,
+        |g| g.max_turns = 199,
+        |g| g.victory_conditions.science = false,
+        |g| g.victory_conditions.culture = false,
+        |g| g.difficulty = "king".into(),
+        |g| g.difficulty = "deity".into(),
+        |g| g.base_ruleset = crate::setup::BaseRuleset::Bbg,
+        |g| {
+            g.players[0].team = Some(0);
+            g.players[1].team = Some(0);
+        },
+        |g| {
+            std::sync::Arc::make_mut(&mut g.host_observed).insert((4, 8));
+        },
+    ];
+    for exclude in excluded {
+        let mut other = g.clone();
+        exclude(&mut other);
+        stays(&other);
+    }
+}
+
+#[test]
+fn a_free_seat_a_live_seat_and_an_explicit_counter_keep_their_choices() {
+    let mut g = arena(4);
+    let mut free = AdvancedAi::new();
+    free.enable_adaptive_early_victory();
+    free.plan_observed_turn(&mut g.clone(), 0);
+    assert!(!free.culture_waits);
+    let assigned = AdvancedAi::targeting(VictoryTarget::Culture);
+    let mut live = assigned.clone();
+    live.set_keeps_its_assignment();
+    let mut frozen = assigned.clone();
+    frozen.set_rival_rules_frozen();
+    let mut counter = assigned.clone();
+    counter.retarget_against(VictoryTarget::Culture, 1);
+    let mut chosen = assigned;
+    chosen.chose_its_lane = true;
+    let mut science = AdvancedAi::targeting(VictoryTarget::Science);
+    for turn in [1, 80] {
+        g.turn = turn;
+        for ai in [&mut live, &mut frozen, &mut counter, &mut chosen] {
+            ai.open_science_for_culture(&g, 0);
+            assert_eq!(ai.victory_target(), Some(VictoryTarget::Culture));
+            assert!(!ai.culture_waits);
+        }
+        science.open_science_for_culture(&g, 0);
+        assert_eq!(science.victory_target(), Some(VictoryTarget::Science));
+        assert_eq!(counter.forced_target_player(), Some(1));
+    }
+}
+
+#[test]
+fn changing_plans_during_the_opening_cancels_the_return() {
+    let mut g = arena(4);
+    let mut opening = AdvancedAi::targeting(VictoryTarget::Culture);
+    opening.open_science_for_culture(&g, 0);
+    assert!(opening.culture_waits);
+    let mut urgent = opening.clone();
+    urgent.retarget_against(VictoryTarget::Science, 1);
+    let mut switched = opening.clone();
+    switched.retarget(VictoryTarget::Diplomacy);
+    g.turn = 30;
+    switched.open_science_for_culture(&g, 0);
+    assert!(!switched.culture_waits);
+    switched.retarget(VictoryTarget::Science);
+    g.turn = 80;
+    for ai in [&mut urgent, &mut switched] {
+        ai.open_science_for_culture(&g, 0);
+        assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
+        assert!(!ai.culture_waits);
+    }
+    assert_eq!(urgent.forced_target_player(), Some(1));
+    g.victory_conditions.culture = false;
+    opening.open_science_for_culture(&g, 0);
+    assert_eq!(opening.victory_target(), Some(VictoryTarget::Science));
+    assert!(!opening.culture_waits);
 }
