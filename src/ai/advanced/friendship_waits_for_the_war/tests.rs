@@ -1,13 +1,13 @@
 use super::*;
 
-/// Turns a pact signed now bars a war for, on Online.
-const PACT: u32 = 21;
-/// The first turn of an Online game on which its wars take cities.
-const PAYS: u32 = 120;
+/// The first turn of an Online game it wants a war on: where a race can end the
+/// game, and where only conquest and the count can.
+const FIRST_WAR: u32 = 80;
+const FIRST_WAR_TO_THE_COUNT: u32 = 120;
 
 fn conqueror() -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.plan_wars_around_pacts();
+    ai.conquer_to_the_end();
     ai
 }
 
@@ -49,31 +49,58 @@ fn targets(ai: &AdvancedAi, game: &Game) -> (usize, usize) {
     (order[0], order[1])
 }
 
-#[test]
-fn a_weak_neighbour_is_a_friend_until_a_pact_would_reach_the_war() {
-    let mut game = table([9, 3, 3]);
-    let ai = conqueror();
-    let (first, second) = targets(&ai, &game);
-    game.turn = 60;
-    assert_eq!(game.agreement_end() - game.turn, PACT);
-    assert_eq!(ai.turn_of_the_war(&game, 0, first), Some(f64::from(PAYS)));
-    assert!(!ai.war_comes_before_a_pact_ends(&game, 0, first));
-
-    // The last pact that is over in time, and the first that is not.
-    game.turn = PAYS - PACT;
-    assert!(!ai.war_comes_before_a_pact_ends(&game, 0, first));
-    game.turn += 1;
-    assert!(ai.war_comes_before_a_pact_ends(&game, 0, first));
-    assert!(ai.campaign_bars_pact(&game, 0, first), "nor by their offer");
-
-    // The other waits its turn: one war at a time.
-    assert!(!ai.war_comes_before_a_pact_ends(&game, 0, second));
-    assert!(!ai.campaign_bars_pact(&game, 0, second));
+fn ally(game: &mut Game, a: usize, b: usize) {
+    let ends = game.agreement_end();
+    for (one, other) in [(a, b), (b, a)] {
+        game.players[one].alliances.insert(
+            other,
+            crate::game::AllianceState {
+                kind: "military".to_string(),
+                ends,
+                points: 0.0,
+                level: 1,
+            },
+        );
+    }
 }
 
 #[test]
-fn a_rival_as_strong_as_the_seat_is_worth_a_pact() {
-    let mut game = table([5, 5, 5]);
+fn whom_it_could_beat_today_is_a_friend_only_until_a_pact_would_reach_the_war() {
+    let mut game = table([9, 3, 3]);
+    let ai = conqueror();
+    for (race, first_war) in [(false, FIRST_WAR_TO_THE_COUNT), (true, FIRST_WAR)] {
+        game.victory_conditions.science = race;
+        game.turn = 40;
+        let length = game.agreement_end() - game.turn;
+        for rival in 1..3 {
+            game.turn = 40;
+            let war = ai.earliest_war_on(&game, 0, rival);
+            assert_eq!(war, Some(f64::from(first_war)));
+            // The last pact that is over in time, and the first that is not.
+            game.turn = first_war - length;
+            assert!(!ai.war_comes_before_a_pact_ends(&game, 0, rival));
+            game.turn += 1;
+            assert!(ai.war_comes_before_a_pact_ends(&game, 0, rival));
+            assert!(ai.campaign_bars_pact(&game, 0, rival), "nor by their offer");
+        }
+    }
+}
+
+/// An army that is not large enough yet may be before the pact ends, and then the
+/// next war is on whoever is first in line.
+#[test]
+fn a_rival_its_army_may_outgrow_in_time_is_refused_only_when_next_in_line() {
+    let mut game = table([6, 5, 5]);
+    game.turn = 130;
+    let ai = conqueror();
+    let (first, second) = targets(&ai, &game);
+    assert!(ai.war_comes_before_a_pact_ends(&game, 0, first));
+    assert!(!ai.war_comes_before_a_pact_ends(&game, 0, second));
+}
+
+#[test]
+fn a_rival_too_strong_to_be_beaten_in_time_is_worth_a_pact() {
+    let mut game = table([2, 9, 9]);
     game.turn = 130;
     let ai = conqueror();
     for rival in 1..3 {
@@ -83,7 +110,7 @@ fn a_rival_as_strong_as_the_seat_is_worth_a_pact() {
 
 #[test]
 fn the_next_target_is_let_go_as_the_war_nears_its_end() {
-    let mut game = table([9, 3, 3]);
+    let mut game = table([6, 5, 5]);
     game.turn = 130;
     let mut ai = conqueror();
     let (first, second) = targets(&ai, &game);
@@ -95,31 +122,63 @@ fn the_next_target_is_let_go_as_the_war_nears_its_end() {
     assert!(ai.war_comes_before_a_pact_ends(&game, 0, second));
 }
 
-/// With the other victories open it gives conquest up about turn 120, before its
-/// first war could be over.
+/// The board it decides on names the allies of a rival, and only to who met both.
 #[test]
-fn no_friend_is_refused_for_a_war_it_will_not_be_there_to_fight() {
-    let mut game = table([9, 3, 3]);
-    game.turn = 110;
-    let mut ai = crate::strategies::planner_named("siege").unwrap().0;
-    assert!(ai.stalled_conquest_takes_science);
-    ai.retarget(VictoryTarget::Domination);
-    let (first, _) = targets(&ai, &game);
-    assert_eq!(ai.turn_conquest_is_given_up(&game, 0), None);
-    assert!(ai.war_comes_before_a_pact_ends(&game, 0, first));
+fn a_rivals_allies_count_toward_the_army_it_has_to_beat() {
+    let mut game = table([6, 3, 3]);
+    game.turn = 130;
+    let ai = conqueror();
+    assert!(!ai.allies_outweigh_the_war(&game.player_decision_view(0), 0, 1));
+    ally(&mut game, 1, 2);
+    game.board_written();
+    let view = game.player_decision_view(0);
+    assert_eq!(view.players[1].shown_allies, vec![2]);
+    assert!(view.players[1].alliances.is_empty());
+    assert_eq!(view.allies_who_would_answer(0, 1), BTreeSet::from([2]));
+    assert!(ai.allies_outweigh_the_war(&view, 0, 1));
+    let again = view.player_decision_view(0);
+    assert_eq!(again.players[1].shown_allies, vec![2], "a second look");
 
-    (
-        game.victory_conditions.science,
-        game.victory_conditions.culture,
-    ) = (true, true);
-    let end = ai.turn_conquest_is_given_up(&game, 0).expect("it leaves");
-    assert!(end < PAYS + game.standard_duration(WAR_STANDARD_TURNS));
-    assert!(!ai.war_comes_before_a_pact_ends(&game, 0, first));
+    // A friend of its own stays out of the war, and so does whoever is in it.
+    let mut friend = view.clone();
+    let ends = friend.agreement_end();
+    friend.players[0].friends_until.insert(2, ends);
+    friend.players[2].friends_until.insert(0, ends);
+    assert!(!ai.allies_outweigh_the_war(&friend, 0, 1));
+    let mut at_war = view.clone();
+    at_war.at_war.insert((0, 2));
+    assert!(at_war.allies_who_would_answer(0, 1).is_empty());
 
-    // With a capital of theirs it plays conquest to the end.
-    let taken = game.player_city_ids(first)[0];
-    game.cities.get_mut(&taken).unwrap().owner = 0;
-    assert_eq!(ai.turn_conquest_is_given_up(&game, 0), None);
+    // No other Domination seat holds back.
+    let other = AdvancedAi::targeting(VictoryTarget::Domination);
+    assert!(!other.allies_outweigh_the_war(&view, 0, 1));
+
+    game.players[0].met.remove(&2);
+    game.board_written();
+    let view = game.player_decision_view(0);
+    assert!(view.players[1].shown_allies.is_empty());
+    game.record_contact(0, 2);
+    let view = game.player_decision_view(0);
+    assert_eq!(view.players[1].shown_allies, vec![2], "met since");
+}
+
+/// Every other Domination seat leaves for Science with nothing taken by now.
+#[test]
+fn it_never_hands_conquest_over_with_every_victory_open() {
+    let mut game = table([3, 3, 3]);
+    game.victory_conditions = Default::default();
+    game.turn = 150;
+    let mut siege = crate::strategies::planner_named("siege").unwrap().0;
+    assert!(siege.stalled_conquest_takes_science);
+    siege.retarget(VictoryTarget::Domination);
+    siege.hand_over_a_stalled_conquest(&game, 0);
+    assert_eq!(siege.victory_target, Some(VictoryTarget::Domination));
+
+    let mut other = crate::strategies::planner_named("jack@domination")
+        .unwrap()
+        .0;
+    other.hand_over_a_stalled_conquest(&game, 0);
+    assert_ne!(other.victory_target, Some(VictoryTarget::Domination));
 }
 
 /// An early war somebody else began ends in a friendship if they offer one.
@@ -135,17 +194,16 @@ fn an_attacker_it_did_not_want_to_fight_yet_may_become_a_friend() {
 }
 
 #[test]
-fn nobody_else_plays_it_and_a_conquest_given_up_makes_friends_again() {
+fn nobody_else_plays_it() {
     let mut game = table([9, 3, 3]);
     game.turn = 125;
     let mut ai = conqueror();
-    let (first, _) = targets(&ai, &game);
-    assert!(ai.war_comes_before_a_pact_ends(&game, 0, first));
+    assert!(ai.war_comes_before_a_pact_ends(&game, 0, 1));
     ai.retarget(VictoryTarget::Diplomacy);
-    assert!(!ai.war_comes_before_a_pact_ends(&game, 0, first));
+    assert!(!ai.war_comes_before_a_pact_ends(&game, 0, 1));
 
     let other = AdvancedAi::targeting(VictoryTarget::Domination);
-    assert!(!other.war_comes_before_a_pact_ends(&game, 0, first));
+    assert!(!other.war_comes_before_a_pact_ends(&game, 0, 1));
 }
 
 #[test]
@@ -154,7 +212,7 @@ fn a_rival_it_has_not_met_or_that_is_gone_has_no_date() {
     game.turn = 125;
     let ai = conqueror();
     game.players[1].alive = false;
-    assert_eq!(ai.turn_of_the_war(&game, 0, 1), None);
-    assert_eq!(ai.turn_of_the_war(&game, 0, 0), None);
-    assert!(ai.turn_of_the_war(&game, 0, 2).is_some());
+    assert_eq!(ai.earliest_war_on(&game, 0, 1), None);
+    assert_eq!(ai.earliest_war_on(&game, 0, 0), None);
+    assert!(ai.earliest_war_on(&game, 0, 2).is_some());
 }

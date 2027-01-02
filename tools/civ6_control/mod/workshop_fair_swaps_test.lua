@@ -23,7 +23,7 @@ end
 
 -- `seats[id]`: `has`, how many copies of each luxury; `spare`, Amenities over what each of its four cities needs; `gold`, `income`.
 local function table_(seats, more)
-    local h = {turn = 50, sent = {}, read = 0, firaxis = {}}
+    local h = {turn = 50, sent = {}, read = 0, readBySeat = {}, firaxis = {}}
     for key, value in pairs(more or {}) do h[key] = value end
     local players = {}
     for id, seat in ipairs(seats) do
@@ -40,7 +40,7 @@ local function table_(seats, more)
             GetDiplomacy = constant({HasMet = constant(true), IsAtWarWith = constant(false)}),
             GetStats = constant({GetMilitaryStrength = constant(100), GetTourism = constant(5)}),
             GetTreasury = constant({GetGoldBalance = constant(seat.gold or 300), GetGoldYield = constant(seat.income or 60), GetTotalMaintenance = constant(0)}),
-            GetCities = constant({Members = function() h.read = h.read + 1 return ipairs(cities) end}), GetProperty = constant("jack|swing|1|0")}
+            GetCities = constant({Members = function() h.read = h.read + 1 h.readBySeat[id] = (h.readBySeat[id] or 0) + 1 return ipairs(cities) end}), GetProperty = constant("jack|swing|1|0")}
     end
     local deal
     local env = setmetatable({Players = players, eligible = function(_, id) return true end, inLineup = constant(true), ExposedMembers = {},
@@ -114,46 +114,41 @@ local fine = table_({{has = {}, spare = 9}, {has = {[DYES] = 2}, spare = 1}})
 assert(worse:pays() >= fair, "in unrest: " .. tostring(worse:pays()) .. " against " .. fair)
 assert(fine:ask() == "", "no city would be happier for it")
 
--- Both sides of a fair price gain the same, to the rounding of a Gold a turn.
-local function gains(h, give, get, turnly)
+-- A proposer never reads the partner seat's private city list when pricing an offer.
+assert((short.readBySeat[2] or 0) == 0, "must not read partner seat cities")
+local function proposerGain(h, give, get, turnly)
     local function copies(list)
         local items = {}
         for _, index in ipairs(list) do items[#items+1] = {type = "RESOURCE", class = "luxury", name = names[index], amount = 1, duration = 30} end
         return items
     end
-    local gold = {type = "GOLD", amount = turnly, duration = 30}
-    local function place(seat)
-        return h.price.position({speed = 50, lane = "diplomacy", era = 0, turnsLeft = 200, gold = 300, income = 60, favor = 0, military = 100, tourism = 5,
-            luxuries = seat.luxuries, stock = {}, accrual = {}, fuel = {}, works = {}, room = {}, cap = 50, cities = seat.cities})
-    end
-    local function cities(spare)
-        local list = {}
-        for i = 1, 4 do
-            list[i] = {pop = 8, housing = 8, amenities = 4 + spare, needed = 4, luxury = 1, turns = 0, surplus = 0, percent = 0, loyalty = 3,
-                yields = {production = 12, gold = 9, science = 14, culture = 7, faith = 2}}
-        end
-        return list
-    end
-    local ours = place({luxuries = {RESOURCE_SILK = #give > 0 and 2 or 0}, cities = cities(h.mine)})
-    local theirs = place({luxuries = {RESOURCE_DYES = 2}, cities = cities(h.others)})
-    local a, b = copies(give), copies(get)
-    if turnly > 0 then a[#a+1] = gold end
-    return h.price.net(ours, a, b, theirs), h.price.net(theirs, b, a, ours)
+    local selfPlace = h.price.position({speed = 50, lane = "diplomacy", era = 0, turnsLeft = 200, gold = 300, income = 60, favor = 0, military = 100, tourism = 5,
+        luxuries = {RESOURCE_SILK = #give > 0 and 2 or 0}, stock = {}, accrual = {}, fuel = {}, works = {}, room = {}, cap = 50,
+        cities = (function()
+            local list = {}
+            for i = 1, 4 do
+                list[i] = {pop = 8, housing = 8, amenities = 4 + h.mine, needed = 4, luxury = 1, turns = 0, surplus = 0, percent = 0, loyalty = 3,
+                    yields = {production = 12, gold = 9, science = 14, culture = 7, faith = 2}}
+            end
+            return list
+        end)()})
+    local a = copies(give)
+    if turnly > 0 then a[#a+1] = {type = "GOLD", amount = turnly, duration = 30} end
+    return h.price.net(selfPlace, a, copies(get), {military = 100})
 end
-short.mine, short.others = -1, 1
-local we, they = gains(short, {}, {DYES}, fair)
-assert(we > 5 and they > 5 and math.abs(we - they) <= 20, "we gain " .. we .. ", they " .. they)
+short.mine = -1
+local gain = proposerGain(short, {}, {DYES}, fair)
+assert(gain > 5, "proposer gains " .. gain)
 
--- A swap that brings one of them more is evened out with Gold; between equals it is one for one.
+-- Spare-for-spare swaps open one-for-one whenever the proposer benefits, without
+-- peeking at the partner's private Amenities, and are skipped when the proposer
+-- has no use for the luxury.
 local even = table_({{has = {[SILK] = 2}, spare = -1}, {has = {[DYES] = 2}, spare = -1}})
 assert(even:ask() == "silk for dyes")
-local lopsided = table_({{has = {[SILK] = 2}, spare = -1}, {has = {[DYES] = 2}, spare = 9}})
-local extra = tonumber(lopsided:ask():match("^silk %+ (%d+) gold for dyes$"))
-assert(extra and extra > 0, "the other one has no use for silk: " .. lopsided:ask())
-lopsided.mine, lopsided.others = -1, 9
-we, they = gains(lopsided, {SILK}, {DYES}, extra)
-assert(we > 5 and they > 5, "we gain " .. we .. ", they " .. they)
--- A swap that would do nothing for us is not made.
+assert((even.readBySeat[2] or 0) == 0, "partner cities stay private")
+local partnerHappy = table_({{has = {[SILK] = 2}, spare = -1}, {has = {[DYES] = 2}, spare = 9}})
+assert(partnerHappy:ask() == "silk for dyes")
+assert((partnerHappy.readBySeat[2] or 0) == 0, "partner cities stay private")
 assert(table_({{has = {[SILK] = 2}, spare = 9}, {has = {[DYES] = 2}, spare = -1}}):ask() == "")
 
 -- What it cannot pay a turn it does not offer.

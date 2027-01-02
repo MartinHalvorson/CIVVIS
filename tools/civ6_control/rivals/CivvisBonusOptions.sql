@@ -31,7 +31,7 @@ SELECT * FROM (VALUES
 -- save with an old raise retains the same database and script behavior.
 INSERT INTO DomainValues (Domain, Value, Name, Description, SortIndex)
 SELECT * FROM (VALUES
-  ('CivvisBonusLevels', 'difficulty', 'Match game difficulty', 'Use the normal AI bonuses for your chosen game difficulty. No overrides.', 0),
+  ('CivvisBonusLevels', 'difficulty', 'Match game difficulty', 'No AI bonuses on Settler through Lv 4 (Prince); matches your chosen game difficulty from Lv 5 (King) to Lv 8 (Deity).', 0),
   ('CivvisBonusLevels', 'ai1', 'Lv 1 (Settler)', 'No AI bonuses. Settler, Chieftain and Warlord differ in the help Civ VI gives human players.', 10),
   ('CivvisBonusLevels', 'ai2', 'Lv 2 (Chieftain)', 'No AI bonuses. Settler, Chieftain and Warlord give computer opponents the same start.', 20),
   ('CivvisBonusLevels', 'ai3', 'Lv 3 (Warlord)', 'No AI bonuses. To get Warlord help yourself, also choose Warlord for your own difficulty.', 30),

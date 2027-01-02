@@ -120,11 +120,19 @@ local function enemyNear(player, plot)
     return false
 end
 
--- Another civilian, or anyone else's unit, keeps a Builder off a tile.
+-- Another civilian, or a visible foreign non-Spy unit, keeps a Builder off a tile.
 local function occupied(id, plot)
-    for _, unit in ipairs(Units.GetUnitsInPlotLayerID(plot:GetX(), plot:GetY(), MapLayers.ANY) or {}) do
+    local x, y = plot:GetX(), plot:GetY()
+    local sight = PlayersVisibility and PlayersVisibility[id]
+    local visible = not (sight and sight.IsVisible) or sight:IsVisible(x, y) == true
+    for _, unit in ipairs(Units.GetUnitsInPlotLayerID(x, y, MapLayers.ANY) or {}) do
         local kind = GameInfo.Units[unit:GetType()]
-        if unit:GetOwner() ~= id or not kind or kind.FormationClass == "FORMATION_CLASS_CIVILIAN" then return true end
+        local spy = kind and kind.UnitType == "UNIT_SPY"
+        if unit:GetOwner() == id then
+            if not kind or (kind.FormationClass == "FORMATION_CLASS_CIVILIAN" and not spy) then return true end
+        elseif visible and not spy and (not (sight and sight.IsUnitVisible) or sight:IsUnitVisible(unit) == true) then
+            return true
+        end
     end
     return false
 end
@@ -157,12 +165,11 @@ function nearbyPlots(plot, radius)
     return plots
 end
 
--- A person who sees a Settler walk alone can declare a surprise war and take it in one turn. One did in a test game, after a
--- Warrior had kept beside the Settler for four turns of peace. So Settlers also keep from a person's soldiers, unless a
--- friendship, an alliance or a new treaty rules out that war.
+-- Any major neighbor capable of declaring war can capture an unescorted Settler
+-- in one turn, so human and computer neighbors are treated symmetrically.
 local function mayStrike(diplo, owner)
     local other = Players[owner]
-    return other:IsMajor() and other:IsHuman() and not civvisSeat(owner) and diplo:CanDeclareWarOn(owner)
+    return other ~= nil and other:IsMajor() and diplo:CanDeclareWarOn(owner)
 end
 
 local function meleeCombat(kind)
