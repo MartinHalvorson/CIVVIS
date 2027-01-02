@@ -3342,6 +3342,11 @@ impl AdvancedAi {
         {
             return true;
         }
+        // SiegeTheDay counts the target's allies too. `preferred_war_opening`,
+        // which asks that everywhere else, is not the road taken here.
+        if self.allies_outweigh_the_war(g, pid, target) {
+            return true;
+        }
         // `air-surge-needs-the-edge`: the declaration also needs the edge a
         // staged war needs; short of it the turn's war-opening decision is
         // spent holding. Never with the gene off. See
