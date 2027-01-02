@@ -900,6 +900,18 @@ fn an_opening_recall_leaves_one_shooter_inside_the_exposed_city() {
     assert!(called.contains(&local) && called.contains(&other));
     assert_eq!(g.units[&local].pos, town);
     assert!(g.wdist(g.units[&other].pos, at(10, 10)) <= 1);
+
+    g.turn += 1;
+    refresh(&mut g, local);
+    refresh(&mut g, other);
+    let held = ai.plan_shooters_man_the_capital(&mut g, 0);
+    assert!(held.contains(&local), "keep the post while the party stays");
+    assert_eq!(g.units[&local].pos, town);
+
+    g.turn += 1;
+    refresh(&mut g, local);
+    g.players[1].observed_diplomatic_state.clear();
+    assert!(!ai.plan_shooters_man_the_capital(&mut g, 0).contains(&local));
 }
 
 #[test]

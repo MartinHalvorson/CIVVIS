@@ -505,7 +505,6 @@ impl AdvancedAi {
         let home = reading.home;
         if pid != crate::game::MIRRORED_SEAT
             || reading.war
-            || called.len() < 2
             || reading.engines != 0
             || !Self::early_archers_window_open(g, pid)
         {
@@ -529,12 +528,20 @@ impl AdvancedAi {
         let mut best = None;
         for cid in g.player_city_ids(pid) {
             let post = g.cities[&cid].pos;
-            if post == home
-                || !self.opening_invasion_at(g, pid, cid, reading.owner)
-                || g.unit_ids_at(post)
-                    .iter()
-                    .any(|id| Self::man_soldier(g, &g.units[id]))
+            if post == home || !self.opening_invasion_at(g, pid, cid, reading.owner) {
+                continue;
+            }
+            // The capital never calls a garrison. On the next board, hold
+            // the local shooter here again or a later pass can walk it out
+            // just before war. Release it when the visible threat passes.
+            if let Some(&uid) = g
+                .unit_ids_at(post)
+                .iter()
+                .find(|id| Self::man_soldier(g, &g.units[id]))
             {
+                if self.man_free_shooter(g, pid, uid, post, false) {
+                    return Some((uid, post));
+                }
                 continue;
             }
             for &uid in called {
@@ -923,7 +930,15 @@ impl AdvancedAi {
         for guard in self.man_standing_guards(g, pid, reading.home) {
             self.man_fire(g, pid, guard, &reading);
         }
-        let called = self.shooters_man_called(g, pid, &reading);
+        let mut called = self.shooters_man_called(g, pid, &reading);
+        let relief = self
+            .man_relief_post(g, pid, &reading, &called)
+            .or_else(|| self.opening_relief_post(g, pid, &reading, &called));
+        if let Some((uid, _)) = relief {
+            if !called.contains(&uid) {
+                called.push(uid);
+            }
+        }
         if called.is_empty() {
             return BTreeSet::new();
         }
@@ -939,9 +954,6 @@ impl AdvancedAi {
             reading.engines, reading.soldiers, g.players[reading.owner].civ,
             if reading.war { "at war with us" } else { "at peace" },
             reading.guns.len());
-        let relief = self
-            .man_relief_post(g, pid, &reading, &called)
-            .or_else(|| self.opening_relief_post(g, pid, &reading, &called));
         let covering = if relief.is_none() {
             self.cover_nearby_front(g, pid, &reading, &called)
         } else {
