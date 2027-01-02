@@ -446,8 +446,9 @@ and going there takes about as long as drawing it.
 Room is 480 marks, and in a browser tab also a line on the memory in use
 (1 GB unless the page names another with `room`), because a tab's memory only
 grows. A mark is 0.7 MB in the first 40 turns of a six-seat game and 1.9 MB by
-turn 117. When room runs out the first mark and the newest 60 stay whole (the newest half of the room when that is fewer), and between them
-the oldest turns go first, the odd ones before the even: a very long game
+turn 117. When room runs out the first mark and the newest 60 stay whole (the
+newest half of the room when that is fewer), and between them the oldest turns
+go first, the odd ones before the even: a very long game
 keeps its early turns one in two, then one in four, and so on to one in 64. If
 that is still too many the oldest go, so the room is never exceeded. The first
 turn of each world era stays as the first turn does (`Timeline::thin`), so Era
