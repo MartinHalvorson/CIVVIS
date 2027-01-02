@@ -156,7 +156,8 @@ carried out (`ahead` in `CivvisSoloEmbedded.lua`).
    Governor title, and the next technology in case a Eureka completes the one under
    study, all on the board that the plan leaves. These orders have names of their own (`then_civic`, `then_research`) and are
    carried out only if the civic or technology is done when the turn opens.
-2. When the rival's turn opens, the agent compares what the plan rests on
+2. When the rival's turn opens and its units have their moves back (it looks at every
+   peek, `CivvisBoard.movesAreBack`), the agent compares what the plan rests on
    (`CivvisSolo.foresaw`): war and peace, its units and cities and their health,
    and every enemy within four tiles of them. From turn 75 on, of the enemies only
    your units count: a rival still answers what you do near it. A blow at a plot its

@@ -342,6 +342,15 @@ fn a_chair_at_rhais_rates_starts_an_assault_rarely_and_goes_on() {
         "{sieges} against {expected}"
     );
     assert!(sieges > 3.0 * fresh, "{sieges} against {fresh}");
+    // And so does the Firaxis AI's at Deity, twice as often as at its own rates.
+    let expected = FIRAXIS_SIEGE_RATES.assault[0] * FIRAXIS_SIEGE_RATES.assault_factor * 400.0;
+    let sieges = struck(FIRAXIS_SIEGE_RATES, false);
+    assert!(
+        (sieges - expected).abs() < 25.0,
+        "{sieges} against {expected}"
+    );
+    let plain = struck(FIRAXIS_RATES, false);
+    assert!(sieges > 1.4 * plain, "{sieges} against {plain}");
 }
 
 #[test]

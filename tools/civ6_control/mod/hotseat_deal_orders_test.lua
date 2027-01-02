@@ -773,7 +773,9 @@ do
 	reset()
 	invitation.WarType, invitation.value = -7, 3
 	check("changed target", order("deal", 0, "ACCEPT", id), "deal_changed")
+	CivvisControlConfig.HotseatSeatsNeverWar = true
 	check("protected teammate", order("deal", 0, "ACCEPT", idOf("outgoing", 0, 2, 2)), "joint_war_unavailable")
+	CivvisControlConfig.HotseatSeatsNeverWar = nil
 	invitation.value = 4
 	working.outgoing[0][2][2] = { kind = DealItemTypes.GOLD, from = 2, amount = 15 }
 	check("no payment", order("deal", 0, "ACCEPT", idOf("outgoing", 0, 2, 2)), "joint_war_unavailable")

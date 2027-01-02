@@ -4795,6 +4795,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-keeps-out-of-reach", field: "near_home_walk_keeps_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_keeps_out_of_reach, disable: AdvancedAi::disable_near_home_walk_keeps_out_of_reach },
     // ---- append: p-r ------------------------------------------------
+    // Upstream `ffa` runaway-rival Culture and Space denial: 10-turn rolling
+    // public Tourism-gap slope clock, diplomatic/Open-Borders/luxury embargo,
+    // emergency domestic-tourist bar Culture building purchases, and
+    // travel-aware Spaceport Spy prepositioning. Opt-in; see
+    // `advanced/runaway_rival_denial.rs`.
+    Gene { tag: "runaway-rival-denial", field: "runaway_rival_denial", kind: Kind::OptIn, enable: AdvancedAi::enable_runaway_rival_denial, disable: AdvancedAi::disable_runaway_rival_denial },
     // Opt-in `production-first-crews-repair-and-synergize`: execute 0-charge
     // pillage repairs first and price IZ adjacency, Feudalism Farm Triangles,
     // and tight-Housing improvements in `production-first` Builder runs. See

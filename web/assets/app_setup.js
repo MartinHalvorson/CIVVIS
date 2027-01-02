@@ -380,19 +380,21 @@ document.getElementById("performancepreset").onchange = () => {
   refreshRenderResolution();
 };
 restoreRenderResolution();
-// To watch is to stop playing: the engine puts a Civ AI in the seat, for good
-// (`set_view_player` in src/server.rs). Whoever holds one is told so at the
-// first press, and it takes a second.
+// Whoever is playing watches nobody else (`mayWatch`, app.js). Once their game is
+// over or their civilization has fallen they may, and that leaves the game and its
+// timeline for good (`set_view_player` in src/server.rs): the first press says so,
+// and it takes a second.
 const WATCH_ASKED_MS = 8000;
 let watchAsked = -WATCH_ASKED_MS;
 function givesUpTheSeat() {
   if (SPEC || performance.now() - watchAsked < WATCH_ASKED_MS) return true;
   watchAsked = performance.now();
-  sayAtPress("Watching ends your game: a Civ AI takes your place for good. Press again to do it");
+  sayAtPress("Watching leaves your game for good. Press again to do it");
   return false;
 }
 async function spectatePlayer(player) {
   if (!state || viewChanging) return;
+  if (!mayWatch()) { syncViewPlayer(); return; }
   if (!givesUpTheSeat()) { syncViewPlayer(); return; }
   viewChanging = true;
   syncViewPlayer();

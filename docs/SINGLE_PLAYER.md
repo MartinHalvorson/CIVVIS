@@ -329,6 +329,16 @@ long game's far past takes a moment to play up to. The buttons are not on a
 page that mirrors a live Civilization VI game, whose turns are not CIVVIS's to
 take back.
 
+Somebody who is playing is offered none of that. **Watch as**, **Global** and a
+dossier's **Watch** are gone from a game while its seat is played, and the
+engine turns the request down too (`Session::watch_as`): the other
+civilizations are seen through your own fog, as in Civilization VI (operator,
+2027-01-01). The same holds for the page beside a game of Civilization VI that
+a person plays, which the follower knows by the board's `person_board` record.
+The column itself stays, as **WAR**: it is the standings' one mark of who is at
+war. The views come back when the game is over or your civilization has fallen.
+To see how a game plays out without you, hand turns to a Civ AI with auto-play.
+
 ## The Empire panel
 
 Civ 6 keeps its standing decisions on a launch bar. So does this: a rail of

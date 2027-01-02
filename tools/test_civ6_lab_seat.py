@@ -101,18 +101,18 @@ class LabSeat(unittest.TestCase):
 
     def test_a_configured_host_cant_override_the_checkouts_deal_or_voting_policy(self):
         policy, host = self.root / "tree", self.root / "host"
-        host.write_text("CIVVIS_DEAL_SESSIONS=off\nCIVVIS_DEAL_COUNTER_REFUSE=1\nCIVVIS_DV_JOIN_CAST=0\n")
+        host.write_text("CIVVIS_DEAL_SESSIONS=off\nCIVVIS_DEAL_COUNTER_REFUSE=1\nCIVVIS_WC_JOIN_COMPETITIONS=0\n")
         with mock.patch.object(climb, "TREE_POLICY_FILE", policy), \
                 mock.patch.object(climb, "VERIFICATION_POLICY_FILE", host), \
                 mock.patch.dict("os.environ", CIVVIS_DEAL_SESSIONS="off", CIVVIS_DEAL_ASK_ON_TICK="0"):
             for mode, expected in [("all", True), ("peace", "peace"), ("trade", "trade"), ("off", False)]:
                 with self.subTest(mode=mode):
                     policy.write_text(f"CIVVIS_DEAL_SESSIONS={mode}\nCIVVIS_DEAL_ASK_ON_TICK=yes\n"
-                                      "CIVVIS_DV_JOIN_CAST=1\nCIVVIS_WC_CARRY_TIE=on\n")
+                                      "CIVVIS_WC_JOIN_COMPETITIONS=1\nCIVVIS_LUXURY_QUOTE_PROPOSALS=on\n")
                     game = seat.Seat(self.args, self.binary)
                     cfg = game.controller_config()
                     self.assertEqual(cfg["DealSessions"], expected)
-                    self.assertTrue(cfg["DealAskOnTick"] and cfg["DvJoinCast"] and cfg["WcCarryTie"])
+                    self.assertTrue(cfg["DealAskOnTick"] and cfg["WcJoinCompetitions"] and cfg["LuxuryQuoteProposals"])
                     self.assertFalse(cfg["DealCounterRefuse"])
                     self.assertEqual(game.report["policy"], {"DealSessions": expected, **civ6_switches.config(game.args)})
                     game.event("base", self.loaded(game))
@@ -128,7 +128,7 @@ class LabSeat(unittest.TestCase):
         row = self.loaded()
         self.game.event("base", row)
         self.assertIsNone(self.game.fault)
-        for key in ("deal_sessions", "deal_counter_refuse", "dv_join_cast", "wc_join_cast"):
+        for key in ("deal_sessions", "deal_counter_refuse", "wc_join_competitions", "luxury_quote_proposals"):
             self.game.fault = None
             self.game.event("base", {**row, key: not row[key]})
             self.assertIn("policy", self.game.fault)

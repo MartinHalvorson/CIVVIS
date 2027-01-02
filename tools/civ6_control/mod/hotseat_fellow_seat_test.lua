@@ -62,7 +62,9 @@ local function check(name, got, want)
 	end
 end
 
-check("another CIVVIS seat is a fellow seat", fellow(1), true)
+check("independent by default: no fellow seat mark", fellow(1), nil)
+CivvisControlConfig.HotseatFellowSeats = true
+check("another CIVVIS seat is a fellow seat when team mode is enabled", fellow(1), true)
 check("so is the third", fellow(3), true)
 check("a seat number as a string", fellow("3"), true)
 check("our own seat is not", fellow(2), nil)
@@ -78,11 +80,12 @@ local_player = 2
 
 CivvisControlConfig.HotseatFellowSeats = false
 check("switched off: no mark", fellow(1), nil)
-CivvisControlConfig.HotseatFellowSeats = nil
+CivvisControlConfig.HotseatFellowSeats = true
 
 CivvisControlConfig.Hotseat = false
 check("outside hotseat: no mark", fellow(1), nil)
 CivvisControlConfig.Hotseat = true
+CivvisControlConfig.HotseatFellowSeats = nil
 
 -- The mark travels on each rival row of the board, beside `person`.
 local row = source:match("\n(\t+)person = %(function%(%)")

@@ -67,6 +67,32 @@ on that turn.
   120 games instead of 63, because RHAI won 47 Science races instead of about 37. One
   seat of a table plays for Culture.
 
+## Tried against the plan as merged
+
+The night after the merge, each against the merged plan on block A (the seat won 13 games
+there and CIVVIS 63 of 120). None was taken.
+
+| The Culture seat | Its wins | CIVVIS wins | What it did |
+| --- | ---: | ---: | --- |
+| Keeps its Faith for Culture: no soldiers, missionaries or mosques | 11 | 61 | The Faith lay unspent; 34 less Tourism at turn 130 |
+| Buys Rock Bands before soldiers | 13 | 63 | 0.1 more concerts a game |
+| Goes on with Science without Holy Sites | 9 | 56 | More Culture and Production at turn 100, nothing later |
+| The same, and Computers from turn 95 | 10 | 60 | The same |
+| Theater Squares and their buildings ahead of nearly everything | 10 | 54 | |
+| Cannot lose a city (a ceiling, not a rule) | 15 | 63 | 1.7 more cities and 109 more Tourism at turn 140 |
+| RHAI's Tourism towards CIVVIS a quarter lower (a ceiling, not a rule) | 12 | 64 | RHAI won 23 games by Culture instead of 27, and 33 by Science instead of 30 |
+
+**Quicker digs.** A seat that counts only the digs still to be done, buys an Archaeologist
+it would wait more than a turn for and sends each to its own site had 1.0 more Artifacts
+and 3.2 more visitors (z 3.8) at turn 130 on the 113 maps of block A that were read, and
+won 13 games instead of 11. The bar for taking it was set before a game of 240 fresh maps
+(seeds 7800480 on): visitors at turn 130 up by z 2 or more. They rose by 0.9 (z 1.5), the
+seat won 13 games instead of 12 and CIVVIS 95 both times. It is left out.
+
+**Where strong Culture seats lose.** In 168 games the seat was among the five best in
+Science at turn 80. CIVVIS's Culture seat won 32 of them, another CIVVIS seat 57, RHAI by
+Science 53 and RHAI by Culture 26. More Tourism alone does not answer the 53.
+
 ## What this does not show
 
 - That CIVVIS wins more games. The gain in all is within chance; what is sure is that the

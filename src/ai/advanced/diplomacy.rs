@@ -161,6 +161,9 @@ impl AdvancedAi {
         deal: &DiplomaticDeal,
         plan: &StrategicPlan,
     ) -> f64 {
+        if self.runaway_rival_refuses_incoming_deal(g, pid, deal) {
+            return -1_000.0;
+        }
         let goods = g.trade_offer_worth(deal);
         if let Some(worth) = goods.filter(|_| !deal.peace) {
             return if worth > 0.25 { worth } else { -1.0 };
@@ -402,6 +405,7 @@ impl AdvancedAi {
             .any(|cid| g.city_amenity_surplus(&g.cities[&cid]) < 3);
         let protect_favor = objective == GrandStrategy::Diplomacy
             || self.active_victory_target(g) == Some(VictoryTarget::Diplomacy);
+        let runaway_table = self.runaway_rival_table(g, pid);
         for _ in 0..Self::MAX_SURPLUS_DEALS_PER_CYCLE {
             let best = g
                 .quick_deals(pid)
@@ -421,13 +425,12 @@ impl AdvancedAi {
                 .filter(|deal| {
                     self.culture_deal_allowed(deal, culture_threats)
                         && self.science_denial_deal_allowed(deal, science_threats)
+                        && self.runaway_rival_deal_allowed(g, objective, deal, &runaway_table)
                         && self.military_strategic_deal_allowed(g, pid, deal)
                 })
                 .filter(|deal| deal.my_value >= 2.0 && deal.partner_value >= 2.0)
                 .max_by(|left, right| {
-                    self.base
-                        .deal_objective(left)
-                        .total_cmp(&self.base.deal_objective(right))
+                    self.runaway_rival_compare_deals(g, pid, left, right, &runaway_table)
                         .then_with(|| right.partner.cmp(&left.partner))
                         .then_with(|| right.item.cmp(&left.item))
                 });
@@ -498,6 +501,8 @@ impl AdvancedAi {
         // sales that pay a rival's space race. Empty when the gene is off.
         // See `advanced/science_threat_denial.rs`.
         let science_threats = self.science_threat_seats(g, pid);
+        let runaway_table = self.runaway_rival_table(g, pid);
+        culture_ob_threats.extend(self.runaway_rival_embargo_seats(&runaway_table));
         // `passage-waits-past-the-opening`: the rivals whose Open Borders this
         // seat does not buy this turn, every one in the opening and after it
         // any rival over 1.5x our military. Empty with the gene off. See
@@ -582,6 +587,12 @@ impl AdvancedAi {
                         .filter(|deal| {
                             self.culture_deal_allowed(deal, &culture_threats)
                                 && self.science_denial_deal_allowed(deal, &science_threats)
+                                && self.runaway_rival_deal_allowed(
+                                    g,
+                                    objective,
+                                    deal,
+                                    &runaway_table,
+                                )
                                 && Self::passage_deal_allowed(deal, &passage_holds)
                         })
                         .max_by(|left, right| {
@@ -608,10 +619,15 @@ impl AdvancedAi {
                             && deal.item == "open_borders"
                             && culture_ob_threats.contains(&deal.partner))
                         && self.science_denial_deal_allowed(deal, &science_threats)
+                        && self.runaway_rival_deal_allowed(g, objective, deal, &runaway_table)
                         && Self::passage_deal_allowed(deal, &passage_holds)
                         && self.military_strategic_deal_allowed(g, pid, deal)
                 })
-                .filter(|deal| deal.my_value >= 2.0 && deal.partner_value >= 2.0)
+                .filter(|deal| {
+                    (deal.my_value >= 2.0 && deal.partner_value >= 2.0)
+                        || (self.runaway_rival_denial_active()
+                            && Self::is_spare_luxury_swap(g, pid, deal))
+                })
                 .collect();
             if !closed {
                 let best = deals
@@ -661,10 +677,7 @@ impl AdvancedAi {
                     .into_iter()
                     .filter(|deal| !(deal.category == "great_work" && deal.direction == "sell"))
                     .max_by(|left, right| {
-                        self.base
-                            .deal_objective(left)
-                            .partial_cmp(&self.base.deal_objective(right))
-                            .unwrap()
+                        self.runaway_rival_compare_deals(g, pid, left, right, &runaway_table)
                     });
                 if let Some(deal) = best {
                     self.base.close_quick_deal(g, pid, deal);
@@ -710,17 +723,18 @@ impl AdvancedAi {
                             && deal.item == "open_borders"
                             && culture_ob_threats.contains(&deal.partner))
                         && self.science_denial_deal_allowed(deal, &science_threats)
+                        && self.runaway_rival_deal_allowed(g, objective, deal, &runaway_table)
                         && Self::passage_deal_allowed(deal, &passage_holds)
                         && self.military_strategic_deal_allowed(g, pid, deal)
                 })
                 .max_by(|left, right| {
-                    self.base
-                        .deal_objective(left)
-                        .total_cmp(&self.base.deal_objective(right))
+                    self.runaway_rival_compare_deals(g, pid, left, right, &runaway_table)
                 });
-            if let Some(deal) =
-                best.filter(|deal| deal.my_value >= 2.0 && deal.partner_value >= 2.0)
-            {
+            if let Some(deal) = best.filter(|deal| {
+                (deal.my_value >= 2.0 && deal.partner_value >= 2.0)
+                    || (self.runaway_rival_denial_active()
+                        && Self::is_spare_luxury_swap(g, pid, deal))
+            }) {
                 self.base.close_quick_deal(g, pid, deal);
             }
             self.clear_surplus_market_deals(
@@ -869,6 +883,7 @@ impl AdvancedAi {
         // Empty when `science-threat-denial` is off, so the partner filter
         // below is unchanged.
         let science_threats = self.science_threat_seats(g, pid);
+        let runaway_embargo = self.runaway_rival_embargo_seats(&self.runaway_rival_table(g, pid));
         let seeking_culture = plan.strategy == GrandStrategy::Culture
             || self.active_victory_target(g) == Some(VictoryTarget::Culture);
         let pending_with = |g: &Game, partner: usize| {
@@ -946,6 +961,7 @@ impl AdvancedAi {
                         // Nor a stronger rival tourists have begun to visit. See
                         // `advanced/culture_leader_war.rs`.
                         && !self.culture_leader_bars_pact(g, pid, other.id)
+                        && !runaway_embargo.contains(&other.id)
                         // On large No-Barbarians BBG boards from Renaissance+,
                         // non-Culture seats avoid locking secondary alliances
                         // (which automatically grant +25% Open Borders Tourism)
@@ -2853,6 +2869,9 @@ impl AdvancedAi {
                     }
                     continue;
                 }
+            }
+            if self.runaway_rival_spy_step(g, pid, spy_id, current_city, &mut legal) {
+                continue;
             }
             let search_stages = self.first_prelaunch_search_stages(
                 g,
