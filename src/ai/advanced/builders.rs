@@ -22,6 +22,9 @@ mod diagnostics;
 mod native_strategic_repair;
 mod shore;
 
+/// How near a launch pad a Builder behind others waits for it. Two turns' walk at most.
+const PAD_QUEUE_RADIUS: i32 = 3;
+
 /// Per-city cached values reused across every candidate tile and improvement
 /// within one city during a Builder sweep, eliminating repeated
 /// `city_yields`, `city_housing_headroom`, and `growth_citizens` calls.
@@ -1044,6 +1047,9 @@ impl AdvancedAi {
                     .apply(pid, &Action::ContributeProject { unit: uid, city })
                     .is_ok();
             }
+            if Self::waits_its_turn_at_the_pad(g, pid, uid, position) {
+                return false;
+            }
             let stepped = if self.builder_reach_safety_on_for(g) {
                 self.builder_step_out_of_reach(g, pid, uid, position)
             } else {
@@ -1463,6 +1469,23 @@ impl AdvancedAi {
         })
     }
 
+    /// A launch pad holds one Builder, and a launch takes the charges of one a turn. With others
+    /// ahead of it on a narrow way in, the next Builder's road led round the whole pad, and the
+    /// turn after that back again. Ten such walks a round were seen at a table of ten
+    /// (Steam mod, turns 145 to 150). It waits where it stands, unless its next step is nearer.
+    fn waits_its_turn_at_the_pad(g: &Game, pid: usize, uid: u32, pad: Pos) -> bool {
+        let here = g.wdist(g.units[&uid].pos, pad);
+        here <= PAD_QUEUE_RADIUS
+            && g.player_unit_ids(pid).into_iter().any(|other| {
+                let crew = &g.units[&other];
+                crew.kind == "builder"
+                    && crew.charges > 0
+                    && (g.wdist(crew.pos, pad), other) < (here, uid)
+            })
+            && g.route_step(uid, pad, 0)
+                .is_some_and(|next| g.wdist(next, pad) >= here)
+    }
+
     pub(super) fn builder_step_toward_job(
         &mut self,
         game: &mut Game,
@@ -1607,5 +1630,7 @@ impl AdvancedAi {
     }
 }
 
+#[cfg(test)]
+mod launch_queue_tests;
 #[cfg(test)]
 mod value_tests;
