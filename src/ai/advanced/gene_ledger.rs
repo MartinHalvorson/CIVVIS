@@ -295,6 +295,24 @@ pub fn ledger_verdict(tag: &str) -> Option<&'static GeneVerdict> {
     table::ROWS.iter().find(|row| row.tag == tag)
 }
 
+/// Tracked win-rate delta in percentage points on the current reporting
+/// window: the mean of any non-`None` [`batch_columns`] readings (converted
+/// from wins per 10,000 total seats by `/ 100.0`), falling back to
+/// [`ledger_verdict`]'s `win_diff_pp` when no reporting batch has priced the
+/// tag.
+pub fn tracked_wins_pp(tag: &str) -> Option<f64> {
+    if let Some(columns) = batch_columns(tag) {
+        let (sum, count) = columns
+            .iter()
+            .flatten()
+            .fold((0_i64, 0_usize), |(s, n), &col| (s + i64::from(col), n + 1));
+        if count > 0 {
+            return Some(sum as f64 / (count as f64 * 100.0));
+        }
+    }
+    ledger_verdict(tag).and_then(|row| row.win_diff_pp)
+}
+
 /// Whether the screen can price a tag at all: the engine repairs, the
 /// production genes and the opt-ins — `gene_screen`'s own universe. A
 /// host-only flag is not here, and the ledger has nothing to say about it.
@@ -404,6 +422,7 @@ const MUTUALLY_EXCLUSIVE_TREATMENT_FAMILY_BASES: &[&str] = &[
     "threatened-city-reserve",
     "trade-building-before-bankruptcy",
     "settler-shelters-from-the-war",
+    "no-city-limit",
 ];
 
 /// The family of versions a tag belongs to, when its versions clear one
@@ -1369,6 +1388,34 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn tracked_wins_pp_compares_versioned_families_on_the_reporting_window() {
+        let cat_v1 = tracked_wins_pp("campus-adjacency-threshold").expect("cat v1 reading");
+        let cat_v2 = tracked_wins_pp("campus-adjacency-threshold-2").expect("cat v2 reading");
+        assert!(
+            (cat_v1 - (-2.0 / 100.0)).abs() < 1e-9,
+            "expected -0.02 pp from [-3, -4, 1], got {cat_v1}"
+        );
+        assert!(
+            (cat_v2 - (16.0 / 300.0)).abs() < 1e-9,
+            "expected +0.0533 pp from [9, 4, 3], got {cat_v2}"
+        );
+        assert!(
+            cat_v2 > cat_v1,
+            "v2 ({cat_v2}) must outrank v1 ({cat_v1}) on the active 3-batch window"
+        );
+
+        let bp_v1 = tracked_wins_pp("battle-planner").expect("battle-planner v1 reading");
+        let bp_v2 = tracked_wins_pp("battle-planner-2").expect("battle-planner v2 reading");
+        let bp_v3 = tracked_wins_pp("battle-planner-3").expect("battle-planner v3 reading");
+        assert!(
+            (bp_v3 - (13.0 / 300.0)).abs() < 1e-9,
+            "expected +0.0433 pp from [7, 6, 0], got {bp_v3}"
+        );
+        assert!(bp_v3 > bp_v1 && bp_v3 > bp_v2);
+        assert_eq!(tracked_wins_pp("not-a-registered-gene-tag"), None);
     }
 }
 
