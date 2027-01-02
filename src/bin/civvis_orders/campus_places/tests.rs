@@ -17,11 +17,11 @@ fn state(frame: u32, seated: usize) -> StateSnapshot {
 }
 
 /// The planned board wants `seats` citizens in the Campus of city 4.
-fn planned(seats: usize) -> (Game, BTreeMap<u32, i64>) {
+fn planned(seats: usize) -> (Game, BTreeMap<i64, u32>) {
     let mut game = Game::new_with(GameOptions::new(1, 24, 16, 774_301, 120, 0));
     let wanted = BTreeMap::from([("campus".to_string(), seats)]);
     game.players[0].specialist_locks.insert(4, wanted);
-    (game, BTreeMap::from([(4, 65_537)]))
+    (game, BTreeMap::from([(65_537, 4)]))
 }
 
 fn sent(order: &Order) -> IssuedOrder {

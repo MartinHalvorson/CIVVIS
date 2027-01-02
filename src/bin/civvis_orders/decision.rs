@@ -624,7 +624,7 @@ impl Turn<'_> {
             &mut self.orders,
         );
         self.note("citizen_growth_orders", focused);
-        let seats = campus_places::choose(&self.planned, &self.mirror.city_ids, self.state);
+        let seats = campus_places::choose(&self.planned, &self.mirror.cid_of, self.state);
         self.note("campus_places_filled", seats.len());
         self.orders.extend(seats);
         if self.opening.air_assault_resumed {

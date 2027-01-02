@@ -18,21 +18,21 @@ fn seated(city: &StateCity, district: &str) -> usize {
     jobs.filter(|job| *job == district).count()
 }
 
-/// The orders of the turn's first board. `city_ids` gives the host's name for each
-/// city of the planned one.
+/// The orders of the turn's first board. `cid_of` gives the planned board's city for
+/// each of the host's.
 pub(super) fn choose(
     planned: &Game,
-    city_ids: &BTreeMap<u32, i64>,
+    cid_of: &BTreeMap<i64, u32>,
     state: &StateSnapshot,
 ) -> Vec<Order> {
     if state.frame != 0 {
         return Vec::new();
     }
-    let wanted = planned.players[0].specialist_locks.iter();
-    wanted
-        .filter_map(|(cid, seats)| {
-            let id = *city_ids.get(cid)?;
-            let city = state.cities.iter().find(|city| city.id == id)?;
+    let wanted = &planned.players[0].specialist_locks;
+    let cities = state.cities.iter();
+    cities
+        .filter_map(|city| {
+            let seats = wanted.get(cid_of.get(&city.id)?)?;
             let campus = city
                 .districts
                 .iter()
@@ -41,7 +41,7 @@ pub(super) fn choose(
             (seats.get("campus").copied().unwrap_or(0) > seated(city, &campus.kind)).then(|| {
                 Order {
                     kind: "seat_citizen",
-                    subject: Some(id),
+                    subject: Some(city.id),
                     verb: Some(campus.kind.clone()),
                     pos: Some((campus.x, campus.y)),
                 }
