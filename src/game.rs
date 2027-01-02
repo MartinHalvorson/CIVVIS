@@ -3,6 +3,7 @@ use crate::shared_sort::SharedSort;
 use serde::ser::SerializeMap;
 mod army_sums;
 mod duel_deals;
+pub mod exp_perks;
 #[cfg(test)]
 mod favor_migration_tests;
 mod host_policy_windows;
