@@ -3689,6 +3689,10 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // Culture loop (2027-01-02): without version two's Campus balance the Culture seat won
+    // 172 for 151 of 300 at Prince and 136 for 118 at King, at the price of its early
+    // Campuses. Opt-in; see `advanced/culture_theater_first.rs`.
+    Gene { tag: "culture-theaters-lead-the-campuses", field: "culture_theaters_lead_the_campuses", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_theaters_lead_the_campuses, disable: AdvancedAi::disable_culture_theaters_lead_the_campuses },
     // Series 5 Game 7 (2026-12-29): the Religion seat claimed seven Holy Sites
     // after t47 and the production governor replaced each in the same turn.
     // Opt-in; see `advanced/claimed_holy_site_keeps_its_queue.rs`.
