@@ -19,27 +19,24 @@
 //! A friendship or an alliance bars both sides from declaring war until it ends,
 //! 21 turns after it is signed on Online, and every renewal starts the count
 //! again. So for each rival the seat asks for the earliest turn on which it could
-//! want that war ([`AdvancedAi::earliest_war_on`]). If a pact signed now would
-//! still stand then, it signs none.
+//! want that war ([`AdvancedAi::earliest_war_on`]), and whoever that turn comes too
+//! early for is no friend:
 //!
+//! - **Nobody is attacked before its first war**: turn 80 of 250, or turn 120 where
+//!   only conquest and the count can end the game. A pact that is over by then
+//!   stands in the way of nothing.
 //! - **Its army has to be [`WAR_POWER`] times theirs**, and it is taken to gain on
-//!   them as fast as in its better spells, not as in the middle one. Of the rivals
-//!   within 18 tiles whose army was as large as its own, 44% to 60% were weak
-//!   enough within those 21 turns.
-//! - **Theirs is everybody who would fight**: a rival's allies answer a war on it,
-//!   unless a pact keeps them out. The seat could not see those allies before
-//!   (`PlayerAside::shown_allies`), and opened a war at 840 against 383 that was one
-//!   at 840 against 1,400.
-//! - **Whom it could beat today is no friend**, once a pact would reach its first
-//!   war: turn 80 of 250, or turn 120 where only conquest and the count can end the
-//!   game. Anybody else waits in line: a war keeps the army for about 25 turns, so
-//!   until the wars ahead are over the seat is sure, and a friend cannot attack it in
-//!   the back meanwhile.
+//!   them as fast as it does in one spell in twenty. A rival whose cities it has not
+//!   seen is taken to live next door.
 //!
-//! Refusing everybody it might beat within those turns, in line or not, took as many
-//! cities where every victory is open. In games played to the count it took 2.7
-//! against 4.3, and it was wiped out in 18 of 120 against 9: from about turn 150 the
-//! rivals it had turned down came for it.
+//! ## Except who would come to the next target's defence
+//!
+//! A rival's allies answer a war on it, unless a pact with the attacker keeps them
+//! out. So the seat refuses the rival it is at war with or wants a war on next, and
+//! signs with that rival's allies, whose own turn comes after. Refusing them as well
+//! left every target with all its allies: of six games in which that rule took far
+//! fewer cities, the seat held its war back for them on 269 turns, against 3.
+//! `docs/ELO.md` has the games.
 
 use super::*;
 
@@ -48,13 +45,10 @@ use super::*;
 /// it one (165 wars).
 const WAR_POWER: f64 = 1.5;
 
-/// The standard turns in which its army gains one whole army of theirs on them in
-/// a fast spell: 25 on Online. One spell of 21 turns in four was as fast.
-const FAST_ARMY_GAIN_STANDARD_TURNS: u32 = 38;
-
-/// The standard turns one war keeps the army: 25 on Online, where the middle one
-/// of 112 lasted 23.
-const WAR_STANDARD_TURNS: u32 = 38;
+/// The standard turns in which its army gains one whole army of theirs on them at
+/// its fastest: 16 on Online. Of 20,000 spells of 21 turns, 3% were as fast in games
+/// played to the count and 6% where every victory is open.
+const FAST_ARMY_GAIN_STANDARD_TURNS: u32 = 24;
 
 /// The share of the clock before which it opens no war where a race can end the game
 /// before the count, which it does about turn 170 of 250: turn 80. Of 3,305 wars it
@@ -71,9 +65,6 @@ const FIRST_WAR_SHARE_TO_THE_COUNT: f64 = 0.48;
 /// before the war opens.
 const MARCH_TILES: f64 = 2.0;
 const STAGING_TILES: i32 = 4;
-
-/// The distance read for a rival none of whose cities the seat has seen.
-const UNSEEN_TILES: i32 = 40;
 
 /// The standard turns between denouncing a rival and a Formal War on it.
 const DENOUNCEMENT_STANDARD_TURNS: u32 = 5;
@@ -95,13 +86,33 @@ impl AdvancedAi {
     }
 
     /// Whether the seat could want to be at war with `other` before a friendship
-    /// or an alliance signed this turn would end, so it signs none. `false` for
-    /// every other strategy.
+    /// or an alliance signed this turn would end, so it signs none. An ally of the
+    /// rival it fights first is no such rival: the pact keeps that ally out of the
+    /// war. `false` for every other strategy.
     pub(super) fn war_comes_before_a_pact_ends(&self, g: &Game, pid: usize, other: usize) -> bool {
-        self.is_out_to_conquer(g)
-            && self
-                .earliest_war_on(g, pid, other)
-                .is_some_and(|war| war < f64::from(g.agreement_end()))
+        if !self.is_out_to_conquer(g) {
+            return false;
+        }
+        let ends = f64::from(g.agreement_end());
+        let soon = |rival: usize| self.earliest_war_on(g, pid, rival) < ends;
+        let order = self.order_of_wars(g, pid);
+        if !order.contains(&other) || !soon(other) {
+            return false;
+        }
+        let first = order
+            .into_iter()
+            .find(|rival| g.is_at_war(pid, *rival) || soon(*rival));
+        first.is_none_or(|first| first == other || !Self::would_defend(g, other, first))
+    }
+
+    /// Whether `ally` stands in an alliance with `rival` that the seat can see.
+    fn would_defend(g: &Game, ally: usize, rival: usize) -> bool {
+        let rival = &g.players[rival];
+        rival.shown_allies.contains(&ally)
+            || rival
+                .alliances
+                .get(&ally)
+                .is_some_and(|alliance| alliance.ends > g.turn)
     }
 
     /// Whether the seat holds a war on `target` back because `target`'s allies
@@ -132,33 +143,16 @@ impl AdvancedAi {
         self.steady_rival_power(g, other).max(1.0) + allies
     }
 
-    /// The earliest turn on which this seat could want its war on `other`. `None`
-    /// for whoever is no rival it could attack.
-    fn earliest_war_on(&self, g: &Game, pid: usize, other: usize) -> Option<f64> {
-        let order = self.order_of_wars(g, pid);
-        let place = order.iter().position(|rival| *rival == other)?;
-        let now = f64::from(g.turn);
+    /// The earliest turn on which this seat could want its war on `other`, by
+    /// `other`'s own army: its allies can be kept out.
+    fn earliest_war_on(&self, g: &Game, pid: usize, other: usize) -> f64 {
         let turns = |standard: u32| f64::from(g.standard_duration(standard));
-        let edge = g.military_power(pid) / self.power_against(g, pid, other);
+        let edge = g.military_power(pid) / self.steady_rival_power(g, other).max(1.0);
         let army = (WAR_POWER - edge).max(0.0) * turns(FAST_ARMY_GAIN_STANDARD_TURNS);
-        let tiles = Self::tiles_between(g, pid, other);
+        let tiles = Self::tiles_between(g, pid, other).unwrap_or(0);
         let march = f64::from((tiles - STAGING_TILES).max(0)) / MARCH_TILES;
-        let wars_ahead = if army > 0.0 {
-            let one_war = turns(WAR_STANDARD_TURNS);
-            let fighting = order.iter().filter(|rival| g.is_at_war(pid, **rival));
-            let fighting = fighting.count();
-            let this_war = match self.major_war_since {
-                Some(since) if fighting > 0 && !g.is_at_war(pid, other) => {
-                    (one_war - (now - f64::from(since))).max(0.0)
-                }
-                _ => 0.0,
-            };
-            this_war + one_war * place.saturating_sub(fighting) as f64
-        } else {
-            0.0
-        };
-        let ready = now + army.max(march).max(wars_ahead) + turns(DENOUNCEMENT_STANDARD_TURNS);
-        Some(ready.max(Self::first_war_share(g) * f64::from(g.game_speed.turn_limit())))
+        let ready = f64::from(g.turn) + army.max(march) + turns(DENOUNCEMENT_STANDARD_TURNS);
+        ready.max(Self::first_war_share(g) * f64::from(g.game_speed.turn_limit()))
     }
 
     /// See [`FIRST_WAR_SHARE`] and [`FIRST_WAR_SHARE_TO_THE_COUNT`].
@@ -206,8 +200,8 @@ impl AdvancedAi {
     }
 
     /// The tiles between the seat's cities and the nearest one of `rival` it
-    /// has seen.
-    fn tiles_between(g: &Game, pid: usize, rival: usize) -> i32 {
+    /// has seen, if it has seen any.
+    fn tiles_between(g: &Game, pid: usize, rival: usize) -> Option<i32> {
         let homes = g.player_city_ids(pid);
         let explored = &g.players[pid].explored;
         g.player_city_ids(rival)
@@ -220,7 +214,6 @@ impl AdvancedAi {
                     .map(move |home| g.wdist(g.cities[home].pos, pos))
             })
             .min()
-            .unwrap_or(UNSEEN_TILES)
     }
 }
 
