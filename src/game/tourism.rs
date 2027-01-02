@@ -2212,6 +2212,42 @@ impl Game {
         self.city_tourism(pid).iter().map(CityTourism::total).sum()
     }
 
+    /// The Tourism a turn `card` brings `pid`, averaged over the civilizations it has met:
+    /// its share of the Great Works housed, or of all our Tourism where a Trade Route runs.
+    /// It adds no yield, so a review of yields alone reads it as nothing.
+    pub(crate) fn tourism_a_card_brings(&self, pid: usize, card: Name) -> f64 {
+        let Some(spec) = self.rules.policies.get(&card) else {
+            return 0.0;
+        };
+        let pct = |effect: &str| spec.effects.get(effect).copied().unwrap_or(0.0) / 100.0;
+        let (art, music) = (pct("art_artifact_tourism_pct"), pct("music_tourism_pct"));
+        let mut brings = 0.0;
+        if art != 0.0 || music != 0.0 {
+            for (kind, count) in self.housed_great_works(pid).values().flatten() {
+                let share = match kind.as_str() {
+                    "art" | "religious_art" | "artifact" => art,
+                    "music" => music,
+                    _ => 0.0,
+                };
+                brings += share * self.printed_work_tourism(kind) * *count as f64;
+            }
+        }
+        let routes = pct("trade_partner_tourism_pct");
+        if routes != 0.0 {
+            let (mut met, mut reached) = (0, 0);
+            for other in self.players.iter().filter(|other| {
+                other.id != pid && other.alive && other.is_major() && self.has_met(pid, other.id)
+            }) {
+                met += 1;
+                reached += usize::from(self.has_tourism_trade_route(pid, other.id));
+            }
+            if reached > 0 {
+                brings += routes * self.tourism_per_turn(pid) * reached as f64 / met as f64;
+            }
+        }
+        brings
+    }
+
     /// Per-work Tourism before modifiers and theming.
     pub(super) fn printed_work_tourism(&self, kind: &str) -> f64 {
         self.rules.parameters.great_work(kind).tourism

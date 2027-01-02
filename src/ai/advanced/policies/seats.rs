@@ -537,7 +537,11 @@ impl AdvancedAi {
         // `heritage-tourism-takes-the-held-art`: so does the art's (a
         // value-review card such as New Deal held 074004Z's
         // seat for seven turns).
-        if (deck.wonder == Some(card) || deck.heritage == Some(card))
+        // A card that brings a Culture seat Tourism does too, where that is measured
+        // (`measured.rs`): `outearns_the_claim` has spared the cards worth more.
+        if (deck.wonder == Some(card)
+            || deck.heritage == Some(card)
+            || deck.measured.brings_tourism(card))
             && ranks_after
             && !deck.answers_an_emergency(current)
             && !(deck.liberalism_repairs && current == "liberalism")
@@ -822,6 +826,9 @@ impl AdvancedAi {
         }
         if card == "gov_classical_republic" && !deck.beside_the_legacy.is_empty() {
             Self::least_worth_first(deck, replaceable);
+        }
+        if deck.measured.brings_tourism(card) {
+            Self::unnamed_and_least_worth_first(deck, replaceable);
         }
         // `diplo-wonder-takes-skyscrapers`: the seat the deck's own
         // reading misses least, not the oldest card's.
