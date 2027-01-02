@@ -210,6 +210,10 @@ impl AdvancedAi {
         /// it goes at once; see `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `culture-faith-waits-for-the-bands`: from turn 100 at Online
+        /// speed a planning Culture seat's Faith waits for its Rock Bands; see
+        /// `advanced/culture_band_bank.rs`.
+        culture_faith_waits_for_the_bands => enable_culture_faith_waits_for_the_bands, disable_culture_faith_waits_for_the_bands;
         /// Opt-in gene `culture-theaters-lead-the-campuses`: a planning Culture
         /// seat's Theater Squares wait for no Campus; see
         /// `advanced/culture_theater_first.rs`.

@@ -4875,6 +4875,11 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `culture-faith-waits-for-the-bands`: from turn 100 at Online speed a
+    /// planning Culture seat's Faith waits for its Rock Bands. See
+    /// `AdvancedAi::culture_faith_waits_now` in `advanced/culture_band_bank.rs`.
+    /// Off by default.
+    culture_faith_waits_for_the_bands: bool,
     /// SiegeTheDay's own plan, set by [`AdvancedAi::conquer_to_the_end`] and by no
     /// gene: conquest to the last turn, and no friendship or alliance with a rival
     /// it may want to attack before that ends. See
