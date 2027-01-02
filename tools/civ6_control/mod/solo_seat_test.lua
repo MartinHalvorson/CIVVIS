@@ -968,6 +968,8 @@ for _, embedded in ipairs({true, false}) do
 		end
 		shared.DiplomacyManager.CloseSession = function(id)
 			if id ~= 77 then assert(h.slot[1] == (mode == "deaf" and 3 or 1), "let go in the update that closes the talk") end
+			-- Civ VI goes on with a unit's old walk as the turn ends, if it has moves left.
+			if h.slot[1] == 1 then assert(h.finished >= 2, "let go with a unit still able to walk") end
 			if mode == "refused" or mode == "endless" or ((mode == "late" or mode == "slowEnd") and not open.quietOver) then
 				h.closed[#h.closed + 1] = id
 				for k, v in pairs(h.sessions) do if v == id then h.sessions[k] = nil end end
