@@ -4111,6 +4111,8 @@ const responsiveTypeSizeObserver = typeof ResizeObserver === "function"
       paintMapOnceAfter(() => {
         for (const entry of entries) {
           const root = entry.target, {width, height} = entry.contentRect;
+          // Put away: nothing of it shows, and it comes back as it was.
+          if (!width && !height) continue;
           const asWide = responsiveTypeWidths.get(root) === width;
           responsiveTypeWidths.set(root, width);
           syncResponsiveTypeBox(root, width, height);
@@ -31046,17 +31048,19 @@ function openCityScreen(id) {
   if (id !== undefined) cityScreenId = id;
   if (cityScreenId === null) return;
   // A city is worked on over the map, so the screens that cover it close.
-  if (arriving) closeScreens("cityscreen");
-  document.getElementById("cityscreen").classList.add("open");
-  if (arriving) bringToFront("cityscreen");
-  document.body.classList.add("city-open");
+  if (arriving) { closeScreens("cityscreen"); bringToFront("cityscreen"); }
   const city = state && state.cities.find(candidate =>
     candidate.id === cityScreenId && cityCanBeRead(candidate));
   if (city && arriving) {
     selCity = city;
+    // Where the open map's middle is, is read off the page: before the page is
+    // changed, or it is laid out for that alone.
+    centerOn(city.pos);
     if (sel) { sel = null; clearUnitIntel(); drawUbar(); }
-    centerOn(city.pos); draw();
   }
+  document.getElementById("cityscreen").classList.add("open");
+  document.body.classList.add("city-open");
+  if (city && arriving) gpuNeedsSettledPaint = true;    // the next frame paints its tiles, with the panel
   drawCityScreen();
 }
 function closeCityScreen() {
@@ -31627,6 +31631,14 @@ function cityBuildRow({glyph, name, note, cost, onclick, title, current}) {
     (note ? ` <span class="build-note">${note}</span>` : "") + `</span> ` +
     `<span class="build-cost">${cost}</span></${onclick ? "button" : "div"}>`;
 }
+// An open city is drawn again with every state, and once more when the engine has
+// said what the money is short for: mostly the same words, which stay as they are,
+// with their sizes, the place in the list and the button the keyboard is on.
+function writeWhereNew(element, markup) {
+  if (element.saysNow === markup) return false;
+  element.innerHTML = element.saysNow = markup;
+  return true;
+}
 function drawCityScreen() {
   if (!cityScreenOpen()) return;
   if (!state || SPEC) { closeCityScreen(); return; }
@@ -31759,9 +31771,9 @@ function drawCityScreen() {
         `</div>`;
     }
   }
-  document.getElementById("cityscreen-dossier").innerHTML = dossier;
+  writeWhereNew(document.getElementById("cityscreen-dossier"), dossier);
   if (rival) {
-    document.getElementById("cityscreen-build").innerHTML =
+    writeWhereNew(document.getElementById("cityscreen-build"),
       `<div class="build-head"><div class="build-title">${escapeAttr(
         titleCase(state.players[city.owner]?.civ || "Rival"))} city</div></div>` +
       `<div class="build-scroll"><div class="city-group"><div class="city-group-head">Producing ` +
@@ -31770,7 +31782,7 @@ function drawCityScreen() {
         `${current.unit ? "⚔" : prodGlyph(current)}</span>` +
         `<span class="build-text"><span class="build-name">${escapeAttr(itemPlainName(current))}</span>` +
         prog(banked, queueCost, "#d7b66a") + `</span></div>` : "") +
-      `</div><div class="empty-state">Open to you through your Access Level.</div></div>`;
+      `</div><div class="empty-state">Open to you through your Access Level.</div></div>`);
     return;
   }
 
@@ -31964,9 +31976,8 @@ function drawCityScreen() {
   // A repaint happens on every observation, and it must not throw the list
   // back to its top under a person who was reading the foot of it.
   const column = document.getElementById("cityscreen-build");
-  const scrolled = column.querySelector(".build-scroll")?.scrollTop || 0;
-  column.innerHTML = build;
-  if (scrolled) column.querySelector(".build-scroll").scrollTop = scrolled;
+  if (!writeWhereNew(column, build)) return;
+  if (cityBuildScrolled) column.querySelector(".build-scroll").scrollTop = cityBuildScrolled;
   // Whether the fold is open is the player's, and it has to outlive a repaint
   // too.
   const plots = column.querySelector(".city-plots");
@@ -31975,6 +31986,12 @@ function drawCityScreen() {
 // Shut on the first city screen of the session, and whatever the player last
 // chose after that.
 let cityPlotsOpen = false;
+// How far the list is scrolled, as it says itself: asked while the screen is
+// drawn, it had the page laid out in between.
+let cityBuildScrolled = 0;
+document.getElementById("cityscreen-build")?.addEventListener("scroll", event => {
+  if (event.target.isConnected) cityBuildScrolled = event.target.scrollTop;
+}, {capture:true, passive:true});
 
 // Civ 6's unit panel leads with the unit's name and the four numbers a player
 // actually decides on — health, combat strength, ranged strength and the

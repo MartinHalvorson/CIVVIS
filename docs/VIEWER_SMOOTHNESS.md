@@ -7171,6 +7171,41 @@ Walks of a game at turn 50, each aimed at and then ordered, ms from the order (m
 - The answer itself is drawn no sooner. In one game of each pair on the four slow cores it came later (86 ms for 45), with the
   computer busier: the walk no longer waits for it either way.
 
+## A city opens with one layout (2027-01-02)
+
+Of what a person does between orders, opening a city was the slowest: more than 200 ms on a page slowed five times. Its own
+scripts had the page laid out five times for each opening (18 ms of layout on an M5 Pro, and 11 ms of styles), and drew the
+panel twice.
+
+- **Where the open map's middle is, is read before the page is changed.** The camera flies there, and it asked for it just after
+  the panel had been opened. Nothing that stands round the map moves for the panel. The map is painted by the next frame, which
+  comes before the panel is shown anyway: painted at once, it needed the page's styles, and so its layout.
+- **A column is written when it says something else** (`writeWhereNew`). Each opening asks the engine what the city sells for
+  more than the player has, and drew the whole panel again with the answer. Under "Choose production" that is the same panel. It
+  stays as it is now, with the sizes of its names and with the button the keyboard is on.
+- **The list says how far it is scrolled**, in its own `scroll` event. It was asked while the panel was being drawn.
+- **A panel that was put away is not fitted.** The fitter took the closing of a panel for a change of size: it measured the names
+  of a hidden list, and all of them once more when the panel came back. Now a hidden panel is let be, and one that comes back as
+  wide as it was is only gone over (`recheckResponsiveType`). This holds for the trees, the empire's screens and the rest as well.
+
+Cities opened one after another, at turn 60 unless it says otherwise (the medians of 16 openings in each game; the second picture after the press):
+
+| | scripts, before | now | the picture, before | now |
+|---|---|---|---|---|
+| four slow cores, turn 50 | 60, 67 ms | 1, 8 | 230, 220 ms | 101, 120 |
+| the page slowed five times | 66, 57 | 6, 6 | 227, 195 | 126, 117 |
+| M5 Pro (medians of 10) | 12.5 | 1.3 | 39 | 31 |
+
+`beta/city_opens_once_test.py` holds the order of these steps.
+
+**Looked at and left:**
+
+- A unit picked, the mouse led over the map: the map is painted once for each tile the mouse comes to, and not at all while it
+  rests. There is no painting to save.
+- A new world takes the engine 20 to 100 ms to make, for 2 to 12 players.
+- "Click to travel" calls with a ring until it has been used. At rest that is half of what the page costs: 19 ms a second with it
+  and 10 without, on an M5 Pro. It is there to be seen.
+
 ## A tree opens at once, and its lines meet its nodes (2027-01-02)
 
 With the technology tree just opened, the browser laid the whole tree out and painted it for every picture of the next 130 ms,
@@ -7190,3 +7225,4 @@ moving from, and let one civic's name stand 1.25 pixels too large.
 What the browser does for styles, layout and painting for each tree opened and shown for 0.9 s, on an M5 Pro: 93 ms before, 26 now.
 On a page slowed five times, two games each: the longest wait between two pictures 70 and 67 ms before, 51 and 52 now, and 24 and
 23 pictures in the first half second before, 28 and 28 now.
+||||||| b47bd1837
