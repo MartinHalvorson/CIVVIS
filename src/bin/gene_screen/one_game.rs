@@ -476,7 +476,16 @@ impl<'a> Table<'a> {
                 } else if self.rhai_live {
                     RHAI_RATES
                 } else {
-                    FIRAXIS_RATES
+                    let mut rates = FIRAXIS_RATES;
+                    if let Ok(dials) = std::env::var("CIVVIS_X_SIEGE") {
+                        let d: Vec<f64> = dials.split(',').map(|x| x.parse().unwrap()).collect();
+                        rates.assault_factor = d[0];
+                        rates.close_factor = d[1];
+                        rates.strike_factor = d[2];
+                        rates.siege_share *= d[3];
+                        rates.open_reach = d[4] > 0.0;
+                    }
+                    rates
                 },
             });
         if profile.cpl {
