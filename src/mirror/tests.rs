@@ -3288,6 +3288,7 @@ fn public_empire_hud_totals_reach_every_civilization_and_refresh() {
         heroic_golden_age: Some(false),
         public_stats: StatePublicEmpireStats {
             city_count: Some(4),
+            listed_cities: None,
             population: Some(31),
             food: Some(48.0),
             production: Some(29.0),
@@ -3318,6 +3319,7 @@ fn public_empire_hud_totals_reach_every_civilization_and_refresh() {
             heroic_golden_age: Some(true),
             public_stats: StatePublicEmpireStats {
                 city_count: Some(7),
+                listed_cities: Some(5),
                 population: Some(49),
                 food: Some(76.0),
                 production: Some(43.0),
@@ -3369,7 +3371,8 @@ fn public_empire_hud_totals_reach_every_civilization_and_refresh() {
     assert_eq!(mine["unit_count"], serde_json::json!(11));
     assert_eq!(mine["military_unit_count"], serde_json::json!(6));
 
-    assert_eq!(rival["cities"], serde_json::json!(0));
+    // What the Religion screen lists, not the full total of 7.
+    assert_eq!(rival["cities"], serde_json::json!(5));
     assert_eq!(rival["population"], serde_json::json!(0));
     assert_eq!(rival["yields"]["food"], serde_json::json!(76.0));
     assert_eq!(rival["yields"]["production"], serde_json::json!(43.0));

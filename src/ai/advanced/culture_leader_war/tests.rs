@@ -737,3 +737,167 @@ fn a_missing_domestic_count_does_not_promote_a_trailing_contender() {
     g.board_written();
     assert!(!AdvancedAi::leads_the_culture_race(&g, 1));
 }
+
+fn theater_defender() -> AdvancedAi {
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.line_up = vec![SeatPlan::Unknown; 4];
+    ai.enable_adaptive_early_victory();
+    ai.enable_culture_seat_theater_first_2();
+    ai.enable_culture_theater_buildings_pass_the_claims();
+    ai
+}
+
+fn visiting_leader(majors: usize, visiting: usize, home: usize) -> Game {
+    let mut g = board(majors);
+    tourists(&mut g, visiting, 40);
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .entry(1)
+        .or_default()
+        .domestic_tourists = Some(home);
+    g.board_written();
+    g
+}
+
+#[test]
+fn a_clear_culture_lead_opens_theaters_before_war() {
+    let ai = theater_defender();
+    let mut g = visiting_leader(4, 4, 56);
+    assert!(ai.needs_theater_chain(&g, 0));
+    assert_eq!(ai.culture_leader_race(&g, 0, 1), None);
+    assert!(!ai.needs_theater_chain(&visiting_leader(4, 0, 56), 0));
+    assert!(!ai.needs_theater_chain(&visiting_leader(4, 4, 55), 0));
+
+    // A narrower lead needs visitors to confirm that the threat is real.
+    assert!(!ai.needs_theater_chain(&visiting_leader(4, 3, 56), 0));
+    assert!(!ai.needs_theater_chain(&visiting_leader(4, 1, 79), 0));
+    assert!(ai.needs_theater_chain(&visiting_leader(4, 1, 80), 0));
+    assert!(!ai.needs_theater_chain(&visiting_leader(4, 0, 80), 0));
+
+    // A met, better-placed defender sets the comparison for every other seat.
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .entry(2)
+        .or_default()
+        .domestic_tourists = Some(48);
+    g.board_written();
+    assert!(!ai.needs_theater_chain(&g, 0));
+    g.players[0].met.remove(&2);
+    assert!(ai.needs_theater_chain(&g, 0));
+    g.players[0].met.remove(&1);
+    assert!(!ai.needs_theater_chain(&g, 0));
+}
+
+#[test]
+fn a_small_or_eliminated_rival_does_not_start_a_district_race() {
+    let mut g = board(4);
+    tourists(&mut g, 4, 5);
+    let ai = theater_defender();
+    for count in [11, 12] {
+        Arc::make_mut(&mut g.observed_public_empire_stats)
+            .entry(1)
+            .or_default()
+            .domestic_tourists = Some(count);
+        g.board_written();
+        assert_eq!(ai.needs_theater_chain(&g, 0), count == 12);
+    }
+    g.players[1].alive = false;
+    g.board_written();
+    assert!(!ai.needs_theater_chain(&g, 0));
+}
+
+#[test]
+fn only_the_planning_free_for_all_extends_theater_claims() {
+    let ai = theater_defender();
+    let mut g = visiting_leader(4, 4, 80);
+    assert!(ai.needs_theater_chain(&g, 0));
+    assert!(!ai.needs_theater_chain(&visiting_leader(2, 4, 80), 0));
+    let mut free = theater_defender();
+    free.line_up = vec![SeatPlan::Free; 4];
+    assert!(!free.needs_theater_chain(&g, 0));
+    free.line_up.clear();
+    assert!(!free.needs_theater_chain(&g, 0));
+    let mut person = g.clone();
+    person.human_seats.insert(1);
+    assert!(free.needs_theater_chain(&person, 0));
+    let mut live = theater_defender();
+    live.set_keeps_its_assignment();
+    assert!(!live.needs_theater_chain(&g, 0));
+    let mut frozen = theater_defender();
+    frozen.set_rival_rules_frozen();
+    assert!(!frozen.needs_theater_chain(&g, 0));
+    let mut off = theater_defender();
+    off.disable_adaptive_early_victory();
+    assert!(!off.needs_theater_chain(&g, 0));
+
+    let mut team = g.clone();
+    team.players[0].team = Some(0);
+    team.players[2].team = Some(0);
+    assert!(!ai.needs_theater_chain(&team, 0));
+    let mut bbg = g.clone();
+    bbg.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    assert!(!ai.needs_theater_chain(&bbg, 0));
+    g.victory_conditions.culture = false;
+    assert!(!ai.needs_theater_chain(&g, 0));
+}
+
+#[test]
+fn a_defender_keeps_the_campus_limit_even_after_flight() {
+    let mut g = visiting_leader(4, 4, 80);
+    let ai = theater_defender();
+    g.players[0].civ = "Gran Colombia".into();
+    g.players[0].civics.insert(crate::name!("drama_poetry"));
+    for tech in [
+        "writing",
+        "mining",
+        "irrigation",
+        "bronze_working",
+        "flight",
+    ] {
+        g.players[0].techs.insert(crate::name::Name::new(tech));
+    }
+    for pos in [(4, 14), (11, 14), (18, 14)] {
+        g.found_city_for(0, pos, None);
+    }
+    let cities = g.player_city_ids(0);
+    for &cid in &cities {
+        g.cities.get_mut(&cid).unwrap().pop = 7;
+        Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            cid,
+            crate::rules::Yields {
+                production: 20.0,
+                ..Default::default()
+            },
+        );
+    }
+    g.board_written();
+    let mut plan = ai.assess(&g, 0);
+    let first = cities[0];
+    plan.threatened_city = Some(first);
+    let queued = |game: &Game| {
+        cities
+            .iter()
+            .filter(|cid| matches!(game.cities[cid].queue.first(),
+                Some(Item::District { district, .. }) if game.district_family(*district) == "theater_square"))
+            .count()
+    };
+    assert!(cities
+        .iter()
+        .all(|&cid| BasicAi::first_theater_item(&g, 0, cid).is_some()));
+    ai.claim_culture_theaters(&mut g, 0, &plan);
+    assert!(g.cities[&first].queue.is_empty());
+    assert_eq!(queued(&g), 1);
+    let mut experimental = ai.clone();
+    experimental.enable_culture_theaters_lead_the_campuses();
+    experimental.claim_culture_theaters(&mut g, 0, &plan);
+    assert_eq!(queued(&g), 1, "only a Culture attacker can lift the limit");
+    for &cid in &cities[..2] {
+        crate::game::install_test_district(&mut g, cid, "campus");
+    }
+    ai.claim_culture_theaters(&mut g, 0, &plan);
+    assert_eq!(queued(&g), 2);
+    assert!(g.cities[&first].queue.is_empty());
+    assert_eq!(ai.active_victory_target(&g), Some(VictoryTarget::Science));
+    let mut attack = AdvancedAi::targeting(VictoryTarget::Culture);
+    attack.enable_culture_seat_theater_first_2();
+    attack.claim_culture_theaters(&mut g, 0, &plan);
+    assert_eq!(queued(&g), 3);
+}

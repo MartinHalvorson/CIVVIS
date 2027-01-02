@@ -571,8 +571,9 @@ RHAI v5.227 above, cross-checked directly against Firaxis's shipped UI scripts.
     submerged Submarines/stealth units, and `line 13976` unconditionally drops
     foreign `UNIT_SPY` units.
   - `rivals` (`line 13878`), `minors` (`line 14485`), `city_states_gone`
-    (`lines 12445-12500`), and third-party `at_war_with` (`lines 19043-19057`)
-    are gated on `HasMet`. Met rivals export only tech/civic *counts* (never
+    (`lines 12445-12500`), and third-party `at_war_with` and `allied_with`
+    (`CivvisRivalWars`, `CivvisRivalAllies`) are gated on `HasMet`; the diplomacy
+    screen shows both (`AddOverviewOtherRelationships`). Met rivals export only tech/civic *counts* (never
     identities), never export Food/Production/unit counts/WMD stockpiles
     (`isOwn`-only at `lines 12575-12638`), and never export rival build queues,
     slotted policies, dedications, or governor rosters.
@@ -641,6 +642,12 @@ initial audit of `CivvisControl` and `LiveMirror` has been closed on `main`:
      `game.unseen_city_owners`), and `RivalReader::show_all`
      (`src/game/player_view/rival_seats.rs`) never injects omniscient
      `.or(Some(city_count))` for foreign seats.
+   - **What a player can count instead (#13780, #13786)**: the Religion screen
+     lists every city that holds followers of a founded religion, with its owner
+     once met and no test of sight (`ReligionScreen.lua:1060-1094`, `:1199`).
+     A seat reads that count, `public_stats.listed_cities`: at least one for the
+     capital and never fewer than the cities it knows. `show_all` gives a
+     simulated seat the same. Cities without a religion stay unknown.
 
 4. **[Resolved in #13767] Multi-Seat Hot Seat Independence Defaults**:
    - **Prior audit finding**: When `--free-for-all` was omitted in multi-seat

@@ -3683,6 +3683,7 @@ const UNIT_KEYS: FieldCheck = fields![
 
 const PUBLIC_STATS_KEYS: FieldCheck = fields![
     "city_count",
+    "listed_cities",
     "population",
     "food",
     "production",
@@ -3739,6 +3740,8 @@ const RIVAL_KEYS: FieldCheck = fields![
     "at_war",
     // Its wars with other majors (#4452), read as `Game::observed_rival_wars`.
     "at_war_with",
+    // Its alliances with other majors, read as `PlayerAside::shown_allies`.
+    "allied_with",
     // Hotseat: a person plays it, read as `Game::observed_person_rivals`.
     "person",
     "fellow_seat",
@@ -8996,11 +8999,13 @@ fn step_host_envoys(ctx: &mut HostStepCtx<'_>) {
 }
 
 /// Who each met rival is fighting besides us. See [`apply_rival_wars`].
+/// And whom it is allied with: see [`apply_rival_allies`].
 /// And, on a hotseat board, which of them a person plays and which another
 /// CIVVIS seat plays: see [`apply_person_rivals`] and [`apply_fellow_seats`].
 /// And whom the control mod gave AI bonuses: see [`apply_cheat_levels`].
 fn step_rival_wars(ctx: &mut HostStepCtx<'_>) {
     apply_rival_wars(ctx.game, ctx.state, ctx.seat_of_host);
+    apply_rival_allies(ctx.game, ctx.state, ctx.seat_of_host);
     apply_host_treaties(ctx.game, ctx.state, ctx.seat_of_host);
     apply_person_rivals(ctx.game, ctx.state, ctx.seat_of_host);
     apply_fellow_seats(ctx.game, ctx.state, ctx.seat_of_host);

@@ -55,7 +55,8 @@ fn closed_concert_host<'a>(
         rival.player == host
             && !rival.at_war
             && rival.open_borders == Some(false)
-            && rival.enforces_borders == Some(true)
+            // Not said since #13789, and then shut, as the mirror reads it.
+            && rival.enforces_borders != Some(false)
             && rival.alliance_type.is_none()
             && matches!(
                 rival.diplomatic_state.as_deref(),

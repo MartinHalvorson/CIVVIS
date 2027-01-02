@@ -196,6 +196,12 @@ the ranking from the general Elo in `data/strategy_elo.json`, which comes from
 four-player tables where Diplomacy is open and a Culture player has three rivals
 to draw visitors from instead of nine.
 
+SiegeTheDay's record was measured again on 2027-01-02, because since #13723 it
+conquers to the last turn instead of turning to Science. On 360 maps, each
+played both ways, its seat won 2 games where it had won 18, and a CIVVIS seat won
+160 games where one had won 175. It took 0.7 cities a game from others. It keeps
+its turn in the rotation.
+
 **The original draft of Series 4 and 5.** Fifty of the 76 leaders are drawn, five for each
 seat, and each seat plays one of its five at random. The five CIVVIS seats and who
 sits in which are drawn too. Each of the five strategies plays once: JackOfAllTrades,
