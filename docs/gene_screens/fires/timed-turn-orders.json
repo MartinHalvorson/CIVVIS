@@ -1,84 +1,172 @@
 {
   "batch": {
     "complete_games": 6,
-    "complete_seats": 36,
+    "complete_seats": 60,
     "completion": 1.0,
     "partial": false,
-    "read": "screen complete · 36 of 36 intended seats (100.0%) · seeds 1..6 reserved",
+    "read": "screen complete · 60 of 60 intended seats (100.0%) · seeds 26081900..26081905 reserved",
     "seed_window": [
-      1,
-      6
+      26081900,
+      26081905
     ],
     "seed_window_played": [
-      1,
-      6
+      26081900,
+      26081905
     ],
     "target_games": 6,
-    "target_seats": 36
+    "target_seats": 60
   },
-  "by_table": null,
-  "by_target": {
-    "civvis": {
-      "games": 2,
-      "genes": [
-        {
-          "adjusted_finish_pp": null,
-          "adjusted_finish_se_pp": null,
-          "adjusted_pp": null,
-          "adjusted_se_pp": null,
-          "finish_delta_pp": -100.0,
-          "finish_se_pp": null,
-          "finish_z": 0.0,
-          "n_off": 2,
-          "n_on": 0,
-          "seats": 2,
-          "share_delta_pp": -19.533867352439255,
-          "share_se_pp": null,
-          "share_z": 0.0,
-          "tag": "timed-turn-orders",
-          "win_delta_pp": -100.0,
-          "win_off": 1.0,
-          "win_on": 0.0,
-          "win_se_pp": null,
-          "win_z": 0.0
+  "by_table": {
+    "cpl": {
+      "by_target": {
+        "civvis": {
+          "seats": 5,
+          "win": 0.2,
+          "wins": 1,
+          "won_by": {
+            "science": 1
+          }
+        },
+        "culture": {
+          "seats": 9,
+          "win": 0.1111111111111111,
+          "wins": 1,
+          "won_by": {
+            "culture": 1
+          }
+        },
+        "diplomatic": {
+          "seats": 4,
+          "win": 0.0,
+          "wins": 0,
+          "won_by": {}
+        },
+        "domination": {
+          "seats": 6,
+          "win": 0.0,
+          "wins": 0,
+          "won_by": {}
+        },
+        "production": {
+          "seats": 8,
+          "win": 0.25,
+          "wins": 2,
+          "won_by": {
+            "science": 2
+          }
+        },
+        "religious": {
+          "seats": 8,
+          "win": 0.0,
+          "wins": 0,
+          "won_by": {}
+        },
+        "science": {
+          "seats": 13,
+          "win": 0.15384615384615385,
+          "wins": 2,
+          "won_by": {
+            "science": 2
+          }
+        },
+        "score": {
+          "seats": 7,
+          "win": 0.0,
+          "wins": 0,
+          "won_by": {}
         }
-      ],
-      "overall_finish": 1.0,
-      "overall_share": 0.19533867352439255,
-      "overall_win": 1.0,
-      "seats": 2,
-      "wins": 2,
-      "won_by": {
-        "culture": 2
-      }
-    },
-    "culture": {
+      },
+      "endings": {
+        "culture": {
+          "games": 1,
+          "median_turn": 138
+        },
+        "science": {
+          "games": 5,
+          "median_turn": 147
+        }
+      },
       "games": 6,
       "genes": [
         {
+          "finish_delta_pp": 6.683999999999934,
+          "finish_se_pp": 11.394597846937822,
+          "finish_z": 0.5865937604630943,
+          "n_off": 50,
+          "n_on": 10,
+          "tag": "timed-turn-orders",
+          "win_delta_pp": -12.000000000000002,
+          "win_se_pp": 14.532721699667961,
+          "win_z": -0.8257228238447706
+        }
+      ],
+      "overall_finish": 0.5000000000000001,
+      "overall_win": 0.1,
+      "seats": 60
+    }
+  },
+  "by_target": {
+    "civvis": {
+      "games": 4,
+      "genes": [
+        {
           "adjusted_finish_pp": null,
           "adjusted_finish_se_pp": null,
           "adjusted_pp": null,
           "adjusted_se_pp": null,
-          "finish_delta_pp": 13.333333333333325,
+          "finish_delta_pp": 16.674999999999997,
           "finish_se_pp": null,
           "finish_z": 0.0,
-          "n_off": 6,
-          "n_on": 3,
-          "seats": 9,
-          "share_delta_pp": -1.604576031240354,
+          "n_off": 4,
+          "n_on": 1,
+          "seats": 5,
+          "share_delta_pp": -0.9646411376930355,
           "share_se_pp": null,
           "share_z": 0.0,
           "tag": "timed-turn-orders",
-          "win_delta_pp": -16.666666666666664,
-          "win_off": 0.16666666666666666,
+          "win_delta_pp": -25.0,
+          "win_off": 0.25,
           "win_on": 0.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
       ],
-      "overall_finish": 0.4444444444444444,
-      "overall_share": 0.16035956439583499,
+      "overall_finish": 0.7556,
+      "overall_share": 0.0985391052514591,
+      "overall_win": 0.2,
+      "seats": 5,
+      "wins": 1,
+      "won_by": {
+        "science": 1
+      }
+    },
+    "culture": {
+      "games": 5,
+      "genes": [
+        {
+          "adjusted_finish_pp": null,
+          "adjusted_finish_se_pp": null,
+          "adjusted_pp": null,
+          "adjusted_se_pp": null,
+          "finish_delta_pp": -39.51111111111112,
+          "finish_se_pp": null,
+          "finish_z": 0.0,
+          "n_off": 9,
+          "n_on": 0,
+          "seats": 9,
+          "share_delta_pp": -10.063577237471733,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "tag": "timed-turn-orders",
+          "win_delta_pp": -11.11111111111111,
+          "win_off": 0.1111111111111111,
+          "win_on": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "overall_finish": 0.3951111111111112,
+      "overall_share": 0.10063577237471732,
       "overall_win": 0.1111111111111111,
       "seats": 9,
       "wins": 1,
@@ -87,20 +175,20 @@
       }
     },
     "diplomatic": {
-      "games": 1,
+      "games": 3,
       "genes": [
         {
           "adjusted_finish_pp": null,
           "adjusted_finish_se_pp": null,
           "adjusted_pp": null,
           "adjusted_se_pp": null,
-          "finish_delta_pp": 60.0,
+          "finish_delta_pp": -19.425,
           "finish_se_pp": null,
           "finish_z": 0.0,
-          "n_off": 1,
-          "n_on": 1,
-          "seats": 2,
-          "share_delta_pp": 3.055355859094175,
+          "n_off": 4,
+          "n_on": 0,
+          "seats": 4,
+          "share_delta_pp": -8.95062920786254,
           "share_se_pp": null,
           "share_z": 0.0,
           "tag": "timed-turn-orders",
@@ -111,10 +199,10 @@
           "win_z": 0.0
         }
       ],
-      "overall_finish": 0.3,
-      "overall_share": 0.17972681524083395,
+      "overall_finish": 0.19425,
+      "overall_share": 0.08950629207862541,
       "overall_win": 0.0,
-      "seats": 2,
+      "seats": 4,
       "wins": 0,
       "won_by": {}
     },
@@ -126,13 +214,13 @@
           "adjusted_finish_se_pp": null,
           "adjusted_pp": null,
           "adjusted_se_pp": null,
-          "finish_delta_pp": 20.0,
+          "finish_delta_pp": -46.28333333333334,
           "finish_se_pp": null,
           "finish_z": 0.0,
-          "n_off": 4,
-          "n_on": 1,
-          "seats": 5,
-          "share_delta_pp": -1.1141753382196307,
+          "n_off": 6,
+          "n_on": 0,
+          "seats": 6,
+          "share_delta_pp": -9.494727751421424,
           "share_se_pp": null,
           "share_z": 0.0,
           "tag": "timed-turn-orders",
@@ -143,10 +231,10 @@
           "win_z": 0.0
         }
       ],
-      "overall_finish": 0.44000000000000006,
-      "overall_share": 0.14886881514073352,
+      "overall_finish": 0.4628333333333334,
+      "overall_share": 0.09494727751421424,
       "overall_win": 0.0,
-      "seats": 5,
+      "seats": 6,
       "wins": 0,
       "won_by": {}
     },
@@ -158,47 +246,47 @@
           "adjusted_finish_se_pp": null,
           "adjusted_pp": null,
           "adjusted_se_pp": null,
-          "finish_delta_pp": 32.00000000000001,
+          "finish_delta_pp": -38.128571428571426,
           "finish_se_pp": null,
           "finish_z": 0.0,
-          "n_off": 5,
+          "n_off": 7,
           "n_on": 1,
-          "seats": 6,
-          "share_delta_pp": -0.28055212984399447,
+          "seats": 8,
+          "share_delta_pp": -1.0702870273259988,
           "share_se_pp": null,
           "share_z": 0.0,
           "tag": "timed-turn-orders",
-          "win_delta_pp": 80.0,
-          "win_off": 0.2,
-          "win_on": 1.0,
+          "win_delta_pp": -28.57142857142857,
+          "win_off": 0.2857142857142857,
+          "win_on": 0.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
       ],
-      "overall_finish": 0.7333333333333334,
-      "overall_share": 0.18404733612476834,
-      "overall_win": 0.3333333333333333,
-      "seats": 6,
+      "overall_finish": 0.666625,
+      "overall_share": 0.09880156122576153,
+      "overall_win": 0.25,
+      "seats": 8,
       "wins": 2,
       "won_by": {
-        "diplomatic": 2
+        "science": 2
       }
     },
     "religious": {
-      "games": 3,
+      "games": 6,
       "genes": [
         {
           "adjusted_finish_pp": null,
           "adjusted_finish_se_pp": null,
           "adjusted_pp": null,
           "adjusted_se_pp": null,
-          "finish_delta_pp": -10.0,
+          "finish_delta_pp": 1.8499999999999988,
           "finish_se_pp": null,
           "finish_z": 0.0,
-          "n_off": 4,
-          "n_on": 0,
-          "seats": 4,
-          "share_delta_pp": -12.817398795389353,
+          "n_off": 6,
+          "n_on": 2,
+          "seats": 8,
+          "share_delta_pp": -0.6600513529805077,
           "share_se_pp": null,
           "share_z": 0.0,
           "tag": "timed-turn-orders",
@@ -209,62 +297,62 @@
           "win_z": 0.0
         }
       ],
-      "overall_finish": 0.1,
-      "overall_share": 0.12817398795389354,
+      "overall_finish": 0.097125,
+      "overall_share": 0.09682619082259404,
       "overall_win": 0.0,
-      "seats": 4,
+      "seats": 8,
       "wins": 0,
       "won_by": {}
     },
     "science": {
-      "games": 3,
+      "games": 6,
       "genes": [
         {
-          "adjusted_finish_pp": null,
-          "adjusted_finish_se_pp": null,
-          "adjusted_pp": null,
-          "adjusted_se_pp": null,
-          "finish_delta_pp": 13.333333333333341,
-          "finish_se_pp": null,
-          "finish_z": 0.0,
-          "n_off": 3,
-          "n_on": 1,
-          "seats": 4,
-          "share_delta_pp": 4.935394676760871,
-          "share_se_pp": null,
-          "share_z": 0.0,
+          "adjusted_finish_pp": 2.62,
+          "adjusted_finish_se_pp": 14.465003394399881,
+          "adjusted_pp": -20.0,
+          "adjusted_se_pp": 18.61898672502526,
+          "finish_delta_pp": 2.62,
+          "finish_se_pp": 14.465003394399881,
+          "finish_z": 0.18112681542918488,
+          "n_off": 10,
+          "n_on": 3,
+          "seats": 13,
+          "share_delta_pp": 0.3305158878252945,
+          "share_se_pp": 0.27174558901468643,
+          "share_z": 1.2162695594202704,
           "tag": "timed-turn-orders",
-          "win_delta_pp": -33.33333333333333,
-          "win_off": 0.3333333333333333,
+          "win_delta_pp": -20.0,
+          "win_off": 0.2,
           "win_on": 0.0,
-          "win_se_pp": null,
-          "win_z": 0.0
+          "win_se_pp": 18.61898672502526,
+          "win_z": -1.0741723110591492
         }
       ],
-      "overall_finish": 0.7,
-      "overall_share": 0.15108619568093573,
-      "overall_win": 0.25,
-      "seats": 4,
-      "wins": 1,
+      "overall_finish": 0.6838461538461538,
+      "overall_share": 0.09794142945118464,
+      "overall_win": 0.15384615384615385,
+      "seats": 13,
+      "wins": 2,
       "won_by": {
-        "science": 1
+        "science": 2
       }
     },
     "score": {
-      "games": 4,
+      "games": 5,
       "genes": [
         {
           "adjusted_finish_pp": null,
           "adjusted_finish_se_pp": null,
           "adjusted_pp": null,
           "adjusted_se_pp": null,
-          "finish_delta_pp": -19.999999999999996,
+          "finish_delta_pp": 13.92500000000001,
           "finish_se_pp": null,
           "finish_z": 0.0,
-          "n_off": 2,
-          "n_on": 2,
-          "seats": 4,
-          "share_delta_pp": -1.2815251261142968,
+          "n_off": 4,
+          "n_on": 3,
+          "seats": 7,
+          "share_delta_pp": 2.194965412460696,
           "share_se_pp": null,
           "share_z": 0.0,
           "tag": "timed-turn-orders",
@@ -275,10 +363,10 @@
           "win_z": 0.0
         }
       ],
-      "overall_finish": 0.4,
-      "overall_share": 0.21024102897885935,
+      "overall_finish": 0.5874285714285714,
+      "overall_share": 0.1193732985311738,
       "overall_win": 0.0,
-      "seats": 4,
+      "seats": 7,
       "wins": 0,
       "won_by": {}
     }
@@ -296,142 +384,44 @@
     "win": null
   },
   "difficulty": null,
-  "drift": {
-    "batch": {
-      "culture": 0.5,
-      "diplomatic": 0.3333333333333333,
-      "domination": 0.0,
-      "religious": 0.0,
-      "science": 0.16666666666666666,
-      "score": 0.0,
-      "unfinished": 0.0
-    },
-    "games": 6,
-    "live_ladder": {
-      "games": 304,
-      "shares": {
-        "culture": 0.27631578947368424,
-        "diplomatic": 0.10197368421052631,
-        "religious": 0.14144736842105263,
-        "science": 0.2894736842105263,
-        "score": 0.19078947368421054
-      },
-      "source": "docs/civ6_ladder.json"
-    },
-    "live_loss_census": {
-      "games": 72,
-      "shares": {
-        "culture": 0.375,
-        "diplomatic": 0.4444444444444444,
-        "domination": 0.013888888888888888,
-        "religious": 0.1111111111111111,
-        "science": 0.05555555555555555
-      },
-      "source": "docs/eval/2026-08-18-we-screen-against-a-religion-game-and-lose-a-diplomacy-game.md"
-    },
-    "unit": "share of games ended by each condition"
-  },
+  "drift": null,
   "endings": {
     "by_kind": {
       "culture": {
-        "games": 3,
-        "median_turn": 166,
-        "seats": 18,
-        "share": 0.5,
-        "won_by_field": 0
-      },
-      "diplomatic": {
-        "games": 2,
-        "median_turn": 181,
-        "seats": 12,
-        "share": 0.3333333333333333,
+        "games": 1,
+        "median_turn": 138,
+        "seats": 10,
+        "share": 0.16666666666666666,
         "won_by_field": 0
       },
       "science": {
-        "games": 1,
-        "median_turn": 198,
-        "seats": 6,
-        "share": 0.16666666666666666,
+        "games": 5,
+        "median_turn": 147,
+        "seats": 50,
+        "share": 0.8333333333333334,
         "won_by_field": 0
       }
     },
     "by_mask_target": null,
-    "by_target": {
-      "civvis": {
-        "seats": 2,
-        "win": 1.0,
-        "wins": 2,
-        "won_by": {
-          "culture": 2
-        }
-      },
-      "culture": {
-        "seats": 9,
-        "win": 0.1111111111111111,
-        "wins": 1,
-        "won_by": {
-          "culture": 1
-        }
-      },
-      "diplomatic": {
-        "seats": 2,
-        "win": 0.0,
-        "wins": 0,
-        "won_by": {}
-      },
-      "domination": {
-        "seats": 5,
-        "win": 0.0,
-        "wins": 0,
-        "won_by": {}
-      },
-      "production": {
-        "seats": 6,
-        "win": 0.3333333333333333,
-        "wins": 2,
-        "won_by": {
-          "diplomatic": 2
-        }
-      },
-      "religious": {
-        "seats": 4,
-        "win": 0.0,
-        "wins": 0,
-        "won_by": {}
-      },
-      "science": {
-        "seats": 4,
-        "win": 0.25,
-        "wins": 1,
-        "won_by": {
-          "science": 1
-        }
-      },
-      "score": {
-        "seats": 4,
-        "win": 0.0,
-        "wins": 0,
-        "won_by": {}
-      }
-    },
+    "by_target": null,
     "games": 6,
     "lanes": {
-      "domestic_mean": 166.80555555555554,
-      "dvp_mean": 9.444444444444445,
+      "domestic_mean": 178.63333333333333,
+      "dvp_mean": 9.233333333333333,
       "dvp_required": 20,
-      "rival_dvp_mean": 15.777777777777779,
-      "rival_tourists_mean": 187.5,
-      "seats_where_somebody_reached_the_threshold": 0.3333333333333333,
-      "tourists_mean": 68.16666666666667
+      "rival_dvp_mean": 10.8,
+      "rival_tourists_mean": 203.81666666666666,
+      "seats_where_somebody_reached_the_threshold": 0.0,
+      "tourists_mean": 48.46666666666667
     },
     "lost_to": {
-      "culture": 0.4166666666666667,
-      "diplomatic": 0.2777777777777778,
+      "culture": 0.15,
+      "diplomatic": 0.0,
       "religious": 0.0,
-      "science": 0.1388888888888889
+      "science": 0.75
     },
     "unit": "games, and the seats of those games",
-    "won_by_field": 30
+    "won_by_field": 54
   },
   "families": [
     {
@@ -445,9 +435,9 @@
         },
         {
           "label": "naval-recon",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "naval-recon-2",
@@ -466,10 +456,10 @@
         {
           "a": "off",
           "b": "naval-recon",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -496,10 +486,10 @@
         {
           "a": "naval-recon",
           "b": "naval-recon-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -537,9 +527,9 @@
         },
         {
           "label": "amenity-project-preemption-2",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         }
       ],
       "contrasts": [
@@ -556,20 +546,20 @@
         {
           "a": "off",
           "b": "amenity-project-preemption-2",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "amenity-project-preemption",
           "b": "amenity-project-preemption-2",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -584,9 +574,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "opportunistic-war",
@@ -605,20 +595,20 @@
         {
           "a": "off",
           "b": "opportunistic-war",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "opportunistic-war-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -649,9 +639,9 @@
         },
         {
           "label": "conversion-majority-alarm",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "conversion-majority-alarm-2",
@@ -664,10 +654,10 @@
         {
           "a": "off",
           "b": "conversion-majority-alarm",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -684,10 +674,10 @@
         {
           "a": "conversion-majority-alarm",
           "b": "conversion-majority-alarm-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -714,9 +704,9 @@
         },
         {
           "label": "campus-adjacency-threshold-2",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         }
       ],
       "contrasts": [
@@ -733,20 +723,20 @@
         {
           "a": "off",
           "b": "campus-adjacency-threshold-2",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "campus-adjacency-threshold",
           "b": "campus-adjacency-threshold-2",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -773,9 +763,9 @@
         },
         {
           "label": "religious-veto-defence-2",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         }
       ],
       "contrasts": [
@@ -792,20 +782,20 @@
         {
           "a": "off",
           "b": "religious-veto-defence-2",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "religious-veto-defence",
           "b": "religious-veto-defence-2",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -826,9 +816,9 @@
         },
         {
           "label": "science-victory-drive",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "science-victory-drive-2",
@@ -841,10 +831,10 @@
         {
           "a": "off",
           "b": "science-victory-drive",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -861,10 +851,10 @@
         {
           "a": "science-victory-drive",
           "b": "science-victory-drive-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -891,9 +881,9 @@
         },
         {
           "label": "chain-payback-window-2",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         }
       ],
       "contrasts": [
@@ -910,20 +900,20 @@
         {
           "a": "off",
           "b": "chain-payback-window-2",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "chain-payback-window",
           "b": "chain-payback-window-2",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -938,9 +928,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "first-builder-reserve",
@@ -959,20 +949,20 @@
         {
           "a": "off",
           "b": "first-builder-reserve",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "first-builder-reserve-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1003,9 +993,9 @@
         },
         {
           "label": "connect-the-luxury",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "connect-the-luxury-2",
@@ -1018,10 +1008,10 @@
         {
           "a": "off",
           "b": "connect-the-luxury",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1038,10 +1028,10 @@
         {
           "a": "connect-the-luxury",
           "b": "connect-the-luxury-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1074,9 +1064,9 @@
         },
         {
           "label": "battle-planner-3",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         }
       ],
       "contrasts": [
@@ -1103,10 +1093,10 @@
         {
           "a": "off",
           "b": "battle-planner-3",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1123,10 +1113,10 @@
         {
           "a": "battle-planner-2",
           "b": "battle-planner-3",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1148,9 +1138,9 @@
         },
         {
           "label": "doomed-blow-veto",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "doomed-blow-veto-2",
@@ -1163,10 +1153,10 @@
         {
           "a": "off",
           "b": "doomed-blow-veto",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1183,10 +1173,10 @@
         {
           "a": "doomed-blow-veto",
           "b": "doomed-blow-veto-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1213,9 +1203,9 @@
         },
         {
           "label": "policy-deck-hysteresis-2",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         }
       ],
       "contrasts": [
@@ -1232,20 +1222,20 @@
         {
           "a": "off",
           "b": "policy-deck-hysteresis-2",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "policy-deck-hysteresis",
           "b": "policy-deck-hysteresis-2",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1266,9 +1256,9 @@
         },
         {
           "label": "builder-before-the-army",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "builder-before-the-army-2",
@@ -1281,10 +1271,10 @@
         {
           "a": "off",
           "b": "builder-before-the-army",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1301,10 +1291,10 @@
         {
           "a": "builder-before-the-army",
           "b": "builder-before-the-army-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1325,9 +1315,9 @@
         },
         {
           "label": "industry-before-the-army",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "industry-before-the-army-3",
@@ -1340,10 +1330,10 @@
         {
           "a": "off",
           "b": "industry-before-the-army",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1360,10 +1350,10 @@
         {
           "a": "industry-before-the-army",
           "b": "industry-before-the-army-3",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1378,9 +1368,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "colonization-earns-its-slot",
@@ -1399,20 +1389,20 @@
         {
           "a": "off",
           "b": "colonization-earns-its-slot",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "colonization-earns-its-slot-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1437,9 +1427,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "staging-gun-trusts-its-escort",
@@ -1458,20 +1448,20 @@
         {
           "a": "off",
           "b": "staging-gun-trusts-its-escort",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "staging-gun-trusts-its-escort-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1502,9 +1492,9 @@
         },
         {
           "label": "capital-prey-opens-a-front",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "capital-prey-opens-a-front-2",
@@ -1517,10 +1507,10 @@
         {
           "a": "off",
           "b": "capital-prey-opens-a-front",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1537,10 +1527,10 @@
         {
           "a": "capital-prey-opens-a-front",
           "b": "capital-prey-opens-a-front-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1567,9 +1557,9 @@
         },
         {
           "label": "luxury-swap-asks-2",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         }
       ],
       "contrasts": [
@@ -1586,20 +1576,20 @@
         {
           "a": "off",
           "b": "luxury-swap-asks-2",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "luxury-swap-asks",
           "b": "luxury-swap-asks-2",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1620,9 +1610,9 @@
         },
         {
           "label": "elimination-yields-to-a-launch",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "elimination-yields-to-a-launch-2",
@@ -1635,10 +1625,10 @@
         {
           "a": "off",
           "b": "elimination-yields-to-a-launch",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1655,10 +1645,10 @@
         {
           "a": "elimination-yields-to-a-launch",
           "b": "elimination-yields-to-a-launch-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1673,9 +1663,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "embassy-finds-the-capital",
@@ -1694,20 +1684,20 @@
         {
           "a": "off",
           "b": "embassy-finds-the-capital",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "embassy-finds-the-capital-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1738,9 +1728,9 @@
         },
         {
           "label": "merchant-confederation-earns-its-slot",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "merchant-confederation-earns-its-slot-2",
@@ -1753,10 +1743,10 @@
         {
           "a": "off",
           "b": "merchant-confederation-earns-its-slot",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1773,10 +1763,10 @@
         {
           "a": "merchant-confederation-earns-its-slot",
           "b": "merchant-confederation-earns-its-slot-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1791,9 +1781,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "bankruptcy-exits-the-drain",
@@ -1812,20 +1802,20 @@
         {
           "a": "off",
           "b": "bankruptcy-exits-the-drain",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "bankruptcy-exits-the-drain-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1856,9 +1846,9 @@
         },
         {
           "label": "culture-keeps-every-border-open",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "culture-keeps-every-border-open-2",
@@ -1871,10 +1861,10 @@
         {
           "a": "off",
           "b": "culture-keeps-every-border-open",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1891,10 +1881,10 @@
         {
           "a": "culture-keeps-every-border-open",
           "b": "culture-keeps-every-border-open-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -1909,9 +1899,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "fog-yields-to-a-stranded-settler",
@@ -1930,20 +1920,20 @@
         {
           "a": "off",
           "b": "fog-yields-to-a-stranded-settler",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "fog-yields-to-a-stranded-settler-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -1974,9 +1964,9 @@
         },
         {
           "label": "luxury-asks-pay-in-strategics",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "luxury-asks-pay-in-strategics-2",
@@ -1989,10 +1979,10 @@
         {
           "a": "off",
           "b": "luxury-asks-pay-in-strategics",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -2009,10 +1999,10 @@
         {
           "a": "luxury-asks-pay-in-strategics",
           "b": "luxury-asks-pay-in-strategics-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -2027,9 +2017,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "captives-come-home",
@@ -2048,20 +2038,20 @@
         {
           "a": "off",
           "b": "captives-come-home",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "captives-come-home-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -2092,9 +2082,9 @@
         },
         {
           "label": "tribute-buys-the-friendship",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "tribute-buys-the-friendship-2",
@@ -2107,10 +2097,10 @@
         {
           "a": "off",
           "b": "tribute-buys-the-friendship",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -2127,10 +2117,10 @@
         {
           "a": "tribute-buys-the-friendship",
           "b": "tribute-buys-the-friendship-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -2157,9 +2147,9 @@
         },
         {
           "label": "sea-scout-claims-the-queue-2",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         }
       ],
       "contrasts": [
@@ -2176,20 +2166,20 @@
         {
           "a": "off",
           "b": "sea-scout-claims-the-queue-2",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "sea-scout-claims-the-queue",
           "b": "sea-scout-claims-the-queue-2",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -2216,9 +2206,9 @@
         },
         {
           "label": "duel-war-learns-the-castle-3",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         }
       ],
       "contrasts": [
@@ -2235,20 +2225,20 @@
         {
           "a": "off",
           "b": "duel-war-learns-the-castle-3",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "duel-war-learns-the-castle",
           "b": "duel-war-learns-the-castle-3",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -2263,9 +2253,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "faith-war-at-match-point",
@@ -2284,20 +2274,20 @@
         {
           "a": "off",
           "b": "faith-war-at-match-point",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "faith-war-at-match-point-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -2322,9 +2312,9 @@
       "cells": [
         {
           "label": "off",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "no-city-limit",
@@ -2343,20 +2333,20 @@
         {
           "a": "off",
           "b": "no-city-limit",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "off",
           "b": "no-city-limit-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -2393,9 +2383,9 @@
         },
         {
           "label": "score-seat-takes-what-pays-2",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         }
       ],
       "contrasts": [
@@ -2412,20 +2402,20 @@
         {
           "a": "off",
           "b": "score-seat-takes-what-pays-2",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
         {
           "a": "score-seat-takes-what-pays",
           "b": "score-seat-takes-what-pays-2",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -2446,9 +2436,9 @@
         },
         {
           "label": "settler-brake-counts-the-wanderer",
-          "seats": 36,
-          "share": 0.16666666666666669,
-          "win": 0.16666666666666666
+          "seats": 60,
+          "share": 0.10000000000000003,
+          "win": 0.1
         },
         {
           "label": "settler-brake-counts-the-wanderer-2",
@@ -2461,10 +2451,10 @@
         {
           "a": "off",
           "b": "settler-brake-counts-the-wanderer",
-          "share_delta_pp": 16.666666666666664,
+          "share_delta_pp": 10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": 16.666666666666664,
+          "win_delta_pp": 10.0,
           "win_se_pp": null,
           "win_z": 0.0
         },
@@ -2481,10 +2471,10 @@
         {
           "a": "settler-brake-counts-the-wanderer",
           "b": "settler-brake-counts-the-wanderer-2",
-          "share_delta_pp": -16.666666666666664,
+          "share_delta_pp": -10.0,
           "share_se_pp": null,
           "share_z": 0.0,
-          "win_delta_pp": -16.666666666666664,
+          "win_delta_pp": -10.0,
           "win_se_pp": null,
           "win_z": 0.0
         }
@@ -2499,240 +2489,240 @@
   "games": 6,
   "genes": [
     {
-      "adjusted_finish_pp": 10.370370370370352,
-      "adjusted_finish_se_pp": 10.607006861365877,
-      "adjusted_pp": -7.4074074074074066,
-      "adjusted_se_pp": 13.85554601581496,
+      "adjusted_finish_pp": 6.683999999999934,
+      "adjusted_finish_se_pp": 11.394597846937822,
+      "adjusted_pp": -12.000000000000002,
+      "adjusted_se_pp": 14.532721699667961,
       "civics_inspired_share_pp": {
-        "diff": -5.075478152134586,
-        "n_off": 27,
-        "n_on": 9,
-        "se": 2.85191965262472,
-        "z": -1.7796708078586465
+        "diff": 4.260284475463223,
+        "n_off": 50,
+        "n_on": 10,
+        "se": 2.0710094106631556,
+        "z": 2.0571053195258258
       },
       "compute_cost_pct": null,
       "compute_cost_se_pct": null,
       "cost_games": null,
-      "done_delta_pp": 0.5940539161414571,
-      "done_se_pp": 3.244061114270246,
+      "done_delta_pp": 0.0,
+      "done_se_pp": 0.0,
       "edge_ledger": {
         "blows_struck": {
-          "diff": -11.666666666666671,
-          "n_off": 27,
-          "n_on": 9,
-          "se": 15.335317260969505,
-          "z": -0.7607711316387268
+          "diff": 0.03999999999999959,
+          "n_off": 50,
+          "n_on": 10,
+          "se": 1.0301669301622918,
+          "z": 0.03882865856866326
         },
         "blows_struck_high": {
-          "diff": -0.7777777777777786,
-          "n_off": 27,
-          "n_on": 9,
-          "se": 4.826399485338359,
-          "z": -0.16115072532651153
+          "diff": 0.33999999999999986,
+          "n_off": 50,
+          "n_on": 10,
+          "se": 0.5945225176559757,
+          "z": 0.5718875061965997
         },
         "blows_struck_low": {
-          "diff": -5.222222222222221,
-          "n_off": 27,
-          "n_on": 9,
-          "se": 4.640136226182466,
-          "z": -1.125445885134853
+          "diff": -0.14,
+          "n_off": 50,
+          "n_on": 10,
+          "se": 0.11558435880342982,
+          "z": -1.211236550077619
         },
         "kills_struck_high": {
-          "diff": -0.5555555555555571,
-          "n_off": 27,
-          "n_on": 9,
-          "se": 2.7909318177846325,
-          "z": -0.19905737288721814
+          "diff": 0.11999999999999994,
+          "n_off": 50,
+          "n_on": 10,
+          "se": 0.24016314454969995,
+          "z": 0.49966034640742657
         },
         "lost_to_major_blows_10": {
-          "diff": -0.9259259259259258,
-          "n_off": 27,
-          "n_on": 9,
-          "se": 0.41259120525084064,
-          "z": -2.2441727165827396
+          "diff": 0.019999999999999962,
+          "n_off": 50,
+          "n_on": 10,
+          "se": 0.26445705889614674,
+          "z": 0.07562664458071447
         },
         "major_blows_taken": {
-          "diff": -4.222222222222221,
-          "n_off": 27,
-          "n_on": 9,
-          "se": 1.7749978264636306,
-          "z": -2.3787196577216396
+          "diff": -0.6600000000000001,
+          "n_off": 50,
+          "n_on": 10,
+          "se": 0.7612405033890405,
+          "z": -0.8670058898097015
         },
         "major_blows_taken_10": {
-          "diff": -1.0370370370370372,
-          "n_off": 27,
-          "n_on": 9,
-          "se": 0.8583774230309092,
-          "z": -1.2081364318451961
+          "diff": -0.14,
+          "n_off": 50,
+          "n_on": 10,
+          "se": 0.46406799501797147,
+          "z": -0.30167992945641164
         }
       },
-      "finish_delta_pp": 10.370370370370352,
-      "finish_resolves_pp": 29.699619211824455,
-      "finish_se_pp": 10.607006861365877,
-      "finish_z": 0.9776905498329194,
-      "forgotten_delta_pp": 0.4530734979989841,
-      "forgotten_se_pp": 1.8763155668966474,
-      "n_off": 27,
-      "n_on": 9,
+      "finish_delta_pp": 6.683999999999934,
+      "finish_resolves_pp": 31.9048739714259,
+      "finish_se_pp": 11.394597846937822,
+      "finish_z": 0.5865937604630943,
+      "forgotten_delta_pp": 0.0,
+      "forgotten_se_pp": 0.0,
+      "n_off": 50,
+      "n_on": 10,
       "read": "~",
       "science_end": {
-        "diff": 21.081476215277746,
-        "n_off": 27,
-        "n_on": 9,
-        "se": 71.89420240172382,
-        "z": 0.29322915493909524
+        "diff": 120.19646507499988,
+        "n_off": 50,
+        "n_on": 10,
+        "se": 78.71651403229048,
+        "z": 1.5269536075453471
       },
       "science_pace": {
-        "diff": -0.14814814814814525,
-        "n_off": 27,
-        "n_on": 9,
-        "se": 1.9293241448969212,
-        "z": -0.07678758830650535
+        "diff": 0.2599999999999909,
+        "n_off": 50,
+        "n_on": 10,
+        "se": 1.1941442726906988,
+        "z": 0.21772913537000632
       },
-      "seats": 36,
-      "share_delta_pp": 0.9099858325422094,
-      "share_resolves_pp": 4.650895240151634,
-      "share_se_pp": 1.6610340143398694,
-      "share_z": 0.547842984963711,
+      "seats": 60,
+      "share_delta_pp": 0.7345150728300304,
+      "share_resolves_pp": 1.775636145302428,
+      "share_se_pp": 0.6341557661794386,
+      "share_z": 1.1582565546241432,
       "tag": "timed-turn-orders",
       "techs_boosted_share_pp": {
-        "diff": 2.217516516866617,
-        "n_off": 27,
-        "n_on": 9,
-        "se": 1.2345206876320602,
-        "z": 1.7962570729535894
+        "diff": 2.898467061642066,
+        "n_off": 50,
+        "n_on": 10,
+        "se": 2.086987053374617,
+        "z": 1.3888284821677748
       },
       "techs_end": {
-        "diff": 0.2592592592592524,
-        "n_off": 27,
-        "n_on": 9,
-        "se": 4.948361434390821,
-        "z": 0.05239295122167427
+        "diff": 0.9799999999999898,
+        "n_off": 50,
+        "n_on": 10,
+        "se": 2.692581738035078,
+        "z": 0.3639629527886305
       },
       "time_cost_pct": null,
       "time_cost_se_pct": null,
       "unit_ledger": {
         "cities_150": {
-          "diff": 0.6296296296296298,
-          "n_off": 27,
-          "n_on": 9,
-          "se": 0.4247264476523676,
-          "z": 1.4824356550194688
+          "diff": -0.1600000000000037,
+          "n_off": 50,
+          "n_on": 10,
+          "se": 0.11290378204471292,
+          "z": -1.4171358753654453
         },
         "cities_60": {
-          "diff": 0.0740740740740744,
-          "n_off": 27,
-          "n_on": 9,
-          "se": 0.19528906201982996,
-          "z": 0.37930477676498237
+          "diff": -0.08000000000000007,
+          "n_off": 50,
+          "n_on": 10,
+          "se": 0.25372287244156766,
+          "z": -0.31530464411884684
         },
         "cities_lost": {
-          "diff": -0.1111111111111111,
-          "n_off": 27,
-          "n_on": 9,
-          "se": 0.14814814814814814,
-          "z": -0.75
+          "diff": 0.059999999999999984,
+          "n_off": 50,
+          "n_on": 10,
+          "se": 0.08431028407021292,
+          "z": 0.7116569545659753
         },
         "cities_taken": {
-          "diff": -0.037037037037037035,
-          "n_off": 27,
-          "n_on": 9,
-          "se": 0.08902595741886393,
-          "z": -0.4160251471689218
+          "diff": 0.0,
+          "n_off": 50,
+          "n_on": 10,
+          "se": 0.0,
+          "z": 0.0
         },
         "civilians_lost": {
-          "diff": 0.14814814814814792,
-          "n_off": 27,
-          "n_on": 9,
-          "se": 2.068357135011968,
-          "z": 0.07162599999796007
+          "diff": -2.7755575615628914e-17,
+          "n_off": 50,
+          "n_on": 10,
+          "se": 0.1506466063341621,
+          "z": -1.8424295303448058e-16
         },
         "districts_150": {
-          "diff": -0.4444444444444464,
-          "n_off": 27,
-          "n_on": 9,
-          "se": 1.7176384861815386,
-          "z": -0.2587531940044529
+          "diff": 1.59999999999998,
+          "n_off": 50,
+          "n_on": 10,
+          "se": 2.182601750205475,
+          "z": 0.733070061842181
         },
         "loyalty_revolts": {
-          "diff": -0.1111111111111111,
-          "n_off": 27,
-          "n_on": 9,
-          "se": 0.14814814814814814,
-          "z": -0.75
+          "diff": 0.059999999999999984,
+          "n_off": 50,
+          "n_on": 10,
+          "se": 0.08431028407021292,
+          "z": 0.7116569545659753
         },
         "production_150": {
-          "diff": 11.066666666666777,
-          "n_off": 27,
-          "n_on": 9,
-          "se": 47.51070125012326,
-          "z": 0.2329299794672693
+          "diff": 85.0187999999996,
+          "n_off": 50,
+          "n_on": 10,
+          "se": 56.56254711890826,
+          "z": 1.50309355449056
         },
         "units_killed": {
-          "diff": -3.55555555555555,
-          "n_off": 27,
-          "n_on": 9,
-          "se": 5.659160148228289,
-          "z": -0.6282832544805587
+          "diff": 0.13999999999999968,
+          "n_off": 50,
+          "n_on": 10,
+          "se": 0.4309681009077122,
+          "z": 0.32485002881913844
         },
         "units_lost": {
-          "diff": -2.481481481481481,
-          "n_off": 27,
-          "n_on": 9,
-          "se": 0.8306561680963052,
-          "z": -2.987375013621498
+          "diff": -0.22000000000000008,
+          "n_off": 50,
+          "n_on": 10,
+          "se": 0.29483164009312157,
+          "z": -0.7461885702990149
         },
         "units_lost_to_barbarians": {
-          "diff": -0.7777777777777786,
-          "n_off": 27,
-          "n_on": 9,
-          "se": 1.184773591081721,
-          "z": -0.6564779833315263
+          "diff": 0.0,
+          "n_off": 50,
+          "n_on": 10,
+          "se": 0.0,
+          "z": 0.0
         },
         "units_lost_to_majors": {
-          "diff": -1.5185185185185186,
-          "n_off": 27,
-          "n_on": 9,
-          "se": 0.48369579809114294,
-          "z": -3.139408124923144
+          "diff": -0.22000000000000008,
+          "n_off": 50,
+          "n_on": 10,
+          "se": 0.29483164009312157,
+          "z": -0.7461885702990149
         }
       },
-      "win_delta_pp": -7.4074074074074066,
-      "win_off": 0.18518518518518517,
-      "win_on": 0.1111111111111111,
-      "win_resolves_pp": 38.79552884428189,
-      "win_se_pp": 13.85554601581496,
+      "win_delta_pp": -12.000000000000002,
+      "win_off": 0.12,
+      "win_on": 0.0,
+      "win_resolves_pp": 40.69162075907029,
+      "win_se_pp": 14.532721699667961,
       "win_tranches": [
         {
           "games": 6,
           "position": "latest",
-          "seats": 36,
-          "win_delta_pp": -7.4074074074074066,
-          "win_se_pp": 13.85554601581496,
-          "win_z": -0.5346167808148783
+          "seats": 60,
+          "win_delta_pp": -12.000000000000002,
+          "win_se_pp": 14.532721699667961,
+          "win_z": -0.8257228238447706
         }
       ],
-      "win_z": -0.5346167808148783
+      "win_z": -0.8257228238447706
     }
   ],
   "genes_by_mask": null,
   "kind": "gene_screen_analysis",
-  "overall_finish": 0.4999999999999999,
-  "overall_share": 0.16666666666666669,
-  "overall_win": 0.16666666666666666,
+  "overall_finish": 0.5000000000000001,
+  "overall_share": 0.10000000000000003,
+  "overall_win": 0.1,
   "profile": {
     "all_seats": true,
     "barbarian_difficulty": "deity",
     "baseline": "best",
     "batch": {
-      "seed_first": 1,
-      "seed_last": 6,
+      "seed_first": 26081900,
+      "seed_last": 26081905,
       "target_games": 6,
-      "target_seats": 36
+      "target_seats": 60
     },
     "build": {
-      "binary_sha256": "ebf867e22992fcf05528c98782a72e17e674b53f2c3d574cb3356446e2f72d7f",
-      "commit": "8de9ced0aad38af7a218e827250f778fab3a1d7c",
+      "binary_sha256": "91ee595b71cc196dd7c2158a3916e28fa76405c22ec9d3719bfd656ac13082a3",
+      "commit": "1d8090d9c8486875811982b60ea15d52d0d37422",
       "commit_source": "build-tree",
       "dirty": true,
       "genes_sha256": "309094540fe59d74e178f3d905e7cf8275da1b4fb3c7285a46a1dd38c36bf710"
@@ -4647,7 +4637,28 @@
       "timed-turn-orders"
     ],
     "speed": "online",
-    "start_seed": 1,
+    "start_seed": 26081900,
+    "table_mix": "cpl:100",
+    "tables": {
+      "cpl": {
+        "city_states": 15,
+        "games": 6,
+        "maps": [
+          "lakes",
+          "pangaea",
+          "rich_highlands",
+          "continents_islands",
+          "east_west",
+          "primordial",
+          "rich_riverlands",
+          "seven_seas",
+          "tilted_axis",
+          "highlands"
+        ],
+        "players": 10,
+        "ruleset": "cpl_practice"
+      }
+    },
     "target_mix": "civvis,science,culture,religion,diplomatic,domination,score,production",
     "turns": 250,
     "victories": "science,culture,religious,diplomatic,domination,score",
@@ -4662,15 +4673,15 @@
   "resolution": {
     "alpha": 0.05,
     "expected_flags_by_chance": 0.0455,
-    "finish_pp": 29.699619211824455,
+    "finish_pp": 31.9048739714259,
     "genes": 1,
     "power": 0.8,
     "read": "the smallest Δ this run could resolve at 80% power; a Δ below it is inside the run's own noise",
-    "share_pp": 4.650895240151634,
-    "win_pp": 38.79552884428189
+    "share_pp": 1.775636145302428,
+    "win_pp": 40.69162075907029
   },
   "rival_mix": null,
-  "seats": 36,
+  "seats": 60,
   "shape": "standard",
   "victory_masks": null
 }

@@ -23,7 +23,7 @@ local LOG = {}
 Automation = { Log = function(line) LOG[#LOG + 1] = line end }
 ActivityTypes = { ACTIVITY_OPERATION = "operation" }
 UnitOperationTypes = { PARAM_X = "x", PARAM_Y = "y" }
-UnitCommandTypes = {}
+UnitCommandTypes = { PARAM_PROMOTION_TYPE = "promotion" }
 Map = {
 	GetPlotDistance = function(x1, y1, x2, y2)
 		return math.max(math.abs(x1 - x2), math.abs(y1 - y2))
@@ -40,7 +40,7 @@ GameInfo = setmetatable({}, { __index = function(_, key)
 			if name == "UNIT_SLINGER" then
 				return { UnitType = name, Combat = 5, RangedCombat = 15 }
 			end
-			if name == "UNIT_SETTLER" then
+			if name == "UNIT_SETTLER" or name == "UNIT_APOSTLE" then
 				return { UnitType = name, Combat = 0, RangedCombat = 0 }
 			end
 			return { UnitType = name, Combat = 20, RangedCombat = 0 }
@@ -70,6 +70,8 @@ local function unitObject(unit)
 		GetFortifyTurns = function() return 0 end,
 		GetFormationUnitCount = function() return 1 end,
 		GetAttacksRemaining = function() return 1 end,
+		GetExperience = function() return { GetExperiencePoints = function() return unit.xp or 0 end,
+			GetExperienceForNextLevel = function() return unit.needs or 15 end } end,
 	}, { __index = function() return function() return nil end end })
 end
 UnitManager = {
@@ -83,11 +85,17 @@ UnitManager = {
 	GetActivityType = function(unit)
 		return host.units[unit:GetID()].activity
 	end,
-	CanStartCommand = function(_, hash) return hash == "UNITCOMMAND_CANCEL" end,
+	CanStartCommand = function(unit, hash)
+		-- As in the game: no promotion while a walk is stored.
+		if hash == "UNITCOMMAND_PROMOTE" and host.units[unit:GetID()].queued == nil and (host.units[unit:GetID()].xp or 0) >= 15 then
+			return true, { promotions = { 14, 15 } }
+		end
+		return hash == "UNITCOMMAND_CANCEL"
+	end,
 	RequestCommand = function(unit, hash)
 		local live = host.units[unit:GetID()]
 		host.calls[#host.calls + 1] = { id = live.id, kind = "command", action = hash }
-		if hash == "UNITCOMMAND_CANCEL" then
+		if hash == "UNITCOMMAND_CANCEL" and not live.late then
 			live.activity, live.queued = "awake", nil
 		end
 	end,
@@ -262,6 +270,24 @@ reset()
 host.units[16] = { id = 16, kind = "UNIT_WARRIOR", x = 1, y = 1, moves = 2, activity = "operation" }
 applyOrders(player, PID, 7, { row(16, "MOVE_TO", 2, 1) })
 check("an operation is cancelled first", calls(16), "command:UNITCOMMAND_CANCEL,operation:UNITOPERATION_MOVE_TO")
+-- A promotion takes no walk's place, and Civ VI offers none while one is stored. So the walk of
+-- a unit with the experience for one goes, an Apostle's too, also when the order comes before
+-- Civ VI has got to the cancel.
+GameInfo.UnitPromotions = { PROMOTION_GARRISON = { Index = 14 } }
+UnitCommandResults = { PROMOTIONS = "promotions" }
+local function promoted(id, kind, unit)
+	reset()
+	unit.id, unit.kind, unit.x, unit.y, unit.moves, unit.activity, unit.queued = id, kind, 1, 1, 2, "awake", 505
+	host.units[id] = unit
+	applyOrders(player, PID, 7, { row(id, "PROMOTE:PROMOTION_GARRISON") })
+	return calls(id)
+end
+local both = "command:UNITCOMMAND_CANCEL,command:UNITCOMMAND_PROMOTE"
+check("a promotion after the cancel", promoted(18, "UNIT_SLINGER", { xp = 15 }), both)
+check("behind a cancel still to come", promoted(19, "UNIT_SLINGER", { xp = 15, late = true }), both)
+check("an Apostle's", promoted(20, "UNIT_APOSTLE", { xp = 15 }), both)
+check("not without the experience", promoted(21, "UNIT_SLINGER", { xp = 14 }), "")
+check("nor for one that has no levels", promoted(22, "UNIT_SETTLER", { needs = 0 }), "")
 rawset(CivvisControlConfig, "SoloEmbedded", nil)
 reset()
 host.units[17] = { id = 17, kind = "UNIT_WARRIOR", x = 1, y = 1, moves = 2, activity = "awake", queued = 505 }

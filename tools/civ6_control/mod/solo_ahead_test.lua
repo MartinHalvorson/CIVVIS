@@ -87,7 +87,7 @@ local function world(set)
 	end
 	local shared = {
 		ExposedMembers = X, Players = Players,
-		Game = { GetLocalPlayer = function() return g.me or 0 end, GetCurrentGameTurn = function() return g.turn end,
+		Game = { GetEras = function() return { GetCurrentEra = function() return 2 end } end, GetLocalPlayer = function() return g.me or 0 end, GetCurrentGameTurn = function() return g.turn end,
 			GetEmergencyManager = function() return { GetEmergencyInfoTable = function(_, id) return g.crises and g.crises[id] or {} end } end,
 			GetEras = function() return { GetPlayerNumAllowedCommemorations = function() return g.dedications or 0 end } end,
 			GetWorldCongress = function() return { GetMeetingStatus = function() return { TurnsLeft = g.congress or 30 } end } end },
@@ -131,7 +131,10 @@ local function world(set)
 				if g.grow == seat then tick("large"); g.grown = X.CivvisSoloOpen and X.CivvisSoloOpen.seat or "person" end
 				if g.fail then error("engine") end
 				ask.done = true
-				return ask.turn .. "\t" .. ask.frame .. "\t1\nresearch\t\t" .. name .. "\t\t\n"
+				local extra = g.wants and g.wants[seat] or {}
+				local answer = ask.turn .. "\t" .. ask.frame .. "\t" .. 1 + #extra .. "\nresearch\t\t" .. name .. "\t\t\n"
+				for _, verb in ipairs(extra) do answer = answer .. "dedication\t\t" .. verb .. "\t\t\n" end
+				return answer
 			end }
 		end }
 	end
@@ -364,6 +367,19 @@ do
 	h.units[2][1].x = 50
 	h.play(1); h.draws_(200); h.close(1); h.play(2)
 	check("nor another", heads(h, 5), "1@11 ahead, 2@11 ahead, 2@11 undo")
+end
+-- The Dedications a plan made ahead chose are known before its turn opens: Civ VI takes them
+-- then (CivvisSolo.sql).
+do
+	local h = people(world())
+	h.round()
+	h.X.CivvisSoloWishes = { "1:,OLD,", "1:,OLD," }
+	h.wants = { { "COMMEMORATION_RELIGIOUS", "COMMEMORATION_INFRASTRUCTURE" } }
+	h.draws_(200)
+	check("what the plan chose", h.X.CivvisSoloWishes[1], "2:,COMMEMORATION_RELIGIOUS,COMMEMORATION_INFRASTRUCTURE,")
+	check("nothing chosen, nothing said", h.X.CivvisSoloWishes[2], "1:,OLD,")
+	local rows = h.play(1)
+	check("they stay orders too", rows and #rows == 3 and rows[2].kind .. " " .. rows[2].verb, "dedication COMMEMORATION_RELIGIOUS")
 end
 local g = people(world())
 g.round()

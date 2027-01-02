@@ -150,3 +150,33 @@ fn a_duel_does_not_wait_for_the_edge() {
     assert!(ai.air_surge_opening(&mut g, 0, 1));
     assert!(g.is_at_war(0, 1), "the surge declares");
 }
+
+/// The target fields nothing, and an ally of its fields forty Modern Armor that
+/// would answer. SiegeTheDay's wing holds too (`allies_outweigh_the_war`).
+#[test]
+fn siege_the_day_counts_the_targets_ally_before_the_wing_strikes() {
+    let (mut g, ai) = strike_board(3, false);
+    g.record_contact(0, 2);
+    for i in 0..40 {
+        g.spawn_test_unit("modern_armor", 2, (34 - i % 4, 21 - i / 4));
+    }
+    let ends = g.agreement_end();
+    for (one, other) in [(1, 2), (2, 1)] {
+        let alliance = crate::game::AllianceState {
+            kind: "military".to_string(),
+            ends,
+            points: 0.0,
+            level: 1,
+        };
+        g.players[one].alliances.insert(other, alliance);
+    }
+    for conqueror in [false, true] {
+        let (mut g, mut ai) = (g.clone(), ai.clone());
+        if conqueror {
+            ai.conquer_to_the_end();
+        }
+        assert_eq!(ai.allies_outweigh_the_war(&g, 0, 1), conqueror);
+        assert!(ai.air_surge_opening(&mut g, 0, 1), "the turn is spent");
+        assert_eq!(g.is_at_war(0, 1), !conqueror);
+    }
+}

@@ -13,6 +13,16 @@
 -- has to one for the players Civ VI plays itself (`CivvisSoloSpares`), as Civ VI ties
 -- `ReligiousVictoryBehaviors` to a strategy.
 --
+-- It chooses such a seat's Dedications. When an era begins Civ VI picks them for every seat but
+-- the person's just as its turn starts, a marked one too. No order can come before that: of
+-- twelve requests, sent as the era changed, in the person's turn, in the rival's before and with
+-- the seat marked, all were refused. So the picks follow Civ VI's own lists. Each Dedication has
+-- a strategy for the seats that want it and one for those that do not, and both ask
+-- `CivvisSoloWants` (CivvisSolo.lua) once a turn, before that. Its number counts the Dedications by
+-- name, plus 100 for the second kind. Five rivals of five then took what was asked for (t61 of a
+-- Small game). Without the second kind Civ VI's religious strategy kept Exodus of the
+-- Evangelists first for three of them. The two lists of each are as that game had them.
+--
 -- Steam may update AI fix between launches of the companion. Register
 -- the complete strategy once, including the lists with nullable keys.
 CREATE TEMP TABLE CivvisSoloInstall AS
@@ -55,4 +65,21 @@ SELECT 'SPIES_WITHOUT_CIVVIS_ENGINE_SEAT', 'SPIES_WITHOUT_CIVVIS_ENGINE_SEAT' FR
 UPDATE AiFavoredItems SET ListType = 'SPIES_WITHOUT_CIVVIS_ENGINE_SEAT'
 WHERE ListType = 'DefaultTriggeredTrees' AND Item = 'TRIGGER_AVAILABLE_SPY'
   AND EXISTS (SELECT 1 FROM CivvisSoloInstall);
+CREATE TEMP TABLE CivvisSoloDedications AS
+SELECT 'CIVVIS_ENGINE_SEAT_' || Word || '_' || Type AS Name, Type AS Item, Favored, 100 * (1 - Favored)
+       + (SELECT count(*) FROM Types other WHERE other.Type GLOB 'COMMEMORATION_*' AND other.Type <= Types.Type) AS Number
+FROM Types, CivvisSoloInstall, (SELECT 'WANTS' AS Word, 1 AS Favored UNION SELECT 'SPURNS', 0)
+WHERE Type GLOB 'COMMEMORATION_*'; -- none without an expansion
+INSERT INTO Types (Type, Kind) SELECT Name, 'KIND_VICTORY_STRATEGY' FROM CivvisSoloDedications;
+INSERT INTO Strategies (StrategyType, NumConditionsNeeded) SELECT Name, 1 FROM CivvisSoloDedications;
+INSERT INTO StrategyConditions (StrategyType, ConditionFunction, StringValue, ThresholdValue)
+SELECT Name, 'Call Lua Function', 'CivvisSoloWants', Number FROM CivvisSoloDedications;
+CREATE TEMP TABLE CivvisSoloDedicationLists AS
+SELECT Name || Twin AS ListType, Name, Item, Favored FROM CivvisSoloDedications, (SELECT '_1' AS Twin UNION SELECT '_2');
+INSERT INTO AiListTypes (ListType) SELECT ListType FROM CivvisSoloDedicationLists;
+INSERT INTO AiLists (ListType, System) SELECT ListType, 'Commemorations' FROM CivvisSoloDedicationLists;
+INSERT INTO Strategy_Priorities (StrategyType, ListType) SELECT Name, ListType FROM CivvisSoloDedicationLists;
+INSERT INTO AiFavoredItems (ListType, Item, Favored) SELECT ListType, Item, Favored FROM CivvisSoloDedicationLists;
+DROP TABLE CivvisSoloDedicationLists;
+DROP TABLE CivvisSoloDedications;
 DROP TABLE CivvisSoloInstall;
