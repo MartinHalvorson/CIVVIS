@@ -921,7 +921,15 @@ impl AdvancedAi {
                             .unwrap_or(1)
                             .max(1)
                     }) as f64;
-                if ours < bar * 0.75 {
+                let threshold = if super::exp_wave1::exp_on(super::exp_wave1::CDEF_BAR)
+                    && self.large_no_barbarians_planning_game(g)
+                    && g.base_ruleset.uses_bbg()
+                {
+                    0.55
+                } else {
+                    0.75
+                };
+                if ours < bar * threshold {
                     0.0
                 } else {
                     pressure as f64 / 100.0
@@ -1128,6 +1136,13 @@ impl AdvancedAi {
             } else {
                 0.0
             };
+        }
+        if super::exp_wave1::exp_on(super::exp_wave1::CDEF_ROUTE)
+            && g.foreign_tourists(target) > g.foreign_tourists(pid)
+            && (self.culture_leader_bars_pact(g, pid, target)
+                || self.runaway_culture_trade_threat(g, pid, target))
+        {
+            return -75.0;
         }
         if g.has_tourism_trade_route(pid, target) {
             return 0.0;

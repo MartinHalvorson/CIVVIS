@@ -131,6 +131,9 @@ pub(super) fn set_process_switches(args: &[String]) {
     if present(args, "--no-measured-pacts") {
         let _ = MEASURED_PACTS_OFF.set(());
     }
+    if let Some(exp) = text(args, "--exp") {
+        civvis::ai::AdvancedAi::set_exp_wave1(&exp);
+    }
     // See `BARBARIAN_RUNG`.
     if let Some(rung) = text(args, "--barbarian-difficulty") {
         let rules = civvis::rules::Rules::shared();

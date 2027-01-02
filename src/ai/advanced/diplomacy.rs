@@ -519,11 +519,12 @@ impl AdvancedAi {
         // turn, once our tourism is worth multiplying. Exact no-op while the
         // gene is off. See `advanced/culture_open_borders.rs`.
         if can_keep_borders_open
-            && self.keep_every_border_open(
+            && self.keep_every_border_open_with_ob_threats(
                 g,
                 pid,
                 excluded_partner,
                 &culture_threats,
+                &culture_ob_threats,
                 &science_threats,
             ) > 0
         {
