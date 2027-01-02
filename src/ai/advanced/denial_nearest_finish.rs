@@ -222,6 +222,10 @@ impl AdvancedAi {
     /// `nearest_finish_culture_clock` gives a projection -- and held under
     /// [`ENGINE_NO_PATH_CULTURE_CAP`] when the engine reports no path.
     pub(crate) fn engine_culture_pressure(&self, g: &Game, rival: usize, raw: i32) -> i32 {
+        // Trial only (draft #13803): see `AdvancedAi::trial_looks_away_from_culture`.
+        if self.trial_looks_away_from_culture() {
+            return 0;
+        }
         match self.engine_culture_clock(g, rival) {
             None => raw,
             Some(None) => raw.min(ENGINE_NO_PATH_CULTURE_CAP),
@@ -346,7 +350,8 @@ impl AdvancedAi {
     /// Whether `rival`'s culture race is projected to finish within
     /// [`DENIAL_URGENT_FINISH`] game turns. See `urgent_victory_threat`.
     pub(super) fn culture_finish_is_urgent(&self, g: &Game, rival: usize) -> bool {
-        self.deny_leaders
+        !self.trial_looks_away_from_culture()
+            && self.deny_leaders
             && self.nearest_finish_culture_clock(g, rival).is_some()
             && (self
                 .projected_culture_finish(g, rival)
