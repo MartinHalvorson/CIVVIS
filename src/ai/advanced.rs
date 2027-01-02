@@ -57,6 +57,8 @@ mod builder_operation_refusals;
 mod builders;
 /// `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
 mod byzantium_plays_its_lane;
+/// Citizens in the free Campus places: see `advanced/campus_places.rs`.
+mod campus_places;
 mod capital_crossbow_watch;
 mod corps_formation;
 #[cfg(test)]

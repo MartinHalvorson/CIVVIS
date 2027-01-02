@@ -18055,6 +18055,61 @@ function CivvisTiles.swapIdle(player, pid, subject, verb, x, y)
 	return sent, reason;
 end
 
+-- PlotInfo.lua ShowCitizens + OnClickCitizen: one more citizen for the district on
+-- this plot. The shipped button reads PARAM_MANAGE_CITIZEN from its interface mode,
+-- which is closed here; the command asks only that the parameter is there. The next
+-- export counts who sits in the district. `citizen_seat` keeps what the panel showed
+-- before the click: seated, places and those a player has placed.
+function CivvisTiles.seatCitizen(player, pid, subject, verb, x, y, turn)
+	if subject == nil or subject < 0 or x == nil or y == nil then return false, "invalid_citizen_seat"; end
+	local city = liveCity(player, subject);
+	if city == nil then return false, "no_city"; end
+	local unavailable = "citizen_read_unavailable";
+	local row = { turn = turn, city = subject, district = verb, x = x, y = y };
+	local ok, sent, reason = pcall(function()
+		local plot = Map.GetPlot(x, y);
+		if plot == nil or plot:GetOwner() ~= pid or city:GetOwner() ~= pid then
+			return false, "plot_owner_changed";
+		end
+		local info = GameInfo.Districts[plot:GetDistrictType()];
+		if info == nil or info.DistrictType ~= verb then return false, "district_changed"; end
+		local manage, key = CityCommandTypes.MANAGE, CityCommandTypes.PARAM_MANAGE_CITIZEN;
+		local mode = UI.GetInterfaceModeParameter and UI.GetInterfaceModeParameter(key);
+		local params = { [key] = mode or true };
+		unavailable = "citizen_targets_unavailable";
+		local targets = CityManager.GetCommandTargets(city, manage, params) or {};
+		local index = plot:GetIndex();
+		for i, target in pairs(targets[CityCommandResults.PLOTS] or {}) do
+			if target == index then
+				row.seated = (targets[CityCommandResults.CITIZENS] or {})[i];
+				row.places = (targets[CityCommandResults.MAX_CITIZENS] or {})[i];
+				row.placed = (targets[CityCommandResults.LOCKED_CITIZENS] or {})[i];
+			end
+		end
+		if row.places == nil then return false, "citizen_seat_not_offered"; end
+		-- A click on a full district sends its citizens away.
+		if (row.seated or 0) >= row.places or (row.placed or 0) >= row.places then
+			return false, "district_full";
+		end
+		unavailable = "citizen_check_unavailable";
+		params[CityCommandTypes.PARAM_X] = x;
+		params[CityCommandTypes.PARAM_Y] = y;
+		if CityManager.CanStartCommand(city, manage, params) ~= true then
+			return false, "cannot_seat_citizen";
+		end
+		unavailable = "citizen_request_unavailable";
+		CityManager.RequestCommand(city, manage, params);
+		return true, "citizen_seat_requested";
+	end);
+	if not ok then
+		CivvisK.noteError(sent, unavailable);
+		sent, reason = false, unavailable;
+	end
+	row.requested, row.reason = sent, reason;
+	emit("citizen_seat", row);
+	return sent, reason;
+end
+
 local function requestGovernorAssignment(pid, governorIndex, cityOwner, cityID)
 	if governorIndex == nil or cityOwner == nil or cityID == nil or cityID < 0 then
 		return false;
@@ -24873,6 +24928,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 	-- — took every city.
 	if kind == "swap_plot" then
 		return CivvisTiles.swapIdle(player, pid, subject, verb, x, y);
+	end
+	if kind == "seat_citizen" then
+		return CivvisTiles.seatCitizen(player, pid, subject, verb, x, y, turn);
 	end
 	if kind == "city_focus" then
 		local city = liveCity(player, subject);

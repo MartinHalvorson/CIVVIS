@@ -356,6 +356,10 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
             || game.players[pid].city_directives != view.players[pid].city_directives;
         let view_directives =
             view_directives_changed.then(|| view.players[pid].city_directives.clone());
+        // The citizens the seat placed, as its directives are: a player's decision.
+        let view_placed = (game.players[pid].specialist_locks
+            != view.players[pid].specialist_locks)
+            .then(|| view.players[pid].specialist_locks.clone());
         let planned_posts = ai.snapshot_planned_post_positions(&view);
         ai.view_yields.count(&view);
         let view_log = std::mem::take(&mut view.log);
@@ -384,6 +388,10 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         if let Some(directives) = view_directives {
             game.players[pid].citizen_food_bias = view_food_bias;
             game.players[pid].city_directives = directives;
+            game.owner_yields_written(pid);
+        }
+        if let Some(placed) = view_placed {
+            game.players[pid].specialist_locks = placed;
             game.owner_yields_written(pid);
         }
         let mut executed_movement = Vec::new();

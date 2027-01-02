@@ -126,6 +126,8 @@ mod asks_once_a_turn;
 mod attack_once_a_turn;
 #[path = "civvis_orders/campus_above_sea.rs"]
 mod campus_above_sea;
+#[path = "civvis_orders/campus_places.rs"]
+mod campus_places;
 #[path = "civvis_orders/citizen_growth.rs"]
 mod citizen_growth;
 #[path = "civvis_orders/city_fire.rs"]
