@@ -7261,3 +7261,33 @@ moving from, and let one civic's name stand 1.25 pixels too large.
 What the browser does for styles, layout and painting for each tree opened and shown for 0.9 s, on an M5 Pro: 93 ms before, 26 now.
 On a page slowed five times, two games each: the longest wait between two pictures 70 and 67 ms before, 51 and 52 now, and 24 and
 23 pictures in the first half second before, 28 and 28 now.
+
+## The camera's way to the next unit is one picture (2027-01-02)
+
+After an order that leaves nothing for its unit to do, the camera goes to the next one. That takes a second and a half, and each
+of its pictures was a whole drawing of the map: 28 ms of script on four slow cores, and as much again in the browser. Such a
+computer showed 17 to 28 pictures a second then, on the cores the engine wanted too.
+
+- **The way is painted once** (`flatGlide`, `web/assets/app_setup.js`), on a canvas as much larger than the view as the way is
+  long, with every mark and unit that rests. Each picture shows the part the camera has got to, in whole pixels as a sheet does,
+  with the units that walk, strike or flash on top. The answer to an order paints it: it knows where the camera will go, and so
+  the map is painted once there and not twice.
+- **Any other drawing is of the state**, as before. Another state, unit, city, route, lens or window ends the picture, and once
+  the camera rests the map is painted again, sharp. Marks that breathe go on in steps of 300 ms meanwhile.
+- **A played flat map is drawn at every refresh of the screen** where its pictures are cheap enough. Refreshes come a hair early
+  or late, and the early ones were let pass, so that every computer showed 34 pictures a second of 60. A world that turns was
+  excused from that; now only a flat world that is watched is not, where the turns want the thread.
+- **The canvas is in the page, unseen** (`canvasBesideTheMap`). Letters are smoothed and set as the page's style says, which a
+  canvas outside it does not know. The sheets for walks were such canvases, and names changed a little as a walk ended.
+
+A walk ordered by hand at turn 60, seen from the order until the camera rests, map at 16 tiles across (means of 12 to 14 orders):
+
+ORDERS
+
+The answer comes a little later, as it paints the whole way, and the picture after it at once. Painted whole at the same place of
+the camera, the map differs in the shade of the grid alone: its lines are drawn by the batch, and one that two batches share is
+darker, which depends on what is in view (`beta/flat_glide_test.py` holds the rest).
+
+**Left as it was:** a way longer than makes three views, until enough of it is behind; a zoom; a view that takes in the seam of a
+round world. The last is how a game stands that was played by itself and not touched since: the camera keeps the whole empire in
+view there, and zooms with every order.

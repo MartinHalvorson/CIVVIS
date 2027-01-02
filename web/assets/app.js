@@ -25180,8 +25180,9 @@ function drawScene() {
   if (typeof cityTextSprites !== "undefined") cityTextSprites.spent = 0;
   if (drawPlanetMap()) return;
   if (mobiusDrawMain()) return;
+  if (drawFlatGlide()) return;
   const now0 = performance.now(), stood = flatStandServes(now0);
-  drawFlatOverGround(stood ? showFlatStand() : flatGroundFor(now0), now0, stood);
+  drawFlatOverGround(stood ? showFlatStand() : flatGroundFor(now0), now0, stood && flatStand.restless);
 }
 // The ground of a flat map, and every mark that stands still on it. While
 // units walk or the camera glides, one painting serves many frames (`flatGroundFor`, app_setup.js).
@@ -25543,8 +25544,9 @@ function mapUnits() {
   return mapUnitsCache.units;
 }
 // Everything over that ground which moves, or answers to a selection.
-// `stood`: what stands still is there already, and only the rest is drawn (`flatStand`).
-function drawFlatOverGround(ground, now0, stood = false) {
+// `stood`: what stands still is there already, and only these units and the rest are
+// drawn (`flatStand`, `flatGlide`). `without`: only what stands still, and these units not.
+function drawFlatOverGround(ground, now0, stood = null, without = null) {
   const {tiles, visible, visSet, workedSet} = ground;
   const drawnUnits = mapLens === "empire" ? [] : mapUnits();
   cx.textAlign = "center"; cx.textBaseline = "middle";
@@ -25814,11 +25816,11 @@ function drawFlatOverGround(ground, now0, stood = false) {
   retireUnitMoves(now);
   if (!stood) anim.flags?.clear();
   // Where the page keeps what stands still, those that do not are drawn after it.
-  const restless = stood ? flatStand.restless : flatStandAsks(ground) ? restlessUnits(drawnUnits) : null;
-  const sorted = (stood ? drawnUnits.filter(u => restless.has(u.id)) : drawnUnits)
+  const restless = stood || without || (flatStandAsks(ground) ? restlessUnits(drawnUnits) : null);
+  const sorted = (stood || without ? drawnUnits.filter(u => restless.has(u.id) === !without) : drawnUnits)
     .map(u => [u, hexXY(u.pos[0], u.pos[1])[1], CIVILIAN_UNITS.has(u.type) ? 0 : 1, restless?.has(u.id) ? 1 : 0])
     .sort((a, b) => (a[3] - b[3]) || (a[1] - b[1]) || (a[2] - b[2])).map(e => e[0]);
-  let standOwed = !stood && restless !== null;
+  let standOwed = !stood && !without && restless !== null;
   const strategicUnitStacks = strategicUnitStackSlots(drawnUnits, now);
   const unitAlpha = mapLens === "settler" ? SETTLER_LENS_UNIT_ALPHA : 1;
   if (!stood) if (mapLens !== "empire") drawUnitMovementTails(unitAlpha);
@@ -25922,6 +25924,7 @@ function drawFlatOverGround(ground, now0, stood = false) {
     if (strategicTokenClip) cx.restore();
   }
   if (standOwed) keepFlatStand(ground, restless, now0);
+  if (without) return;
   // --- combat effects: hit sparks, casualties, damage numbers (fast)
   for (let i = anim.deaths.length - 1; i >= 0; i--) {
     const d = anim.deaths[i];
@@ -39846,8 +39849,9 @@ function handOnMap(now) { return handOnCamera(now) || now - handDragAt < HAND_ON
 function animationPaintInterval(now, spinning, gpuOverlay = false) {
   if (!gpuOverlay && handOnCamera(now)) return 0;
   // Do not miss alternate refreshes because rAF arrives a fraction earlier
-  // than its measured median. Only a turning world gets that small margin.
-  const refresh = animationRefreshInterval(now) * (spinning ? .9 : 1);
+  // than its measured median. Only a flat world that is watched goes without that
+  // small margin: there the turns want the thread.
+  const refresh = animationRefreshInterval(now) * (spinning || !state?.trail ? .9 : 1);
   const share = gpuOverlay ? MAX_GPU_OVERLAY_PAINT_SHARE
     : spinning ? MAX_SPINNING_PAINT_SHARE : MAX_ANIMATION_PAINT_SHARE;
   return Math.max(refresh, drawCost / share);
