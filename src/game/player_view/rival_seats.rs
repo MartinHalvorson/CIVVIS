@@ -152,10 +152,8 @@ impl<'a> RivalReader<'a> {
             }
             // A settled rival has a capital, and the cities this seat knows
             // count whatever they follow.
-            let settled = source.is_major()
-                && !game
-                    .cities
-                    .with_ids_for_owner(other, <[u32]>::is_empty);
+            let settled =
+                source.is_major() && !game.cities.with_ids_for_owner(other, <[u32]>::is_empty);
             let located = view.cities.with_ids_for_owner(other, <[u32]>::len);
             let (power, stats) = self.public_stats(other);
             military.insert(other, power);
