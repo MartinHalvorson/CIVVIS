@@ -222,6 +222,31 @@ pub const RHAI_SIEGE_RATES: HostRates = HostRates {
     ..RHAI_RATES
 };
 
+/// ⭐ The Firaxis AI at Deity, six players (2027-01-01): [`FIRAXIS_RATES`] with
+/// its factors raised until our cities fell nearly as often as they do live
+/// (`gene_screen --rival-sieges`). War comes as often on that board as live;
+/// what was missing is that it takes a city. To turn 100, for each 100 turns
+/// our seat was at war:
+///
+/// | | cities taken | sieges begun | city-turns struck | blows | games with a city taken |
+/// |---|---:|---:|---:|---:|---:|
+/// | live, 26 games | 3.65 | 8.3 | 29 | 47 | 38% |
+/// | [`FIRAXIS_RATES`] | 0.77 | 6.9 | 17 | 22 | 10% |
+/// | these, on 150 maps they were not picked on | 2.91 | 9.6 | 34 | 52 | 30% |
+///
+/// The live column rests on 14 cities, so its first number could be anything
+/// from 2.0 to 6.1. More siege guns alone moved nothing; bringing more units up
+/// to the city did. A struck city still falls less often than live (9% of its
+/// struck turns against 13%).
+pub const FIRAXIS_SIEGE_RATES: HostRates = HostRates {
+    open_reach: true,
+    assault_factor: 2.0,
+    close_factor: 2.72,
+    strike_factor: 1.6,
+    siege_share: 4.0 * LIVE_SIEGE_SHARE,
+    ..FIRAXIS_RATES
+};
+
 /// ⭐ THE SIEGE TRAIN: of the live host's land fighters at war within reach
 /// of the measured seat, siege units (catapult to rocket artillery) were
 /// 1,987 of 17,771 major rows (11.2%), and they struck 24% of the blows on

@@ -332,6 +332,7 @@ impl Header {
             rival_peace_rate: profile.rival_peace_rate.unwrap_or(0),
             rival_walls: profile.rival_walls.unwrap_or(0),
             rival_host_tactics: profile.rival_host_tactics,
+            rival_sieges: profile.rival_sieges,
             rival_mod: profile.rival_mod.clone().unwrap_or_default(),
             rival_lanes: profile
                 .rival_lanes

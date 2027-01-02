@@ -124,6 +124,7 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--rival-peace-rate", "PERMILLE", "How often a chair accepts a measured seat's offer of peace."),
             flag("--rival-walls", "PCT", "The share of a chair's cities that may raise walls."),
             flag("--rival-host-tactics", "", "The chairs' land units near a measured seat fight as the live game's do."),
+            flag("--rival-sieges", "", "With --rival-host-tactics: Civ VI's own AI takes cities as often as it does at live Deity."),
             flag("--chair-tactics-census", "", "Record how the chairs fight on each measured row."),
             flag("--rival-apostle-attacks", "HEALTHY:HURT", "The chances, in percent, a chair takes to attack a measured seat's religious unit."),
             flag("--rival-statue", "PCT:FROM-TO", "In this share of games the chairs may build the Statue of Liberty, from a turn drawn between these."),

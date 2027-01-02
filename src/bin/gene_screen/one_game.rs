@@ -5,7 +5,8 @@ use super::readings::{cities_lost_and_taken, counter, Readings, Seating};
 use super::*;
 use civvis::ai::{run_game_until, Ai};
 use civvis::host_tactics::{
-    HostTactics, HostTacticsSeat, TacticsCensus, FIRAXIS_RATES, RHAI_RATES, RHAI_SIEGE_RATES,
+    HostTactics, HostTacticsSeat, TacticsCensus, FIRAXIS_RATES, FIRAXIS_SIEGE_RATES, RHAI_RATES,
+    RHAI_SIEGE_RATES,
 };
 use civvis::reasoning::Journal;
 use std::sync::atomic::Ordering;
@@ -480,6 +481,8 @@ impl<'a> Table<'a> {
                     RHAI_SIEGE_RATES
                 } else if self.rhai_live {
                     RHAI_RATES
+                } else if profile.rival_sieges {
+                    FIRAXIS_SIEGE_RATES
                 } else {
                     FIRAXIS_RATES
                 },
