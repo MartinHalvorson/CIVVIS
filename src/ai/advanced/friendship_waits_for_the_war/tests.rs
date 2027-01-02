@@ -74,7 +74,7 @@ fn whom_it_could_beat_today_is_a_friend_only_until_a_pact_would_reach_the_war() 
         let length = game.agreement_end() - game.turn;
         for rival in 1..3 {
             game.turn = 40;
-            let war = ai.earliest_war_on(&game, 0, rival);
+            let war = ai.earliest_war_from_peace(&game, 0, rival);
             assert_eq!(war, f64::from(first_war));
             // The last pact that is over in time, and the first that is not.
             game.turn = first_war - length;
@@ -128,18 +128,30 @@ fn a_rival_too_strong_to_be_beaten_in_time_is_worth_a_pact() {
     }
 }
 
-/// The war it is in comes first, however strong that rival is.
+/// Its army is busy, and a friend does not attack it in the back. The next target is
+/// let go as the war nears its end.
 #[test]
-fn an_enemys_ally_is_worth_a_pact_while_the_war_lasts() {
+fn while_it_is_at_war_a_rival_it_could_not_beat_today_is_worth_a_pact() {
     let mut game = table([6, 5, 5]);
     game.turn = 130;
-    let ai = conqueror();
+    let mut ai = conqueror();
     let (first, second) = targets(&ai, &game);
-    game.at_war.insert((0, second));
-    assert_eq!(targets(&ai, &game), (second, first));
-    assert!(ai.war_comes_before_a_pact_ends(&game, 0, first));
-    ally(&mut game, first, second);
-    assert!(!ai.war_comes_before_a_pact_ends(&game, 0, first));
+    game.at_war.insert((0, first));
+    ai.major_war_since = Some(130);
+    assert!(!ai.war_comes_before_a_pact_ends(&game, 0, second));
+    game.turn = 145;
+    assert!(ai.war_comes_before_a_pact_ends(&game, 0, second));
+}
+
+/// It may open a second war on that one at any time.
+#[test]
+fn while_it_is_at_war_a_rival_it_could_beat_today_is_refused() {
+    let mut game = table([9, 3, 3]);
+    game.turn = 130;
+    let mut ai = conqueror();
+    let (first, second) = targets(&ai, &game);
+    game.at_war.insert((0, first));
+    ai.major_war_since = Some(130);
     assert!(ai.war_comes_before_a_pact_ends(&game, 0, second));
 }
 

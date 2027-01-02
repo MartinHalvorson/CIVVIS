@@ -50,6 +50,13 @@ const WAR_POWER: f64 = 1.5;
 /// played to the count and 6% where every victory is open.
 const FAST_ARMY_GAIN_STANDARD_TURNS: u32 = 24;
 
+/// The same while it is at war, which takes part of what it gains: 25 on Online.
+const FAST_ARMY_GAIN_AT_WAR_STANDARD_TURNS: u32 = 38;
+
+/// The standard turns one war keeps the army: 25 on Online, where the middle one
+/// of 112 lasted 23.
+const WAR_STANDARD_TURNS: u32 = 38;
+
 /// The share of the clock before which it opens no war where a race can end the game
 /// before the count, which it does about turn 170 of 250: turn 80. Of 3,305 wars it
 /// opened one in twenty came before turn 84, and of 137 opened before turn 80 only 6
@@ -86,23 +93,28 @@ impl AdvancedAi {
     }
 
     /// Whether the seat could want to be at war with `other` before a friendship
-    /// or an alliance signed this turn would end, so it signs none. An ally of the
-    /// rival it fights first is no such rival: the pact keeps that ally out of the
-    /// war. `false` for every other strategy.
+    /// or an alliance signed this turn would end, so it signs none. At peace, an
+    /// ally of the rival it fights first is no such rival: the pact keeps that ally
+    /// out of the war. `false` for every other strategy.
     pub(super) fn war_comes_before_a_pact_ends(&self, g: &Game, pid: usize, other: usize) -> bool {
         if !self.is_out_to_conquer(g) {
             return false;
         }
-        let ends = f64::from(g.agreement_end());
-        let soon = |rival: usize| self.earliest_war_on(g, pid, rival) < ends;
         let order = self.order_of_wars(g, pid);
-        if !order.contains(&other) || !soon(other) {
+        let Some(place) = order.iter().position(|rival| *rival == other) else {
             return false;
+        };
+        let ends = f64::from(g.agreement_end());
+        let fighting = order.iter().filter(|rival| g.is_at_war(pid, **rival));
+        let fighting = fighting.count();
+        if fighting > 0 {
+            let wars_ahead = place.saturating_sub(fighting);
+            return self.earliest_war_after_this_one(g, pid, other, wars_ahead) < ends;
         }
-        let first = order
-            .into_iter()
-            .find(|rival| g.is_at_war(pid, *rival) || soon(*rival));
-        first.is_none_or(|first| first == other || !Self::would_defend(g, other, first))
+        let soon = |rival: usize| self.earliest_war_from_peace(g, pid, rival) < ends;
+        let first = order.into_iter().find(|rival| soon(*rival));
+        soon(other)
+            && first.is_none_or(|first| first == other || !Self::would_defend(g, other, first))
     }
 
     /// Whether `ally` stands in an alliance with `rival` that the seat can see.
@@ -143,15 +155,49 @@ impl AdvancedAi {
         self.steady_rival_power(g, other).max(1.0) + allies
     }
 
-    /// The earliest turn on which this seat could want its war on `other`, by
-    /// `other`'s own army: its allies can be kept out.
-    fn earliest_war_on(&self, g: &Game, pid: usize, other: usize) -> f64 {
-        let turns = |standard: u32| f64::from(g.standard_duration(standard));
-        let edge = g.military_power(pid) / self.steady_rival_power(g, other).max(1.0);
-        let army = (WAR_POWER - edge).max(0.0) * turns(FAST_ARMY_GAIN_STANDARD_TURNS);
+    /// The earliest turn on which this seat, at peace with everybody, could want its
+    /// war on `other`, by `other`'s own army: its allies can be kept out.
+    fn earliest_war_from_peace(&self, g: &Game, pid: usize, other: usize) -> f64 {
+        let theirs = self.steady_rival_power(g, other).max(1.0);
+        let wait = Self::army_wait(g, pid, theirs, FAST_ARMY_GAIN_STANDARD_TURNS);
+        Self::ready_for_war(g, pid, other, wait)
+    }
+
+    /// The same while it is at war with somebody: `other`'s allies count, and a
+    /// rival it could not beat today waits for this war and the `wars_ahead`.
+    fn earliest_war_after_this_one(
+        &self,
+        g: &Game,
+        pid: usize,
+        other: usize,
+        wars_ahead: usize,
+    ) -> f64 {
+        let theirs = self.power_against(g, pid, other);
+        let army = Self::army_wait(g, pid, theirs, FAST_ARMY_GAIN_AT_WAR_STANDARD_TURNS);
+        if army <= 0.0 {
+            return Self::ready_for_war(g, pid, other, 0.0);
+        }
+        let one_war = f64::from(g.standard_duration(WAR_STANDARD_TURNS));
+        let so_far = g.turn - self.major_war_since.unwrap_or(g.turn).min(g.turn);
+        let this_war = (one_war - f64::from(so_far)).max(0.0);
+        let wait = army.max(this_war + one_war * wars_ahead as f64);
+        Self::ready_for_war(g, pid, other, wait)
+    }
+
+    /// The turns until its army is [`WAR_POWER`] times `theirs`, gaining one whole
+    /// army of theirs in `standard` standard turns.
+    fn army_wait(g: &Game, pid: usize, theirs: f64, standard: u32) -> f64 {
+        let edge = g.military_power(pid) / theirs;
+        (WAR_POWER - edge).max(0.0) * f64::from(g.standard_duration(standard))
+    }
+
+    /// The turn a war on `other` can open when the army needs `wait` turns first,
+    /// has to march there and denounces `other`. Never before the first war.
+    fn ready_for_war(g: &Game, pid: usize, other: usize, wait: f64) -> f64 {
         let tiles = Self::tiles_between(g, pid, other).unwrap_or(0);
         let march = f64::from((tiles - STAGING_TILES).max(0)) / MARCH_TILES;
-        let ready = f64::from(g.turn) + army.max(march) + turns(DENOUNCEMENT_STANDARD_TURNS);
+        let denounced = f64::from(g.standard_duration(DENOUNCEMENT_STANDARD_TURNS));
+        let ready = f64::from(g.turn) + wait.max(march) + denounced;
         ready.max(Self::first_war_share(g) * f64::from(g.game_speed.turn_limit()))
     }
 
