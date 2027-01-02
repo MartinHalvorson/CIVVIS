@@ -39817,6 +39817,17 @@ function animationRefreshInterval(now = performance.now()) {
 // multiplier, so the scheduling promise and the arithmetic cannot drift apart.
 const MAX_ANIMATION_PAINT_SHARE = .5;
 const WATCH_ANIMATION_SHARE = .25;
+// A lean page's computer that runs two threads at most has the engine, the page, the
+// browser's graphics and its compilers share them, and each picture of a world that
+// turns by itself takes from the engine. It drew 47 a second there and the screen
+// showed 35, one in ten more than 50 ms after the last. Held to every second refresh of
+// a 60 Hz screen it shows 28, and turn 100 comes after 54 s in place of 59 (2027-01-01,
+// docs/VIEWER_SMOOTHNESS.md). A hand on the camera gets every refresh as before. With
+// four such cores the screen shows 52, and the engine has one to itself.
+const WATCH_TWO_THREADS_MS = 25; // between one refresh and two
+function watchedPictureInterval() {
+  return leanEffects() && navigator.hardwareConcurrency <= 2 ? WATCH_TWO_THREADS_MS : 0;
+}
 const MAX_GPU_OVERLAY_PAINT_SHARE = .6;
 const MAX_SPINNING_PAINT_SHARE = .75;
 // A hand on the camera (a drag, a wheel, a pinch, a throw still gliding) feels
@@ -39903,7 +39914,7 @@ function animTick(now) {
   // During a simulation some frames already paint the whole map. Limit
   // additional Canvas paints between them while the camera is unattended.
   if (state.trail && window.__civvisBeta && !userCameraMoving && !followCameraMoving && !handOnCamera(now))
-    cadence = Math.max(cadence, drawCost / WATCH_ANIMATION_SHARE);
+    cadence = Math.max(cadence, drawCost / WATCH_ANIMATION_SHARE, watchedPictureInterval());
   if (active && now - lastIdleDraw > cadence) {
     lastIdleDraw = now;
     // Before the paint, which may find it needs another one.
