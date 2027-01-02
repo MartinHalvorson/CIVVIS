@@ -13382,6 +13382,13 @@ impl Game {
     /// (`rival_space_prices`), else 1. Always 1 when the option is unset, which
     /// every live game and every save written before it is.
     pub fn space_project_cost_scale(&self, pid: usize, project: &str) -> f64 {
+        // Trial only: see `Game::trial_space_price`.
+        if Self::is_space_race_project(project) {
+            let price = self.trial_space_price(pid);
+            if price != 1.0 {
+                return price;
+            }
+        }
         match self.ai_space_project_cost_pct {
             Some(pct)
                 if Self::is_space_race_project(project) && self.calibrated_rival_seat(pid) =>

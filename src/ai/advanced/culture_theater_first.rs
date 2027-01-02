@@ -238,6 +238,11 @@ impl AdvancedAi {
         {
             return true;
         }
+        // Trial only (`TRIAL_PRICE` 18 and 19): the first three, or five, Theater Squares
+        // wait for no Campus; after them the gate stands as written.
+        if (g.trial_pays(pid, 18) && theaters < 3) || (g.trial_pays(pid, 19) && theaters < 5) {
+            return true;
+        }
         theaters < campuses.max(1)
     }
 

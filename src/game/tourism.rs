@@ -696,6 +696,8 @@ fn at_population(citizens: i32, ten: f64, twenty: f64) -> f64 {
 /// 10: three art slots in every Amphitheater. 11: Cultural Heritage before the Cold War road.
 /// 12: Faith patronizes the creators from 100 Faith up, ahead of the band bank.
 /// 13: every full Art Museum is themed. 14: half as much Faith again.
+/// 15, 16 and 17: every other seat's space race projects cost a quarter, a half and as much again.
+/// 18 and 19: the first three, or five, Theater Squares wait for no Campus.
 pub static TRIAL_PRICE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 impl Game {
@@ -715,6 +717,21 @@ impl Game {
             (false, paid)
         };
         (paid == price || (quiet && price == 1)) && self.trial_seat() == Some(pid)
+    }
+
+    /// Trial only: the factor on a space race project of a seat other than the trial seat
+    /// (`TRIAL_PRICE` 15, 16 and 17, also from 100 on), else 1.
+    pub fn trial_space_price(&self, pid: usize) -> f64 {
+        let paid = TRIAL_PRICE.load(std::sync::atomic::Ordering::Relaxed);
+        if self.trial_seat().is_none_or(|seat| seat == pid) {
+            return 1.0;
+        }
+        match if paid >= 100 { paid - 100 } else { paid } {
+            15 => 1.25,
+            16 => 1.5,
+            17 => 2.0,
+            _ => 1.0,
+        }
     }
 
     /// Trial only: what `pid` has built for the Culture race and how it stands with the
@@ -890,6 +907,21 @@ impl Game {
             .into_iter()
             .map(|key| player.counters.get(key).copied().unwrap_or(0))
             .collect::<Vec<i64>>(),
+            // Operatives owned, and for each mission what was tried and what succeeded.
+            "spies": self.spies.values().filter(|spy| spy.owner == pid).count(),
+            "spy_missions": Vec::from([
+                "disrupt_rocketry", "sabotage_production", "great_work_heist", "steal_tech_boost",
+                "siphon_funds", "foment_unrest", "neutralize_governor", "fabricate_scandal",
+                "recruit_partisans", "breach_dam",
+            ])
+            .into_iter()
+            .map(|kind| {
+                let count = |prefix: &str| {
+                    player.counters.get(&format!("{prefix}:{kind}")).copied().unwrap_or(0)
+                };
+                [count("trial_spy_try"), count("trial_spy_ok")]
+            })
+            .collect::<Vec<[i64; 2]>>(),
             "band_sales": self
                 .units
                 .values()

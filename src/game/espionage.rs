@@ -1217,6 +1217,15 @@ impl Game {
         let base = Self::spy_mission_spec(&mission.kind).map_or(i64::MAX, |(_, base)| base);
         let level = self.spy_effective_level(spy_id, &mission);
         let outcome = operation_odds::outcome(base, level, self.roll_three_dice());
+        // Trial only: what the trial seat's operatives try and what succeeds, by mission.
+        if self.trial_seat() == Some(spy.owner) {
+            let ok = matches!(outcome, Outcome::SuccessUndetected | Outcome::SuccessMustEscape);
+            let counters = &mut self.players[spy.owner].counters;
+            *counters.entry(format!("trial_spy_try:{}", mission.kind)).or_insert(0) += 1;
+            if ok {
+                *counters.entry(format!("trial_spy_ok:{}", mission.kind)).or_insert(0) += 1;
+            }
+        }
         let prize = match outcome {
             Outcome::SuccessMustEscape => self.spy_runs_with_a_prize(&spy, &mission),
             _ => None,
