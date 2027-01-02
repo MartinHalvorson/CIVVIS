@@ -65,6 +65,11 @@ struct Terms {
     ore: f64,
     /// Whether a war is aimed at cities its Bombers reach.
     near: bool,
+    /// Whether the victim is still taken once the seat plays for another
+    /// victory than Domination.
+    lane: bool,
+    /// Whether the empire goes on with its own victory while the army fights.
+    calm: bool,
 }
 
 fn terms() -> Option<&'static Terms> {
@@ -111,6 +116,8 @@ fn terms() -> Option<&'static Terms> {
                 fields: of("fields", 1.0) as usize,
                 ore: of("ore", 0.0),
                 near: of("near", 0.0) > 0.0,
+                lane: of("lane", 0.0) > 0.0,
+                calm: of("calm", 0.0) > 0.0,
             })
         })
         .as_ref()
@@ -118,15 +125,22 @@ fn terms() -> Option<&'static Terms> {
 
 impl AdvancedAi {
     fn plays_first_victim(&self, g: &Game) -> Option<&'static Terms> {
-        terms().filter(|_| {
+        terms().filter(|terms| {
             self.plans_wars_around_pacts
-                && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+                && (terms.lane || self.active_victory_target(g) == Some(VictoryTarget::Domination))
         })
     }
 
     /// Whether it keeps to conquest this turn whatever else is open.
     pub(in crate::ai::advanced) fn conquest_stays(&self, g: &Game) -> bool {
         self.plays_first_victim(g).is_some_and(|terms| g.turn < terms.stay)
+    }
+
+    /// Whether the war on the victim changes the empire's posture.
+    pub(in crate::ai::advanced) fn the_empire_goes_to_war(&self, g: &Game, pid: usize) -> bool {
+        self.victim_to_march_on(g, pid).is_some()
+            && !(self.plays_first_victim(g).is_some_and(|terms| terms.calm)
+                && self.active_victory_target(g) != Some(VictoryTarget::Domination))
     }
 
     /// Runs once a turn, before the plan is made.

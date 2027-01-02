@@ -140,7 +140,7 @@ impl AdvancedAi {
         if claims.score_take.is_some() {
             return (Conquest, TAKING_THE_PAYING_CITY);
         }
-        if self.victim_to_march_on(g, pid).is_some() {
+        if self.the_empire_goes_to_war(g, pid) {
             return (Conquest, "the neighbour it is conquering can be taken");
         }
         match field.active_victory_target {

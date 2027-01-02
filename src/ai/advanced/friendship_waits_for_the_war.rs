@@ -84,13 +84,14 @@ impl AdvancedAi {
     /// alliance signed this turn would end, so it signs none. `false` for every
     /// other strategy and once the seat plays for another victory.
     pub(super) fn war_comes_before_a_pact_ends(&self, g: &Game, pid: usize, other: usize) -> bool {
+        // The victim is named in every lane that still means to take it.
+        if self.plans_wars_around_pacts && self.is_the_victim(other) {
+            return true;
+        }
         if !self.plans_wars_around_pacts
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
         {
             return false;
-        }
-        if self.is_the_victim(other) {
-            return true;
         }
         let ends = self.turn_conquest_is_given_up(g, pid);
         self.turn_of_the_war(g, pid, other).is_some_and(|war| {
