@@ -291,7 +291,13 @@ impl Game {
 
     // ---- districts
 
-    pub(in crate::game) fn complete_district(&mut self, pid: usize, cid: u32, district: Name, pos: Pos) -> bool {
+    pub(in crate::game) fn complete_district(
+        &mut self,
+        pid: usize,
+        cid: u32,
+        district: Name,
+        pos: Pos,
+    ) -> bool {
         // The menu leaves out a begun one that lies on flooded ground, but a city at
         // work on it when the flood came goes on and finishes it there.
         let tile = &self.map.tiles[&pos];

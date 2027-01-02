@@ -431,6 +431,9 @@ impl Game {
         if let Some(until) = self.peace_treaty_until(pid, other) {
             return Err(format!("a peace treaty holds until turn {until}"));
         }
+        if self.exp_left_in_peace(other) {
+            return Err("experiment: nobody attacks this seat yet".into());
+        }
         Ok(())
     }
 
