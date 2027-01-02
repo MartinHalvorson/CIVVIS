@@ -881,4 +881,4 @@
 | 864 | `lane-takes-the-weak-neighbour` | Opt-in gene `lane-takes-the-weak-neighbour`; see `Self::lane_takes_the_weak_neighbour`. | 1 \| 1 | off | 0.0% | -9 | -8 | -18 | 10.91% (n=65,881) | 11.52% (n=198,119) | -0.61% | +0.39% ±0.15% | +0.44% ±0.22% |
 | 865 | `opening-ranged-support` | Replace the capital's first opening slot with legal ranged support. | 1 \| 1 | off | 0.0% | -27 | -24 | -18 | 10.44% (n=65,967) | 11.67% (n=198,033) | -1.23% | -0.18% ±0.14% | -0.15% ±0.22% |
 | 866 | `monument-first` | A city's Monument ahead of the military floor and the Settler step in the delegated city governor. | 1 \| 1 | off | 0.0% | -30 | -39 | -35 | 9.98% (n=66,299) | 11.83% (n=197,701) | -1.85% | -0.24% ±0.14% | -0.14% ±0.22% |
-| 867 | `no-city-limit` | Opt-in gene `no-city-limit`; see `advanced/no_city_limit.rs`. | 1 \| 1 | off | 0.0% | -54 | -51 | -47 | 9.34% (n=66,159) | 12.04% (n=197,841) | -2.70% | +1.87% ±0.15% | +2.21% ±0.23% |
+| 867 | `no-city-limit` | Opt-in gene `no-city-limit`; see `advanced/no_city_limit.rs`. | 1 \| 2 | off | 0.0% | -54 | -51 | -47 | v1 9.34% (n=66,159) | v1 12.04% (n=197,841) | -2.70% | +1.87% ±0.15% | +2.21% ±0.23% |
