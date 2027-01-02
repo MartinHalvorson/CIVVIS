@@ -19,8 +19,7 @@
 //! A friendship or an alliance bars both sides from declaring war until it ends,
 //! 21 turns after it is signed on Online, and every renewal starts the count
 //! again. So for each rival the seat asks for the earliest turn on which it could
-//! want that war ([`AdvancedAi::earliest_war_on`]), and whoever that turn comes too
-//! early for is no friend:
+//! want that war, and whoever that turn comes too early for is no friend.
 //!
 //! - **Nobody is attacked before its first war**: turn 80 of 250, or turn 120 where
 //!   only conquest and the count can end the game. A pact that is over by then
@@ -29,13 +28,22 @@
 //!   them as fast as it does in one spell in twenty. A rival whose cities it has not
 //!   seen is taken to live next door.
 //!
-//! ## Except who would come to the next target's defence
+//! ## At peace, a friend keeps an ally out of the next war
 //!
 //! A rival's allies answer a war on it, unless a pact with the attacker keeps them
-//! out. So the seat refuses the rival it is at war with or wants a war on next, and
-//! signs with that rival's allies, whose own turn comes after. Refusing them as well
-//! left every target with all its allies: of six games in which that rule took far
-//! fewer cities, the seat held its war back for them on 269 turns, against 3.
+//! out. So at peace the seat refuses the rival it wants a war on first, and signs with
+//! that rival's allies, whose own turn comes after. Refusing them as well left every
+//! target with all its allies: in six games in which that took far fewer cities, the
+//! seat held its war back for them on 269 turns, against 3.
+//!
+//! ## At war, a friend stays off its back
+//!
+//! One war keeps the army for about 25 turns. Of the pacts signed meanwhile with
+//! rivals nearby, 2% to 4% stood in the way of a war it was free to open; of those
+//! signed at peace with a neighbour it outweighed, about 40% did. So at war it refuses only whom it could
+//! beat today, allies and all, and whoever is next as the war nears its end. Judging
+//! them as at peace cost a fifth of the cities it takes where every victory is open:
+//! it opened more second wars, with less of an edge, and more rivals joined in.
 //! `docs/ELO.md` has the games.
 
 use super::*;

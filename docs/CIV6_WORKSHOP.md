@@ -2213,9 +2213,11 @@ on the first 160 maps. SiegeTheDay won 16 instead of 7, but the person's stand-i
 an Online game. SiegeTheDay works out the earliest turn it could want to attack each player, and signs
 a pact only when that is sure to end first, a person's offers included
 (`src/ai/advanced/friendship_waits_for_the_war.rs`; the numbers are in [ELO.md](ELO.md)). Since
-2027-01-01 it does so in every game, and reckons with an army that grows fast. It also
-counts the allies who would answer a war, which the mod reads where the diplomacy screen shows them
-(`allied_with`).
+2027-01-01 it does so in every game. Since 2027-01-02 it has fewer friends: at peace it refuses every
+player it could want to attack in time, and signs only with the allies of the one it wants to attack
+first, who would otherwise join that war. While it is at war it still takes friends, who stay off its
+back. It counts the allies who would answer a war, which the mod reads where the diplomacy screen shows
+them (`allied_with`). This was played in civvis.ai's own games, and not yet with the mod.
 
 **With three players it left at turn 75.** There a SiegeTheDay rival that is at peace and has taken
 no city by turn 75 of an Online game turned to Culture on Prince and below, and to Science above
