@@ -651,7 +651,19 @@ do
 				return true;
 			end
 			foresight, job.thread = nil, nil;
-			if resumed then job.rows = result; return true; end
+			if resumed then
+				job.rows = result;
+				-- The Dedications it chose: Civ VI takes them as the turn starts (CivvisSolo.sql).
+				local wish = {};
+				for _, row in ipairs(result or {}) do
+					if row.kind == "dedication" and row.verb then wish[#wish + 1] = row.verb; end
+				end
+				if #wish > 0 then
+					X.CivvisSoloWishes = X.CivvisSoloWishes or {};
+					X.CivvisSoloWishes[job.seat] = Game.GetEras():GetCurrentEra() .. ":," .. table.concat(wish, ",") .. ",";
+				end
+				return true;
+			end
 			-- No turn is open that this could end. The rival has a new engine by its
 			-- own turn, as after a load, and after the third time plans no more ahead.
 			local w = job.owner;

@@ -382,6 +382,23 @@ local missingDedication, missingWhy = applyOrder(player, PID, {
 assert(not missingDedication
 	and missingWhy == "dedication_not_offered_COMMEMORATION_CULTURAL",
 	"an unoffered dedication must be refused by name")
+-- In Single Player Civ VI takes a rival's Dedications as its turn starts, by what the
+-- plan wanted (CivvisSolo.sql). The order that then comes for one is done already.
+do
+	local eras, before = Game.GetEras(), #playerOperations
+	local active, allowed = eras.GetPlayerActiveCommemorations, eras.GetPlayerNumAllowedCommemorations
+	eras.GetPlayerActiveCommemorations = function() return { 19 } end
+	eras.GetPlayerNumAllowedCommemorations = function() return 0 end
+	Game.GetEras = function() return eras end
+	local taken, why = applyOrder(player, PID, { kind = "dedication", verb = "COMMEMORATION_SCIENTIFIC" }, 10)
+	check("a Dedication that Civ VI took", taken, true)
+	check("by its name", why, "COMMEMORATION_SCIENTIFIC")
+	check("without a request", #playerOperations, before)
+	taken, why = applyOrder(player, PID, { kind = "dedication", verb = "COMMEMORATION_CULTURAL" }, 10)
+	check("another one", taken, false)
+	check("is refused", why, "dedication_none_allowed")
+	eras.GetPlayerActiveCommemorations, eras.GetPlayerNumAllowedCommemorations = active, allowed
+end
 host.cities[42] = { id = 42, x = 4, y = 4, current = 101 }
 local cityOpsBefore = #host.cityOps
 local kept, keepWhy = applyOrder(player, PID,
