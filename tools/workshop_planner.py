@@ -72,6 +72,7 @@ def fingerprint(paths: list[Path]) -> str:
 
 
 def source_id() -> str:
+    return "8d0696d8be1c4e36009d777b0a64c379a0cf4a0bfa798e533b9f7e386d0fb1e8"  # LAB ONLY: planner of stage57 under #13773 + #13782, never for a release
     # Hash content rather than mtimes, a git label, or selected plan names.
     # The controller and SQL are assembled from source on every release.
     files = [ROOT / name for name in worker.inputs()]

@@ -169,7 +169,7 @@ def _check_cache(cache: Path, payload: dict, *, bench_setup: dict | None = None)
         for param, setting, label, default in (
             ("CivvisQuickTurns", "CIVVIS_QUICK_TURNS", "Faster CIVVIS turns", "0"),
             ("CivvisLiveRules", "CIVVIS_LIVE_RULES", "CIVVIS competition tactics", "1"),
-            ("CivvisLastSeen", "CIVVIS_LAST_SEEN", "CIVVIS last sightings", "0"),
+            ("CivvisLastSeen", "CIVVIS_LAST_SEEN", "CIVVIS last sightings", "1"),
             ("CivvisHideHUD", "CIVVIS_HIDE_HUD", "Hide HUD between turns", "0"),
         ):
             if not db.execute("""
@@ -305,14 +305,17 @@ def _check_logs(logs: Path, *, modding: str | None = None, expect_ai: str = "civ
         for action, expected in (
                 ("UpdateDatabase - Loading CivvisBonuses.sql", choice in (*BONUS_LEVELS, *LEGACY_RAISES)),
                 ("Applying Component - CivvisBonusesScript (AddGameplayScripts)", choice in (*BONUS_LEVELS, *LEGACY_RAISES)),
-                ("UpdateDatabase - Loading CivvisOpening.sql", choice in EXACT_LEVELS)):
+                ("UpdateDatabase - Loading CivvisOpening.sql", choice in EXACT_LEVELS),
+                ("UpdateDatabase - Loading CivvisBonusesMatch.sql", choice == "difficulty"),
+                ("Applying Component - CivvisBonusesScriptMatch (AddGameplayScripts)", choice == "difficulty"),
+                ("UpdateDatabase - Loading CivvisOpeningMatch.sql", choice == "difficulty")):
             if (action.casefold() in applied.casefold()) != expected:
                 raise ValueError(f"CIVVIS bonuses {choice} disagrees with Modding.log for {action}")
     lua_log = logs / "Lua.log"
     if lua_log.is_file():
         for line in _read(lua_log).splitlines():
             if any(f"{name} could not" in line for name in ("CIVVIS AI fix", "CIVVIS Rivals")) or (
-                    "Runtime Error" in line and re.search(r"Civvis(?:Rivals|Report|Bonuses|Solo\w*)\.lua", line, re.I)):
+                    "Runtime Error" in line and re.search(r"Civvis(?:Rivals|Report|Bonuses(?:Match)?|Solo\w*)\.lua", line, re.I)):
                 raise ValueError(f"AI fix error in Lua.log: {line}")
     native = _native_seats(logs)
     if expect_ai == "split":
@@ -525,10 +528,10 @@ def verify(content: Path, cache: Path | None = None, logs: Path | None = None, *
     if cache:
         result.update(_check_cache(cache, payload, bench_setup=result.get("bench_setup")))
         choice = result.get("bonus_choice")
-        if choice in (*BONUS_LEVELS, *LEGACY_RAISES):
+        if choice in ("difficulty", *BONUS_LEVELS, *LEGACY_RAISES):
             if result["bonus_database"] == "replayed in memory":
                 raise ValueError("CIVVIS bonuses selected but absent from the gameplay cache")
-            if result["bonus_exact_opening"] != (choice in EXACT_LEVELS):
+            if result["bonus_exact_opening"] != (choice in ("difficulty", *EXACT_LEVELS)):
                 raise ValueError(f"CIVVIS bonuses {choice} disagrees with the exact opening in the gameplay cache")
     if play:
         from .play import play as play_build

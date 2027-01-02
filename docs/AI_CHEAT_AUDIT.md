@@ -732,11 +732,12 @@ RHAI v5.227 above, cross-checked directly against Firaxis's shipped UI scripts.
 
 ### B. Out-of-the-Box Bonus Default vs. Zero-Bonus Option (`CivvisBonusOptions.sql`)
 - **Default (`CIVVIS_BONUSES = 'difficulty'`, `"Match game difficulty"`)**:
-  Applies no SQL/Lua handicap override (`rivals/__init__.py:114-123`). If a
-  human starts a **Prince** game without opening Advanced Setup, CIVVIS computer
-  seats inherit Firaxis's stock Prince AI modifiers (`+8%` Science, Culture, and
-  Faith; `+20%` Production and Gold; `+10%` unit XP; `+1` tech/civic boost in
-  Base Game `RULESET_STANDARD`).
+  Since #13773 CIVVIS computer seats get no AI bonus from Settler through
+  **Prince**, and the chosen game difficulty's own amounts from King through
+  Deity (`rivals/Bonuses.lua`, loaded by `rivals.MATCH_ACTIONS`). Before that, a
+  Prince game without a visit to Advanced Setup gave them Firaxis's stock Prince
+  modifiers (`+8%` Science, Culture, and Faith; `+20%` Production and Gold;
+  `+10%` unit XP; `+1` tech/civic boost in Base Game `RULESET_STANDARD`).
 - **Strict Zero-Cheat Parity (`CIVVIS_BONUSES = 'fair4'`, `"Lv 4 (Prince) - No
   bonuses"`)**: `CivvisOpening.sql:1-62` and `Bonuses.lua:1-38` detach all 7
   `HIGH_DIFFICULTY_*` `TraitModifiers` and delete the `AiOnly = 1`
