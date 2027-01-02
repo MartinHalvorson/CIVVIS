@@ -292,8 +292,9 @@ class InPlace(unittest.TestCase):
         item = self.root / "other" / rivals.PUBLIC_ITEM
         item.mkdir(parents=True)
         old = rivals.own_ai()
-        old.pop("CivvisVotesXP2.sql", None)
-        old[rivals.MANIFEST] = old[rivals.MANIFEST].replace("    <File>CivvisVotesXP2.sql</File>\n", "")
+        for later in ("CivvisVotesXP2.sql", "CivvisAdjacencies.sql"):
+            old.pop(later)
+            old[rivals.MANIFEST] = old[rivals.MANIFEST].replace(f"    <File>{later}</File>\n", "")
         old["CivvisSetup.sql"] = (rivals.SOURCE / "CivvisSetup.sql").read_text(encoding="utf-8")
         for name, text in old.items():
             (item / name).write_text(text, encoding="utf-8")
