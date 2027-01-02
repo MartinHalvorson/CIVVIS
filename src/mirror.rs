@@ -85,6 +85,8 @@ mod host_deaths;
 mod kept_ground;
 mod laser_power;
 mod league_board;
+mod log_version;
+use log_version::Version as LogVersion;
 mod military_retirements;
 pub(crate) use military_retirements::military_disbands_this_turn;
 mod native_builder_denials;
@@ -1079,6 +1081,7 @@ thread_local! {
 
 struct EventsRead {
     path: std::path::PathBuf,
+    prefix: Option<log_version::Prefix>,
     text: std::rc::Rc<String>,
     /// Bumped on every full read; the same while the log only grows, so
     /// anything derived from a prefix of the text stays valid under it.
@@ -1210,7 +1213,7 @@ pub fn read_events(path: &std::path::Path) -> std::io::Result<std::rc::Rc<String
 struct EventLog<'a> {
     path: &'a std::path::Path,
     #[cfg(unix)]
-    open: Option<(std::fs::File, std::fs::Metadata)>,
+    open: Option<(std::fs::File, LogVersion)>,
 }
 
 impl<'a> EventLog<'a> {
@@ -1243,17 +1246,15 @@ impl<'a> EventLog<'a> {
         // can supply a different snapshot on every open of a pipe.
         #[cfg(unix)]
         if info.is_file() {
-            use std::os::unix::fs::MetadataExt;
-            let identity = |m: &std::fs::Metadata| (m.dev(), m.ino(), m.ctime(), m.ctime_nsec());
             if let Some((file, was)) = &mut self.open {
-                if identity(info) == identity(was) {
+                if LogVersion::of(info) == *was {
                     return read(file);
                 }
             }
             let mut file = std::fs::File::open(self.path)?;
             let opened = file.metadata().ok().filter(std::fs::Metadata::is_file);
             let bytes = read(&mut file)?;
-            self.open = opened.map(|m| (file, m));
+            self.open = opened.map(|m| (file, LogVersion::of(&m)));
             return Ok(bytes);
         }
         read(&mut std::fs::File::open(self.path)?)
@@ -1281,6 +1282,7 @@ pub fn append_embedded_board(path: &std::path::Path, lines: &str, reset: bool, t
             });
             *slot = Some(EventsRead {
                 path: path.to_owned(),
+                prefix: None,
                 text: Default::default(),
                 generation,
                 hits: Default::default(),
@@ -1317,45 +1319,26 @@ fn read_events_uncaptured(log: &mut EventLog<'_>) -> std::io::Result<std::rc::Rc
         return Ok(text);
     }
 
-    const TAIL: u64 = 4096;
     let info = std::fs::metadata(path)?;
-    let len = info.len();
-    // Look at the kept text without taking a handle to it: a handle held here
-    // would make the append below copy the whole log, as it once did.
-    let cached_meta = EVENTS_READ.with(|cell| {
-        cell.borrow()
-            .as_ref()
-            .filter(|read| read.path == path)
-            .map(|read| (read.text.len() as u64, read.text.ends_with('\n')))
+    let version = LogVersion::of(&info);
+    // Do not hold a copy of the text across the read. A worker between
+    // frames can then grow the only copy in place.
+    let prefix = EVENTS_READ.with_borrow(|slot| {
+        let read = slot.as_ref().filter(|read| read.path == path)?;
+        let from = read
+            .prefix
+            .as_ref()?
+            .check_from(version, &read.text, info.len())?;
+        Some((read.text.len(), from))
     });
-    if let Some((have, ends_newline)) = cached_meta {
-        if len == have {
-            // Same size: unchanged only if the tail still matches.
-            let from = have.saturating_sub(TAIL);
-            let tail = log.read_from(&info, from)?;
-            let matched = EVENTS_READ.with(|cell| {
-                cell.borrow()
-                    .as_ref()
-                    .filter(|read| read.path == path && read.text.len() as u64 == have)
-                    .filter(|read| tail == read.text.as_bytes()[from as usize..])
-                    .map(|read| read.text.clone())
-            });
-            if let Some(text) = matched {
-                return Ok(text);
-            }
-        } else if len > have && ends_newline {
-            let from = have.saturating_sub(TAIL);
-            let bytes = log.read_from(&info, from)?;
-            let split = (have - from) as usize;
-            let appended = EVENTS_READ.with(|cell| {
-                let mut slot = cell.borrow_mut();
-                let read = slot
-                    .as_mut()
-                    .filter(|read| read.path == path && read.text.len() as u64 == have)?;
-                if bytes.len() < split || bytes[..split] != read.text.as_bytes()[from as usize..] {
-                    return None;
-                }
-                let added = &bytes[split..];
+    if let Some((have, from)) = prefix {
+        let bytes = log.read_from(&info, from as u64)?;
+        let kept = EVENTS_READ.with_borrow_mut(|slot| {
+            let read = slot
+                .as_mut()
+                .filter(|read| read.path == path && read.text.len() == have)?;
+            let added = bytes.strip_prefix(&read.text.as_bytes()[from..])?;
+            if !added.is_empty() {
                 let keep = added.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
                 let more = std::str::from_utf8(&added[..keep]).ok()?;
                 if !more.is_empty() {
@@ -1375,13 +1358,14 @@ fn read_events_uncaptured(log: &mut EventLog<'_>) -> std::io::Result<std::rc::Rc
                         }
                     }
                     #[cfg(not(target_arch = "wasm32"))]
-                    read.recent.append_file(&read.text, have as usize);
+                    read.recent.append_file(&read.text, have);
+                    read.prefix = Some(version.keep(&read.text));
                 }
-                Some(read.text.clone())
-            });
-            if let Some(text) = appended {
-                return Ok(text);
             }
+            Some(read.text.clone())
+        });
+        if let Some(text) = kept {
+            return Ok(text);
         }
     }
     let bytes = std::fs::read(path)?;
@@ -1396,6 +1380,7 @@ fn read_events_uncaptured(log: &mut EventLog<'_>) -> std::io::Result<std::rc::Rc
     EVENTS_READ.with(|cell| {
         *cell.borrow_mut() = Some(EventsRead {
             path: path.to_path_buf(),
+            prefix: Some(version.keep(&text)),
             text: text.clone(),
             generation,
             hits: Default::default(),
