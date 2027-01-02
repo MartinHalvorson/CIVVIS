@@ -53,7 +53,7 @@ impl KeptGame {
         game
     }
 
-    pub fn log(&self) -> &ActionLog {
+    pub fn action_log(&self) -> &ActionLog {
         &self.rest.log
     }
 

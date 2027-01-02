@@ -620,7 +620,7 @@ fn world_print(game: &Game, earlier: Option<&Mark>) -> u64 {
     print_on(
         game,
         earlier
-            .filter(|mark| game.log.continues(mark.game.log()))
+            .filter(|mark| game.log.continues(mark.game.action_log()))
             .map(|mark| (mark.world, mark.actions)),
     )
 }
@@ -1303,7 +1303,7 @@ impl Timeline {
         let acted = self.acted(game);
         let top = self
             .mark(game.turn)
-            .filter(|mark| game.log.continues(mark.game.log()))
+            .filter(|mark| game.log.continues(mark.game.action_log()))
             .cloned();
         self.save_ids += 1;
         self.saves.push(SavePoint {
@@ -1526,7 +1526,7 @@ impl Session {
         let game = &self.game;
         game.current == 0
             && self.debugger.mark(game.turn).is_some_and(|mark| {
-                mark.actions == game.log.len() && game.log.continues(mark.game.log())
+                mark.actions == game.log.len() && game.log.continues(mark.game.action_log())
             })
     }
 
@@ -1940,7 +1940,7 @@ impl Session {
         }
         self.debugger
             .marks
-            .retain(|mark| on_one_line(mark.game.log(), &game.log));
+            .retain(|mark| on_one_line(mark.game.action_log(), &game.log));
         if let Some(top) = top.filter(|top| self.debugger.mark(top.turn).is_none()) {
             let at = self
                 .debugger
