@@ -1,17 +1,11 @@
 //! Game Elo of a live game of Civilization VI, as the mirror sees it.
 //!
-//! The rule is [`super`]'s and so is the scale; the model is another one, fitted to
-//! recorded games of Civilization VI (`tools/game_elo/civ6.py`,
-//! `data/game_elo_civ6.json`). The Steam mod reads the same numbers in
-//! `tools/civ6_control/rivals/PlayerElo.lua`, so the page and the game say the same of
-//! the same board. `docs/CIV6_WORKSHOP.md` has how it was made and how it does on
-//! games it never saw.
-//!
-//! The game's own AI has the rating of its level, bonuses and all. The seat that plays
-//! against it, a person's or our agent's, is read from the empire it built: which level
-//! builds one like it by this turn.
+//! The in-game report and live standings share the board forecast from
+//! `tools/game_elo/civ6.py` and the outcome calibration from
+//! `tools/game_elo/player.py`. See `docs/PLAYER_ELO.md` for validation.
 
 use super::{mean, sigmoid, Forecast, Reading, BEYOND, FIRST_UNRATED, PER_LOGIT};
+use crate::game::VictoryConditions;
 use crate::strategies::CIV6_RUNGS;
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
@@ -48,7 +42,6 @@ struct Model {
     place_gain: f64,
     place_scale: f64,
     ramp: f64,
-    newcomer: f64,
     /// What an expedition under way is worth: how sure one arriving this turn is of the
     /// win, by how many turns that wanes, and by how many the first is ahead of the next.
     arrival: [f64; 3],
@@ -72,6 +65,83 @@ fn model() -> &'static Model {
         serde_json::from_str(include_str!("../../data/game_elo_civ6.json"))
             .expect("data/game_elo_civ6.json is what tools/game_elo/civ6.py wrote")
     })
+}
+
+/// The same fit as the offline report. The two slopes price opening
+/// and late progress. The third compares unbonused seats at Prince.
+#[derive(Deserialize)]
+struct Calibration {
+    midpoint: f64,
+    ratings: Ratings,
+    turns: Vec<f64>,
+    slopes: [[f64; BUILDS]; 3],
+    duel: Vec<[f64; 3]>,
+    six: Vec<[f64; 3]>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Ratings {
+    duel: f64,
+    six: f64,
+    all: f64,
+    no_diplo: f64,
+    neither: f64,
+}
+
+impl Calibration {
+    fn get() -> &'static Self {
+        static FIT: OnceLock<Calibration> = OnceLock::new();
+        FIT.get_or_init(|| {
+            serde_json::from_str(include_str!("../../data/player_elo.json"))
+                .expect("data/player_elo.json is the output of tools/game_elo/player.py")
+        })
+    }
+
+    fn reference(&self, count: usize, rules: VictoryConditions) -> (f64, f64) {
+        let r = &self.ratings;
+        let six = if rules.domination && rules.culture && rules.science {
+            match (rules.diplomatic, rules.religious) {
+                (true, true) => r.all,
+                (false, true) => r.no_diplo,
+                (false, false) => r.neither,
+                _ => r.six,
+            }
+        } else {
+            r.six
+        };
+        let part = (libm::log((count - 1) as f64) / libm::log(5.0)).min(1.0);
+        (r.duel + part * (six - r.duel), part)
+    }
+
+    fn performance(&self, figures: &Figures, turn: f64, reference: (f64, f64), field: f64) -> f64 {
+        let (controller, part) = reference;
+        let read = figures.read();
+        let (at, fraction) = super::between(&self.turns, turn);
+        let difference = |i: usize| {
+            let interpolate =
+                |rows: &[[f64; 3]]| rows[at][i] + fraction * (rows[at + 1][i] - rows[at][i]);
+            let duel = interpolate(&self.duel);
+            let mean = duel + part * (interpolate(&self.six) - duel);
+            self.slopes[i]
+                .iter()
+                .zip(read)
+                .map(|(a, x)| a * x)
+                .sum::<f64>()
+                - mean
+        };
+        let late = (turn / 160.0).min(1.0);
+        let rating = controller + (1.0 - late) * difference(0) + late * difference(1);
+        let pace = plays_like(figures, turn);
+        let shortfall = (pace - 1000.0).min(0.0) / at_turn(turn, |i| model().unsure[i]);
+        let weight = sigmoid(difference(2) - self.midpoint + shortfall);
+        // Average win probabilities against this field before inverting Elo.
+        let high = libm::exp(rating / PER_LOGIT);
+        let low = libm::exp(pace.min(rating) / PER_LOGIT);
+        let a = weight / (field + high);
+        let b = (1.0 - weight) / (field + low);
+        PER_LOGIT * libm::log((a * high + b * low) / (a + b))
+    }
 }
 
 /// What the World Rankings show of one empire, and the production of our own.
@@ -185,6 +255,15 @@ pub fn start(seats: &[(Option<usize>, bool)]) -> Option<Vec<f64>> {
 /// turn there is a reading on, and for a table that is not one seat of ours against the
 /// game's AI.
 pub fn table(turn: f64, seats: &[Seat]) -> Option<Vec<Forecast>> {
+    table_with_victories(turn, seats, VictoryConditions::default())
+}
+
+/// Use the same victory settings as the live game.
+pub fn table_with_victories(
+    turn: f64,
+    seats: &[Seat],
+    rules: VictoryConditions,
+) -> Option<Vec<Forecast>> {
     let mut people = (0..seats.len()).filter(|at| seats[*at].level.is_none());
     let (person, None) = (people.next()?, people.next()) else {
         return None;
@@ -193,22 +272,29 @@ pub fn table(turn: f64, seats: &[Seat]) -> Option<Vec<Forecast>> {
         return None;
     }
     let model = model();
-    let mut elo: Vec<f64> = seats
+    let fit = Calibration::get();
+    let reference = fit.reference(seats.len(), rules);
+    let rivals = || (0..seats.len()).filter(|at| *at != person);
+    // The board forecast already prices playing to win. Only the prior
+    // and the victory floor need the controller's measured advantage.
+    let mut handicap: Vec<f64> = seats
         .iter()
         .map(|seat| seat.level.map_or(0.0, |level| level_elo(level).0))
         .collect();
-    let rivals = || (0..seats.len()).filter(|at| *at != person);
-    let level = mean(rivals().map(|at| elo[at]))?;
+    let mut elo = handicap.clone();
+    for at in rivals().filter(|at| seats[*at].ours) {
+        elo[at] += reference.0 - 1000.0;
+    }
     let own = seats[person]
         .figures
         .filter(|figures| figures.production.is_some());
-    let error = at_turn(turn, |at| model.unsure[at]);
-    let trust = own.map_or(0.0, |_| {
-        model.newcomer.powi(2) / (model.newcomer.powi(2) + error.powi(2))
-    });
-    elo[person] = own.map_or(level, |own| {
-        trust * plays_like(&own, turn) + (1.0 - trust) * level
-    });
+    elo[person] = if let Some(figures) = own {
+        handicap[person] = plays_like(&figures, turn);
+        let field = rivals().map(|at| libm::exp(elo[at] / PER_LOGIT)).sum();
+        fit.performance(&figures, turn, reference, field)
+    } else {
+        mean(rivals().map(|at| elo[at]))?
+    };
     let met: Vec<[f64; FIGURES]> = rivals()
         .filter(|at| seats[*at].alive)
         .filter_map(|at| Some(seats[at].figures?.read()))
@@ -224,29 +310,23 @@ pub fn table(turn: f64, seats: &[Seat]) -> Option<Vec<Forecast>> {
         })
         .collect();
     let faced = seats[person].alive && own.is_some() && !met.is_empty();
+    let due = arriving(seats);
+    let living = rivals().filter(|at| seats[*at].alive).count();
+    let ramp = if !faced {
+        0.0
+    } else if due.iter().any(|p| *p > 0.0) {
+        1.0
+    } else {
+        ((turn - 1.0) / model.ramp).clamp(0.0, 1.0) * met.len() as f64 / living as f64
+    };
     let field = Field {
         seats,
         boards,
-        due: arriving(seats),
+        due,
         phase: turn / (turn + model.half_way),
-        ramp: if faced {
-            ((turn - 1.0) / model.ramp).clamp(0.0, 1.0)
-        } else {
-            0.0
-        },
+        ramp,
     };
-    // A rating read off the board could as well be some way above or below.
-    let (own, spread) = (elo[person], libm::sqrt(3.0 * trust) * error);
-    let mut view = vec![[0.0; 4]; seats.len()];
-    for (off, part) in [(-spread, 1.0 / 6.0), (0.0, 2.0 / 3.0), (spread, 1.0 / 6.0)] {
-        elo[person] = own + off;
-        for (sum, row) in view.iter_mut().zip(field.outlook(&elo)) {
-            for (sum, value) in sum.iter_mut().zip(row) {
-                *sum += part * value;
-            }
-        }
-    }
-    elo[person] = own;
+    let view = field.outlook(&elo, &handicap);
     let standing = field.settle(field.price(&model.win, None));
     let read = |at: usize| {
         let seat = &seats[at];
@@ -359,10 +439,16 @@ impl Field<'_> {
 
     /// Each seat's chance of winning and the share of the others it finishes ahead of,
     /// by the ratings alone and then from here.
-    fn outlook(&self, elo: &[f64]) -> Vec<[f64; 4]> {
+    fn outlook(&self, elo: &[f64], handicap: &[f64]) -> Vec<[f64; 4]> {
         let (model, seats) = (model(), self.seats);
         let worth: Vec<f64> = elo.iter().map(|elo| elo / PER_LOGIT).collect();
         let start = shares(&worth);
+        let alive: Vec<_> = seats
+            .iter()
+            .zip(&worth)
+            .map(|(seat, &value)| if seat.alive { value } else { -BEYOND })
+            .collect();
+        let remaining = shares(&alive);
         let over = seats.iter().any(|seat| seat.won);
         let (chance, order, ramp) = if over {
             let mut order = self.price(&model.win, None);
@@ -372,8 +458,8 @@ impl Field<'_> {
             let won = seats.iter().map(|seat| f64::from(seat.won)).collect();
             (won, order, 1.0)
         } else {
-            let chance = shares(&self.settle(self.price(&model.win, Some(elo))));
-            (chance, self.price(&model.order, Some(elo)), self.ramp)
+            let chance = shares(&self.settle(self.price(&model.win, Some(handicap))));
+            (chance, self.price(&model.order, Some(handicap)), self.ramp)
         };
         let ahead = |at: usize, of: &dyn Fn(usize) -> f64| {
             mean((0..seats.len()).filter(|other| *other != at).map(of)).unwrap_or(0.0)
@@ -391,11 +477,14 @@ impl Field<'_> {
                     self.due[at] + open * sigmoid(gap)
                 }
             });
+            let current = ahead(at, &|other| {
+                sigmoid((alive[at] - alive[other]) * model.place_scale)
+            });
             [
                 start[at],
                 stood,
-                start[at] + ramp * (chance[at] - start[at]),
-                stood + ramp * (stands - stood),
+                remaining[at] + ramp * (chance[at] - remaining[at]),
+                current + ramp * (stands - current),
             ]
         };
         (0..seats.len()).map(read).collect()
@@ -405,7 +494,8 @@ impl Field<'_> {
 /// Each seat's share of the whole.
 fn shares(worth: &[f64]) -> Vec<f64> {
     let top = worth.iter().copied().fold(f64::MIN, f64::max);
-    let share = |worth: &f64| libm::exp((worth - top).max(-700.0));
+    // The leader contributes one. Allow an eliminated seat to contribute exactly zero.
+    let share = |worth: &f64| libm::exp(worth - top);
     let total: f64 = worth.iter().map(share).sum();
     worth.iter().map(|worth| share(worth) / total).collect()
 }
