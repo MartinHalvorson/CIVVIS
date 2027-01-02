@@ -540,12 +540,15 @@ def collect_live_screen_health(
     *,
     repo: Path = REPO,
     slot_path: Path | None = None,
+    repo_slot_path: Path | None = None,
     local_force_path: Path | None = None,
     repo_force_path: Path | None = None,
     menu_path: Path | None = None,
     scoreboard_path: Path | None = None,
     hold_path: Path | None = None,
     environ=None,
+    cache: Path | None = None,
+    ref: str | None = None,
     max_scoreboard_age_s: float | None = None,
     now: float | None = None,
     live_arm=None,
@@ -555,8 +558,14 @@ def collect_live_screen_health(
     try:
         resolved_menu = menu_path if menu_path is not None else repo / "deploy" / "live-screen-rules.txt"
         resolved_repo_force = repo_force_path if repo_force_path is not None else repo / "deploy" / "live-force-on.txt"
+        resolved_repo_slot = (
+            repo_slot_path
+            if repo_slot_path is not None
+            else (repo / "deploy" / "live-screen-slot.txt" if slot_path is None else None)
+        )
         return live_screen.inline_health_summary(
             slot_path=slot_path,
+            repo_slot_path=resolved_repo_slot,
             local_force_path=local_force_path,
             repo_force_path=resolved_repo_force,
             menu_path=resolved_menu if resolved_menu.is_file() else live_screen.MENU,
@@ -564,6 +573,8 @@ def collect_live_screen_health(
             hold_path=hold_path if hold_path is not None else live_screen.DEFAULT_HOLD_FILE,
             repo=repo,
             environ=environ,
+            cache=cache,
+            ref=ref,
             max_scoreboard_age_s=max_scoreboard_age_s,
             now=now,
             live_arm=live_arm,
@@ -1432,7 +1443,8 @@ def played_genome(repo: Path, ref: str | None, runs_dir: Path | None, rows: list
 def status(rows: list[dict], *, since: str | None = "", tags: list[str] | None = None, any_setup: bool = False,
            focus_level: int = 8, victory_settings: dict | Callable | None = None, genes_section: dict | None = None,
            source: dict | None = None, read_summaries=None, read_opponents=None,
-           commits: dict[str, dt.datetime] | None = None, live_screen_health: dict | None = None) -> dict:
+           commits: dict[str, dt.datetime] | None = None,
+           live_screen_health: dict | Callable[[], dict | None] | None = None) -> dict:
     """Everything this prints, as one value. `since` is a `YYYY-MM-DD` UTC
     day, `None` for every game, or `""` for the default window.
     `read_summaries` is `focus`'s: the level's games in, their summaries out.
@@ -1462,6 +1474,7 @@ def status(rows: list[dict], *, since: str | None = "", tags: list[str] | None =
                      and (not tags or any(key.startswith(tag) for tag in tags)))
     levels = sorted({lv for lv in (level(game["row"].get("difficulty")) for game in counted) if lv})
     window_summaries = read_opponents(counted)["by_key"] if read_opponents else {}
+    resolved_screen_health = live_screen_health() if callable(live_screen_health) else live_screen_health
     return {
         "source": (source or {}).get("source"),
         "through": through.strftime("%Y-%m-%dT%H:%M:%SZ") if through else None,
@@ -1475,7 +1488,7 @@ def status(rows: list[dict], *, since: str | None = "", tags: list[str] | None =
         **({"opponents": opponents(counted, window_summaries),
             "live_screen": live_screen_slot(counted, window_summaries),
             "live_builds": live_builds(counted, window_summaries, commits or {})} if read_opponents else {}),
-        **({"live_screen_health": live_screen_health} if live_screen_health is not None else {}),
+        **({"live_screen_health": resolved_screen_health} if resolved_screen_health is not None else {}),
         "focus": focus(counted, focus_level, victory_settings, read_summaries),
         "throughput": throughput(rows, since, through),
         "genes": genes_section,
@@ -2031,7 +2044,11 @@ def main(argv: list[str] | None = None) -> int:
                 return game_summaries(repo, tree, runs_dir, at, OPPONENT_LIMIT)
             except Exception:  # noqa: BLE001 - the opponents must not cost the win rates
                 return {"by_key": {}}
-    screen_health = None if args.no_screen_health else collect_live_screen_health(repo=repo)
+    screen_health = (
+        None
+        if args.no_screen_health
+        else (lambda: collect_live_screen_health(repo=repo, ref=origin["ref"]))
+    )
     state = status(rows, since=since, tags=args.tag, any_setup=args.any_setup, focus_level=focus_level,
                    victory_settings=settings, genes_section=genes_section, source=origin,
                    read_summaries=read_summaries, read_opponents=read_opponents,
