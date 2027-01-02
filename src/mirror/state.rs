@@ -1586,6 +1586,13 @@ pub struct StateRival {
     /// [`apply_rival_wars`].
     #[serde(default)]
     pub at_war_with: Option<Vec<usize>>,
+    /// The other majors this rival is allied with, by host player id, among
+    /// those our seat has met: the diplomacy screen names them
+    /// (`AddOverviewOtherRelationships`, `DiplomacyActionView.lua:1524`).
+    /// `None` on an older export. Mirrored into
+    /// [`crate::game::PlayerAside::shown_allies`] by [`apply_rival_allies`].
+    #[serde(default)]
+    pub allied_with: Option<Vec<usize>>,
     /// Hotseat only: whether a person plays this rival (`person`, written by
     /// the mod from `HotseatHumanSeats` on a hotseat install). `None` on
     /// every other export and for every rival a CIVVIS seat plays. Mirrored

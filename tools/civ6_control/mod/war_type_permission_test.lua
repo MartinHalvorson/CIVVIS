@@ -46,7 +46,7 @@ diplomacy.IsDiplomaticActionValid = nil
 for _, row in pairs(facts()) do assert(row.allowed == nil) end
 local file = assert(io.open(here .. "/CivvisControlAgent.lua"))
 local source = file:read("*a"); file:close()
-local aggregate = assert(source:find("can_declare = CivvisWarDeclarations.canDeclareAny(diplomacy, otherId)",1,true))
-assert(source:find("war_declarations = CivvisWarDeclarations.permissions(diplomacy, otherId)",aggregate,true),
- "typed facts must be wired into the actual rival record")
+local facts = assert(source:find("local wars = CivvisWarDeclarations.permissions(diplomacy, otherId)",1,true))
+local aggregate = assert(source:find("can_declare = CivvisWarDeclarations.canDeclareAny(diplomacy, otherId, wars)",facts,true))
+assert(source:find("war_declarations = wars,",aggregate,true), "typed facts must be wired into the actual rival record")
 print("war type permissions: exact true/false/unknown, every type, stable order and export wiring passed")
