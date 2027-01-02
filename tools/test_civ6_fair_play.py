@@ -150,10 +150,11 @@ class FairPlay(unittest.TestCase):
                          ["own:SetPromotion(index);", "own:ChangeExperience(points - own:GetExperiencePoints());"])
         # Save only the rival's plan, which of its Spies are free of Civ VI's own AI,
         # and the named Merchant's assignment. No bonuses, resources, visibility or game
-        # rules belong in the handoff.
+        # rules belong in the handoff. The record of the Spies is wiped when Civ VI gets them
+        # after the engine has stopped.
         self.assertIn('local SPIES_FREE = "CivvisSoloSpies1";', turns)
         self.assertEqual(re.findall(r"player:SetProperty\(([^)]*)\)", turns),
-                         ['SPIES_FREE, (fresh and turn - JOURNEYS - 1 or first or turn', '"CivvisRivalsMemory1", plan .. "|" .. plan .. "|0|0"'])
+                         ['SPIES_FREE, (fresh and turn - JOURNEYS - 1 or first or turn', 'SPIES_FREE, ""', '"CivvisRivalsMemory1", plan .. "|" .. plan .. "|0|0"'])
         self.assertEqual(re.findall(r"unit:SetProperty\(([^)]*)\)", turns),
                          ['"CivvisCorporation1", job'])
         self.assertIn('if not info or info.UnitType ~= "UNIT_GREAT_MERCHANT" then return; end '
