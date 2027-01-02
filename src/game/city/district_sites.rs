@@ -2308,7 +2308,11 @@ impl Game {
         // starts at 32, scales to 147 and costs 73 Online (host menu in
         // civvis-t11-20261212T012206Z, turn 118). Scaling 54 first gives 74.
         let discount = self.district_underbuilt_discount_name(pid, dname);
-        let base = (spec.cost * (1.0 - discount)).floor();
+        let holy = self.exp_perk(pid, crate::game::exp_perks::HOLY)
+            && spec.cost > 30.0
+            && self.district_is_family(dname, crate::name!("holy_site"));
+        let cost = if holy { spec.cost / 2.0 } else { spec.cost };
+        let base = (cost * (1.0 - discount)).floor();
         let percent = self.game_progress_percent(pid);
         (base * (100.0 + 9.0 * percent) / 100.0).floor()
     }

@@ -67,7 +67,9 @@ impl Game {
             return CITY_STATE_FOUNDING_TILES;
         }
         let settlements = self.pantheon_effect(owner, crate::name!("new_city_tiles")) as usize;
-        let russian = if self.has_mother_russia(owner) {
+        let russian = if self.has_mother_russia(owner)
+            || self.exp_perk(owner, crate::game::exp_perks::LAND)
+        {
             RUSSIAN_TILES
         } else {
             0
