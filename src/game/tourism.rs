@@ -751,9 +751,12 @@ impl Game {
         // Each Theater Square city: citizens, Production, how far its chain stands
         // (0 no Amphitheater, 1 no Museum, 2 no Broadcast Center, 3 whole) and its queue head.
         let mut theater_cities: Vec<serde_json::Value> = Vec::new();
+        // What the cities yield in Faith a turn, before the empire's own terms.
+        let mut faith_cities = 0.0;
         for cid in &cities {
             let city = &self.cities[cid];
             citizens += i64::from(city.pop);
+            faith_cities += self.city_yields(*cid).faith;
             for (district, positions) in &city.districts.0 {
                 if !positions.is_empty() && self.rules.districts[district].specialty {
                     let family = self.district_family(*district).as_str().to_string();
@@ -852,6 +855,13 @@ impl Game {
             "free_slots": free_slots, "theater_less_with_slot": theater_less_with_slot,
             "gpp": self.great_person_points_per_turn(pid),
             "theater_cities": theater_cities,
+            "faith_cities": faith_cities,
+            "missionaries": units(crate::name!("missionary")),
+            "apostles": units(crate::name!("apostle")),
+            "gurus": units(crate::name!("guru")),
+            "inquisitors": units(crate::name!("inquisitor")),
+            "people": player.great_people.len(),
+            "religion": player.religion.is_some(),
             "wildcards": self.gov_slots(pid).wildcard,
             "government": player.government.clone(),
             "gold_per_turn": player.gold_per_turn,
