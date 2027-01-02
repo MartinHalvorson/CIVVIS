@@ -12,7 +12,7 @@
 ## In plain English
 
 - **Why "scale of cheating"?** Stock Civilization VI makes higher difficulties harder mostly by giving the AI bigger yield multipliers, extra starting Settlers/Warriors, and a Combat Strength bonus — not by making smarter decisions.
-- **Even stock Prince gives the AI small boosts:** Civ VI's own Lv 4 (Prince) AI receives `+8%` Science/Culture/Faith, `+20%` Production/Gold, and `+10%` unit XP. In CIVVIS AI fix, **Lv 4 (Prince) - No bonuses** turns all of those off so every opponent plays strictly on equal footing.
+- **Even stock Prince gives the AI small boosts:** Civ VI's own Lv 4 (Prince) AI receives `+8%` Science/Culture/Faith, `+20%` Production/Gold, and `+10%` unit XP. In CIVVIS AI fix, both the default **Match game difficulty** on Settler–Prince and **Lv 4 (Prince) - No bonuses** turn all of those off so every CIVVIS opponent plays strictly on equal footing (#13773).
 - **Stars on the ELO Leaderboard:** On [civvis.ai/charts/elo-rankings](https://civvis.ai/charts/elo-rankings/), `(none)` means zero AI bonuses; each star (`★`) adds one difficulty step of handicaps (up to Lv 10 / Deity+2, or extra bonuses added by third-party AI mods).
 - **Jump straight to the numbers:** [Exact bonus table by level](#what-each-level-hands-an-ai) · [How AI mods are scored](#ai-mods-on-the-scale)
 
@@ -35,9 +35,12 @@ seat, and in the real game a CIVVIS seat or a row Civ VI's own AI plays.
 
 In [CIVVIS AI fix version 10](CIV6_WORKSHOP.md#choosing-an-ai-difficulty),
 **Lv 4 (Prince) - No bonuses** gives CIVVIS opponents no difficulty bonuses
-at all. The Prince row below describes Civ VI's own AI. Select **Prince with
-Firaxis bonuses** to reproduce that row independently of the game difficulty.
-Older Prince saves and the launcher's numeric native difficulty keep that row.
+at all, and as of #13773 the default **Match game difficulty** also gives
+CIVVIS opponents zero bonuses on Settler through Lv 4 (Prince) while matching
+King through Deity. The Prince row below describes Civ VI's own AI. Select
+**Prince with Firaxis bonuses** to reproduce that row independently of the
+game difficulty. Older Prince saves and the launcher's numeric native
+difficulty keep that row.
 The unit counts below are extras for an Ancient start. Later starts use
 the military unit specified by the active ruleset for that era.
 
