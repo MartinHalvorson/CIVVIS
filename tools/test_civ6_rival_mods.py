@@ -450,8 +450,9 @@ class SubscriptionBonusTest(unittest.TestCase):
     def version_eight(self):
         # The public build has the original seven files and the lineup picker.
         payload = rivals.own_ai()
-        payload.pop("CivvisVotesXP2.sql", None)
-        payload[rivals.MANIFEST] = payload[rivals.MANIFEST].replace("    <File>CivvisVotesXP2.sql</File>\n", "")
+        for later in ("CivvisVotesXP2.sql", "CivvisAdjacencies.sql"):
+            payload.pop(later)
+            payload[rivals.MANIFEST] = payload[rivals.MANIFEST].replace(f"    <File>{later}</File>\n", "")
         payload["CivvisSetup.sql"] = "-- lineup only"
         for name, text in payload.items():
             (self.item / name).write_text(text, encoding="utf-8")
