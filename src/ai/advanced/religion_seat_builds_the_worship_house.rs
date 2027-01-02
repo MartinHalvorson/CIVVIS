@@ -106,7 +106,13 @@ impl AdvancedAi {
             g.city_religion(city) == Some(religion.as_str())
                 && g.city_has_district_family(city, crate::name!("holy_site"))
         };
-        let order = self.founder_purchase_order(g, pid);
+        let mut order = self.founder_purchase_order(g, pid);
+        let fast_bbg_mosques = super::exp_wave1::exp_on(super::exp_wave1::REL_MOSQ)
+            && g.base_ruleset.uses_bbg()
+            && house == crate::name!("mosque");
+        if fast_bbg_mosques {
+            self.buy_spreaders_beside_the_work(g, pid, &religion, &mut order);
+        }
         // Under BBG 7.5.1, Mosque grants +2 extra spread charges on every
         // Missionary and Apostle plus a free Missionary. Buy it in the corps'
         // lead purchase city as soon as that city holds a Temple instead of
@@ -140,7 +146,7 @@ impl AdvancedAi {
             let Some(cost) = g.building_faith_purchase_cost(pid, cid, house.as_str()) else {
                 continue;
             };
-            let reserve = if first {
+            let reserve = if first || fast_bbg_mosques {
                 inquisition
             } else {
                 corps + inquisition

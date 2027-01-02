@@ -730,8 +730,15 @@ impl AdvancedAi {
         } else {
             priorities
         };
+        let saving_for_evangelize = super::exp_wave1::exp_on(super::exp_wave1::REL_EVANG)
+            && g.base_ruleset.uses_bbg()
+            && self.large_no_barbarians_planning_game(g)
+            && self.active_victory_target(g) == Some(VictoryTarget::Religion)
+            && g.players[pid].religion_beliefs.len() < 4
+            && self.religion_seat_apostle_price(g, pid, &religion).is_some();
         if apostle_led
-            && !self.missionaries_outrank_the_apostle_fund(g, missionaries, missionary_cap)
+            && (saving_for_evangelize
+                || !self.missionaries_outrank_the_apostle_fund(g, missionaries, missionary_cap))
             && !home_under_pressure
             && !match_point_defense
             && !Self::religious_veto_spends(veto.as_ref())

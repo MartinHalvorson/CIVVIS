@@ -69,6 +69,7 @@ mod defender_gold_outlasts_the_full_garrison;
 #[cfg(test)]
 mod defender_gold_outlasts_the_full_garrison_tests;
 mod defensive_apostle;
+mod exp_wave1;
 /// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
 mod fortify_waits_a_turn;
 /// The simulated seat's last frame steps past a refused order: see

@@ -81,9 +81,27 @@ impl AdvancedAi {
             })
             .map(|city| city.pos)
             .collect();
+        let prefer_mosque = super::exp_wave1::exp_on(super::exp_wave1::REL_MOSQ);
         cities.sort_by_cached_key(|cid| {
-            let from = g.cities[cid].pos;
-            owed.iter().map(|to| g.wdist(from, *to)).min().unwrap_or(0)
+            let city = &g.cities[cid];
+            let dist = owed.iter().map(|to| g.wdist(city.pos, *to)).min().unwrap_or(0);
+            if prefer_mosque {
+                let extra: i32 = city
+                    .buildings
+                    .iter()
+                    .filter_map(|b| g.rules.buildings.get(b))
+                    .map(|spec| {
+                        spec.effects
+                            .get("religious_unit_spread_charges")
+                            .copied()
+                            .unwrap_or(0.0) as i32
+                    })
+                    .sum();
+                // Under BBG Mosque gives +2 charges (+67% value); worth walking up to ~18 extra tiles.
+                dist.saturating_sub(extra * 10)
+            } else {
+                dist
+            }
         });
     }
 }

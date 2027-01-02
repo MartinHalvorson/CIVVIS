@@ -520,7 +520,7 @@ impl AdvancedAi {
 
     /// Whether `rival` has no located cities or no land road from ours (e.g.
     /// behind closed borders or across water).
-    fn culture_embargo_unlocated_or_blocked(&self, g: &Game, pid: usize, rival: usize) -> bool {
+    pub(super) fn culture_embargo_unlocated_or_blocked(&self, g: &Game, pid: usize, rival: usize) -> bool {
         let rival_cities = g.player_city_ids(rival);
         rival_cities.is_empty() || !self.rival_reachable_by_land(g, pid, rival)
     }
@@ -528,7 +528,14 @@ impl AdvancedAi {
     /// Whether every known city of `rival` sits far enough across the map
     /// (`>= 24` tiles from every city of ours) that a late-stage embargo war
     /// will not invite an immediate land invasion.
-    fn culture_embargo_far_across_map(g: &Game, pid: usize, rival: usize) -> bool {
+    pub(super) fn culture_embargo_far_across_map(g: &Game, pid: usize, rival: usize) -> bool {
+        let min_dist = if super::exp_wave1::exp_on(super::exp_wave1::CDEF_WAR)
+            && g.base_ruleset.uses_bbg()
+        {
+            16
+        } else {
+            24
+        };
         let rival_cities = g.player_city_ids(rival);
         let our_cities = g.player_city_ids(pid);
         !rival_cities.is_empty()
@@ -536,7 +543,7 @@ impl AdvancedAi {
             && rival_cities.iter().all(|rcid| {
                 our_cities
                     .iter()
-                    .all(|ocid| g.wdist(g.cities[ocid].pos, g.cities[rcid].pos) >= 24)
+                    .all(|ocid| g.wdist(g.cities[ocid].pos, g.cities[rcid].pos) >= min_dist)
             })
     }
 
@@ -600,12 +607,20 @@ impl AdvancedAi {
             return false;
         }
         let progress = self.rival_culture_progress(g, rival);
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        let early_bbg_embargo = super::exp_wave1::exp_on(super::exp_wave1::CDEF_WAR)
+            && large_nobarb
+            && g.base_ruleset.uses_bbg();
+        let entry_floor = if early_bbg_embargo {
+            35
+        } else {
+            super::culture_strategy::CULTURE_THREAT_PRESSURE
+        };
         // Every reason below asks for this much. The road to its cities, which most
         // of them ask about too, is a search of the whole continent.
-        if progress < super::culture_strategy::CULTURE_THREAT_PRESSURE {
+        if progress < entry_floor {
             return false;
         }
-        let large_nobarb = self.large_no_barbarians_planning_game(g);
         let blocked = self.culture_embargo_unlocated_or_blocked(g, pid, rival);
         let far = !blocked && Self::culture_embargo_far_across_map(g, pid, rival);
         let my_power = g.military_power(pid);
@@ -620,8 +635,9 @@ impl AdvancedAi {
         // (`>= 70%`, `>= 15` tourists) adds zero border risk to an unrelated
         // war or threatened city, so do not let another front veto severing
         // their Tourism multipliers (Series 5 Game 4 p2 vs unlocated Mapuche).
+        let (remote_prog, remote_tourists) = if early_bbg_embargo { (35, 12) } else { (70, 15) };
         let zero_risk_remote_embargo =
-            large_nobarb && (blocked || far) && progress >= 70 && foreign >= 15;
+            large_nobarb && (blocked || far) && progress >= remote_prog && foreign >= remote_tourists;
         if !zero_risk_remote_embargo {
             if self.planned_threatened_city(g, pid).is_some() {
                 return false;
@@ -648,11 +664,12 @@ impl AdvancedAi {
                         .all(|ocid| g.wdist(g.cities[ocid].pos, g.cities[rcid].pos) >= min_dist)
                 })
         };
+        let active_prog = if early_bbg_embargo { 50 } else { 65 };
         let active_tourism_embargo = large_nobarb
             && !blocked
             && !far
-            && progress >= 65
-            && foreign >= 15
+            && progress >= active_prog
+            && foreign >= remote_tourists
             && Self::active_tourism_ties_with(g, pid, rival)
             && !Self::rival_has_visible_army_near_us(g, pid, rival, 6);
         let imminent_match_point = !blocked
@@ -694,7 +711,7 @@ impl AdvancedAi {
     /// with charges left were gone every turn from 148 to 157, Maya went from
     /// six of nine known cities to three of eleven, and a third rival's ship
     /// won on turn 173.
-    fn embargo_costs_religious_access(&self, g: &Game, pid: usize, rival: usize) -> bool {
+    pub(super) fn embargo_costs_religious_access(&self, g: &Game, pid: usize, rival: usize) -> bool {
         if !self.plays_planning_rules()
             || !g.victory_conditions.religious
             || self.lane_lost

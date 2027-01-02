@@ -393,6 +393,25 @@ impl AdvancedAi {
         if !self.large_no_barbarians_planning_game(g) {
             return self.culture_leader_bars_pact(g, pid, rival);
         }
+        if super::exp_wave1::exp_on(super::exp_wave1::CDEF_WAR)
+            && g.base_ruleset.uses_bbg()
+            && g.victory_conditions.culture
+            && self.deny_leaders
+            && rival != pid
+            && g.players[rival].alive
+            && g.players[rival].is_major()
+            && !g.same_team(pid, rival)
+            && g.has_met(pid, rival)
+            && !self.embargo_costs_religious_access(g, pid, rival)
+            && (self.active_victory_target(g) != Some(VictoryTarget::Culture)
+                || self.rival_culture_progress(g, rival) > self.rival_culture_progress(g, pid))
+            && g.foreign_tourists(rival) >= 10
+            && self.rival_culture_progress(g, rival) >= 30
+            && (self.culture_embargo_unlocated_or_blocked(g, pid, rival)
+                || Self::culture_embargo_far_across_map(g, pid, rival))
+        {
+            return true;
+        }
         self.culture_leader_war == Some(rival)
             || self.a_person_runs_away(g, pid, rival)
             || self.space_race_bars_pact(g, pid, rival)
@@ -541,11 +560,18 @@ impl AdvancedAi {
         {
             return false;
         }
-        if g.foreign_tourists(rival) < LARGE_NOBARB_KEEP_WAR_TOURISTS {
+        let (min_tourists, min_pressure) = if super::exp_wave1::exp_on(super::exp_wave1::CDEF_WAR)
+            && g.base_ruleset.uses_bbg()
+        {
+            (12, 40)
+        } else {
+            (LARGE_NOBARB_KEEP_WAR_TOURISTS, LARGE_NOBARB_KEEP_WAR_PRESSURE)
+        };
+        if g.foreign_tourists(rival) < min_tourists {
             return false;
         }
         let progress = self.rival_culture_progress(g, rival);
-        if progress < LARGE_NOBARB_KEEP_WAR_PRESSURE {
+        if progress < min_pressure {
             return false;
         }
         if self.active_victory_target(g) == Some(VictoryTarget::Culture)

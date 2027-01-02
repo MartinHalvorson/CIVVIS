@@ -61,6 +61,12 @@ impl AdvancedAi {
         if owner.is_major() && destination.owner != pid && !market_covered(destination.owner) {
             return None; // The existing plan already opens a new market.
         }
+        let rival_blocks_culture_route = |owner: usize| {
+            super::exp_wave1::exp_on(super::exp_wave1::CDEF_ROUTE)
+                && g.foreign_tourists(owner) > g.foreign_tourists(pid)
+                && (self.culture_leader_bars_pact(g, pid, owner)
+                    || self.runaway_culture_trade_threat(g, pid, owner))
+        };
         let missing_market = |destination: u32| {
             g.cities.get(&destination).is_some_and(|city| {
                 let rival = &g.players[city.owner];
@@ -70,6 +76,7 @@ impl AdvancedAi {
                     && !g.same_team(pid, city.owner)
                     && !g.is_at_war(pid, city.owner)
                     && !market_covered(city.owner)
+                    && !rival_blocks_culture_route(city.owner)
             })
         };
         if g.observed_route_options
@@ -98,6 +105,7 @@ impl AdvancedAi {
                     || g.same_team(pid, target.owner)
                     || g.is_at_war(pid, target.owner)
                     || market_covered(target.owner)
+                    || rival_blocks_culture_route(target.owner)
                     || !g.can_establish_trade_route(pid, origin, destination)
                 {
                     return None;
@@ -152,6 +160,10 @@ impl AdvancedAi {
                     && !g.same_team(pid, owner)
                     && !g.is_at_war(pid, owner)
                     && !g.has_tourism_trade_route(pid, owner)
+                    && !(super::exp_wave1::exp_on(super::exp_wave1::CDEF_ROUTE)
+                        && g.foreign_tourists(owner) > g.foreign_tourists(pid)
+                        && (self.culture_leader_bars_pact(g, pid, owner)
+                            || self.runaway_culture_trade_threat(g, pid, owner)))
             })
             .map(|city| {
                 (

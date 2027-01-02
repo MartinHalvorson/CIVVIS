@@ -54,6 +54,7 @@ const DEFICIT_RESERVE: f64 = 100.0;
 
 impl AdvancedAi {
     /// Buy every allowed Open Borders grant this turn. Returns how many closed.
+    #[cfg(test)]
     pub(super) fn keep_every_border_open(
         &self,
         g: &mut Game,
@@ -62,6 +63,26 @@ impl AdvancedAi {
         culture_threats: &BTreeSet<usize>,
         science_threats: &BTreeSet<usize>,
     ) -> usize {
+        self.keep_every_border_open_with_ob_threats(
+            g,
+            pid,
+            excluded_partner,
+            culture_threats,
+            culture_threats,
+            science_threats,
+        )
+    }
+
+    pub(super) fn keep_every_border_open_with_ob_threats(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        excluded_partner: Option<usize>,
+        culture_threats: &BTreeSet<usize>,
+        culture_ob_threats: &BTreeSet<usize>,
+        science_threats: &BTreeSet<usize>,
+    ) -> usize {
+        let allow_mutual = super::exp_wave1::exp_on(super::exp_wave1::COFF_OB);
         if !(self.culture_keeps_every_border_open || self.culture_keeps_every_border_open_2)
             || self.lane_lost
             || g.tourism_per_turn(pid) < OPEN_BORDERS_TOURISM_FLOOR
@@ -84,12 +105,19 @@ impl AdvancedAi {
             let best = (0..g.players.len())
                 .filter(|partner| Some(*partner) != excluded_partner && !tried.contains(partner))
                 .filter(|partner| bar_holder.is_none_or(|holder| holder == *partner))
-                .filter_map(|partner| Self::lump_open_borders_quote(g, pid, partner))
+                .filter_map(|partner| {
+                    Self::lump_open_borders_quote(g, pid, partner)
+                        .filter(|deal| Self::open_borders_affordable(g, pid, deal))
+                        .or_else(|| {
+                            (allow_mutual && !culture_ob_threats.contains(&partner))
+                                .then(|| Self::mutual_open_borders_quote(g, pid, partner))
+                                .flatten()
+                        })
+                })
                 .filter(|deal| {
                     self.culture_deal_allowed(deal, culture_threats)
                         && self.science_denial_deal_allowed(deal, science_threats)
                 })
-                .filter(|deal| Self::open_borders_affordable(g, pid, deal))
                 // `passage-waits-past-the-opening`; `None` with it off.
                 .filter(|deal| self.passage_hold(g, pid, deal.partner).is_none())
                 .max_by(|left, right| {
