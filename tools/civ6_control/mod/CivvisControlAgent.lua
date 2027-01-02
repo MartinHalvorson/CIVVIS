@@ -40565,7 +40565,6 @@ local function applyOrders(player, pid, turn, rows)
 		CivvisK.guard(function() CivvisTrade.aiDealCheck(pid, turn); end);
 		CivvisK.guard(function() CivvisTrade.clearOldHaggles(player, pid, turn); end);
 	end
-	if cfg.SoloEmbedded == true and CivvisSolo.dropPaths then CivvisSolo.dropPaths(pid); end
 	-- An order planned ahead that no longer fits asks for another look.
 	if CivvisFrames.foreseen and (awaiting.frame or 0) == 0 then
 		CivvisFrames.news = CivvisFrames.news or CivvisSolo.leftOpen(player, rows, refused, turn, refusedByKind);
