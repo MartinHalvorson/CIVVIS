@@ -1,0 +1,82 @@
+# A Culture seat's Theater Squares need not wait for its Campuses
+
+2027-01-02. Version two of the Theater claim (`culture-seat-theater-first-2`) lets a
+city claim a Theater Square only while the empire has fewer of them than Campuses, until
+two Campuses stand in four cities. It was written in December because Culture seats fell
+five to ten technologies behind. `culture-theaters-lead-the-campuses` takes that balance
+away for a seat that plays the planning rules. It is **off by default**: this note records
+why it exists and what would have to hold before a list names it.
+
+## What the rule does
+
+With it on, for a seat aiming at Culture:
+
+- a city's first Theater Square is claimed whatever the count of Campuses;
+- the two-Campus claim of version two stands aside, so Campuses come by the ordinary
+  claims and the governor.
+
+Off, or for a frozen rival chair, or for a seat on another victory, nothing changes. The
+code is `AdvancedAi::theaters_go_ahead` in `src/ai/advanced/culture_theater_first.rs`.
+
+## What was measured
+
+Every number below was played with a trial switch that did the same thing, on the same
+maps and the same deal as its control. None is a game of the built rule yet.
+
+| Bench | Maps | Control wins | Without the balance | Gained / lost, map by map |
+|---|---:|---:|---:|---|
+| Rated Culture seat, four and six players, Prince, nobody answers the Culture leader | 300 | 105 | 114 | sign test 0.36 |
+| The same with Monuments first in both arms | 300 | 102 | 119 | |
+| Those two together | 600 | 207 | 233 | 86 / 60, sign test 0.038 |
+| Live Culture list, five rivals racing Science, Prince | 300 | 151 | 172 | 57 / 36, sign test 0.038 |
+| The same, King | 300 | 118 | 136 | 44 / 26, sign test 0.041 |
+| Prince and King together | 600 | 269 | 308 | 101 / 62, sign test 0.003 |
+| The same, Emperor | 300 | 5 | 18 | 16 / 3 |
+| The same, Immortal | 300 | 3 | 8 | |
+
+- On the maps both arms won by Culture, the win came 6 turns sooner at Prince (91 maps)
+  and 4 at King (75 maps).
+- At the rated table the seat's visitors were 1.22 times the control's at turn 150
+  (79.8 for 65.3).
+- The Emperor control is probably a low draw: three different switches all beat it
+  (12, 16 and 18 wins for 5). Prince and King are the levels to read.
+- The mark written before the Prince and King games asked for 8 points at either level.
+  They brought 7.0 and 6.0, so by that mark alone the switch failed by one to two points.
+  It is built because it was positive on every bench, and a new test decides the rest.
+
+## What it costs
+
+The price is the one version two was written to avoid.
+
+| Turn | 60 | 80 | 100 | 120 | 140 |
+|---|---:|---:|---:|---:|---:|
+| Campuses, control | 0.9 | 2.2 | 2.6 | 2.9 | 3.4 |
+| Campuses, without the balance | 0.1 | 0.3 | 0.7 | 1.1 | 2.2 |
+
+The Campus counts are from the rated table. There the seat knows three to four
+technologies fewer in the middle of the game, learns Flight and Radio about ten turns
+later (37% of seats know Radio at turn 140 where 76% of the control's do), and holds 1.6
+Theater Squares more at turn 80. The lead in visitors is early and has faded by about
+turn 190: where both arms lost at Emperor and Immortal, the seat ended no nearer its race
+(1.02 and 1.05 times the control's share).
+
+## What these tables do not show
+
+- The rivals in the level games are modelled on Civilization's own AI. Against it a real
+  Culture seat already wins: 44 real six-player games of 44 at Prince since 2026-12-15.
+- Against RHAI with its bonuses the real seat won 2 games of 16 by Culture at any level,
+  and a simulated Deity seat stands at about a third to a half of the race when a rival
+  lands. A lever worth 1.2 times the visitors does not reach that. This rule is not an
+  answer to RHAI.
+
+## Before a list names it
+
+The built rule plays 300 new maps at Prince and 300 at King (seeds from 1150002000, which
+no earlier round used) against a control on the same commit. The mark, written before
+those games: over both levels more maps gained than lost with a sign test under 0.05, and
+neither level worse than its control. Only then does it go into
+`deploy/lane-force-on/culture.txt`.
+
+A middle version, in which only the first three or five Theater Squares go ahead of the
+Campuses, is being played as a trial at the rated table. If it keeps the visitors and
+gives back the technologies, the rule takes that shape before the test above.
