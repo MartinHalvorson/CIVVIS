@@ -118,8 +118,8 @@ pub enum OwnPlan {
     /// Peace, a war for cities, then a sprint to the count
     /// (`AdvancedAi::play_for_points`).
     Points,
-    /// No friendship or alliance that would outlast the peace it wants
-    /// (`AdvancedAi::plan_wars_around_pacts`).
+    /// Conquest to the last turn, and no friendship or alliance with a rival it may
+    /// want to attack before that ends (`AdvancedAi::conquer_to_the_end`).
     Conquest,
 }
 
@@ -604,7 +604,7 @@ impl Named<'_> {
             OwnPlan::Ordinary => {}
             OwnPlan::IndustryFirst => ai.play_industry_first(),
             OwnPlan::Points => ai.play_for_points(),
-            OwnPlan::Conquest => ai.plan_wars_around_pacts(),
+            OwnPlan::Conquest => ai.conquer_to_the_end(),
         }
         for tag in row.genes {
             let gene = crate::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
@@ -1655,9 +1655,9 @@ mod tests {
         assert!(table(0, 7).is_empty());
     }
 
-    /// SiegeTheDay alone plans its wars around its pacts, on the deployment genome.
+    /// SiegeTheDay alone is out to conquer to the end, on the deployment genome.
     #[test]
-    fn only_siege_the_day_plans_its_wars_around_its_pacts() {
+    fn only_siege_the_day_conquers_to_the_end() {
         for row in ROSTER {
             assert_eq!(
                 row.plan == OwnPlan::Conquest,
@@ -1666,11 +1666,11 @@ mod tests {
                 row.id
             );
         }
-        assert!(planner_named("siege").unwrap().0.has_war_pact_plan());
+        assert!(planner_named("siege").unwrap().0.conquers_to_the_end());
         assert!(!planner_named("jack@domination")
             .unwrap()
             .0
-            .has_war_pact_plan());
+            .conquers_to_the_end());
         assert_eq!(genes_on("siege").unwrap().1, genes_on("jack").unwrap().1);
     }
 

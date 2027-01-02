@@ -368,6 +368,27 @@ impl Game {
             .collect()
     }
 
+    /// Who would answer if `attacker` declared war on `target`, and is not at war
+    /// with it yet. On the board a seat decides on, those are the allies its
+    /// diplomacy screen names (`PlayerAside::shown_allies`).
+    pub(crate) fn allies_who_would_answer(
+        &self,
+        attacker: usize,
+        target: usize,
+    ) -> BTreeSet<usize> {
+        let mut allies = self.pact_allies(&BTreeSet::from([attacker]), &[target]);
+        for ally in &self.players[target].shown_allies {
+            let side = self.team_members(*ally).into_iter();
+            allies.extend(side.filter(|member| {
+                *member != attacker
+                    && self.players[*member].alive
+                    && self.pact_front_opens(attacker, *member)
+            }));
+        }
+        allies.retain(|ally| *ally != target && !self.is_at_war(attacker, *ally));
+        allies
+    }
+
     /// Whether an ally of the side that was struck fights `attacker`. A treaty
     /// keeps the two apart, and so does a Declaration of Friendship: we stayed
     /// out of all five logged wars between an ally and a friend of ours.

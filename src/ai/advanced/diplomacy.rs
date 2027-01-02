@@ -1776,6 +1776,10 @@ impl AdvancedAi {
             opening,
             Action::DeclareWar { .. } | Action::DeclareWarWithCasusBelli { .. }
         );
+        // SiegeTheDay counts the allies who would answer, before it denounces too.
+        if self.allies_outweigh_the_war(g, pid, target) {
+            return None;
+        }
         if declares && self.declaration_lacks_a_capture(g, pid, target) {
             return None;
         }
