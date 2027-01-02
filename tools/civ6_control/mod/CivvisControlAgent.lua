@@ -33787,19 +33787,25 @@ end;
 -- stays (`departure_wait`): a walk that was not carried out is asked for again as before.
 CivvisQueue.followAtOnce = function(pid, turn)
 	if cfg.SoloEmbedded ~= true or not CivvisFrames.activeRival(pid) then return; end
-	local q, more = CivvisQueue, true;
+	local q, more, asked = CivvisQueue, true, {};
 	while more do
 		more = false;
 		for _, subject in ipairs(q.order) do
 			local entry = q.pending[subject];
-			local wait = entry and not entry.followed and entry.next == 1 and entry.departure_wait;
+			local wait = entry and entry.next == 1 and not asked[subject] and entry.departure_wait;
 			local behind = wait and wait.move and wait.verb == nil;
 			for _, id in ipairs(behind and wait.peers or {}) do behind = behind and q.departing[id] == true; end
 			local unit = behind and liveUnit(pid, subject);
-			if unit and CivvisLedger.refuseWarStarter(unit, subject, "MOVE_TO", wait.x, wait.y, turn) == nil then
-				local params = { [UnitOperationTypes.PARAM_X] = wait.x, [UnitOperationTypes.PARAM_Y] = wait.y };
-				-- `CanStartOperation` still sees the unit ahead on the plot.
-				if pcall(function() UnitManager.RequestOperation(unit, OP.UNITOPERATION_MOVE_TO, params); end) then
+			if unit then
+				asked[subject] = true;
+				-- A walk that is longer than its turn goes out cut to what it can do, as ever.
+				-- `CanStartOperation` is not asked: it still sees the unit ahead on the plot.
+				if plotDistance(unit:GetX(), unit:GetY(), wait.x, wait.y) <= unit:GetMovesRemaining()
+						and CivvisLedger.refuseWarStarter(unit, subject, "MOVE_TO", wait.x, wait.y, turn) == nil
+						and pcall(function()
+							UnitManager.RequestOperation(unit, OP.UNITOPERATION_MOVE_TO,
+								{ [UnitOperationTypes.PARAM_X] = wait.x, [UnitOperationTypes.PARAM_Y] = wait.y });
+						end) then
 					entry.followed, q.departing[subject], more = true, true, true;
 					q.unitOrderAt = CivvisClock.now();
 					q.noteOrder();
@@ -34239,7 +34245,7 @@ CivvisQueue.noteUnitEvent = function(pid, player, unitId)
 	-- discarded all three follow-ups. The host moved them just after
 	-- the replan. Keep the notice for the next drain. A unit with
 	-- orders of its own can still wake the queue immediately.
-	if q.count > 0 and entry.opening_verb == "MOVE_TO" and #entry.rows == 0
+	if q.count > 0 and (entry.opening_verb == "MOVE_TO" and #entry.rows == 0 or entry.followed and #entry.rows == 1)
 			and cfg.CivvisDecides == true and CivvisFrames.activeRival(pid) then
 		return false;
 	end
@@ -35590,17 +35596,20 @@ CivvisQueue.drain = function(player, pid, turn)
 						ready = false;
 					end
 				elseif ready and entry.followed then
-					-- See `followAtOnce`. Arrived, it has done this order, and the next one
-					-- goes out at once. Not there when all is done, it waits as below.
-					ready = ux == entry.departure_wait.x and uy == entry.departure_wait.y;
-					if ready or still or entry.wait >= grace then entry.followed = nil; end
-					if ready then
-						entry.departure_wait, entry.expect = nil, q.expectFor(entry.rows[entry.next]);
-						entry.next, entry.wait, resume_first_order = entry.next + 1, 0, false;
+					-- See `followAtOnce`. Once it is there, all is as if the walk had gone out
+					-- from here: what comes behind it waits for the next pass and its checks.
+					ready = false;
+					if ux == entry.departure_wait.x and uy == entry.departure_wait.y then
+						entry.followed, entry.departure_wait = nil, nil;
+						entry.expect = q.expectFor(entry.rows[entry.next]);
+						entry.next, entry.wait, entry.ready = entry.next + 1, 0, true;
 						q.stats.applied, q.count, ran = q.stats.applied + 1, q.count - 1, ran + 1;
-						ready = entry.rows[entry.next] ~= nil;
-						if not ready then q.pending[subject] = nil;
-						elseif entry.rows[entry.next].verb == "FORTIFY" then entry.settle_passes = 1; end
+						local behind = entry.rows[entry.next];
+						entry.settle_passes = behind and behind.verb == "FORTIFY" and 1 or 0;
+						if not behind then q.pending[subject] = nil; end
+					elseif spent or still or entry.wait >= grace then
+						-- It was not carried out, or not to its end: it waits as below.
+						entry.followed, q.departing[subject] = nil, nil;
 					end
 				elseif ready and entry.departure_wait ~= nil and entry.departure_wait.move then
 					-- See `moveDepartureWait`: the plot ahead, not this unit's own,
@@ -35629,7 +35638,8 @@ CivvisQueue.drain = function(player, pid, turn)
 								entry.departure_grace = true;
 							end
 						end
-						if ahead == "stuck" or expired or limit or (still and ahead == "leaving") then
+						-- (`still` is from before this pass: the one ahead may have set off in it.)
+						if ahead == "stuck" or expired or limit or (still and ran == 0 and ahead == "leaving") then
 							emit("queue_move_departure_abandoned", {
 								turn = turn, unit = subject, waited = entry.wait, verb = entry.departure_wait.verb,
 								counted = entry.departure_ticks or 0, ahead = ahead,

@@ -2998,10 +2998,55 @@ do
 				check("and the queue is empty", queue.pendingCount() + queue.watching, 0)
 				check("with no refusal", queue.stats.refused, 0)
 
-				-- A shot from the new plot needs no pass of its own behind the arrival.
+				-- What follows is checked on the next pass, as behind every walk. Civ VI can
+				-- still show the walk as under way: then it is ended first.
 				start(lead(), follow(), row(BEHIND, "RANGE_ATTACK", 7, 5))
-				host.arrive(AHEAD); host.arrive(BEHIND); queue.drain(player, PID, 7)
-				check("the shot goes out as it arrives", ops(BEHIND), walk .. ",UNITOPERATION_RANGE_ATTACK")
+				host.units[BEHIND].activity, host.allow_cancel = "operation", true
+				host.arrive(AHEAD); host.arrive(BEHIND)
+				check("its landing wakes only its own unit's orders", queue.noteUnitEvent(PID, PID, BEHIND), true)
+				queue.drain(player, PID, 7)
+				check("no shot while the walk was only just seen to land", ops(BEHIND), walk)
+				queue.drain(player, PID, 7)
+				check("the walk is ended first", #host.commands > 0 and host.commands[#host.commands].id, BEHIND)
+				check("then it shoots", ops(BEHIND), walk .. ",UNITOPERATION_RANGE_ATTACK")
+				host.allow_cancel = false
+
+				-- With nothing behind it, a landing is no reason to run the whole queue.
+				start(lead(), follow())
+				host.arrive(AHEAD); host.arrive(BEHIND)
+				check("a landing with nothing behind it wakes nobody", queue.noteUnitEvent(PID, PID, BEHIND), false)
+				queue.drain(player, PID, 7)
+				check("and is done on the next pass", queue.pending[BEHIND], nil)
+
+				-- More than it can walk this turn: that is cut to its reach, so it waits.
+				column(); host.units[BEHIND].x = 3
+				applyOrders(player, PID, 7, {lead(), follow()})
+				check("two plots with two moves left are asked for at once", ops(BEHIND), walk)
+				column(); host.units[BEHIND].x = 2
+				applyOrders(player, PID, 7, {lead(), follow()})
+				check("three are not", ops(BEHIND), "")
+
+				-- It ran out of movement on the way: nobody waits for the rest of it.
+				start(lead(), follow())
+				host.arrive(AHEAD)
+				host.units[BEHIND].moves = 0
+				for _ = 1, 2 do queue.drain(player, PID, 7) end
+				check("a unit without movement is not waited for", queue.pending[BEHIND], nil)
+				check("nor asked again", ops(BEHIND), walk)
+
+				-- The second of three was not taken up. The third waits for it once more.
+				start(lead(), follow(), last(), row(LAST, "RANGE_ATTACK", 7, 5))
+				host.units[BEHIND].pendingX, host.units[LAST].pendingX = nil, nil
+				host.arrive(AHEAD); done = true
+				for _ = 1, 2 do queue.drain(player, PID, 7) end
+				check("the second is asked again", ops(BEHIND), walk .. "," .. walk)
+				check("the third is still there", queue.pending[LAST] ~= nil, true)
+				done = false; host.arrive(BEHIND)
+				queue.drain(player, PID, 7)
+				check("and walks behind it", ops(LAST), walk .. "," .. walk)
+				host.arrive(LAST)
+				for _ = 1, 2 do queue.drain(player, PID, 7) end
+				check("to shoot from there", ops(LAST), walk .. "," .. walk .. ",UNITOPERATION_RANGE_ATTACK")
 
 				-- A walk that Civ VI did not take up is asked for again once all is done.
 				start(lead(), follow())
