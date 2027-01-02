@@ -120,7 +120,7 @@ impl AdvancedAi {
             })
     }
 
-    /// 1. Cross-lane `Feudalism` civic chain: steps through
+    /// Cross-lane `Feudalism` civic chain: steps through
     /// `[drama_poetry,] games_recreation -> defensive_tactics -> feudalism`
     /// on peaceful `3+`-city non-Religion seats through `standard_duration(114)`
     /// (`T76` Online) once `political_philosophy` is complete.
@@ -386,7 +386,7 @@ impl AdvancedAi {
         self.serfdom_wave_pick_city(g, pid, plan, false, false)
     }
 
-    /// 2. Free-window `Serfdom` / `Public Works` slotting + Gold Builder wave
+    /// Free-window `Serfdom` / `Public Works` slotting + Gold Builder wave
     /// purchase (`serfdom_crew` / `luxury_crew`).
     ///
     /// Because `AdvancedAi` runs `buy_at_peace` ahead of `strategic_policies`,
@@ -457,7 +457,7 @@ impl AdvancedAi {
         true
     }
 
-    /// 3. Free-window `Serfdom` / `Public Works` card demand for
+    /// Free-window `Serfdom` / `Public Works` card demand for
     /// `competitive_economy::builder_charge_window_card`.
     pub(super) fn serfdom_builder_wave_card(&self, g: &Game, pid: usize) -> Option<&'static str> {
         if !self.serfdom_wave_active() || g.host_policy_change_blocked(pid) {
@@ -546,7 +546,7 @@ impl AdvancedAi {
             })
     }
 
-    /// 4. One-envoy zero-copy connected-luxury Suzerain flip (`luxury_suzerain`).
+    /// One-envoy zero-copy connected-luxury Suzerain flip (`luxury_suzerain`).
     pub(super) fn serfdom_wave_luxury_envoy(&self, g: &mut Game, pid: usize) -> bool {
         if !self.serfdom_wave_active() || g.players[pid].envoys_free <= 0 {
             return false;
