@@ -1450,9 +1450,11 @@ do
 					-- totals below include towns the seat has never seen.
 					if player.public_stats then
 						local stats = fields(player.public_stats);
-						-- The Religion screen's own list is open to a player.
+						-- The Religion screen's own list is open to a player. It
+						-- crosses under its own name: `city_count` is a full total.
 						local listed = CivvisReligionState.listedCities[seat];
-						stats.city_count, stats.population = listed and listed[player.player], nil;
+						stats.city_count, stats.population = nil, nil;
+						stats.listed_cities = listed and listed[player.player];
 						-- publicSuzerainCounts visits every city-state. The
 						-- mirror can count patrons from met minors instead.
 						stats.suzerain_count = nil;
@@ -1491,8 +1493,8 @@ do
 		-- A city the seat knows counts, whether it follows a religion or not.
 		for _, row in ipairs(board.rivals or {}) do
 			local stats = row.public_stats;
-			if stats and stats.city_count and stats.city_count < #row.cities then
-				stats.city_count = #row.cities;
+			if stats and stats.listed_cities and stats.listed_cities < #row.cities then
+				stats.listed_cities = #row.cities;
 			end
 		end
 		return nextBoard;

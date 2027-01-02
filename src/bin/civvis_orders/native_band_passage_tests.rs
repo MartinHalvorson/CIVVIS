@@ -42,6 +42,12 @@ fn a_closed_sole_host_gets_one_quote_before_the_next_trade_slot() {
     assert_eq!(orders[0].verb.as_deref(), Some("OPEN_BORDERS"));
     assert_eq!(orders[0].pos, Some((30, 0)));
     assert_eq!(buy(&snapshot, &state, &mut orders), None);
+    // What an export leaves out is a shut border (#13789).
+    state.rivals[0].enforces_borders = None;
+    assert_eq!(buy(&snapshot, &state, &mut vec![]), Some(3));
+    state.rivals[0].enforces_borders = Some(false);
+    assert_eq!(buy(&snapshot, &state, &mut vec![]), None);
+    state.rivals[0].enforces_borders = Some(true);
     state.frame = 1;
     assert_eq!(buy(&snapshot, &state, &mut vec![]), None);
 }

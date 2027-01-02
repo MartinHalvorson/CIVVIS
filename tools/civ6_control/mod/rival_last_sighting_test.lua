@@ -162,10 +162,11 @@ for _, option in ipairs({{}, {1}, {true}, {"1"}, {"true"}}) do
     -- One seat's count is never another's, and cities the seat knows all count.
     CivvisReligionState.listedCities={[1]={[4]=3},[2]={[4]=5}}
     emit("state",board(8))
-    assert(result.rivals[1].public_stats.city_count==3 and not result.rivals[1].public_stats.population)
+    assert(result.rivals[1].public_stats.listed_cities==3 and not result.rivals[1].public_stats.population)
+    assert(not result.rivals[1].public_stats.city_count, "the full total stays home")
     CivvisReligionState.listedCities={[1]={[4]=0}}
     emit("state",board(8))
-    assert(result.rivals[1].public_stats.city_count==1)
+    assert(result.rivals[1].public_stats.listed_cities==1)
     CivvisReligionState.listedCities={}
 end
 -- What the Religion screen lists: a founded religion's followers, no Pantheon.

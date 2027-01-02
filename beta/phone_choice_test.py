@@ -35,7 +35,7 @@ const SPEC = false, turnAdvancePending = false, autoplaying = false, state = {pl
 let sel = null, actionHeadHtml = "", actionOptionsHtml = "", kind = null, order = null;
 const myUnits = () => [{id: 7, type: "settler", owner: 0}, {id: 8, type: "warrior", owner: 0}];
 const unitOrder = unit => unit.type === "warrior" ? "sleep" : order, actionOption = ({name, onclick}) => `${name}|${onclick}`;
-const civ6Frame = () => true, gameFinished = () => false, escapeAttr = text => text, publishSoloHeight = () => {}, drawTurnLoop = () => {};
+const civ6Frame = () => true, gameFinished = () => false, escapeAttr = text => text, publishCornerHeight = () => {}, drawTurnLoop = () => {};
 const actionOptionsFor = () => "<button>a choice</button>", send = action => did.push(action.type);
 const closeScreens = () => did.push("screens close"), endSitePick = () => did.push("tile choice ends");
 const turnBlockers = () => kind ? [{kind, icon: "", label: kind, act: () => did.push("opens")}, ...(kind === "capture" ? [{kind: "units", icon: "", label: "12 units need orders", act: () => did.push("opens")}] : [])] : [];
@@ -91,7 +91,7 @@ class BigButton(unittest.TestCase):
         self.assertEqual(seen["capture"]["did"], ["screens close", "capture-choice +section-flash"])
         self.assertEqual(seen["title"], "capture")
         button = APP[APP.index("function drawTurnButton() {"):APP.index("// ---------------------------------------------------------- action corner")]
-        self.assertIn("  const next = blockers[0];\n  button.classList.toggle(\"blocked\", !!next);\n  button.innerHTML = next", button)
+        self.assertIn("  const next = blockers[0];\n  button.classList.toggle(\"blocked\", !!next);\n  const words = next", button)
         self.assertNotIn("endTurn", APP[APP.index("function drawCaptureChoice() {"):APP.index("// ---------------------------------------------------------------- renderer")])
         self.assertEqual(seen["null"]["did"], ["end_turn"])
 

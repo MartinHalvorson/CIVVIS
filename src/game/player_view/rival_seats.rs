@@ -129,14 +129,15 @@ impl<'a> RivalReader<'a> {
 
     /// Puts every other player's shown seat into `view`, and a known one's public
     /// numbers beside it.
-    pub(super) fn show_all(&self, view: &mut Game, city_counts: &[usize]) {
+    /// `listed` counts each seat's cities that the Religion screen lists.
+    pub(super) fn show_all(&self, view: &mut Game, listed: &[usize]) {
         let game = self.game;
         let host = Arc::make_mut(&mut view.host);
         let military = Arc::make_mut(&mut host.observed_military_power);
         let scores = Arc::make_mut(&mut host.observed_score);
         let empires = Arc::make_mut(&mut host.observed_public_empire_stats);
         let mut majorities = None;
-        for (other, &_city_count) in city_counts.iter().enumerate() {
+        for (other, &listed) in listed.iter().enumerate() {
             if other == self.pid {
                 continue;
             }
@@ -149,6 +150,11 @@ impl<'a> RivalReader<'a> {
             if !known {
                 continue;
             }
+            // A settled rival has a capital, and the cities this seat knows
+            // count whatever they follow.
+            let settled =
+                source.is_major() && !game.cities.with_ids_for_owner(other, <[u32]>::is_empty);
+            let located = view.cities.with_ids_for_owner(other, <[u32]>::len);
             let (power, stats) = self.public_stats(other);
             military.insert(other, power);
             scores.insert(other, stats.score);
@@ -162,7 +168,9 @@ impl<'a> RivalReader<'a> {
             empires.insert(
                 other,
                 ObservedPublicEmpireStats {
-                    city_count: earlier.and_then(|stats| stats.city_count),
+                    city_count: earlier
+                        .and_then(|stats| stats.city_count)
+                        .or_else(|| settled.then(|| listed.max(located).max(1))),
                     techs: same_seat
                         .and_then(|stats| stats.techs)
                         .or(Some(source.techs.len())),
