@@ -928,3 +928,5 @@ civvis-t11-20270102T114754Z -> domination duel DIFFICULTY_KING
 civvis-t11-20270102T120724Z -> civvis duel DIFFICULTY_KING rhai
 civvis-t12-20270102T121238Z -> civvis duel DIFFICULTY_KING
 civvis-t11-20270102T122035Z -> domination duel DIFFICULTY_KING
+civvis-t11-20270102T124154Z -> domination duel DIFFICULTY_KING
+civvis-t11-20270102T124836Z -> civvis duel DIFFICULTY_KING rhai-5
