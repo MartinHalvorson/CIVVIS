@@ -410,3 +410,54 @@ fn planning_rules_stages_frontier_defender_on_six_player_continents_all_victorie
     let (cid, uid, _) = ai.native_frontier_prewar_route(&g, 0, &[]).unwrap();
     assert_eq!((cid, uid), (city, defender));
 }
+
+#[test]
+fn an_opening_guard_in_the_city_holds_without_drawing_another_soldier() {
+    let (mut g, mut ai, _, city, spare, _) = setup(6);
+    g.players[1]
+        .observed_diplomatic_state
+        .insert(0, "UNFRIENDLY".into());
+    let guard = g.spawn_test_unit("warrior", 0, FRONTIER);
+    assert_eq!(ai.stage_native_frontier_prewar(&mut g, 0, &[]), None);
+    ai.enable_frontier_walls_before_the_surprise();
+    assert_eq!(ai.frontier_guard_at_post(&g, 0, &[]), Some((city, guard)));
+    assert_eq!(ai.frontier_guard_at_post(&g, 0, &[(guard, 2.0, 1)]), None);
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(frozen.frontier_guard_at_post(&g, 0, &[]), None);
+    let mut escort = g.clone();
+    escort.units.get_mut(&guard).unwrap().linked_to = Some(spare);
+    assert_eq!(ai.frontier_guard_at_post(&escort, 0, &[]), None);
+    let mut war = g.clone();
+    war.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
+    assert_eq!(ai.frontier_guard_at_post(&war, 0, &[]), None);
+    assert_eq!(ai.stage_native_frontier_prewar(&mut g, 0, &[]), Some(guard));
+    assert_eq!(g.units[&spare].pos, STAGING);
+    assert!(g.units[&guard].fortified);
+}
+
+#[test]
+fn a_recent_purchase_covers_a_longer_approach_only_while_visible_and_hostile() {
+    let (mut g, mut ai, _, city, _, party) = board();
+    g.players[1]
+        .observed_diplomatic_state
+        .insert(0, "UNFRIENDLY".into());
+    for id in party {
+        g.remove_unit(id);
+    }
+    let at = (18, 10);
+    g.spawn_test_unit("warrior", 1, at);
+    let guard = g.spawn_test_unit("slinger", 0, FRONTIER);
+    ai.enable_threatened_city_buys_its_defender_2();
+    assert_eq!(ai.frontier_guard_at_post(&g, 0, &[]), None);
+    ai.threatened_defender_bought.insert(city, g.turn - 1);
+    assert_eq!(ai.frontier_guard_at_post(&g, 0, &[]), Some((city, guard)));
+    let mut hidden = g.clone();
+    Arc::make_mut(&mut hidden.host_observed).remove(&at);
+    assert_eq!(ai.frontier_guard_at_post(&hidden, 0, &[]), None);
+    let mut truce = g.clone();
+    truce.peace_treaties.insert((0, 1), g.turn + 3);
+    assert_eq!(ai.frontier_guard_at_post(&truce, 0, &[]), None);
+    g.turn += 5;
+    assert_eq!(ai.frontier_guard_at_post(&g, 0, &[]), None);
+}

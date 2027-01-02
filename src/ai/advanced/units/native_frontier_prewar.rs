@@ -23,6 +23,13 @@ impl AdvancedAi {
         pid: usize,
         already_held: &[(u32, f64, i32)],
     ) -> Option<u32> {
+        if let Some((cid, uid)) = self.frontier_guard_at_post(g, pid, already_held) {
+            self.base.fortify_or_stop(g, pid, uid);
+            think!(self.journal(), Military, Decision,
+                "{} keeps its local guard", g.cities[&cid].name;
+                "The visible approach still threatens this unwalled frontier before war");
+            return Some(uid);
+        }
         let (cid, uid, path) = self.native_frontier_prewar_route(g, pid, already_held)?;
         let mut moved = false;
         for to in path {
@@ -40,6 +47,73 @@ impl AdvancedAi {
             );
         }
         moved.then_some(uid)
+    }
+
+    /// A soldier already inside the city makes the dispatch below
+    /// unnecessary. Reserve it as well. Otherwise the next assignment
+    /// can march it straight back to the capital (Nuri and Nicomedia).
+    fn frontier_guard_at_post(
+        &self,
+        g: &Game,
+        pid: usize,
+        already_held: &[(u32, f64, i32)],
+    ) -> Option<(u32, u32)> {
+        if pid != MIRRORED_SEAT
+            || !self.plays_planning_rules()
+            || (!self.frontier_walls_before_the_surprise
+                && !self.threatened_city_buys_its_defender_2)
+            || g.host_observed.is_empty()
+            || !Self::early_archers_window_open(g, pid)
+            || g.at_war_with_a_major(pid)
+        {
+            return None;
+        }
+        for cid in g.player_city_ids(pid) {
+            let city = &g.cities[&cid];
+            if city.original_owner != pid || !Self::frontier_watch_city(g, pid, cid) {
+                continue;
+            }
+            let Some(&uid) = g.unit_ids_at(city.pos).iter().find(|&&id| {
+                let u = &g.units[&id];
+                u.owner == pid
+                    && u.moves_left > 0.0
+                    && !u.acted
+                    && u.linked_to.is_none()
+                    && frontier_soldier(g, u, false)
+                    && !self.guard_is_bound_to_any_settler(id)
+                    && !self.builder_guard_reserved(id)
+                    && !self.active_siege_member(g, pid, id)
+                    && self.owner_of(g, pid, id).is_none()
+                    && !already_held.iter().any(|&(held, _, _)| held == id)
+            }) else {
+                continue;
+            };
+            // Coba had multiple Warriors at the gates. A recent purchase
+            // also covers the longer approach that triggered the buy, but
+            // never beyond the short reinforcement window.
+            let close = self.frontier_walls_before_the_surprise
+                && g.players
+                    .iter()
+                    .any(|p| self.opening_invasion_at(g, pid, cid, p.id));
+            if close || (self.threatened_city_buys_its_defender_2
+                && self.threatened_defender_bought.get(&cid).is_some_and(|&turn| {
+                    g.turn.saturating_sub(turn) <= g.standard_duration(super::super::threatened_city_purchase::THREATENED_PURCHASE_COOLDOWN)
+                })
+                && Self::capital_watch_seen(g, pid, city.pos, MAX_UNIT_RADIUS).any(|unit| {
+                    let rival = unit.owner;
+                    frontier_soldier(g, unit, true)
+                        && g.host_observed.contains(&unit.pos)
+                        && Self::border_rival_hostile(g, pid, rival)
+                        && !g.shares_the_win(pid, rival)
+                        && !g.are_friends(pid, rival)
+                        && !g.are_allied(pid, rival)
+                        && g.peace_treaty_until(pid, rival).is_none()
+                        && !self.four_faces_spares(g, pid, rival)
+                })) {
+                return Some((cid, uid));
+            }
+        }
+        None
     }
 
     fn native_frontier_prewar_route(
