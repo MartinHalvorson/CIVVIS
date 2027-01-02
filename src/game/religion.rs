@@ -1086,6 +1086,7 @@ impl Game {
         // for 12.5 and this took 25, dropping a player who founded at 13 faith to
         // -12. A check and a charge that disagree is worse than both being wrong.
         self.players[pid].faith -= cost;
+        self.trial_faith_spent(pid, "pantheon", cost);
         let capital = self
             .player_city_ids(pid)
             .into_iter()

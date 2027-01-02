@@ -713,6 +713,16 @@ impl Game {
         self.trial_seat
     }
 
+    /// Trial only: counts the Faith the trial seat paid, by what it bought.
+    pub(in crate::game) fn trial_faith_spent(&mut self, pid: usize, what: &str, cost: f64) {
+        if self.trial_seat() == Some(pid) {
+            *self.players[pid]
+                .counters
+                .entry(format!("trial_faith_spent:{what}"))
+                .or_insert(0) += cost.round() as i64;
+        }
+    }
+
     /// Trial only: whether `pid` is handed `price`.
     /// From 100 on nobody answers the seat (price 1) and it is handed the rest as well:
     /// 109 is price 9 at a table that lets it be.
@@ -951,6 +961,15 @@ impl Game {
                     (name.to_string(), [count("first"), count("later")])
                 })
                 .collect::<std::collections::BTreeMap<String, [i64; 2]>>(),
+            // The Faith the seat has paid so far, by what it bought.
+            "faith_spent": player
+                .counters
+                .iter()
+                .filter_map(|(key, paid)| {
+                    key.strip_prefix("trial_faith_spent:")
+                        .map(|what| (what.to_string(), *paid))
+                })
+                .collect::<std::collections::BTreeMap<String, i64>>(),
             "stage_bonus": (1..=4)
                 .map(|level| {
                     (0..=2)

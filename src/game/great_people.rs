@@ -2069,6 +2069,7 @@ impl Game {
                     return Err("cannot patronize with Faith".into());
                 }
                 self.players[pid].faith -= price;
+                self.trial_faith_spent(pid, &format!("patron:{kind}"), price);
             }
             Some(_) => return Err("patronage currency must be gold or faith".into()),
             None => {}

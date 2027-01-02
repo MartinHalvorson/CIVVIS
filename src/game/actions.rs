@@ -3865,6 +3865,9 @@ impl Game {
         }
 
         *currency.purse_of(&mut self.players[pid]) -= cost;
+        if currency == Currency::Faith {
+            self.trial_faith_spent(pid, unit.as_str(), cost);
+        }
         if let Some((resource, amount)) = strategic_payment {
             self.spend_strategic_resource(pid, resource, amount);
             self.give_off_carbon(pid, resource, amount, Burner::Unit);
@@ -3999,6 +4002,9 @@ impl Game {
             return Err("building purchase failed".into());
         }
         *currency.purse_of(&mut self.players[pid]) -= cost;
+        if currency == Currency::Faith {
+            self.trial_faith_spent(pid, &format!("building:{building}"), cost);
+        }
         self.finish_purchased_building(cid, &item);
         Ok(())
     }
@@ -4086,6 +4092,9 @@ impl Game {
             return Err("district placement failed".into());
         }
         *currency.purse_of(&mut self.players[pid]) -= cost;
+        if currency == Currency::Faith {
+            self.trial_faith_spent(pid, &format!("district:{district}"), cost);
+        }
         Ok(())
     }
 
