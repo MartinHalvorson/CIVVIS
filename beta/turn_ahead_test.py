@@ -23,7 +23,10 @@ What is checked:
   * the memory a fork is made from is given back as soon as it has been read;
   * on a computer of 4 GB it is done while the engine and its fork fit in the
     384 MB the page gives an engine there, and not past that;
-  * `?turnahead=0`, a computer of 2 GB and a phone make none.
+  * a computer with two cores does it as well, for the engine and the page take
+    one each, but not while the map is dragged;
+  * `?turnahead=0`, a computer of 2 GB, one with a single core and a phone make
+    none.
 
 That a fork of the real engine plays the same turn, to the same saved game, is
 measured against a published build (docs/VIEWER_SMOOTHNESS.md).
@@ -53,7 +56,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>turn ahead</ti
 <body><script>
 const asked = new URL(location.href).searchParams;
 const says = (name, value) => Object.defineProperty(navigator, name, {value, configurable: true});
-says("hardwareConcurrency", 8);
+says("hardwareConcurrency", Number(asked.get("cores") || 8));
 says("deviceMemory", Number(asked.get("memory") || 8));
 if (asked.has("phone")) says("userAgent", "Mozilla/5.0 (Linux; Android 16) Mobile");
 window.engines = {made: 0, gone: 0, gaveBack: []};
@@ -320,6 +323,23 @@ def check_memory_given_back(dev: Devtools) -> None:
     print("the memory a fork was made from is given back once it has been read.")
 
 
+def check_a_hand_on_the_map(dev: Devtools, waits: bool) -> None:
+    """With two cores a map that is dragged comes first; with more the turn is played all the same."""
+    got = dev.evaluate("""(async () => {
+      let hand = true;
+      await said("/status");
+      civvisTurnReady(END, "/action", () => hand);
+      await rest(500);
+      const dragged = __civvisBeta.turnAheadPlayed;
+      hand = false;
+      await until(() => __civvisBeta.turnAheadPlayed === 1);
+      await said("/action", END);
+      return {dragged, hits: told().hits};
+    })()""")
+    assert got == {"dragged": 0 if waits else 1, "hits": 1}, got
+    print("a turn waits for the hand to leave the map." if waits else "with cores to spare a turn is played under a drag.")
+
+
 def check_none(dev: Devtools, why: str) -> None:
     got = dev.evaluate("""(async () => {
       civvisTurnReady(END);
@@ -359,6 +379,10 @@ def main() -> int:
         (f"?memory=4&holds={(192 << 20) + 65536}",
          lambda dev: check_none(dev, "a computer of 4 GB, its engine past half its room")),
         (f"?memory=8&holds={900 << 20}", check_the_turn),
+        ("?cores=2", check_the_turn),
+        ("?cores=2", lambda dev: check_a_hand_on_the_map(dev, True)),
+        ("?cores=4", lambda dev: check_a_hand_on_the_map(dev, False)),
+        ("?cores=1", lambda dev: check_none(dev, "a computer with one core")),
         ("?memory=2", lambda dev: check_none(dev, "a computer of 2 GB")),
         ("?phone", lambda dev: check_none(dev, "a phone")),
     ]

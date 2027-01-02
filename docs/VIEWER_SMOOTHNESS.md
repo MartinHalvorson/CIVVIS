@@ -6496,8 +6496,9 @@ the engine, which has not moved, plays the turn as before
 It reaches a seat played by hand in the Single player view (the AI Debugger with
 that switch on, and Edge of Tomorrow), and the Debugger view's Next turn, where
 the seat's Civ AI plays as well: there a turn is played ahead once the person has
-stepped one. A phone and a computer with fewer than four threads do without, and
-until 2027-01-02 so did one that reports 4 GB ("On a computer of 4 GB", below).
+stepped one. A phone and a computer of 2 GB do without, and until 2027-01-02 so
+did one that reports 4 GB or has two cores ("On a computer of 4 GB" and "On two
+cores", below).
 
 From pressing the button to the new turn drawn, in headless Chrome on a busy M5
 Max, the production engine of `bc1c9f9e19` under this page, a player who settles
@@ -6553,6 +6554,41 @@ in browsers from 2024 on). The page's process in a played game with an engine of
 |---|---:|---:|---:|
 | the turn taken, one engine left | 851 | 677 | 646 |
 | the next turn ready beside it | 1,019 | 843 | |
+
+### On two cores (2027-01-02)
+
+While the next turn is played ahead, one core plays it and the other is the
+page's, so two are enough. Such computers did without, and wait longest.
+
+Two slow cores of an old laptop, 8 GB reported, 14 turns from turn 50 a game. In
+a game either every turn was played ahead or none was, and every turn waited
+three seconds before it was ended, so that both had the same rest. Means of a
+game, ms:
+
+| | played ahead, each game | not, each game |
+|---|---:|---:|
+| from ending the turn to the new one drawn | 190, 227 | 443, 656, 451 |
+| a unit's move | 84, 105 | 87, 132, 91 |
+
+One game differs from the next by more than the two kinds do in a unit's move: no
+cost of it shows there. Games in which the turns without it had waited four
+seconds and those with it under one had said that moves took a fifth longer. That
+was the rest, which a computer that slows down as it warms has use for.
+
+**A map that is dragged comes first.** The turn and the drag want the same two
+cores. With fewer than four, the turn is not begun while a hand is on the map, or
+for 150 ms after (`handOnMap` in `web/assets/app.js`, `TURN_AHEAD_GIVES_WAY` in
+`beta/shim.js`). Pictures in 0.7 s of dragging, means of four drags:
+
+| the turn gets ready | the turn waits, two runs | it does not |
+|---|---:|---:|
+| no turn to play | 29, 29 | 34 |
+| during the drag | 30, 32 | 24 |
+| just before the drag | 28, 24 | 30 |
+
+A drag begun in the half second in which the turn is already being played still
+gets fewer pictures, about a seventh fewer over four runs. Without it the same work
+falls into the wait for the turn.
 
 ## A new world's globe is laid out in less time (2026-12-31)
 
