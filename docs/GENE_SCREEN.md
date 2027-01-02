@@ -1696,6 +1696,24 @@ gene_screen --players 4 --width 60 --height 38 --city-states 6 --map pangaea \
   governs every unit in range, seen or not).
 - Without either flag no seat is wrapped and the game is byte for byte what
   it was (the frozen anchor is unchanged). Both need `--rivals`.
+- **`--rival-sieges` (2027-01-01): cities fall as often as at live Deity.** With
+  `--rival-host-tactics` alone Civ VI's own AI goes to war as often as live and
+  takes far fewer cities. In 26 live six-player Deity games against it a city of
+  ours was taken by turn 100 in 10 (won 4 of those, and 12 of the other 16). The
+  switch puts the chairs on `host_tactics::FIRAXIS_SIEGE_RATES`. To turn 100, for
+  each 100 turns our seat was at war:
+
+  | | Cities taken | Sieges begun | City-turns struck | Blows | Games with a city taken |
+  |---|---:|---:|---:|---:|---:|
+  | Live, 26 games | 3.65 | 8.3 | 29 | 47 | 38% |
+  | Without the switch, 200 maps | 0.77 | 6.9 | 17 | 22 | 10% |
+  | With it, 150 maps it was not fitted on | 2.91 | 9.6 | 34 | 52 | 30% |
+
+  The live row rests on 14 cities: 2.0 to 6.1 is its own range. Use the switch
+  for anything about defence, war or survival at Deity; a rule priced without it
+  was priced against rivals that seldom take a city. It is fitted at Deity only,
+  refuses a `--rival-mod` that fights as RHAI does, and `--analyze` does not
+  merge its rows with others.
 
 `victory_eval --domination-pair <tag> … --rival-host-tactics on` applies the
 same switch to the domination pair's rival majors and writes `rival_tactics`
