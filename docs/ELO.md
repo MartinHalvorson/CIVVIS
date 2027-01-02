@@ -871,7 +871,7 @@ about to win.
 Prince, Online, 250 turns, one SiegeTheDay at the table, each map played as it was the
 day before and as it is now, on maps not used to choose its numbers:
 
-| Open victories | Seats | Maps | Rivals' cities it ended with | Won by conquest | Won in all | Rivals it had met and was friends with |
+| Open victories | Seats | Maps | Rivals' cities it ended with | Won by conquest | Won in all | Of the rivals it had met, its friends (from turn 60 on) |
 | --- | --- | --- | --- | --- | --- | --- |
 | All | 6 | 120 | 0.2, now 2.3 | 0, now 0 | 8, now 9 | 78%, now 61% |
 | All | 4 | 120 | 0.5, now 2.0 | 0, now 1 | 28, now 8 | 58%, now 45% |
