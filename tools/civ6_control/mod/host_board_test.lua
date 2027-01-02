@@ -169,6 +169,12 @@ GameInfo = setmetatable({}, { __index = function(_, k)
 			return function() index = index + 1; return links[index] end
 		end
 	end
+	if k == "Routes" then
+		return function()
+			local costs, index = { 1, 1, 0.75, 0.5, 0.25 }, 0
+			return function() index = index + 1; return costs[index] and { MovementCost = costs[index] } end
+		end
+	end
 	if k == "Modifiers" then
 		return { TEST_COASTAL_RAID_MODIFIER = { ModifierType = "MODIFIER_UNIT_ADJUST_RAIDING" },
 			TEST_PASSIVE_MODIFIER = { ModifierType = "MODIFIER_UNIT_ADJUST_MOVEMENT" } }
@@ -1978,6 +1984,33 @@ do
 	check("a subsequent empty batch has no stale cache counts",
 		not has(lastEvent("orders"), '"builder_threat_reach_probes_shared"')
 		and not has(lastEvent("orders"), '"builder_naval_ability_queries_shared"'), true)
+end
+
+-- Civ VI is asked for the way of a barbarian only if two turns of its moves can bring it
+-- there: on rails at a quarter of a move a plot, at sea at a whole one.
+for _, case in ipairs({
+	{ "UNIT_WARRIOR", 2, 17 }, { "UNIT_HORSEMAN", 4, 33 }, { "UNIT_GALLEY", 3, 7 },
+}) do
+	for civilian, hold in pairs({ UNIT_BUILDER = "holdVisibleBuilderCaptureLegs",
+			UNIT_SETTLER = "holdVisibleBarbarianCombatCaptureLegs" }) do
+		local kind, moves, range = case[1], case[2], case[3]
+		local function asked(distance, max)
+			reset()
+			host.units[63] = { id = 63, kind = civilian, x = 1, y = 1, moves = 2 }
+			host.barbarians[108] = { id = 108, kind = kind, x = 2 + distance, y = 1, moves = 0, max_moves = max }
+			host.paths["63:" .. plotIndex(2, 1)] = {
+				plots = { plotIndex(1, 1), plotIndex(2, 1) }, turns = { 0, 1 } }
+			host.paths["108:" .. plotIndex(2, 1)] = {
+				plots = { plotIndex(2 + distance, 1), plotIndex(2, 1) }, turns = { 0, 1 } }
+			local rows = { row(63, "MOVE_TO", 2, 1) }
+			board[hold](PID, 96, rows)
+			return host.pathReads["108:" .. plotIndex(2, 1)] ~= nil
+		end
+		local what = kind .. " and a " .. civilian .. ": "
+		check(what .. "asked at the end of its range", asked(range, moves), true)
+		check(what .. "not asked beyond it", asked(range + 1, moves), false)
+		check(what .. "asked while its moves are unknown", asked(range + 1, nil), true)
+	end
 end
 
 reset()

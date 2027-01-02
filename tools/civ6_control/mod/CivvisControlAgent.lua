@@ -36872,6 +36872,29 @@ CivvisBoard.holdVisibleScoutCaptureLegs = function(pid, turn, rows, taken)
 	end
 end;
 
+-- Whether a raider is near enough for a way `visibleCapturePath` accepts: two turns at most.
+-- Civ VI was asked for the way of every barbarian in sight, across a Huge map and for each
+-- Builder: 76, 50 and 22 ms in one draw for three of eleven rivals at turn 90. No step costs
+-- less than the cheapest route's (a railroad's quarter of a move), and the sea has no routes.
+CivvisBoard.raiderMayReach = function(threat, x, y)
+	return try(function()
+		local step, moves = 1, tonumber(threat.unit:GetMaxMoves());
+		if moves == nil then return true; end
+		if GameInfo.Units[threat.unit:GetUnitType()].Domain ~= "DOMAIN_SEA" then
+			if CivvisBoard.cheapestStep == nil then
+				local rows = 0;
+				for route in GameInfo.Routes() do
+					step, rows = math.min(step, tonumber(route.MovementCost) or 0), rows + 1;
+					if rows >= 64 then break; end
+				end
+				CivvisBoard.cheapestStep = math.max(step, 0.05);
+			end
+			step = CivvisBoard.cheapestStep;
+		end
+		return Map.GetPlotDistance(x, y, threat.x, threat.y) <= 2 * moves / step + 1;
+	end, true) ~= false;
+end;
+
 -- A visible raider can have a faster route through ground the civilian's
 -- player cannot see. Only use a positive path when every plot is in sight.
 -- Otherwise both civilian checks still use the ordinary distance envelope.
@@ -36956,7 +36979,8 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows, ta
 	-- false positive holds a Settler for one turn, while a false negative loses
 	-- it before the next export.
 	local function threatReaches(threat, x, y)
-		local destination = visible(x, y) and try(function() return Map.GetPlotIndex(x, y); end, nil);
+		local destination = visible(x, y) and CivvisBoard.raiderMayReach(threat, x, y)
+			and try(function() return Map.GetPlotIndex(x, y); end, nil);
 		local path = destination and try(function()
 			return UnitManager.GetMoveToPathEx(threat.unit, destination);
 		end, nil);
@@ -37518,7 +37542,8 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows, taken)
 			end, -1)) or -1;
 			return distance >= 0 and distance <= 2, "scout_distance";
 		end
-		local destination = visible(x, y) and try(function() return Map.GetPlotIndex(x, y); end, nil);
+		local destination = visible(x, y) and CivvisBoard.raiderMayReach(threat, x, y)
+			and try(function() return Map.GetPlotIndex(x, y); end, nil);
 		local path = destination and try(function()
 			return UnitManager.GetMoveToPathEx(threat.unit, destination);
 		end, nil);
