@@ -286,6 +286,37 @@ applyOrders(player, PID, 7, {})
 check("missing path API keeps compatibility", host.ops[1] ~= nil and host.ops[1].x, 2)
 UnitManager.GetMoveToPathEx = pathFinder
 
+-- Seat 2 on turn 147 of a late game: the first step of a Great Person waited for the
+-- unit ahead to leave its plot while this driver sent it all the way.
+do
+	local config, queue = CivvisControlConfig, CivvisQueue
+	local wait, before, class = queue.moveDepartureWait, config.OrderQueue, GameInfo.GreatPersonClasses[GP_CLASS]
+	config.OrderQueue = true
+	queue.moveDepartureWait = function(_, _, row)
+		if row.subject == 14 then return { x = row.x, y = row.y, peers = { 15 }, move = true } end
+	end
+	local function step()
+		reset(14)
+		host.units[15] = { id = 15, kind = "UNIT_GREAT_SCIENTIST", x = 2, y = 1 }
+		host.paths["14:" .. reachable] = { plots = { origin, reachable }, turns = { 0, 1 } }
+		applyOrders(player, PID, 7, { { kind = "unit", subject = 14, verb = "MOVE_TO", x = 2, y = 1 } })
+	end
+	step()
+	check("the Great Person is sent all the way", host.ops[1] and host.ops[1].x, 4)
+	check("its first step does not call it back", queue.pending[14], nil)
+	check("and is refused by name", queue.stats.refusals.queue_great_person_walks, 1)
+	-- A creator goes where the plan found a free slot, as when it has left already.
+	GameInfo.GreatPersonClasses[GP_CLASS] = { GreatPersonClassType = "GREAT_PERSON_CLASS_WRITER" }
+	step()
+	check("a Great Writer waits for its own step", queue.pending[14] ~= nil, true)
+	local sent = 0
+	for _, op in ipairs(host.ops) do if op.id == 14 then sent = sent + 1 end end
+	check("and is sent nowhere else", sent, 0)
+	GameInfo.GreatPersonClasses[GP_CLASS] = class
+	queue.moveDepartureWait, config.OrderQueue = wait, before
+	queue.reset(7)
+end
+
 -- The Admiral in single-20261225T012721Z-p2 on t73 had an activation
 -- highlight in another city and no sailing route. The transfer menu and
 -- the final operation check are independent of that highlight.

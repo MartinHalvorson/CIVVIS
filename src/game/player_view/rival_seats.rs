@@ -13,7 +13,7 @@ mod ffa_tests;
 mod target_tests;
 
 /// What a rival's shown seat depends on.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 struct SeatStamp {
     rules_ptr: usize,
     known: bool,
@@ -24,6 +24,8 @@ struct SeatStamp {
     deal_screen_shows_borders: bool,
     seat_epoch: u64,
     met_minors_hash: u64,
+    /// The allies named on it. They change with whom this player meets too.
+    met_allies: Vec<usize>,
     cities_gen: u64,
 }
 
@@ -232,6 +234,11 @@ impl<'a> RivalReader<'a> {
             } else {
                 0
             },
+            met_allies: if known {
+                self.met_allies_of(source)
+            } else {
+                Vec::new()
+            },
             cities_gen: if governs { self.cities_gen } else { 0 },
         };
         let mut cache = self.game.query_memo.public_city_rates.borrow_mut();
@@ -387,6 +394,10 @@ impl<'a> RivalReader<'a> {
             copy_row_of(pid, &mut shown.friends_until, &source.friends_until);
             copy_row_of(pid, &mut shown.alliances, &source.alliances);
         }
+        let allies = self.met_allies_of(source);
+        if shown.shown_allies != allies {
+            shown.shown_allies = allies;
+        }
         // Whether they have denounced us, and since when: the relationship panel
         // says so, and it lets us answer with a Formal War at once. Not shown, our
         // seat denounced them back every frame, was refused, and never declared.
@@ -420,6 +431,19 @@ impl<'a> RivalReader<'a> {
             &mut shown.diplomatic_missions,
             &source.diplomatic_missions,
         );
+    }
+
+    /// The allies of a met major that this player has met too, as the diplomacy
+    /// screen names them. A second look keeps what the first one showed.
+    fn met_allies_of(&self, rival: &Player) -> Vec<usize> {
+        let standing = rival.alliances.iter();
+        let standing = standing.filter(|(_, alliance)| alliance.ends > self.game.turn);
+        let allies: BTreeSet<usize> = standing
+            .map(|(ally, _)| *ally)
+            .chain(rival.shown_allies.iter().copied())
+            .filter(|ally| *ally != self.pid && self.game.has_met(self.pid, *ally))
+            .collect();
+        allies.into_iter().collect()
     }
 
     fn stats_stamp(&self, other: usize) -> StatsStamp {

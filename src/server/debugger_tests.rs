@@ -9,7 +9,7 @@ use super::{
     Layer, Mark, Timeline, COARSEST_STRIDE, DENSE_MARKS, MAX_SAVE_POINTS, MEMORY_LINE,
     MEMORY_STEPS, MIN_MARKS, ROOMY_MARKS,
 };
-use crate::game::{Action, BlackSwanKind};
+use crate::game::{Action, BlackSwanKind, KeptGame};
 use crate::setup::{GameSpeed, MapScript, MapTopology};
 
 /// A small world with a person at seat zero.
@@ -105,7 +105,7 @@ fn timeline_of(turns: std::ops::RangeInclusive<u32>, room: usize) -> Timeline {
         timeline.marks.push(Mark {
             turn,
             actions: 0,
-            game: game.clone(),
+            game: KeptGame::of(&game, timeline.marks.last().map(|mark| &mark.game)),
             by: None,
             whole: false,
             minds: None,
@@ -166,7 +166,8 @@ fn every_turn_keeps_its_mark_while_there_is_room_and_the_oldest_go_first() {
 /// A timeline whose world era changes on each of these turns.
 fn with_eras(mut timeline: Timeline, dawns: &[u32]) -> Timeline {
     for mark in &mut timeline.marks {
-        mark.game.world_era = dawns.iter().filter(|dawn| **dawn <= mark.turn).count();
+        let eras = dawns.iter().filter(|dawn| **dawn <= mark.turn);
+        mark.game.set_world_era(eras.count());
     }
     timeline
 }
@@ -406,18 +407,20 @@ fn a_nuclear_breakpoint_stops_on_the_turn_a_device_goes_off() {
         },
     );
     assert_eq!(
-        session
-            .debugger
-            .breakpoints
-            .detonated(&before, &session.game),
+        session.debugger.breakpoints.detonated(
+            session.game.turn,
+            &before.chronicle,
+            &session.game.chronicle
+        ),
         Some(json!({"kind": "nuclear", "turn": turn}))
     );
     // Nothing went off between two worlds with the same record.
     assert_eq!(
-        session
-            .debugger
-            .breakpoints
-            .detonated(&session.game, &session.game),
+        session.debugger.breakpoints.detonated(
+            session.game.turn,
+            &session.game.chronicle,
+            &session.game.chronicle
+        ),
         None
     );
     // Off, the same strike stops nothing; a request that leaves it out
@@ -425,10 +428,11 @@ fn a_nuclear_breakpoint_stops_on_the_turn_a_device_goes_off() {
     let cleared = session.debug(&json!({"op": "breakpoints"}));
     assert_eq!(cleared["debug"]["breakpoints"]["nuclear"], json!(false));
     assert_eq!(
-        session
-            .debugger
-            .breakpoints
-            .detonated(&before, &session.game),
+        session.debugger.breakpoints.detonated(
+            session.game.turn,
+            &before.chronicle,
+            &session.game.chronicle
+        ),
         None
     );
 }
@@ -3171,9 +3175,9 @@ fn a_walk_along_kept_turns_stops_where_a_breakpoint_would_have_stopped_the_run()
     assert_eq!(session.debug_jump(2), Ok(2));
     let walked = walk(&mut session, json!({"op": "walk", "era": true}));
     assert_eq!((session.game.turn, &walked["stopped"]), (9, &Value::Null));
-    let dawn = session.debugger.marks[5].game.world_era + 1;
+    let dawn = session.debugger.marks[5].game.world_era() + 1;
     for mark in &mut session.debugger.marks[5..] {
-        mark.game.world_era = dawn;
+        mark.game.set_world_era(dawn);
     }
     assert_eq!(session.debug_jump(2), Ok(2));
     let walked = walk(&mut session, json!({"op": "walk", "era": true}));

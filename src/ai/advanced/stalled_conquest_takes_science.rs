@@ -29,6 +29,10 @@
 //! civvis-t12-20261215T174136Z the game ran all the way to that count.
 //! The retarget is permanent. Off, nothing changes.
 //!
+//! **SiegeTheDay never leaves** (2027-01-01, `friendship_waits_for_the_war.rs`):
+//! conquest is what that strategy is for. The seats below are those assigned
+//! Domination by any other name.
+//!
 //! **Against several rivals a seat with nothing under way leaves early**
 //! (2026-12-24, [`AdvancedAi::idle_conquest_leaves_early`]). At peace, and
 //! holding no city a major founded, it goes from [`IDLE_CONQUEST_PERCENT`] of
@@ -524,6 +528,7 @@ impl AdvancedAi {
     /// See the module. Runs once a turn, before the turn reads its target.
     pub(super) fn hand_over_a_stalled_conquest(&mut self, g: &Game, pid: usize) {
         if self.conquers_for_points()
+            || self.conquers_to_the_end
             || !self.stalled_conquest_takes_science
             || self.victory_target != Some(VictoryTarget::Domination)
             || self.on_a_neighbour_campaign()

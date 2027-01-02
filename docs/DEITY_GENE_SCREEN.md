@@ -38,6 +38,9 @@ definitions and flags.
 | `deity-no-diplo` | Deity 6P Continents (74×46, 9 CS, Online, 250 turns), only the Diplomatic victory closed, vs 5 calibrated Firaxis chairs; our seat in the Religious or the Science lane | the flags of `deity-no-diplo-religion` with `--victories domination,science,culture,religious,score --target-mix religion,science --assigned-lanes-stay` | `win_pp`, `turn_margin`, `score_ratio`, `t100_production` |
 | `deity-no-diplo-religion` | Deity 6P Continents (74×46, 9 CS, Online, 250 turns), Diplomatic & Religious closed, vs 5 calibrated Firaxis chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-rung -2 --rival-pace --rival-live-yields --rival-space-floor 57 --rival-victory-pace 700 --rival-lanes science:100 --rival-host-tactics --rival-war-pace 100 --victories domination,science,culture,score --target-mix science,culture,domination,civvis --turns 250 --trace` | `win_pp`, `turn_margin`, `score_ratio`, `cities_taken`, `t100_production` |
 | `deity-duel-domination` | Deity 2P Pangaea Duel (44×26, 3 CS, Online, 250 turns, Domination/Score) vs 1 handicapped RHAI v5 chair | `--difficulty deity --players 2 --width 44 --height 26 --city-states 3 --map pangaea --rivals firaxis-faithful --handicap rivals --rival-chairs 1 --rival-pace --rival-mod rhai-5 --rival-host-tactics --rival-war-pace 1500 --victories domination,score --target-mix domination,civvis --turns 250 --trace` | `win_pp`, `cities_taken`, `kd_ratio`, `score_ratio` |
+| `cpl-stressor-viable` | 10P CPL FFA (15 CS, CPL practice ruleset, simultaneous, visible unstacking, luxury+pact refusal, 3s/order clock, 250 turns) vs 8 competitive chairs (6 `ffa` + 2 `ffa-raid`); 2 measured CIVVIS seats on viable CPL lanes | `--table-mix cpl:100 --cpl-unstack --cpl-refuse both --cpl-seconds-per-order 3 --cpl-raiders 2 --cpl-ffa 6 --turns 250 --target-mix science,culture,domination,production,civvis` | `finish_pp`, `game_elo`, `win_pp`, `turn_margin`, `score_ratio` |
+| `cpl-stressor-science` | The same 10P CPL FFA human-stressor table with both measured CIVVIS seats targeting Science | the flags of `cpl-stressor-whole` with `--target-mix science` | `finish_pp`, `game_elo`, `win_pp`, `turn_margin`, `score_ratio` |
+| `cpl-stressor-whole` | The same 10P CPL FFA human-stressor table with both measured CIVVIS seats drawing from the full training target mix | `--table-mix cpl:100 --cpl-unstack --cpl-refuse both --cpl-seconds-per-order 3 --cpl-raiders 2 --cpl-ffa 6 --turns 250` | `finish_pp`, `game_elo`, `win_pp`, `turn_margin`, `score_ratio` |
 
 Note on `rhai-5-live`: refitted on 2026-12-24 (war rate 800, then 560 in #9610,
 and level — no opening rush) and aligned on 2026-12-26 with `rhai-5-live-whole`'s
@@ -252,6 +255,19 @@ with a level reads another victory clock than one without, so do not compare thi
 profile's seat with a seat without bonuses, and check a rule that wins here once
 more without them, on technologies and turn margin.
 
+Note on `cpl-stressor-viable`, `cpl-stressor-science`, and `cpl-stressor-whole`:
+these three profiles seat eight unmeasured competitive CPL adversaries (six `ffa`
+and two `ffa-raid` chairs, rotating across the ten-player board by game index)
+under the CPL practice ruleset, simultaneous turns, no barbarians, visible combat
+unstacking (`--cpl-unstack`), luxury and pact refusal (`--cpl-refuse both`), and
+a 3-second-per-order turn budget (`--cpl-seconds-per-order 3`), leaving two
+measured CIVVIS seats per game ([`docs/CPL_FFA.md`](CPL_FFA.md)). `cpl-stressor-viable`
+restricts the two measured seats to `--target-mix science,culture,domination,production,civvis`,
+`cpl-stressor-science` isolates `--target-mix science`, and `cpl-stressor-whole`
+draws across the full training target mix. Because random win rate on a ten-player
+board is 10% per seat, all three profiles lead with `finish_pp` and `game_elo`
+beside `win_pp`, `turn_margin`, and `score_ratio`.
+
 ## Screening Modes
 
 1. **`--mode paired`** (one-at-a-time counterfactuals): runs the baseline genome
@@ -291,8 +307,9 @@ bias):
   close to winning the last board had each player (`civvis::game_elo::finish`). Rows from
   before 2026-12-29 do not carry it, and the final score stands in.
 - **`game_elo`**: `220` for a win and `160` times the finish, which is what the game adds
-  to the seat's [Game Elo](ELO.md#in-self-play). Both stand beside every profile's own
-  metrics and count toward no composite.
+  to the seat's [Game Elo](ELO.md#in-self-play). Both stand beside every profile's primary
+  metrics when not already among them (they are primary on `cpl-stressor-*` and supplementary
+  elsewhere).
 - **`turn_margin`**: unified signed clock margin in exact game turns relative to
   turn limit `L`: `+(L - win_turn)` when we win (earlier win is more positive),
   `-(L - death_turn)` when eliminated (later death is less negative), and
@@ -312,6 +329,22 @@ metrics) summarizes overall Deity direction, computes Spearman rank correlation
 against Prince `Diff`, and classifies each gene as `AGREE`, `INVERSION`
 (`strong` when `|composite_z| >= 1.5` or a primary metric reaches `|signed_z| >= 1.96`
 opposite Prince; `leaning` for `0.75 <= |composite_z| < 1.5`), or `unresolved`.
+
+On multi-measured-seat boards (such as `cpl-stressor-*`, which seats two measured
+CIVVIS seats alongside eight unmeasured CPL chairs), `extract_game_records`
+evaluates each measured seat against all nine other seats on the board (`rival`
+chairs and co-measured CIVVIS seats alike) when deriving `score_ratio`,
+`rival_victory`, `rival_win_turn`, and fallback `finish_pp`. Paired evaluations
+(`--mode paired`, `--mode bundle`, `--mode paired-random`) and inter-block drift
+checks aggregate measured seats on each `seed` into one game cluster
+(`cluster_records_by_seed`) by taking the elementwise mean across the game's
+measured seats, keeping independent map seeds (`pairs = len(common_seeds)`) as
+the unit of paired difference, bootstrap resampling, and sign testing without
+dropping seats or pseudo-replicating within-game outcomes. A paired seed counts
+as `changed` when any measured seat on that seed diverges; `wins_gained` and
+`wins_lost` compare total measured-seat wins on each seed; and arm summaries
+(`on_summary`, `off_summary`, `baseline_summary`) aggregate across all measured
+seat records.
 
 ## Multi-Block Independent Confirmation & Butterfly-Bias Detection
 
