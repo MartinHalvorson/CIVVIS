@@ -124,7 +124,8 @@ def pooled(readings: list[tuple[float, float]]) -> tuple[float, float] | None:
 
 
 def published_reports(folder: Path, like: dict, absent: Iterable[Path] = (),
-                      bring: Callable[[], None] | None = None) -> Iterator[dict]:
+                      bring: Callable[[], None] | None = None, *,
+                      same_table_mix: bool = True) -> Iterator[dict]:
     """The continuous batches in `folder` played under the contract of `like`,
     the newest played first, each read only when it is asked for.
 
@@ -132,9 +133,12 @@ def published_reports(folder: Path, like: dict, absent: Iterable[Path] = (),
     (`tools/checkout_reports.py`): when the turn of one comes it is brought and
     read, because a window that passed over it would be another window. The
     caller hands them in, and this imports nothing for it: the site's builders
-    load this file by its path, with `tools/` on no path."""
+    load this file by its path, with `tools/` on no path. `same_table_mix=False`
+    spans `table_mix` cuts for readers of `genes_by_mask`, which plays only the
+    six-seat standard table."""
     def contract(report: dict) -> tuple:
-        return contract_of(report.get("profile") or {})
+        found = contract_of(report.get("profile") or {})
+        return found if same_table_mix else found[:-1]
 
     dated = [(found.group(1), path) for path in {*folder.glob("*.json"), *absent}
              if (found := BATCH_START.search(path.name))]

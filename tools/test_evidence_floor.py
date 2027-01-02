@@ -182,11 +182,12 @@ class Floor(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as made:
             folder = Path(made)
-            for name, games, mix in (
-                    ("2026-12-28-standard-continuous-60000-total-seats-20261228T080000Z-1111", 10_000, ""),
-                    ("2026-12-30-standard-continuous-88000-total-seats-20261230T080000Z-2222", 10_000, "standard:30, cpl:70"),
-                    ("2027-01-01-standard-continuous-88000-total-seats-20270101T080000Z-3333", 10_000, "cpl:70,standard:30")):
-                profile = dict(base)
+            for name, games, mix, contested in (
+                    ("2026-12-27-standard-continuous-60000-total-seats-20261227T080000Z-0000", 10_000, "", False),
+                    ("2026-12-28-standard-continuous-60000-total-seats-20261228T080000Z-1111", 10_000, "", True),
+                    ("2026-12-30-standard-continuous-88000-total-seats-20261230T080000Z-2222", 10_000, "standard:30, cpl:70", True),
+                    ("2027-01-01-standard-continuous-88000-total-seats-20270101T080000Z-3333", 10_000, "cpl:70,standard:30", True)):
+                profile = {**base, "native_competitions": contested}
                 if mix:
                     profile["table_mix"] = mix
                 (folder / f"{name}.json").write_text(
@@ -194,6 +195,8 @@ class Floor(unittest.TestCase):
             like = {"profile": {**base, "table_mix": "cpl:70,standard:30"}}
             found = list(floor.published_reports(folder, like))
             self.assertEqual(len(found), 2)
+            # Standard-table mask readers may span `table_mix` cuts while still checking the other three legs.
+            self.assertEqual(len(list(floor.published_reports(folder, like, same_table_mix=False))), 3)
 
     def test_adjusted_ols_readings_remove_sibling_cannibalization_with_clean_fallbacks(self):
         # Marginal win_delta_pp is negative from incumbent cannibalization, while joint-OLS adjusted_pp clears.
