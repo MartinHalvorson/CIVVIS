@@ -38,7 +38,9 @@ impl AdvancedAi {
     /// Name this seat to its planning copy, so that its Industrial Zones, Aqueducts and Dams
     /// are ordered on the plots where they pay each other most.
     pub(in crate::ai::advanced) fn lay_out_the_zones(&self, g: &mut Game, pid: usize) {
-        let seat = (self.plays_the_league_space_race(g, pid)).then_some(pid);
+        let seat = (self.plays_the_league_space_race(g, pid)
+            || self.lays_out_its_zones_at_any_level(g, pid))
+        .then_some(pid);
         if g.zone_layout_for != seat {
             g.zone_layout_for = seat;
         }

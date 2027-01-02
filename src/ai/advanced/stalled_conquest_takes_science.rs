@@ -206,7 +206,12 @@ impl AdvancedAi {
     pub(super) fn the_space_race_decides(g: &Game, pid: usize) -> bool {
         g.victory_conditions.science
             && Self::on_level_terms(g)
-            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals >= SPACE_RACE_RIVALS)
+            && Self::many_rivals_without_teams(g, pid)
+    }
+
+    /// Whether it is a free-for-all with as many rivals as that was measured with.
+    pub(super) fn many_rivals_without_teams(g: &Game, pid: usize) -> bool {
+        Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals >= SPACE_RACE_RIVALS)
     }
 
     /// Where a duel's stalled conquest goes. With Religion closed, Culture: it

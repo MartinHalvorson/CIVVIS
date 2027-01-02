@@ -4874,6 +4874,15 @@ pub struct AdvancedAi {
     /// building branches stand down, so the Gold is kept for the war. See
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
+    /// `big-table-routes-meet-at-pingala`: Pingala takes his title for incoming Trade Routes second and Traders start where the best route is. See
+    /// `advanced/league_rules_against_a_bonus.rs`.
+    big_table_routes_meet_at_pingala: bool,
+    /// `big-table-takes-the-colosseum`: the Colosseum is built as early as it can be. See
+    /// `advanced/league_rules_against_a_bonus.rs`.
+    big_table_takes_the_colosseum: bool,
+    /// `big-table-zones-pay-each-other`: Industrial Zones. See
+    /// `advanced/league_rules_against_a_bonus.rs`.
+    big_table_zones_pay_each_other: bool,
     // ---- append: c-d ------------------------------------------------
     /// SiegeTheDay's own plan, set by [`AdvancedAi::conquer_to_the_end`] and by no
     /// gene: conquest to the last turn, and no friendship or alliance with a rival
@@ -10031,6 +10040,7 @@ mod league_autocracy;
 mod league_colosseum;
 /// And sends its Traders to Pingala's city. See `advanced/league_hub.rs`.
 mod league_hub;
+mod league_rules_against_a_bonus;
 /// Nobody stays on contaminated ground who can walk off it. See
 /// `advanced/leave_the_fallout.rs`.
 mod leave_the_fallout;
@@ -12099,6 +12109,9 @@ impl AdvancedAi {
             adaptive_and_diplomat_monuments: false,
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
+            big_table_routes_meet_at_pingala: false,
+            big_table_takes_the_colosseum: false,
+            big_table_zones_pay_each_other: false,
             // ---- append: c-d ----------------------------------------
             culture_theaters_lead_the_campuses: false,
             congress_results: BTreeMap::new(),

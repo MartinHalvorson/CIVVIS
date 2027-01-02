@@ -30,6 +30,13 @@ fn apply(
 ) -> usize {
     let mut covered = BTreeSet::new();
     let mut transfers = 0;
+    // The cities where an idle Trader waits or is sent this turn.
+    let mut starts: BTreeSet<u32> = (native_units.iter())
+        .filter(|(native, _)| !busy.contains(native))
+        .filter_map(|(_, uid)| game.units.get(uid))
+        .filter(|unit| unit.owner == 0 && unit.kind == "trader")
+        .filter_map(|unit| game.city_at(unit.pos))
+        .collect();
     for order in orders {
         if order.kind != "unit" || order.verb.as_deref() != Some("TRADE_ROUTE") {
             continue;
@@ -57,7 +64,9 @@ fn apply(
         } else if let Some(origin) = ai
             .native_science_trade_origin(game, 0, unit, destination)
             .or_else(|| ai.native_wonder_trade_origin(game, 0, unit, destination))
+            .or_else(|| ai.native_hub_trade_origin(game, 0, unit, &starts))
         {
+            starts.insert(origin);
             order.verb = Some("TELEPORT_TO_CITY".into());
             let (q, r) = game.cities[&origin].pos;
             order.pos = Some(axial_to_offset(q, r));
