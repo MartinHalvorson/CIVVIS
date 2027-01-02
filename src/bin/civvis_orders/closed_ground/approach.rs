@@ -125,7 +125,8 @@ fn uncharted_tail(
             && state.rivals.iter().any(|r| {
                 r.player == s.player
                     && !r.at_war
-                    && (!scouting || r.enforces_borders == Some(true))
+                    // Not said since #13789, and then shut, as the mirror reads it.
+                    && (!scouting || r.enforces_borders != Some(false))
                     && r.open_borders == Some(false)
                     && r.alliance_type.is_none()
             })
