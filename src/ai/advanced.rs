@@ -4875,6 +4875,11 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// SiegeTheDay's own plan, set by [`AdvancedAi::conquer_to_the_end`] and by no
+    /// gene: conquest to the last turn, and no friendship or alliance with a rival
+    /// it may want to attack before that ends. See
+    /// `advanced/friendship_waits_for_the_war.rs`.
+    conquers_to_the_end: bool,
     /// `culture-theaters-lead-the-campuses`: a planning Culture seat's Theater
     /// Squares wait for no Campus. See `AdvancedAi::theaters_go_ahead` in
     /// `advanced/culture_theater_first.rs`. Off by default.
@@ -8214,11 +8219,6 @@ pub struct AdvancedAi {
     /// gene: peace, then a war for cities, then a sprint to the count. See
     /// `advanced/runs_up_the_score.rs`.
     plays_for_points: bool,
-    /// SiegeTheDay's own plan, set by [`AdvancedAi::conquer_to_the_end`] and by no
-    /// gene: conquest to the last turn, and no friendship or alliance with a rival
-    /// it may want to attack before that ends. See
-    /// `advanced/friendship_waits_for_the_war.rs`.
-    conquers_to_the_end: bool,
     /// That plan's war is on: the seat plays the Domination army for the points
     /// its captures add.
     points_war_is_on: bool,
