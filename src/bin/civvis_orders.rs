@@ -663,6 +663,10 @@ fn same_turn_wall_handoff(
 mod same_turn_wall_handoff_tests;
 
 #[cfg(test)]
+#[path = "civvis_orders/bought_build_tests.rs"]
+mod bought_build_tests;
+
+#[cfg(test)]
 #[path = "civvis_orders/first_pad_observed_commitment_tests.rs"]
 mod first_pad_observed_commitment_tests;
 
