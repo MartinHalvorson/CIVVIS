@@ -1707,7 +1707,7 @@
     "threatened-city-reserve": "While a city is under threat, every ordinary purchase leaves the Gold for one defender.",
     "tier-gap-priced-once": "A rival’s lead in technology is counted once when planning a war, not three times.",
     "tier-gap-reads-the-fielded-line": "Before a war it compares the soldiers each side mainly fields, not its own oldest unit.",
-    "timed-turn-orders": "Joins multi-step visible walks, drops extra card swaps, and sends attacks, captures, founding, and key choices first.",
+    "timed-turn-orders": "On simultaneous turns, combat, captures, and key choices go first while visible walks and card swaps compress into fewer orders.",
     "tourism-land-reservation": "Chasing Culture, it keeps the best land free for National Parks and Seaside Resorts.",
     "tower-assault": "With a Siege Tower beside the city, an attack is planned to go over the walls, not through them.",
     "trade-building-before-bankruptcy-2": "When Gold is about to run out, the best idle city builds a Market or Lighthouse.",
