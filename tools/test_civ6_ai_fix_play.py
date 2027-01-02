@@ -420,7 +420,7 @@ end
         # A turn budget must never pick a different set
         # of tactics. Exercise the switches in Civ VI's
         # menu and read what the planner will actually get.
-        def check_switches(quick, live, last=False):
+        def check_switches(quick, live, last=True):
             shown = g.refresh()
             self.assertTrue(shown.CivvisQuickTurns.Visible and shown.CivvisQuickTurns.Enabled)
             self.assertTrue(shown.CivvisLiveRules.Visible and shown.CivvisLiveRules.Enabled)
@@ -468,8 +468,8 @@ end
                             self.assertIs(g.settings.CIVVIS_SHOW_STRATEGIES, False)
                             self.assertIs(g.settings.CIVVIS_OPEN_BOOK, False)
                         if lobby == "single":
-                            g.menu.SetParameterValue(g.menu, check_switches(False, True).CivvisLastSeen, True)
-                            g.menu.SetParameterValue(g.menu, check_switches(False, True, True).CivvisLastSeen, False)
+                            g.menu.SetParameterValue(g.menu, check_switches(False, True).CivvisLastSeen, False)
+                            g.menu.SetParameterValue(g.menu, check_switches(False, True, False).CivvisLastSeen, True)
                             g.menu.SetParameterValue(g.menu, check_switches(False, True).CivvisQuickTurns, True)
                             g.menu.SetParameterValue(g.menu, check_switches(True, True).CivvisLiveRules, False)
                             g.menu.SetParameterValue(g.menu, check_switches(True, False).CivvisQuickTurns, False)

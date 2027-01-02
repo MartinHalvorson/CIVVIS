@@ -524,21 +524,65 @@ local function cultureRace(s, teams)
     end
 end
 
--- The strongest of those who live near, as far as it has seen: a city within twelve tiles of one of ours. A friend or an ally
+-- The strongest of those who live near, as far as it has seen: a city within twelve tiles of one of this seat's. A friend or an ally
 -- cannot attack. A network game does not tell the strength of anybody: nobody is known to be weak then.
-local function neighbours(s, player)
+local neighbours
+do
+local seenNeighbourCities, lastTurn = {}, nil
+neighbours = function(s, player)
     if s.strength <= 0 then return end
-    local sight, council = PlayersVisibility and PlayersVisibility[player:GetID()], read(player, "GetDiplomaticAI")
+    local turn = Game and Game.GetCurrentGameTurn and Game.GetCurrentGameTurn()
+    if turn and lastTurn and turn < lastTurn then seenNeighbourCities = {} end
+    if turn then lastTurn = turn end
+    local viewer = player:GetID()
+    local sight, council = PlayersVisibility and PlayersVisibility[viewer], read(player, "GetDiplomaticAI")
+    local strict = (function()
+        local setting = GameConfiguration and GameConfiguration.GetValue and GameConfiguration.GetValue("CIVVIS_LAST_SEEN")
+        return setting ~= false and setting ~= 0 and setting ~= "0" and setting ~= "false"
+            and sight and sight.IsVisible ~= nil
+    end)()
+    local memory = seenNeighbourCities[viewer]
+    if not memory then
+        memory = {}
+        seenNeighbourCities[viewer] = memory
+    end
     s.neighbour = 0
     for id, strength in pairs(s.rivals) do
         local state = GameInfo.DiplomaticStates[read(council, "GetDiplomaticStateIndex", -1, id)]
         local friend = state and (state.StateType == "DIPLO_STATE_DECLARED_FRIEND" or state.StateType == "DIPLO_STATE_ALLIED")
         local near = false
         if sight and not friend then
+            local byRival = memory[id]
+            if not byRival then
+                byRival = {}
+                memory[id] = byRival
+            end
+            local liveAt = {}
             for _, city in Players[id]:GetCities():Members() do
-                if not near and sight:IsRevealed(city:GetX(), city:GetY()) then
+                local cx, cy = city:GetX(), city:GetY()
+                local key = cx .. "," .. cy
+                if not strict then
+                    if sight:IsRevealed(cx, cy) then liveAt[key] = {x = cx, y = cy} end
+                elseif sight:IsVisible(cx, cy) == true then
+                    local entry = {x = cx, y = cy}
+                    byRival[key], liveAt[key] = entry, entry
+                end
+            end
+            if strict then
+                for key, entry in pairs(byRival) do
+                    if not liveAt[key] then
+                        if sight:IsVisible(entry.x, entry.y) == true then
+                            byRival[key] = nil
+                        elseif not sight.IsRevealed or sight:IsRevealed(entry.x, entry.y) then
+                            liveAt[key] = entry
+                        end
+                    end
+                end
+            end
+            for _, entry in pairs(liveAt) do
+                if not near then
                     for _, own in player:GetCities():Members() do
-                        near = near or Map.GetPlotDistance(city:GetX(), city:GetY(), own:GetX(), own:GetY()) <= 12
+                        near = near or Map.GetPlotDistance(entry.x, entry.y, own:GetX(), own:GetY()) <= 12
                     end
                 end
             end
@@ -548,6 +592,7 @@ local function neighbours(s, player)
             if s.strength >= 2 * strength then s.prey = true end
         end
     end
+end
 end
 
 -- Public standings: of everybody for religion, else of met civilizations only.
