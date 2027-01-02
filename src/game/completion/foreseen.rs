@@ -15,6 +15,10 @@ impl Game {
     ///
     /// The host read its menu with the build still under way, so what only this one unlocks
     /// (a University, for a Library) is added to it at the model's price.
+    ///
+    /// Of a project only this is said: a stage of the space race is flown once, and the
+    /// next one may begin. Without it a plan made ahead asked for Mars again in all 16
+    /// games from one save, the host refused, and the city had to wait for a second look.
     pub fn foresee_finished_build(&mut self, pid: usize, cid: u32) -> bool {
         let head = |city: &City| (city.owner == pid).then(|| city.queue.first().cloned());
         let Some(item) = self.cities.get(&cid).and_then(head).flatten() else {
@@ -23,6 +27,11 @@ impl Game {
         let unlocks = matches!(item, Item::Building { .. } | Item::District { .. });
         let had = unlocks.then(|| self.buildings_the_rules_allow(pid, cid));
         match item {
+            Item::Project { project } if !self.rules.projects[project].repeatable => {
+                let flown = &mut self.players[pid].science_projects;
+                flown.insert(project.to_string());
+                self.offer_the_next_stage(pid, project);
+            }
             // What a project does to the world is not for a forecast to say.
             Item::Project { .. } | Item::Product { .. } => {}
             _ => {
@@ -145,21 +154,48 @@ impl Game {
         true
     }
 
+    /// `flown` is off the menu of every city of `pid`, and what it kept closed is on
+    /// where the rules allow it, at the model's price.
+    fn offer_the_next_stage(&mut self, pid: usize, flown: Name) {
+        let stage = |project: Name| Item::Project { project };
+        let next: Vec<Item> = (self.rules.projects.iter())
+            .filter(|(_, spec)| spec.requires.contains(&flown))
+            .map(|(project, _)| stage(Name::new(project)))
+            .collect();
+        for cid in self.player_city_ids(pid) {
+            if !self.host_buildable.contains_key(&cid) {
+                continue;
+            }
+            let open = self.the_rules_allow(pid, cid, next.clone());
+            if let Some(menu) = Arc::make_mut(&mut self.host_buildable).get_mut(&cid) {
+                menu.remove(&Self::production_block_key(&stage(flown)));
+                for item in &open {
+                    menu.entry(Self::production_block_key(item)).or_default();
+                }
+            }
+        }
+    }
+
     /// The buildings that `cid` could begin if its host had said nothing about them.
     fn buildings_the_rules_allow(&mut self, pid: usize, cid: u32) -> Vec<Item> {
+        let buildings = (self.rules.buildings.keys())
+            .map(|building| Item::Building {
+                building: Name::new(building),
+            })
+            .collect();
+        self.the_rules_allow(pid, cid, buildings)
+    }
+
+    /// Those of `items` that `cid` could begin if its host had said nothing about them.
+    fn the_rules_allow(&mut self, pid: usize, cid: u32, mut items: Vec<Item>) -> Vec<Item> {
         let menus = self.host_buildable.clone();
         if menus.contains_key(&cid) {
             Arc::make_mut(&mut self.host_buildable).remove(&cid);
         }
         self.query_memo.producible.borrow_mut().clear();
-        let allowed = (self.rules.buildings.keys())
-            .map(|building| Item::Building {
-                building: Name::new(building),
-            })
-            .filter(|item| self.can_produce(pid, cid, item))
-            .collect();
+        items.retain(|item| self.can_produce(pid, cid, item));
         self.host_buildable = menus;
         self.query_memo.producible.borrow_mut().clear();
-        allowed
+        items
     }
 }

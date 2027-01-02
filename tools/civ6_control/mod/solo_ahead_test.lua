@@ -461,6 +461,39 @@ do
 	late = seat.CivvisFrames.GROUND_LOOKS_TO - 1
 	only("not early in a game", "news", false)
 	late = g.turn
+	-- A title that the plan has spent is no news. One that is left is.
+	local held, spent = 3, 3
+	seat.CivvisK.society = { turn = -1 }
+	local agent = assert(io.open(here .. "/CivvisControlAgent.lua", "r"))
+	setfenv(assert(loadstring(assert(agent:read("*a"):match("\n(function CivvisK%.titlesSpent%(.-\nend)")))), seat)()
+	agent:close()
+	local governors = me.GetGovernors
+	me.GetGovernors = function() return { GetGovernorPoints = function() return held end, GetGovernorPointsSpent = function() return spent end } end
+	local function title(name, want, news, wide)
+		local F = seat.CivvisFrames
+		F.news, F.titled, seat.CivvisSolo.wide = news or "titles", true, wide
+		seat.CivvisSolo.titlesSpent(me, late)
+		check("a title: " .. name, tostring(F.news) .. " " .. tostring(F.titled), want)
+		F.news, F.titled, seat.CivvisSolo.wide = nil, nil, nil
+	end
+	title("all are spent", "nil nil")
+	title("with other news", "titles nil", "titles", true)
+	title("beside an offer", "offers nil", "offers", true)
+	spent = 2
+	title("one is left", "titles true")
+	seat.CivvisK.society = { turn = late, spent = 2 }
+	title("which this turn's opening gave to a society", "nil nil")
+	seat.CivvisK.society = { turn = late - 1, spent = 2 }
+	title("one is left a turn later", "titles true")
+	spent = nil
+	title("it cannot be read", "titles true")
+	spent, g.civic = 3, -1
+	title("a civic is still to choose", "titles nil")
+	g.civic = 4
+	late = seat.CivvisFrames.GROUND_LOOKS_TO - 1
+	title("early in a game", "titles true")
+	late, me.GetGovernors = g.turn, governors
+	title("rules without Governors", "titles true")
 	city.builds = 0
 	open("a city without a build", true)
 	only("not with a city without a build", "news", false)
