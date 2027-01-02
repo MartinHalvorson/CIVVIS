@@ -17,6 +17,14 @@ culture-seat-builds-past-the-deterrent
 culture-seat-allies
 culture-keeps-its-aesthetics
 
+# Theater Squares ahead of the Campuses (2027-01-02). The rule on this list
+# against this list without it, 300 maps a level that no earlier round played:
+# Prince 163 wins for 125, King 111 for 98; map by map 112 gained, 61 lost.
+# The seat holds about two Campuses fewer until turn 120. Against RHAI at Deity
+# (whole games, 300 maps) it changes nothing: 122 wins for 124. See
+# docs/eval/2027-01-02-culture-theaters-lead-the-campuses.md.
+culture-theaters-lead-the-campuses
+
 # Faith sources, creator patronage, and Rock Band bank/tours.
 culture-faith-braves-the-barbarians
 culture-faith-opens-at-the-theaters
