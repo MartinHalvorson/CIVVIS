@@ -332,3 +332,28 @@ fn a_slow_museum_off_or_another_lane_moves_nothing() {
         "a released lane keeps its Campus"
     );
 }
+
+#[test]
+fn an_amphitheater_can_defend_a_science_seat_before_the_first_war() {
+    let (mut g, cid, campus) = board_with_majors(false, 20.0, 4, 48, 26);
+    let mut ai = seat(VictoryTarget::Science, true);
+    ai.enable_adaptive_early_victory();
+    g.human_seats.insert(1);
+    g.turn = 90;
+    g.record_contact(0, 1);
+    let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
+    stats.entry(0).or_default().domestic_tourists = Some(40);
+    let rival = stats.entry(1).or_default();
+    rival.domestic_tourists = Some(80);
+    rival.foreign_tourists = Some(5);
+    g.board_written();
+    let mut strategy = plan(&g);
+    strategy.strategy = GrandStrategy::Science;
+    strategy.threatened_city = Some(cid);
+    ai.claim_culture_theater_buildings(&mut g, 0, &strategy);
+    assert_eq!(head(&g, cid), Some(campus));
+    strategy.threatened_city = None;
+    ai.claim_culture_theater_buildings(&mut g, 0, &strategy);
+    assert_eq!(head(&g, cid), Some(building("amphitheater")));
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
+}

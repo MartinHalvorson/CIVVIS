@@ -870,7 +870,7 @@ fn balanced_theater_policy_does_not_buy_a_site_ahead_of_its_campus_gap() {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
     ai.enable_culture_seat_theater_first_2();
     let plan = ai.assess(&game, 0);
-    assert!(!AdvancedAi::theaters_trail_campuses(&game, 0));
+    assert!(!ai.theaters_trail_campuses(&game, 0));
     assert!(ai
         .culture_acropolis_site_purchase(&mut game, 0, &plan)
         .is_none());
@@ -884,7 +884,8 @@ fn balanced_theater_policy_does_not_buy_a_site_ahead_of_its_campus_gap() {
 fn leading_theaters_wait_for_no_campus() {
     let (mut game, cities) = theater_less_empire();
     crate::game::install_test_district(&mut game, cities[0], "theater_square");
-    assert!(!AdvancedAi::theaters_trail_campuses(&game, 0));
+    let two = seat_two();
+    assert!(!two.theaters_trail_campuses(&game, 0));
     let claimed = |game: &Game| {
         cities[1..]
             .iter()
@@ -892,7 +893,6 @@ fn leading_theaters_wait_for_no_campus() {
             .count()
     };
 
-    let two = seat_two();
     let plan = two.assess(&game, 0);
     assert!(!two.theaters_go_ahead(&game, 0));
     assert!(two
@@ -918,7 +918,7 @@ fn leading_theaters_wait_for_no_campus() {
         .culture_theater_item(&game, 0, cities[1], &plan)
         .is_none());
 
-    // Another lane's seat is untouched: the claim asks for the Culture target.
+    // A Science seat has no Culture leader to answer here.
     let mut science = AdvancedAi::targeting(VictoryTarget::Science);
     science.enable_culture_seat_theater_first_2();
     science.enable_culture_theaters_lead_the_campuses();
