@@ -196,6 +196,9 @@
       U+2758-2794, U+2798-27AF, U+27B1-27BE, U+27C0-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF;
   }
   :root {
+    /* No weight that ends in 50. A font with a file for each weight draws 650, 750 and 850 as
+       the next one up (Segoe UI, Roboto). A Mac's makes a copy of itself for every weight at
+       every size, which takes time and 0.7 MB each (docs/VIEWER_SMOOTHNESS.md). */
     --font-ui: system-ui, "CIVVIS Symbols", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
     --type-micro: 9px;
@@ -345,7 +348,7 @@
     inset: -8px; border-right-color: transparent; animation: worldTransitionOrbit 1.45s linear infinite reverse;
   }
   .world-transition-kicker {
-    color: #d7b66a; font-size: var(--type-small); font-weight: 850; letter-spacing: .16em;
+    color: #d7b66a; font-size: var(--type-small); font-weight: 900; letter-spacing: .16em;
     text-transform: uppercase;
   }
   #world-transition-title {
@@ -360,7 +363,7 @@
     background: linear-gradient(90deg, transparent, #d7b66a, transparent);
   }
   #world-transition-stage {
-    color: #91a79e; font-size: var(--type-small); font-weight: 750; letter-spacing: .09em;
+    color: #91a79e; font-size: var(--type-small); font-weight: 800; letter-spacing: .09em;
     text-transform: uppercase;
   }
   #world-transition-stage::after {
@@ -630,7 +633,7 @@
   h1 {
     width: auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
     color: #eef0ec;
-    font: 650 36px/.95 "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+    font: 700 36px/.95 "Iowan Old Style", "Palatino Linotype", Georgia, serif;
     font-size: clamp(22px, calc((64cqw - 15px) / 4.85), 36px);
     letter-spacing: .08em; text-transform: uppercase;
     text-shadow: 0 4px 16px #0008;
@@ -707,7 +710,7 @@
   .head-links > #civ6betalink {
     display: block; align-content: center;
     grid-column: 1 / -1; white-space: pre; text-transform: none; text-align: center;
-    padding-block: 1px; font-size: 13px; font-weight: 750; line-height: 1.3;
+    padding-block: 1px; font-size: 13px; font-weight: 800; line-height: 1.3;
   }
   /* A name stands on one line wherever it fits, and every one of them
      does in the typefaces measured. In a wider one a name of two words
@@ -719,7 +722,7 @@
      then). */
   .home-link {
     display: grid; align-content: center; min-width: 0; padding: 2.7px 5px 3.7px; overflow: hidden;
-    color: var(--muted); font-size: calc(var(--type-caption) + 1px); font-weight: 650; line-height: 1.56;
+    color: var(--muted); font-size: calc(var(--type-caption) + 1px); font-weight: 700; line-height: 1.56;
     letter-spacing: .04em; text-transform: uppercase; text-decoration: none;
     border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2);
   }
@@ -848,7 +851,7 @@
   .side-head:has(.home-folder:hover, .home-folder:focus-within, .home-folder.is-open) { z-index: 6; }
   .home-group {
     margin-top: 2px; padding: 4px 2px 0; border-top: 1px solid var(--line);
-    color: var(--muted); font-size: var(--type-caption); font-weight: 650; letter-spacing: .04em; text-transform: uppercase;
+    color: var(--muted); font-size: var(--type-caption); font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
   }
   /* A game on screen rings its folder as well as itself, as a page of
      charts rings Other on the pages, so the list says where this page is
@@ -970,7 +973,7 @@
   html[data-guide="play"] .sim-guide.play,
   html[data-guide="tomorrow"] .sim-guide.tomorrow { display: block; }
   #side:not(.deck-open-unshown) .side-scroll:has(> .sidebar-section[open]) > .sim-guide { display: none; }
-  .sim-guide summary { padding: 10px 4px 0; color: var(--gold-bright); cursor: pointer; font-weight: 650; }
+  .sim-guide summary { padding: 10px 4px 0; color: var(--gold-bright); cursor: pointer; font-weight: 700; }
   .sim-guide summary:focus-visible, .sim-guide a:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   .sim-guide p { margin: 7px 4px 0; }
   /* Words for a finger, and words for a mouse with a keyboard. */
@@ -1127,7 +1130,7 @@
     min-height: 43px; display: flex; align-items: center; gap: 9px; padding: 8px 9px;
     color: #bac8c2; background: linear-gradient(135deg, #162622, #101c19);
     border: 1px solid var(--line); border-radius: 13px 13px 0 0; cursor: pointer;
-    font-size: var(--type-small); font-weight: 850; letter-spacing: .11em; text-transform: uppercase;
+    font-size: var(--type-small); font-weight: 900; letter-spacing: .11em; text-transform: uppercase;
     box-shadow: inset 0 1px #ffffff08; list-style: none; user-select: none;
     transition: color .15s ease, border-color .15s ease, background .15s ease;
   }
@@ -1232,13 +1235,13 @@
   .strategy-reason-filters { flex: 0 0 auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin: 2px 0 6px; }
   .strategy-reason-filters .log-filter { grid-template-columns: 39px minmax(0, 1fr); gap: 5px; }
   .strategy-reason-filters .log-filter select { padding-right: 20px; font-size: var(--type-small); }
-  .strategy-reasoning-meta { color: var(--faint); font-size: var(--type-label); font-weight: 750; letter-spacing: .04em; text-transform: none; }
+  .strategy-reasoning-meta { color: var(--faint); font-size: var(--type-label); font-weight: 800; letter-spacing: .04em; text-transform: none; }
   .strategy-reasoning-context { flex: 0 0 auto; margin: -1px 0 6px; color: #8fa198; font-size: var(--type-label); line-height: 1.35; }
   .reason-more { align-self: center; flex: 0 0 auto; margin-top: 7px; }
   .strategy-plan { display: flex; flex-direction: column; gap: 1px; }
   .strategy-heading {
     display: flex; align-items: center; justify-content: space-between; min-height: 23px; margin-bottom: 4px;
-    color: var(--muted); font-size: var(--type-label); font-weight: 850; letter-spacing: .11em; text-transform: uppercase;
+    color: var(--muted); font-size: var(--type-label); font-weight: 900; letter-spacing: .11em; text-transform: uppercase;
   }
   .strategy-heading > span { display: flex; align-items: center; gap: 7px; }
   .strategy-heading { gap: 8px; }
@@ -1363,9 +1366,9 @@
   #map-search-icon { color: #e6c978; font-size: 16px; text-align: center; }
   #map-search-input {
     min-width: 0; width: 100%; height: 28px; padding: 0 2px; border: 0; outline: 0;
-    background: transparent; color: #eef4f1; font: 750 var(--type-control)/1.2 system-ui, sans-serif;
+    background: transparent; color: #eef4f1; font: 800 var(--type-control)/1.2 system-ui, sans-serif;
   }
-  #map-search-input::placeholder { color: #8fa39b; font-weight: 650; opacity: 1; }
+  #map-search-input::placeholder { color: #8fa39b; font-weight: 700; opacity: 1; }
   #map-search-status {
     min-width: 22px; padding: 2px 6px; border: 1px solid #d7b66a45; border-radius: 999px;
     background: #d7b66a18; color: #ffe7a6; font-size: var(--type-caption);
@@ -1375,21 +1378,21 @@
   .map-search-civ-filter {
     display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 7px;
     margin-top: 5px; padding-top: 5px; border-top: 1px solid #ffffff0d;
-    color: #8fa39b; font-size: var(--type-caption); font-weight: 850; letter-spacing: .07em;
+    color: #8fa39b; font-size: var(--type-caption); font-weight: 900; letter-spacing: .07em;
     text-transform: uppercase;
   }
   #map-search-civ {
     min-width: 0; width: 100%; height: 26px; padding: 1px 22px 1px 6px;
     color: #dce8e2; background: #07110f; border-color: #3b554c;
-    font-size: var(--type-caption); font-weight: 750; letter-spacing: 0; text-transform: none;
+    font-size: var(--type-caption); font-weight: 800; letter-spacing: 0; text-transform: none;
   }
   #map-search-civ:disabled { color: #718078; opacity: .8; }
   #map-search-exclude {
     min-width: 0; width: 100%; height: 26px; padding: 1px 6px; border: 1px solid #3b554c;
     border-radius: 6px; outline: 0; color: #dce8e2; background: #07110f;
-    font-size: var(--type-caption); font-weight: 750; letter-spacing: 0; text-transform: none;
+    font-size: var(--type-caption); font-weight: 800; letter-spacing: 0; text-transform: none;
   }
-  #map-search-exclude::placeholder { color: #718078; font-weight: 650; }
+  #map-search-exclude::placeholder { color: #718078; font-weight: 700; }
   #map-search-exclude:focus { border-color: #d7b66aa8; }
   #map-search-exclude:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   /* Open toward the menu so suggestions stay inside its scroller. */
@@ -1414,7 +1417,7 @@
   button {
     color: var(--text); background: linear-gradient(180deg, #263c36, #1b2e2a);
     border: 1px solid #3b584f; border-radius: 9px; padding: 7px 10px; margin: 2px;
-    cursor: pointer; font-size: var(--type-control); font-weight: 650; letter-spacing: .02em;
+    cursor: pointer; font-size: var(--type-control); font-weight: 700; letter-spacing: .02em;
     transition: transform .12s ease, background .12s ease, border-color .12s ease, color .12s ease;
   }
   button:hover { transform: translateY(-1px); background: linear-gradient(180deg, #315048, #223a34); border-color: #57776d; }
@@ -1424,7 +1427,7 @@
   button.primary {
     width: 100%; padding: 12px 14px; margin: 0; border-radius: 11px;
     color: #17160f; background: linear-gradient(135deg, #f0d58f, #c99e4e);
-    border-color: #efd184; font-size: var(--type-body); font-weight: 850; letter-spacing: .05em;
+    border-color: #efd184; font-size: var(--type-body); font-weight: 900; letter-spacing: .05em;
     text-transform: uppercase; box-shadow: 0 7px 22px #0005, inset 0 1px #fff7;
   }
   button.primary:hover { color: #11140f; background: linear-gradient(135deg, #ffe3a0, #dbae58); border-color: #ffe4a0; }
@@ -1519,7 +1522,7 @@
   }
   .turn-live .turn-label { font-size: .8em; }
   .turn-live b {
-    color: #f4d892; font: 850 1.04em/1 var(--font-ui); font-variant-numeric: tabular-nums;
+    color: #f4d892; font: 900 1.04em/1 var(--font-ui); font-variant-numeric: tabular-nums;
   }
   /* The hundredths of a second ride on an attribute and are printed here, so
      the fraction can change with every painted frame without being a change
@@ -1533,7 +1536,7 @@
   .live-fraction > span::after { content: "." attr(data-hundredths); }
   .turn-era {
     min-width: 0; overflow: hidden; color: #e1e8e4;
-    font-size: clamp(14px, 1vw, 15px); font-weight: 850; letter-spacing: -.01em;
+    font-size: clamp(14px, 1vw, 15px); font-weight: 900; letter-spacing: -.01em;
     line-height: 1.05; text-overflow: ellipsis; white-space: nowrap;
   }
   .victory-turn strong {
@@ -1959,7 +1962,7 @@
     border-radius: 6px; color: #dce6e1;
     background: linear-gradient(180deg, #18241ff2, #0a1311f2);
     box-shadow: inset 0 1px #ffffff0c, 0 2px 6px #0006;
-    font: 850 var(--type-micro)/1 var(--font-ui); letter-spacing: .025em;
+    font: 900 var(--type-micro)/1 var(--font-ui); letter-spacing: .025em;
     text-shadow: 0 1px 2px #000; white-space: nowrap; cursor: pointer;
     transition: color .12s ease, border-color .12s ease, background .12s ease,
                 box-shadow .12s ease;
@@ -1995,7 +1998,7 @@
   .diplomacy-rank { margin-right: 4px; color: var(--gold-bright); font: 700 var(--type-secondary)/1.1 var(--font-display); }
   .diplomacy-elo-delta { flex: 0 0 auto; color: #c1d0c8; font-weight: 800; }
   .diplomacy-elo { flex: 0 0 auto; color: #ecd37e; font-weight: 800; }
-  .diplomacy-expected { flex: 0 0 auto; color: #8fd6a4; font-weight: 850; }
+  .diplomacy-expected { flex: 0 0 auto; color: #8fd6a4; font-weight: 900; }
   /* Start, trend and Now are three columns of their own; the shared classes
      below keep the opening estimate dimmed against the current one. */
   .diplomacy-expected .odds-start, .diplomacy-expected .odds-now {
@@ -2007,7 +2010,7 @@
   .diplomacy-expected .odds-move:is(.up, .down) { text-shadow: 0 1px 3px #000; }
   .diplomacy-expected .odds-move.up { color: #8fd6a4; }
   .diplomacy-expected .odds-move.down { color: #f2a09b; }
-  .diplomacy-player { flex: 1 1 auto; color: #d9e1dc; font-weight: 750; }
+  .diplomacy-player { flex: 1 1 auto; color: #d9e1dc; font-weight: 800; }
   /* The mark leads the CIV cell from a gutter of its own. It is emitted on
      every row, empty where there is no stance to report, so that the rank
      numbers behind it still start at one x down the whole column.
@@ -2022,7 +2025,7 @@
   }
   .agenda-mark.up { color: #8fd6a4; }
   .agenda-mark.down { color: #f2a09b; }
-  .ai-plan { font-weight: 850; }
+  .ai-plan { font-weight: 900; }
   .ai-plan.expansion { color: #89c990; }
   .ai-plan.science { color: var(--blue); }
   .ai-plan.culture { color: var(--violet); }
@@ -2034,7 +2037,7 @@
   .ribbon-stat { min-width: 0; display: grid; place-content: center; padding: 2px 0 1px; text-align: center; border-left: 1px solid #ffffff0b; border-top: 1px solid #ffffff0b; }
   .ribbon-stat:nth-child(-n+5) { border-top-color: transparent; }
   .ribbon-stat b { display: block; overflow: hidden; font-size: var(--type-secondary); line-height: 1.05; text-overflow: ellipsis; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .ribbon-stat em { display: block; margin-top: 2px; color: #82958e; font-size: var(--type-micro); font-style: normal; font-weight: 850; letter-spacing: .02em; line-height: 1; }
+  .ribbon-stat em { display: block; margin-top: 2px; color: #82958e; font-size: var(--type-micro); font-style: normal; font-weight: 900; letter-spacing: .02em; line-height: 1; }
   .ribbon-stat.food { --stat-color: #8fd6a4; }
   .ribbon-stat.production { --stat-color: #e9ad74; }
   .ribbon-stat.production_effective { --stat-color: #f3c48f; }
@@ -2107,7 +2110,7 @@
   .dossier-tags { display: flex; flex: 1; flex-wrap: wrap; gap: 4px; min-width: 0; }
   .dossier-tag {
     padding: 1px 6px; border: 1px solid #ffffff1c; border-radius: 999px; background: #ffffff0d;
-    color: #c6d4ce; font-size: var(--type-label); font-weight: 850; letter-spacing: .07em; text-transform: uppercase;
+    color: #c6d4ce; font-size: var(--type-label); font-weight: 900; letter-spacing: .07em; text-transform: uppercase;
   }
   .dossier-tag.civ { border-color: color-mix(in srgb, var(--civ) 55%, transparent); color: color-mix(in srgb, var(--civ) 45%, #eef4f1); }
   .dossier-tag.war { border-color: #a6545080; color: #f2a09b; }
@@ -2122,7 +2125,7 @@
   .dossier-ability-part + .dossier-ability-part { margin-top: 5px; }
   .dossier-grid { display: grid; grid-template-columns: 1.1fr .85fr 1fr 1.15fr; gap: 6px; }
   .dossier-section { min-width: 0; padding: 6px 7px; border: 1px solid #ffffff0d; border-radius: 7px; background: #04100db8; }
-  .dossier-section h4 { margin: 0 0 4px; color: #93a79f; font-size: var(--type-label); font-weight: 850; letter-spacing: .10em; text-transform: uppercase; }
+  .dossier-section h4 { margin: 0 0 4px; color: #93a79f; font-size: var(--type-label); font-weight: 900; letter-spacing: .10em; text-transform: uppercase; }
   .dossier-row { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding: 1px 0; font-size: var(--type-secondary); line-height: 1.35; }
   .dossier-row > span { flex: none; color: #8ba098; white-space: nowrap; }
   .dossier-row > b { flex: 1; min-width: 0; overflow: hidden; color: #e7efea; text-align: right; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -2133,10 +2136,10 @@
   .dossier-note { margin-top: 4px; color: #9db0a8; font-size: var(--type-small); line-height: 1.4; }
   .dossier-empty { color: #708379; font-size: var(--type-small); font-style: italic; }
   .dossier-track { margin-bottom: 3px; color: var(--track); }
-  .dossier-track-line { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; font-size: var(--type-small); font-weight: 750; }
+  .dossier-track-line { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; font-size: var(--type-small); font-weight: 800; }
   .dossier-track-line b { color: #dfe8e3; font-variant-numeric: tabular-nums; }
   .civ-dossier .victory-meter { height: 4px; margin: 2px 0 0; border-radius: 3px; }
-  .force-chip { display: inline-block; margin: 2px 3px 0 0; padding: 1px 5px; border-radius: 5px; background: #ffffff10; color: #d5e0da; font-size: var(--type-small); font-weight: 750; }
+  .force-chip { display: inline-block; margin: 2px 3px 0 0; padding: 1px 5px; border-radius: 5px; background: #ffffff10; color: #d5e0da; font-size: var(--type-small); font-weight: 800; }
   .force-chip.engage { background: #7a30293d; color: #f2a09b; }
   .force-chip.advance { background: #7a5f2740; color: #e9c07c; }
   .force-chip.muster { background: #2a4a6b3d; color: #9fc7e6; }
@@ -2148,14 +2151,14 @@
      ledger's own verdict. The small figure is the measured effect in win
      percentage points per seat. */
   .gene-story { color: #9db0a8; font-size: var(--type-small); line-height: 1.4; }
-  .gene-caption { display: flex; justify-content: space-between; gap: 8px; margin-top: 7px; color: var(--faint); font-size: var(--type-label); font-weight: 750; letter-spacing: .04em; cursor: help; }
+  .gene-caption { display: flex; justify-content: space-between; gap: 8px; margin-top: 7px; color: var(--faint); font-size: var(--type-label); font-weight: 800; letter-spacing: .04em; cursor: help; }
   .gene-caption > span { white-space: nowrap; }
   .gene-chips { margin-top: 2px; }
   .gene-foot { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 5px; color: #708379; font-size: var(--type-label); }
   .gene-foot:empty { display: none; }
-  .gene-chip { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: #d5e0da; font-size: var(--type-small); font-weight: 650; line-height: 1.5; }
+  .gene-chip { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: #d5e0da; font-size: var(--type-small); font-weight: 700; line-height: 1.5; }
   .gene-chip > span { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
-  .gene-chip small { flex: none; color: #93a79f; font-size: 100%; font-weight: 750; font-variant-numeric: tabular-nums; }
+  .gene-chip small { flex: none; color: #93a79f; font-size: 100%; font-weight: 800; font-variant-numeric: tabular-nums; }
   .gene-chip.helps small { color: #86d0a0; }
   .gene-chip.hurts { color: #f2a09b; }
   .gene-chip.armed { color: #e9c07c; }
@@ -2704,7 +2707,7 @@
   }
   #livetracker button.lt-study:hover { border-color: #6f8f84; background: #ffffff12; }
   #livetracker .lt-study .lt-name { min-width: 0; overflow: hidden; font-weight: 900; text-overflow: ellipsis; white-space: nowrap; }
-  #livetracker .lt-study .lt-meta { color: #aebeb7; font-weight: 750; white-space: nowrap; }
+  #livetracker .lt-study .lt-meta { color: #aebeb7; font-weight: 800; white-space: nowrap; }
   #livetracker .lt-study .lt-bar { grid-column: 1 / -1; height: 3px; overflow: hidden; border-radius: 2px; background: #ffffff17; }
   #livetracker .lt-study .lt-bar i { display: block; height: 100%; border-radius: 2px; background: var(--blue); }
   #livetracker .lt-study.techs .lt-name { color: #bfe7f2; }
@@ -2789,7 +2792,7 @@
   .empire-group + .empire-group { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line-soft); }
   .empire-heading {
     display: flex; align-items: baseline; gap: 9px; margin-bottom: 9px;
-    color: var(--gold); font-size: var(--type-secondary); font-weight: 850; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--gold); font-size: var(--type-secondary); font-weight: 900; letter-spacing: .08em; text-transform: uppercase;
   }
   .empire-heading span { color: var(--muted); font-weight: 600; letter-spacing: .02em; text-transform: none; }
   .empire-grid { display: grid; gap: 9px; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); }
@@ -2800,7 +2803,7 @@
   .empire-card.filled { border-color: #4a805d; background: #14261fcc; }
   .empire-card.empty { border-color: var(--gold-deep); border-style: dashed; }
   .empire-card-title { color: var(--gold-bright); font: 600 var(--type-body)/1.2 var(--font-display); }
-  .empire-card-kind { color: var(--muted); font-size: var(--type-label); font-weight: 850; letter-spacing: .08em; text-transform: uppercase; }
+  .empire-card-kind { color: var(--muted); font-size: var(--type-label); font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
   .empire-card-note { color: #c1cfc9; font-size: var(--type-secondary); line-height: 1.5; }
   .empire-card-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: auto; padding-top: 4px; }
   .empire-card-actions button { margin: 0; padding: 6px 9px; font-size: var(--type-secondary); }
@@ -2826,7 +2829,7 @@
   #saves-list { max-height: 420px; overflow-y: auto; overscroll-behavior: contain; }
   .save-entry { display: flex; align-items: center; gap: 7px; padding: 5px 0; border-bottom: 1px solid var(--line-soft); }
   .save-entry:last-child { border-bottom: 0; }
-  .save-entry b { color: var(--text); font-size: var(--type-control); font-weight: 650; }
+  .save-entry b { color: var(--text); font-size: var(--type-control); font-weight: 700; }
   .save-entry span { color: var(--muted); font-size: var(--type-small); }
   .save-entry button { margin: 0 0 0 auto; padding: 4px 8px; font-size: var(--type-small); }
   /* Leader and difficulty only mean anything with somebody at the keyboard. */
@@ -2869,7 +2872,7 @@
   #civ6-status.blocked .civ6-dot { background: #d08a3e; }
   #civ6-status.playing .civ6-dot { background: #6fbf73; box-shadow: 0 0 0 3px rgba(111,191,115,.22); }
   #civ6-status .civ6-run { color: var(--text); }
-  #civ6-status .civ6-run b { font-weight: 650; }
+  #civ6-status .civ6-run b { font-weight: 700; }
   /* The restart control is the one persistent way to replace the current
      world. In a human game Pause has no meaning, so the same row contracts to
      that one control instead of revealing a second Start new game button. */
@@ -2936,7 +2939,7 @@
   .leader-civ { color: var(--muted); font-size: var(--type-secondary); }
   .leader-stance {
     margin-left: auto; flex-shrink: 0; white-space: nowrap; padding: 3px 9px; border-radius: 999px; font-size: var(--type-small);
-    font-weight: 850; letter-spacing: .05em; text-transform: uppercase;
+    font-weight: 900; letter-spacing: .05em; text-transform: uppercase;
     color: #cfe0d8; background: #14231f; border: 1px solid #365046;
   }
   .leader-stance.war { color: #f3a7a4; background: #2a1614; border-color: #6b3f3c; }
@@ -3033,7 +3036,7 @@
   .build-tabs { display: flex; gap: 3px; margin-top: 10px; }
   .build-tabs button {
     flex: 1; margin: 0; padding: 7px 4px; color: var(--muted); font-size: var(--type-small);
-    font-weight: 750; letter-spacing: .02em; text-transform: none; white-space: nowrap;
+    font-weight: 800; letter-spacing: .02em; text-transform: none; white-space: nowrap;
     border: 1px solid #2c4239; border-bottom: 0; border-radius: 9px 9px 0 0;
     background: #ffffff06; box-shadow: none;
   }
@@ -3082,11 +3085,11 @@
   }
   .city-yield.disfavoured .city-focus-mark { color: #f08b82; }
   .city-focus-note { margin: -3px 0 9px; color: var(--muted); font-size: var(--type-small); line-height: 1.4; }
-  .city-yield span { color: var(--muted); font-size: var(--type-label); font-weight: 850; letter-spacing: 0; text-transform: uppercase; }
+  .city-yield span { color: var(--muted); font-size: var(--type-label); font-weight: 900; letter-spacing: 0; text-transform: uppercase; }
   .city-group { margin-top: 14px; }
   .city-group-head {
     display: flex; align-items: baseline; gap: 8px; margin-bottom: 7px;
-    color: var(--gold); font-size: var(--type-small); font-weight: 850; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--gold); font-size: var(--type-small); font-weight: 900; letter-spacing: .08em; text-transform: uppercase;
   }
   .city-group-head span { color: var(--muted); font-weight: 600; letter-spacing: .02em; text-transform: none; }
   /* The plot market is a fold at the foot of the build column, not the first
@@ -3135,7 +3138,7 @@
   .build-queue-mode small { margin-left: 8px; font-weight: 600; opacity: .8; }
   .build-queue-mode[aria-pressed="true"] { color: var(--gold-bright); border: 1px solid var(--gold); background: #1b241b; }
   .build-sub {
-    margin: 5px 2px 0; color: var(--muted); font-size: var(--type-label); font-weight: 850;
+    margin: 5px 2px 0; color: var(--muted); font-size: var(--type-label); font-weight: 900;
     letter-spacing: .07em; text-transform: uppercase;
   }
   .build-sub:first-child { margin-top: 0; }
@@ -3175,7 +3178,7 @@
      and nothing in the row shifts under the pointer. */
   .winner-actions-sim .winner-again, .winner-next > .winner-again, #finale-back {
     width: auto; min-width: 104px; min-height: 44px; margin: 0; padding: 7px 14px;
-    font-size: var(--type-control); font-weight: 750; letter-spacing: .03em; text-transform: none;
+    font-size: var(--type-control); font-weight: 800; letter-spacing: .03em; text-transform: none;
   }
   .winner-actions-sim > .winner-again:not(.primary) { border-color: color-mix(in srgb, var(--winner-color, #d7b66a) 55%, #4a635a); }
   /* The count, then Pause and the wait to its right (watchedResultCount). The two
@@ -3279,7 +3282,7 @@
     overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
     color: #9aaca5; background: #07110ff2; border: 1px solid #40534b99;
     border-radius: 5px; box-shadow: 0 4px 14px #0007; pointer-events: auto;
-    font: 750 var(--type-micro)/1.35 var(--font-ui); font-variant-numeric: tabular-nums;
+    font: 800 var(--type-micro)/1.35 var(--font-ui); font-variant-numeric: tabular-nums;
     letter-spacing: .035em; opacity: .82;
   }
   #buildmark[hidden] { display: none; }
@@ -3368,7 +3371,7 @@
   .minimap-hint {
     position: absolute; z-index: 2; right: 8px; bottom: 9px; padding: 2px;
     margin: 0; color: #9aac9f; background: #07110fb8; border: 0; border-radius: 4px;
-    pointer-events: none; font-size: clamp(6px, 5cqi, 9px); font-weight: 850; line-height: normal;
+    pointer-events: none; font-size: clamp(6px, 5cqi, 9px); font-weight: 900; line-height: normal;
     letter-spacing: 0; text-transform: uppercase; white-space: nowrap;
   }
   .minimap-swap {
@@ -3893,7 +3896,7 @@
   .research-card { width: 100%; min-height: 55px; display: grid; grid-template-columns: 32px minmax(0, 1fr) 36px; align-items: center; gap: 10px; }
   .research-icon { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; background: #76cde412; border: 1px solid #76cde42c; font-size: 15px; }
   .research-card.culture .research-icon { background: #c49be812; border-color: #c49be82c; }
-  .research-title { font-weight: 750; line-height: 1.15; text-transform: capitalize; }
+  .research-title { font-weight: 800; line-height: 1.15; text-transform: capitalize; }
   .research-turns { width: 40px; text-align: right; color: var(--gold-bright); font: 600 var(--type-body)/1.2 var(--font-display); font-variant-numeric: tabular-nums; }
   .city-hero { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
   .city-name { color: var(--gold-bright); font: 600 20px/1.1 Georgia, serif; }
@@ -3953,13 +3956,13 @@
   .reason-item.level-detail { background: #091210; opacity: .92; }
   .reason-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
   .reason-head > span:first-child { min-width: 0; }
-  .reason-civ { min-width: 0; color: var(--reason-tint, #9fb3aa); font-size: var(--type-label); font-weight: 850; letter-spacing: .07em; text-transform: uppercase; overflow: hidden; text-overflow: clip; white-space: nowrap; }
+  .reason-civ { min-width: 0; color: var(--reason-tint, #9fb3aa); font-size: var(--type-label); font-weight: 900; letter-spacing: .07em; text-transform: uppercase; overflow: hidden; text-overflow: clip; white-space: nowrap; }
   .reason-turn { flex: 0 0 auto; color: var(--faint); font-size: var(--type-label); letter-spacing: .06em; text-transform: uppercase; }
   .reason-headline { margin-top: 2px; color: #d3ded8; font-size: var(--type-secondary); }
-  .reason-item.level-strategy .reason-headline { color: #f0e2c2; font-weight: 650; }
+  .reason-item.level-strategy .reason-headline { color: #f0e2c2; font-weight: 700; }
   .reason-detail { margin-top: 3px; color: var(--faint); font-size: var(--type-label); line-height: 1.45; }
-  .reason-factor-label { margin-right: 5px; color: #cbb278; font-size: var(--type-label); font-weight: 850; letter-spacing: .07em; text-transform: uppercase; }
-  .reason-shift-label { margin-left: 5px; color: #f0d28b; font-size: var(--type-label); font-weight: 850; letter-spacing: .06em; text-transform: uppercase; }
+  .reason-factor-label { margin-right: 5px; color: #cbb278; font-size: var(--type-label); font-weight: 900; letter-spacing: .07em; text-transform: uppercase; }
+  .reason-shift-label { margin-left: 5px; color: #f0d28b; font-size: var(--type-label); font-weight: 900; letter-spacing: .06em; text-transform: uppercase; }
   .reason-topic {
     display: inline-block; margin-right: 5px; padding: 1px 5px; border-radius: 4px;
     background: #ffffff0a; border: 1px solid #ffffff12; color: #9fb3aa;
@@ -4007,7 +4010,7 @@
   }
   .war-infobox-row { border-top: 1px solid #ffffff0d; }
   .war-infobox-row:first-of-type { border-top: 0; }
-  .war-row-label { padding: 3px 7px; background: #ffffff06; color: #8fa098; font-size: var(--type-caption); font-weight: 850; letter-spacing: .10em; text-align: center; text-transform: uppercase; }
+  .war-row-label { padding: 3px 7px; background: #ffffff06; color: #8fa098; font-size: var(--type-caption); font-weight: 900; letter-spacing: .10em; text-align: center; text-transform: uppercase; }
   .war-columns { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   /* Every effort bar is measured outward from the seam between the two sides,
      so the seam is drawn as an axis both bars visibly stand on rather than the
@@ -4023,7 +4026,7 @@
      46px, and a nowrap cell with nothing clipping it paints the overrun into
      its neighbour — on the defender side, where that heading comes first, it
      read as SAW ACTIONPEAK MIL with no gap at all. */
-  .war-strength-head { margin-bottom: 3px; color: #81948c; font-size: var(--type-micro); font-weight: 850; letter-spacing: .04em; line-height: 1.25; text-transform: uppercase; }
+  .war-strength-head { margin-bottom: 3px; color: #81948c; font-size: var(--type-micro); font-weight: 900; letter-spacing: .04em; line-height: 1.25; text-transform: uppercase; }
   .war-strength-head span { min-width: 0; overflow-wrap: break-word; }
   .war-belligerent { min-width: 0; padding: 4px 0; }
   .war-belligerent + .war-belligerent { border-top: 1px solid #ffffff0a; }
@@ -4040,8 +4043,8 @@
   .war-belligerent-bar { display: block; width: var(--war-effort, 0%); min-width: 3px; height: 4px; margin: 1px 0 3px; box-shadow: 0 0 4px #0008; }
   .war-side.aggressor .war-belligerent-bar { margin-left: auto; border-radius: 2px 0 0 2px; }
   .war-side.defender .war-belligerent-bar { margin-right: auto; border-radius: 0 2px 2px 0; }
-  .war-party { min-width: 0; margin: 2px 7px 0; color: #e7ece7; font-size: var(--type-small); font-weight: 750; }
-  .war-belligerent.city-state .war-party { color: #b9c8c1; font-size: var(--type-label); font-weight: 650; }
+  .war-party { min-width: 0; margin: 2px 7px 0; color: #e7ece7; font-size: var(--type-small); font-weight: 800; }
+  .war-belligerent.city-state .war-party { color: #b9c8c1; font-size: var(--type-label); font-weight: 700; }
   .war-side.aggressor .war-belligerent.city-state .war-party,
   .war-side.aggressor .war-belligerent.city-state .war-party-note { margin-left: 14px; padding-left: 5px; }
   .war-side.defender .war-belligerent.city-state .war-party,
@@ -4055,7 +4058,7 @@
   /* The label never breaks. Wrapped, it read as "(initial" over "aggressor)"
      and cost the row a whole line; if a long name leaves too little room it
      moves down whole and still says one thing. */
-  .war-party-role { color: #d9b48c; font-size: var(--type-caption); font-style: italic; font-weight: 650; white-space: nowrap; }
+  .war-party-role { color: #d9b48c; font-size: var(--type-caption); font-style: italic; font-weight: 700; white-space: nowrap; }
   .war-card .war-party-name,
   .war-card .war-entity-link {
     text-shadow: -1px -1px 0 #000, 0 -1px 0 #000, 1px -1px 0 #000,
@@ -4086,7 +4089,7 @@
     .war-strength-values { display: flex; flex-direction: column; gap: 0; padding: 0 5px; }
     .war-side.defender .war-strength-values { flex-direction: column-reverse; }
     .war-strength-values b { display: flex; align-items: baseline; justify-content: space-between; gap: 3px; overflow: visible; }
-    .war-strength-values b::before { content: attr(data-measure); color: #81948c; font-size: var(--type-micro); font-weight: 650; white-space: nowrap; }
+    .war-strength-values b::before { content: attr(data-measure); color: #81948c; font-size: var(--type-micro); font-weight: 700; white-space: nowrap; }
   }
   .war-loss-ledger { font-size: var(--type-label); }
   /* Each side is one column that packs its own casualties from the top. The
@@ -4098,7 +4101,7 @@
   .war-loss-side:last-child { border-right: 0; text-align: right; }
   .war-loss-side-head, .war-loss-unit-cell { min-width: 0; padding: 5px 7px; }
   .war-loss-side-head { color: #c7d1cc; }
-  .war-loss-side-head .war-entity-link { display: block; width: 100%; overflow-wrap: anywhere; font-size: var(--type-label); font-weight: 750; }
+  .war-loss-side-head .war-entity-link { display: block; width: 100%; overflow-wrap: anywhere; font-size: var(--type-label); font-weight: 800; }
   .war-loss-side:last-child .war-entity-link { text-align: right; }
   .war-loss-side-head .city-state { color: #b9c8c1; font-size: var(--type-caption); }
   .war-loss-party + .war-loss-party { margin-top: 4px; }
@@ -4171,7 +4174,7 @@
   .politics-matrix tbody td.self { background: var(--civ); box-shadow: inset 3px 0 var(--civ-trim); }
   /* The rail is opaque so that what scrolls under it cannot show through. */
   .politics-matrix tbody th {
-    position: sticky; left: 0; z-index: 1; background: var(--politics-ground); text-align: left; font-weight: 650;
+    position: sticky; left: 0; z-index: 1; background: var(--politics-ground); text-align: left; font-weight: 700;
     box-shadow: 1px 0 0 var(--line), 5px 0 5px -3px #0009;
   }
   .politics-matrix tbody tr:hover th, .politics-matrix tbody th.politics-crossed { background: var(--politics-lit); }
@@ -4192,7 +4195,7 @@
   .politics-name {
     display: flex; align-items: center; box-sizing: border-box; max-width: 96px; height: 16px;
     padding: 0 5px 0 4px; border-left: 3px solid var(--civ-trim); border-radius: 2px;
-    background: var(--civ); font-weight: 650;
+    background: var(--civ); font-weight: 700;
   }
   .politics-matrix tbody th > .politics-name { margin: 0 6px 0 2px; }
   /* In a compact 220px tablet deck, slightly narrower matrix cells and civ
@@ -4277,7 +4280,7 @@
   /* A war that used the atom says so at the top of its own card. */
   .war-nuclear-badge { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; padding: 0 4px; border-radius: 3px; border: 1px solid #ff6a3c66; background: #ff6a3c1f; color: #ffc06a; font-size: var(--type-caption); font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
   .war-card.nuclear { border-color: #a2543c; }
-  .war-moment.conquest { color: #ffb4a6; font-weight: 750; }
+  .war-moment.conquest { color: #ffb4a6; font-weight: 800; }
   .war-moment.peace { color: #9fd9bd; }
   .war-terms { padding: 6px 8px 7px; color: #b9c7c0; font-size: var(--type-label); }
   .war-settlement + .war-settlement { margin-top: 5px; padding-top: 5px; border-top: 1px solid #ffffff0d; }
@@ -4311,7 +4314,7 @@
   .pace-row {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     margin: 6px 0 0; padding: 0 2px; color: var(--muted);
-    font-size: var(--type-small); font-weight: 750;
+    font-size: var(--type-small); font-weight: 800;
   }
   .pace-row > span { flex: 0 0 auto; white-space: nowrap; }
   .pace-row > select {
@@ -4557,7 +4560,7 @@
   .advanced-settings > summary {
     min-height: 38px; display: flex; align-items: center; justify-content: space-between;
     gap: 10px; padding: 10px 11px; color: var(--muted); cursor: pointer;
-    list-style: none; font-size: var(--type-small); font-weight: 850;
+    list-style: none; font-size: var(--type-small); font-weight: 900;
     letter-spacing: .09em; text-transform: uppercase; user-select: none;
   }
   .advanced-settings > summary::-webkit-details-marker { display: none; }
@@ -4568,7 +4571,7 @@
   .advanced-settings[open] > summary::after { content: "−"; }
   .advanced-settings-summary { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .advanced-settings-summary small {
-    color: var(--faint); font-size: var(--type-label); font-weight: 650;
+    color: var(--faint); font-size: var(--type-label); font-weight: 700;
     letter-spacing: .02em; text-transform: none;
   }
   .era-mods-body {
@@ -4588,7 +4591,7 @@
   }
   .custom-leader-table th {
     padding: 0 6px 6px; color: var(--faint); font-size: var(--type-label);
-    font-weight: 850; letter-spacing: .08em; text-align: left; text-transform: uppercase;
+    font-weight: 900; letter-spacing: .08em; text-align: left; text-transform: uppercase;
   }
   .custom-leader-table td {
     padding: 6px; border-top: 1px solid #ffffff0d; vertical-align: middle;
@@ -4596,7 +4599,7 @@
   .custom-leader-table th:first-child, .custom-leader-table td:first-child { width: 76px; }
   .custom-leader-table th:last-child, .custom-leader-table td:last-child { width: 112px; }
   .custom-leader-table select { width: 100%; min-width: 0; }
-  .custom-leader-team { color: var(--muted); font-size: var(--type-small); font-weight: 750; }
+  .custom-leader-team { color: var(--muted); font-size: var(--type-small); font-weight: 800; }
   .custom-leader-empty {
     padding: 9px 6px; color: var(--faint); font-size: var(--type-small); text-align: center;
   }
@@ -4607,7 +4610,7 @@
   .display-settings-group > summary {
     min-height: 38px; display: flex; align-items: center; justify-content: space-between;
     gap: 10px; padding: 10px 11px; color: var(--muted); cursor: pointer;
-    list-style: none; font-size: var(--type-small); font-weight: 850;
+    list-style: none; font-size: var(--type-small); font-weight: 900;
     letter-spacing: .09em; text-transform: uppercase; user-select: none;
   }
   .display-settings-group > summary::-webkit-details-marker { display: none; }
@@ -4647,13 +4650,13 @@
   .overlay-menu > summary input[type="checkbox"] { flex: 0 0 auto; margin: 0; }
   .overlay-menu-title { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .overlay-menu-title small {
-    color: var(--faint); font-size: var(--type-label); font-weight: 650;
+    color: var(--faint); font-size: var(--type-label); font-weight: 700;
     letter-spacing: 0; text-transform: none;
   }
   .overlay-menu-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; min-width: 0; padding: 8px; }
   .overlay-menu-help { min-width: 0; line-height: 1.35; }
   #game-elo-source { min-width: 0; margin: 0; padding: 0; border: 0; font-size: var(--type-small); }
-  #game-elo-source legend { padding: 0; color: var(--gold); font-weight: 750; }
+  #game-elo-source legend { padding: 0; color: var(--gold); font-weight: 800; }
   #game-elo-source label { display: flex; gap: 7px; align-items: center; min-height: 28px; cursor: pointer; }
   #game-elo-source input { flex: none; margin: 0; accent-color: var(--gold); }
   .overlay-menu-reset, .overlay-layout-reset { justify-self: start; max-width: 100%; white-space: normal; text-align: left; }
@@ -4672,7 +4675,7 @@
   .hud-column-item label {
     min-width: 0; flex: 1 1 auto; display: flex; align-items: center; gap: 7px;
     overflow: hidden; color: #c7d3ce; cursor: pointer;
-    font-size: var(--type-small); font-weight: 750; white-space: nowrap;
+    font-size: var(--type-small); font-weight: 800; white-space: nowrap;
   }
   .hud-column-item input[type="checkbox"] { flex: 0 0 auto; margin: 0; }
   .hud-column-item.hidden-col label { color: var(--faint); }
@@ -4693,11 +4696,11 @@
      simulation it is watching. */
   .performance-stat-band { border-top: 1px solid var(--line-soft); }
   .performance-stat-name {
-    color: var(--muted); font-size: var(--type-small); font-weight: 850;
+    color: var(--muted); font-size: var(--type-small); font-weight: 900;
     letter-spacing: .07em; text-transform: uppercase;
   }
   .performance-stat-value {
-    min-width: 0; color: #c7d3cc; font: 750 var(--type-small)/1.3 var(--font-ui);
+    min-width: 0; color: #c7d3cc; font: 800 var(--type-small)/1.3 var(--font-ui);
     font-variant-numeric: tabular-nums; overflow-wrap: anywhere; text-align: left;
   }
   .performance-stat-note {
@@ -4709,7 +4712,7 @@
   .performance-host-telemetry > summary {
     min-height: 35px; display: flex; align-items: center; justify-content: space-between;
     gap: 8px; padding: 8px 9px; color: var(--muted); cursor: pointer;
-    list-style: none; font-size: var(--type-small); font-weight: 850;
+    list-style: none; font-size: var(--type-small); font-weight: 900;
     letter-spacing: .07em; text-transform: uppercase; user-select: none;
   }
   .performance-host-telemetry > summary::-webkit-details-marker { display: none; }
@@ -4732,7 +4735,7 @@
   .mod-tier + .mod-tier { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line-soft); }
   .mod-tier-title {
     margin-bottom: 7px; color: var(--gold); font-size: var(--type-label);
-    font-weight: 850; letter-spacing: .08em; text-transform: uppercase;
+    font-weight: 900; letter-spacing: .08em; text-transform: uppercase;
   }
   .mod-option-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .mod-option {
@@ -4765,7 +4768,7 @@
   #pediabody { display: grid; flex: 1; grid-template-columns: minmax(180px, 1fr) 2fr; gap: 14px; min-height: 0; }
   #pedialist { min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
   #pedialist .pedia-cat {
-    margin: 10px 0 4px; color: #82968f; font-size: var(--type-small); font-weight: 850; letter-spacing: .08em;
+    margin: 10px 0 4px; color: #82968f; font-size: var(--type-small); font-weight: 900; letter-spacing: .08em;
   }
   #pedialist button {
     display: block; width: 100%; margin: 0; padding: 4px 7px; border: 0; border-radius: 6px;
@@ -4837,11 +4840,11 @@
   .tn-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; min-width: 0; }
   .tn-name { min-width: 0; color: inherit; font: 700 1.05em/1.2 Georgia, serif; overflow-wrap: anywhere; }
   .tn-when { margin-left: auto; }
-  .tn-when { flex: none; color: var(--faint); font-size: .82em; font-weight: 750; white-space: nowrap; }
+  .tn-when { flex: none; color: var(--faint); font-size: .82em; font-weight: 800; white-space: nowrap; }
   /* Studied nodes are folded to a line: late in a game they are most of the
      tree, and the room belongs to what is still to come. */
   .tnode.done { padding: 4px 10px; color: #8fc4a0; background: #12201b; border-color: #26402f; }
-  .tnode.done .tn-name { font: 650 .88em/1.25 var(--font-ui); }
+  .tnode.done .tn-name { font: 700 .88em/1.25 var(--font-ui); }
   .tnode.done .tn-when { color: #6fae84; }
   .tnode.cur { color: #e1f4f8; border-color: var(--blue); background: #12262b; box-shadow: 0 0 18px #76cde42e; }
   .tnode.cur .tn-when { color: var(--blue); }
@@ -5310,7 +5313,7 @@
     font: 500 11px/1.45 var(--font-ui); letter-spacing: 0; text-transform: none;
   }
   #hudexplain[hidden] { display: none; }
-  #hudexplain b { display: block; margin-bottom: 2px; color: var(--gold-bright); font-weight: 750; }
+  #hudexplain b { display: block; margin-bottom: 2px; color: var(--gold-bright); font-weight: 800; }
   #hudexplain small { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; }
   /* The same box under a figure, with what makes it (`drawHudStat`). */
   #hudexplain.hud-stat-box { min-width: 190px; max-width: 300px; background: #080a0bfa; font-variant-numeric: tabular-nums; }
@@ -5680,7 +5683,7 @@
   #playerhud .diplomacy-card.at-war .watch-as-link {
     border-color: #ffd9d4; color: #fff; background: #f0241a;
     box-shadow: 0 0 0 1px #0000004d, 0 0 7px #ff3b2f8c;
-    text-shadow: 0 1px 1px #0000008c; font-weight: 850;
+    text-shadow: 0 1px 1px #0000008c; font-weight: 900;
   }
   #playerhud .diplomacy-card.at-war .watch-as-link::before { content: none; }
   #playerhud .diplomacy-card.at-war .watch-as-link:hover,
@@ -5734,14 +5737,14 @@
     font-family: var(--font-ui); letter-spacing: 0;
   }
   #playerhud .diplomacy-rank { font-weight: 800; font-variant-numeric: tabular-nums; }
-  #playerhud .diplomacy-civ { font-weight: 750; }
-  #playerhud .diplomacy-leader-name { color: var(--muted); font-weight: 650; }
+  #playerhud .diplomacy-civ { font-weight: 800; }
+  #playerhud .diplomacy-leader-name { color: var(--muted); font-weight: 700; }
   /* Digits of one width, so a name is as wide on every day's version of CIVVIS
      and `RATED_PLAYER_FLOORS_OPEN` holds: 20271111 was 7px narrower than 20260808. */
   #playerhud .diplomacy-player { color: #d9e1dc; font-weight: 700; font-variant-numeric: tabular-nums; }
   /* The level and the maker over the AI's own name (`seatPlayerLines`). */
   #playerhud .player-line { display: block; line-height: 1.12; }
-  #playerhud .player-level { color: var(--muted); font-weight: 650; }
+  #playerhud .player-level { color: var(--muted); font-weight: 700; }
   #playerhud .diplomacy-civ, #playerhud .diplomacy-leader-name,
   #playerhud .diplomacy-player, #playerhud .diplomacy-elo-value,
   #playerhud .diplomacy-elo-delta-value,
@@ -5774,7 +5777,7 @@
     align-self: stretch; border-radius: 0;
   }
   #playerhud .diplomacy-odds-trend { justify-content: center; text-align: center; }
-  #playerhud .diplomacy-age .civ-age { display: block; color: #c7d3ce; font-weight: 850; }
+  #playerhud .diplomacy-age .civ-age { display: block; color: #c7d3ce; font-weight: 900; }
   #playerhud .diplomacy-age .civ-age.heroic { color: #d7b6ff; }
   #playerhud .diplomacy-age .civ-age.golden { color: var(--gold-bright); }
   #playerhud .diplomacy-age .civ-age.dark { color: #b9a3aa; }
@@ -6896,7 +6899,7 @@
     font-variant-numeric: tabular-nums;
   }
   .civtop-rate {
-    font-size: var(--type-label); font-weight: 850; letter-spacing: .02em;
+    font-size: var(--type-label); font-weight: 900; letter-spacing: .02em;
     font-variant-numeric: tabular-nums;
   }
   .civtop-meter b { color: var(--text); font-weight: 800; }
@@ -6919,10 +6922,10 @@
     flex: none; display: inline-flex; align-items: baseline; gap: 4px;
     padding: 2px 7px; border-radius: 999px; color: var(--muted);
     background: #ffffff08; border: 1px solid #ffffff0f;
-    font-size: var(--type-label); font-weight: 750; letter-spacing: .04em;
+    font-size: var(--type-label); font-weight: 800; letter-spacing: .04em;
     text-transform: uppercase; white-space: nowrap;
   }
-  .civtop-res b { color: var(--text); font-weight: 850; }
+  .civtop-res b { color: var(--text); font-weight: 900; }
   .civtop-res-strategic { color: #d9b48a; border-color: #6a4f3a80; }
   .civtop-res-luxury { color: #c9a0d8; border-color: #5c476680; }
   .civtop-era {
@@ -7058,13 +7061,13 @@
   /* This one wraps where the name above it clips: a truncated tech is still
      recognisable from its first word, and a truncated instruction is not. */
   .wt-boostwant {
-    color: var(--gold); font-size: var(--type-label); font-weight: 750;
+    color: var(--gold); font-size: var(--type-label); font-weight: 800;
     letter-spacing: .03em; line-height: 1.3;
   }
   .wt-bar { display: block; height: 4px; border-radius: 999px; background: #ffffff16; overflow: hidden; }
   .wt-bar i { display: block; height: 100%; background: var(--wt-color); }
   .wt-sub {
-    color: var(--muted); font-size: var(--type-label); font-weight: 750;
+    color: var(--muted); font-size: var(--type-label); font-weight: 800;
     letter-spacing: .04em; font-variant-numeric: tabular-nums;
   }
   /* The name is what a player is choosing; the count is how long it takes.
@@ -7190,7 +7193,7 @@
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .action-sub {
-    color: var(--muted); font-size: var(--type-label); font-weight: 750; letter-spacing: .04em;
+    color: var(--muted); font-size: var(--type-label); font-weight: 800; letter-spacing: .04em;
   }
   #actionoptions {
     display: grid; grid-auto-rows: max-content; align-content: start; gap: 4px;
@@ -7217,7 +7220,7 @@
   }
   .action-option-name small { color: var(--muted); font-weight: 700; }
   .action-option-note {
-    color: var(--muted); font-size: var(--type-label); font-weight: 750;
+    color: var(--muted); font-size: var(--type-label); font-weight: 800;
     letter-spacing: .03em; text-align: right; font-variant-numeric: tabular-nums;
   }
   .action-option-detail {
@@ -7235,7 +7238,7 @@
   .action-option.action-more-btn { background: none; border-style: dashed; }
   .action-more {
     padding: 2px 0; color: var(--muted); font-size: var(--type-label);
-    font-weight: 750; letter-spacing: .04em; text-align: center;
+    font-weight: 800; letter-spacing: .04em; text-align: center;
   }
   /* The Era Progress screen's meter: score against the two thresholds. */
   .era-meter {
@@ -7268,7 +7271,7 @@
     font-size: var(--type-label); font-weight: 800; letter-spacing: .05em;
     text-transform: uppercase; white-space: nowrap;
   }
-  .ubar-stat b { color: var(--text); font-size: var(--type-secondary); font-weight: 850;
+  .ubar-stat b { color: var(--text); font-size: var(--type-secondary); font-weight: 900;
     font-variant-numeric: tabular-nums; }
   .ubar-hp b { color: #8fd6a8; }
   .ubar-warn b { color: #e8c47b; }
@@ -7282,7 +7285,7 @@
   }
   .ubar-notes {
     margin: -3px 0 8px; color: var(--muted); font-size: var(--type-label);
-    font-weight: 750; letter-spacing: .05em; text-transform: uppercase;
+    font-weight: 800; letter-spacing: .05em; text-transform: uppercase;
   }
   /* No wider than the panel is without it, so the rail at its side stays clear. */
   .ubar-deed { width: fit-content; max-width: 328px; margin: -3px auto 8px; font-size: 12.5px; line-height: 1.45; }
@@ -8080,7 +8083,7 @@
     opacity: 0; visibility: hidden; transition: none;
   }
   #phone-name > span { display: block; white-space: nowrap; }
-  #phone-name b { display: block; margin-bottom: 6px; font: 650 30px/.95 "Iowan Old Style", "Palatino Linotype", Georgia, serif; letter-spacing: .08em; }
+  #phone-name b { display: block; margin-bottom: 6px; font: 700 30px/.95 "Iowan Old Style", "Palatino Linotype", Georgia, serif; letter-spacing: .08em; }
   #phone-name b small { font-size: .58em; letter-spacing: .025em; }
   #phone-name .tagline-note { margin-top: 3px; font-size: 11px; }
   /* Only the link takes taps. Extend the target into the space below the text. */
