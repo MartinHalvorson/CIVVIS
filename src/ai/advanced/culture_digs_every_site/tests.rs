@@ -441,7 +441,7 @@ fn the_league_digs_with_several_archaeologists() {
     bury(&mut g, &cities, 8);
     assert_eq!(ai.dig_museums_wanted(&g, 0), 3, "a Museum for three sites");
     for city in &cities[3..] {
-        (g.cities.get_mut(city).unwrap().districts).remove(&crate::name!("theater_square"));
+        (g.cities.get_mut(city).unwrap().districts).remove(crate::name!("theater_square"));
     }
     g.board_written();
     assert_eq!(
