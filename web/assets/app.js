@@ -27529,13 +27529,20 @@ function rankVictoryTracksBySoonest(tracks, contenders) {
 }
 
 // The live share of the world each civilization holds, including those
-// below the row cutoff. Leave other cities (such as city-states) neutral.
-function dominationCityBar(contenders) {
+// below the row cutoff. Leave other cities (such as city-states) neutral,
+// at the end. The largest is first as Play On starts, and that `order` is kept:
+// as cities change hands a part grows or shrinks where it is and none trade
+// places, though the rows under it are still sorted (operator, 2027-01-01:
+// "leave the ordering the same once last civ standing starts. cleaner to watch
+// that way"). A civilization met later goes after the rest.
+function dominationCityBar(contenders, order) {
   const shares = contenders.map(player => {
     const metric = victoryMetric(player, "domination");
     return {id:player.id, name:player.civ, cities:Number(metric.cities ?? player.cities), total:metric.city_total};
   }).filter(share => Number.isFinite(share.cities) && share.cities > 0)
     .sort((a, b) => b.cities - a.cities || a.id - b.id);
+  for (const share of shares) if (!order.includes(share.id)) order.push(share.id);
+  shares.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
   const held = shares.reduce((sum, share) => sum + share.cities, 0);
   const total = Math.max(held, shares[0]?.total || 0);
   if (total > held) shares.push({name:"Other", cities:total - held});
@@ -27578,7 +27585,7 @@ function playerHudOverview() {
     rankVictoryTracksBySoonest(enabledVictoryTracks, contenders);
   }
   if (playOn) enabledVictoryTracks.sort((a, b) => (b.id === "domination") - (a.id === "domination"));
-  victoryFinishOrder = frozen || (result && {key, paths:enabledVictoryTracks.map(track => track.id), rows:new Map()});
+  victoryFinishOrder = frozen || (result && {key, paths:enabledVictoryTracks.map(track => track.id), rows:new Map(), shares:[]});
   const rank = (track, contenders) => {
     const saved = track.id === "domination" ? null : frozen?.rows.get(track.id);
     if (saved) return [...contenders].sort((a, b) => (saved.get(a.id) ?? Infinity) - (saved.get(b.id) ?? Infinity));
@@ -27609,7 +27616,7 @@ function playerHudOverview() {
     return `<section class="victory-track" data-key="${track.id}"${conquest ? " data-play-on" : ""}${award} style="--track:${track.color}" aria-label="${escapeAttr(title)}">` +
       `<div class="victory-heading"${track.tip ? ` title="${escapeAttr(track.tip)}"` : ""}><b>${trackLabel(track, focusPlayer || ranked[0])}</b>` +
       `<div class="victory-subheading${track.id === "score" ? " score" : ""}">${victoryTrackerSubheading(track.id)}</div></div>` +
-      (conquest ? dominationCityBar(contenders) : "") +
+      (conquest ? dominationCityBar(contenders, victoryFinishOrder.shares) : "") +
       `<div class="victory-body">` +
       `<div class="victory-list">` + ranked.map((player, index) => {
         const metric = victoryMetric(player, track.id);

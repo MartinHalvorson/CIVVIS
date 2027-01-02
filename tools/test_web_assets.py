@@ -2755,11 +2755,22 @@ assert.deepEqual(rows(section(next, "domination")), ["2","1","0"]);
 players[1].victories.domination.progress = 66.7;
 assert.deepEqual(rows(section(playerHudOverview(), "domination")), ["1","2","0"]);
 players[1].victories.domination.progress = 0;
-assert.match(next, /flex-grow:11;--owner:green.*flex-grow:6;--owner:blue.*flex-grow:1;--owner:red/);
+// Egypt now holds the most and Rome the least, and each part of the bar over
+// the rows is still where it was when Play On started.
+const parts = html => [...section(html, "domination").matchAll(/<span data-key="(\w+)" title="[^"]*" style="flex-grow:(\d+)/g)].map(m => m[1] + ":" + m[2]);
+assert.deepEqual(parts(first), ["0:8", "1:6", "2:4", "other:2"]);
+assert.deepEqual(parts(next), ["0:1", "1:6", "2:11", "other:2"]);
 players[0].alive = false;
 const gone = playerHudOverview();
 assert.match(section(gone, "diplomatic"), /data-winner .*Rome won by Diplomacy on turn 150 · Eliminated/);
 assert.doesNotMatch(section(gone, "domination"), /Rome/);
+assert.deepEqual(parts(gone), ["1:6", "2:11", "other:3"]);
+players[0].alive = true;
+assert.deepEqual(parts(playerHudOverview()), ["0:1", "1:6", "2:11", "other:2"]);
+players.push(seat(3,"Nubia",2,1));
+assert.deepEqual(parts(playerHudOverview()), ["0:1", "1:6", "2:11", "3:2"]);
+players.pop();
+players[0].alive = false;
 state.seed++;
 state.decided = null;
 const fresh = playerHudOverview();
