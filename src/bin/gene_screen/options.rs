@@ -127,6 +127,10 @@ pub(super) fn set_process_switches(args: &[String]) {
     if present(args, "--assigned-lanes-stay") {
         let _ = ASSIGNED_LANES_STAY.set(());
     }
+    // Trial only: see `civvis::game::TRIAL_PRICE`. The measured seat is the trial seat.
+    if let Some(price) = knob(args, "--price", 0, 0..=255) {
+        civvis::game::TRIAL_PRICE.store(price as u8, std::sync::atomic::Ordering::Relaxed);
+    }
     // See `MEASURED_PACTS_OFF`.
     if present(args, "--no-measured-pacts") {
         let _ = MEASURED_PACTS_OFF.set(());
