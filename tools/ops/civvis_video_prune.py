@@ -8,11 +8,11 @@ A clean-up existed, but it skipped a game once its finished video had left the
 Desktop, and every video leaves the Desktop after its upload. So this tool
 never asks where the finished video is now. It reads the receipt.
 
-  Recordings     `films/TAG/NN.mp4` goes 72 hours after the game's video
+  Recordings     `films/TAG/NN.mp4` goes 48 hours after the game's video
                  passed its checks: a receipt `civvis-series5/receipts/
                  video-N.json` names the recording and says "verified". One
                  that no such receipt names stays, and the log says how much
-                 that is. (The operator chose the three days on 2026-12-31.)
+                 that is. (The operator chose the two days on 2027-01-01.)
   Working copies Videos of 50 MB or more, and folders of 200 or more rendered
                  pictures, under `win-clips/match` and `civvis-series5/
                  map-preview`, go after 72 idle hours, or 12 while less than
@@ -51,7 +51,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import mac_job  # noqa: E402
 
-RAW_HOURS = 72.0
+RAW_HOURS = 48.0
 IDLE_HOURS = 72.0
 LOW_SPACE_GB = 200.0
 LOW_SPACE_IDLE_HOURS = 12.0
