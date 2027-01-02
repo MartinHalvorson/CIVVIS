@@ -6283,7 +6283,7 @@ the engine again at every page it opened, and played its first turns on code not
   address and runs it (`joined`, `beta/worker.js`). Once the page is idle the whole file is fetched, as after an update
   (`keepWholeEngine`), and the code goes with it. From the third page on it is there. Only in Chromium: no other browser
   would gain by it (`keepCode`).
-- A first visit fetches nothing more. The second fetches the engine once, 4.6 MB, unless the line is slow or asks to save
+- A first visit fetches nothing more (since 2027-01-01 it may: "A first visit leaves the engine's code to the next page"). The second fetches the engine once, 4.6 MB, unless the line is slow or asks to save
   data. That costs it some processor time, about 3 s in the background class.
 - The same browser at the same build, in ms from the navigation, medians of three, before and after:
 
@@ -6819,3 +6819,209 @@ error. Slow is 4 to 5 times slower than an M5 Pro:
 - Closed: reading a bank's world from a save in place of making it. The save is 24 KB in brotli, but reading it takes
   as long: 78 ms against 90, and 192 ms of processor time against 212.
 - A part that the game has left is compiled no further.
+
+## A first visit leaves the engine's code to the next page (2027-01-01)
+
+Chrome keeps the code it compiled for a module only beside a file of its own cache ("A visit back takes up compiled code
+again" above). A first visit plays on the engine's parts, so it left none, and the second page a browser opened compiled
+all of it again. On a computer of few slow cores that is most of the wait:
+
+| | second page, turn 2 | turn 10 | turn 20 | third page, turn 2 | turn 10 | turn 20 |
+|---|---|---|---|---|---|---|
+| 4 slow cores | 3.1 s | 5.1 s | 7.2 s | 2.5 s | 3.9 s | 5.2 s |
+| 2 slow cores | 5.1 s | 8.4 s | 12.1 s | 3.8 s | 5.7 s | 8.1 s |
+
+(civvis.ai, means of four browsers told of their cores and held to them, 4 to 5 times slower than an M5 Pro.)
+
+**The change.** Where the line brings the whole engine in time it comes in place of all the parts after the first (`STRAIGHT`
+in `beta/worker.js`), or of those after the second (`MEANWHILE`). Between two turns the memory of the engine that runs is
+copied into it, 45 MB in 4 ms (50 on a slow computer), and the world goes on from there. It is the very file the next page
+opens, so its code is there. It is 4.7 MB as it is sent. The later parts are 3.6, and the second page fetched the whole as
+well: a visit of one page takes 1.1 to 1.5 MB more, one of two pages 3.2 to 3.6 less.
+
+- In time means: before the world has played what it can on the parts that are in. That depends on the computer, and how
+  long it took to compile the first part's first stage tells it apart: 6 ms on an M5 Pro, 65 with 4 slow cores, 135 with 2.
+  The whole engine may take thirty times that, or 0.3 s. By the pace of the first part that is from about 200 Mbit/s on a fast
+  computer, 25 with 4 slow cores and 12 with 2. Up to 0.6 s (from about 75) the second part is played on meanwhile.
+- Everything else is as it was: on a slower line, for a visitor who saves data, where the first part was in the cache
+  and tells nothing of the line, and in Safari and Firefox, which keep no such code. (For a browser that holds an older
+  engine see the next section.)
+- The engine must be this build's, or it would make nonsense of the memory, and its address answers with the newest build's
+  whatever version is asked for. So its SHA-256 is held against its address first. If it is another, or does not come, the
+  parts are fetched as before.
+- Its code is made ahead as that of the parts is ("code made aside"), but not by calling its functions one by one: with one
+  more table it would be another module than the file. The helper thread gets a copy of the world and plays its next turn on
+  it, and that is thrown away. Without it the first visit's tenth turn came 76 ± 14 ms later on a fast computer; with it there
+  is no difference. Two turns did no better than one.
+
+First visits in pairs, new less old, in ms, mean and its standard error:
+
+| | pairs | turn 10 | turn 20 | turn 30 | turn 50 |
+|---|---|---|---|---|---|
+| 4 slow cores, a fast line | 16 | +78 ± 94 | -142 ± 136 | -320 ± 181 | -677 ± 246 |
+| 4 slow cores, 25 Mbit/s | 10 | -348 ± 210 | +75 ± 237 | -251 ± 367 | -163 ± 473 |
+| 2 slow cores, a fast line | 12 | -633 ± 284 | -177 ± 359 | -153 ± 322 | -142 ± 332 |
+| 2 slow cores, 25 Mbit/s | 8 | -1,143 ± 458 | -798 ± 325 | -670 ± 323 | -551 ± 414 |
+| 18 cores, a fast line | 14 | +8 ± 7 | -12 ± 13 | -24 ± 23 | -48 ± 47 |
+| 18 cores, 100 Mbit/s | 14 | +1 ± 11 | -40 ± 17 | +15 ± 26 | +41 ± 45 |
+
+The page after it, medians, before and after:
+
+| | rounds | turn 2 | turn 10 | turn 20 | turn 50 |
+|---|---|---|---|---|---|
+| 4 slow cores | 5 | 2.70 → 2.17 s | 4.21 → 3.31 s | 5.95 → 4.39 s | 12.5 → 9.4 s |
+| 2 slow cores | 4 | 4.54 → 3.66 s | 7.60 → 5.36 s | 11.5 → 7.4 s | 23.0 → 16.8 s |
+| 18 cores, 100 Mbit/s | 3 | 0.61 → 0.45 s | 0.84 → 0.65 s | 1.09 → 0.83 s | 1.86 → 1.53 s |
+
+- The same game: the whole `/state` of a page at turns 80 and 151 is, part by part, that of a new engine which plays the same
+  seed from its start (`visits/wokengame.py` of the rig).
+- Tried first: all the parts as before, joined to the whole engine on the first visit, and the file fetched once more when the
+  page is idle. With 4 slow cores it did as well, with 2 it cost the first visit 1.1 ± 0.3 s at turn 20: the joined engine came
+  after turn 10, and the code made until then was made for nothing. It fetches 3.5 MB more, too.
+- Closed: the whole engine behind the second part on every line. At 20 Mbit/s a fast computer waits for it: turn 20 0.7 s
+  later, turn 30 1.3 s. At 50 turn 50 comes 0.2 s later.
+- Closed: up to 0.5 s without the second part. At 100 Mbit/s a fast computer's turn 20 comes 0.16 s later.
+- Chrome keeps no code for a file a page put in Cache Storage itself, of its own making or as it was fetched: a second visit
+  optimised the same 424 functions as one without, against 144 where the file lies in the HTTP cache.
+
+## A visit after an update leaves the engine's code too (2027-01-01)
+
+A browser that was on the site before an update makes the new engine out of the one it holds: small differences, one for
+each part. Like a first visit before the section above, it played on the parts and left no code, and as the site is
+published several times a day, that is the visit of most who come back. The page after it compiled everything again.
+
+**The change.** Beside the differences for the parts the site has one that makes the whole new engine of the old one
+(`ENGINE_DELTAS` in `beta/shim.js`, in use before for other pages). Now it comes in place of those for the later parts, by the
+rule of the section above (`renewed` in `beta/worker.js`). It is also less to send: 363 KB, where the later parts' are 496.
+
+- The engine's own file is fetched when the page is idle, as it was before this. Chrome keeps the code beside that file, so
+  the worker hands over its code once the file is there.
+- A browser whose engine is some days old gets a difference for the first part alone, and then this build's own parts, as
+  before. Tried: the whole engine in place of those. None of seven visits with 4 slow cores took it, for by the pace of so
+  small a first file it seemed to take seconds.
+- The new engine's SHA-256 is held against its address here too. If the difference is another build's (the site was
+  published anew since the page was opened), or does not come, the parts are fetched as before.
+- Where the first difference was in the browser's cache it tells nothing of the line, and the parts are taken.
+- The world goes over to the whole engine as late as it can: when it asks for a turn the first part was not made for, or 2 s
+  after the new engine's code is ready (`WARM`). Tried first: as soon as that was ready, which was at the sixth turn. By then the
+  browser has optimised the code the world runs on, and another engine begins anew with code made in haste: turns 6 to 10
+  took half as long again on a fast computer (83 → 125 ms), and with 4 slow cores turn 10 came 0.76 ± 0.13 s later.
+
+Visits to the build before, then twice to this one, by turns with the page as it was, a fast line. Medians, and in brackets
+the new less the old in pairs, mean and its standard error:
+
+| | rounds | turn 2 | turn 10 | turn 20 | turn 30 |
+|---|---|---|---|---|---|
+| The page after it, 4 slow cores | 7 | 2.88 → 2.19 s (-0.41 ± 0.17) | 4.26 → 3.24 s (-0.74 ± 0.25) | 5.99 → 4.33 s (-1.38 ± 0.39) | 7.96 → 5.67 s (-1.82 ± 0.52) |
+| The page after it, 2 slow cores | 6 | 4.64 → 3.99 s (-0.63 ± 0.18) | 7.23 → 5.80 s (-1.38 ± 0.31) | 10.7 → 8.2 s (-2.44 ± 0.52) | 14.5 → 11.2 s (-2.93 ± 0.82) |
+| The page after it, 18 cores | 9 | 0.59 → 0.50 s (-0.11 ± 0.02) | 0.95 → 0.83 s (-0.13 ± 0.03) | 1.28 → 1.17 s (-0.17 ± 0.06) | 1.61 → 1.50 s (-0.21 ± 0.08) |
+| The visit itself, 4 slow cores | 15 | 3.12 → 3.05 s (-0.13 ± 0.10) | 4.58 → 4.45 s (-0.20 ± 0.11) | 6.95 → 7.0 s (-0.04 ± 0.12) | 9.12 → 9.03 s (-0.14 ± 0.15) |
+| The visit itself, 2 slow cores | 12 | 4.96 → 5.01 s (+0.12 ± 0.12) | 9.56 → 9.57 s (+0.12 ± 0.26) | 14.09 → 14.87 s (+0.43 ± 0.34) | 17.97 → 18.84 s (+0.58 ± 0.34) |
+| The visit itself, 18 cores | 18 | 0.45 → 0.45 s (-0.01 ± 0.01) | 0.65 → 0.65 s (+0.00 ± 0.02) | 0.93 → 0.95 s (+0.01 ± 0.02) | 1.22 → 1.23 s (+0.01 ± 0.02) |
+
+- With 2 slow cores the visit itself leans later after turn 10. Probably the new engine's code is made anew there with no core
+  to spare for it; that was not measured. The page after it gains five times as much.
+- The same game: the whole `/state` of an update visit at turns 116 and 172 is, in all its 83 parts, that of a new engine which
+  plays the same seed from its start.
+- Closed: the second part played on while the whole is waited for. Turn 10 came 85 ± 19 ms later on a fast computer.
+- Closed: this late change on first visits too. With 4 slow cores turn 10 came 0.23 ± 0.13 s sooner and turn 30 0.33 ± 0.16 later.
+- Closed: three turns played on the copy of the world in place of one. No difference at turns 10 and 20.
+
+## Coming from another page of the site is no slower than coming straight (2027-01-01)
+
+The site's other pages fetch the engine's parts ahead for a visitor who goes on to the simulator (`ENGINE_PREFETCH` in
+`beta/cache_bust.py`). With all of them in the browser's cache the simulator joined them to the whole engine before it did
+anything, and had it make a world of its own. So a visitor who came from `/home/` waited longer for the first turn than one
+who had nothing and came straight:
+
+| civvis.ai/test, over the real line | first turn | turn 2 | turn 10 |
+|---|---|---|---|
+| 4 slow cores, straight | 2.2-2.6 s | 3.1-3.4 s | 5.0-5.2 s |
+| 4 slow cores, from `/home/` | 3.4-4.0 s | 3.9-4.6 s | 5.2-6.2 s |
+| 18 cores, straight | 0.40-0.73 s | 0.63-0.86 s | 0.84-1.06 s |
+| 18 cores, from `/home/` | 0.62-0.92 s | 0.71-1.00 s | 0.92-1.22 s |
+
+**The change.** Such a visit opens as a first one does: on a world of the build's bank, and on the first part, which comes out
+of the cache. Behind it the whole engine is put together of the parts (`near` and `putTogether` in `beta/worker.js`), and the
+world goes over to it as late as it can, as on a visit after an update.
+
+- Who it is for: the page that fetches the parts notes that no simulator has been opened with them (`ahead`, read as
+  `ENGINE_AHEAD` in `beta/shim.js`), and the first simulator to open takes the note off. So a visitor who comes back still gets
+  a world of their own every time, and not one of the bank's.
+- If a part has gone from the cache, or the engine put together is not this build's by its SHA-256, the parts are used as on
+  a first visit. Firefox keeps no code of an engine for the next page, so there the world plays on the parts throughout.
+- A computer that runs two threads at most has none to put the engine together on. There the whole is put together first, and
+  the world's picture is the only thing that comes before it.
+- Moneyball is as it was: it copies the whole engine before it shows its first figure. So is Safari, which fetches nothing ahead.
+
+From `/home/` to the simulator, by turns with the site as it was, a fast line. Medians, and in brackets the new less the old
+in pairs, mean and its standard error:
+
+| | rounds | first turn | turn 2 | turn 10 | turn 20 |
+|---|---|---|---|---|---|
+| 18 cores | 5 | 0.55 → 0.24 s (-0.30 ± 0.01) | 0.62 → 0.35 s (-0.27 ± 0.01) | 0.81 → 0.53 s (-0.27 ± 0.02) | 1.01 → 0.83 s (-0.19 ± 0.02) |
+| 4 slow cores | 7 | 3.78 → 1.83 s (-1.84 ± 0.11) | 4.37 → 2.61 s (-1.58 ± 0.12) | 5.67 → 3.87 s (-1.69 ± 0.16) | 7.43 → 6.47 s (-0.93 ± 0.24) |
+| 2 slow cores | 6 | 5.24 → 2.70 s (-2.54 ± 0.16) | 6.12 → 5.42 s (-0.60 ± 0.08) | 8.86 → 8.41 s (-0.20 ± 0.11) | 12.5 → 11.9 s (-0.25 ± 0.33) |
+
+- The simulator's other pages, 4 slow cores, medians of three: the world is there after 1.6 s in place of 2.5 to 2.7 (`/debugger`,
+  `/doctor-strange`, `/edge-of-tomorrow`, `/at-worlds-end`), 1.4 in place of 2.5 (`/moneyball`) and 1.6 in place of 3.5
+  (`/three-fronts`).
+- With 2 slow cores the first part came first in the trial, too: turn 2 after 4.1 s and not 5.4, and turn 20 after 13.5 s and
+  not 11.9. The browser makes and optimises the code of two engines then, and the world is 1.1 to 1.5 s behind what it was from
+  turn 20 on.
+- With 4 slow cores the whole put together first did worse than the first part: turn 2 after 3.3 s and turn 10 after 4.8.
+- The page after that visit: 0.05 ± 0.02 s later on a fast computer, 0.10 ± 0.09 at turn 10 with 4 slow cores. What makes a
+  world was called in the first part there, and so its code is not among what the browser keeps. A visit of more than 8 s leaves
+  the next page a world already made.
+- The same game: the whole `/state` of such a visit at turns 144 and 173 is, in all its 83 parts, that of a new engine which plays
+  the same seed from its start (but for the countdown to the next game, where the page's had ended).
+
+## And finds the first picture's files there too (2027-01-01)
+
+A visitor who came from another page of the site had the engine in the browser's cache and still waited for what the simulator
+draws its first picture with: the 14 scripts its page names (0.47 MB) and the opening world (0.12 MB). The site's other pages
+fetch those ahead now as well, before the engine (`ENGINE_PREFETCH` in `beta/cache_bust.py`). Which world it is, is drawn by lot
+there as it was in the simulator, and noted for it (`civvis-world-ahead`). The simulator that opens on it takes the note off.
+
+From `/home/` to the simulator at 10 Mbit/s and 40 ms, medians, and in brackets the new less the old in pairs, mean and its
+standard error:
+
+| | rounds | first turn | turn 2 | turn 10 |
+|---|---|---|---|---|
+| 18 cores, 9 s on `/home/` | 8 | 0.72 → 0.27 s (-0.45 ± 0.00) | 0.81 → 0.36 s (-0.45 ± 0.01) | 0.99 → 0.55 s (-0.44 ± 0.01) |
+| 18 cores, 2.2 s on `/home/` | 7 | 0.88 → 0.26 s (-0.64 ± 0.02) | 0.96 → 0.36 s (-0.63 ± 0.02) | 1.26 → 0.57 s (-0.69 ± 0.01) |
+| 4 slow cores, 8 s on `/home/` | 6 | 2.00 → 1.75 s (-0.28 ± 0.07) | 2.69 → 2.55 s (-0.18 ± 0.12) | 4.07 → 3.93 s (-0.11 ± 0.10) |
+| 2 slow cores, 8 s on `/home/` | 5 | 2.63 → 2.52 s (-0.17 ± 0.11) | 5.98 → 6.08 s (+0.10 ± 0.25) | 9.36 → 9.45 s (+0.21 ± 0.33) |
+
+- The first row was measured with all eight worlds of the bank fetched, before the one was drawn by lot. Two rounds with the
+  change as it is gave the same.
+- With 2 slow cores the computer and not the line is what the visitor waits for, and the differences are within the error.
+- It costs a visitor who never goes on to the simulator 0.6 MB, on top of the engine's 5.5. Nothing is fetched on a line that
+  asks to save data or calls itself 2G or 3G, as before.
+- A browser that has the engine is sent the scripts only. Most builds change one of them and not the engine, and what has not
+  changed comes from its cache. It opens on a world of its own, as it did.
+
+## Two slow cores: fewer pictures of a turning world, sooner turns (2027-01-01)
+
+From about turn 20 on the engine is what a slow computer waits for. On one of two cores that are 4 to 5 times slower than an
+M5 Pro it has to share them with everything else. Processor time from turn 60 to turn 100 of a first visit, in an M5 Pro's
+milliseconds, medians of two: the engine 2,785, the page 1,607, the browser's graphics process with its compositors 2,202, the
+compilers 1,145.
+
+A picture of a world that turns by itself costs all of them but the engine and the compilers. The page drew 47 a second there,
+and 35 of them reached the screen, one in ten more than 50 ms after the last. Now a lean page on a computer that runs two
+threads at most draws such a world at every second refresh of a 60 Hz screen (`WATCH_TWO_THREADS_MS` in `web/assets/app.js`).
+
+| 2 slow cores, one world | as it was | now | difference in pairs |
+|---|---|---|---|
+| turn 10 (8 openings) | 8.9 s | 8.6 s | -0.3 ± 0.5 s |
+| turn 60 (6 games) | 32.3 s | 30.4 s | -2.4 ± 1.8 s |
+| turn 80 | 45.2 s | 41.7 s | -3.6 ± 1.8 s |
+| turn 100 | 59.3 s | 53.7 s | -5.5 ± 1.9 s |
+| pictures on the screen | 35 a second | 28 a second | |
+
+- A hand on the camera, a unit that is followed and a flight get every refresh, as before. So does every computer of more
+  threads, and one of two that is quick enough not to be lean.
+- With four such cores the screen shows 52 pictures a second, and every second refresh would show 29. Turn 100 would come 2.6 ±
+  1.2 s sooner of 36. That is not worth it: the engine has a core to itself there.
+- A world that does not turn at all would bring turn 100 sooner by 4.3 ± 1.9 s with two cores and by 3.0 ± 1.0 with four.

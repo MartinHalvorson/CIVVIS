@@ -180,6 +180,11 @@ From that turn on a unit that stays where it is gets no order to skip its turn o
 stand guard either. The end of a rival's turn uses up all moves at once, and in a real
 late game each order took Civ VI about 10 ms on a fast Mac.
 
+A soldier with nothing to do rests ten turns at its post before it walks to the next
+one (`idle-patrols-rest`, on for the rivals of a Single Player game only). Walking on
+every turn, such patrols were a third of all walks from turn 80 on, nearly all with no
+enemy in sight, and each walk is an order that Civ VI carries out in a draw of its own.
+
 While the city-states and barbarians play after the last rival, the first rivals
 already plan the next turn, on a board read for it (`BETWEEN`). A rival with an enemy or
 barbarian within 8 tiles does not: those move first, and in simulated late turns half of
@@ -191,11 +196,45 @@ while another rival's orders are carried out (`renew`). One that somebody's move
 broken by then is taken back and made again on a new board, so that nobody waits for it
 in its own turn. Each rival is checked at most twice in the turn of another.
 
+The plan of the rival that comes next is looked at ahead of all others, as soon as the
+orders of the one before it are done. If it is broken or missing, that turn is not given back
+before the new board is read (`following` and `holds`, at most two seconds, and 0.3 s if the
+core does not come to rest). From there on the core is at work, no board can be read, and
+the rival would begin to think only in its own turn.
+
+In your turn a plan made before it opened is looked at once: an emergency begins as a turn
+does. When every rival has its plan, one is looked at every half second, each at most every
+five seconds, and after each new plan twice as long after it (`recheck`), since what you do
+breaks plans as well. Such a look goes on over several draws and keeps no unit of the game's from
+one to the next, for it can be gone by then.
+
+How long the planner works in a draw while another rival's orders are carried out depends on
+the computer (`gap`). The interface's scripts and the core share one lock, and the core needs it
+for every order. Beside 0, 6, 12, 20 and 30 ms of scripts in each draw an order took a fast
+Mac 12, 17, 23, 31 and 46 ms, while the length of a draw alone made no difference. So it is
+4 ms beside orders, 10 if the next rival has no plan yet, and 18 while the core only opens the
+next turn. A computer that draws fewer than 50 times a second needs 50 ms for an order and 7 s
+for a plan. There it is 18 ms beside orders and between turns, and while no order waits in an open
+turn and the map stands still nine tenths of a draw without work, up to 36 ms. Only draws without work say how long that is: where a
+draw waits for the graphics side, work in it does not show.
+
 The work must not show in your own turn. The scheduler first measures how long a
 draw takes without it, then works 1.5 to 10 ms in a draw and less as soon as draws
-get slower or come late (`allowance`). Below 45 draws a second it may use up to half
-of a draw, as long as the draws do not get longer. It waits half a second after your turn opens,
-works at most 4 ms while the map moves, and does nothing while the game is busy. The
+get slower or come late (`allowance`). Below 45 draws a second a draw mostly waits for the
+graphics side, which has a thread of its own. On a processor 4.5 times as slow a draw took
+39 ms with 24 ms of work in every one of them, and 36 to 39 with none. So there the planner begins
+with a sixth of a draw and takes half as much again, up to 24 ms and three fifths of a draw,
+until draws first take longer with it. Draws that get slower are not always its fault: that
+processor went from 12 to 22 ms a draw and back every few seconds by itself. So the planner stops
+for twelve draws first. If they are as slow without it, that is the new pace, and only if they
+are not does its share shrink. It grows only after a stretch that used what it had: after a turn
+with nothing to plan, a share nobody had tried made the next draws late. If draws get quicker with work than without, that is the new pace
+as well: some processors clock up once they have some (22 ms a draw without any, 11 with 8 ms).
+A line `CIVVIS_SOLO early` in an automated game's log says what each of your turns was good for.
+The game core's own thread is no help: while a script runs there, the picture waits for the
+lock as well (30 ms of work made a draw of 40). The planner waits half a second after your turn opens,
+and does nothing while the game is busy. It works on while the map moves: all of this was measured
+with a map that was panned through the whole turn. The
 planner's memory grows only in a rival's turn, since that takes up to 45 ms at once. A
 rival whose planner fails at this three times plans only in its own turn again.
 
@@ -282,10 +321,10 @@ makes of each mode:
   society it has met. Domination prefers the Sanguine Pact, Culture and
   Religion prefer the Voidsingers, Science prefers the Hermetic Order from the
   Medieval Era on, and otherwise the Owls of Minerva come first. It promotes
-  through all usable phases (`CivvisK.leadSociety`), builds Vampire Castles on
-  high-yield safe tiles, and uses Cultists' `UNITCOMMAND_SPREAD_DISSENT`
-  (`CivvisK.leadSocietyUnits`). Another player's Vampire counts as an
-  ordinary soldier.
+  through all usable phases (`CivvisK.leadSociety`) and builds Vampire Castles on
+  high-yield safe tiles (`CivvisK.leadSocietyUnits`). It buys no Cultists, so the
+  Voidsingers' third phase, which brings only them, gets no title. Another
+  player's Vampire counts as an ordinary soldier.
 * **Heroes & Legends.** It claims one Hero at a time through a city's Devotion
   project, the one worth most to it if the price is right. A rival that never had
   one and knows of none still free may have its Monument tell of one first
@@ -302,6 +341,9 @@ makes of each mode:
   Heroes, Great People, Settlers, and Corps/Armies. Policy fallback under
   Dramatic Ages (`fillPolicies`) respects `CivvisPolicy.isAvailable` and
   prioritizes lane-matched Golden Age Wildcard policies in open Wildcard slots.
+  The planner does not know these cards. In the Steam mod one of them gets a
+  Wildcard slot beside the planner's deck while it is on offer, and the board
+  counts that slot out (`CivvisSolo.golden`).
 
 This was read from the game's files and is tested on small models of its rules.
 A game with each mode inside Civ VI is still to be played
@@ -407,6 +449,13 @@ got. For version 19 one of 3,212 inputs differed.
    both coordinates and any empty frames. The companion release checks each
    unpacked platform worker against these results. A different destination
    on a single replan fails the check even if every order count matches.
+   Each seat starts in a fresh Wasm instance of the same compiled module.
+   The receipt's `memory_bytes` measures the linear memory reached by that
+   seat across all its frames. Resetting a worker clears its game state but
+   leaves the previous game's memory allocated. The 16 MiB warning marks
+   where an ordinary Lua array can double. It excludes the assault, which
+   already crosses that boundary. For actual Lua memory, include the extra
+   space reserved for growth and the host's table allocation policy.
    These are recorded boards. The next observation comes from the recording,
    so a matched attack order alone cannot prove that Civ VI took the city.
 3. Load the actual generated pages in Lua 5.1. Replay identical requests and
@@ -466,6 +515,16 @@ integers, no bit operators and no `goto`. These rules keep the result fast:
   8,000 results. There a seat keeps an ordinary table, whose pages beyond 192
   read as zero without being filled. A missing word outside that seat's
   memory still reads as `nil`.
+* On a reload, `foresee` reserves tables only for living rivals. A defeated
+  rival keeps its place in the lineup and its assigned strategy. If liberated,
+  it gets its engine on its first turn back. At 400 pages, this avoids
+  reserving 100 MiB of Lua words for each defeated rival on a host that
+  supports exact allocation. A rival defeated during play retains its
+  existing engine until reload.
+* The board reader caches each JSON key's position separately for every
+  struct. A row of 2,048 positions takes 2 KiB. Each position fits in one
+  byte, with zero for an unexamined key and 255 for an unknown one. The
+  ordinary JSON reader handles structs that declare 255 or more fields.
 * When a table needs a larger array, Lua counts and moves all of it on a write:
   5 to 60 ms on a fast Mac, in one go. It takes a larger one only when every word in
   front of its end has a value; until then it counts again and again. So `M.grow`

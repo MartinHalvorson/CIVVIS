@@ -465,3 +465,80 @@ fn large_nobarb_embargoes_unlocated_runaway_despite_unrelated_war_and_reachable_
         "frozen rival preserves pre-fix embargo gate"
     );
 }
+
+#[test]
+fn religion_keeps_access_to_a_holdout_when_an_embargo_would_cut_nothing() {
+    let mut g = Game::new_full(3, 48, 24, 370_109, 250, 0, false);
+    g.units.clear();
+    let home = g.found_city_for(0, (4, 10), None);
+    let rival = g.found_city_for(1, (28, 10), None);
+    g.found_city_for(2, (16, 10), None);
+    g.record_contact(0, 1);
+    g.record_contact(0, 2);
+    g.at_war.clear();
+    g.current = 0;
+    g.turn = 112;
+    let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
+    stats.entry(0).or_default().domestic_tourists = Some(100);
+    stats.entry(1).or_default().foreign_tourists = Some(85);
+    g.players[0].religion = Some("Buddhism".into());
+    g.players[0].civics.insert(crate::name!("early_empire"));
+    g.players[1].civics.insert(crate::name!("early_empire"));
+    g.victory_conditions.religious = true;
+    Arc::make_mut(&mut g.observed_majority_religion).insert(1, "Protestantism".into());
+    let unit = g.spawn_test_unit("apostle", 0, (3, 8));
+    let apostle = g.units.get_mut(&unit).unwrap();
+    apostle.religion = Some("Buddhism".into());
+    apostle.charges = 2;
+    g.board_written();
+    let ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    assert_eq!(ai.culture_embargo_target(&g, 0), Some(1), "no host tally");
+    let tally = |g: &mut Game, converted| {
+        Arc::make_mut(&mut g.observed_public_empire_stats)
+            .entry(0)
+            .or_default()
+            .religious_conversion = Some([converted, 3]);
+    };
+    tally(&mut g, 1);
+    assert_eq!(ai.culture_embargo_target(&g, 0), Some(1), "early campaign");
+    tally(&mut g, 2);
+    assert_eq!(ai.culture_embargo_target(&g, 0), None);
+    g.players[1].open_borders_until.insert(0, g.turn + 10);
+    assert_eq!(ai.culture_embargo_target(&g, 0), None, "reverse grant");
+    g.players[0].open_borders_until.insert(1, g.turn + 10);
+    assert_eq!(ai.culture_embargo_target(&g, 0), Some(1));
+    g.players[0].open_borders_until.clear();
+    for (owner, origin, dest) in [(1, rival, home), (0, home, rival)] {
+        g.routes.push(crate::game::TradeRoute {
+            origin,
+            dest,
+            owner,
+            ends: g.turn + 3,
+        });
+        assert_eq!(ai.culture_embargo_target(&g, 0), Some(1));
+        g.routes.clear();
+    }
+    let band = g.spawn_test_unit("rock_band", 1, (5, 10));
+    assert_eq!(ai.culture_embargo_target(&g, 0), Some(1), "visible band");
+    g.remove_unit(band);
+    assert_eq!(ai.culture_embargo_target(&g, 0), None);
+    let mut unknown = g.clone();
+    Arc::make_mut(&mut unknown.observed_majority_religion).remove(&1);
+    assert_eq!(ai.culture_embargo_target(&unknown, 0), Some(1));
+    let mut disabled = g.clone();
+    disabled.victory_conditions.religious = false;
+    assert_eq!(ai.culture_embargo_target(&disabled, 0), Some(1));
+    assert_eq!(
+        AdvancedAi::targeting(VictoryTarget::Science).culture_embargo_target(&g, 0),
+        Some(1)
+    );
+    g.units.get_mut(&unit).unwrap().charges = 0;
+    assert_eq!(ai.culture_embargo_target(&g, 0), Some(1));
+    g.units.get_mut(&unit).unwrap().charges = 2;
+    Arc::make_mut(&mut g.observed_majority_religion).insert(1, "Buddhism".into());
+    assert_eq!(
+        ai.culture_embargo_target(&g, 0),
+        Some(1),
+        "already converted"
+    );
+}

@@ -2085,6 +2085,32 @@ ground. One with 2 Movement shows only that the step took both.
 step, so they cannot drift apart. The Settler's long-walk estimate
 (`Game::step_cost`) still charges the river at a city's edge.
 
+### Going aboard or ashore (2027-01-01)
+
+The host first cuts the Movement a unit has left to its full Movement on the other
+side, and charges the step after that. CIVVIS left out the cut for every unit that
+crosses for free, so a Norwegian Builder with 6 Movement at sea was expected to
+land on Woods with 2 left and build there the same turn. In the game it has none.
+
+Recorded crossings in 140 games, each the last step of a walk over water or a
+single step onto it:
+
+| Who | Crossings | Right before | Right now |
+|---|---:|---:|---:|
+| Norway lands | 90 | 68 | 90 |
+| Norway boards | 29 | 27 | 29 |
+| Phoenicia's Settlers land | 8 | 8 | 8 |
+| Phoenicia's Settlers board | 6 | 6 | 6 |
+
+Phoenicia's Settlers are not cut: they land with the 2 extra they have at sea.
+The others who cross for free (Redcoats, Indonesia's religious units, the
+Amphibious promotion) have too few recorded crossings to tell, and are as before.
+
+Not in the simulator: a bonus tied to the tile a unit leaves seems to count in the
+cut. The Maori keep the 2 they have at sea when they land (77 of 84 that way, 41 of
+84 as CIVVIS has it), and Vietnam's units the 2 or 1 of the Woods they board from
+(63 of 63, and 57 of 63).
+
 ## What a unit brings against a city (2026-12-23)
 
 `PreviewCombat` has 158 previews of our units attacking a rival's city in the
@@ -7837,6 +7863,32 @@ The code is `Tile::still_walked` and `Tile::change_hands`.
 
 🟡 On a live board every sunk tile is taken for one that has not changed hands,
 because the host does not say.
+
+### What it costs to step between sunk land and open coast (2027-01-01)
+
+The host charged one Movement on all 132 observed steps where a unit
+embarked or disembarked between two Coast tiles. The walked tile was
+submerged. The other was ordinary Coast. CIVVIS priced the same steps
+on the boards rebuilt from the frames just before each move.
+
+| Direction | Steps | Host charged 1 | Direct step priced at 1 | Route search priced at 1 |
+|---|---:|---:|---:|---:|
+| Leaving sunk land | 106 | 106 | 79 | 0 |
+| Landing on sunk land | 26 | 26 | 20 | 14 |
+
+The other prices were 3. Both calculations returned 3 on all 32 steps
+where neither tile had an owner. For example, on turn 191 of
+`civvis-t12-20261214T233129Z`, frames 0 and 1, Musketman 6815767 went
+from (67, 17) to (68, 17) with 2 Movement and had 1 left.
+
+The steps came from 44 of 237 sampled games at ledger `cf27fd607a6b`.
+Each had one matching `host_move` between consecutive frames of a turn,
+visible tiles with unchanged ownership and terrain, no promotion or
+delayed departure, unchanged attacks and Movement left after the step.
+The two prices at `da4f71ebb0` still differed on 69 of the 108 steps
+where the rebuilt starting Movement also matched the host. This leaves
+the shore surcharge on these tiles open. Ordinary landings need their
+own check.
 
 ### A coast that comes late (2026-12-26)
 

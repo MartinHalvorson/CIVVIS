@@ -21,6 +21,8 @@ use std::sync::OnceLock;
 
 mod in_reach;
 mod kept_ground;
+mod ranking;
+use ranking::select_top_k_mask;
 
 struct CitizenNames {
     encampment: Name,
@@ -305,6 +307,15 @@ enum CitizenSlot {
     Specialist(Name, u16),
 }
 
+/// Jobs in an earlier tier take precedence over any score in a later tier.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum JobTier {
+    Food,
+    Usable,
+    Specialist,
+    Barren,
+}
+
 const JOB_SELECTED: u8 = 1 << 0;
 const JOB_LOCKED: u8 = 1 << 1;
 const JOB_ACTIVE_FARM: u8 = 1 << 2;
@@ -314,7 +325,7 @@ struct CitizenJob {
     yields: Yields,
     value: f64,
     slot: CitizenSlot,
-    fallback_tier: u8,
+    fallback_tier: JobTier,
     flags: u8,
 }
 
@@ -367,8 +378,6 @@ thread_local! {
     static CITIZEN_CANDS: RefCell<Vec<CitizenJob>> = const { RefCell::new(Vec::new()) };
     static CITIZEN_WORK_TILES: RefCell<Vec<kept_ground::WorkTile>> =
         const { RefCell::new(Vec::new()) };
-    static CITIZEN_YIELD_TILE_IDX: RefCell<Vec<(Pos, u32)>> = const { RefCell::new(Vec::new()) };
-    static CITIZEN_YIELD_SPEC_IDX: RefCell<Vec<(Name, u32)>> = const { RefCell::new(Vec::new()) };
     static CITIZEN_SPEC_DISTRICTS: RefCell<Vec<(Name, Yields)>> = const { RefCell::new(Vec::new()) };
     static CITIZEN_SPEC_JOBS: RefCell<Vec<(Name, Yields)>> = const { RefCell::new(Vec::new()) };
 }
@@ -1395,7 +1404,6 @@ impl Game {
         let city = &self.cities[&cid];
         let trace_policy_reads = self.query_memo.policy_reads_on.get();
         let names = citizen_names();
-        let farm_name = names.farm;
         let tables = super::worked_yield_tables(&self.rules);
         let has_tile_adj = !self.observed_tile_yield_adjustments.is_empty();
         let mut kept_yields = self.memo.tile_yields.entries();
@@ -1420,11 +1428,6 @@ impl Game {
                 )
             }
         };
-
-        const FOOD_TILE_TIER: u8 = 0;
-        const USABLE_TILE_TIER: u8 = 1;
-        const SPECIALIST_TIER: u8 = 2;
-        const BARREN_TILE_TIER: u8 = 3;
 
         // A zero food weight means food is a constraint, not an objective.
         // The Settler budget uses that state: rank every usable job by its
@@ -1459,11 +1462,11 @@ impl Game {
                         tile.yields
                     };
                     let fallback_tier = if growth_supported && ys.food > 0.0 {
-                        FOOD_TILE_TIER
+                        JobTier::Food
                     } else if ys.total() > 0.0 {
-                        USABLE_TILE_TIER
+                        JobTier::Usable
                     } else {
-                        BARREN_TILE_TIER
+                        JobTier::Barren
                     };
                     cands.push(CitizenJob {
                         yields: ys,
@@ -1491,7 +1494,7 @@ impl Game {
                                 yields,
                                 value: Self::citizen_value(yields, weights),
                                 slot: CitizenSlot::Specialist(district, index as u16),
-                                fallback_tier: SPECIALIST_TIER,
+                                fallback_tier: JobTier::Specialist,
                                 flags: 0,
                             });
                         }
@@ -1504,35 +1507,19 @@ impl Game {
                 return (0, materialize_plan.then(|| (Vec::new(), Vec::new())));
             }
             if !trace_policy_reads && workers == cands.len() {
-                if !materialize_plan && tiles_already_sorted {
-                    for job in cands.iter() {
-                        ys_out.add(job.yields);
-                        if farm_food != 0.0 && job.is_active_farm() {
-                            ys_out.food += farm_food;
-                        }
-                    }
-                    return (cands.len(), None);
-                }
                 return emit_selected_citizen_jobs(
                     &cands,
-                    true,
+                    Selected::First(workers),
                     materialize_plan,
-                    has_specialists,
-                    farm_name,
                     farm_food,
                     ys_out,
                 );
             }
             // A citizen the seat placed by hand is seated before anyone else and
             // is never moved by the passes below. Without locks the first
-            // `workers` jobs under `cmp_citizen_job` are taken, which is a
-            // strict total order (unique `CitizenJobKey`). When `cands.len() <= 64`
-            // and no locks exist, select the top `workers` indices into a `u64`
-            // bitmask without permuting `cands`: whenever tiles were already in
-            // ascending `Pos` order (the common case) and no nutrition swap runs,
-            // iterating set bits in ascending index order visits every selected
-            // tile in exact ascending `Pos` order and every selected specialist
-            // in exact ascending `Name` order with zero struct swaps or sorts.
+            // `workers` jobs under `cmp_citizen_job` are taken. Small lists
+            // keep the original job order and record that choice in a mask
+            // until a nutrition swap needs the jobs in score order.
             let seat = &self.players[city.owner];
             let tile_locks = (!seat.citizen_locks.is_empty())
                 .then(|| seat.citizen_locks.get(&cid))
@@ -1609,6 +1596,9 @@ impl Game {
                 }
                 sum
             };
+            let initial = selected_mask.map_or(Selected::First(workers), Selected::Mask);
+            let mut finish =
+                || emit_selected_citizen_jobs(&cands, initial, materialize_plan, farm_food, ys_out);
             // Without locks or observed route overrides, all remaining fixed-food
             // sources (desert center, districts, buildings, routes, envoys, beliefs)
             // are nonnegative. Check cheap building food before scanning districts,
@@ -1639,18 +1629,7 @@ impl Game {
                         None => false,
                     });
             if skip_swaps {
-                return finish_unswapped_citizens(
-                    &mut cands,
-                    selected_mask,
-                    workers,
-                    tile_cand_count,
-                    tiles_already_sorted,
-                    materialize_plan,
-                    has_specialists,
-                    farm_name,
-                    farm_food,
-                    ys_out,
-                );
+                return finish();
             }
             // Fixed food (buildings, districts, routes, envoys, beliefs) satisfies
             // nutrition before citizens are pulled off more valuable jobs. This is
@@ -1678,18 +1657,7 @@ impl Game {
                 }
             }
             if can_early_skip && food + selected_food >= early_threshold {
-                return finish_unswapped_citizens(
-                    &mut cands,
-                    selected_mask,
-                    workers,
-                    tile_cand_count,
-                    tiles_already_sorted,
-                    materialize_plan,
-                    has_specialists,
-                    farm_name,
-                    farm_food,
-                    ys_out,
-                );
+                return finish();
             }
             let mut routes_food = 0.0;
             if !self.routes.is_empty() {
@@ -1750,18 +1718,7 @@ impl Game {
             }
 
             if !has_locks && food + 1e-9 >= food_target {
-                return finish_unswapped_citizens(
-                    &mut cands,
-                    selected_mask,
-                    workers,
-                    tile_cand_count,
-                    tiles_already_sorted,
-                    materialize_plan,
-                    has_specialists,
-                    farm_name,
-                    farm_food,
-                    ys_out,
-                );
+                return finish();
             }
             if !cands_sorted {
                 if selected_mask.is_some() {
@@ -1790,10 +1747,8 @@ impl Game {
 
             emit_selected_citizen_jobs(
                 &cands,
-                false,
+                Selected::Marked,
                 materialize_plan,
-                has_specialists,
-                farm_name,
                 farm_food,
                 ys_out,
             )
@@ -1801,694 +1756,81 @@ impl Game {
     }
 }
 
-#[inline(never)]
-fn select_top_k_mask(cands: &[CitizenJob], workers: usize, idx_ordered: bool) -> u64 {
-    let n = cands.len();
-    let all_mask = if n == 64 { u64::MAX } else { (1u64 << n) - 1 };
-    if workers == 0 {
-        return 0;
-    }
-    if workers == n {
-        return all_mask;
-    }
-    if idx_ordered {
-        return select_top_k_mask_ordered(cands, workers, all_mask);
-    }
-    select_top_k_mask_unordered(cands, workers, all_mask)
+/// Before nutrition swaps the initial jobs are either a prefix of a
+/// partitioned list or the set bits of a mask. After swaps and for locked
+/// citizens the selection lives on the jobs themselves.
+#[derive(Clone, Copy)]
+enum Selected {
+    First(usize),
+    Mask(u64),
+    Marked,
 }
 
-#[inline(always)]
-fn desc_f64_bits(val: f64) -> u64 {
-    let v = if val == 0.0 { 0.0 } else { val };
-    let b = v.to_bits();
-    let asc = if (b as i64) < 0 { !b } else { b ^ (1u64 << 63) };
-    !asc
+#[derive(Default)]
+struct Assignments {
+    tiles: Vec<(Pos, u32)>,
+    specialists: Vec<(Name, u32)>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct OrderedCandKey {
-    tier: u8,
-    desc_val: u64,
-    idx: u8,
-}
-
-#[inline]
-fn select_top_k_ordered_fixed<const K: usize>(cands: &[CitizenJob]) -> u64 {
-    let mut top = [OrderedCandKey {
-        tier: 0,
-        desc_val: 0,
-        idx: 0,
-    }; K];
-    for (i, job) in cands.iter().enumerate().take(K) {
-        let k = OrderedCandKey {
-            tier: job.fallback_tier,
-            desc_val: desc_f64_bits(job.value),
-            idx: i as u8,
-        };
-        let mut j = i;
-        while j > 0 && k < top[j - 1] {
-            top[j] = top[j - 1];
-            j -= 1;
-        }
-        top[j] = k;
-    }
-    for (i, job) in cands.iter().enumerate().skip(K) {
-        let k = OrderedCandKey {
-            tier: job.fallback_tier,
-            desc_val: desc_f64_bits(job.value),
-            idx: i as u8,
-        };
-        if k < top[K - 1] {
-            let mut j = K - 1;
-            while j > 0 && k < top[j - 1] {
-                top[j] = top[j - 1];
-                j -= 1;
-            }
-            top[j] = k;
-        }
-    }
-    let mut m = 0u64;
-    for k in top {
-        m |= 1u64 << k.idx;
-    }
-    m
-}
-
-#[inline]
-fn select_drop_k_ordered_fixed<const D: usize>(cands: &[CitizenJob], all_mask: u64) -> u64 {
-    let mut worst = [OrderedCandKey {
-        tier: 0,
-        desc_val: 0,
-        idx: 0,
-    }; D];
-    for (i, job) in cands.iter().enumerate().take(D) {
-        let k = OrderedCandKey {
-            tier: job.fallback_tier,
-            desc_val: desc_f64_bits(job.value),
-            idx: i as u8,
-        };
-        let mut j = i;
-        while j > 0 && k > worst[j - 1] {
-            worst[j] = worst[j - 1];
-            j -= 1;
-        }
-        worst[j] = k;
-    }
-    for (i, job) in cands.iter().enumerate().skip(D) {
-        let k = OrderedCandKey {
-            tier: job.fallback_tier,
-            desc_val: desc_f64_bits(job.value),
-            idx: i as u8,
-        };
-        if k > worst[D - 1] {
-            let mut j = D - 1;
-            while j > 0 && k > worst[j - 1] {
-                worst[j] = worst[j - 1];
-                j -= 1;
-            }
-            worst[j] = k;
-        }
-    }
-    let mut drop_mask = 0u64;
-    for k in worst {
-        drop_mask |= 1u64 << k.idx;
-    }
-    all_mask & !drop_mask
-}
-
-#[inline(never)]
-fn select_top_k_mask_ordered(cands: &[CitizenJob], workers: usize, all_mask: u64) -> u64 {
-    let n = cands.len();
-    let drop_k = n - workers;
-    match workers {
-        1 => return select_top_k_ordered_fixed::<1>(cands),
-        2 => return select_top_k_ordered_fixed::<2>(cands),
-        3 => return select_top_k_ordered_fixed::<3>(cands),
-        4 => return select_top_k_ordered_fixed::<4>(cands),
-        5 => return select_top_k_ordered_fixed::<5>(cands),
-        6 => return select_top_k_ordered_fixed::<6>(cands),
-        _ => {}
-    }
-    match drop_k {
-        1 => return select_drop_k_ordered_fixed::<1>(cands, all_mask),
-        2 => return select_drop_k_ordered_fixed::<2>(cands, all_mask),
-        3 => return select_drop_k_ordered_fixed::<3>(cands, all_mask),
-        _ => {}
-    }
-    let mut keys = [std::mem::MaybeUninit::<OrderedCandKey>::uninit(); 64];
-    for (idx, job) in cands.iter().enumerate() {
-        keys[idx].write(OrderedCandKey {
-            tier: job.fallback_tier,
-            desc_val: desc_f64_bits(job.value),
-            idx: idx as u8,
-        });
-    }
-    // SAFETY: `keys[..n]` were all initialized above (`n <= 64`).
-    let slice =
-        unsafe { std::slice::from_raw_parts_mut(keys.as_mut_ptr().cast::<OrderedCandKey>(), n) };
-    slice.select_nth_unstable(workers - 1);
-    let mut m = 0u64;
-    for k in &slice[..workers] {
-        m |= 1u64 << k.idx;
-    }
-    m
-}
-
-#[cold]
-#[inline(never)]
-fn select_top_k_mask_unordered(cands: &[CitizenJob], workers: usize, all_mask: u64) -> u64 {
-    #[derive(Clone, Copy)]
-    struct CandKey {
-        val: f64,
-        tier: u8,
-        idx: u8,
-    }
-    #[inline(always)]
-    fn cand_key_lt(a: CandKey, b: CandKey, cands: &[CitizenJob]) -> bool {
-        if a.tier != b.tier {
-            a.tier < b.tier
-        } else if a.val != b.val {
-            a.val > b.val
-        } else {
-            cands[a.idx as usize].key() < cands[b.idx as usize].key()
-        }
-    }
-    let n = cands.len();
-    if workers == 1 {
-        let mut best = CandKey {
-            val: cands[0].value,
-            tier: cands[0].fallback_tier,
-            idx: 0,
-        };
-        for (i, job) in cands.iter().enumerate().skip(1) {
-            let k = CandKey {
-                val: job.value,
-                tier: job.fallback_tier,
-                idx: i as u8,
-            };
-            if cand_key_lt(k, best, cands) {
-                best = k;
-            }
-        }
-        return 1u64 << best.idx;
-    }
-    if workers == 2 {
-        let k0 = CandKey {
-            val: cands[0].value,
-            tier: cands[0].fallback_tier,
-            idx: 0,
-        };
-        let k1 = CandKey {
-            val: cands[1].value,
-            tier: cands[1].fallback_tier,
-            idx: 1,
-        };
-        let (mut b0, mut b1) = if cand_key_lt(k1, k0, cands) {
-            (k1, k0)
-        } else {
-            (k0, k1)
-        };
-        for (i, job) in cands.iter().enumerate().skip(2) {
-            let k = CandKey {
-                val: job.value,
-                tier: job.fallback_tier,
-                idx: i as u8,
-            };
-            if cand_key_lt(k, b1, cands) {
-                if cand_key_lt(k, b0, cands) {
-                    b1 = b0;
-                    b0 = k;
-                } else {
-                    b1 = k;
-                }
-            }
-        }
-        return (1u64 << b0.idx) | (1u64 << b1.idx);
-    }
-    if workers == 3 {
-        let mut top = [
-            CandKey {
-                val: cands[0].value,
-                tier: cands[0].fallback_tier,
-                idx: 0,
-            },
-            CandKey {
-                val: cands[1].value,
-                tier: cands[1].fallback_tier,
-                idx: 1,
-            },
-            CandKey {
-                val: cands[2].value,
-                tier: cands[2].fallback_tier,
-                idx: 2,
-            },
-        ];
-        if cand_key_lt(top[1], top[0], cands) {
-            top.swap(0, 1);
-        }
-        if cand_key_lt(top[2], top[1], cands) {
-            top.swap(1, 2);
-            if cand_key_lt(top[1], top[0], cands) {
-                top.swap(0, 1);
-            }
-        }
-        for (i, job) in cands.iter().enumerate().skip(3) {
-            let k = CandKey {
-                val: job.value,
-                tier: job.fallback_tier,
-                idx: i as u8,
-            };
-            if cand_key_lt(k, top[2], cands) {
-                if cand_key_lt(k, top[1], cands) {
-                    if cand_key_lt(k, top[0], cands) {
-                        top[2] = top[1];
-                        top[1] = top[0];
-                        top[0] = k;
-                    } else {
-                        top[2] = top[1];
-                        top[1] = k;
-                    }
-                } else {
-                    top[2] = k;
-                }
-            }
-        }
-        return (1u64 << top[0].idx) | (1u64 << top[1].idx) | (1u64 << top[2].idx);
-    }
-    if workers + 1 == n {
-        let mut worst = CandKey {
-            val: cands[0].value,
-            tier: cands[0].fallback_tier,
-            idx: 0,
-        };
-        for (i, job) in cands.iter().enumerate().skip(1) {
-            let k = CandKey {
-                val: job.value,
-                tier: job.fallback_tier,
-                idx: i as u8,
-            };
-            if cand_key_lt(worst, k, cands) {
-                worst = k;
-            }
-        }
-        return all_mask & !(1u64 << worst.idx);
-    }
-    if workers + 2 == n {
-        let k0 = CandKey {
-            val: cands[0].value,
-            tier: cands[0].fallback_tier,
-            idx: 0,
-        };
-        let k1 = CandKey {
-            val: cands[1].value,
-            tier: cands[1].fallback_tier,
-            idx: 1,
-        };
-        let (mut w0, mut w1) = if cand_key_lt(k0, k1, cands) {
-            (k1, k0)
-        } else {
-            (k0, k1)
-        };
-        for (i, job) in cands.iter().enumerate().skip(2) {
-            let k = CandKey {
-                val: job.value,
-                tier: job.fallback_tier,
-                idx: i as u8,
-            };
-            if cand_key_lt(w1, k, cands) {
-                if cand_key_lt(w0, k, cands) {
-                    w1 = w0;
-                    w0 = k;
-                } else {
-                    w1 = k;
-                }
-            }
-        }
-        return all_mask & !((1u64 << w0.idx) | (1u64 << w1.idx));
-    }
-    let mut keys = [std::mem::MaybeUninit::<CandKey>::uninit(); 64];
-    for (idx, job) in cands.iter().enumerate() {
-        keys[idx].write(CandKey {
-            val: job.value,
-            tier: job.fallback_tier,
-            idx: idx as u8,
-        });
-    }
-    // SAFETY: `keys[..n]` were all initialized above (`n <= 64`).
-    let slice = unsafe { std::slice::from_raw_parts_mut(keys.as_mut_ptr().cast::<CandKey>(), n) };
-    slice.select_nth_unstable_by(workers - 1, |a, b| {
-        if a.tier != b.tier {
-            a.tier.cmp(&b.tier)
-        } else if a.val > b.val {
-            std::cmp::Ordering::Less
-        } else if a.val < b.val {
-            std::cmp::Ordering::Greater
-        } else {
-            cands[a.idx as usize]
-                .key()
-                .cmp(&cands[b.idx as usize].key())
-        }
-    });
-    let mut m = 0u64;
-    for k in &slice[..workers] {
-        m |= 1u64 << k.idx;
-    }
-    m
-}
-
-#[allow(clippy::too_many_arguments)]
-#[inline(never)]
-fn finish_unswapped_citizens(
-    cands: &mut [CitizenJob],
-    selected_mask: Option<u64>,
-    workers: usize,
-    tile_cand_count: usize,
-    tiles_already_sorted: bool,
-    materialize_plan: bool,
-    has_specialists: bool,
-    farm_name: Name,
-    farm_food: f64,
-    ys_out: &mut Yields,
-) -> (usize, Option<CitizenPlanSelection>) {
-    let Some(mask) = selected_mask else {
-        return emit_selected_citizen_jobs(
-            &cands[..workers],
-            true,
-            materialize_plan,
-            has_specialists,
-            farm_name,
-            farm_food,
-            ys_out,
-        );
-    };
-    if tiles_already_sorted {
-        if !materialize_plan {
-            let mut m = mask;
-            let mut employed = 0usize;
-            while m != 0 {
-                let idx = m.trailing_zeros() as usize;
-                m &= m - 1;
-                let job = &cands[idx];
-                ys_out.add(job.yields);
-                if farm_food != 0.0 && job.is_active_farm() {
-                    ys_out.food += farm_food;
-                }
-                employed += 1;
-            }
-            return (employed, None);
-        }
-        let tile_mask = if tile_cand_count >= 64 {
-            u64::MAX
-        } else {
-            (1u64 << tile_cand_count) - 1
-        };
-        let mut tbits = mask & tile_mask;
-        let mut sbits = mask & !tile_mask;
-        let mut worked_tiles = Vec::with_capacity(tbits.count_ones() as usize);
-        let mut specialists = Vec::with_capacity(sbits.count_ones() as usize);
-        while tbits != 0 {
-            let idx = tbits.trailing_zeros() as usize;
-            tbits &= tbits - 1;
-            let job = &cands[idx];
-            ys_out.add(job.yields);
-            if farm_food != 0.0 && job.is_active_farm() {
-                ys_out.food += farm_food;
-            }
-            if let CitizenSlot::Tile(pos) = job.slot {
-                worked_tiles.push(pos);
-            }
-        }
-        while sbits != 0 {
-            let idx = sbits.trailing_zeros() as usize;
-            sbits &= sbits - 1;
-            let job = &cands[idx];
-            ys_out.add(job.yields);
-            if let CitizenSlot::Specialist(family, _) = job.slot {
-                specialists.push(family.to_string());
-            }
-        }
-        let employed = worked_tiles.len() + specialists.len();
-        return (employed, Some((worked_tiles, specialists)));
-    }
-    if !materialize_plan {
-        let tile_mask = if tile_cand_count >= 64 {
-            u64::MAX
-        } else {
-            (1u64 << tile_cand_count) - 1
-        };
-        let mut tbits = mask & tile_mask;
-        let mut sbits = mask & !tile_mask;
-        let mut employed = 0usize;
-        if tbits != 0 {
-            if tbits & (tbits - 1) == 0 {
-                let idx = tbits.trailing_zeros() as usize;
-                let job = &cands[idx];
-                ys_out.add(job.yields);
-                if farm_food != 0.0 && job.is_active_farm() {
-                    ys_out.food += farm_food;
-                }
-                employed = 1;
-            } else {
-                let mut sel_tiles = [((0i32, 0i32), 0u8); 64];
-                let mut sel_len = 0usize;
-                let mut sorted = true;
-                let mut prev_pos: Option<Pos> = None;
-                while tbits != 0 {
-                    let idx = tbits.trailing_zeros() as usize;
-                    tbits &= tbits - 1;
-                    if let CitizenSlot::Tile(pos) = cands[idx].slot {
-                        if let Some(prev) = prev_pos {
-                            if pos < prev {
-                                sorted = false;
-                            }
-                        }
-                        prev_pos = Some(pos);
-                        sel_tiles[sel_len] = (pos, idx as u8);
-                        sel_len += 1;
-                    }
-                }
-                let slice = &mut sel_tiles[..sel_len];
-                if !sorted && sel_len > 1 {
-                    sort_small_by_key(slice, |(pos, _)| *pos);
-                }
-                for &(_, idx) in slice.iter() {
-                    let job = &cands[idx as usize];
-                    ys_out.add(job.yields);
-                    if farm_food != 0.0 && job.is_active_farm() {
-                        ys_out.food += farm_food;
-                    }
-                }
-                employed = sel_len;
-            }
-        }
-        while sbits != 0 {
-            let idx = sbits.trailing_zeros() as usize;
-            sbits &= sbits - 1;
-            ys_out.add(cands[idx].yields);
-            employed += 1;
-        }
-        return (employed, None);
-    }
-    let mut m = mask;
-    while m != 0 {
-        let idx = m.trailing_zeros() as usize;
-        m &= m - 1;
-        cands[idx].set_selected(true);
-    }
-    emit_selected_citizen_jobs(
-        cands,
-        false,
-        materialize_plan,
-        has_specialists,
-        farm_name,
-        farm_food,
-        ys_out,
-    )
-}
-
+/// Food checks use candidate order. Actual yields always add tiles in
+/// position order, then specialists in district order. Build the optional
+/// plan from those same two lists.
 #[inline(never)]
 fn emit_selected_citizen_jobs(
-    cands: &[CitizenJob],
-    all_selected: bool,
+    jobs: &[CitizenJob],
+    selected: Selected,
     materialize_plan: bool,
-    has_specialists: bool,
-    farm_name: Name,
     farm_food: f64,
-    ys_out: &mut Yields,
+    ys: &mut Yields,
 ) -> (usize, Option<CitizenPlanSelection>) {
-    if !materialize_plan {
-        if all_selected && cands.len() == 1 {
-            let job = &cands[0];
-            ys_out.add(job.yields);
-            if farm_food != 0.0 && job.is_active_farm() {
-                ys_out.food += farm_food;
-            }
-            return (1, None);
-        }
-        if all_selected && !has_specialists && cands.len() == 2 {
-            let (a, b) = match (cands[0].slot, cands[1].slot) {
-                (CitizenSlot::Tile(p0), CitizenSlot::Tile(p1)) if p1 < p0 => (&cands[1], &cands[0]),
-                _ => (&cands[0], &cands[1]),
-            };
-            ys_out.add(a.yields);
-            if farm_food != 0.0 && a.is_active_farm() {
-                ys_out.food += farm_food;
-            }
-            ys_out.add(b.yields);
-            if farm_food != 0.0 && b.is_active_farm() {
-                ys_out.food += farm_food;
-            }
-            return (2, None);
-        }
-        if !has_specialists && cands.len() <= 32 {
-            let mut sel_tiles = [((0i32, 0i32), 0u32); 32];
-            let mut sel_tiles_len = 0usize;
-            let mut tiles_sorted = true;
-            let mut prev_pos: Option<Pos> = None;
-            for (idx, job) in cands.iter().enumerate() {
-                if all_selected || job.is_selected() {
-                    if let CitizenSlot::Tile(pos) = job.slot {
-                        if let Some(prev) = prev_pos {
-                            if pos < prev {
-                                tiles_sorted = false;
-                            }
-                        }
-                        prev_pos = Some(pos);
-                        sel_tiles[sel_tiles_len] = (pos, idx as u32);
-                        sel_tiles_len += 1;
-                    }
-                }
-            }
-            let tiles_slice = &mut sel_tiles[..sel_tiles_len];
-            if !tiles_sorted && sel_tiles_len > 1 {
-                sort_small_by_key(tiles_slice, |(pos, _)| *pos);
-            }
-            for &(_, idx) in tiles_slice.iter() {
-                let job = &cands[idx as usize];
-                ys_out.add(job.yields);
-                if farm_food != 0.0 && job.is_active_farm() {
-                    ys_out.food += farm_food;
-                }
-            }
-            return (sel_tiles_len, None);
-        }
-        if cands.len() <= 32 {
-            let mut sel_tiles = [((0i32, 0i32), 0u32); 32];
-            let mut sel_tiles_len = 0usize;
-            let mut sel_specs = [(farm_name, 0u32); 32];
-            let mut sel_specs_len = 0usize;
-            let mut tiles_sorted = true;
-            let mut prev_pos: Option<Pos> = None;
-            let mut specs_sorted = true;
-            let mut prev_spec: Option<Name> = None;
-            for (idx, job) in cands.iter().enumerate() {
-                if all_selected || job.is_selected() {
-                    match job.slot {
-                        CitizenSlot::Tile(pos) => {
-                            if let Some(prev) = prev_pos {
-                                if pos < prev {
-                                    tiles_sorted = false;
-                                }
-                            }
-                            prev_pos = Some(pos);
-                            sel_tiles[sel_tiles_len] = (pos, idx as u32);
-                            sel_tiles_len += 1;
-                        }
-                        CitizenSlot::Specialist(family, _) => {
-                            if let Some(prev) = prev_spec {
-                                if family < prev {
-                                    specs_sorted = false;
-                                }
-                            }
-                            prev_spec = Some(family);
-                            sel_specs[sel_specs_len] = (family, idx as u32);
-                            sel_specs_len += 1;
-                        }
-                    }
-                }
-            }
-            let tiles_slice = &mut sel_tiles[..sel_tiles_len];
-            if !tiles_sorted && sel_tiles_len > 1 {
-                sort_small_by_key(tiles_slice, |(pos, _)| *pos);
-            }
-            let specs_slice = &mut sel_specs[..sel_specs_len];
-            if !specs_sorted && sel_specs_len > 1 {
-                sort_small_by_key(specs_slice, |(family, _)| *family);
-            }
-            for &(_, idx) in tiles_slice.iter() {
-                let job = &cands[idx as usize];
-                ys_out.add(job.yields);
-                if farm_food != 0.0 && job.is_active_farm() {
-                    ys_out.food += farm_food;
-                }
-            }
-            for &(_, idx) in specs_slice.iter() {
-                ys_out.add(cands[idx as usize].yields);
-            }
-            return (sel_tiles_len + sel_specs_len, None);
-        }
+    thread_local! {
+        static ASSIGNED: RefCell<Assignments> = RefCell::default();
     }
-    CITIZEN_YIELD_TILE_IDX.with(|tile_cell| {
-        CITIZEN_YIELD_SPEC_IDX.with(|spec_cell| {
-            let mut sel_tiles = tile_cell.borrow_mut();
-            let mut sel_specs = spec_cell.borrow_mut();
-            sel_tiles.clear();
-            sel_specs.clear();
-            let mut tiles_sorted = true;
-            let mut prev_pos: Option<Pos> = None;
-            let mut specs_sorted = true;
-            let mut prev_spec: Option<Name> = None;
-            for (idx, job) in cands.iter().enumerate() {
-                if all_selected || job.is_selected() {
-                    match job.slot {
-                        CitizenSlot::Tile(pos) => {
-                            if let Some(prev) = prev_pos {
-                                if pos < prev {
-                                    tiles_sorted = false;
-                                }
-                            }
-                            prev_pos = Some(pos);
-                            sel_tiles.push((pos, idx as u32));
-                        }
-                        CitizenSlot::Specialist(family, _) => {
-                            if let Some(prev) = prev_spec {
-                                if family < prev {
-                                    specs_sorted = false;
-                                }
-                            }
-                            prev_spec = Some(family);
-                            sel_specs.push((family, idx as u32));
-                        }
+    ASSIGNED.with_borrow_mut(|picked| {
+        let Assignments { tiles, specialists } = picked;
+        tiles.clear();
+        specialists.clear();
+        let mut include = |index: usize| match jobs[index].slot {
+            CitizenSlot::Tile(pos) => tiles.push((pos, index as u32)),
+            CitizenSlot::Specialist(family, _) => specialists.push((family, index as u32)),
+        };
+        match selected {
+            Selected::First(count) => (0..count).for_each(include),
+            Selected::Mask(mut mask) => {
+                while mask != 0 {
+                    include(mask.trailing_zeros() as usize);
+                    mask &= mask - 1;
+                }
+            }
+            Selected::Marked => {
+                for (index, job) in jobs.iter().enumerate() {
+                    if job.is_selected() {
+                        include(index);
                     }
                 }
             }
-            if !tiles_sorted && sel_tiles.len() > 1 {
-                sort_small_by_key(&mut sel_tiles, |(pos, _)| *pos);
+        }
+        sort_small_by_key(tiles, |&(pos, _)| pos);
+        sort_small_by_key(specialists, |&(family, _)| family);
+        for &(_, index) in tiles.iter() {
+            let job = &jobs[index as usize];
+            ys.add(job.yields);
+            if farm_food != 0.0 && job.is_active_farm() {
+                ys.food += farm_food;
             }
-            if !specs_sorted && sel_specs.len() > 1 {
-                sort_small_by_key(&mut sel_specs, |(family, _)| *family);
-            }
-            for &(_, idx) in sel_tiles.iter() {
-                let job = &cands[idx as usize];
-                ys_out.add(job.yields);
-                if farm_food != 0.0 && job.is_active_farm() {
-                    ys_out.food += farm_food;
-                }
-            }
-            for &(_, idx) in sel_specs.iter() {
-                ys_out.add(cands[idx as usize].yields);
-            }
-            let employed = sel_tiles.len() + sel_specs.len();
-            let plan = materialize_plan.then(|| {
-                let worked_tiles = sel_tiles.iter().map(|(pos, _)| *pos).collect();
-                let specialists = sel_specs
-                    .iter()
-                    .map(|(family, _)| family.to_string())
-                    .collect();
-                (worked_tiles, specialists)
-            });
-            (employed, plan)
-        })
+        }
+        for &(_, index) in specialists.iter() {
+            ys.add(jobs[index as usize].yields);
+        }
+        let plan = materialize_plan.then(|| {
+            let worked = tiles.iter().map(|&(pos, _)| pos).collect();
+            let slots = specialists
+                .iter()
+                .map(|&(name, _)| name.to_string())
+                .collect();
+            (worked, slots)
+        });
+        (tiles.len() + specialists.len(), plan)
     })
 }
 

@@ -349,6 +349,21 @@ six Dutch cities between turns 129 and 134. The game ran without a reload.
 Another full-screen app hid it throughout, so the camera received about
 seven pictures a second until about turn 117 and 18 after that, instead of 28.
 
+Sweden won Game 15 by Culture on turn 133, putting RHAI ahead 8–7. Brazil,
+the CIVVIS Religion player, led four of the ten civilizations on turn 101
+and lost six cities to Sweden between turns 99 and 119. Babylon, also
+CIVVIS, had landed two space projects. The game ran without a reload. Other
+full-screen windows hid it on turns 1–21 and 63–85, and the camera received
+about 7 to 20 pictures a second there instead of 29.
+
+America won Game 16 by Culture on turn 135, putting RHAI ahead 9–7. It
+changed to Digital Democracy on turn 130, and its Tourism went from 1,236 to
+2,367 a turn by turn 132. Mali, the CIVVIS Religion player, led eight of the
+ten civilizations by then and missed only America and Arabia. Mapuche, also
+CIVVIS, made the most science, 668 a turn. The game ran without a reload.
+Another full-screen window hid it except on turns 99–104, and the camera
+received about 5 to 8 pictures a second instead of 28.
+
 | Game | Build | Map seed | Seats (0 first) | Winner |
 |---:|---|---:|---|---|
 | 1 | `828725c25b` | 699629185 | 0 PERICLES · 1 TOKUGAWA **Holy** · 2 RAMSES **Tourist** · 3 MVEMBA **Jack** · 4 POUNDMAKER · 5 MATTHIAS_CORVINUS **Moonshot** · 6 SEJONG **Siege** · 7 LUDWIG · 8 TRAJAN · 9 AMBIORIX | RHAI, Greece, Culture, turn 132 |
@@ -365,6 +380,8 @@ seven pictures a second until about turn 117 and 18 after that, instead of 28.
 | 12 | `cf8996dfa3` | 411471745 | 0 GILGAMESH **Siege** · 1 ROBERT_THE_BRUCE **Moonshot** · 2 HOJO **Jack** · 3 ALEXANDER · 4 PACHACUTI **Holy** · 5 TRAJAN **Tourist** · 6 SHAKA · 7 JADWIGA · 8 JOHN_CURTIN · 9 LADY_TRIEU | RHAI v5.227, Macedon, Science, turn 173 |
 | 13 | `235ab9c2b7` | -584734591 | 0 GITARJA **Siege** · 1 KRISTINA **Forward** · 2 JADWIGA · 3 LAURIER · 4 QIN **Jack** · 5 SHAKA · 6 GILGAMESH **Foundry** · 7 LADY_TRIEU · 8 WILHELMINA · 9 MATTHIAS_CORVINUS **Holy** | CIVVIS LeapOfFaith, Religious, turn 130 (vs RHAI v5.227) |
 | 14 | `bf9cd3a256` | -1373295615 | 0 MVEMBA **Tourist** · 1 SUNDIATA_KEITA · 2 HARALD_ALT **Jack** · 3 JOAO_III · 4 WILHELMINA **Tally** · 5 TAMAR · 6 LADY_TRIEU **Forward** · 7 GILGAMESH · 8 JADWIGA **Holy** · 9 GENGHIS_KHAN | CIVVIS LeapOfFaith, Religious, turn 137 (vs RHAI v5.227) |
+| 15 | `de3b9c1680` | 1453045249 | 0 HAMMURABI **Jack** · 1 BASIL · 2 KRISTINA · 3 PEDRO **Holy** · 4 GILGAMESH · 5 DIDO · 6 PHILIP_II **Forward** · 7 MONTEZUMA · 8 TRAJAN **Siege** · 9 BARBAROSSA **Moonshot** | RHAI v5.227, Sweden, Culture, turn 133 |
+| 16 | `8b38a2f2a6` | -105777407 | 0 SUNDIATA_KEITA **Holy** · 1 JAYAVARMAN **Forward** · 2 KRISTINA · 3 LADY_TRIEU · 4 ABRAHAM_LINCOLN · 5 LAUTARO **Jack** · 6 SALADIN · 7 PACHACUTI · 8 AMANITORE **Tally** · 9 TOKUGAWA **Foundry** | RHAI v5.227, America, Culture, turn 135 |
 
 ### Series 6
 

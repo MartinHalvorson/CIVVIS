@@ -1429,6 +1429,7 @@ do
 	activeClock = activeClock + 0.3
 	queue.requestEndTurn(TURN)
 	check("closing one rival does not release the other opening", endTurns, saved.ends)
+	trade.askDeferred()
 	onStatement(7, 4, { StatementType = "MAKE_DEAL", SessionID = 1401 })
 	activeClock = activeClock + 0.3
 	queue.requestEndTurn(TURN)
@@ -1524,8 +1525,10 @@ do
 	trade.close(7, 31, "answered")
 	activeClock = activeClock + trade.OPENING_HOLD_SECONDS - 0.1
 	check("its three seconds start when the screen is free", trade.holdsEndTurn(TURN), true)
+	trade.askDeferred()
 	onStatement(7, 32, { StatementType = "MAKE_DEAL", SessionID = 1421 })
-	check("the second enemy hears its offer", trade.sessions[32].sent and trade.sessions[32].unasked, nil)
+	check("the second enemy hears its offer", trade.sessions[32].sent, true)
+	check("…inside the turn", trade.sessions[32].unasked, nil)
 	trade.close(7, 32, "answered")
 	TURN = 641
 	trade.ask(7, 31, "PROPOSED", "peace", TURN)
@@ -1535,14 +1538,125 @@ do
 	check("a peace offer the free screen never opened for lets the turn end",
 		trade.holdsEndTurn(TURN), false)
 	trade.close(7, 32, "test_unopened")
-	-- A trade ask is worth no such wait.
+	-- A trade ask waits the same way: it stands in our own line, and a talk
+	-- asked for once the screen is free opens (2,327 of 2,330).
 	TURN = 642
 	trade.ask(7, 31, "PROPOSED", "peace", TURN)
 	trade.ask(7, 32, "EQUALIZE", "trade", TURN)
 	activeClock = activeClock + trade.OPENING_HOLD_SECONDS + 0.1
 	trade.close(7, 31, "answered")
-	check("a queued trade ask keeps the shared start", trade.holdsEndTurn(TURN), false)
+	check("a trade ask in line waits for the free screen", trade.holdsEndTurn(TURN), true)
+	activeClock = activeClock + trade.OPENING_HOLD_SECONDS + 0.1
+	check("…and no longer than its three seconds", trade.holdsEndTurn(TURN), false)
 	trade.close(7, 32, "test_trade")
+
+	-- ── One talk at a time (`in_line`) ──
+	-- Live civvis-t12-20261228T232903Z t100: three luxury asks went out
+	-- together, the third opened only after the end turn and was never put.
+	TURN = 650
+	local line = fixture()
+	trade.sessions, trade.turnHold = {}, nil
+	local function requestedFrom(first)
+		local who = {}
+		for i = first + 1, #sessions.requested do who[#who + 1] = sessions.requested[i].subject end
+		return table.concat(who, ",")
+	end
+	local before = #sessions.requested
+	for _, rival in ipairs({ 44, 41, 43 }) do
+		check("an ask is taken whether or not the screen is free",
+			trade.ask(7, rival, "EQUALIZE", "buy", TURN), "session")
+	end
+	check("only the first talk is requested", requestedFrom(before), "44")
+	check("the last ask says it stands in line", eventField(lastEvent("deal_session"), "phase"), "in_line")
+	trade.askDeferred()
+	check("no tick opens a second talk beside the first", requestedFrom(before), "44")
+	-- A talk the waiting rival opens itself is not ours to speak in.
+	onStatement(41, 7, { StatementType = "MAKE_DEAL", SessionID = 1430 })
+	check("an ask in line is not put into the rival's own talk", #line.sends, 0)
+	onStatement(7, 44, { StatementType = "MAKE_DEAL", SessionID = 1431 })
+	onClosed(nil)
+	check("…nor lost to a close that names no session", trade.sessions[41] ~= nil, true)
+	activeClock = activeClock + 4
+	check("an unanswered first talk keeps the turn and the line", trade.holdsEndTurn(TURN), true)
+	trade.close(7, 44, "answered")
+	check("the close itself opens nothing", requestedFrom(before), "44")
+	trade.askDeferred()
+	check("the tick opens the next in order of asking", requestedFrom(before), "44,41")
+	activeClock = activeClock + trade.OPENING_HOLD_SECONDS - 0.1
+	check("the second talk has its own three seconds", trade.holdsEndTurn(TURN), true)
+	onStatement(7, 41, { StatementType = "MAKE_DEAL", SessionID = 1432 })
+	trade.close(7, 41, "answered")
+	trade.askDeferred()
+	onStatement(7, 43, { StatementType = "MAKE_DEAL", SessionID = 1433 })
+	check("every rival of the turn was asked", requestedFrom(before), "44,41,43")
+	check("…and each question went out once", #line.sends, 3)
+	trade.close(7, 43, "answered")
+	check("an empty line lets the turn end", trade.holdsEndTurn(TURN), false)
+
+	-- A screen that opens for nobody costs the turn three seconds in all, and
+	-- the asks behind it are given back for the next turn.
+	TURN = 651
+	before = #sessions.requested
+	local unansweredInLine = trade.unanswered
+	trade.ask(7, 44, "EQUALIZE", "buy", TURN)
+	trade.pending[41] = { direction = "buy", want = "LUXURY_ANY", turn = TURN, asked_before = 639 }
+	trade.asked[41] = TURN
+	trade.ask(7, 41, "EQUALIZE", "buy", TURN)
+	activeClock = activeClock + trade.OPENING_HOLD_SECONDS + 0.1
+	check("a screen that never opens ends the wait for the whole line", trade.holdsEndTurn(TURN), false)
+	trade.askDeferred()
+	check("nothing is requested once the turn is let go", requestedFrom(before), "44")
+	check("the ask in line leaves it unasked", trade.sessions[41], nil)
+	check("…saying why", eventField(lastEvent("deal_session"), "why"), "turn_over_in_line")
+	check("…owing no answer", trade.unanswered, unansweredInLine)
+	check("…its offer withdrawn", trade.pending[41], nil)
+	check("…and its retry wait given back", trade.asked[41], 639)
+	trade.close(7, 44, "test_line")
+
+	-- An ask left in line by a turn that is over goes the same way.
+	TURN = 652
+	trade.ask(7, 44, "EQUALIZE", "trade", TURN)
+	trade.ask(7, 41, "EQUALIZE", "trade", TURN)
+	trade.close(7, 44, "answered")
+	TURN = 653
+	before = #sessions.requested
+	trade.askDeferred()
+	check("last turn's ask is not opened this turn", requestedFrom(before), "")
+	check("…and is gone", trade.sessions[41], nil)
+	check("…on the ledger under the turn it was asked", eventField(lastEvent("deal_session"), "turn"), "652")
+
+	-- Nor is another Hot Seat player's.
+	trade.ask(7, 44, "EQUALIZE", "trade", TURN)
+	trade.ask(7, 41, "EQUALIZE", "trade", TURN)
+	trade.close(7, 44, "answered")
+	trade.sessions[41].asker = 2
+	trade.askDeferred()
+	check("an ask of another seat is not opened by this one", requestedFrom(before), "44")
+	check("…and is gone", trade.sessions[41], nil)
+
+	-- A rival that owes an answer holds the turn: no new talk beside that.
+	trade.ask(7, 44, "EQUALIZE", "trade", TURN)
+	trade.ask(7, 41, "EQUALIZE", "trade", TURN)
+	trade.sessions[44] = nil
+	trade.turnHold = { turn = TURN, target = 44, at = activeClock }
+	before = #sessions.requested
+	trade.askDeferred()
+	check("the line waits while a closed talk is owed its answer", requestedFrom(before), "")
+	trade.turnHold = nil
+	trade.askDeferred()
+	check("…and moves on after it", requestedFrom(before), "41")
+	trade.close(7, 41, "test_line")
+
+	-- The switch puts them all into the engine's queue at once, as before.
+	TURN = 654
+	CivvisControlConfig.DealTalksInLine = false
+	before = #sessions.requested
+	trade.ask(7, 44, "EQUALIZE", "trade", TURN)
+	trade.ask(7, 41, "EQUALIZE", "trade", TURN)
+	check("DealTalksInLine = false requests every talk at once", requestedFrom(before), "44,41")
+	CivvisControlConfig.DealTalksInLine = nil
+	trade.close(7, 44, "test_line")
+	trade.close(7, 41, "test_line")
 
 	-- The alliance arm the same, and its marker goes back to the turn before.
 	TURN = 611

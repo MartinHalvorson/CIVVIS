@@ -293,9 +293,10 @@ assert.throws(() => tool.engineOf(Uint8Array.from([...ENGINE.subarray(0, 8), ...
 /// Every check is made twice, the second time in a browser where the parts are
 /// brought and their code made on threads of their own (`ASIDE`): `threads` are
 /// those it started, and `above` is the one that started this one. `slow` keeps
-/// the word that the code is made.
+/// the word that the code is made. `clock` is another than that one, and `lay`
+/// says that the first part was in the browser's cache.
 const ASIDE = process.argv.includes("--aside"), COMPILES_LATE = { userAgentData: {}, hardwareConcurrency: 8 };
-function thread(sends, cached = {}, fast = 1, navigator = ASIDE ? COMPILES_LATE : {}, { above = null, slow = null, WorkerToo = Worker => Worker, caches = null } = {}) {
+function thread(sends, cached = {}, fast = 1, navigator = ASIDE ? COMPILES_LATE : {}, { above = null, slow = null, WorkerToo = Worker => Worker, caches = null, clock = () => performance.now() * fast, lay = false, warm = (run) => setTimeout(run, 1) } = {}) {
   const fetched = above ? above.fetched : [], told = [], waiting = new Map(), made = above ? above.made : [], threads = above ? above.threads : [], codes = above ? above.codes : [], grown = new Map();
   const counted = Object.create(WebAssembly, { compile: { value: (bytes) => { made.push(grown.get(bytes) || bytes.length); return WebAssembly.compile(bytes); } } });
   const self = {
@@ -320,7 +321,7 @@ function thread(sends, cached = {}, fast = 1, navigator = ASIDE ? COMPILES_LATE 
         // What it said before it closed itself is heard, and nothing after it was ended.
         setTimeout(() => { if (!its.ended) this.onmessage({ data }); });
       };
-      this.thread = thread(sends, cached, fast, navigator, { slow, above: { fetched, made, threads, codes, hears, ends: () => { its.over = true; } } });
+      this.thread = thread(sends, cached, fast, navigator, { slow, clock, lay, above: { fetched, made, threads, codes, hears, ends: () => { its.over = true; } } });
     }
     postMessage(data) {
       this.its.does = Object.keys(data)[0];
@@ -329,7 +330,7 @@ function thread(sends, cached = {}, fast = 1, navigator = ASIDE ? COMPILES_LATE 
     terminate() { this.its.over = this.its.ended = true; }
   }
   const context = vm.createContext({
-    self, performance: { now: () => performance.now() * fast, timeOrigin: 0 }, setTimeout: (run, ms) => ms === 5000 ? setTimeout(run, 2000).unref() : setTimeout(run, 1), clearTimeout, Worker: WorkerToo(Worker), TextEncoder, TextDecoder, URL, WebAssembly: counted, AbortController,
+    self, performance: { now: clock, timeOrigin: 0, getEntriesByName: (address) => /^https:\/\/civvis\.test\/(first\.wasm|to-first)$/.test(address) ? [{ transferSize: 9 }, { transferSize: lay ? 0 : 9 }] : [] }, setTimeout: (run, ms) => ms === 5000 ? setTimeout(run, 2000).unref() : ms === 2000 ? warm(run) : setTimeout(run, 1), clearTimeout, Worker: WorkerToo(Worker), TextEncoder, TextDecoder, URL, WebAssembly: counted, AbortController,
     Blob, DecompressionStream, Uint8Array, DataView, Map, Response, console, caches,
     async fetch(address, options) {
       const name = String(address).split("?")[0], from = options.cache === "only-if-cached" ? cached : sends;
@@ -692,6 +693,93 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
     assert.deepEqual([one.codes.length, does("hand"), does("poke"), one.threads.length], [looked, 1, pokes, 1 + pokes], `${cores} cores, ${fast}`);
     assert.ok(found.length);
     assert.deepEqual([size, only, await one.answer(LONG)], [sizes[4], found, { k: "R", n: 3 }]);
+  }
+  // Where the line brings the whole engine in time, that comes in place of the later
+  // parts, or of all but the second, and the world goes on in it from where it was.
+  // The code made from there on is that of the file the next page opens.
+  {
+    const chromium = ASIDE ? COMPILES_LATE : { userAgentData: {} }, url = `engine.wasm?v=${sha256(ENGINE)}`, [second] = names.slice(1), others_ = { ...others, "engine.wasm": ENGINE };
+    const go = async (one, path = "/n", extra = "") => {
+      const got = await one.post({ ...asked(extra), path, wasmUrl: url });
+      return got.ok ? JSON.parse(Buffer.from(got.answer).toString("utf8")) : got.error;
+    };
+    const held_ = (one) => one.told.find((told) => told.held);
+    // The first part comes in `took` ms. (This engine counts to nine.)
+    const visit = async (took, { sends = others_, navigator = chromium, more = {}, lay = false, warm, cached = {} } = {}) => {
+      let at = 0;
+      const sent = line(), one = thread({ ...sends, "first.wasm": sent.stream }, { "engine.wasm": ENGINE, ...cached }, 1, navigator, { clock: () => at, lay, warm });
+      one.say(said({ whole: ENGINE.length, ...more }));
+      const world = go(one, "/runtime");
+      sent.to(front + a.length);
+      assert.deepEqual(await world, { k: "C", n: 1 });
+      at = took;
+      sent.to(file.length);
+      assert.deepEqual(await go(one, "/state?have=1:1:0:0"), { k: "C", n: 2 });
+      return one;
+    };
+    // It plays until all of the engine is there.
+    const plays_ = async (one) => {
+      for (let n = 3; !held_(one); n++) {
+        assert.deepEqual(await go(one, "/state?have=1:2:0:0"), { k: "C", n: n % 10 });
+        await new Promise((next) => setTimeout(next, 1));
+      }
+    };
+    const names_ = (one) => one.fetched.filter(([, cache]) => cache === "default").map(([name]) => name).sort();
+    for (const [took, asks] of [[100, ["first.wasm", "engine.wasm"]], [200, ["first.wasm", "engine.wasm", second]]]) {
+      let waited = 0;
+      const one = await visit(took, { warm: (run) => { waited++; setTimeout(run, 1); } });
+      // (The thread that makes its code waits for a turn to do it with.)
+      await plays_(one);
+      assert.equal(waited, 0, "once its code is made the world goes over to it");
+      assert.deepEqual([names_(one), held_(one)], [asks.sort(), { behind: true, attempt: 0, held: true, whole: true }]);
+      const { n } = await go(one);
+      assert.deepEqual([await go(one, "/n", LONG), await go(one)], [{ k: "R", n: (n + 1) % 10 }, { k: "C", n: (n + 2) % 10 }], "nothing is left out of it, and no turn is lost");
+      const { answer } = await one.post({ fork: "leave" }), copy = thread({});
+      assert.ok(answer.module instanceof WebAssembly.Module, "one module, as the file is");
+      assert.ok((await copy.post({ fork: "adopt", ...answer })).ok);
+      assert.deepEqual(await copy.answer(LONG), { k: "R", n: (n + 3) % 10 });
+      await settled(new Promise(() => {}), 30);
+      assert.deepEqual(one.told.at(-1), { codeKept: true });
+      if (ASIDE) assert.deepEqual([one.threads.every(({ over }) => over), one.threads[0].does], [true, "rehearse"], "it was done beside the world");
+    }
+    // A world that stands still asks for no turn, and has it all the same; so has
+    // one that wants something at once.
+    const still = await visit(100);
+    await made(still);
+    assert.deepEqual([await go(still), await go(still, "/n", LONG)], [{ k: "C", n: 3 }, { k: "R", n: 4 }]);
+    const wants_ = await visit(100);
+    assert.deepEqual([await go(wants_, "/n", LONG), await go(wants_)], [{ k: "R", n: 3 }, { k: "C", n: 4 }]);
+    assert.equal(held_(wants_).whole, true);
+    // All of the parts are in the browser's cache (another page of the site fetched them):
+    // it starts on the first all the same, and the whole is put together of them behind the
+    // world. No file of it is there yet. Without one of them, or in a browser that keeps no
+    // such code, the parts come as they do.
+    const near_ = { ...others, "first.wasm": file }, { [second]: _, ...fewer } = near_;
+    for (const [cached, navigator, asks] of [[near_, chromium, ["first.wasm"]], [fewer, chromium, names], [near_, {}, names]]) {
+      let waited = 0;
+      const one = await visit(0, { navigator, cached, lay: true, more: { near: true }, warm: (run) => { waited++; setTimeout(run, 1); } }), whole = asks.length === 1;
+      await plays_(one);
+      assert.deepEqual([names_(one), held_(one)], [[...asks].sort(), { behind: true, attempt: 0, held: true, ...(whole && { joined: true }) }]);
+      assert.equal(waited, whole && ASIDE ? 1 : 0, "the world plays on where it is as long as it can");
+      assert.equal((await go(one, "/n", LONG)).k, "R");
+      assert.equal((await one.post({ fork: "leave", code: true })).answer.module instanceof WebAssembly.Module, whole);
+      one.say({ engineHeld: url });
+      await settled(new Promise(() => {}), 30);
+      assert.equal(Boolean(one.told.at(-1).codeKept), whole, "its code goes with the file once that is there");
+    }
+    // Everywhere else the parts come, as they did: on a slower line, in a browser that
+    // keeps no such code or is to save data, from a build that says nothing of it,
+    // where the first part was in the cache and tells nothing of the line, and where the
+    // address has another build's engine by now, or none.
+    const another = { ...others, "engine.wasm": other }, none = { ...others, "engine.wasm": 404 };
+    for (const [took, how, asks] of [[300, {}, names], [100, { navigator: {} }, names], [100, { navigator: { ...chromium, connection: { saveData: true } } }, names], [100, { more: { whole: undefined } }, names], [100, { lay: true }, names],
+      [100, { sends: another }, [...names, "engine.wasm"]], [200, { sends: none }, [...names, "engine.wasm"]]]) {
+      const one = await visit(took, how);
+      await plays_(one);
+      assert.deepEqual([names_(one), held_(one)], [[...asks].sort(), { behind: true, attempt: 0, held: true }], `${took} ${Object.keys(how)}`);
+      assert.equal((await go(one, "/n", LONG)).k, "R");
+      assert.ok(!one.told.some((told) => told.codeKept));
+    }
   }
   // What a page asks by itself, and nothing else, is asked of the first stage.
   // (In less than 100 bytes, or this engine wants the rest for it.)
@@ -1081,6 +1169,59 @@ const back = tool.comesBack(engine, Buffer.concat([has, more_])), lies = stretch
     assert.ok((await copy.post({ fork: "adopt", module, memory })).ok);
     assert.deepEqual(await copy.answer(LONG), { k: "R", n: 5 });
   }
+  // In a browser that keeps its code for the next page the whole engine is made of the
+  // older one in place of the later ones, if the line brings what it takes in time. Its
+  // file the page fetches afterwards.
+  const url = `engine.wasm?v=${sha256(ENGINE)}`, chromium = ASIDE ? COMPILES_LATE : { userAgentData: {} };
+  const plays_ = async (one) => {
+    let n = 0;
+    const go = async (extra = "") => JSON.parse(Buffer.from((await one.post({ ...asked(extra), path: "/state?have=1:2:0:0", wasmUrl: url })).answer).toString("utf8"));
+    do {
+      assert.deepEqual(await go(), { k: "C", n: n = (n + 1) % 10 });
+      await new Promise((next) => setTimeout(next, 1));
+    } while (!one.told.some((told) => told.held));
+    assert.deepEqual([await go(LONG), await go()], [{ k: "R", n: (n + 1) % 10 }, { k: "C", n: (n + 2) % 10 }]);
+    return (await one.post({ fork: "leave", code: true })).answer.module;
+  };
+  const delta = make(elder, ENGINE), each = ["to-first", "to-second", "to-third"];
+  for (const [navigator, asks, more, took = 0] of [[chromium, ["to-first", "delta.bin"], {}], [chromium, ["to-first", "delta.bin", "to-second"], {}, 200], [chromium, each, {}, 400], [{}, each, {}],
+    [{ ...chromium, connection: { saveData: true } }, each, {}], [chromium, each, { delta: undefined }], [chromium, each, { lay: true }],
+    [chromium, [...each, "delta.bin"], { sends: 404 }], [chromium, [...each, "delta.bin"], { sends: make(elder, other) }]]) {
+    let at = 0;
+    const { sends = delta, lay, ...says } = more, held = { "elder.wasm": elder }, whole = !each.every((name) => asks.includes(name)), first = later();
+    const one = thread({ "to-first": first.promise, "to-second": toSecond, "to-third": toThird, "delta.bin": sends }, held, 1, navigator, { clock: () => at, lay });
+    one.say({ engineHalves: parts({ start: start({ delta: "delta.bin", ...says }) }) });
+    const playing = plays_(one);
+    await settled(playing, 10);
+    at = took;
+    first.done(toFirst);
+    const module = await playing;
+    assert.equal(module instanceof WebAssembly.Module, whole, "one module, as the file is");
+    assert.deepEqual(one.told.filter((told) => told.held), [{ behind: true, attempt: 0, held: true, patched: true }], "the page knows that its file is still to come");
+    assert.deepEqual(one.fetched.filter(([, cache]) => cache === "default").map(([name]) => name).sort(), [...asks].sort(), `${took} ${Object.keys(more)}`);
+    if (!whole) continue;
+    held["engine.wasm"] = ENGINE;
+    one.say({ engineHeld: url });
+    await settled(new Promise(() => {}), 30);
+    assert.deepEqual(one.told.at(-1), { codeKept: true });
+  }
+  // Its code is made before the world needs it, and the world plays on where it is for as
+  // long as it can, or for a while.
+  for (const far of ASIDE ? [true, false] : []) {
+    const waits = [], one = thread({ "to-first": toFirst, "delta.bin": delta }, { "elder.wasm": elder }, 1, chromium, { clock: () => 0, warm: (run) => waits.push(run) });
+    const go = async (extra = "", turn = 2) => JSON.parse(Buffer.from((await one.post({ ...asked(extra), path: `/state?have=1:${turn}:0:0`, wasmUrl: url })).answer).toString("utf8"));
+    one.say({ engineHalves: parts({ start: start({ delta: "delta.bin" }) }) });
+    let n = 0;
+    for (let more = 3, most = 200; more && most--; more -= waits.length) {
+      assert.deepEqual(await go(), { k: "C", n: n = (n + 1) % 10 });
+      await new Promise((next) => setTimeout(next, 5));
+    }
+    assert.deepEqual([waits.length, one.told.some((told) => told.held)], [1, false], "it is ready, and waits");
+    if (far) assert.deepEqual(await go("", 10), { k: "C", n: n = (n + 1) % 10 }, "a turn the first part was not made for");
+    else waits[0]();
+    await settled(new Promise(() => {}), 30);
+    assert.deepEqual([one.told.some((told) => told.held), await go(LONG)], [true, { k: "R", n: (n + 1) % 10 }]);
+  }
   // The difference to the first part alone, and from there the parts a first
   // visit takes, each the difference from those before it and not from the older
   // engine: as they come it plays on, and has all that the engine has.
@@ -1263,7 +1404,7 @@ if (ASIDE) {
     assert.ok(!fs.existsSync(cache), "caller-supplied worlds never share a lane's counts");
     const table = JSON.parse(/const ENGINE_HALVES = (.*);$/m.exec(read("shim.js").toString("utf8"))[1]);
     assert.deepEqual(table, made.table);
-    assert.deepEqual([Object.keys(table), table.turns, table.cut], [["first", "second", "third", "fourth", "bytes", "turns", "cut"], tool.LIMITS.slice(0, 5), 4]);
+    assert.deepEqual([Object.keys(table), table.turns, table.cut], [["first", "second", "third", "fourth", "bytes", "turns", "cut", "whole"], tool.LIMITS.slice(0, 5), 4]);
     const sent = [table.first, table.second, table.third, table.fourth].map((address) => {
       const [, name, version] = /^(assets\/engine-halves\/[0-9a-f]{16}\.bin)\?v=([0-9a-f]{64})$/.exec(address), bytes = new Uint8Array(read(name));
       assert.equal(sha256(bytes), version);
@@ -1365,7 +1506,7 @@ if (ASIDE) {
     await run(false, { bytes: other });
     assert.equal(fs.readdirSync(cache).length, 3);
     assert.deepEqual(await run(false, { dir: file }), cold, "unwritable storage still publishes");
-    assert.deepEqual([cold.result.table.turns, Object.keys(cold.result.table)], [tool.LIMITS.slice(0, 5), ["first", "second", "third", "fourth", "bytes", "turns", "cut"]]);
+    assert.deepEqual([cold.result.table.turns, Object.keys(cold.result.table)], [tool.LIMITS.slice(0, 5), ["first", "second", "third", "fourth", "bytes", "turns", "cut", "whole"]]);
     // A thread that knows of no stages has the first part in one: what an
     // opening runs by the third of the limits.
     fs.writeFileSync(path.join(lane, "worker.js"), WORKER.replace("sent.flatMap(stagesOf)", "sent").replace("function stagesOf(", "function none("));

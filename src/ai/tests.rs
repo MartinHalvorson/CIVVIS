@@ -9306,6 +9306,56 @@ fn most_idle_peacetime_troops_patrol_instead_of_fortifying() {
     );
 }
 
+/// `idle-patrols-rest`: a soldier with nothing to do stays nine turns of ten, then walks to
+/// another post and stays there. Without the gene it walks on every turn.
+#[test]
+fn an_idle_soldier_rests_at_its_post_before_it_walks_to_the_next() {
+    let mut g = Game::new_full(1, 24, 16, 35, 60, 0, false);
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| g.units[uid].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let capital = g.cities[&g.player_city_ids(0)[0]].pos;
+    for uid in g.player_unit_ids(0) {
+        g.remove_unit(uid);
+    }
+    let soldier = g.spawn_test_unit("warrior", 0, capital);
+    g.board_written();
+
+    let days = |rests: bool| {
+        let mut g = g.clone();
+        let mut ai = BasicAi::new();
+        ai.idle_patrols_rest = rests;
+        let mut places = vec![capital];
+        for turn in 1..=40 {
+            g.turn = turn;
+            let unit = g.units.get_mut(&soldier).unwrap();
+            (unit.moves_left, unit.moved) = (2.0, false);
+            ai.patrol_step_with_dry_land(&mut g, 0, soldier, true);
+            places.push(g.units[&soldier].pos);
+        }
+        places
+    };
+    let walks = |places: &[Pos]| places.windows(2).filter(|day| day[0] != day[1]).count();
+
+    let (never, rests) = (days(false), days(true));
+    assert!(walks(&never) >= 30, "today's patrol walks: {never:?}");
+    assert!(
+        (3..=16).contains(&walks(&rests)),
+        "and with rests: {rests:?}"
+    );
+    let posts: std::collections::BTreeSet<Pos> = (rests.as_chunks::<4>().0.iter())
+        .filter(|days| days.iter().all(|pos| *pos == days[0]))
+        .map(|days| days[0])
+        .collect();
+    assert!(
+        posts.len() >= 3,
+        "it still goes from post to post: {rests:?}"
+    );
+}
+
 /// The open stretch of land `most_wartime_troops_advance_when_a_campaign_route_exists`
 /// needs: a target well clear of every starting unit, with six tiles three
 /// to six hexes out that troops can stage on and march off.

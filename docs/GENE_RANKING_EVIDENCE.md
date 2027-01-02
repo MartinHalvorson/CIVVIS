@@ -151,6 +151,8 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `free-technologies-count-as-science` | off (unmeasured) | Opt-in gene `free-technologies-count-as-science`: a Science seat buys a Great Person who gives free technologies as it buys a space person, whatever their class; see `advanced/free_technologies_count_as_science.rs`. | 1 \| 1 |
+| `idle-patrols-rest` | off (unmeasured) | Opt-in gene `idle-patrols-rest`: a soldier with nothing to do rests ten turns at its post. | 1 \| 1 |
+| `industry-races-from-the-start` | off (unmeasured) | Opt-in gene `industry-races-from-the-start`: at a large table without Barbarians ProdMaxxer plays for Science from turn 1, not turn 75; see `advanced/production_first.rs`. | 1 \| 1 |
 
 ## Removed from the code
 

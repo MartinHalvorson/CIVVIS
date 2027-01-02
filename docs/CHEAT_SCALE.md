@@ -181,6 +181,10 @@ yields, free units or combat mechanics of its own carries those extra steps in
 Scale of Cheating stars cell on the ELO tables explains the audited rules
 changes for every rated mod (`elo_page.MOD_CHEAT_NOTES`).
 
+See [AI_CHEAT_AUDIT.md](AI_CHEAT_AUDIT.md) for the complete line-by-line
+human-rules audits of RHAI v5.227 Beta (`rhai-5-227`) and CIVVIS (`CivvisControl`
+and `CIVVIS AI fix`).
+
 ### How a mod's steps are counted (2026-12-24)
 
 Operator, 2026-12-24: "please reevaluate the cheat level of rhai. maybe it

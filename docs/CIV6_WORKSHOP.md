@@ -718,8 +718,8 @@ game shows it too. A rival lends up to 50 Gold or a fifth of its treasury; a
 friend or an ally gets any loan that pays.
 
 What Civ VI's AI refuses stays refused. Gifts, peace deals and the offers a
-rival makes you stay as the game has them. A war, an alliance, a city or a
-Corporation's Product has no price here, so the game decides, as long as the
+rival makes you stay as the game has them. A war, an alliance, a city, a captured
+Spy or a Corporation's Product has no price here, so the game decides, as long as the
 rest of the deal costs the rival little and does not disguise underpriced goods.
 When the optional mod Quick Deals is installed, the same two answers decide
 there: an offer of a CIVVIS rival is listed only when Civ VI's AI takes it and
@@ -2213,6 +2213,10 @@ Prince, each played with and without it, a strong stand-in for the person in eve
 On Prince the stand-in won 27 instead of 39 of 100 and on Deity 45 instead of 47. With every victory
 open LeapOfFaith decides most games as before (144 of 160, now 147), and the stand-in won 5 instead
 of 3, within chance. The price is variety: such a table has no Culture race.
+
+With the BBG rules, without Barbarians and with others who hold a bonus it goes back to Culture on
+turn 60 at Online speed (2027-01-01). At a table of ten it then won 22 of 240 games instead of 9, and
+the rest of the table lost nothing by it (`docs/eval/2027-01-01-culture-at-a-table-of-ten.md`).
 
 **With two to four players SwingVote plays for Culture.** The same rule turned round: with few others
 there are few to keep their visitors at home, and a Culture Victory comes before the World Congress is

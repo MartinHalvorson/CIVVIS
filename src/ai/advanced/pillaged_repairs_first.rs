@@ -129,18 +129,23 @@ impl AdvancedAi {
         let Item::Repair { repair, pos } = item else {
             return false;
         };
-        let is_vital_science = if *repair == "district" {
-            g.map
-                .tiles
-                .get(pos)
-                .and_then(|tile| tile.district)
-                .is_some_and(|district| district == "spaceport" || district == "campus")
+        let offer = if *repair == "district" {
+            let Some(district) = g.map.tiles.get(pos).and_then(|tile| tile.district) else {
+                return false;
+            };
+            let family = g.district_family(district);
+            if family != "spaceport" && family != "campus" {
+                return false;
+            }
+            Item::District {
+                district,
+                pos: *pos,
+            }
+        } else if matches!(repair.as_str(), "library" | "university" | "research_lab") {
+            Item::Building { building: *repair }
         } else {
-            matches!(repair.as_str(), "library" | "university" | "research_lab")
-        };
-        if !is_vital_science {
             return false;
-        }
+        };
         let Some(city) = g.cities.get(&cid) else {
             return false;
         };
@@ -153,10 +158,13 @@ impl AdvancedAi {
         {
             return false;
         }
+        let max_turns = g.game_speed.scale(6.0).max(3.0);
+        if let Some(turns) = g.host_production_turns(cid, &offer) {
+            return turns > 0.0 && turns <= max_turns;
+        }
         let prod = g.city_yields(cid).production.max(1.0);
         let remaining =
             (g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item)).max(0.0);
-        let max_turns = g.game_speed.scale(6.0).max(3.0);
         remaining <= prod * max_turns
     }
 
@@ -287,8 +295,8 @@ impl AdvancedAi {
                     item if needs_lasers && Self::quick_campus_repair(g, cid, item) => 2,
                     Item::Repair { repair, pos } if prioritize_science && *repair == "district" => {
                         match g.map.tiles.get(pos).and_then(|t| t.district) {
-                            Some(d) if d == "spaceport" => 1,
-                            Some(d) if d == "campus" => 2,
+                            Some(d) if g.district_family(d) == "spaceport" => 1,
+                            Some(d) if g.district_family(d) == "campus" => 2,
                             _ => 3,
                         }
                     }

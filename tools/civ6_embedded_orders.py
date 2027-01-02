@@ -214,7 +214,10 @@ RUNNER = r"""
 const fs = require("fs");
 const mod = new WebAssembly.Module(fs.readFileSync(process.argv[1]));
 if (WebAssembly.Module.imports(mod).length) throw Error("unexpected host imports");
-const e = new WebAssembly.Instance(mod).exports;
+// reset() clears game state but cannot shrink a Wasm memory. The release
+// replay measures one rival at a time, still compiling the module only once.
+const fresh = process.argv[2] === "fresh";
+let e = fresh ? undefined : new WebAssembly.Instance(mod).exports;
 function read(n) {
   const b = Buffer.alloc(n);
   for (let i=0; i<n;) {
@@ -226,7 +229,12 @@ function read(n) {
 }
 while (true) {
   const n=read(4).readUInt32LE();
-  if (!n) { e.reset(); continue; }
+  if (!n) {
+    if (fresh) e = undefined;
+    else e.reset();
+    continue;
+  }
+  if (!e) e = new WebAssembly.Instance(mod).exports;
   const bytes=read(n);
   const start=e.input(n);
   new Uint8Array(e.memory.buffer,start,n).set(bytes);
@@ -241,12 +249,14 @@ while (true) {
 
 
 class Instance:
-    def __init__(self, wasm: Path):
+    def __init__(self, wasm: Path, *, fresh_matches: bool = False):
         self.path = wasm
+        self.fresh_matches = fresh_matches
         self.memory = 0
 
     def __enter__(self):
-        self.proc = subprocess.Popen(["node", "-e", RUNNER, str(self.path)],
+        mode = "fresh" if self.fresh_matches else "reset"
+        self.proc = subprocess.Popen(["node", "-e", RUNNER, str(self.path), mode],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         return self
 
@@ -258,6 +268,8 @@ class Instance:
 
     def reset(self):
         self.proc.stdin.write(bytes(4))
+        if self.fresh_matches:
+            self.memory = 0
 
     def start_match(self, seat: int):
         """Wasm gets the seat from decision headers. Lua needs it at construction."""

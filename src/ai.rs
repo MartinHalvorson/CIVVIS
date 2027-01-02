@@ -2393,6 +2393,9 @@ pub struct BasicAi {
     /// otherwise shift underneath them, and enabled explicitly by the
     /// Civilization VI bridge.
     pub(crate) come_ashore: bool,
+    /// Gene `idle-patrols-rest`: a soldier with nothing to do that stands at its post rests
+    /// there before it walks to the next one. See [`BasicAi::rests_at_its_post`].
+    pub(crate) idle_patrols_rest: bool,
     /// A settler in the barbarians' hands is plunder to take back, not a
     /// duplicate to refuse: it is exempt from the duplicate/unusable-settler
     /// guard in `military_step`, outranks every other adjacent capture, and a
@@ -4294,6 +4297,7 @@ impl BasicAi {
             contact_fleet: false,
             camp_party: false,
             come_ashore: false,
+            idle_patrols_rest: false,
             barbarian_settler_capture: false,
             pingala_loyalty_runway: None,
             recorded_tactical_step: false,

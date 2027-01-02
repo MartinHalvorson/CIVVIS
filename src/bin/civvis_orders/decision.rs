@@ -335,6 +335,10 @@ impl<'a> Turn<'a> {
         planned.mark_observed_by(0);
         let friend_gift = set_the_gift_aside(ai, mirror, state, &mut planned);
         ai.hold_lane_alliances(!state.seat.computer);
+        if state.seat.computer {
+            // In Single Player every order of a rival holds up the person's game for a draw.
+            ai.enable_idle_patrols_rest();
+        }
         ai.native_plan_for_space_people(&mut planned, state);
         if let Some((deadline, late)) = &late_pads {
             ai.native_plan_skips_late_first_pads(&mut planned, *deadline, late);

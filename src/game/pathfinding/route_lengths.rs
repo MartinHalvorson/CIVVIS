@@ -24,7 +24,7 @@ struct Walked {
     start: Pos,
     class: TraversalClass,
     zones: Arc<Vec<u32>>,
-    territory_access: Vec<bool>,
+    territory_access: Arc<Vec<bool>>,
     steps: Vec<u16>,
 }
 
@@ -102,7 +102,7 @@ impl Game {
         let class = self.unit_traversal_for(unit, movement::movement_tables(&self.rules))?;
         let _memo = self.movement_query_memo();
         let zones = self.routing_zones(class);
-        let territory_access = self.unit_territory_access(unit).as_slice().to_vec();
+        let territory_access = self.unit_territory_access(unit);
         let mut steps = vec![UNREACHED; map_tiles.len()];
         steps[start_index] = 0;
         self.routing
@@ -110,62 +110,57 @@ impl Game {
             .paths
             .retain(|route| route.unit != uid);
         if !self.formation_movement_locked_by_zoc_for(unit) {
+            let ground = RoadGround::new(self, unit, &zones, &territory_access);
             let tunnels = self.tunnels();
-            let through = |from: usize| {
-                tunnels
-                    .as_deref()
-                    .map_or_else(Vec::new, |tunnels| self.ways_through(tunnels, unit, from))
-            };
-            let any_denied = territory_access.iter().any(|&open| !open);
-            let (fit, denied, foreign, blocked) =
-                self.unit_route_masks(unit, &territory_access, any_denied);
-            let blocked = blocked.filter(|bits| bits.len() * 64 >= map_tiles.len());
-            let city_slots = self.city_by_pos.slots().as_slice();
-            let passes = |index: usize| {
-                zones[index] != 0
-                    && match &blocked {
-                        Some(bits) => (bits[index >> 6] >> (index & 63)) & 1 == 0,
-                        None => self.can_path_through_index_fast(
-                            unit.owner,
-                            index,
-                            &territory_access,
-                            any_denied,
-                            fit,
-                            &denied,
-                            &foreign,
-                            map_tiles,
-                            city_slots,
-                        ),
-                    }
-            };
+            let through = |from| self.tunnel_exits(tunnels.as_deref()?, unit, from);
             // The first step is a real one, past whoever stands there now.
-            let mut reached: Vec<u32> = Vec::with_capacity(map_tiles.len());
+            let mut reached: Vec<u16> = Vec::with_capacity(map_tiles.len());
             let beside = self.map.neighbor_indices(start_index);
             let beside = beside.as_slice().iter().map(|&next| next as usize);
-            for next in beside.chain(through(start_index)) {
+            let exits = through(start_index);
+            for next in beside.chain(exits.as_deref().unwrap_or_default().iter().copied()) {
                 if self.can_enter_neighbor(uid, start, map_tiles[next].pos) {
                     steps[next] = 1;
-                    reached.push(next as u32);
+                    reached.push(next as u16);
                 }
             }
             let table = self.map.cached_neighbor_indices();
             let mut at = 0;
             while let Some(&from) = reached.get(at) {
                 at += 1;
-                let further = steps[from as usize] + 1;
-                let from_tile = &map_tiles[from as usize];
-                let beside = match table {
-                    Some(table) => table[from as usize],
-                    None => self.map.neighbor_indices(from as usize),
+                let from = usize::from(from);
+                let further = steps[from] + 1;
+                let from_tile = &map_tiles[from];
+                // Inline the same check in both loops. Calling it out of line
+                // costs a call for every edge, even to a tile already reached.
+                let mut visit = {
+                    #[inline(always)]
+                    |index: usize| {
+                        let distance = &mut steps[index];
+                        if *distance == UNREACHED
+                            && ground.open(self, index)
+                            && !self.cliff_ends_road(uid, from_tile, &map_tiles[index])
+                        {
+                            *distance = further;
+                            reached.push(index as u16);
+                        }
+                    }
                 };
-                let beside = beside.as_slice().iter().map(|&next| next as usize);
-                for index in beside.chain(through(from as usize)) {
-                    if steps[index] == UNREACHED
-                        && passes(index)
-                        && !self.cliff_ends_road(uid, from_tile, &map_tiles[index])
-                    {
-                        steps[index] = further;
-                        reached.push(index as u32);
+                // Visit the ordinary edges in map order, then any tunnel exits.
+                let uncached;
+                let beside = match table {
+                    Some(table) => &table[from],
+                    None => {
+                        uncached = self.map.neighbor_indices(from);
+                        &uncached
+                    }
+                };
+                for &next in beside.as_slice() {
+                    visit(next as usize);
+                }
+                if let Some(exits) = through(from) {
+                    for &next in exits.iter() {
+                        visit(next);
                     }
                 }
             }

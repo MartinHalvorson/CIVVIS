@@ -27,15 +27,18 @@ impl<'g> BattleWalk<'g> {
         let tile = &self.game.map.tiles.values().as_slice()[index];
         (self.game)
             .class_can_enter_index(self.tables, self.class, index, tile)
-            .then(|| WalkedOnto(self.game.step_on_tile(self.unit)(tile)))
+            .then(|| WalkedOnto(self.tables.position_for(self.unit)(tile)))
     }
 
     /// The movement it pays to walk there from the tile at `from`, which is beside it: in
     /// whole numbers, of which `parts` are one move.
     pub(crate) fn price_in(&self, parts: u32, from: usize, to: &WalkedOnto<'_>) -> u32 {
         let from = &self.game.map.tiles.values().as_slice()[from];
-        let from = self.game.step_on_tile(self.unit)(from);
-        let price = self.game.price_step(self.unit, &self.terms, from, to.0);
+        let from = self.tables.position_for(self.unit)(from);
+        let price = self
+            .game
+            .step_from(self.tables, from)
+            .price_to(&self.terms, to.0);
         // Never below nothing, so this rounds as `f64::round` does.
         (price * f64::from(parts) + BELOW_HALF) as u32
     }
@@ -143,19 +146,13 @@ impl Game {
     /// class has one representative throughout the walk. Embarkation, roads
     /// and rivers still depend on the two ends of each directed edge.
     pub(crate) fn battle_step_costs(&self, uid: u32) -> impl Fn(Pos, Pos) -> Option<f64> + '_ {
-        let walker = self.unit_traversal(uid).map(|class| {
-            let unit = &self.units[&uid];
-            (class, unit, self.step_terms(unit))
-        });
+        let walker = self.battle_walk(uid);
         move |from, to| {
-            let (class, unit, terms) = walker.as_ref()?;
-            self.class_can_enter(*class, to).then(|| {
-                self.price_step(
-                    unit,
-                    terms,
-                    self.step_position(unit, from),
-                    self.step_position(unit, to),
-                )
+            let walk = walker.as_ref()?;
+            self.class_can_enter(walk.class, to).then(|| {
+                let at = walk.tables.position_for(walk.unit);
+                self.step_from(walk.tables, at(&self.map.tiles[&from]))
+                    .price_to(&walk.terms, at(&self.map.tiles[&to]))
             })
         }
     }

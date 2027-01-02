@@ -29,9 +29,16 @@
 //!   which this gene carries), and from Natural History one per
 //!   [`SITES_PER_MUSEUM`] reachable sites (own, unowned, or open-border
 //!   land; at most [`SITES_COUNTED`] counted), at least one and at most
-//!   [`DIG_MUSEUM_CAP`]. While it owns fewer, the Museum keeps the
+//!   [`DIG_MUSEUM_CAP`]. In a league game, where an Artifact brings 8 Tourism
+//!   and a work of Art 4, all reachable sites count and two Museums of three
+//!   may be for Artifacts. While it owns fewer, the Museum keeps the
 //!   `culture-digs-one-museum` bonus in the scorer and the delegated
 //!   governor's tie-break.
+//! - **More than one Archaeologist**, in a league game only: one for every
+//!   Museum's worth of empty slots, half as many as there are sites at most.
+//!   They may also go ahead of a city project. On 120 maps of the ten-player
+//!   league table the seat held 9.6 Artifacts at turn 130 instead of 5.6
+//!   (25 strong seats) and won 13 games instead of 10.
 //! - **The Archaeologist.** While a standing, unpillaged Archaeological Museum
 //!   has an empty Artifact slot, a reachable site waits, and no Archaeologist
 //!   is afield or queued elsewhere, the Museum city that trains one soonest
@@ -98,10 +105,56 @@ impl AdvancedAi {
         {
             return 1;
         }
-        Self::reachable_dig_sites(g, pid)
+        let sites = Self::reachable_dig_sites(g, pid);
+        if Self::digs_in_force(g) {
+            let theater = crate::name!("theater_square");
+            let stages = (g.player_city_ids(pid).into_iter())
+                .filter(|cid| g.city_has_district_family(&g.cities[cid], theater))
+                .count();
+            return sites
+                .div_ceil(SITES_PER_MUSEUM)
+                .min(stages - stages / 3)
+                .max(1);
+        }
+        sites
             .min(SITES_COUNTED)
             .div_ceil(SITES_PER_MUSEUM)
             .clamp(1, DIG_MUSEUM_CAP)
+    }
+
+    /// Whether an Artifact brings twice the Tourism of a work of Art, as in the league.
+    fn digs_in_force(g: &Game) -> bool {
+        let brings = |kind: &str| g.rules.parameters.great_work(kind).tourism;
+        brings("artifact") >= 2.0 * brings("art")
+    }
+
+    /// Whether `pid` has an Archaeologist, standing or queued outside `cid`, for every
+    /// Museum's worth of empty Artifact slots, or one for every two sites.
+    fn archaeologists_suffice(g: &Game, pid: usize, cid: u32) -> bool {
+        let digger = |unit: &Name| *unit == "archaeologist";
+        let queued = |city: &u32| {
+            (g.cities[city].queue.iter())
+                .any(|item| matches!(item, Item::Unit { unit } if digger(unit)))
+        };
+        let cities = g.player_city_ids(pid);
+        let afield = (g.units.values())
+            .filter(|unit| unit.owner == pid && digger(&unit.kind))
+            .count();
+        let diggers = afield
+            + (cities.iter())
+                .filter(|city| **city != cid && queued(city))
+                .count();
+        if !Self::digs_in_force(g) {
+            return diggers > 0;
+        }
+        let museums = (cities.iter())
+            .filter(|city| Self::holds_dig_museum(g, **city))
+            .count();
+        let housed: usize = (g.housed_great_works(pid).values())
+            .filter_map(|works| works.get("artifact"))
+            .sum();
+        let open = (museums * SITES_PER_MUSEUM).saturating_sub(housed);
+        diggers * SITES_PER_MUSEUM >= open || diggers * 2 >= g.excavation_sites(pid).len()
     }
 
     /// Whether `cid` holds a standing, unpillaged Archaeological Museum.
@@ -147,19 +200,7 @@ impl AdvancedAi {
         {
             return None;
         }
-        let digger = |unit: &Name| *unit == "archaeologist";
-        let afield = g
-            .units
-            .values()
-            .any(|unit| unit.owner == pid && digger(&unit.kind));
-        let queued_elsewhere = g.player_city_ids(pid).into_iter().any(|other| {
-            other != cid
-                && g.cities[&other]
-                    .queue
-                    .iter()
-                    .any(|item| matches!(item, Item::Unit { unit } if digger(unit)))
-        });
-        if afield || queued_elsewhere {
+        if Self::archaeologists_suffice(g, pid, cid) {
             return None;
         }
         let item = Item::Unit {
@@ -218,6 +259,9 @@ impl AdvancedAi {
             }
             let head = g.cities[&cid].queue.first().cloned();
             if head.as_ref() == Some(&digger) {
+                if Self::digs_in_force(g) {
+                    continue;
+                }
                 return None;
             }
             if let Some(item) = &head {
@@ -232,7 +276,8 @@ impl AdvancedAi {
                         && (self.near_done_head_holds(g, pid, cid, plan, item)
                             || self.capital_door_defender_holds(g, pid, cid, item)
                             || self.post_peace_defender_holds(g, pid, item)))
-                    || !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war)
+                    || !(Self::culture_theater_may_defer(g, pid, cid, item, at_major_war)
+                        || (Self::digs_in_force(g) && matches!(item, Item::Project { .. })))
                 {
                     continue;
                 }

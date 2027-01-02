@@ -2604,6 +2604,29 @@ fn only_defer_a_computer_forecast_while_the_host_can_recheck() {
     }
 }
 
+/// Each order of a Single Player rival holds up the person's game for a draw, so its idle
+/// soldiers rest (`idle-patrols-rest`). Every other seat plays as before.
+#[test]
+fn only_a_single_player_rival_lets_its_idle_soldiers_rest() {
+    for computer in [true, false] {
+        let (snapshot, mut state) = production_board();
+        state.seat.computer = computer;
+        let mut ai = civvis::ai::AdvancedAi::new();
+        ai.enable_live_bridge();
+        assert!(!ai.idle_patrols_rest_enabled());
+        let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 500, 0);
+        decide(
+            &mut mirror,
+            &mut ai,
+            &snapshot,
+            &state,
+            default_decision_arm(),
+            &mut DecisionMemory::default(),
+        );
+        assert_eq!(ai.idle_patrols_rest_enabled(), computer);
+    }
+}
+
 #[test]
 fn a_finishing_crossbow_advanced_by_the_host_keeps_its_queue() {
     // Eindhoven, turns 88 and 89. The Crossbow was due in one turn, but

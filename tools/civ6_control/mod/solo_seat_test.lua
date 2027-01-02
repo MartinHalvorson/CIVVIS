@@ -944,7 +944,7 @@ end
 for _, embedded in ipairs({true, false}) do
 	for _, mode in ipairs({"quiet", "two", "alone", "met", "society", "societyString", "mission", "deaf", "refused", "late", "words", "talking", "early", "title", "idle",
 		"standard", "unknown", "neutralized", "spentOut", "promotable", "appointable", "missingRow", "drag", "placing", "placingLate", "hiccup",
-		"battle", "pending", "stuck"}) do
+		"battle", "pending", "stuck", "slowEnd", "endless"}) do
 		local settings = embedded and {embedded=true, lineup="site"} or {app=true, age=1, lineup="mixed"}
 		if mode == "standard" then settings.rules = "RULESET_STANDARD" end
 		settings.changes, settings.quiet, settings.society = true, true, (mode == "society" or mode == "societyString")
@@ -968,7 +968,7 @@ for _, embedded in ipairs({true, false}) do
 		end
 		shared.DiplomacyManager.CloseSession = function(id)
 			if id ~= 77 then assert(h.slot[1] == (mode == "deaf" and 3 or 1), "let go in the update that closes the talk") end
-			if mode == "refused" or (mode == "late" and not open.quietOver) then
+			if mode == "refused" or mode == "endless" or ((mode == "late" or mode == "slowEnd") and not open.quietOver) then
 				h.closed[#h.closed + 1] = id
 				for k, v in pairs(h.sessions) do if v == id then h.sessions[k] = nil end end
 			else close(id) end
@@ -1065,9 +1065,16 @@ for _, embedded in ipairs({true, false}) do
 		if mode == "battle" or mode == "pending" then
 			shared.UI.IsProcessingMessages = function() return open.close == "agent" and not open.presses and (mode == "pending" or worked < 1.7) or news() end
 		end
-		for _ = 1, 300 do
+		-- On a slow computer the core is at work for over a second once the talk is closed.
+		local since, longest = 0, mode == "endless" and 99 or 1.6
+		if mode == "slowEnd" or mode == "endless" then
+			shared.UI.IsGameCoreBusy = function() return open.quiet ~= nil and since > 0 and since < longest and not open.presses or idle() end
+		end
+		for _ = 1, mode == "endless" and 500 or 300 do
 			local dt = .01
 			worked = worked + dt
+			if open.quiet == "closed" or since > 0 then since = since + dt end
+			if mode == "slowEnd" and since >= longest then open.quietOver, h.over = true, true end
 			if slow and open.rest and slow < 2 then slow = slow + 1; dt = slow == 1 and 1.2 or .01 end
 			h.frame(dt); spent = spent + dt
 			-- The game ends the turn all the same, once it has been given up on.
@@ -1094,7 +1101,12 @@ for _, embedded in ipairs({true, false}) do
 			h.close(1); h.open(2)
 			return now.presses == nil
 		end
-		if mode == "late" then
+		if mode == "slowEnd" then
+			assert(h.over and switches == 0 and #h.sent == 0 and not open.presses and spent > 1.6 and spent < 1.8, "waited for the core: " .. spent)
+			assert(open.quiet == "closed" and h.slot[1] == 1 and mixer == 0 and repaints == 0 and not h.cover, "and nothing was seen or heard of it")
+			h.close(1); h.open(2)
+			assert(again(6) and #h.talks == 2, "its next turn ends the same way")
+		elseif mode == "late" then
 			assert(h.over and switches == 0 and #h.sent == 0 and not open.presses and spent > 1, "it ended by itself")
 			h.close(1); h.open(2)
 			assert(again(6) and again(7) and #h.talks == 3, "a slow game costs the rival no switch")
@@ -1114,7 +1126,8 @@ for _, embedded in ipairs({true, false}) do
 			if mode == "quiet" then assert(again(6, true) and again(7, true) and again(8) and #h.talks == 4) end
 		else
 			assert(open.paired and open.presses == 1 and switches == 2 and h.slot[1] == 3, "End Turn as before: " .. mode)
-			assert(#h.talks == ((mode == "deaf" or mode == "refused") and 1 or 0), mode)
+			assert(#h.talks == ((mode == "deaf" or mode == "refused" or mode == "endless") and 1 or 0), mode)
+			if mode == "endless" then assert(spent > 3 and spent < 4, "a core that never rests does not hold the end: " .. spent) end
 			if mode == "words" then assert(h.spoke == 1) end
 			if mode == "pending" then assert(spent < 1, "a message that stays pending costs no longer wait: " .. spent) end
 			if mode == "stuck" then assert(spent > 2 and spent < 2.5, "a core that never rests does not hold the turn: " .. spent) end
@@ -2807,6 +2820,19 @@ for _, stays in ipairs({ 1990, 2047, 2048, 3000, 4090, 4096, 6100 }) do
 	assert(round(stays - 500) == 1, "less than was kept is nothing to clear beside " .. stays)
 end
 
+-- The barbarians are player 63 and move last. The person is next, so no seat is marked: the
+-- autosave of their turn is made as it opens, and would keep a marked rival as a second human.
+do
+	local h = game(); h.toFirst(); h.close(1)
+	h.shared.Players[63] = { GetID = function() return 63 end, IsMajor = function() return false end,
+		IsAlive = function() return true end, IsHuman = function() return false end, IsTurnActive = function() return h.active == 63 end }
+	h.open(63); h.close(63)
+	assert(h.slot[1] == 1, "nobody is marked after the barbarians: the person is next")
+	h.open(0)
+	assert(h.slot[1] == 1, "seat 1 is saved as a computer player")
+	h.close(0)
+	assert(h.slot[1] == 3, "and is marked as the person's turn ends")
+end
 -- Civ VI refuses to end the person's turn, and gives it back to them: the seat after it
 -- is theirs to trade with again. Their next try marks it as before.
 do
@@ -3318,6 +3344,39 @@ end
 for _, pending in ipairs({"2>0", "0>2"}) do
 	clearDuringHandoff({embedded=true, lineup="mixed"}, pending)
 	clearDuringHandoff({app=true, age=1, lineup="mixed"}, pending)
+end
+
+-- A turn is kept while the board of the next rival is read (`holds`), and given back right
+-- after: as many draws later as that took. What it notes on the open turn has a name of its
+-- own. Called `held` like the time of a talk, it kept every such turn for five more seconds.
+do
+	local function draws(count)
+		local h = game(0, {embedded=true, lineup="site"})
+		fire(h.hooks.loaded)
+		h.toFirst()
+		local asked = 0
+		h.scheduler.holds = function(open)
+			assert(open == h.X.CivvisSoloOpen and open.close == "agent" and not open.quiet and open.marked == nil)
+			asked = asked + 1
+			return asked <= count
+		end
+		h.agent.UI.RequestAction("end")
+		local n = 0
+		while not h.over do n = n + 1; assert(n < 200, "the turn never ends"); h.frame(1 / 60) end
+		return n
+	end
+	assert(draws(20) == draws(0) + 20 and draws(90) == draws(0) + 90)
+	local own, elsewhere = {}, read(here .. "/CivvisSoloMark.lua") .. read(here .. "/CivvisSoloSeat.lua") .. read(here .. "/CivvisSolo.lua") .. read(here .. "/CivvisControlAgent.lua")
+	local source = read(here .. "/CivvisSoloEmbedded.lua")
+	local part = source:sub(assert(source:find("local function following", 1, true)), assert(source:find("In the person's turn a plan that was made", 1, true)))
+	for name in part:gmatch("open%.(%w+)") do own[name] = true end
+	own.seat, own.turn = nil, nil
+	local count = 0
+	for name in pairs(own) do
+		count = count + 1
+		assert(not elsewhere:find("open%." .. name .. "%f[^%w_]"), name .. " is somebody else's as well")
+	end
+	assert(count == 4)
 end
 
 -- An older named app still owns its earlier handoff protocol.
@@ -4403,6 +4462,20 @@ for t = 0, 45 do
 end
 g.now = 46; g.frame(0.01)
 assert(g.X.CivvisSoloOpen.close == "timeout")
+
+-- A rival has won in its own turn, and the person looks at the end of the game for two
+-- minutes before they play on. That is not the seat's waiting.
+g = game(); g.toFirst()
+for t = 0, 30 do g.now = t; g.frame(0.01) end
+g.ending = true
+for t = 31, 150 do g.now = t; g.frame(0.01) end
+g.ending = nil
+for t = 151, 195 do
+	g.now = t; g.frame(0.01)
+	assert(g.X.CivvisSoloOpen.close == nil, t)
+end
+g.now = 197; g.frame(0.01)
+assert(g.X.CivvisSoloOpen.close == "timeout", "and a seat nobody plays is closed all the same")
 
 -- The agent that ends its turn hears that no unit is to be parked any more this turn.
 g = game(); g.toFirst(); g.agent.CivvisQueue = {}

@@ -125,11 +125,11 @@ that another Civ AI played are not walked to at all: see "Whose turns are
 walked". Whatever they play, a breakpoint stops early and Auto-play's button
 is the Stop.
 
-At the left end is Auto-play, which used to be in the left panel: the Civ AI
-that plays the seat, how many turns (1 to 250, or all; it is set to 10 to
-begin with), and the button. It plays that many turns from the turn that is
-open and stops early when a breakpoint does. While it plays, the button
-counts the turns (`7/20`, or just `7` when it plays all) and is its own Stop.
+At the left end, **Auto-play** starts on **Era**, which plays until the next
+era begins or the game ends. Pick 1, 3, 5, 10, 20 or 100 turns for a fixed
+run, or **Indefinite** to play the game out. A breakpoint can stop any run
+early. While it plays, the button counts the turns (`7/20`, or just `7` when
+it plays all) and becomes **Stop**.
 A turn played to from the timeline or by the turn buttons is counted and
 stopped the same way. Beside it are Layers and Breakpoints, and after them
 **Autosearch**, a size larger than the tools beside it (operator 2026-11-22:
@@ -173,8 +173,11 @@ between the ends are numbered along the top of the rail. On it:
   turn on a narrow screen. Stop and breakpoints work as usual. On arrival,
   **Branch** pulses three times. Open it to see the highest-ranked available
   Civ AI other than the one playing this timeline highlighted in the list.
-  Both hints use a steady outline with reduced motion. The choice is yours,
-  and closing the list dismisses the suggestion.
+  Pick a different Civ AI and **Auto-play** lights up once both timelines
+  are ready. The shared panel selects **Indefinite** for this comparison.
+  Click **Auto-play** to finish both games, or pick a turn count of your own.
+  Closing the list dismisses the suggestion. With reduced motion, each hint
+  has a steady outline from the start.
   On a split, in a game shorter than 50 turns or past the target, the label
   sits over the slider and the click goes to the turn underneath it.
   Using the button, moving the slider to another turn or clicking a mark on
@@ -475,7 +478,7 @@ do not carry, so the replay would be another world.
 | Play to End (⏭) | `jump`, then `step` repeated | Along the turns already played to the last of them, then the Civ AI plays until the game is over, stopping early at a breakpoint |
 | timeline | `jump`, or `walk` then `step` repeated | Go to any turn of the game. One that was played is put back as it stood; one that is no longer kept answers with the nearest before it, and the bar says so. One still ahead is played to by the seat's Civ AI, stopping early if a breakpoint does. The mouse wheel over it walks one played turn at a time, and the arrow keys move it a turn |
 | Civ AI | | Which Civ AI plays the seat when a turn is auto-played, stepped or played to. It is the page's own picker (`#autoplaystrategy`), shown above the timeline, from where the rail begins. Each Civ AI reads `<Elo> - <name>`, the highest Elo first, and the box is as wide as its longest listing, so the Elo and the whole name are read without opening it |
-| Turns, ▶▶ Auto-play | `walk`, then `step` repeated | Play the turns picked (1 to 250, or all; 10 unless changed) from the turn that is open, stopping early at a breakpoint. Turns among them that the Civ AI already played from here are taken as they are kept and not played again (see below). The button counts the turns as they are played and is the Stop. Each turn is asked for the moment the one before it is answered, so the engine plays it while the page draws that one; a Stop pressed while a turn is being drawn lands a turn later. In the browser build the request is handed to the engine's worker inside the `fetch` call itself (`beta/shim.js`): handed over in a `then`, it waited for the draw that follows it in the same task, 18 to 30 ms a turn |
+| Turns, ▶▶ Auto-play | `walk`, then `step` repeated | Play a fixed number of turns, to the next era (the default), or to the end of the game, stopping early at a breakpoint. Turns among them that the Civ AI already played from here are taken as they are kept and not played again (see below). The button counts the turns as they are played and is the Stop. Each turn is asked for the moment the one before it is answered, so the engine plays it while the page draws that one. A Stop pressed while a turn is being drawn lands a turn later. In the browser build the request is handed to the engine's worker inside the `fetch` call itself (`beta/shim.js`). Handing it over in a `then` made it wait for the draw that follows it in the same task, 18 to 30 ms a turn |
 | ↶ (`Ctrl`/`Cmd`+`Z`) | `undo` | Take back your last action this turn; the note says so, and how many more can be taken back |
 | ▸ | `step_action` | Step in: the seat's Civ AI takes its next action, and ends the turn when it has none left |
 | ▸\| | `step_seat` | One civilization: end your turn as it stands, then play the others one civilization's turn at a time |
@@ -1103,6 +1106,12 @@ been pressed there; B follows. So every control on the panel means what it
 means for one world, and applies to both. The Civ AI is not on the panel: it
 is picked at the end of each branch, one for each half. Saves to the device
 are one world's and are kept from a half's own panel, unlocked.
+
+With different Civ AIs, **Indefinite** plays both timelines to their own
+ends. The first to finish stays on its last turn while the other plays on.
+**Stop** still works while only one is playing. The panel shows both final
+turns. Unlocking or closing the first guided comparison restores the previous
+Turns setting unless you picked another one yourself.
 
 When two halves are locked after playing apart, B takes A's layers,
 breakpoints and Reveal, so that the one panel is true of both.

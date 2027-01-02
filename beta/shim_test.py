@@ -1047,6 +1047,10 @@ def engine_frame(turn: int) -> dict:
     }
 
 
+#: The seeds of a bank so large that one of them is not drawn twice by chance.
+DRAWN = range(5000, 7000)
+
+
 def stage_a_watched_world_ahead_of_its_engine(stage: pathlib.Path) -> None:
     """Copies of the harness as a lane leaves a first visit: a bank of one
     baked world that is a watched one at the site's pace, and an engine that
@@ -1081,6 +1085,7 @@ def stage_a_watched_world_ahead_of_its_engine(stage: pathlib.Path) -> None:
     settings = {"settings": {"ms": 0, "between_game_countdown_ms": 5000}, "engine_pace": 0}
     world(f"{STILL_SEED}.json.gz")
     lane("still", {**settings, "seeds": {str(STILL_SEED): "0123456789abcdef"}})
+    lane("drawn", {**settings, "seeds": {str(seed): f"{seed:016x}" for seed in DRAWN}})
     # The bank's seed is the address of its files. The world in them, and the
     # harness engine's, is the same in both stagings.
     old = STILL_SEED + 1
@@ -1104,11 +1109,14 @@ def check_a_world_stands_still_until_its_engine_plays_it(dev, port: int, build: 
     loop's request for the next frame waits for it; and the first frame the
     page is handed after its world is the engine's own."""
 
-    def open_page(name: str, visit: str, more: str = "", world: bool = True) -> None:
+    def open_page(name: str, visit: str, more: str = "", world: bool = True, fetched: str = "") -> None:
         """A first visit to the staging `name`, its engine not yet in, and
         (`world`) the page handed its world from the bank. `more` is more of
-        the address: what the harness is to do with a file (`hold`, `lose`)."""
+        the address: what the harness is to do with a file (`hold`, `lose`).
+        `fetched` is the world another page of the site has fetched for it."""
         forget_the_visits_before(dev, port)
+        if fetched:
+            dev.evaluate(f"localStorage.setItem('civvis-world-ahead', {json.dumps(fetched)}), true")
         dev.call("Page.navigate", {
             "url": f"http://127.0.0.1:{port}/{name}.html?site=1&cold=1&opening=check&visit={visit}{more}"})
         deadline = time.time() + 15
@@ -1166,6 +1174,17 @@ def check_a_world_stands_still_until_its_engine_plays_it(dev, port: int, build: 
     assert dev.evaluate("window.rulesRead") == {}, "the rules waited for a file the engine had overtaken"
     assert calls().count("/rules") == 1, calls()
     dev.evaluate("window.releaseFiles(), true")
+
+    # --- a visitor from another page of the site opens on the world that page
+    # has fetched, by the address it was fetched under, and the visit after on
+    # another. So does one whose world is of another build's bank.
+    drew = lambda: [what.split()[1] for what in files() if ".json.gz" in what]
+    address = f"http://127.0.0.1:{port}/assets/openings/{{}}.json.gz?v={{:016x}}".format
+    for visit, fetched, opens in (("fetched", address(5003, 5003), True), ("not-fetched", "", False),
+                                  ("of-another-build", address(5003, 5004), False)):
+        open_page("drawn", visit, world=False, fetched=fetched)
+        assert len(drew()) == 1 and (drew() == ["5003.json.gz"]) == opens, (visit, drew())
+        assert dev.evaluate("localStorage.getItem('civvis-world-ahead')") is None, visit
 
     # --- a file that is only a little behind the engine is waited for: the
     # engine would be longer at writing the whole world out.
@@ -1384,7 +1403,7 @@ def check_a_browser_holding_an_older_engine_patches_it(dev, port: int) -> None:
 PARTS = {"first": "assets/engine-halves/0123456789abcdef.bin?v=01", "second": "assets/engine-halves/fedcba9876543210.bin?v=fe",
          "third": "assets/engine-halves/00112233445566ff.bin?v=00", "fourth": "assets/engine-halves/ff66554433221100.bin?v=ff",
          "fifth": "assets/engine-halves/0f1e2d3c4b5a6978.bin?v=0f",
-         "bytes": [[5_000_000, 2_500_000, 1_500_000], 1_000_000, 500_000, 500_000, 4_000_000], "turns": [1, 3, 10, 30, 50, 100], "cut": 4}
+         "bytes": [[5_000_000, 2_500_000, 1_500_000], 1_000_000, 500_000, 500_000, 4_000_000], "turns": [1, 3, 10, 30, 50, 100], "cut": 4, "whole": 17_000_000}
 #: And as the difference from the older engine, in three (`engine_delta.mjs`).
 START = {"parts": [f"assets/engine-deltas/{OLDER_ENGINE[:16]}.{part}.bin.gz?v=0123456789abcdef" for part in ("first", "second", "third")],
          "bytes": [[1_500_000, 1_000_000, 500_000], 900_000, 2_000_000]}
@@ -1450,7 +1469,7 @@ def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
     forget_the_visits_before(dev, port)
     visit("parts")
     # The front page's own world is made before all of the first part is in.
-    asked = {"parts": parts, "bytes": PARTS["bytes"], "turns": PARTS["turns"], "cut": 4, "opens": True, "held": False}
+    asked = {"parts": parts, "bytes": PARTS["bytes"], "turns": PARTS["turns"], "cut": 4, "whole": PARTS["whole"], "opens": True, "held": False}
     assert told() == ([asked], []), told()
     # Its world is drawn, and the engine is what it waits for. The share that
     # is in is the first part's: the build's manifest says the whole engine's
@@ -1505,6 +1524,37 @@ def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
     assert told() == ([], []), told()
     dev.evaluate("localStorage.removeItem('civvis-engine-seen'), true")
 
+    # Another page of the site fetched them, and no simulator was opened with them: that
+    # visit opens as a first one does, on a world of the bank's and the first part. The
+    # engine's thread puts the whole together behind it, which lies nowhere. The one after
+    # opens on a world of its own.
+    forget_the_visits_before(dev, port)
+    fetched = json.dumps({"whole": f"{site}/civvis.wasm", **noted, "ahead": True})
+    dev.evaluate(f"localStorage.setItem('civvis-engine-parts', {json.dumps(fetched)}), true")
+    own = dev.evaluate("navigator.hardwareConcurrency")
+    dev.call("Emulation.setHardwareConcurrencyOverride", {"hardwareConcurrency": 4})
+    visit("partsahead")
+    assert told() == ([{**asked, "near": True}], []), told()
+    assert dev.evaluate(kept) == {"whole": f"{site}/civvis.wasm", **noted}, dev.evaluate(kept)
+    dev.evaluate("fetch('/state?painted=&viewer=x&think=0&planet=1'), true")
+    until("window.__civvisBeta.opening?.baked", True, "it opens on a world of the bank's")
+    dev.evaluate("window.releaseRuntime(), window.engineTells({ attempt: 0, done: true }), true")
+    until("window.__civvisBeta.ready", True, "the engine answers on its first part, from the cache")
+    assert dev.evaluate(f"{ahead} === null")
+    dev.evaluate("window.engineTells({ behind: true, held: true, joined: true }), true")
+    until(f"{ahead}?.href", f"{site}/civvis.wasm", "the whole engine is fetched ahead")
+    assert dev.evaluate("window.__civvisBeta.joined") is True and dev.evaluate(seen) is None, dev.evaluate(seen)
+    visit("partsaheadagain")
+    assert [(parts["held"], parts["opens"], "near" in parts) for parts in told()[0]] == [(True, False, False)], told()
+    # Not Moneyball, which wants all of the engine first, nor a computer with no thread to
+    # spare, which opens on a world of the bank's all the same.
+    for name, more, cores, opens in (("partsaheadmoneyball", "&mode=moneyball", 8, False), ("partsaheadfew", "", 2, True)):
+        dev.evaluate(f"localStorage.setItem('civvis-engine-parts', {json.dumps(fetched)}), true")
+        dev.call("Emulation.setHardwareConcurrencyOverride", {"hardwareConcurrency": cores})
+        visit(name, more)
+        assert [(parts["held"], parts["opens"], "near" in parts) for parts in told()[0]] == [(True, opens, False)], (name, told())
+    dev.call("Emulation.setHardwareConcurrencyOverride", {"hardwareConcurrency": own})
+
     # An older build's parts are the engine this build's is made from.
     forget_the_visits_before(dev, port)
     older = {"whole": f"{site}/test/civvis.wasm?v={OLDER_ENGINE}", "first": f"{site}/a.wasm", "second": f"{site}/b.wasm"}
@@ -1525,7 +1575,7 @@ def check_a_browser_holding_no_engine_takes_it_in_parts(dev, port: int) -> None:
     # way the older engine is held, and the whole engine is fetched for the
     # next visit: what was made of the older one lies nowhere.
     start = {**START, "parts": [f"{site}/{part}" for part in START["parts"]], "turns": STARTS["turns"], "cut": 4, "versions": STARTS["versions"],
-             "opens": True, "held": False}
+             "delta": f"{site}/{OLDER_DELTA}", "opens": True, "held": False}
     visit("startsparts", page="starts")
     assert told()[0][0]["start"] == {**start, "from": [older[part] for part in names]}, told()
     forget_the_visits_before(dev, port)

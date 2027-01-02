@@ -644,3 +644,61 @@ fn the_fellow_seat_mark_crosses_into_its_own_set() {
     apply_fellow_seats(&mut game, &state, &seat_of_host);
     assert!(game.observed_fellow_seats.is_empty());
 }
+
+#[test]
+fn an_early_disruption_can_cover_the_only_flight_with_a_hidden_tech_tree() {
+    let (mut g, spy, pad) = native_launched_racer();
+    let mut ai = every_pad();
+    ai.enable_racer_keeps_the_spies();
+    ai.enable_seen_pad_starts_the_denial();
+    g.players[1].techs.clear();
+    Arc::make_mut(&mut g.host_observed).insert(pad);
+    let offer = |game: &mut Game, odds: f64, turns: u32| {
+        let turn = game.turn;
+        let quote = Arc::make_mut(&mut game.host_unit_facts)
+            .get_mut(&spy)
+            .unwrap()
+            .spy_targets
+            .as_mut()
+            .unwrap()
+            .get_mut("disrupt_rocketry")
+            .unwrap();
+        quote.observed_turn = Some(turn);
+        quote.success = Some(odds);
+        quote.turns = Some(turns);
+    };
+    offer(&mut g, 0.738281, 4);
+    let chosen = |game: &Game| {
+        ai.native_active_laser_disruption(game, 0, spy, &game.legal_spy_actions(0, spy))
+    };
+    assert!(matches!(chosen(&g), Some(Action::SpyMission { target, .. }) if target == pad));
+    let mut known = g.clone();
+    known.players[1].techs.insert(crate::name!("rocketry"));
+    assert!(chosen(&known).is_none());
+    let mut foreign = g.clone();
+    let other_city = foreign.player_city_ids(2)[0];
+    foreign.map.tiles.get_mut(&pad).unwrap().owner_city = Some(other_city);
+    assert!(chosen(&foreign).is_none());
+    let mut stale = g.clone();
+    stale.turn += 1;
+    assert!(chosen(&stale).is_none());
+    let mut damaged = g.clone();
+    damaged.map.tiles.get_mut(&pad).unwrap().pillaged = true;
+    assert!(chosen(&damaged).is_none());
+    let mut unseen = g.clone();
+    Arc::make_mut(&mut unseen.host_observed).remove(&pad);
+    assert!(chosen(&unseen).is_none());
+    let mut risky = g.clone();
+    offer(&mut risky, 0.496094, 4);
+    assert!(chosen(&risky).is_none());
+    let mut late = g.clone();
+    offer(&mut late, 0.738281, 7);
+    assert!(chosen(&late).is_none());
+    for other in [0, 2] {
+        let mut contested = g.clone();
+        contested.players[other]
+            .science_projects
+            .insert("exoplanet_expedition".into());
+        assert!(chosen(&contested).is_none());
+    }
+}

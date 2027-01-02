@@ -1244,6 +1244,19 @@ class SeriesCards(unittest.TestCase):
         self.assertEqual([row["civ"] for row in lineup["roster"]], ["Zulu", "Germany", "Rome"])
         self.assertEqual([row["side"] for row in lineup["roster"]], ["CIVVIS", "RHAI", "CIVVIS"])
 
+    def test_a_strategy_that_sits_out_goes_by_the_name_of_its_day(self):
+        """Series 5 Game 15 named CultureShock TouristTrap, its handle from before the renaming."""
+        for played, holy in (({0: "MoonshotFactory", 2: "SiegeTheDay"}, "LeapOfFaith"),
+                             ({0: "MoonshotMaven", 2: "SiegeTheDay"}, "HolyRoller")):
+            with tempfile.TemporaryDirectory() as tmp:
+                game = table(Path(tmp))
+                game.agents, game.handles = {0: "moonshot", 2: "siege"}, played
+                board = video.Board(game)
+                for p, (leader, civ) in enumerate(LEADERS):
+                    board.introduce({"kind": "seat", "local_player": p, "leader": leader, "civ": civ})
+                before = video.card_data(board, 5, 3, (1, 1), video.series_history(self.ledger, 5, 3, (1, 1)), preview=True)[0]
+            self.assertEqual(before["agents"], {"moonshot": played[0], "siege": "SiegeTheDay", "holy": holy})
+
     def test_rival_win_and_preview(self):
         after = self.cards(1)[-1]
         self.assertEqual(after["score"], (1, 2))
