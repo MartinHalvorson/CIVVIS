@@ -121,3 +121,38 @@ fn a_culture_rival_of_the_mod_at_a_large_table_plays_science() {
     assert_eq!(lane(8, 7, false, false), culture, "on civvis.ai");
     assert_eq!(lane(8, 7, true, true), culture, "in teams");
 }
+
+/// At a large league table whose rivals hold a bonus the seat plays for Science until
+/// Online turn 60 and for Culture from then on, also where the planner starts later. A
+/// table on the base game's rules stays on Science.
+#[test]
+fn a_culture_seat_at_a_large_league_table_comes_back_to_culture() {
+    let table = |ruleset: crate::setup::BaseRuleset| {
+        let mut options = crate::game::GameOptions::new(10, 96, 60, 936_812, 250, 0);
+        options.barbarians = false;
+        options.base_ruleset = ruleset;
+        options.speed = "online".into();
+        let mut g = Game::new_with(options);
+        g.difficulty = "emperor".into();
+        g
+    };
+    let (culture, science) = (Some(VictoryTarget::Culture), Some(VictoryTarget::Science));
+    for (ruleset, late) in [
+        (crate::setup::BaseRuleset::CplPractice, culture),
+        (crate::setup::BaseRuleset::Civ6, science),
+    ] {
+        let mut g = table(ruleset);
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        for (turn, lane) in [(1, science), (59, science), (60, late), (61, late)] {
+            g.turn = turn;
+            ai.hand_over_the_deity_culture_lane(&g, 0);
+            assert_eq!(ai.victory_target, lane, "{ruleset:?} turn {turn}");
+        }
+        let mut restarted = AdvancedAi::targeting(VictoryTarget::Culture);
+        restarted.hand_over_the_deity_culture_lane(&g, 0);
+        assert_eq!(restarted.victory_target, late, "{ruleset:?} restarted");
+        let mut moonshot = AdvancedAi::targeting(VictoryTarget::Science);
+        moonshot.hand_over_the_deity_culture_lane(&g, 0);
+        assert_eq!(moonshot.victory_target, science, "a Science seat stays");
+    }
+}

@@ -430,3 +430,40 @@ fn planning_dig_archaeologist_defers_to_near_done_and_pillaged_repair_with_froze
         "frozen rival chair preserves pre-fix Archaeologist claim ahead of pillaged repair"
     );
 }
+
+/// In the league two Museums of three may be for Artifacts, and every Museum's worth of
+/// empty slots has its own Archaeologist.
+#[test]
+fn the_league_digs_with_several_archaeologists() {
+    let league = crate::rules::Rules::base(crate::setup::BaseRuleset::CplPractice);
+    let (ai, mut g, cities) = fixture(true);
+    g.edit_rules().parameters.great_work_rates = league.parameters.great_work_rates.clone();
+    bury(&mut g, &cities, 8);
+    assert_eq!(ai.dig_museums_wanted(&g, 0), 3, "a Museum for three sites");
+    for city in &cities[3..] {
+        (g.cities.get_mut(city).unwrap().districts).remove(&crate::name!("theater_square"));
+    }
+    g.board_written();
+    assert_eq!(
+        ai.dig_museums_wanted(&g, 0),
+        2,
+        "one Theater Square of three keeps its place for Art"
+    );
+    (g.cities.get_mut(&cities[1]).unwrap().buildings).push(crate::name!("archaeological_museum"));
+    g.board_written();
+    let plan = ai.assess(&g, 0);
+    ai.claim_dig_archaeologist(&mut g, 0, &plan);
+    ai.claim_dig_archaeologist(&mut g, 0, &plan);
+    for city in &cities[..2] {
+        assert_eq!(g.cities[city].queue.first(), Some(&digger()), "{city}");
+    }
+
+    // Two afield carry the six Artifacts both Museums have room for.
+    for city in &cities[..2] {
+        g.cities.get_mut(city).unwrap().queue.clear();
+        g.spawn_test_unit("archaeologist", 0, g.cities[city].pos);
+    }
+    for city in &cities[..2] {
+        assert!(ai.dig_archaeologist_item(&g, 0, *city, &plan).is_none());
+    }
+}

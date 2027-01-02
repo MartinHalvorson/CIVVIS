@@ -5909,6 +5909,9 @@ pub struct AdvancedAi {
     /// The seat chose `victory_target` itself (`choose_early_victory`); no
     /// one assigned it. Read by `production-first`.
     chose_its_lane: bool,
+    /// A Culture seat at a large league table plays for Science until this is taken
+    /// back. See `advanced/deity_culture_lane_takes_science.rs`.
+    culture_waits: bool,
     /// `charge-spent-at-the-gate`: a Religion seat's spreader beside a rival
     /// city it still owes spends a charge there first. See
     /// `advanced/charge_spent_at_the_gate.rs`. Off by default.

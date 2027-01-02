@@ -2214,6 +2214,10 @@ On Prince the stand-in won 27 instead of 39 of 100 and on Deity 45 instead of 47
 open LeapOfFaith decides most games as before (144 of 160, now 147), and the stand-in won 5 instead
 of 3, within chance. The price is variety: such a table has no Culture race.
 
+With the BBG rules, without Barbarians and with others who hold a bonus it goes back to Culture on
+turn 60 at Online speed (2027-01-01). At a table of ten it then won 22 of 240 games instead of 9, and
+the rest of the table lost nothing by it (`docs/eval/2027-01-01-culture-at-a-table-of-ten.md`).
+
 **With two to four players SwingVote plays for Culture.** The same rule turned round: with few others
 there are few to keep their visitors at home, and a Culture Victory comes before the World Congress is
 won. SwingVote won 21 of 240 games as a Diplomat there. Since 2026-12-29 it plans for Culture from its
