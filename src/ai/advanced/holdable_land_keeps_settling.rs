@@ -134,9 +134,10 @@ impl AdvancedAi {
     /// Whether the floor's window is open this turn: on, past the opening
     /// floor's window, and early enough for a new city to repay.
     pub(super) fn holdable_land_window(&self, g: &Game) -> bool {
-        // `no-city-limit`: open from the first turn, beside the opening
-        // floor; the pay test closes it. See `advanced/no_city_limit.rs`.
-        (self.no_city_limit
+        // `no-city-limit` / `no-city-limit-2`: open from the first turn,
+        // beside the opening floor; the pay test closes it. See
+        // `advanced/no_city_limit.rs`.
+        (self.any_no_city_limit()
             || (self.holdable_land_keeps_settling
                 && g.turn >= g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN)))
             && g.turn + g.standard_duration(HOLDABLE_LAND_PAYBACK_STANDARD_TURNS) < g.max_turns
@@ -154,6 +155,7 @@ impl AdvancedAi {
     ) -> bool {
         if !self.holdable_land_window(g)
             || self.post_peace_holds_extra_settlers(g, pid)
+            || self.no_city_limit_2_paused(g, pid, plan.strategy, plan.threatened_city)
             || !matches!(
                 g.cities[&cid].queue.first(),
                 Some(Item::Unit { unit }) if *unit == "settler"
@@ -162,9 +164,10 @@ impl AdvancedAi {
             return false;
         }
         let (walkers, queued) = Self::early_settler_census(g, pid);
-        // `no-city-limit` and Large+ No-Barbarians parallel Settlers count the
-        // other Settlers in production so the last seat is not trained twice.
-        let others = if self.no_city_limit || self.no_barbarians_large_expansion(g) {
+        // `no-city-limit` family and Large+ No-Barbarians parallel Settlers
+        // count the other Settlers in production so the last seat is not
+        // trained twice.
+        let others = if self.any_no_city_limit() || self.no_barbarians_large_expansion(g) {
             queued.saturating_sub(1)
         } else {
             0
@@ -331,6 +334,20 @@ impl AdvancedAi {
         threats: &HoldableLandThreats,
         radius: i32,
     ) -> Result<(Pos, f64), String> {
+        self.holdable_land_seat_within_for_city(g, pid, from, walkers, threats, radius, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn holdable_land_seat_within_for_city(
+        &self,
+        g: &Game,
+        pid: usize,
+        from: Pos,
+        walkers: usize,
+        threats: &HoldableLandThreats,
+        radius: i32,
+        v2_cid: Option<u32>,
+    ) -> Result<(Pos, f64), String> {
         let mut sites = self.settle_sites(g, pid, from, radius);
         let found = sites.len();
         sites.retain(|(site, _)| {
@@ -339,6 +356,17 @@ impl AdvancedAi {
         });
         let acceptable = sites.len();
         let mut refused: BTreeMap<&'static str, usize> = BTreeMap::new();
+        if let Some(cid) = v2_cid {
+            sites.retain(|(site, worth)| {
+                if *worth < self.no_city_limit_site_pay_floor_for_city(g, pid, cid, *site) {
+                    *refused
+                        .entry("below the city's Settler payback floor")
+                        .or_default() += 1;
+                    return false;
+                }
+                true
+            });
+        }
         sites.retain(
             |(site, _)| match Self::holdable_land_refusal(g, threats, *site) {
                 Some(why) => {
@@ -407,14 +435,29 @@ impl AdvancedAi {
         radius: i32,
         claimed: &[Pos],
         floor: f64,
+        v2_cid: Option<u32>,
     ) -> Option<(Pos, f64)> {
         let sites = self.settle_sites(g, pid, from, radius);
         if sites.is_empty() {
             return None;
         }
+        let plain_floor = v2_cid
+            .map(|cid| self.no_city_limit_city_pay_floor(g, pid, cid).max(floor))
+            .unwrap_or(floor);
+        if !plain_floor.is_finite() {
+            return None;
+        }
         let unseated = walkers.saturating_sub(claimed.len());
         let mut seats: Vec<(Pos, f64)> = Vec::with_capacity(unseated + 1);
         for (site, worth) in sites {
+            if v2_cid.is_some() && worth < plain_floor {
+                break;
+            }
+            if let Some(cid) = v2_cid {
+                if worth < self.no_city_limit_site_pay_floor_for_city(g, pid, cid, site) {
+                    continue;
+                }
+            }
             let spaced = claimed
                 .iter()
                 .chain(seats.iter().map(|(seat, _)| seat))
@@ -579,8 +622,7 @@ impl AdvancedAi {
             // No-Barbarians maps, an unthreatened interior with >= 1 soldier per
             // city uses the same safe-interior rule.
             if (plan.strategy == GrandStrategy::Recovery || plan.threatened_city.is_some())
-                && wide.is_none()
-                && !nb_war_interior
+                && ((wide.is_none() && !nb_war_interior) || self.no_city_limit_2)
             {
                 if want_journal {
                     self.journal_holdable_land_decline(
@@ -591,11 +633,14 @@ impl AdvancedAi {
                 self.note_holdable_land_queue_wait(g, false);
                 return;
             }
-            // `no-city-limit`: a war or a Recovery stops the Settlers only while
-            // the army is short of a soldier for every city.
+            // `no-city-limit` v1: a war or a Recovery stops the Settlers only
+            // while the army is short of a soldier for every city. Under
+            // `no-city-limit-2`, an outgunned major war pauses too.
             let core_is_settling_in_peace = n_cities >= 5 && walkers > 0 && !fighting;
             if fighting
-                && ((wide.is_none() && !nb_war_interior) || self.counts(g, pid).military < n_cities)
+                && ((wide.is_none() && !nb_war_interior)
+                    || self.counts(g, pid).military < n_cities
+                    || (self.no_city_limit_2 && Self::no_city_limit_2_outgunned_war(g, pid)))
             {
                 if want_journal {
                     self.journal_holdable_land_decline(
@@ -628,9 +673,12 @@ impl AdvancedAi {
             let mut threats_cache: Option<HoldableLandThreats> = None;
             let mut claimed_cache: Option<Vec<Pos>> = None;
             // `no-city-limit`: the seat must be worth what a city needs to
-            // out-earn its Settler, at any city count.
-            let good_seat_floor = if wide.is_some() {
+            // out-earn its Settler, at any city count (`no-city-limit-2`
+            // enforces each city's own pay floor per origin below).
+            let good_seat_floor = if self.no_city_limit {
                 self.no_city_limit_pay_floor(g, pid)
+            } else if self.no_city_limit_2 {
+                0.0
             } else {
                 self.good_land_seat_floor(n_cities + walkers)
             };
@@ -673,6 +721,10 @@ impl AdvancedAi {
                     None => Self::early_settler_raider_near(g, pid, city.pos),
                 } {
                     Some("a raider in its ring")
+                } else if self.no_city_limit_2 && Self::no_city_limit_2_queue_protected(g, pid, cid)
+                {
+                    any_queue_kept = true;
+                    Some("its queue keeps its item")
                 } else if (outwaited.is_none()
                     && (self.science_campus_holds_repeat_settler(g, pid, cid, plan)
                         || self.culture_queue_holds_settler(g, pid, cid, plan, n_cities)
@@ -741,11 +793,22 @@ impl AdvancedAi {
                 }) {
                     continue;
                 }
+                if self.no_city_limit_2
+                    && !self.no_city_limit_city_pay_floor(g, pid, cid).is_finite()
+                {
+                    if want_journal {
+                        *passed
+                            .entry("no good seat past the shared target")
+                            .or_default() += 1;
+                    }
+                    continue;
+                }
                 let threats = threats_cache.get_or_insert_with(|| {
                     let mut t = Self::holdable_land_threats(g, pid);
                     t.strong_soldiers.extend(war_soldiers.iter().copied());
                     t
                 });
+                let v2_cid = self.no_city_limit_2.then_some(cid);
                 let far_seats = wide.is_some() || nb_large;
                 if !want_journal {
                     let claimed = claimed_cache.get_or_insert_with(|| {
@@ -769,6 +832,7 @@ impl AdvancedAi {
                             HOLDABLE_LAND_SITE_RADIUS,
                             claimed,
                             gate_floor,
+                            v2_cid,
                         )
                         .or_else(|| {
                             far_seats
@@ -782,6 +846,7 @@ impl AdvancedAi {
                                         super::no_city_limit::NO_CITY_LIMIT_FAR_SEAT_RADIUS,
                                         claimed,
                                         gate_floor,
+                                        v2_cid,
                                     )
                                 })
                                 .flatten()
@@ -793,19 +858,31 @@ impl AdvancedAi {
                     }
                     continue;
                 }
-                let seat = self.holdable_land_seat(g, pid, city.pos, seated, threats);
+                let seat = match v2_cid {
+                    Some(_) => self.holdable_land_seat_within_for_city(
+                        g,
+                        pid,
+                        city.pos,
+                        seated,
+                        threats,
+                        HOLDABLE_LAND_SITE_RADIUS,
+                        v2_cid,
+                    ),
+                    None => self.holdable_land_seat(g, pid, city.pos, seated, threats),
+                };
                 // `no-city-limit` and Large+ No-Barbarians: a core city with no
                 // seat of its own left trains for one farther out past the young
                 // frontier cities; the site list prices the longer walk.
                 let seat = match (seat, far_seats) {
                     (Err(near), true) => self
-                        .holdable_land_seat_within(
+                        .holdable_land_seat_within_for_city(
                             g,
                             pid,
                             city.pos,
                             seated,
                             threats,
                             super::no_city_limit::NO_CITY_LIMIT_FAR_SEAT_RADIUS,
+                            v2_cid,
                         )
                         .map_err(|_| near),
                     (seat, _) => seat,

@@ -502,3 +502,446 @@ fn a_city_trains_for_a_seat_past_its_own_radius() {
     stock.claim_holdable_land_settler(&mut off, 0, &plan);
     assert!(settlers_queued(&off).is_empty(), "off: no seat, no Settler");
 }
+
+fn armed_v2() -> AdvancedAi {
+    let mut ai = AdvancedAi::new();
+    ai.enable_no_city_limit_2();
+    ai
+}
+
+fn install_ancestral_hall(game: &mut Game, cid: u32) {
+    crate::game::install_test_district(game, cid, "government_plaza");
+    game.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(crate::name!("ancestral_hall"));
+    game.board_written();
+}
+
+#[test]
+fn version_two_is_mutually_exclusive_with_version_one_and_shares_plays_no_city_limit() {
+    let mut ai = AdvancedAi::new();
+    assert!(!ai.plays_no_city_limit());
+    assert!(!ai.any_no_city_limit());
+    assert_eq!(
+        super::gene_ledger::mutually_exclusive_family("no-city-limit"),
+        Some("no-city-limit")
+    );
+    assert_eq!(
+        super::gene_ledger::mutually_exclusive_family("no-city-limit-2"),
+        Some("no-city-limit")
+    );
+    assert_eq!(
+        super::gene_ledger::active_treatment_versions(
+            vec!["no-city-limit", "no-city-limit-2"],
+            &[]
+        ),
+        vec!["no-city-limit-2"]
+    );
+
+    ai.enable_no_city_limit();
+    assert!(ai.no_city_limit && !ai.no_city_limit_2);
+    assert!(ai.plays_no_city_limit());
+
+    ai.enable_no_city_limit_2();
+    assert!(!ai.no_city_limit && ai.no_city_limit_2);
+    assert!(ai.plays_no_city_limit());
+
+    ai.enable_no_city_limit();
+    assert!(ai.no_city_limit && !ai.no_city_limit_2);
+    assert!(ai.plays_no_city_limit());
+
+    ai.disable_no_city_limit();
+    assert!(!ai.no_city_limit && !ai.no_city_limit_2);
+    assert!(!ai.plays_no_city_limit());
+}
+
+#[test]
+fn v2_horizon_scales_by_table_mode_and_caps_on_met_rival_space_or_culture_closure() {
+    let mut six_p = Game::new_full(6, 48, 30, 936_301, 250, 0, false);
+    six_p.turn = 80;
+    let v1 = armed();
+    let v2 = armed_v2();
+    assert_eq!(
+        v1.no_city_limit_expected_end_turn(&six_p, 0),
+        195.0,
+        "v1 stays fixed at 0.78 * 250 = 195"
+    );
+    assert!(
+        (v2.no_city_limit_expected_end_turn(&six_p, 0) - 157.5).abs() < 1e-9,
+        "v2 Standard 6p uses 0.63 * 250 = 157.5"
+    );
+
+    let eight_p = Game::new_full(8, 60, 38, 936_302, 250, 0, false);
+    assert!(
+        (v2.no_city_limit_expected_end_turn(&eight_p, 0) - 135.0).abs() < 1e-9,
+        "v2 8+ major table uses 0.54 * 250 = 135.0"
+    );
+    let mut bbg_six = six_p.clone();
+    bbg_six.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    assert!(
+        (v2.no_city_limit_expected_end_turn(&bbg_six, 0) - 135.0).abs() < 1e-9,
+        "v2 BBG table uses 0.54 * 250 = 135.0"
+    );
+
+    // Unmet rival's space launches must NOT leak across fog.
+    six_p.players[1]
+        .science_projects
+        .insert("exoplanet_expedition".to_string());
+    assert!(
+        !six_p.has_met(0, 1),
+        "fixture: rival 1 has not been met yet"
+    );
+    assert!(
+        (v2.no_city_limit_expected_end_turn(&six_p, 0) - 157.5).abs() < 1e-9,
+        "unmet rival launches do not alter expected end turn"
+    );
+
+    // Once met, Moon Landing caps at turn + 30 std (20 Online turns -> T100),
+    // and Exoplanet caps at turn + 15 std (10 Online turns -> T90), shutting
+    // off Settler payback under v2 while v1 stays unchanged at T195.
+    six_p.record_contact(0, 1);
+    six_p.players[1].science_projects.clear();
+    six_p.players[1]
+        .science_projects
+        .insert("launch_moon_landing".to_string());
+    let moon_cap = 80.0 + f64::from(six_p.standard_duration(30));
+    assert!((v2.no_city_limit_expected_end_turn(&six_p, 0) - moon_cap).abs() < 1e-9);
+
+    let settler = six_p
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| six_p.units[uid].kind == "settler")
+        .unwrap();
+    six_p
+        .apply(0, &Action::FoundCity { unit: settler })
+        .unwrap();
+    six_p.players[1]
+        .science_projects
+        .insert("exoplanet_expedition".to_string());
+    let exo_cap = 80.0 + f64::from(six_p.standard_duration(15));
+    assert!((v2.no_city_limit_expected_end_turn(&six_p, 0) - exo_cap).abs() < 1e-9);
+    assert!(
+        v2.no_city_limit_pay_floor(&six_p, 0).is_infinite(),
+        "rival Exoplanet launch shuts off late losing Settlers under v2"
+    );
+    assert!(
+        v1.no_city_limit_pay_floor(&six_p, 0).is_finite(),
+        "v1 payback remains unchanged"
+    );
+
+    // Culture closure cap: met rival at >= 80% of tourist target caps at +24 std turns.
+    six_p.players[1].science_projects.clear();
+    std::sync::Arc::make_mut(&mut six_p.observed_public_empire_stats).insert(
+        1,
+        crate::game::ObservedPublicEmpireStats {
+            culture_tourists_required: Some(50),
+            foreign_tourists: Some(40),
+            ..Default::default()
+        },
+    );
+    let culture_cap = 80.0 + f64::from(six_p.standard_duration(24));
+    assert!((v2.no_city_limit_expected_end_turn(&six_p, 0) - culture_cap).abs() < 1e-9);
+    assert!(
+        v2.no_city_limit_pay_floor(&six_p, 0).is_infinite(),
+        "rival at 80% Culture closure shuts off late Settlers under v2"
+    );
+}
+
+#[test]
+fn v2_isolates_per_city_settler_multiplier_and_blocks_mediocre_production_value_sites() {
+    let (mut game, capital, second) = two_idle_cities();
+    game.game_speed = crate::setup::GameSpeed::Online;
+    game.max_turns = 250;
+    game.turn = 78;
+    // Raise past Settler count so base Settler cost reflects mid-game expansion (~190 Online).
+    game.players[0]
+        .counters
+        .insert("trained:settler".to_string(), 10);
+    game.players[0]
+        .explored
+        .extend(game.map.tiles.keys().copied());
+    install_ancestral_hall(&mut game, capital);
+    garrison(&mut game);
+
+    let v2 = armed_v2();
+    let hall_floor = v2.no_city_limit_city_pay_floor(&game, 0, capital);
+    let plain_floor = v2.no_city_limit_city_pay_floor(&game, 0, second);
+    assert!(
+        hall_floor.is_finite() && hall_floor < 105.0,
+        "Ancestral Hall city still pays on good mid-game land: {hall_floor:.1}"
+    );
+    assert!(
+        plain_floor > hall_floor + 25.0,
+        "unboosted city faces a strictly steeper or infinite floor ({plain_floor:.1} vs {hall_floor:.1})"
+    );
+
+    // Under v1, `no_city_limit_city_pay_floor` leaks the cheapest city's floor to all cities.
+    let v1 = armed();
+    assert_eq!(
+        v1.no_city_limit_city_pay_floor(&game, 0, capital),
+        v1.no_city_limit_city_pay_floor(&game, 0, second)
+    );
+
+    // `production_value` past `plan.desired_cities`: even when a distant worth-110 site
+    // near the Ancestral Hall city lifted `settlement_target`, an unboosted peripheral
+    // city looking at a local mediocre site below its own pay floor scores -10_000.0.
+    let mut plan = v2.assess(&game, 0);
+    plan.desired_cities = 2;
+    v2.no_city_limit_target.set(NoCityLimitTarget {
+        turn: plan.assessed_turn,
+        cities: 4,
+        ..NoCityLimitTarget::default()
+    });
+    assert_eq!(v2.settlement_target(&plan), 4);
+    let local_worth = v2
+        .best_settle_site(&game, 0, game.cities[&second].pos, 11)
+        .map(|(_, w)| w)
+        .unwrap_or(0.0);
+    // Advance turn if needed so `plain_floor > local_worth` while `hall_floor` stays finite.
+    while v2.no_city_limit_city_pay_floor(&game, 0, second) <= local_worth {
+        game.turn += 1;
+        plan.assessed_turn = game.turn;
+        v2.no_city_limit_target.set(NoCityLimitTarget {
+            turn: game.turn,
+            cities: 4,
+            ..NoCityLimitTarget::default()
+        });
+    }
+    let counts = v2.counts(&game, 0);
+    let unboosted_score = v2.production_value(
+        &game,
+        0,
+        second,
+        &AdvancedAi::early_settler_item(),
+        &plan,
+        &counts,
+    );
+    assert_eq!(
+        unboosted_score, -10_000.0,
+        "unboosted city rejects local site worth {local_worth:.1} below its own pay floor"
+    );
+}
+
+#[test]
+fn v2_amenity_strain_taxes_zero_luxury_sites_and_waives_drag_for_new_unique_luxury() {
+    let mut game = Game::new_full(2, 44, 28, 936_305, 250, 0, false);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    let opener = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "settler")
+        .unwrap();
+    game.apply(0, &Action::FoundCity { unit: opener }).unwrap();
+    for uid in game.player_unit_ids(0) {
+        game.remove_unit(uid);
+    }
+    game.players[0]
+        .explored
+        .extend(game.map.tiles.keys().copied());
+
+    // Found 5 more cities (6 total) spaced apart and grow them to pop 7 with no
+    // luxuries so the empire's Amenity margin is strained.
+    let all_tiles: Vec<Pos> = game.map.tiles.keys().copied().collect();
+    for &pos in &all_tiles {
+        if game.player_city_ids(0).len() >= 6 {
+            break;
+        }
+        if game.rules.is_water(&game.map.tiles[&pos])
+            || !game.rules.is_passable(&game.map.tiles[&pos])
+            || game
+                .cities
+                .values()
+                .any(|city| game.wdist(city.pos, pos) < 4)
+        {
+            continue;
+        }
+        let uid = game.spawn_unit("settler", 0, pos);
+        if game.apply(0, &Action::FoundCity { unit: uid }).is_err() {
+            game.remove_unit(uid);
+        }
+    }
+    assert_eq!(game.player_city_ids(0).len(), 6, "fixture: 6 owned cities");
+    // Strip map luxuries first so cities have negative Amenity surplus.
+    for pos in all_tiles.iter().copied() {
+        let is_lux = game.map.tiles[&pos].resource.is_some_and(|res| {
+            game.rules
+                .resources
+                .get_interned(res)
+                .is_some_and(|spec| spec.class == "luxury")
+        });
+        if is_lux {
+            game.map.tiles.get_mut(&pos).unwrap().resource = None;
+        }
+    }
+    for cid in game.player_city_ids(0) {
+        let city = game.cities.get_mut(&cid).unwrap();
+        city.pop = 8;
+        city.queue.clear();
+    }
+    game.board_written();
+    assert!(
+        AdvancedAi::no_city_limit_amenity_strained(&game, 0),
+        "fixture: 6 large luxury-starved cities strain empire Amenities"
+    );
+
+    let capital = game.player_city_ids(0)[0];
+    install_ancestral_hall(&mut game, capital);
+    game.turn = 90;
+    game.players[0]
+        .counters
+        .insert("trained:settler".to_string(), 6);
+
+    let candidate = all_tiles
+        .iter()
+        .copied()
+        .find(|pos| {
+            !game.rules.is_water(&game.map.tiles[pos])
+                && game.rules.is_passable(&game.map.tiles[pos])
+                && game
+                    .cities
+                    .values()
+                    .all(|city| game.wdist(city.pos, *pos) >= 5)
+        })
+        .expect("fixture: an open land site");
+
+    let v2 = armed_v2();
+    assert!(!AdvancedAi::no_city_limit_site_connects_new_luxury(
+        &game, 0, candidate
+    ));
+    let zero_lux_floor = v2.no_city_limit_site_pay_floor_for_city(&game, 0, capital, candidate);
+    let base_floor = v2.no_city_limit_city_pay_floor(&game, 0, capital);
+    assert!(
+        zero_lux_floor > base_floor + 15.0,
+        "strained Amenity drag lifts required worth on 0-luxury site ({zero_lux_floor:.1} vs {base_floor:.1})"
+    );
+
+    // Place an unowned visible luxury (`silk`) inside the 2-tile ring of `candidate`:
+    // the Amenity drag is waived and the floor drops back to `base_floor`.
+    let ring_tile = game
+        .wdisk(candidate, 2)
+        .into_iter()
+        .find(|pos| {
+            !game.rules.is_water(&game.map.tiles[pos])
+                && !game
+                    .cities
+                    .values()
+                    .any(|city| city.owned_tiles.contains(pos))
+        })
+        .unwrap();
+    game.map.tiles.get_mut(&ring_tile).unwrap().resource = Some(crate::name!("silk"));
+    game.board_written();
+    assert_eq!(game.resource_access_count(0, "silk"), 0);
+    assert!(AdvancedAi::no_city_limit_site_connects_new_luxury(
+        &game, 0, candidate
+    ));
+    let new_lux_floor = v2.no_city_limit_site_pay_floor_for_city(&game, 0, capital, candidate);
+    assert!(
+        (new_lux_floor - base_floor).abs() < 1e-9,
+        "connecting a new unique luxury waives the Amenity drag ({new_lux_floor:.1} vs {base_floor:.1})"
+    );
+}
+
+#[test]
+fn v2_caps_parallel_width_pauses_in_recovery_and_protects_quarter_built_districts() {
+    // 1. Width cap: <= 2 in peace without Ancestral Hall, 3 with Ancestral Hall,
+    // 1 at war or below 4 cities or short of 1 soldier/city (never 6).
+    let w = AdvancedAi::no_city_limit_2_width_for;
+    assert_eq!(w(3, 6, false, true), 1, "below 4 cities stays 1-wide");
+    assert_eq!(
+        w(6, 5, false, true),
+        1,
+        "short of 1 soldier/city stays 1-wide"
+    );
+    assert_eq!(w(10, 15, true, true), 1, "active major war stays 1-wide");
+    assert_eq!(
+        w(10, 15, false, false),
+        2,
+        "peaceful without Hall caps at 2"
+    );
+    assert_eq!(w(16, 24, false, false), 2, "never widens to 6");
+    assert_eq!(
+        w(10, 15, false, true),
+        3,
+        "peaceful with Ancestral Hall caps at 3"
+    );
+
+    // 2. Recovery pause: unlike v1, v2 does not lift target or queue Settlers in Recovery.
+    let (mut game, capital, second) = two_idle_cities();
+    game.max_turns = 250;
+    game.turn = 65;
+    garrison(&mut game);
+    let v2 = armed_v2();
+    let mut recovery_plan = v2.assess(&game, 0);
+    recovery_plan.strategy = GrandStrategy::Recovery;
+    assert_eq!(
+        v2.settlement_target(&recovery_plan),
+        recovery_plan.desired_cities,
+        "Recovery suppresses any v2 settlement_target lift"
+    );
+    let mut in_recovery = game.clone();
+    v2.claim_holdable_land_settler(&mut in_recovery, 0, &recovery_plan);
+    assert!(
+        settlers_queued(&in_recovery).is_empty(),
+        "v2 queues no Settlers during Recovery even with 1 soldier per city"
+    );
+
+    // 3. Queue protection: a city >25% through a District (e.g. 30% Campus,
+    // which v1's 50% threshold and `holdable-land-outwaits-the-queue` would
+    // displace) keeps its queue under v2, sending the claim to the idle city.
+    let mut v2_outwait = armed_v2();
+    v2_outwait.enable_holdable_land_outwaits_the_queue();
+    v2_outwait.holdable_land_queue_wait.set(Some(1));
+    let campus_pos = game
+        .wdisk(game.cities[&capital].pos, 2)
+        .into_iter()
+        .find(|pos| {
+            *pos != game.cities[&capital].pos
+                && !game.rules.is_water(&game.map.tiles[pos])
+                && game.rules.is_passable(&game.map.tiles[pos])
+        })
+        .unwrap();
+    let campus_item = Item::District {
+        district: crate::name!("campus"),
+        pos: campus_pos,
+    };
+    // Give `second` a completed Campus so `capital`'s queued Campus is NOT protected
+    // by the "first Campus" exemption in `holdable_land_may_displace` / `outwait`.
+    crate::game::install_test_district(&mut game, second, "campus");
+    let campus_cost = game.item_cost_for_city(0, capital, &campus_item);
+    game.cities
+        .get_mut(&capital)
+        .unwrap()
+        .queue
+        .push(campus_item.clone());
+    game.cities.get_mut(&capital).unwrap().production = 0.30 * campus_cost;
+    assert!(
+        AdvancedAi::no_city_limit_2_queue_protected(&game, 0, capital),
+        "30%-built District is protected (> 25%)"
+    );
+
+    // Make `second` pop 1 so ONLY `capital` could train: v1 displaces the 30% Campus,
+    // while v2 protects it!
+    game.cities.get_mut(&second).unwrap().pop = 1;
+    let peace_plan = v2_outwait.assess(&game, 0);
+    let mut v2_board = game.clone();
+    v2_outwait.claim_holdable_land_settler(&mut v2_board, 0, &peace_plan);
+    assert_eq!(
+        v2_board.cities[&capital].queue.first(),
+        Some(&campus_item),
+        "v2 refuses to interrupt a 30%-built District even after outwait"
+    );
+
+    let mut v1_outwait = armed();
+    v1_outwait.enable_holdable_land_outwaits_the_queue();
+    v1_outwait.holdable_land_queue_wait.set(Some(1));
+    let v1_plan = v1_outwait.assess(&game, 0);
+    let mut v1_board = game.clone();
+    v1_outwait.claim_holdable_land_settler(&mut v1_board, 0, &v1_plan);
+    assert_eq!(
+        v1_board.cities[&capital].queue.first(),
+        Some(&AdvancedAi::early_settler_item()),
+        "control: v1 displaces the 30%-built District"
+    );
+}
