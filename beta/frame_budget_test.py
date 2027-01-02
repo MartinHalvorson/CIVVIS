@@ -3249,7 +3249,7 @@ let clock = 1000, paintCost = 20, fallout = 0, made = 0, wraps = false, circumfe
 const performance = {now: () => clock};
 const paints = {ground: 0, veil: 0, over: 0}, shown = [], painted = [];
 const sheet = name => {
-  const canvas = {name, width: 0, height: 0};
+  const canvas = {name, width: 0, height: 0, after() {}, remove() {}};
   const ink = {canvas, setTransform(k, b, c, d, x, y) { this.at = [k, x, y]; }, clearRect() {},
                drawImage(from) { shown.push([canvas.name, from.name, ...this.at.map(v => +v.toFixed(3))]); }};
   canvas.getContext = () => ink; return canvas;

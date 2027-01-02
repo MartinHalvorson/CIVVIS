@@ -4518,7 +4518,7 @@ if (values.get("civvis-unit-tail-turns") !== "4") throw Error("saved trail lengt
         start = source.index("const MAX_ANIMATION_PAINT_SHARE =")
         block = source[start:source.index("function animTick(now)", start)]
         scenarios = r'''
-let drawCost = 2;
+let drawCost = 2, state = {trail: {}};
 function animationRefreshInterval() { return 1000 / 60; }
 function paints(spinning) {
   let previous = 0, count = 0;
@@ -4529,7 +4529,8 @@ function paints(spinning) {
   return count;
 }
 if (paints(true) !== 120 || paints(false) >= paints(true)) throw Error("turning skips browser refreshes");
-drawCost = 20;
+state = {}; if (paints(false) !== 120) throw Error("a played map skips browser refreshes");
+state = {trail: {}}; drawCost = 20;
 if (paints(true) <= paints(false)) throw Error("busy Canvas rotation did not get smoother");
 if (animationPaintInterval(0, false) !== 40) throw Error("normal paint budget changed");
 if (animationPaintInterval(0, true, true) !== drawCost / .6) throw Error("GPU overlay stole terrain frame budget");

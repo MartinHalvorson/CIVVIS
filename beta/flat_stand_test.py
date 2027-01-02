@@ -155,7 +155,7 @@ const strategicResourceUnitPlacement = (tile, stack) => stack, arrangementSeat =
 const drawStrategicUnitCounter = (x, y) => note(units.find(unit => unit.pos[1] === y).id), strategicUnitGlyphSeat = () => ({}), drawUnitPictogram = nothing, drawStrategicUnitHealth = nothing, hexPath = nothing;
 const sampleUnitMove = move => move.at, mapPointToView = point => [point.x, point.y], strokeUnitTrail = () => note("trail"), animateNothing = nothing;
 """ + over + r"""
-const picture = (stood = false) => { drawn.length = 0; drawFlatOverGround(ground, 0, stood); return drawn.map(String); };
+const picture = (stood = false) => { drawn.length = 0; drawFlatOverGround(ground, 0, stood && flatStand.restless); return drawn.map(String); };
 const walk = id => anim.moves.set(id, {mapPoints: [], at: {x: 0, y: units.find(unit => unit.id === id).pos[1], lift: 0, hop: 0, leg: 0, e: .5}});
 walk(3); walk(5);
 assert.deepEqual(picture(), ["2", "6", "1", "4", "kept1 < page 0,0", "trail", "5", "trail", "3", "yields"]); assert.deepEqual([fog, tails], [1, 1]);
@@ -165,12 +165,16 @@ assert.deepEqual(picture(true), ["trail", "5", "3", "yields"]); assert.deepEqual
 flatGround.moving = null; anim.moves.clear();
 assert.deepEqual(picture(), ["5", "2", "3", "6", "1", "4", "kept1 < page 0,0", "yields"], "where all stand still, all are kept");
 lean = false; walk(3); assert.deepEqual(picture(), ["5", "2", "trail", "3", "6", "1", "4", "yields"], "with all effects the order is the map's");
+// The picture of a whole glide is of those that rest, and of nothing that moves over them (`flatGlide`).
+const before = [fog, tails]; drawn.length = 0; drawFlatOverGround(ground, 0, null, new Set([3])); assert.deepEqual(drawn.map(String), ["5", "2", "6", "1", "4"]);
+assert.deepEqual([fog, tails], before.map(n => n + 1), "with the fog and the roads they came by");
+drawn.length = 0; drawFlatOverGround(ground, 0, new Set([3])); assert.deepEqual(drawn.map(String), ["trail", "3", "yields"]);
 """)
 
     def test_the_page_asks_before_it_paints(self):
         scene = function("app.js", "drawScene")
         self.assertIn("const now0 = performance.now(), stood = flatStandServes(now0);\n"
-                      "  drawFlatOverGround(stood ? showFlatStand() : flatGroundFor(now0), now0, stood);\n", scene)
+                      "  drawFlatOverGround(stood ? showFlatStand() : flatGroundFor(now0), now0, stood && flatStand.restless);\n", scene)
         over = function("app.js", "drawFlatOverGround")
         standing = over[over.index("  standing: {\n  if (stood) break standing;\n"):over.index("  }\n  // --- units\n")]
         for mark in ("anim.claims", "showFlatVeil(ground);", "for (const c of [...state.cities]", "state.spies"):
