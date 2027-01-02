@@ -210,6 +210,11 @@ impl AdvancedAi {
         /// it goes at once; see `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `culture-opens-on-science-60`: a Culture seat plays for Science
+        /// until Online turn 60; see `AdvancedAi::trial_culture_opens_on_science`.
+        culture_opens_on_science_60 => enable_culture_opens_on_science_60, disable_culture_opens_on_science_60;
+        /// Opt-in gene `culture-opens-on-science-80`: the same until Online turn 80.
+        culture_opens_on_science_80 => enable_culture_opens_on_science_80, disable_culture_opens_on_science_80;
         /// Opt-in gene `culture-trade-anchor-is-the-theater`: a Culture seat's city
         /// claims its trade district once its Theater Square stands; see
         /// `advanced/trade_district_follows_the_campus.rs`.

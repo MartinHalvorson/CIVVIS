@@ -4204,6 +4204,8 @@ pub const GENES: &[Gene] = &[
     // Production for 206. Its trade district waits for the Theater Square and
     // the Amphitheater, and the floor that waives that is one for three cities.
     // See `advanced/trade_district_follows_the_campus.rs`. Both opt-in.
+    Gene { tag: "culture-opens-on-science-60", field: "culture_opens_on_science_60", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_opens_on_science_60, disable: AdvancedAi::disable_culture_opens_on_science_60 },
+    Gene { tag: "culture-opens-on-science-80", field: "culture_opens_on_science_80", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_opens_on_science_80, disable: AdvancedAi::disable_culture_opens_on_science_80 },
     Gene { tag: "culture-trade-anchor-is-the-theater", field: "culture_trade_anchor_is_the_theater", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_trade_anchor_is_the_theater, disable: AdvancedAi::disable_culture_trade_anchor_is_the_theater },
     Gene { tag: "culture-trade-floor-is-half", field: "culture_trade_floor_is_half", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_trade_floor_is_half, disable: AdvancedAi::disable_culture_trade_floor_is_half },
     // ---- append: e-f ------------------------------------------------

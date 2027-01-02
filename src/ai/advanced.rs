@@ -4875,6 +4875,15 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `culture-opens-on-science-60`: a Culture seat at any table plays for Science
+    /// until Online turn 60 and for Culture from then on. See
+    /// [`AdvancedAi::trial_culture_opens_on_science`]. Opt-in.
+    culture_opens_on_science_60: bool,
+    /// `culture-opens-on-science-80`: the same until Online turn 80. Opt-in.
+    culture_opens_on_science_80: bool,
+    /// Trial state of `culture-opens-on-science-60` and `-80`: the seat left the
+    /// Culture lane for its opening and returns to it.
+    culture_opening_on_science: bool,
     /// `culture-trade-anchor-is-the-theater`: on a Culture seat a city claims its
     /// trade district once its Theater Square stands, without waiting for the
     /// Amphitheater. See `advanced/trade_district_follows_the_campus.rs`. Opt-in.
@@ -25901,6 +25910,35 @@ impl AdvancedAi {
         }
     }
 
+    /// Trial (`culture-opens-on-science-60`, `-80`): a Culture seat plays for Science
+    /// from its first turn and for Culture from that Online turn, at any table.
+    fn trial_culture_opens_on_science(&mut self, g: &Game) {
+        let until: u32 = if self.culture_opens_on_science_80 {
+            80
+        } else if self.culture_opens_on_science_60 {
+            60
+        } else {
+            return;
+        };
+        let come = g.turn * crate::setup::GameSpeed::Online.cost_percent()
+            >= until * g.game_speed.cost_percent();
+        if come {
+            if std::mem::take(&mut self.culture_opening_on_science)
+                && self.victory_target == Some(VictoryTarget::Science)
+                && g.victory_conditions.culture
+            {
+                self.retarget(VictoryTarget::Culture);
+            }
+        } else if self.victory_target == Some(VictoryTarget::Culture)
+            && g
+                .victory_conditions
+                .is_enabled(VictoryTarget::Science.as_str())
+        {
+            self.retarget(VictoryTarget::Science);
+            self.culture_opening_on_science = true;
+        }
+    }
+
     /// Engine adapters call this only on a disposable, observation-limited
     /// board. The authoritative native entry point remains `Ai::take_turn`.
     pub fn plan_observed_turn(&mut self, g: &mut Game, pid: usize) {
@@ -25908,6 +25946,7 @@ impl AdvancedAi {
         // turn number or the acting civilization.
         self.journal().begin_turn(g.turn, pid);
         self.release_disabled_target(g);
+        self.trial_culture_opens_on_science(g);
         self.observe_runaway_rivals(g, pid);
         self.choose_early_victory(g, pid);
         // `unchosen-war-takes-the-first-peace`: who began each war, read from
