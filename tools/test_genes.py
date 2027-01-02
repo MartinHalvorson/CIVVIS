@@ -289,6 +289,28 @@ class OneShape(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.sources(fast)
 
+    def test_a_cpl_stressor_batch_is_refused_as_a_source_and_reporting_batch(self):
+        """`gene_screen --cpl-*` human-realism stressors mark the batch header
+        with `cpl_stressors` so stressor probes never merge into the continuous
+        ledger or enter `reporting_batches`, while unstressed headers omit it."""
+        stressed = analysis(
+            [{"tag": "a"}],
+            table_mix="cpl:70,standard:30",
+            cpl_stressors="unstack,refuse=both,order-limit=8,raiders=2",
+        )
+        profile = gene_ledger.profile_of(stressed)
+        self.assertEqual(gene_ledger.shape_of(profile), "legacy")
+        self.assertIn("cpl_stressors", gene_ledger.shape_gap(profile))
+        with self.assertRaises(SystemExit):
+            self.sources(stressed)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "stressed.json"
+            path.write_text(json.dumps(stressed))
+            with self.assertRaises(SystemExit) as refusal:
+                gene_ledger.reporting_batch_records([path], {"stressed.json": "probe"})
+            self.assertIn("cpl_stressors", str(refusal.exception))
+        self.assertNotIn("cpl_stressors", gene_ledger.profile_of(analysis([{"tag": "a"}])))
+
     def test_a_contested_field_batch_is_refused_as_a_source(self):
         """⚠⚠ The one refusal the map legs cannot make.
 

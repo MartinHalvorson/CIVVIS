@@ -16,6 +16,8 @@ use super::board_note::{BeforeTurn, Note};
 use super::planned_actions::Crossed;
 use super::*;
 
+#[path = "decision/creator.rs"]
+mod creator;
 #[path = "decision/incoming_peace.rs"]
 mod incoming_peace;
 #[cfg(any(target_arch = "wasm32", test))]
@@ -128,6 +130,9 @@ fn play_turn<'a>(
     turn.keep_the_sequence();
     turn.evacuate_writings();
     turn.pass_great_people();
+    if let Some(note) = creator::append(turn.ai, &turn.mirror.game, state, &mut turn.orders) {
+        turn.notes.push(note);
+    }
     if corporation::enabled(state) {
         corporation::reserve_offer(&mut turn.orders);
     }
@@ -527,11 +532,15 @@ fn tell_refusals(
     ));
     // `refused-friendship-waits`: read only with the gene on.
     let majors = mirror::modeled_major_player_count(&mirror.game);
-    ai.set_refused_friendships(friendship_refusals::refused_seats(
-        &mirror::host_major_seat_map(state, majors),
-        state,
-        refusals,
-    ));
+    let seats = mirror::host_major_seat_map(state, majors);
+    ai.set_refused_friendships(friendship_refusals::refused_seats(&seats, state, refusals));
+    // `hold_human_sessions` drops these asks when either deal gene is on.
+    let drops = ai.own_price_answers_the_deal_enabled() || ai.own_price_proposes_the_deal_enabled();
+    ai.set_unheard_friendships(if drops {
+        hotseat_deals::unheard_friendships(&seats, state)
+    } else {
+        Default::default()
+    });
     // The planner must not count placements the outbound cap will discard.
     ai.set_envoy_order_budget(Some(ENVOY_ORDERS_PER_TURN));
     held

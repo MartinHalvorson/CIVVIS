@@ -158,3 +158,19 @@ fn a_friendly_refuser_is_asked_on_the_fifth_turn() {
     ai.propose_protective_friendship(&mut game, 0);
     assert_eq!(asked(&game), [refuser]);
 }
+
+/// A seat the bridge cannot put the question to takes no ask from one it can.
+#[test]
+fn a_seat_that_hears_no_ask_leaves_it_to_the_next() {
+    let deaf = first_choice();
+    let mut game = three_majors();
+    let mut ai = seat(false);
+    ai.set_unheard_friendships(BTreeSet::from([deaf]));
+    ai.propose_protective_friendship(&mut game, 0);
+    assert_eq!(asked(&game), [3 - deaf], "the other major is asked instead");
+
+    let mut game = three_majors();
+    ai.set_unheard_friendships(BTreeSet::from([1, 2]));
+    ai.propose_protective_friendship(&mut game, 0);
+    assert!(asked(&game).is_empty(), "nobody left to ask");
+}

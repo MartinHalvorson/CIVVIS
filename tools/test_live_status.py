@@ -1410,6 +1410,138 @@ class InlineLiveScreenHealth(unittest.TestCase):
                     )
                 self.assertNotIn("live_screen_health", json.loads(buf_off.getvalue()))
 
+    def test_repo_slot_fallback_and_remote_ledger_ref_visibility_in_main(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_repo = root / "repo"
+            (fake_repo / "deploy").mkdir(parents=True)
+            first_four = list(live_status.live_screen.menu())[:4]
+            (fake_repo / "deploy" / "live-screen-rules.txt").write_text(
+                live_status.live_screen.MENU.read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            (fake_repo / "deploy" / "live-force-on.txt").write_text("", encoding="utf-8")
+            (fake_repo / "deploy" / "live-screen-slot.txt").write_text(
+                ",".join(first_four) + "\n",
+                encoding="utf-8",
+            )
+            missing_local_slot = root / "no-home-slot"
+            missing_local_force = root / "no-home-force"
+            missing_sb = root / "no-sb.json"
+            missing_hold = root / "no-hold.json"
+
+            # 1. Non-host Mac (no local .civvis-live-screen-gene, slot_path=None):
+            #    falls back to repo/deploy/live-screen-slot.txt and reports HEALTHY 4/4!
+            with unittest.mock.patch.object(live_status.live_screen, "SLOT", missing_local_slot):
+                h_default = live_status.collect_live_screen_health(
+                    repo=fake_repo,
+                    local_force_path=missing_local_force,
+                    scoreboard_path=missing_sb,
+                    hold_path=missing_hold,
+                    environ={},
+                )
+            self.assertIsNotNone(h_default)
+            self.assertEqual(h_default["status"], "healthy")
+            self.assertEqual(h_default["occupancy"], "4/4")
+            self.assertEqual(h_default["open_slots"], 0)
+            self.assertEqual(h_default["dealt"], first_four)
+            self.assertEqual(h_default["blocks"], [])
+
+            # 2. Explicit repo_slot_path works even when an explicit missing slot_path is supplied.
+            custom_repo_slot = root / "custom-repo-slot.txt"
+            custom_repo_slot.write_text(",".join(first_four[:2]) + "\n", encoding="utf-8")
+            h_explicit = live_status.collect_live_screen_health(
+                repo=fake_repo,
+                slot_path=missing_local_slot,
+                repo_slot_path=custom_repo_slot,
+                local_force_path=missing_local_force,
+                scoreboard_path=missing_sb,
+                hold_path=missing_hold,
+                environ={},
+            )
+            self.assertIsNotNone(h_explicit)
+            self.assertEqual(h_explicit["occupancy"], "2/4")
+            self.assertEqual(h_explicit["dealt"], first_four[:2])
+
+            # 3. Deferred callable in status() runs AFTER read_opponents() so summary blobs are topped up first.
+            call_order: list[str] = []
+
+            def fake_opponents(at):
+                call_order.append("opponents")
+                return {"by_key": {}}
+
+            def deferred_health():
+                call_order.append("health")
+                return h_default
+
+            st = live_status.status(
+                ROWS,
+                since=None,
+                genes_section=None,
+                read_opponents=fake_opponents,
+                live_screen_health=deferred_health,
+            )
+            self.assertEqual(call_order, ["opponents", "health"])
+            self.assertEqual(st["live_screen_health"], h_default)
+
+            # 4. live_status.main(["--ref", ...]) passes ref=origin["ref"] into collect_live_screen_health
+            #    so remote ledger games are evaluated for idle-streak and host-idle gaps.
+            def git(*args: str) -> None:
+                subprocess.run(
+                    ["git", "-C", str(fake_repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                    check=True,
+                    capture_output=True,
+                )
+
+            git("init", "-q")
+            rows_jsonl: list[str] = []
+            for idx in range(5):
+                tag = f"civvis-20261224T0{idx}0000Z"
+                row = dict(ROWS[1], tag=tag, game=tag, utc=f"2026-12-24T0{idx}:30:00Z")
+                rows_jsonl.append(json.dumps(row))
+                run_dir = fake_repo / "runs" / tag
+                run_dir.mkdir(parents=True, exist_ok=True)
+                # 5 consecutive undealt games on the remote ledger ref -> idle_streak == 5 -> status == "idle"!
+                (run_dir / "summary.json").write_text(
+                    json.dumps({
+                        "tag": tag,
+                        "started_utc": f"2026-12-24T0{idx}:00:00Z",
+                        "finished_utc": f"2026-12-24T0{idx}:20:00Z",
+                    }),
+                    encoding="utf-8",
+                )
+            (fake_repo / "results.jsonl").write_text("\n".join(rows_jsonl) + "\n", encoding="utf-8")
+            git("add", "results.jsonl", "runs")
+            git("commit", "-q", "-m", "ledger: civvis-20261224T040000Z")
+            git("branch", "ledger")
+
+            buf_ref = io.StringIO()
+            with (
+                unittest.mock.patch.multiple(
+                    live_status.live_screen,
+                    SLOT=missing_local_slot,
+                    LOCAL_FORCE=missing_local_force,
+                    DEFAULT_HOLD_FILE=missing_hold,
+                ),
+                unittest.mock.patch.dict("os.environ", {"CIVVIS_SCOREBOARD_LIVE_FILE": str(missing_sb)}, clear=False),
+                contextlib.redirect_stdout(buf_ref),
+            ):
+                rc_ref = live_status.main([
+                    "--ref", "ledger",
+                    "--repo", str(fake_repo),
+                    "--since", "all",
+                    "--no-genes",
+                    "--no-victory-settings",
+                    "--summaries", "0",
+                    "--json",
+                ])
+            self.assertEqual(rc_ref, 0)
+            payload_ref = json.loads(buf_ref.getvalue())
+            health_ref = payload_ref["live_screen_health"]
+            self.assertEqual(health_ref["occupancy"], "4/4")
+            self.assertEqual(health_ref["status"], "idle", "5 undealt remote ledger games must flip health to idle")
+            self.assertEqual(health_ref["idle_gaps"]["measured_games"], 5)
+
 
 if __name__ == "__main__":
     unittest.main()

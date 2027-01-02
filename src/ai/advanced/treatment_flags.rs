@@ -210,6 +210,10 @@ impl AdvancedAi {
         /// it goes at once; see `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `culture-theaters-lead-the-campuses`: a planning Culture
+        /// seat's Theater Squares wait for no Campus; see
+        /// `advanced/culture_theater_first.rs`.
+        culture_theaters_lead_the_campuses => enable_culture_theaters_lead_the_campuses, disable_culture_theaters_lead_the_campuses;
         /// Opt-in gene `claimed-holy-site-keeps-its-queue`: a Religion seat's
         /// claimed Holy Site outlasts the governor's rescoring; see
         /// `advanced/claimed_holy_site_keeps_its_queue.rs`.

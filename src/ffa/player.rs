@@ -19,11 +19,11 @@ mod races;
 mod sites;
 mod table;
 
-pub(super) fn names() -> &'static [&'static str] {
+pub fn names() -> &'static [&'static str] {
     &["ffa", "ffa-raid"]
 }
 
-pub(super) fn build(
+pub fn build(
     name: &str,
     notes: Option<Notes>,
     inputs: Inputs,
