@@ -6496,9 +6496,8 @@ the engine, which has not moved, plays the turn as before
 It reaches a seat played by hand in the Single player view (the AI Debugger with
 that switch on, and Edge of Tomorrow), and the Debugger view's Next turn, where
 the seat's Civ AI plays as well: there a turn is played ahead once the person has
-stepped one. A phone, a computer that reports 4 GB or less and
-one with fewer than four threads do without: at turn 125 the engine held
-309 MB, and a fork is that much again until the turn is over.
+stepped one. A phone and a computer with fewer than four threads do without, and
+until 2027-01-02 so did one that reports 4 GB ("On a computer of 4 GB", below).
 
 From pressing the button to the new turn drawn, in headless Chrome on a busy M5
 Max, the production engine of `bc1c9f9e19` under this page, a player who settles
@@ -6522,6 +6521,38 @@ what the agent that opened the game for the test remembers of the person's own
 seat. Copying the memory kept the engine from other requests for 8 ms at turn
 40 and 27 ms at turn 125.
 `beta/turn_ahead_test.py` holds the page's half, over a toy engine.
+
+### On a computer of 4 GB (2027-01-02)
+
+It needs this most and did without: at turn 125 the engine held 309 MB, and a
+fork is that much again until the turn is over. Since the turns kept of a played
+game share their ground ("What a mark holds", `docs/SIM_DEBUGGER.md`) the engine
+holds 223 MB at turn 120. Such a computer plays the turn ahead now while the
+engine and its fork together stay within the 384 MB the page lets one engine
+keep there (`TURN_AHEAD_ROOM`), about a hundred turns of a six-seat game.
+
+From ending the turn to the new one drawn, on a computer as fast as an old
+laptop (four slow cores, 4 GB reported), ms, six turns a run:
+
+| turns | the engine plays it then | played ahead | ready after the last order |
+|---|---:|---:|---:|
+| 20 to 26 | 431, 290 | 189, 153 | 410, 340 |
+| 80 to 86 | 430, 513 | 190, 220 | 642, 869 |
+
+Orders took as long with it as without: a unit's move 69 to 112 ms.
+
+**A fork weighed twice what it should.** The engine's memory is copied, sent to
+the fork's thread and written into the fork's own. The copy was then left to be
+collected, and a thread that waits on a person collects nothing: it lay there as
+long as the fork lived, and the fork is the page's engine from then on. It is
+given back at once now (`adopt` in `beta/worker.js`, `ArrayBuffer.transfer(0)`,
+in browsers from 2024 on). The page's process in a played game with an engine of
+181 MB at turn 92:
+
+| MB | as it was | now | nothing played ahead |
+|---|---:|---:|---:|
+| the turn taken, one engine left | 851 | 677 | 646 |
+| the next turn ready beside it | 1,019 | 843 | |
 
 ## A new world's globe is laid out in less time (2026-12-31)
 
