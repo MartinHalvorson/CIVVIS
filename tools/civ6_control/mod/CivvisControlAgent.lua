@@ -33776,6 +33776,39 @@ CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 	end, nil);
 end;
 
+-- ★ IN SINGLE PLAYER THE WALK ONTO SUCH A PLOT IS ASKED FOR AT ONCE AS WELL.
+--
+-- Civ VI carries out its requests one by one, so by the time it comes to this walk the
+-- plot is empty. The interface shows that later: with the next drawing, and behind a
+-- fight on the screen only once that is over. With nine rivals on turns 146 to 149
+-- units waited 0.1 to 1.5 s for a plot that had long been empty.
+--
+-- So it goes out behind the walk of the unit ahead, in the order of the column. The wait
+-- stays (`departure_wait`): a walk that was not carried out is asked for again as before.
+CivvisQueue.followAtOnce = function(pid, turn)
+	if cfg.SoloEmbedded ~= true or not CivvisFrames.activeRival(pid) then return; end
+	local q, more = CivvisQueue, true;
+	while more do
+		more = false;
+		for _, subject in ipairs(q.order) do
+			local entry = q.pending[subject];
+			local wait = entry and not entry.followed and entry.next == 1 and entry.departure_wait;
+			local behind = wait and wait.move and wait.verb == nil;
+			for _, id in ipairs(behind and wait.peers or {}) do behind = behind and q.departing[id] == true; end
+			local unit = behind and liveUnit(pid, subject);
+			if unit and CivvisLedger.refuseWarStarter(unit, subject, "MOVE_TO", wait.x, wait.y, turn) == nil then
+				local params = { [UnitOperationTypes.PARAM_X] = wait.x, [UnitOperationTypes.PARAM_Y] = wait.y };
+				-- `CanStartOperation` still sees the unit ahead on the plot.
+				if pcall(function() UnitManager.RequestOperation(unit, OP.UNITOPERATION_MOVE_TO, params); end) then
+					entry.followed, q.departing[subject], more = true, true, true;
+					q.unitOrderAt = CivvisClock.now();
+					q.noteOrder();
+				end
+			end
+		end
+	end
+end;
+
 -- What the units a follower waits for are doing: "clear" (none of them is
 -- on the plot any more), "leaving" (one still is, and the host accepted its
 -- move this batch), "queued" (one still is, and is itself waiting for the plot
@@ -35555,6 +35588,19 @@ CivvisQueue.drain = function(player, pid, turn)
 							CivvisQueue.refuseRest(subject, entry, name .. (status == "wait" and "timeout" or status));
 						end
 						ready = false;
+					end
+				elseif ready and entry.followed then
+					-- See `followAtOnce`. Arrived, it has done this order, and the next one
+					-- goes out at once. Not there when all is done, it waits as below.
+					ready = ux == entry.departure_wait.x and uy == entry.departure_wait.y;
+					if ready or still or entry.wait >= grace then entry.followed = nil; end
+					if ready then
+						entry.departure_wait, entry.expect = nil, q.expectFor(entry.rows[entry.next]);
+						entry.next, entry.wait, resume_first_order = entry.next + 1, 0, false;
+						q.stats.applied, q.count, ran = q.stats.applied + 1, q.count - 1, ran + 1;
+						ready = entry.rows[entry.next] ~= nil;
+						if not ready then q.pending[subject] = nil;
+						elseif entry.rows[entry.next].verb == "FORTIFY" then entry.settle_passes = 1; end
 					end
 				elseif ready and entry.departure_wait ~= nil and entry.departure_wait.move then
 					-- See `moveDepartureWait`: the plot ahead, not this unit's own,
@@ -40614,6 +40660,7 @@ local function applyOrders(player, pid, turn, rows)
 	if CivvisFrames.foreseen and (awaiting.frame or 0) == 0 then
 		CivvisFrames.news = CivvisFrames.news or CivvisSolo.leftOpen(player, rows, refused, turn, refusedByKind);
 	end
+	if queueOn then CivvisK.guard(function() CivvisQueue.followAtOnce(pid, turn); end); end
 	emit("orders", {
 		turn = turn, frame = awaiting.frame or 0, source = "civvis", ui = CivvisClock.stamp(),
 		seen = #rows - deferred - verdicts - shadowRows,
