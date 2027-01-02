@@ -8248,6 +8248,10 @@ pub struct AdvancedAi {
     /// Technologies (`true`) and civics that rule has set aside, and the turn
     /// each one's only wait is over.
     research_park_deadlines: RefCell<BTreeMap<(bool, Name), u32>>,
+    /// `plan-cards-earn-their-seats`: in a league game a seated card of the plan
+    /// gives way to one that measures clearly better. See
+    /// `advanced/policies/earned_seats.rs`. Off by default.
+    plan_cards_earn_their_seats: bool,
     // ---- append: s-s ------------------------------------------------
     /// `simultaneous-turn-initiative`: urgent stationary defensive shots,
     /// one-step threatened civilian retreats, and CPL-FFA local frontier
@@ -12139,6 +12143,7 @@ impl AdvancedAi {
             racer_spies_steal_while_they_wait: false,
             research_parks_at_boost_line: false,
             research_park_deadlines: RefCell::default(),
+            plan_cards_earn_their_seats: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
