@@ -245,6 +245,7 @@ local clock = 100
 CivvisClock.now = function() return clock end
 local cfg = CivvisControlConfig
 local function play(t)
+	trade.openOwed(true) -- the tick every turn begins with
 	turn = t
 	reset()
 	trade.seatBoard(player, 0, t)

@@ -464,7 +464,40 @@ applyOrders(player, PID, 7, { concert(), { kind = "sell", subject = "4" }, conce
 check("two bands around an ask both play first", table.concat(SEQ, ","),
 	"TOURISM_BOMB:true,TOURISM_BOMB:true,ask:sell")
 
--- 11. Malformed input never throws.
+-- 11. Hotseat: a frame's talks open on the ticks after it, in its order, and none
+--     beside its unit orders (`CivvisTrade.request`; Series 6 Game 2, 2026-12-31).
+do
+	local opened, apply, manager = {}, transitions.apply, rawget(_G, "DiplomacyManager")
+	DiplomacyManager = setmetatable({ RequestSession = function(_, other, statement)
+		opened[#opened + 1] = other .. " " .. statement
+	end }, { __index = function() return stub() end })
+	transitions.apply = function(p, pid, order, turn)
+		if order.kind ~= "friendship" and order.kind ~= "delegation" then return realApply(p, pid, order, turn) end
+		return trade.visit(pid, tonumber(order.subject), order.verb, turn), "asked"
+	end
+	local rows = { { kind = "delegation", subject = "4", verb = "DIPLOMATIC_DELEGATION" }, row(22, "MOVE_TO", 2, 1),
+		{ kind = "friendship", subject = "3", verb = "DECLARE_FRIEND" } }
+	local function warrior()
+		host.units[22] = { id = 22, kind = "UNIT_WARRIOR", x = 1, y = 1, moves = 2, activity = "awake" }
+	end
+	clear(); warrior(); trade.unopened = {}
+	CivvisControlConfig.Hotseat = true
+	applyOrders(player, PID, 7, rows)
+	check("a hotseat frame: its unit order goes out", calls(22):find("UNITOPERATION_MOVE_TO", 1, true) ~= nil, true)
+	check("…and no talk beside it", #opened, 0)
+	check("…the turn waits for them", trade.holdsEndTurn(7), true)
+	for _ = 1, 4 do NOW = NOW + 0.2; trade.openOwed(true) end
+	check("…they open on the ticks after it, in order", table.concat(opened, ", "),
+		"4 DIPLOMATIC_DELEGATION, 3 DECLARE_FRIEND")
+	CivvisControlConfig.Hotseat = nil
+	clear(); warrior(); opened = {}
+	applyOrders(player, PID, 7, { rows[1], row(22, "MOVE_TO", 2, 1), rows[3] })
+	check("the ladder's frame opens them itself, as before", #opened, 2)
+	transitions.apply, DiplomacyManager = apply, manager
+	trade.visits = {}
+end
+
+-- 12. Malformed input never throws.
 clear()
 check("no turn", trade.concertWaits(nil), false)
 check("a turn that is not a number", trade.concertWaits("x"), false)

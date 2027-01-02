@@ -20884,7 +20884,9 @@ CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
 		answers = answers, round = round, give = give, get = get, turn = turn, sent = false,
 		opened_at = try(function() return CivvisClock.now(); end, nil) };
 	pcall(function() LuaEvents.CivvisDealSession(other, true, cfg.DealSessionHoldSeconds or 4); end);
-	local ok = CivvisK.attempt(function() DiplomacyManager.RequestSession(pid, other, "MAKE_DEAL"); end);
+	local ok = CivvisK.attempt(function()
+		CivvisTrade.request(pid, other, "MAKE_DEAL", trade.sessions[other], turn);
+	end);
 	if not ok then
 		trade.sessions[other] = nil;
 		pcall(function() LuaEvents.CivvisDealSession(other, false, 0); end);
@@ -20942,7 +20944,7 @@ CivvisTrade.agreementBySeat = function(pid, other, turn, invitation)
 	pcall(function() LuaEvents.CivvisDealSession(other, true, cfg.DealSessionHoldSeconds or 4); end);
 	emit("deal_session", { turn = turn, target = other, kind = "hotseat", action = "PROPOSED",
 		verb = session.verb, phase = "opening" });
-	if not CivvisK.attempt(function() DiplomacyManager.RequestSession(pid, other, "MAKE_DEAL"); end) then
+	if not CivvisK.attempt(function() CivvisTrade.request(pid, other, "MAKE_DEAL", session, turn); end) then
 		CivvisTrade.sessions[other] = nil;
 		pcall(function() LuaEvents.CivvisDealSession(other, false, 0); end);
 		return false, "deal_throw";
@@ -22292,6 +22294,15 @@ CivvisTrade.missionHolds = function(turn)
 	if st.opened >= CivvisTrade.MISSIONS_A_TURN then return false; end
 	local now = CivvisClock.now();
 	if type(now) ~= "number" or now ~= now or next(CivvisTrade.sessions) ~= nil then return false; end
+	-- See `CivvisTrade.request`. A core still at work after that long is left alone:
+	-- the note stands, and the next turn opens it.
+	if CivvisQueue.unitsSettling(turn, now) then return true; end
+	if not CivvisTrade.coreRests() then
+		if st.busyTurn ~= turn then st.busyTurn, st.busyAt, st.busyAsks = turn, now, 0; end
+		st.busyAsks = st.busyAsks + 1;
+		return now >= st.busyAt and now - st.busyAt < CivvisTrade.OPEN_WAIT_SECONDS
+			and st.busyAsks <= CivvisTrade.OPEN_MISSION_ASKS;
+	end
 	if try(function() return DiplomacyManager.HasQueuedSession(pid); end, false) == true then return false; end
 	for _, other in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, nil) or {}) do
 		if other ~= pid and try(function()
@@ -24065,6 +24076,81 @@ CivvisTrade.tradesOnTick = function()
 		and (cfg.DealSessions == true or cfg.DealSessions == "trade") and not CivvisTrade.disabled;
 end;
 
+-- ★★ HOTSEAT: A TALK OPENS ONLY ONCE THE CORE HAS DONE WHAT WE LAST ASKED.
+-- Opening one changes the player's notices and puts a leader's screen over the
+-- map, on the interface's thread. Series 6 lost Civ VI twice that way on
+-- 2026-12-31, both about 0.1 s after an opening: Game 2 at t117 (a proposal in the
+-- same tick as the frame's orders; the core fell over what looks like its notices) and
+-- Game 3 at t104 (a delegation let in 0.27 s after a walk; a drawing thread fell
+-- over something already gone). 1,168 talks opened in the two games and Game 1.
+-- `CivvisK.consider` has the same rule for the government and envoy notices.
+--
+-- So a talk asked for in the tick of a frame's orders, or while the core is at work,
+-- is opened by a later tick that finds the core idle (`openOwed`), one a tick. After
+-- `OPEN_WAIT_SECONDS` it opens all the same, as it always did, and says so. That
+-- is less than `OPENING_HOLD_SECONDS`, and the session's clock starts at the
+-- opening, so its turn is held for it as before. Single Player keeps its own order.
+CivvisTrade.OPEN_WAIT_SECONDS = 2;
+CivvisTrade.OPEN_AFTER_SECONDS = 0.05;
+-- Second bounds, for an interface clock that stands still.
+CivvisTrade.OPEN_ASKS = 720;
+CivvisTrade.OPEN_MISSION_ASKS = 20;
+CivvisTrade.unopened = {};
+CivvisTrade.coreRests = function()
+	return not CivvisK.coreBusy() and try(function() return UI.IsProcessingMessages(); end, false) ~= true;
+end;
+-- The core takes a walk up only after the script: an idle core says nothing yet.
+CivvisTrade.atRest = function(now)
+	local at = CivvisQueue.unitOrderAt;
+	if type(at) == "number" and now >= at and now - at < 0.15 then return false; end
+	return CivvisTrade.coreRests();
+end;
+-- Opens the talk or owes it. Raises what `RequestSession` raises.
+CivvisTrade.request = function(pid, other, statement, session, turn)
+	local owed, now = CivvisTrade.unopened, CivvisClock.now();
+	if cfg.Hotseat == true and cfg.SoloSeat ~= true and type(now) == "number" and now == now
+			and (owed[1] ~= nil or CivvisTrade.frameAsked == true or not CivvisTrade.atRest(now)) then
+		owed[#owed + 1] = { pid = pid, other = other, statement = statement, session = session,
+			turn = turn, at = now };
+		return;
+	end
+	-- The next talk of this tick waits for what this one sets going.
+	CivvisTrade.frameAsked = true;
+	DiplomacyManager.RequestSession(pid, other, statement);
+end;
+CivvisTrade.openOwed = function(tick)
+	if tick then CivvisTrade.frameAsked = nil; end
+	local owed = CivvisTrade.unopened;
+	local first = owed[1];
+	if first == nil then return; end
+	local now = CivvisClock.now();
+	local waited = type(now) == "number" and now - first.at or CivvisTrade.OPEN_WAIT_SECONDS;
+	first.asks = (first.asks or 0) + 1;
+	local late = not (waited >= 0 and waited < CivvisTrade.OPEN_WAIT_SECONDS)
+		or first.asks > CivvisTrade.OPEN_ASKS;
+	if not late and (waited < CivvisTrade.OPEN_AFTER_SECONDS or not CivvisTrade.atRest(now)) then return; end
+	table.remove(owed, 1);
+	for _, talk in ipairs(owed) do talk.at = now; end
+	-- Whoever asked is gone, or has closed the session again.
+	local mine = try(function()
+		return Game.GetLocalPlayer() == first.pid and Game.GetCurrentGameTurn() == first.turn;
+	end, false) == true;
+	if not mine or (first.session ~= nil and CivvisTrade.sessions[first.other] ~= first.session) then
+		emit("talk_dropped", { turn = first.turn, target = first.other, statement = first.statement });
+		return;
+	end
+	if first.session ~= nil then first.session.opened_at = now; end
+	local ok = CivvisK.attempt(function()
+		DiplomacyManager.RequestSession(first.pid, first.other, first.statement);
+	end);
+	emit("talk_opened", { turn = first.turn, target = first.other, statement = first.statement,
+		waited_ms = math.floor(waited * 1000 + 0.5), late = late or nil, opened = ok });
+	if not ok and first.session ~= nil then
+		CivvisTrade.sessions[first.other] = nil;
+		pcall(function() LuaEvents.CivvisDealSession(first.other, false, 0); end);
+	end
+end;
+
 -- Remember the visit before RequestSession, which may call back inline.
 CivvisTrade.visit = function(pid, subject, statement, turn)
 	local trade = CivvisTrade;
@@ -24072,7 +24158,7 @@ CivvisTrade.visit = function(pid, subject, statement, turn)
 	local track = trade.tradesOnTick() and (not prior or prior.turn ~= turn);
 	if track then trade.visits[subject] = { pid = pid, turn = turn, statement = statement }; end
 	local ok = CivvisK.attempt(function()
-		DiplomacyManager.RequestSession(pid, subject, statement);
+		CivvisTrade.request(pid, subject, statement, nil, turn);
 	end);
 	if track and not ok then trade.visits[subject] = nil; end
 	return ok;
@@ -39877,6 +39963,7 @@ local function applyOrders(player, pid, turn, rows)
 	end
 	-- Orders for cities and research need the same draw as the units' do.
 	CivvisQueue.noteOrder();
+	CivvisTrade.frameAsked = true;   -- see `CivvisTrade.request`; until the next tick
 	-- `--watch`: the watch context reads the board before the frame lands.
 	CivvisPace.batch(pid, turn, "before", rows);
 	-- Consume only the recognized batch directive. Attach the policy to the
@@ -42216,6 +42303,10 @@ CivvisTrade.holdSeconds = function(opening)
 	return opening and math.min(limit, CivvisTrade.OPENING_HOLD_SECONDS) or limit;
 end;
 CivvisTrade.holdsEndTurn = function(turn)
+	if CivvisTrade.unopened[1] ~= nil then
+		CivvisTrade.openOwed();
+		if CivvisTrade.unopened[1] ~= nil then return true; end
+	end
 	if CivvisTrade.waitingForVisit and CivvisTrade.checkVisits(false) then return true; end
 	-- Bridge the gap between probes without extending any session's existing
 	-- opening or reply timeout.
@@ -43241,6 +43332,7 @@ local function tick()
 	CivvisQueue.controllerTicks = (CivvisQueue.controllerTicks or 0) + 1;
 	CivvisQueue.lastTickAt = CivvisClock.now();
 	CivvisK.considerOwed();
+	CivvisTrade.openOwed(true);
 	pcall(CivvisSeat.beat);
 	local ok, err = pcall(function()
 		-- ★★★★ RETIRE, WHICH IS HOW A QUIT GAME GETS A RESULT AT ALL.
@@ -45339,6 +45431,7 @@ CivvisQueue.pulseTickDue = function()
 end;
 CivvisQueue.onPeekPulse = function()
 	CivvisK.considerOwed();
+	CivvisTrade.openOwed(true);
 	if finished or inTick or cfg.Play == false or not cfg.CivvisDecides then return; end
 	-- Orders the brain wrote for a held turn stay landed until it resumes; the
 	-- UI pulse above owns the held game's ticks.
