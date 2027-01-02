@@ -847,38 +847,52 @@ points at turn 75 is.
 RunUpTheScore is available by name, in the watched rotation and in mixed
 games. Earlier live Score games keep their original attribution.
 
-**SiegeTheDay** (`siege`) has a plan of its own since 2026-12-31
-(`src/ai/advanced/friendship_waits_for_the_war.rs`), on the operator's word: "we
-don't want siege the day befriending everyone. consider - when do i want to attack
-this person? how long does befriending them block me from attacking for? calculate
-when you want it and when you dont". A friendship or an alliance bars a war for 21
-turns on Online. For each rival it works out the turn it wants its war: turn 120 of
-250 at the earliest, once its army is one and a half times theirs, has marched
-there and has finished the wars before that one. If a pact signed now would still
-stand on that turn, it signs none and turns theirs down. Otherwise it signs,
-because a friend cannot attack it either.
+**SiegeTheDay** (`siege`) has a plan of its own
+(`src/ai/advanced/friendship_waits_for_the_war.rs`), on the operator's word of
+2027-01-01: "the purpose of siege the day is to conquer other civs. that is the end
+goal of this strategy. domination conquest victory. we should sparingly befriend
+other civs, only when we are sure we will not want to attack them before the
+friendship expires".
 
-Prince, Online, 250 turns, only Domination and Score open, one SiegeTheDay at the
-table, each map played with and without the plan:
+It plays conquest to the last turn. Every other seat assigned Domination gives a
+conquest up that has taken nothing: at turn 75 of 250, or about turn 120 in a game in
+Civilization VI.
 
-| Seats | Maps | Wins without it | Wins with it | Cities of rivals it ended with |
-| --- | --- | --- | --- | --- |
-| 6 | 160 | 27 (17%) | 40 (25%) | 3.4, then 4.3 |
-| 4 | 431 | 98 (23%) | 103 (24%) | 3.3, then 4.1 |
-| 2 | 80 | 39 (49%) | 39 (49%) | 0.2, then 0.3 |
+It signs a friendship or an alliance only when that is sure to end before it could
+want the war. Either bars a war for 21 turns on Online. For each rival it works out
+the earliest turn it could want to attack: once its army, growing as fast as it does
+in a good spell, is one and a half times everybody's who would fight, the rival's
+allies included, and has marched there. That is turn 80 at the earliest, or turn 120
+where only conquest and the count can end the game. Whom it could beat already is no
+friend from then on. The others wait for the wars ahead of theirs, 25 turns each. It
+also holds a war off while the rival's allies would outweigh it, unless the rival is
+about to win.
 
-At six seats it won 17 maps it had lost and lost 4 it had won, which is more than
-chance. At four and at two there is no difference in wins, nor at six on King (16
-of 55 maps with it, 15 without). From turn 120, on the
-turns when it was at peace with a rival in reach that it could beat, a pact barred
-every such rival 79% of the time without the plan and 39% with it. The price is
-that it is attacked a little more often at four seats, and was wiped out in 33 of
-those 431 games where it was in 25.
+Prince, Online, 250 turns, one SiegeTheDay at the table, each map played as it was the
+day before and as it is now, on maps not used to choose its numbers:
 
-With every victory open it still befriends everybody. It gives conquest up at turn
-75 there (turn 120 in a game in Civilization VI), before a war would pay, so it
-wants no war to keep the way free for. Playing conquest on to turn 130 won 8 of
-120 maps where leaving at turn 75 won 35.
+| Open victories | Seats | Maps | Rivals' cities it ended with | Won by conquest | Won in all | Rivals it had met and was friends with |
+| --- | --- | --- | --- | --- | --- | --- |
+| All | 6 | 120 | 0.2, now 2.3 | 0, now 0 | 8, now 9 | 78%, now 61% |
+| All | 4 | 120 | 0.5, now 2.0 | 0, now 1 | 28, now 8 | 58%, now 45% |
+| All | 2 | 80 | 0.2, now 0.9 | 2, now 17 | 39, now 21 | 0%, now 0% |
+| Domination and Score | 6 | 200 | 4.1, now 3.8 | 0, now 0 | 43, now 41 | 78%, now 74% |
+| Domination and Score | 4 | 200 | 3.9, now 3.6 | 3, now 1 | 44, now 47 | 69%, now 66% |
+| Domination and Score | 2 | 80 | 0.2, now 0.8 | 7, now 24 | 33, now 29 | 82%, now 42% |
+
+With every victory open it takes many more cities and wins fewer games: at four seats
+and in duels most of the wins it gave up were Diplomatic. At six and at four it almost
+never takes every capital before somebody else's race ends the game, about turn 170.
+Where only Domination and Score are open it had never left conquest against several
+rivals, so there the friendships are all that changed: cities and wins are within
+chance, and it was wiped out in 41 of 400 maps where it was in 30, which is within
+chance too.
+
+Three other rules did worse. Refusing everybody it might beat before a pact ends, in
+line or not, took 2.7 cities against 4.3 in games played to the count, and it was wiped
+out twice as often. Looking out for wars from turn 80 there took 3.7 against 4.0.
+Holding every war off until its army is one and a half times the rival's took 4.0
+against 5.3.
 
 **The scale of cheating.** The home page carries the ranking too, over its
 benchmark, in the operator's format (2026-11-27: "put the elo chart at the
