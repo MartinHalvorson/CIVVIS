@@ -2598,7 +2598,15 @@ impl Game {
             .rock_concert_venue_details(pid, &band, position)
             .ok_or_else(|| "rock band has no valid concert venue here".to_string())?;
         let host = self.cities[&host_city].owner;
-        let effective_level = self.rock_band_performance_level(&band, venue_levels);
+        let mut effective_level = self.rock_band_performance_level(&band, venue_levels);
+        // Trial only (`TRIAL_PRICE` 21 and 22): the seat's concerts play one, or two,
+        // levels higher: what well-chosen stages could be worth at most.
+        if self.trial_pays(pid, 21) {
+            effective_level = (effective_level + 1).min(6);
+        }
+        if self.trial_pays(pid, 22) {
+            effective_level = (effective_level + 2).min(6);
+        }
         let tier =
             Self::rock_performance_tier_for_roll(effective_level, self.rng.uniform(0.0, 100.0));
         let (tourism_bomb, album_sales, promotes, retires) = match tier {
