@@ -317,6 +317,30 @@ impl AdvancedAi {
             || self.runaway_culture_trade_threat(g, pid, rival)
     }
 
+    /// Withhold a friendship with nothing else in it from `rival`.
+    ///
+    /// Tourism is no reason at the filmed table of ten. An alliance opens the
+    /// borders and a route crosses them, and both bring the leader tourists
+    /// ([`Self::culture_leader_bars_pact`] withholds them as before). A
+    /// friendship brings none and forbids the war. In the 18 filmed Series 5
+    /// games to Game 17 a rival read Friendly that our seat refused was a friend
+    /// or ally 15 turns later in 7% of 108 rival-turns and at war with us in
+    /// 24%, one that was not refused in 41% and 14% of 1,147. The refusal keeps
+    /// open a war on the leader that no seat of ours declared in those games.
+    pub(super) fn culture_leader_bars_friendship(
+        &self,
+        g: &Game,
+        pid: usize,
+        rival: usize,
+    ) -> bool {
+        if !self.large_no_barbarians_planning_game(g) {
+            return self.culture_leader_bars_pact(g, pid, rival);
+        }
+        self.culture_leader_war == Some(rival)
+            || self.a_person_runs_away(g, pid, rival)
+            || self.space_race_bars_pact(g, pid, rival)
+    }
+
     /// Percent of the way to a Culture Victory, for a rival far enough along to
     /// be at war with us over it.
     pub(super) fn culture_leader_race(&self, g: &Game, pid: usize, rival: usize) -> Option<i64> {
