@@ -1047,6 +1047,62 @@ fn the_tourism_lead_precedes_the_first_visitor_and_the_first_forecast() {
     assert!(ai.culture_route_bonus(&g, 0, 1, GrandStrategy::Science) < 0.0);
 }
 
+/// Sweden is refused an alliance and open borders, which would bring it
+/// tourists, and may still be a friend, which only keeps its army at home.
+#[test]
+fn a_tourism_leader_may_be_a_friend_but_not_an_ally() {
+    let (g, _) = rome_and_sweden();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.culture_reads_the_engine_clock = true;
+    assert!(ai.culture_leader_bars_pact(&g, 0, 1));
+    assert!(!ai.culture_leader_bars_friendship(&g, 0, 1));
+    // The war on a leader, once it is fought, is not ended by a friendship.
+    ai.culture_leader_war = Some(1);
+    assert!(ai.culture_leader_bars_friendship(&g, 0, 1));
+    assert!(!ai.culture_leader_bars_friendship(&g, 0, 2));
+    ai.culture_leader_war = None;
+
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    let offer = |friendship, open_borders, alliance: Option<&str>| crate::game::DiplomaticDeal {
+        id: 1,
+        from: 1,
+        to: 0,
+        give_gold: 0.0,
+        give_gpt: 0.0,
+        request_gold: 0.0,
+        request_gpt: 0.0,
+        open_borders,
+        friendship,
+        peace: false,
+        alliance: alliance.map(str::to_string),
+        joint_war_target: None,
+        promise: None,
+        demand: false,
+        trade: None,
+        expires: g.turn + 5,
+    };
+    let value = |deal| ai.incoming_deal_value(&g, 0, &deal, &plan);
+    assert!(value(offer(true, false, None)) > 0.0);
+    assert!(value(offer(true, true, None)) <= -1_000.0);
+    let economic = Some("economic");
+    assert!(value(offer(true, false, economic)) <= -1_000.0);
+
+    // A table of five keeps the whole bar.
+    let mut small = g;
+    small.players[5].is_minor = true;
+    assert_eq!(
+        ai.culture_leader_bars_friendship(&small, 0, 1),
+        ai.culture_leader_bars_pact(&small, 0, 1)
+    );
+}
+
 #[test]
 fn early_bbg_warning_requires_public_evidence_of_both_leads() {
     let (g, ai) = rome_and_sweden();
