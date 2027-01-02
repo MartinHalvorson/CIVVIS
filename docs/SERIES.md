@@ -393,6 +393,15 @@ the CIVVIS Religion player, fell from nine cities to one after turn 100. The gam
 ran without a reload. Another full-screen window hid it until about turn 86, and
 the camera received about 7 to 15 pictures a second there instead of 28.
 
+France won Game 19 by Culture on turn 112, the earliest finish of the series, and RHAI
+leads 10–9. It built a Theater Square first in almost every city, eight of them by turn
+56, and no Campus before turn 100. So it took 34 of the 37 Great Writers, Artists and
+Musicians of the game, 15 of them by turn 80, and made 888 Culture a turn on turn 100;
+the best CIVVIS player made 191. It needed only 120 visiting tourists, one more than
+the next best player had at home. CIVVIS LeapOfFaith's religion then led in four of
+its nine rivals' civilizations. The game ran without a reload and the camera received
+about 28 pictures a second.
+
 | Game | Build | Map seed | Seats (0 first) | Winner |
 |---:|---|---:|---|---|
 | 1 | `828725c25b` | 699629185 | 0 PERICLES · 1 TOKUGAWA **Holy** · 2 RAMSES **Tourist** · 3 MVEMBA **Jack** · 4 POUNDMAKER · 5 MATTHIAS_CORVINUS **Moonshot** · 6 SEJONG **Siege** · 7 LUDWIG · 8 TRAJAN · 9 AMBIORIX | RHAI, Greece, Culture, turn 132 |
@@ -413,6 +422,7 @@ the camera received about 7 to 15 pictures a second there instead of 28.
 | 16 | `8b38a2f2a6` | -105777407 | 0 SUNDIATA_KEITA **Holy** · 1 JAYAVARMAN **Forward** · 2 KRISTINA · 3 LADY_TRIEU · 4 ABRAHAM_LINCOLN · 5 LAUTARO **Jack** · 6 SALADIN · 7 PACHACUTI · 8 AMANITORE **Tally** · 9 TOKUGAWA **Foundry** | RHAI v5.227, America, Culture, turn 135 |
 | 17 | `6400c3852c` | -54403839 | 0 LAUTARO **Jack** · 1 KUBLAI_KHAN_MONGOLIA **Moonshot** · 2 JOAO_III **Tourist** · 3 JADWIGA · 4 HARALD_ALT **Forward** · 5 MVEMBA · 6 SHAKA · 7 JOHN_CURTIN · 8 CLEOPATRA_ALT **Holy** · 9 MANSA_MUSA | CIVVIS CultureShock, Science, turn 152 (vs RHAI v5.227) |
 | 18 | `2075fea040` | 667035137 | 0 TOKUGAWA **Foundry** · 1 TOMYRIS **Moonshot** · 2 SALADIN_ALT · 3 TRAJAN · 4 POUNDMAKER **Tally** · 5 GANDHI · 6 LADY_SIX_SKY **Tourist** · 7 ROBERT_THE_BRUCE **Holy** · 8 HARDRADA · 9 PHILIP_II | CIVVIS HammerTime, Science, turn 148 (vs RHAI v5.227) |
+| 19 | `d9465a9901` | -26427775 | 0 TAMAR **Jack** · 1 CHANDRAGUPTA **Tourist** · 2 KUPE **Forward** · 3 PACHACUTI · 4 SEONDEOK · 5 JOHN_CURTIN **Moonshot** · 6 LADY_SIX_SKY **Holy** · 7 MVEMBA · 8 ELEANOR_FRANCE · 9 NADER_SHAH | RHAI v5.227, France, Culture, turn 112 |
 
 ### Series 6
 

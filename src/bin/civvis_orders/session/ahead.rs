@@ -90,10 +90,13 @@ fn foresee(board: &mut LiveMirror, state: &mut StateSnapshot) -> Vec<(i64, Strin
         city.production_progress = -1.0;
         city.production_cost = -1.0;
         city.production_turns = -1.0;
-        if done.starts_with("BUILDING_") {
+        let built = done.starts_with("BUILDING_");
+        if built || done == "PROJECT_REPAIR_OUTER_DEFENSES" {
             if let Some(menu) = &mut city.buildable {
                 menu.retain(|row| row.t != done);
             }
+        }
+        if built {
             city.buildings.push(done.clone());
         }
         foreseen.push((city.id, done));

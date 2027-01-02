@@ -5448,11 +5448,18 @@ function heldFlatGround(now0) {
   flatGround.drawn = drawn;
   return showFlatSheet("picture");
 }
+// A canvas in the page, unseen. Letters are smoothed and set as the page's style says,
+// which a canvas outside it does not know: names changed a little as a walk ended.
+function canvasBesideTheMap() {
+  const canvas = document.createElement("canvas");
+  canvas.hidden = true; cv.after(canvas);
+  return canvas;
+}
 // The painters measure the view by MAPW and MAPH and paint through `cx`, so a
 // sheet is a wider view about the same point.
 function paintFlatSheet(name, paint) {
   const page = cx, width = MAPW, height = MAPH, {pad} = flatGround;
-  const canvas = flatGround[name] ||= document.createElement("canvas");
+  const canvas = flatGround[name] ||= canvasBesideTheMap();
   if (canvas.width !== cv.width + 2 * pad || canvas.height !== cv.height + 2 * pad) {
     canvas.width = cv.width + 2 * pad; canvas.height = cv.height + 2 * pad;
   }
@@ -5511,14 +5518,119 @@ function showFlatVeil(ground) {
   if (flatGround.drawn === ground) showFlatSheet("veil");
   else drawFlatVeil(ground);
 }
+// --- The camera's way to another place, as one picture ------------------------
+//
+// ★★ After every order the camera goes to the next unit, which takes a second and a
+// half. It was some forty whole drawings of the map, at 20 a second on a slow
+// computer, while the engine wanted the same cores. But where the camera is going is
+// known as it sets off, and next to nothing moves meanwhile. So the whole way is
+// painted once, on a canvas as much larger than the view as the way is long, with
+// every mark and unit that rests; each picture shows the part the camera has got to,
+// with those that walk or strike on top (`restlessUnits`).
+//
+// - As with a sheet, only the animation loop is shown one painted earlier. Every other
+//   `draw` paints from the state: the whole way, where the camera is about to set off
+//   (an order's answer, `render`). Once it rests the map is painted again, sharp.
+// - Marks that breathe (a camp on the alert, a city about to leave, a flag to be
+//   taken) go on in steps of `FLAT_GLIDE_BEAT_MS`.
+// - A way too long for that canvas is painted as it was until enough of it is behind.
+// - A world known whole has its ground from `flatChart`.
+const FLAT_GLIDE_MOST = 3;            // views
+const FLAT_GLIDE_BEAT_MS = 300;
+const FLAT_GLIDE_PAUSE = 3;           // drawings without one where the last was shown only once
+const flatGlide = {
+  canvas: null, state: null, ground: null, restless: null, boxes: null, asked: null,
+  x: 0, y: 0, right: 0, below: 0, at: 0, served: 0, pause: 0,
+};
+function drawFlatGlide(now0 = performance.now()) {
+  const kept = flatGlide, looping = flatGround.moving !== null;
+  if (!looping && !cameraFlight) { dropFlatGlide(); return false; }
+  if (!(looping && flatGlideServes(now0)) && !paintFlatGlide(now0)) return false;
+  showFlatGlide();
+  drawFlatOverGround(kept.ground, now0, kept.restless);
+  return true;
+}
+// What is drawn on it besides the state, and the view it was drawn for.
+function flatGlideAsked() {
+  return [flatSheetView(), cam.scale, sel, selCity, sitePick, routePreviewNow(), tacks.length];
+}
+function flatMapBreathes() {
+  return Boolean(state.barbarian_alerts?.length || anim.claims.length || state.arena_flags?.length ||
+    state.cities.some(({loyalty, amenity_surplus}) => Number.isFinite(loyalty) && loyalty < 35 || amenity_surplus <= -5));
+}
+function flatGlidePlace() {
+  const {x, y, right, below} = flatGlide, SC = DPR * cam.scale, wx = wrapX(x) - cam.x, wy = wrapY(y) - cam.y;
+  return [Math.round(SC * (COSR * wx - SINR * wy)) - right, Math.round(SC * (SINR * wx + COSR * wy) * YS * cameraTiltProjection()) - below];
+}
+function flatGlideServes(now0) {
+  const kept = flatGlide, page = cx.canvas;
+  if (kept.state === null || kept.state !== state || rdrag) return false;
+  const asked = flatGlideAsked();
+  if (kept.asked.some((what, at) => what !== asked[at])) return false;
+  if (now0 - kept.at > FLAT_GLIDE_BEAT_MS && flatMapBreathes()) return false;
+  // It rests on the picture, and has been told to go since.
+  for (const id of anim.moves.keys()) if (!kept.restless.has(id)) return false;
+  for (const id of anim.slotMoves.keys()) if (!kept.restless.has(id)) return false;
+  if (anim.strike && !kept.restless.has(anim.strike.id)) return false;
+  const [left, top] = flatGlidePlace();
+  return left <= 0 && top <= 0 && left + kept.canvas.width >= page.width && top + kept.canvas.height >= page.height;
+}
+function paintFlatGlide(now0) {
+  const kept = flatGlide, goal = cameraFlight, own = cx, page = cx.canvas, {x, y} = cam, width = MAPW, height = MAPH;
+  endFlatGlide();
+  if (!goal || goal.scale !== cam.scale || goal.rot !== undefined || goal.tilt !== undefined || rdrag || cameraFollowManual) return false;
+  if (kept.pause > 0) { kept.pause--; return false; }
+  const SC = DPR * cam.scale, dx = goal.x - x, dy = goal.y - y;
+  const right = Math.ceil(Math.abs(SC * (COSR * dx - SINR * dy)) / 2 + 2), across = page.width + 2 * right;
+  const below = Math.ceil(Math.abs(SC * (SINR * dx + COSR * dy) * YS * cameraTiltProjection()) / 2 + 2), down = page.height + 2 * below;
+  if (across * down > FLAT_GLIDE_MOST * page.width * page.height || flatChartView() !== "") return false;
+  // Fallout breathes, so ground that carries some is painted every time.
+  if (falloutHeld.size || state.map.tiles.some(tile => tile.fallout_until && falloutStrength(tile))) return false;
+  const canvas = kept.canvas ||= canvasBesideTheMap(), restless = restlessUnits(mapUnits());
+  if (canvas.width !== across || canvas.height !== down) { canvas.width = across; canvas.height = down; }
+  // A wider view from half way, as the painters measure it (`paintFlatSheet`).
+  cx = canvas.getContext("2d");
+  cam.x = x + dx / 2; cam.y = y + dy / 2; MAPW += 2 * right / DPR; MAPH += 2 * below / DPR;
+  try {
+    if (flatSeamInView()) return false;
+    const ground = drawFlatGround(now0);
+    drawFlatOverGround(ground, now0, null, restless);
+    Object.assign(kept, {ground, restless, boxes: cityPlateBoxes, x: cam.x, y: cam.y, right, below, at: now0, served: 0});
+  } finally {
+    cx = own; cam.x = x; cam.y = y; MAPW = width; MAPH = height;
+  }
+  kept.state = state; kept.asked = flatGlideAsked();
+  return true;
+}
+function showFlatGlide() {
+  const kept = flatGlide, [left, top] = flatGlidePlace();
+  cx.setTransform(1, 0, 0, 1, 0, 0); cx.globalAlpha = 1; cx.lineCap = "butt"; cx.lineJoin = "miter";
+  cx.drawImage(kept.canvas, left, top);
+  flatWorldTransform();
+  // A nameplate is found where it is shown (`cityPlateAt`).
+  cityPlateBoxes = kept.boxes.map(box => ({...box, x: box.x + left / DPR, y: box.y + top / DPR}));
+  flatGround.now = {x: cam.x, y: cam.y, scale: cam.scale, at: performance.now()}; flatGround.shown = true;
+  gpuNeedsSettledPaint = true;
+  kept.served++;
+}
+function endFlatGlide() {
+  const kept = flatGlide;
+  if (kept.state !== null && kept.served < 2) kept.pause = FLAT_GLIDE_PAUSE;
+  kept.state = kept.ground = kept.restless = kept.boxes = kept.asked = null;
+}
+function dropFlatGlide() {
+  endFlatGlide();
+  if (flatGlide.canvas) { flatGlide.canvas.width = 0; flatGlide.canvas.remove(); flatGlide.canvas = null; }
+}
 // A globe needs no sheets, and two of a large screen are tens of megabytes.
 function dropFlatSheets() {
   dropFlatPictures();
+  dropFlatGlide();
   dropFlatChart();
   dropFlatMarks();
 }
 function dropFlatPictures() {
-  for (const name of ["picture", "veil"]) if (flatGround[name]) { flatGround[name].width = 0; flatGround[name] = null; }
+  for (const name of ["picture", "veil"]) if (flatGround[name]) { flatGround[name].width = 0; flatGround[name].remove(); flatGround[name] = null; }
   flatGround.drawn = null;
 }
 // --- The ground of a whole world, kept from turn to turn ----------------------
