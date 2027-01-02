@@ -45,13 +45,5 @@ CIVVIS_UNANSWERED_PROPOSAL_WITHDRAW=1
 # rival for 158 and 124 turns (lost to a Science victory; won Diplomatic).
 CIVVIS_DEAL_COUNTER_REFUSE=1
 
-# The World Congress and Diplomatic Victory ballots: 31 of the fleet's 40 Lv 8
-# wins of 2026-12-05..11 were Diplomatic.
-CIVVIS_DV_JOIN_WINNER=1
-CIVVIS_DV_JOIN_CAST=1
-CIVVIS_DV_CLAIM_CAST=1
-CIVVIS_WC_JOIN_CAST=1
-CIVVIS_WC_CARRY_TIE=1
-CIVVIS_WC_CARRY_OFFERED=1
+# Scored competitions and Aid Requests on the World Congress ballot.
 CIVVIS_WC_JOIN_COMPETITIONS=1
-CIVVIS_WC_MILITARY_EDGE=1

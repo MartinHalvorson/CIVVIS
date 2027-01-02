@@ -745,7 +745,7 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
     if args.leader:
         flags += ["--leader", args.leader]
     # `--play-flags`: civ6_play switches every jack seat plays with (Tournament 6
-    # passes the policy arms with a measured gain, e.g. --dv-join-winner).
+    # passes the policy arms with a measured gain, e.g. --wc-join-competitions).
     flags += shlex.split(getattr(args, "play_flags", None) or "")
     # The live ladder's decider genes (`live_genome`): through `--civvis-with`,
     # as the ladder hands them to civ6_play, so the mod keys some of them
@@ -915,17 +915,17 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
         })
         config.pop("HotseatFastAnimations", None)
         config.pop("HotseatFastRollover", None)
+    # Keep the controller list for turn routing only. Every CIVVIS civilization
+    # plays independently for itself unless two seats share a native Civ VI team.
+    config.update({
+        "HotseatSeatsNeverWar": False,
+        "HotseatFellowSeats": False,
+        "HotseatSpiesSpareSeats": False,
+        "HotseatSparesSeatFaith": False,
+        "HotseatBuysSeatFaith": False,
+    })
     if getattr(args, "free_for_all", False):
-        # Keep the controller list for turn routing. No CIVVIS civilization is
-        # protected in the host or marked as a fellow seat on the board.
-        config.update({
-            "HotseatFreeForAll": True,
-            "HotseatSeatsNeverWar": False,
-            "HotseatFellowSeats": False,
-            "HotseatSpiesSpareSeats": False,
-            "HotseatSparesSeatFaith": False,
-            "HotseatBuysSeatFaith": False,
-        })
+        config["HotseatFreeForAll"] = True
     # `--person-board` (off unless asked): the person's own board, for a mirror
     # of the game as their seat sees it (CivvisPersonBoard.lua). Read by the
     # installer (`install.hotseat_person_board_wanted`) and by that script.

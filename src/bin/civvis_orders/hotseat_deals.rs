@@ -885,14 +885,35 @@ pub(super) fn hold_human_sessions(
         if !matches!(order.kind, "friendship" | "delegation" | "alliance") {
             return true;
         }
-        let human = human_counterpart(&board, order.subject);
-        if state.seat.computer {
-            human
-        } else {
-            !human
-        }
+        hears_sessions(state, &board, order.subject)
     });
     before - orders.len()
+}
+
+/// Whether a session ask of this seat can be answered by `subject`.
+fn hears_sessions(
+    state: &civvis::mirror::StateSnapshot,
+    board: &DealBoard,
+    subject: Option<i64>,
+) -> bool {
+    human_counterpart(board, subject) == state.seat.computer
+}
+
+/// The board seats whose friendship ask [`hold_human_sessions`] would drop, for
+/// the planner not to spend its one ask a turn on them. `seats` maps host player
+/// ids to board seats (`mirror::host_major_seat_map`).
+pub(super) fn unheard_friendships(
+    seats: &BTreeMap<usize, usize>,
+    state: &civvis::mirror::StateSnapshot,
+) -> BTreeSet<usize> {
+    let Some(board) = state.deals.as_ref().and_then(DealBoard::from_json) else {
+        return BTreeSet::new();
+    };
+    seats
+        .iter()
+        .filter(|(host, _)| !hears_sessions(state, &board, Some(**host as i64)))
+        .map(|(_, seat)| *seat)
+        .collect()
 }
 
 /// Once a turn, the other CIVVIS rivals whose friendship this computer player's seat
@@ -1080,6 +1101,12 @@ mod tests {
             [("friendship", Some(7)), ("research", Some(0))],
             "a seat the board does not call human, and every other order, stay"
         );
+        let seats = BTreeMap::from([(0, 1), (3, 2), (7, 3)]);
+        assert_eq!(
+            unheard_friendships(&seats, &state),
+            BTreeSet::from([1, 2]),
+            "the planner is told of the same seats, by its own numbers"
+        );
         let mut bare = state;
         bare.deals = None;
         let mut kept = vec![ask("friendship", 0)];
@@ -1088,6 +1115,7 @@ mod tests {
             0,
             "off hotseat, nothing changes"
         );
+        assert!(unheard_friendships(&seats, &bare).is_empty());
     }
 
     #[test]

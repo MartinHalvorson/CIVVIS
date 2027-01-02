@@ -1230,6 +1230,15 @@ do
 	points = 2
 	frames.observe(player, PID, late, true)
 	check("embedded: late, one more opens a look", frames.why(), "title")
+	-- Unless the plan made ahead has spent it (`titlesSpent`, tried in solo_ahead_test.lua).
+	frames.news, frames.current = "titles", 0
+	CivvisSolo.titlesSpent = function(whose, turn)
+		check("embedded: whose titles are asked", whose == player and turn, late)
+		frames.news, frames.titled = nil, nil
+	end
+	frames.observe(player, PID, late, true)
+	check("embedded: late, a title that is spent opens nothing", frames.why(), nil)
+	CivvisSolo.titlesSpent = nil
 	player.GetGovernors, frames.titles, frames.titled = governors, nil, nil
 	told.tiles_delta = nil
 	frames.revealed, frames.strikes = 0, 1

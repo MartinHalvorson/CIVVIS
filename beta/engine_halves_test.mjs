@@ -306,28 +306,29 @@ function thread(sends, cached = {}, fast = 1, navigator = ASIDE ? COMPILES_LATE 
       else if (message.loading) told.push(structuredClone(message.loading));
       else { waiting.get(message.id)(message); waiting.delete(message.id); }
     },
-    close() { if (above) above.ends(); },
+    // (No `close`: a thread that closes itself may stay, with all it holds, until the
+    // page goes. It says that it is done, and the one that began it ends it.)
   };
   class Worker {
     constructor(href) {
       assert.equal(href, self.location.href);
-      const its = { does: null, over: false, ended: false };
+      const its = { does: null, ended: false };
       threads.push(its);
       this.its = its;
       const hears = async (data) => {
         // (A module goes to another thread as it is, and nothing that runs does.)
         structuredClone({ ...data, one: { ...data.one, module: null } });
         if (slow && data.poked && its.does === "poke") await slow;
-        // What it said before it closed itself is heard, and nothing after it was ended.
+        // Nothing is heard of it after it was ended.
         setTimeout(() => { if (!its.ended) this.onmessage({ data }); });
       };
-      this.thread = thread(sends, cached, fast, navigator, { slow, clock, lay, above: { fetched, made, threads, codes, hears, ends: () => { its.over = true; } } });
+      this.thread = thread(sends, cached, fast, navigator, { slow, clock, lay, above: { fetched, made, threads, codes, hears } });
     }
     postMessage(data) {
       this.its.does = Object.keys(data)[0];
       setTimeout(() => this.thread.say(data));
     }
-    terminate() { this.its.over = this.its.ended = true; }
+    terminate() { this.its.ended = true; }
   }
   const context = vm.createContext({
     self, performance: { now: clock, timeOrigin: 0, getEntriesByName: (address) => /^https:\/\/civvis\.test\/(first\.wasm|to-first)$/.test(address) ? [{ transferSize: 9 }, { transferSize: lay ? 0 : 9 }] : [] }, setTimeout: (run, ms) => ms === 5000 ? setTimeout(run, 2000).unref() : ms === 2000 ? warm(run) : setTimeout(run, 1), clearTimeout, Worker: WorkerToo(Worker), TextEncoder, TextDecoder, URL, WebAssembly: counted, AbortController,
@@ -740,7 +741,7 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
       assert.deepEqual(await copy.answer(LONG), { k: "R", n: (n + 3) % 10 });
       await settled(new Promise(() => {}), 30);
       assert.deepEqual(one.told.at(-1), { codeKept: true });
-      if (ASIDE) assert.deepEqual([one.threads.every(({ over }) => over), one.threads[0].does], [true, "rehearse"], "it was done beside the world");
+      if (ASIDE) assert.deepEqual([one.threads.every(({ ended }) => ended), one.threads[0].does], [true, "rehearse"], "it was done beside the world, and no thread stays");
     }
     // A world that stands still asks for no turn, and has it all the same; so has
     // one that wants something at once.

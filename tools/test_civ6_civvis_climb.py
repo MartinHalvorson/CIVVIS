@@ -3576,9 +3576,9 @@ class BatchRefreshSecondsTests(unittest.TestCase):
         base = climb.play_command(self._play_args(), "t", Path("orders.sqlite"), Path("civvis_orders"))
         flags = [switch.flag for switch in climb.civ6_switches.SWITCHES]
         self.assertEqual([word for word in base if word in flags], [])
-        armed = climb.play_command(self._play_args(wc_join_cast=True, deal_ask_on_tick=True), "t",
+        armed = climb.play_command(self._play_args(wc_join_competitions=True, deal_ask_on_tick=True), "t",
                                    Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertEqual([word for word in armed if word in flags], ["--deal-ask-on-tick", "--wc-join-cast"])
+        self.assertEqual([word for word in armed if word in flags], ["--deal-ask-on-tick", "--wc-join-competitions"])
         self.assertEqual([word for word in armed if word not in flags], base)
 
     def test_the_leader_score_line_reaches_the_play_command_only_when_set(self):

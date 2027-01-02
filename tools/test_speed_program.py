@@ -55,6 +55,11 @@ class TheTreeOfToday(unittest.TestCase):
             self.assertTrue(self.after[name].startswith(self.before[name]), name)
         for name, function in program.COMMANDS.items():
             self.assertIn(f'Some("{name}") => {function}(args),', self.after["src/main.rs"])
+        without_alias = dict(self.before, **{"src/lib.rs": self.before["src/lib.rs"].replace(
+            "extern crate self as civvis;\n", "")})
+        for candidate in (self.after["src/lib.rs"], program.rewritten(without_alias)["src/lib.rs"]):
+            self.assertEqual(
+                len(re.findall(r"(?m)^extern crate self as civvis;\s*$", candidate)), 1)
 
     def test_it_has_the_commands_the_gate_plays(self):
         played = {speed_ab.game_command(Path("civvis"), 1, dict(speed_ab.DEFAULTS, workload=workload))[1]

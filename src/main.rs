@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 mod core_probe;
-mod ffa;
 mod scrimmage;
+use civvis::ffa;
 use civvis::sha256;
 
 use civvis::ai::{run_game, AdvancedAi, Ai};

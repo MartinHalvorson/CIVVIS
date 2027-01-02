@@ -109,6 +109,24 @@ fn our_delegation_goes_first_when_we_can_pay_for_it() {
     assert_eq!(asked(&ai, &mut game), [1], "the next frame asks");
 }
 
+/// A friend of twenty turns is asked again on the turn its friendship ends,
+/// with the Gold for a Delegation in hand.
+#[test]
+fn a_pact_that_has_just_run_out_does_not_wait_for_our_delegation() {
+    let mut game = three_majors();
+    reads(&mut game, 1, "NEUTRAL");
+    game.players[0].gold = 500.0;
+    let ai = seat(true);
+    assert!(ai.mission_goes_first(&game, 0, 1));
+    assert!(ai.neutral_friendship_wait(&game, 0, 1, false).is_some());
+    assert_eq!(ai.neutral_friendship_wait(&game, 0, 1, true), None);
+    // One ask a spell, as before.
+    ai.neutral_friendships_asked
+        .borrow_mut()
+        .insert(1, game.turn - 1);
+    assert!(ai.neutral_friendship_wait(&game, 0, 1, true).is_some());
+}
+
 #[test]
 fn mission_priority_tracks_game_speed_and_diplomatic_service() {
     use crate::setup::GameSpeed;

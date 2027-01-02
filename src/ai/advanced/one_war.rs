@@ -94,6 +94,11 @@ pub(crate) const CAPITAL_PREY_MAX_WALLS: i32 = 300;
 /// `prey-reads-a-steady-power`: the turns of rival military readings the prey
 /// gates take the largest of.
 pub(crate) const PREY_POWER_MEMORY_TURNS: u32 = 3;
+
+/// A rival's Culture race, in percent, from which a Religion seat counters it
+/// even at the cost of a conversion. The imminent match point of
+/// `culture_embargo_runaway` starts at the same reading.
+const CULTURE_RACE_NEARLY_WON: i32 = 85;
 /// `recovery-peace-waits`: the turns a Recovery plan stands before its
 /// "not the war the recovery plan is fighting" peace is offered.
 pub(crate) const RECOVERY_PEACE_PATIENCE: u32 = 3;
@@ -653,7 +658,7 @@ impl AdvancedAi {
         let imminent_match_point = !blocked
             && !far
             && foreign >= 15
-            && ((progress >= 85
+            && ((progress >= CULTURE_RACE_NEARLY_WON
                 && (my_power >= 0.70 * g.military_power(rival) || safe_city_gap(12)))
                 || (large_nobarb
                     && progress >= 80
@@ -679,30 +684,53 @@ impl AdvancedAi {
     /// Keep access when the host confirms at least half the field follows
     /// this faith and a different one holds the rival. A visible Rock Band
     /// or a Tourism link still gives the embargo something to stop.
+    ///
+    /// A rival that already follows this faith is left at peace too, and so is
+    /// the last one to convert, whatever links them to us, until their Culture
+    /// race reads [`CULTURE_RACE_NEARLY_WON`]. Live Deity Russia
+    /// civvis-t92-20270102T050051Z held five of six civilizations on turn 146
+    /// and declared on Maya, which followed it, at 70% and some 36 turns from a
+    /// Culture win. Spain, the one civilization left, joined Maya. Spreaders
+    /// with charges left were gone every turn from 148 to 157, Maya went from
+    /// six of nine known cities to three of eleven, and a third rival's ship
+    /// won on turn 173.
     fn embargo_costs_religious_access(&self, g: &Game, pid: usize, rival: usize) -> bool {
         if !self.plays_planning_rules()
             || !g.victory_conditions.religious
             || self.lane_lost
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
-            || !g
-                .religious_conversion_from_host(pid)
-                .is_some_and(|(won, total)| won < total && won >= total.div_ceil(2))
         {
+            return false;
+        }
+        let Some((won, total)) = g.religious_conversion_from_host(pid) else {
+            return false;
+        };
+        if won >= total || won < total.div_ceil(2) {
             return false;
         }
         let Some(faith) = g.players[pid].religion.as_deref() else {
             return false;
         };
-        g.observed_majority_religion
-            .get(&rival)
-            .is_some_and(|other| other != faith)
+        let Some(theirs) = g.observed_majority_religion.get(&rival) else {
+            return false;
+        };
+        let spreader_afield = g.units.values().any(|unit| {
+            unit.owner == pid
+                && unit.charges > 0
+                && matches!(unit.kind.as_str(), "apostle" | "missionary")
+                && unit.religion.as_deref() == Some(faith)
+        });
+        if !spreader_afield {
+            return false;
+        }
+        let converted = theirs == faith;
+        if (converted || won + 1 == total)
+            && self.rival_culture_progress(g, rival) < CULTURE_RACE_NEARLY_WON
+        {
+            return true;
+        }
+        !converted
             && !Self::active_tourism_ties_with(g, pid, rival)
-            && g.units.values().any(|unit| {
-                unit.owner == pid
-                    && unit.charges > 0
-                    && matches!(unit.kind.as_str(), "apostle" | "missionary")
-                    && unit.religion.as_deref() == Some(faith)
-            })
             && !g.units.values().any(|unit| {
                 unit.owner == rival
                     && unit.kind == "rock_band"

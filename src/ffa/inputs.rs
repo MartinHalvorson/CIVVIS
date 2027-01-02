@@ -7,14 +7,20 @@ use serde_json::json;
 // the shortest regular turn must allow at least one submission.
 const RESERVED: usize = 6;
 
-#[derive(Clone, Copy)]
-pub(super) enum Inputs {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Inputs {
     Fixed(Option<NonZeroUsize>),
     Paced(NonZeroUsize),
 }
 
+impl Default for Inputs {
+    fn default() -> Self {
+        Self::Fixed(None)
+    }
+}
+
 impl Inputs {
-    pub(super) fn parse(
+    pub fn parse(
         limit: Option<NonZeroUsize>,
         seconds: Option<NonZeroUsize>,
     ) -> Result<Self, String> {
@@ -30,7 +36,7 @@ impl Inputs {
         }
     }
 
-    pub(super) fn at(self, turn: u32) -> Option<NonZeroUsize> {
+    pub fn at(self, turn: u32) -> Option<NonZeroUsize> {
         match self {
             Self::Fixed(n) => n,
             Self::Paced(seconds) => {
@@ -40,7 +46,7 @@ impl Inputs {
         }
     }
 
-    pub(super) fn limited(self) -> bool {
+    pub fn limited(self) -> bool {
         !matches!(self, Self::Fixed(None))
     }
 

@@ -201,7 +201,7 @@ fn a_long_game_keeps_a_bounded_trail() {
     let opening = table(1);
     let mark = |turn| Mark {
         turn,
-        game: opening.game.clone(),
+        game: KeptGame::of(&opening.game, None),
         seats: Vec::new(),
         census: SimultaneousCensus::default(),
     };
