@@ -200,10 +200,12 @@ fn a_defender_can_buy_a_writer_it_will_lose_on_points() {
         |g: &mut Game| g.barb_pid = Some(5),
         |g: &mut Game| {
             g.record_contact(0, 2);
-            std::sync::Arc::make_mut(&mut g.observed_public_empire_stats)
-                .entry(2)
-                .or_default()
-                .foreign_tourists = Some(160);
+            // The third player sets the 98 domestic bar. Their 150/214
+            // progress beats the domestic leader's 64/98.
+            let stats = std::sync::Arc::make_mut(&mut g.observed_public_empire_stats);
+            let other = stats.entry(2).or_default();
+            other.domestic_tourists = Some(98);
+            other.foreign_tourists = Some(150);
         },
         |g: &mut Game| g.victory_conditions.culture = false,
         |g: &mut Game| g.players[0].live_open_great_work_slots = None,
