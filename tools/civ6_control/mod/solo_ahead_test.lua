@@ -931,6 +931,86 @@ for _, moves in ipairs({ 0, 1 }) do
 	g.close(2); g.turn, g.active = g.turn + 1, 0
 end
 
+-- Civ VI can be at work for seconds before a turn begins (it weighs a rival's Great Works
+-- against every place for them). A plan that is not finished goes on beside that, in the turn
+-- that is opening and between two of them, and its own turn only has to take it.
+for _, case in ipairs({ "opening", "between", "moved" }) do
+	g.draws_(200)
+	n = #g.asked
+	second.x = second.x + 1
+	g.play(1)
+	g.work = 2000
+	while #g.asked == n do g.draw() end
+	g.draws_(2)
+	check("half made", g.asked[n + 1].ahead and not g.asked[n + 1].done, true)
+	g.close(1)
+	g.busy, reads = true, g.seats[2].reads
+	if case ~= "between" then X.CivvisSoloOpen, g.active = { seat = 2, turn = g.turn, person = 0 }, 2 end
+	-- Not in a draw in which its agent reads the board itself.
+	if case == "opening" then
+		X.CivvisSoloOpen.reading = true
+		g.draws_(100)
+		check("not beside a board", g.asked[n + 1].done, nil)
+		X.CivvisSoloOpen.reading = nil
+	end
+	g.draws_(20)
+	check("finished while Civ VI works " .. case, g.asked[n + 1].done, true)
+	g.draws_(200)
+	check("nothing else is begun", #g.asked == n + 1 and g.seats[2].reads == reads, true)
+	g.busy = false
+	if case == "moved" then second.x = second.x + 1 end
+	rows = g.play(2)
+	check("its turn takes it " .. case, heads(g, n + 1), "2@" .. g.turn .. " ahead undo" .. (case == "moved" and ", 2@" .. g.turn .. " undo" or ""))
+	check("as the answer", rows and rows[1].verb, "NR_" .. #g.asked)
+	check("at once", case == "moved" or g.seats[2].waited <= 2, true)
+	g.work = 0
+	g.close(2); g.turn, g.active = g.turn + 1, 0
+end
+-- The rival that is next goes first, and a later one only while the core works.
+do
+	local h = people(world({ ours = 3 }))
+	h.draws_(200)
+	h.round(); h.draws_(200); h.round(); h.draws_(200)
+	local from = #h.asked
+	h.play(1)
+	h.units[3][1].x = h.units[3][1].x + 1
+	h.work = 2000
+	while #h.asked == from do h.draw() end
+	h.draws_(2)
+	check("the third's is half made", heads(h, from + 1) == "3@" .. h.turn .. " ahead undo" and not h.asked[from + 1].done, true)
+	h.close(1)
+	h.X.CivvisSoloOpen, h.active = { seat = 2, turn = h.turn, person = 0 }, 2
+	h.draws_(100)
+	check("the core rests: the second's turn begins", h.asked[from + 1].done, nil)
+	h.busy = true
+	h.draws_(100)
+	check("it works: the third's goes on", h.asked[from + 1].done, true)
+	h.busy, h.work = false, 0
+	h.play(2); h.close(2)
+	local rows = h.play(3)
+	check("and is ready", rows and rows[1].verb == "NR_" .. from + 1 and h.seats[3].waited <= 2, true)
+	h.close(3)
+end
+-- An engine that fails there is a new one by the time its agent asks.
+do
+	local h = people(world())
+	h.draws_(200)
+	h.round(); h.draws_(200); h.round(); h.draws_(200)
+	local from = #h.asked
+	h.units[2][1].x = h.units[2][1].x + 1
+	h.play(1)
+	h.work = 2000
+	while #h.asked == from do h.draw() end
+	h.close(1)
+	h.X.CivvisSoloOpen, h.active, h.busy, h.fail = { seat = 2, turn = h.turn, person = 0 }, 2, true, true
+	h.draws_(100)
+	check("the log says so", table.concat(h.log):find("plan ahead failed seat=2", 1, true) ~= nil, true)
+	h.busy, h.fail, h.work = false, nil, 0
+	local started = h.starts[2]
+	local rows = h.play(2)
+	check("and the turn is played", rows and rows[1].verb == "NR_" .. #h.asked and h.starts[2] == started + 1, true)
+end
+
 -- How much of a draw it takes: little while the core carries out orders, one a draw, and
 -- more when it rests or has only the next rival's turn to open.
 g.draws_(200)

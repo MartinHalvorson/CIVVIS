@@ -711,6 +711,27 @@ do
 			end
 			return slow and open and not moving and math.max(0.018, math.min(slowSlice, 0.9 * beat)) or 0.018;
 		end
+		-- Civ VI works for a while before a rival's turn begins: 0.5 s on a fast Mac, and 3.3 s
+		-- for one with eighteen cities, whose Great Works it weighs against every place for them
+		-- (in its own AI's game as well, 2027-01-02). Nobody was planning then, and a plan that
+		-- was not finished kept the person waiting for another 1.7 s. So it goes on beside that,
+		-- `from`'s own first, whose turn is the next to wait for, and then those after it.
+		-- No board is read here, and once Civ VI rests the turn's own agent has the say.
+		local function carryOn(turn, from, moving, open)
+			if not atWork() then return; end
+			local job;
+			for _, id in ipairs(order) do
+				local a = id >= from and workers[id].ahead;
+				if a and a.thread and a.round == turn and not a.open and not resting(id) then job = a; break; end
+			end
+			if not job then return; end
+			-- A plan under way for a later one waits (`ahead` takes it up again).
+			foresight = job;
+			local began = seconds();
+			ahead(turn, job.seat ~= from and gap(open, moving)
+				or moving and 0.018 or math.max(0.018, math.min(slowSlice, 0.9 * beat)), from);
+			spent = began and (seconds() or began) - began;
+		end
 		-- What the person's turn was good for, in the log of an automated game: its draws, how
 		-- long one took without work, the share at the end, and the seconds worked in all.
 		local early = nil;
@@ -747,7 +768,10 @@ do
 					-- taken back, as one planned while the person plays.
 					if not known or not BETWEEN then return; end
 					for _, id in ipairs(order) do
-						if (workers[id].turn or turn) < turn and not resting(id) and Players[id]:IsAlive() then return; end
+						if (workers[id].turn or turn) < turn and not resting(id) and Players[id]:IsAlive() then
+							carryOn(turn, id, moving);
+							return;
+						end
 					end
 					local from = seconds();
 					ahead(turn + 1, gap(), nil, true);
@@ -944,7 +968,12 @@ do
 			if working > 120 and not dispatched then stop("time limit"); return; end
 			if working > 120 or idle > 40 or executing > 300 or frames > 15000 then fail(open.seat, "time limit", true); return; end
 			if not request then
-				if times.looks > 0 then stage = "last"; idly(open, dt, moving); end
+				if times.looks > 0 then
+					stage = "last";
+					idly(open, dt, moving);
+				elseif not open.reading then
+					carryOn(open.turn, open.seat, moving, open);
+				end
 				if progressed then progressed, open.embeddedProgressed = false, nil; return true; end
 				return;
 			end
