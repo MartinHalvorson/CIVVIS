@@ -82,7 +82,11 @@ local function landValue(player, id, at)
     if owner == -1 then
         local resource = at:GetResourceType()
         local kind = resource >= 0 and GameInfo.Resources[resource]
-        if kind and player:GetResources():IsResourceVisible(kind.Hash) then
+        local tech = kind and kind.PrereqTech and GameInfo.Technologies and GameInfo.Technologies[kind.PrereqTech]
+        local civic = kind and kind.PrereqCivic and GameInfo.Civics and GameInfo.Civics[kind.PrereqCivic]
+        if kind and player:GetResources():IsResourceVisible(kind.Hash)
+                and (not tech or player:GetTechs():HasTech(tech.Index))
+                and (not civic or read(read(player, "GetCulture"), "HasCivic", true, civic.Index)) then
             if kind.ResourceClassType == "RESOURCECLASS_LUXURY" then
                 if read(player:GetResources(), "GetResourceAmount", 1, kind.Index) == 0 then tile.gain = 5 end
             elseif kind.ResourceClassType == "RESOURCECLASS_STRATEGIC" then tile.gain = 1.5 end
