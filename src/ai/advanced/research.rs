@@ -558,6 +558,28 @@ impl AdvancedAi {
         {
             return None;
         }
+        // Trial only (`TRIAL_PRICE` 23 and 24): a Culture seat on a six-slot government
+        // climbs sideways to Theocracy (Reformed Church) or to the Merchant Republic
+        // (Exploration) instead of sitting in Monarchy until Ideology.
+        if objective == GrandStrategy::Culture {
+            let sideways = if g.trial_pays(pid, 23) {
+                Some(("theocracy", "reformed_church"))
+            } else if g.trial_pays(pid, 24) {
+                Some(("merchant_republic", "exploration"))
+            } else {
+                None
+            };
+            if let Some((government, civic)) = sideways {
+                let player = &g.players[pid];
+                let ours = player.government.as_deref();
+                if matches!(ours, Some("monarchy" | "theocracy" | "merchant_republic"))
+                    && ours != Some(government)
+                    && !player.civics.contains(&Name::new(civic))
+                {
+                    return Some(civic);
+                }
+            }
+        }
         if self.government_ladder_3 {
             return self.government_ladder_route(g, pid, objective);
         }

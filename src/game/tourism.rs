@@ -700,6 +700,7 @@ fn at_population(citizens: i32, ten: f64, twenty: f64) -> f64 {
 /// 18 and 19: the first three, or five, Theater Squares wait for no Campus.
 /// 20: the Gold that buys Shrines and Temples also buys the next Theater Square building.
 /// 21, 22: the seat's concerts play one, or two, performance levels higher.
+/// 23, 24: a Culture seat on Monarchy climbs sideways to Theocracy, or to the Merchant Republic.
 pub static TRIAL_PRICE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 impl Game {

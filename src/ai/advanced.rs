@@ -15758,6 +15758,22 @@ impl AdvancedAi {
                 && g.players[pid].faith >= 600.0
                 && unlocked("theocracy");
         let priorities = Self::government_priorities(objective, faith_mobilization);
+        // Trial only (`TRIAL_PRICE` 23): the Culture seat ranks Theocracy first among the
+        // six-slot governments.
+        let priorities: &'static [&'static str] =
+            if g.trial_pays(pid, 23) && objective == GrandStrategy::Culture {
+                &[
+                    "digital_democracy",
+                    "democracy",
+                    "theocracy",
+                    "merchant_republic",
+                    "monarchy",
+                    "classical_republic",
+                    "chiefdom",
+                ]
+            } else {
+                priorities
+            };
         let choice = culture_match.or_else(|| {
             priorities
                 .iter()
