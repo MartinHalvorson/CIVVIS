@@ -2694,6 +2694,22 @@ function debugDock(bar) {
   document.documentElement.style.setProperty("--dbg-top", `${height}px`);
   window.dispatchEvent(new Event("resize"));
 }
+// After a state is drawn the bar is measured once its picture stands. Measured
+// there and then it had the page laid out for it alone, after every order and
+// every turn, and it is as tall as it was nearly every time. A bar that has no
+// place yet, and a split's, are measured at once.
+let debugDockDue = false;
+function debugDockSoon() {
+  const bar = debugBar;
+  if (!bar || bar.hidden) return; // `drawDebugBar` has docked it
+  if (debugDocked <= 0 || debugSplit) { debugDock(bar); return; }
+  if (debugDockDue) return;
+  debugDockDue = true;
+  requestAnimationFrame(() => setTimeout(() => {
+    debugDockDue = false;
+    debugDock(bar);
+  }));
+}
 // What the deck is drawn from: the turn that is open, what the engine says of
 // its timeline, and what this page is doing with it. A page draws its own
 // deck from this. A half of a split that is locked to the other sends it to
@@ -11081,7 +11097,7 @@ if (STRANGE) {
   const drawState = render;
   render = function (st, ...rest) {
     const drawn = drawState(st, ...rest);
-    try { drawDebugBar(); debugPaneReport(); debugPaneNumbers(); strangePaneResult(); debugOpenTheGame(); } catch (error) { console.error("debugger bar", error); }
+    try { drawDebugBar(false); debugDockSoon(); debugPaneReport(); debugPaneNumbers(); strangePaneResult(); debugOpenTheGame(); } catch (error) { console.error("debugger bar", error); }
     return drawn;
   };
   // In the middle of a round stepped a seat at a time the turn is not the

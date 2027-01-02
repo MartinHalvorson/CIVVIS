@@ -356,7 +356,7 @@ def _helper_name(name: str) -> str:
 def _helper_file(name: str, text: str) -> str:
     if name == f"{install.SOLO_TURNS}.sql":
         return _CLAIM + text
-    if name == "CivvisBonuses.lua":
+    if name in ("CivvisBonuses.lua", "CivvisBonusesMatch.lua"):
         # The original controller can also supply the old subscription's
         # missing bonus files. Leave its reporting and hooks to one copy.
         return _GUARD + "if tonumber(GlobalParameters.CIVVIS_CONTROL_BONUSES) == 1 then return; end\n" + text
@@ -380,7 +380,7 @@ def modinfo(*, supplement: bool = False) -> str:
     <Mod id="{rivals.MOD_ID}" title="CIVVIS AI fix"/>
   </References>
   <ActionCriteria>
-{rivals.bonus_criteria()}  </ActionCriteria>
+{rivals.bonus_criteria()}{rivals.MATCH_CRITERIA}  </ActionCriteria>
   <FrontEndActions>
     <UpdateDatabase id="CivvisCompanionOptions">
       <Properties><LoadOrder>200000</LoadOrder></Properties>
@@ -388,8 +388,8 @@ def modinfo(*, supplement: bool = False) -> str:
     </UpdateDatabase>
   </FrontEndActions>
 """
-        after = rivals.BONUS_ACTIONS
-        extra = "".join(f"    <File>{name}</File>\n" for name in (OPTIONS, *rivals.bonuses()))
+        after = rivals.BONUS_ACTIONS + rivals.MATCH_ACTIONS
+        extra = "".join(f"    <File>{name}</File>\n" for name in (OPTIONS, *rivals.bonuses(), *rivals.match_bonuses()))
     backfill_action = (
         f'    <UpdateDatabase id="CivvisSoloBackfill">\n'
         f'      <Properties><LoadOrder>300000050</LoadOrder></Properties>\n'
@@ -438,6 +438,7 @@ def helper_payload(*, supplement: bool = False) -> dict[str, str]:
 
         wanted[OPTIONS] = (rivals.SOURCE / OPTIONS).read_text(encoding="utf-8")
         wanted.update(rivals.bonuses())
+        wanted.update(rivals.match_bonuses())
     wanted = {_helper_name(name): _helper_file(name, text) for name, text in wanted.items()}
     wanted[MANIFEST] = modinfo(supplement=supplement)
     return wanted
