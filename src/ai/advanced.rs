@@ -102,6 +102,9 @@ mod domination_governors;
 mod domination_modernization;
 mod domination_siege_milestones;
 mod duel_settlement_age;
+/// `dynamic-victory-clock-pivot`: see
+/// `advanced/dynamic_victory_clock_pivot.rs`.
+mod dynamic_victory_clock_pivot;
 mod empire_turn;
 /// `exalted-goddess-buys-the-coastal-guard`: see
 /// `advanced/exalted_goddess_buys_the_coastal_guard.rs`.
@@ -5934,6 +5937,12 @@ pub struct AdvancedAi {
     /// faith at a table plays it without the gene. See
     /// `advanced/faith_war_at_match_point_2.rs`. Off by default.
     converter_gets_no_pact: bool,
+    /// `dynamic-victory-clock-pivot`: hysteresis-confirmed multi-lane victory
+    /// clock pivot and emergency domestic-tourist bar Gold building defense.
+    /// See `advanced/dynamic_victory_clock_pivot.rs`. Off by default.
+    dynamic_victory_clock_pivot: bool,
+    /// Per-seat rolling public victory-clock tracker and confirmation state.
+    dynamic_victory_clock: dynamic_victory_clock_pivot::DynamicVictoryClockState,
     // ---- append: e-f ------------------------------------------------
     /// `friendship-asks-the-embattled`: a cold rival at war with another
     /// person is asked for a friendship every few turns. See
@@ -12114,6 +12123,8 @@ impl AdvancedAi {
             diplomacy_lane_outlasts_the_denial: false,
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
+            dynamic_victory_clock_pivot: false,
+            dynamic_victory_clock: Default::default(),
             // ---- append: e-f ----------------------------------------
             friendship_asks_the_embattled: false,
             free_technologies_count_as_science: false,

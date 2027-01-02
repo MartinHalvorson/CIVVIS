@@ -4199,6 +4199,12 @@ pub const GENES: &[Gene] = &[
     // owed city at peace spent one on 25% to 41% of its turns. Opt-in; see
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
+    // Ten-player league decomposition (200 games, 2,000 seats): `ffa` earned 25
+    // of its 53 wins by pivoting out of crowded six-to-eight-seat Science races
+    // into open Culture or Religion finishes across two five-turn readings, and
+    // raises the domestic tourist bar with Gold Culture buildings when a rival
+    // closes on Tourism. Opt-in; see `advanced/dynamic_victory_clock_pivot.rs`.
+    Gene { tag: "dynamic-victory-clock-pivot", field: "dynamic_victory_clock_pivot", kind: Kind::OptIn, enable: AdvancedAi::enable_dynamic_victory_clock_pivot, disable: AdvancedAi::disable_dynamic_victory_clock_pivot },
     // ---- append: e-f ------------------------------------------------
     // Series 5 Game 7 (2026-12-29): Neutral RHAI rivals took our friendship in
     // 10 of 17 asks while at war with another person's seat and in 0 of 22
