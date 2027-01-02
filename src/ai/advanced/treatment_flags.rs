@@ -210,6 +210,29 @@ impl AdvancedAi {
         /// it goes at once; see `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `culture-opens-on-science-60`: a Culture seat plays for Science
+        /// until Online turn 60; see `AdvancedAi::trial_culture_opens_on_science`.
+        culture_opens_on_science_60 => enable_culture_opens_on_science_60, disable_culture_opens_on_science_60;
+        /// Opt-in gene `culture-opens-on-science-80`: the same until Online turn 80.
+        culture_opens_on_science_80 => enable_culture_opens_on_science_80, disable_culture_opens_on_science_80;
+        /// Opt-in gene `culture-seat-raises-wonders`: the Score seat's wonder claim
+        /// also runs on a Culture seat; see `advanced/score_wonders.rs`.
+        culture_seat_raises_wonders => enable_culture_seat_raises_wonders, disable_culture_seat_raises_wonders;
+        /// Opt-in gene `culture-trial-quiet-table`: trial only; nobody in the process
+        /// answers a rival's Culture race. See `advanced/culture_leader_war.rs`.
+        culture_trial_quiet_table => enable_culture_trial_quiet_table, disable_culture_trial_quiet_table;
+        /// Opt-in gene `culture-trade-anchor-is-the-theater`: a Culture seat's city
+        /// claims its trade district once its Theater Square stands; see
+        /// `advanced/trade_district_follows_the_campus.rs`.
+        culture_trade_anchor_is_the_theater => enable_culture_trade_anchor_is_the_theater, disable_culture_trade_anchor_is_the_theater;
+        /// Opt-in gene `culture-trade-floor-is-half`: a Culture seat's trade floor
+        /// is one trade district for every two cities; see
+        /// `advanced/trade_district_follows_the_campus.rs`.
+        culture_trade_floor_is_half => enable_culture_trade_floor_is_half, disable_culture_trade_floor_is_half;
+        /// Opt-in gene `culture-faith-waits-for-the-bands`: from turn 100 at Online
+        /// speed a planning Culture seat's Faith waits for its Rock Bands; see
+        /// `advanced/culture_band_bank.rs`.
+        culture_faith_waits_for_the_bands => enable_culture_faith_waits_for_the_bands, disable_culture_faith_waits_for_the_bands;
         /// Opt-in gene `culture-theaters-lead-the-campuses`: a planning Culture
         /// seat's Theater Squares wait for no Campus; see
         /// `advanced/culture_theater_first.rs`.
