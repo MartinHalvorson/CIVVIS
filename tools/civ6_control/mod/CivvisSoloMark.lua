@@ -1412,6 +1412,14 @@ end
 -- left waiting (single-20261224T093510Z t55, t63, t67). Everything else is a session.
 local offers, telling, showing, hearer = {}, {}, nil, nil;
 local function say(seat, ask)
+	-- Civ VI has told the interface of the person's turn before this, and opens it after:
+	-- until then the first rival is marked (`opening`). What a marked one proposes waits
+	-- unseen, as between two people (15 of 15 offers, 2027-01-01). So it speaks unmarked,
+	-- and not at all if End Turn is pressed already: its turn comes first then.
+	if PlayerConfigurations[seat]:GetSlotStatus() == SlotStatus.SS_TAKEN then
+		if UI.HasSentTurnComplete() == true then return false; end
+		mark(seat, false);
+	end
 	if ask.kind == "MAKE_DEAL" then
 		local ok, laid = pcall(lay, seat, ask.to, ask.items);
 		if not (ok and laid) then
