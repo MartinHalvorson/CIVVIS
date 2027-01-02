@@ -27,7 +27,11 @@ fn opened_raw(g: &Game, pid: usize) -> AdvancedAi {
 fn opened(g: &Game, pid: usize) -> AdvancedAi {
     let mut ai = opened_raw(g, pid);
     let majors = g.players.iter().filter(|p| p.is_major()).count();
-    let people = g.players.iter().filter(|p| p.is_major() && g.is_human_seat(p.id)).count();
+    let people = g
+        .players
+        .iter()
+        .filter(|p| p.is_major() && g.is_human_seat(p.id))
+        .count();
     let teams = g.players.iter().any(|p| p.is_major() && p.team.is_some());
     let mirrored = super::super::battle_planner::mirrored_board(g, pid);
     if g.victory_conditions.religious
@@ -58,7 +62,10 @@ fn choose_early_victory_leaves_table_collusion_off_by_default() {
             assert!(!ai.table_has_one_faith, "seat {pid} of {players}");
             assert!(!ai.leaves_the_prophets(&g, pid), "seat {pid} of {players}");
             assert!(!ai.is_the_persons_faith(&g, 1), "seat {pid} of {players}");
-            assert!(!ai.is_our_tables_faith(&g, players - 1), "seat {pid} of {players}");
+            assert!(
+                !ai.is_our_tables_faith(&g, players - 1),
+                "seat {pid} of {players}"
+            );
         }
     }
 }
