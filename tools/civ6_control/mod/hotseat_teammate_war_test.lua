@@ -51,7 +51,9 @@ local cfg = CivvisControlConfig
 check("outside hotseat nobody is a teammate", teammate(0, 1), false)
 cfg.Hotseat = true
 cfg.HotseatSeats = { 0, 1, 2 }
-check("two CIVVIS seats are teammates", teammate(1, 0), true)
+check("independent by default: no undeclared teammates", teammate(1, 0), false)
+cfg.HotseatSeatsNeverWar = true
+check("two CIVVIS seats are teammates when team mode is enabled", teammate(1, 0), true)
 check("seat numbers may come as text", teammate("2", "0"), true)
 check("an AI rival is no teammate", teammate(1, 3), false)
 check("a seat is not its own teammate", teammate(0, 0), false)
@@ -59,9 +61,10 @@ check("an unknown target is no teammate", teammate(0, nil), false)
 check("a seat outside the list has no teammates", teammate(4, 0), false)
 cfg.HotseatSeatsNeverWar = false
 check("switched off: no teammates", teammate(1, 0), false)
-cfg.HotseatSeatsNeverWar = nil
+cfg.HotseatSeatsNeverWar = true
 cfg.HotseatSeats = nil
 check("no seat list: no teammates", teammate(1, 0), false)
+cfg.HotseatSeatsNeverWar = nil
 
 -- The order arm: a CIVVIS `war` order on a fellow seat is refused before
 -- anything else is asked of the engine; one on an AI rival goes on.
@@ -87,7 +90,10 @@ end
 
 cfg.Hotseat = true
 cfg.HotseatSeats = { 0, 1, 2 }
-local ok, reason = war(1, 0, 137)
+local ok, reason = war(1, 0, 136)
+check("default independent seats are not refused as teammates", reason ~= "hotseat_teammate", true)
+cfg.HotseatSeatsNeverWar = true
+ok, reason = war(1, 0, 137)
 check("a seat's declaration on a fellow seat is refused", ok, false)
 check("as a teammate", reason, "hotseat_teammate")
 check("before the engine is asked anything", #asked, 0)

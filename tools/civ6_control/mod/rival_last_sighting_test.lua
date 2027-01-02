@@ -48,9 +48,10 @@ local function board(size)
         minors={{player=5,suzerain=4,cities={{id=12,x=9,y=2,pop=size}}}},
         cities={{id=7,pop=8}}}
 end
--- A missing switch on an older save, false, zero and malformed options do
--- not change a packet, even for a hidden city.
-for _, value in ipairs({{}, {false}, {0}, {"1"}, {"true"}}) do
+-- Only explicit false / zero turns last-seen fog memory off; by default
+-- (nil, 1, true, and non-SoloSeat controllers alike) fogged plots and cities
+-- freeze to their last active sighting.
+for _, value in ipairs({{false}, {0}, {"0"}, {"false"}}) do
     local emit = load(value[1])
     local original = board(12)
     emit("state", original)
@@ -58,8 +59,9 @@ for _, value in ipairs({{}, {false}, {0}, {"1"}, {"true"}}) do
     assert(result.rivals[1].public_stats.suzerain_count==3)
     assert(result.rivals[1].public_stats.city_count==3 and result.rivals[1].public_stats.population==21)
 end
-for _, option in ipairs({1,true}) do
-    local emit = load(option)
+for _, option in ipairs({{}, {1}, {true}, {"1"}, {"true"}}) do
+    CivvisSeat.seat=1
+    local emit = load(option[1])
     views[1] = {[3]=false,[9]=false}
     views[2] = {[3]=false,[9]=false}
     local first = {plots={tile(false,"SECRET")}}
@@ -129,11 +131,17 @@ for _, option in ipairs({1,true}) do
     emit("state",board(57))
     assert(not raw:find('"pop":57',1,true))
     PlayersVisibility[1]=observer(1)
+    -- Non-SoloSeat controllers (live SP / Hot Seat) enforce last-seen memory too.
     config.SoloSeat=false
-    views[1][3]=false
+    Automation.Log = function() end
+    views[1][3],views[1][9]=true,true
+    emit("state",gone)
+    views[1][3],views[1][9]=false,false
     local ordinary=board(99)
     emit("state",ordinary)
-    assert(result==ordinary and result.rivals[1].cities[1].pop==99)
+    assert(not raw:find('"pop":99',1,true) and result.rivals[1].cities[1].pop==37)
+    assert(not result.rivals[1].public_stats.population and not result.rivals[1].public_stats.city_count)
+    Automation.Log = function() error("private board sent to a log") end
     config.SoloSeat=true
 end
 print("rival last sightings passed")

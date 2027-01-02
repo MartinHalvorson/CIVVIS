@@ -66,8 +66,12 @@ check("the kill switch",
     CivvisWorldReligionTarget("WC_RES_WORLD_RELIGION", targets, 0, { WorldReligionGuard = false }, counts, BUDDHA), nil)
 
 -- The majority counter and our own faith, against stubbed players.
-local function cityOf(rid)
-    return { GetReligion = function() return { GetMajorityReligion = function() return rid end } end }
+local function cityOf(rid, x, y)
+    return {
+        GetX = function() return x end,
+        GetY = function() return y end,
+        GetReligion = function() return { GetMajorityReligion = function() return rid end } end,
+    }
 end
 local function citiesOf(list)
     return { Members = function()
@@ -76,11 +80,18 @@ local function citiesOf(list)
     end }
 end
 GameInfo = { Religions = { [3] = { Name = CATHOLIC }, [5] = { Name = SIKH }, [7] = { Name = BUDDHA } } }
-local holdings = { [0] = { 3, 3, 3 }, [1] = { 3, 3 }, [2] = { 5, -1 } }
+-- Player 0 owns three Catholic cities; player 1 has two visible Catholic cities
+-- and one fogged Sikh city at (99, 99) that must NOT leak; player 2 has one
+-- visible Sikh city and one city with no majority.
+local holdings = {
+    [0] = { { 3, 1, 1 }, { 3, 2, 1 }, { 3, 3, 1 } },
+    [1] = { { 3, 4, 1 }, { 3, 5, 1 }, { 5, 99, 99 } },
+    [2] = { { 5, 6, 1 }, { -1, 7, 1 } },
+}
 Players = {}
 for id, list in pairs(holdings) do
     local cities = {}
-    for _, rid in ipairs(list) do cities[#cities + 1] = cityOf(rid) end
+    for _, row in ipairs(list) do cities[#cities + 1] = cityOf(row[1], row[2], row[3]) end
     Players[id] = {
         GetCities = function() return citiesOf(cities) end,
         GetReligion = function() return { GetReligionTypeCreated = function()
@@ -88,10 +99,13 @@ for id, list in pairs(holdings) do
         end } end,
     }
 end
+PlayersVisibility = setmetatable({}, { __index = function()
+    return { IsVisible = function(_, x, y) return x ~= 99 end, IsRevealed = function() return true end }
+end })
 PlayerManager = { GetAliveMajorIDs = function() return { 0, 1, 2 } end }
-local tally = CivvisReligionMajorityCounts()
-check("majority cities counted", tally[CATHOLIC], 5)
-check("one Sikh city", tally[SIKH], 1)
+local tally = CivvisReligionMajorityCounts(0)
+check("majority cities counted on own and visible cities only", tally[CATHOLIC], 5)
+check("one visible Sikh city (fogged city at 99,99 excluded)", tally[SIKH], 1)
 check("a city with no majority is not counted", tally[BUDDHA], nil)
 check("our own faith read from the host",
     targets[CivvisWorldReligionTarget("WC_RES_WORLD_RELIGION", targets, 0, {})], BUDDHA)
