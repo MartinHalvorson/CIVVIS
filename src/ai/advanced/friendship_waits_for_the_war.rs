@@ -40,10 +40,12 @@
 //!
 //! One war keeps the army for about 25 turns. Of the pacts signed meanwhile with
 //! rivals nearby, 2% to 4% stood in the way of a war it was free to open; of those
-//! signed at peace with a neighbour it outweighed, about 40% did. So at war it refuses only whom it could
-//! beat today, allies and all, and whoever is next as the war nears its end. Judging
-//! them as at peace cost a fifth of the cities it takes where every victory is open:
-//! it opened more second wars, with less of an edge, and more rivals joined in.
+//! signed at peace with a neighbour it outweighed, about 40% did. So at war it refuses
+//! only whom it could beat today, allies and all, and whoever is next as the war nears
+//! its end. Judging them as at peace cost a fifth of the cities it takes where every
+//! victory is open: it opened more second wars, with less of an edge, and more rivals
+//! joined in.
+//!
 //! `docs/ELO.md` has the games.
 
 use super::*;
