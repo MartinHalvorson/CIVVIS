@@ -1045,22 +1045,40 @@ fn a_finisher_that_leaves_the_seat_under_fifteen_lands_at_once() {
     assert_eq!(seat.diplo_finisher_held(&game, 0, city), Some(statue));
 }
 
-/// A session further off than the hold is worth releases it; a near one, and a
-/// board that names none, keeps it.
+/// `civvis-t11-20261231T134622Z` landed its Statue on eleven points with the
+/// next session seventeen turns off, entered it on fifteen and lost the game on
+/// nineteen. From eleven to fourteen points it waits for any session, and for
+/// one the board does not name; once the session has paid it makes twenty.
 #[test]
-fn a_finisher_waits_only_for_a_session_that_is_near() {
-    let near = finisher_board()
-        .0
-        .standard_duration(DIPLO_FINISHER_SESSION_NEAR);
+fn a_finisher_waits_for_a_session_however_far_off() {
     let seat = finisher_seat();
-    let held = |turns: u32| {
-        let (mut game, city, statue) = finisher_board_with_a_session_in(turns);
-        game.players[0].dvp = 13;
-        seat.diplo_finisher_held(&game, 0, city) == Some(statue)
-    };
-    assert!(held(0) && held(near));
-    assert!(!held(near + 1));
-    let (mut unknown, city, statue) = finisher_board();
-    unknown.players[0].dvp = 13;
-    assert_eq!(seat.diplo_finisher_held(&unknown, 0, city), Some(statue));
+    for have in 11..=14 {
+        for turns in [0, 5, 17, 20] {
+            let (mut game, city, statue) = finisher_board_with_a_session_in(turns);
+            game.players[0].dvp = have;
+            assert_eq!(
+                seat.diplo_finisher_held(&game, 0, city),
+                Some(statue.clone()),
+                "on {have} points, {turns} turns before a session"
+            );
+            game.players[0].dvp = have + 5;
+            assert_eq!(seat.diplo_finisher_held(&game, 0, city), None);
+        }
+        let (mut unknown, city, statue) = finisher_board();
+        unknown.players[0].dvp = have;
+        assert_eq!(seat.diplo_finisher_held(&unknown, 0, city), Some(statue));
+    }
+}
+
+/// On fifteen points rivals vote against the seat whether its Statue stands or
+/// not, so waiting only leaves it for a rival to complete.
+#[test]
+fn a_finisher_hides_nothing_from_fifteen_points_on() {
+    let seat = finisher_seat();
+    for turns in [0, 17] {
+        let (mut game, city, _) = finisher_board_with_a_session_in(turns);
+        game.players[0].dvp = LESSER_WONDER_FROM_POINTS;
+        assert!(seat.diplo_finisher_release(&game, 0, 4.0).is_some());
+        assert_eq!(seat.diplo_finisher_held(&game, 0, city), None);
+    }
 }
