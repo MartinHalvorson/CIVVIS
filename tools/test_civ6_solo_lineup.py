@@ -242,7 +242,7 @@ class ChooseAI(unittest.TestCase):
         for plan in ("civvis", "science", "production"):
             command = solo.hotseat.brain_command(Path("/game"), Path("/db"), Path("/bin"), plan,
                                                  list(solo.ROSTER_GENES))
-            self.assertEqual(command[command.index("--with") + 1], "no-city-limit")
+            self.assertEqual(command[command.index("--with") + 1], "no-city-limit-2")
             self.assertEqual("--industry-first" in command, plan == "production")
             self.assertEqual("--victory" in command, plan != "production")
             flags = brain.Decider(Path("/bin"), Path("/game"), plan).command()
@@ -410,13 +410,13 @@ class ChooseAI(unittest.TestCase):
 
     def test_named_planner_requires_its_own_readback(self):
         for source, expected in (("AdvancedAi::new", False), ("strategies::planner_named", True)):
-            reply = json.dumps(dict(kind="genome", source=source, strategy="foundry", treatments=["no-city-limit"]))
+            reply = json.dumps(dict(kind="genome", source=source, strategy="foundry", treatments=["no-city-limit-2"]))
             with mock.patch.object(solo.subprocess, "run", return_value=mock.Mock(returncode=0, stderr=reply)):
                 self.assertEqual(solo.supports_roster(Path("/bin"), Path("/game"), [], named=True), expected)
 
     def test_an_old_binary_can_accept_the_flag_and_still_play_jack(self):
-        for strategy, genes, expected in (("stock", ["no-city-limit"], False),
-                                          ("foundry", [], False), ("foundry", ["no-city-limit"], True)):
+        for strategy, genes, expected in (("stock", ["no-city-limit-2"], False),
+                                          ("foundry", [], False), ("foundry", ["no-city-limit-2"], True)):
             readback = json.dumps({"kind": "genome", "strategy": strategy, "treatments": genes})
             with mock.patch.object(solo.subprocess, "run", return_value=mock.Mock(returncode=0, stderr=readback)) as run:
                 armed = solo.supports_roster(Path("/bin"), Path("/game"), list(solo.ROSTER_GENES))

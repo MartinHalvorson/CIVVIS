@@ -29,7 +29,7 @@ named = '--workshop-agent'
 plan = sys.argv[sys.argv.index(named) + 1] if named in sys.argv else sys.argv[-1]
 events = Path(sys.argv[sys.argv.index('--mirror') + 1]) / 'events.jsonl'
 print(json.dumps(dict(kind='genome', source='strategies::planner_named', strategy=plan,
-    victory='civvis', forced=[], treatments=['no-city-limit'], production_on=['other'])), file=sys.stderr)
+    victory='civvis', forced=[], treatments=['no-city-limit-2'], production_on=['other'])), file=sys.stderr)
 for request in sys.stdin:
     board = json.loads(events.read_bytes().splitlines()[-1])
     turn, frame = int(request), board.get('frame', 0)
@@ -187,7 +187,7 @@ class ArchiveParity(unittest.TestCase):
         with (patch.object(archive.civ6_brain.Decider, "command", lambda d: [sys.executable, *command(d)]),
               patch.object(archive.app, "_workshop_targets", return_value=targets),
               patch.object(archive.solo, "planner_lanes", return_value=targets),
-              patch.object(archive.worker, "live_profiles", return_value={"civvis": ["no-city-limit"]}),
+              patch.object(archive.worker, "live_profiles", return_value={"civvis": ["no-city-limit-2"]}),
               patch.dict(os.environ, GITHUB_SHA=REVISION)):
             reference = archive.capture(binary)
             row = reference["agents"]["jack"]
