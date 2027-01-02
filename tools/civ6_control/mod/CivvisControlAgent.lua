@@ -33803,8 +33803,11 @@ CivvisQueue.followAtOnce = function(pid, turn)
 				if plotDistance(unit:GetX(), unit:GetY(), wait.x, wait.y) <= unit:GetMovesRemaining()
 						and CivvisLedger.refuseWarStarter(unit, subject, "MOVE_TO", wait.x, wait.y, turn) == nil
 						and pcall(function()
-							UnitManager.RequestOperation(unit, OP.UNITOPERATION_MOVE_TO,
-								{ [UnitOperationTypes.PARAM_X] = wait.x, [UnitOperationTypes.PARAM_Y] = wait.y });
+							local params = { [UnitOperationTypes.PARAM_X] = wait.x, [UnitOperationTypes.PARAM_Y] = wait.y };
+							if UnitOperationTypes.PARAM_MODIFIERS ~= nil and UnitOperationMoveModifiers ~= nil then
+								params[UnitOperationTypes.PARAM_MODIFIERS] = UnitOperationMoveModifiers.MOVE_IGNORE_UNEXPLORED_DESTINATION;
+							end
+							UnitManager.RequestOperation(unit, OP.UNITOPERATION_MOVE_TO, params);
 						end) then
 					entry.followed, q.departing[subject], more = true, true, true;
 					q.unitOrderAt = CivvisClock.now();
