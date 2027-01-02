@@ -776,7 +776,10 @@ mod tests {
         g.game_speed = GameSpeed::Online;
         g.players[1].religion = Some("buddhism".into());
         let ai = waiting_seat();
-        assert!(!ai.faith_at_match_point(&g, 1), "the fixture is short of match point");
+        assert!(
+            !ai.faith_at_match_point(&g, 1),
+            "the fixture is short of match point"
+        );
         g.turn = 99;
         assert!(!ai.culture_bank_holds_counterweight(&g, 0, "buddhism"));
         assert!(!ai.culture_bank_holds_secondary_religion(&g, 0));
