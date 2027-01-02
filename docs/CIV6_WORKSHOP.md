@@ -43,6 +43,23 @@ Steam Workshop subscription, with no external app required.
 | **Built-in tools, victory threat alerts & offline Your Elo** | **Independent AI bonuses (zero-bonus Prince to Deity+2)** |
 | ![Built-in tools, victory threat alerts, and offline Your Elo](workshop_gallery/05-in-game-tools-and-alerts.jpg) | ![Independent AI bonuses from zero-bonus Prince to Deity+2](workshop_gallery/06-independent-ai-bonuses.jpg) |
 
+### Version 21 in Single Player
+
+* Opponents use less memory. In one Large game on Windows with nine
+  opponents, total Lua memory at turn 100 fell from about 1,670 to 1,280 MB.
+  Results vary by game.
+* Loading a save releases old planners and skips defeated opponents.
+  Liberated opponents get their strategy back. Autosaves keep computer
+  players in their own seats.
+* Opponents defend exposed cities, repair Spaceports and try to disrupt
+  rival launches. Idle soldiers patrol less often. Opponents recheck plans
+  made during your turn before acting on them.
+* Opponents can choose a new government after a World Ideology vote.
+  Heroes stick to their assignments. Builders avoid unusable traps and
+  towers in Zombie Defense.
+* Your Elo uses the opponents in your game and updated ratings based on
+  recorded games. Existing saves keep their opponents and settings.
+
 ### Version 20 in Single Player
 
 * Opponents can start planning while you play. They wait until their turn to
@@ -794,7 +811,7 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 20. Opponents can plan while you play and act on their own turn. RunUpTheScore joins the lineup. MoonshotMaven is now MoonshotFactory. Quick Deals shows individual purchase prices. Your Elo accounts for CIVVIS opponents and approaching space expeditions. Saves carry over."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 21. Opponents use less memory in large games. Loading a save releases old planners and skips defeated opponents. Autosaves keep computer players in their own seats. Opponents defend exposed cities, repair Spaceports and try to disrupt rival launches. Your Elo accounts for the opponents in your game. Saves carry over."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
