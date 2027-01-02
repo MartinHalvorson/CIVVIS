@@ -5332,7 +5332,8 @@
   #hudexplain p.hud-stat-note { margin-top: 4px; color: var(--muted); }
   .hud-head-stat { font-size: var(--type-caption); }
   .hud-head-stat.game_elo { text-transform: none; }
-  .hud-head-watch { display: grid; align-items: center; }
+  .hud-head-watch, .hud-head-war { display: grid; align-items: center; }
+  .hud-head-war { justify-items: center; }
   /* Every data heading is also its sort target. The invisible button keeps the
      compact label's exact footprint; the active direction is a line under the
      word (over it when ascending), where a corner arrow hid the E of SCORE. */
@@ -5686,6 +5687,9 @@
     text-shadow: 0 1px 1px #0000008c; font-weight: 900;
   }
   #playerhud .diplomacy-card.at-war .watch-as-link::before { content: none; }
+  /* To somebody playing, the column is the war mark alone: nothing to press. */
+  #playerhud .war-mark { align-self: center; color: var(--muted); text-align: center; }
+  #playerhud .watch-as-link.war-mark { pointer-events: none; }
   #playerhud .diplomacy-card.at-war .watch-as-link:hover,
   #playerhud .diplomacy-card.at-war .watch-as-link:focus-visible {
     border-color: #fff; color: #fff; background: #ff4a3d;
@@ -9491,7 +9495,7 @@ CIVVIS AI fix</a>
       <div class="sec settings-sec" id="display-settings">
       <div class="utility-group">
         <div class="observer-settings" id="observer-settings">
-          <div class="view-row"><span>Watch as</span>
+          <div class="view-row" id="view-player-row"><span>Watch as</span>
             <select id="viewplayer" aria-label="Observation perspective" title="Switch between full Spectator map visibility and any individual civilization’s fog-of-war view">
               <option value="spectator">Spectator - Full Map Visibility</option>
             </select>
