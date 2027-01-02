@@ -373,6 +373,9 @@ impl AdvancedAi {
                 "they run away with the game or its Culture race, or have more bonuses than we do",
             );
         }
+        if self.runaway_rival_bars_pact(g, pid, other) {
+            return Some("runaway-rival-denial: rival is closing on Culture or Space");
+        }
         if g.pending_deals.iter().any(|deal| {
             ((deal.from == pid && deal.to == other) || (deal.from == other && deal.to == pid))
                 // `friendship-keeps-the-peace`: our own alliance proposal does
