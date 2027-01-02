@@ -16,7 +16,12 @@
 use super::*;
 use civvis::ai::Ai;
 use civvis::setup::{MapSize, PREMIER_MAPS};
-use civvis::simultaneous::{step_observed_cycle, SimultaneousCensus};
+use civvis::simultaneous::{
+    remember_refused_settlements_on_schedule, step_observed_cycle, step_observed_cycle_with_limit,
+    SimultaneousCensus,
+};
+use std::num::NonZeroUsize;
+use std::sync::{Arc, Mutex};
 
 pub(super) const CPL: &str = "cpl";
 pub(super) const STANDARD: &str = "standard";
@@ -30,6 +35,66 @@ fn cpl_maps() -> Vec<MapScript> {
         .chain(&["highlands"])
         .map(|id| MapScript::from_id(id).expect("a league map is one of the engine's"))
         .collect()
+}
+
+/// Optional human-realism stressors on the ten-player CPL table. Off by
+/// default so the continuous screen is unchanged; any active stressor marks the
+/// batch header as a probe (`shape_of` returns `legacy`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct CplStressors {
+    pub(super) unstack: bool,
+    pub(super) refuse: Option<civvis::ffa::refusals::Refusal>,
+    pub(super) inputs: civvis::ffa::inputs::Inputs,
+    pub(super) order_limit: Option<NonZeroUsize>,
+    pub(super) seconds_per_order: Option<NonZeroUsize>,
+    pub(super) raiders: usize,
+    pub(super) ffa: usize,
+}
+
+impl CplStressors {
+    pub(super) fn active(&self) -> bool {
+        self.unstack
+            || self.refuse.is_some()
+            || self.inputs.limited()
+            || self.raiders > 0
+            || self.ffa > 0
+    }
+
+    pub(super) fn chairs(&self) -> usize {
+        self.raiders + self.ffa
+    }
+
+    pub(super) fn chair_agent(&self, game: usize, index: usize) -> Option<&'static str> {
+        let offset = rival_offset(CPL_MAJORS, game, self.chairs(), index)?;
+        if offset < self.raiders {
+            Some("ffa-raid")
+        } else {
+            Some("ffa")
+        }
+    }
+
+    pub(super) fn id(&self) -> String {
+        let mut parts = Vec::new();
+        if self.unstack {
+            parts.push("unstack".to_string());
+        }
+        if let Some(refuse) = self.refuse {
+            parts.push(format!("refuse={}", refuse.id()));
+        }
+        if let Some(limit) = self.order_limit {
+            parts.push(format!("order-limit={limit}"));
+        }
+        if let Some(seconds) = self.seconds_per_order {
+            parts.push(format!("seconds-per-order={seconds}"));
+        }
+        if self.raiders > 0 {
+            parts.push(format!("raiders={}", self.raiders));
+        }
+        if self.ffa > 0 {
+            parts.push(format!("ffa={}", self.ffa));
+        }
+        parts.join(",")
+    }
 }
 
 /// How many games in every hundred, or in every so many, each table is dealt.
@@ -131,6 +196,12 @@ pub(super) struct Tables {
 impl Tables {
     pub(super) fn new(mut standard: Profile, mix: Option<TableMix>) -> Result<Tables, String> {
         let Some(mix) = mix else {
+            if standard.cpl_stressors.active() {
+                return Err(format!(
+                    "CPL stressors ({}) act on the ten-seat CPL table; pass --table-mix (for example --table-mix cpl:100)",
+                    standard.cpl_stressors.id()
+                ));
+            }
             return Ok(Tables {
                 standard,
                 mix: None,
@@ -296,6 +367,152 @@ pub(super) fn run_cpl<A: Ai>(world: &mut Game, seats: &mut [A], mut observe: imp
     );
 }
 
+/// Shared handle letting [`run_cpl_with`] wrap a measured [`AdvancedAi`] inside
+/// `Box<dyn Ai + Send>` stressors (`hand::Script`, `stacks::First`,
+/// `remember_refused_settlements_on_schedule`) and recover the owned seat after
+/// the match so its strategy and yield censuses write onto its row unchanged.
+struct SharedSeat(Arc<Mutex<AdvancedAi>>);
+
+impl Ai for SharedSeat {
+    fn uses_player_observation(&self) -> bool {
+        self.0.lock().expect("CPL seat").uses_player_observation()
+    }
+
+    fn take_turn(&mut self, g: &mut Game, pid: usize) {
+        self.0.lock().expect("CPL seat").take_turn(g, pid);
+    }
+
+    fn set_fog_honest(&mut self, on: bool) {
+        self.0.lock().expect("CPL seat").set_fog_honest(on);
+    }
+
+    fn set_site_shortcuts(&mut self, shortcuts: civvis::ai::SiteShortcuts) {
+        self.0
+            .lock()
+            .expect("CPL seat")
+            .set_site_shortcuts(shortcuts);
+    }
+
+    fn site_shortcuts(&self) -> civvis::ai::SiteShortcuts {
+        self.0.lock().expect("CPL seat").site_shortcuts()
+    }
+
+    fn read_the_line_up(&mut self, line_up: &[civvis::ai::SeatPlan]) {
+        self.0.lock().expect("CPL seat").read_the_line_up(line_up);
+    }
+
+    fn strategy_label(&self) -> Option<&'static str> {
+        self.0.lock().expect("CPL seat").strategy_label()
+    }
+
+    fn plan_report(&self) -> Option<civvis::ai::PlanReport> {
+        self.0.lock().expect("CPL seat").plan_report()
+    }
+
+    fn review_census(&self) -> Option<civvis::strategic::ReviewCensus> {
+        self.0.lock().expect("CPL seat").review_census()
+    }
+
+    fn attach_journal(&mut self, journal: civvis::reasoning::Journal) {
+        self.0.lock().expect("CPL seat").attach_journal(journal);
+    }
+
+    fn kept_yields_mode(&self) -> ViewYields {
+        self.0.lock().expect("CPL seat").kept_yields_mode()
+    }
+}
+
+/// Play a CPL game under optional human-realism stressors (`--cpl-*`). When no
+/// stressor is active, delegates straight to [`run_cpl`] so the continuous
+/// screen runs untouched.
+pub(super) fn run_cpl_with(
+    world: &mut Game,
+    seats: &mut [AdvancedAi],
+    stressors: &CplStressors,
+    chair_agent: impl Fn(usize) -> Option<&'static str>,
+    mut observe: impl FnMut(&Game),
+) {
+    if !stressors.active() {
+        return run_cpl(world, seats, observe);
+    }
+    let (reports, check) = std::sync::mpsc::channel();
+    let mut holders: Vec<Option<Arc<Mutex<AdvancedAi>>>> = vec![None; seats.len()];
+    let mut wrapped: Vec<Box<dyn Ai + Send>> = Vec::with_capacity(seats.len());
+    let mut major_index = 0usize;
+    for (pid, slot) in seats.iter_mut().enumerate() {
+        if !world.players[pid].is_major() {
+            wrapped.push(Box::new(std::mem::replace(slot, AdvancedAi::new())));
+            continue;
+        }
+        let index = major_index;
+        major_index += 1;
+        let mut ai: Box<dyn Ai + Send> = match chair_agent(index) {
+            Some(agent) => {
+                let mut opponent = civvis::ffa::player::build(agent, None, stressors.inputs)
+                    .unwrap_or_else(|why| panic!("CPL chair {agent}: {why}"));
+                opponent.set_fog_honest(true);
+                opponent
+            }
+            None => {
+                let shared = Arc::new(Mutex::new(std::mem::replace(slot, AdvancedAi::new())));
+                holders[pid] = Some(Arc::clone(&shared));
+                let inner: Box<dyn Ai + Send> = Box::new(SharedSeat(shared));
+                if stressors.inputs.limited() {
+                    Box::new(civvis::ffa::hand::Script {
+                        inner,
+                        inputs: stressors.inputs,
+                    })
+                } else {
+                    inner
+                }
+            }
+        };
+        if stressors.unstack {
+            ai = Box::new(civvis::ffa::stacks::First {
+                inner: ai,
+                reports: reports.clone(),
+            });
+            let inputs = stressors.inputs;
+            ai = remember_refused_settlements_on_schedule(ai, move |turn| inputs.at(turn));
+        }
+        wrapped.push(ai);
+    }
+    drop(reports);
+
+    world.set_fog_memory(true);
+    world.set_war_ledger(false);
+    let mut census = SimultaneousCensus::default();
+    while !world.is_finished() && world.turn <= world.max_turns {
+        observe(world);
+        let turn = world.turn;
+        let ran = match stressors.inputs.at(turn) {
+            Some(limit) => step_observed_cycle_with_limit(world, &mut wrapped, &mut census, limit),
+            None => step_observed_cycle(world, &mut wrapped, &mut census),
+        };
+        while check.try_recv().is_ok() {}
+        assert!(
+            ran && !census.aborted,
+            "the CPL game on seed {} stopped in turn {turn}",
+            world.seed
+        );
+    }
+    drop(wrapped);
+    for (pid, holder) in holders.into_iter().enumerate() {
+        if let Some(arc) = holder {
+            seats[pid] = Arc::try_unwrap(arc)
+                .ok()
+                .expect("wrapped CPL seat dropped")
+                .into_inner()
+                .expect("CPL seat mutex");
+        }
+    }
+    assert!(
+        world.winner.is_some(),
+        "the CPL game on seed {} ended without a winner",
+        world.seed
+    );
+}
+
 impl Row {
     /// Whether the seat sat at the standard table: every row of a batch without
     /// a mix, and of every file from before 2026-12-29.
@@ -337,11 +554,18 @@ pub(super) fn mix_line(header: &Header) -> String {
         })
         .collect::<Vec<_>>()
         .join(" · ");
-    format!(
+    let mut line = format!(
         "tables: ⭐ MIXED {} — {dealt}; the map, clock and victory-mask lines describe the \
          standard one",
         header.table_mix
-    )
+    );
+    if !header.cpl_stressors.is_empty() {
+        line.push_str(&format!(
+            " · ⚠ CPL stressors: {} (a probe, not a ledger source)",
+            header.cpl_stressors
+        ));
+    }
+    line
 }
 
 /// Every gene read at each table alone, beside how that table's games ended.

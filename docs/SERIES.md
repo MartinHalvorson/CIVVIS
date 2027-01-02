@@ -368,6 +368,16 @@ CIVVIS, made the most science, 668 a turn. The game ran without a reload.
 Another full-screen window hid it except on turns 99–104, and the camera
 received about 5 to 8 pictures a second instead of 28.
 
+Portugal won Game 17 by Science on turn 152, cutting RHAI's lead to 9–8. It
+played CultureShock, which in this build still raced for Science. Norway, also
+CIVVIS, had launched the last space project too, and Australia had landed three
+of the four on 1,476 science a turn to Portugal's 769. Four RHAI rivals were at
+war with Portugal from turn 139, after its alliance with Mali had run out on turn
+121 and its own rules refused to renew it. Mapuche, also CIVVIS, fell from ten
+cities to two after turn 138. The game ran without a reload. Another full-screen
+window hid it, and the camera received about 5 to 15 pictures a second instead
+of 28.
+
 | Game | Build | Map seed | Seats (0 first) | Winner |
 |---:|---|---:|---|---|
 | 1 | `828725c25b` | 699629185 | 0 PERICLES · 1 TOKUGAWA **Holy** · 2 RAMSES **Tourist** · 3 MVEMBA **Jack** · 4 POUNDMAKER · 5 MATTHIAS_CORVINUS **Moonshot** · 6 SEJONG **Siege** · 7 LUDWIG · 8 TRAJAN · 9 AMBIORIX | RHAI, Greece, Culture, turn 132 |
@@ -386,6 +396,7 @@ received about 5 to 8 pictures a second instead of 28.
 | 14 | `bf9cd3a256` | -1373295615 | 0 MVEMBA **Tourist** · 1 SUNDIATA_KEITA · 2 HARALD_ALT **Jack** · 3 JOAO_III · 4 WILHELMINA **Tally** · 5 TAMAR · 6 LADY_TRIEU **Forward** · 7 GILGAMESH · 8 JADWIGA **Holy** · 9 GENGHIS_KHAN | CIVVIS LeapOfFaith, Religious, turn 137 (vs RHAI v5.227) |
 | 15 | `de3b9c1680` | 1453045249 | 0 HAMMURABI **Jack** · 1 BASIL · 2 KRISTINA · 3 PEDRO **Holy** · 4 GILGAMESH · 5 DIDO · 6 PHILIP_II **Forward** · 7 MONTEZUMA · 8 TRAJAN **Siege** · 9 BARBAROSSA **Moonshot** | RHAI v5.227, Sweden, Culture, turn 133 |
 | 16 | `8b38a2f2a6` | -105777407 | 0 SUNDIATA_KEITA **Holy** · 1 JAYAVARMAN **Forward** · 2 KRISTINA · 3 LADY_TRIEU · 4 ABRAHAM_LINCOLN · 5 LAUTARO **Jack** · 6 SALADIN · 7 PACHACUTI · 8 AMANITORE **Tally** · 9 TOKUGAWA **Foundry** | RHAI v5.227, America, Culture, turn 135 |
+| 17 | `6400c3852c` | -54403839 | 0 LAUTARO **Jack** · 1 KUBLAI_KHAN_MONGOLIA **Moonshot** · 2 JOAO_III **Tourist** · 3 JADWIGA · 4 HARALD_ALT **Forward** · 5 MVEMBA · 6 SHAKA · 7 JOHN_CURTIN · 8 CLEOPATRA_ALT **Holy** · 9 MANSA_MUSA | CIVVIS CultureShock, Science, turn 152 (vs RHAI v5.227) |
 
 ### Series 6
 
