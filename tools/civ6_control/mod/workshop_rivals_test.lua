@@ -2802,7 +2802,8 @@ local function eloFollowsTheGame()
                 local now, win, loss = read(table_(size, 1, level, turn))
                 assert(loss <= now and now <= win, "between what a loss and what a win makes it")
                 assert(not last or now > last, "a larger empire at the same table reads higher")
-                local best = level == -88 and 1940 or 1000
+                -- Five CIVVIS opponents, with or without the Deity handicap.
+                local best = level == -88 and 3170 or 2230
                 assert(win >= best, "as well as the best of those beaten")
                 assert(win - loss <= 380 + 10 or win == best, "no game moves anybody further but that")
                 assert(ended(table_(size, 1, level, turn), 10) == win, "the win is worth what the page said")
@@ -2846,8 +2847,8 @@ local function eloFollowsTheGame()
     assert(won - ours <= 40, "and so has the player: " .. ours .. ", " .. won)
     assert(race({[0]={19, 9}, [3]={19, 9}}) < ours, "two that arrive together")
     assert(race({[3]={19, 0}}) == race({[3]={19, -1}}), "none under way")
-    -- CIVVIS plays to win as a person does, and Civ VI's own AI does not: the same
-    -- boards promise more where Civ VI plays two of the five.
+    -- Against the same boards a win over five CIVVIS seats is worth at
+    -- least as much as a win over three CIVVIS seats and two stock seats.
     for _, turn in ipairs({30, 100, 160}) do
         local function against(mode)
             local row = table_(1, 1, nil, turn)
@@ -2856,9 +2857,9 @@ local function eloFollowsTheGame()
         end
         local civvis, win = against("mixed")
         local split, promised = against("split")
-        assert(civvis + 10 <= split, turn .. ": " .. civvis .. ", " .. split)
-        assert(math.abs(civvis - 1000) <= 130, "nobody is ahead of anybody: " .. civvis)
-        assert(win == promised, "a win is worth the same")
+        assert(math.abs(civvis - split) <= 100, "same boards, close estimates")
+        assert(win >= promised and win >= 2230, "a win earns the strongest opponent's rating")
+        if turn == 100 then assert(win > promised, "beating the stronger field earns more") end
     end
     -- Rivals out of the game have no chance, and the others are no better off.
     row = table_(1, 1, nil, 160)
@@ -2874,7 +2875,41 @@ local function eloFollowsTheGame()
         row.players[i].GetScore = function() error("read a private score") end
         row.players[i].GetStats = function() error("read private figures") end
     end
-    assert(read(row) == base, "two ordinary rivals met, three more like them")
+    local partial = read(row)
+    assert(partial ~= base, "two known opponents carry less evidence than five")
+    -- One badly beaten neighbour must not stand in for four unbeaten ones.
+    local exposed = table_(1, 0.3, nil, 60)
+    local commanding = read(exposed)
+    for i=2,5 do exposed.players[0].met[i]=nil end
+    assert(read(exposed) < commanding, "unmet opponents keep their chances")
+
+    -- Playtest 14 at the handoff. Public totals are rounded and military
+    -- strength was absent from the export. Check a range of plausible values.
+    for _, strength in ipairs({150, 200, 250}) do
+        local game = ratedWorld()
+        game.turn, game.off.VICTORY_DIPLOMATIC = 37, true
+        game:empire(0, 1, true)
+        game:meet(1)
+        for i, stats in ipairs({{128, strength, 6, 13, 48, 21, 25, 18}, {63, 110, 2, 8, 0, 7, 8, 4}}) do
+            local p = game.players[i-1]
+            p.GetScore, p.stats.GetMilitaryStrength = constant(stats[1]), constant(stats[2])
+            p.stats.GetNumTechsResearched, p.stats.GetDiplomaticVictoryPoints = constant(stats[4]), constant(0)
+            p.tech.GetScienceYield, p.culture.GetCultureYield = constant(stats[7]), constant(stats[8])
+            p.culture.GetTouristsTo = constant(0)
+            p.treasury = {GetGoldYield=constant(stats[6]), GetTotalMaintenance=constant(0)}
+            p.GetTreasury = constant(p.treasury)
+            p.cities = {}
+            for j=1,stats[3] do p.cities[j] = {GetYield=constant(stats[5]/stats[3])} end
+        end
+        local score, victory, defeat = read(game)
+        if strength == 200 then
+            assert(score == 2290 and victory == 2440 and defeat == 2120, "same board as the Rust forecast")
+        end
+        assert(score > 1944 and defeat < score and score < victory, "a lead over the one known opponent")
+        assert(score == read(game), "no history on reopening")
+        game:empire(0, 0.35, true)
+        assert(read(game) < 1662, "the lineup alone cannot earn Emperor")
+    end
 end
 eloFollowsTheGame()
 
@@ -2888,9 +2923,10 @@ local function playerElo()
     end
     row:empire(0, 1, true)
     local ordinary = view()
-    assert(math.abs(ordinary-1000)<=120, "an empire like Prince's reads as Prince")
+    assert(ordinary > 1000 and ordinary < 2230, "an unbonused opening against five CIVVIS seats")
     assert(c.Title.text:find("Your Elo") and c.Status.text:find("Provisional"))
-    assert(c.Summary.text=="Closest to Prince. You have met nobody to compare with yet. All three measures are in line.")
+    assert(c.Summary.text:find("No living opponent to compare with yet. All three measures are in line.", 1, true))
+    assert(c.Title.tip:find("CIVVIS controls 5 of 5 opponents", 1, true) and c.Title.tip:find("Limited information", 1, true))
     assert(c.EloYou.text==c.EloPrince.text and c.EloYou.text=="339[NEWLINE]57[NEWLINE]47")
     assert(c.EloDeity.text=="606[NEWLINE]145[NEWLINE]153" and c.Page.text=="1  /  11")
     assert(c.Caption.text:find("1,512 recorded games", 1, true))
@@ -2953,7 +2989,7 @@ local function playerElo()
     end
     local win = finish(function(r) r.winner=10 end)
     local lost, result = finish(function(r) r.winner=12 end)
-    assert(lost<win and result.Status.text:find("Defeat") and result.Summary.text:find("5 AI opponents rated at Prince", 1, true))
+    assert(lost<win and result.Status.text:find("Defeat") and result.Summary.text:find("5 AI opponents at Prince difficulty", 1, true))
     assert(finish(function(r) r.winner=12 r.players[2].tech.GetScienceYield=constant(0) end)>=lost, "a place among the losers")
     local fallen = finish(function(r) r:empire(0, 0, true) r.players[0].IsAlive=constant(false) end)
     assert(fallen<lost, "out of the game, whoever wins it")
@@ -2962,7 +2998,7 @@ local function playerElo()
     local duel = function(r) r.env.PlayerManager.GetWasEverAliveMajors=constant({r.players[0],r.players[2]}) end
     assert(finish(function(r) r.winner=10 duel(r) end)<win, "one opponent is less to beat than five")
     local rating, panel = finish(function(r) r.winner=12 duel(r) end)
-    assert(rating<=lost and panel.Summary.text:find("1 AI opponent rated"), "winner restored on reload")
+    assert(rating<=lost and panel.Summary.text:find("1 AI opponent at"), "winner restored on reload")
     local best = finish(function(r) r.winner=10 r.endPanel=nil deity(r) end)
     assert(best>win+300, "Reports works without the stock end panel")
     rating, panel = finish(function(r) r.winner=10 deity(r) r:empire(0, 4, true) end)
@@ -2991,8 +3027,8 @@ local function playerElo()
     assert(rating==best and panel.Summary.text:find("Deity"), "use the last measured level above Deity")
     -- A late start says nothing of the empire: the opponents' level and the result remain.
     rating,panel=finish(function(r) r.winner=10 r.era=1 end)
-    assert(rating>1000 and rating<=1380 and panel.Caption.text:find("Result only") and panel.EloTable.hidden and not panel.Guide.hidden)
-    assert(finish(function(r) r.winner=12 r.era=1 end)<1000)
+    assert(rating>2220 and rating<=2610 and panel.Caption.text:find("Result only") and panel.EloTable.hidden and not panel.Guide.hidden)
+    assert(finish(function(r) r.winner=12 r.era=1 end)<2220)
 
     -- The app borrowed the view when a rival won. Rate the person even
     -- though the local seat at that moment is a computer marked human.
@@ -3062,6 +3098,7 @@ local function pauseElo()
     assert(ctx.hidden and c.PauseElo.parent==row.details and large)
     assert(c.PauseElo.tip:find("Turn 62") and c.PauseElo.tip:find("A win makes it") and c.PauseElo.tip:find("Your Elo"))
     buttons.RivalsButton()
+    assert(c.PauseElo.tip:find("Stock AI scale") and c.PauseElo.tip:find("Emperor 1662") and c.PauseElo.tip:find("Deity 1944"))
     assert(c.Title.text=="Your Elo    "..large and c.FinalElo.hidden)
     buttons.Close()
     row:empire(0, 1, true)

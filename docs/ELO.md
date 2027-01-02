@@ -1886,29 +1886,24 @@ part get no reading.
 
 ### A live game of Civilization VI
 
-A live game of Civilization VI on the page follows the outcome by the same rule, with a
-model of its own ([`civ6.rs`](../src/game_elo/civ6.rs)). It is the one behind
-**Your Elo** in the CIVVIS mod, so the page and the game say the same of the same
-board. [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md#how-the-player-estimate-is-calculated)
-has the 1,512 recorded games it was fitted to and how it does on games it never saw.
+The live standings ([`civ6.rs`](../src/game_elo/civ6.rs)) and **Your Elo** in the
+mod share a board forecast fitted on 1,512 games and a player calibration based on
+860 starts against the game's own AI. [Player Elo](PLAYER_ELO.md) covers the
+calculation, accuracy checks and limits.
 
-- The game's own AI is rated by its level, bonuses and all: 1000 at Prince, 1386 at King,
-  1662 at Emperor, 1866 at Immortal and 1944 at Deity. A level outside those has the
-  nearest one's rating.
-- The seat that plays against it, a person's or our agent's, is read from the empire it
-  built. Winning makes it worth at least the strongest rival it beat.
-- A rival has a reading once our seat has met it. Nobody has one before turn 10 at
-  Online speed, after a later start than the Ancient era, or in a team game.
-- **NOW** is the same forecast's chance of winning. On 58 recorded games it was not
-  shown, at turns 30 to 150, our seat won 48%. The forecast averaged 50% with a log loss
-  of 0.50, and the odds it replaced 13% with 1.30.
-- **START** is how often our agent won the recorded games with as many players at that
-  level: 92% at Prince, 58% at Emperor and 22% at Deity with six. For games left out of
-  it the log loss is 0.43. The difficulty's bonuses, which it went by before, said 12%,
-  1% and 0.1%, a log loss of 1.31 over the same games.
-- **NOW** stays at **START** until our seat has met a rival and turn 10 has come. An
-  empire with nothing beside it says little: the forecast's log loss was 1.2 to 1.9 on
-  such boards with six players before turn 100, and START's 0.5 to 0.6.
+- The game's own AI rates 1000 at Prince, 1386 at King, 1662 at Emperor,
+  1866 at Immortal and 1944 at Deity. Lower levels use Prince.
+- A CIVVIS rival gets credit for its results at the table size and victory
+  settings in play. Its bonus level counts separately.
+- The player's estimate follows what that empire has achieved by this turn,
+  the strength of the opposition and the visible board. A victory is worth
+  at least the strongest rival beaten. The estimate applies to this game only.
+- Readings on the page start at turn 10 at Online speed, in a solo game
+  with an Ancient start. Only met rivals have visible readings.
+- **START** still uses recorded wins at that level and table size. With six
+  players that gave CIVVIS 92% at Prince, 58% at Emperor and 22% at Deity.
+- **NOW** stays at **START** until the first rival is met and turn 10 has come.
+  The forecast gives the visible board more weight as more rivals are met.
 
 ### Fitting it again
 
@@ -1919,8 +1914,9 @@ The second compares the engine's readings with the fit's own, seat by seat.
 [VERSION_CONTROL.md](VERSION_CONTROL.md) says how to play the games on GitHub's
 runners.
 
-`python3 tools/game_elo/civ6.py` does the same for Civilization VI, for the mod and the
-page at once. It reads recorded games and starts none.
+For Civilization VI, `tools/game_elo/civ6.py` fits the board forecast and
+`tools/game_elo/player.py` [calibrates the player rating](PLAYER_ELO.md#reproducing-the-check).
+Both read recorded games and start none.
 
 ## Where a person sees it
 
