@@ -89,6 +89,10 @@
 //!    holds it, else beside it, as far as this turn's movement takes it over
 //!    dry land. There it stays. At war it takes the best shot it has.
 //!
+//! On an early live board, one spare shooter can instead take an empty
+//! nearby town threatened by the same stronger party before war. The
+//! capital keeps the closer shooter and gets the full call under pressure.
+//!
 //! A called shooter is held for the turn: the battle plan, the Anvil and the
 //! per-unit ladder do not order it again.
 //!
@@ -431,6 +435,134 @@ impl AdvancedAi {
             .map(|id| &g.cities[&id])
             .filter(|city| !city.is_capital)
             .map_or("the capital", |city| city.name.as_str())
+    }
+
+    /// A visible early invasion force can threaten an unwalled town
+    /// before the declaration arrives. Require a pair from the same major,
+    /// including a unit that can take the city. The power comparison alone
+    /// says nothing about where that army is going.
+    pub(super) fn opening_invasion_at(&self, g: &Game, pid: usize, cid: u32, rival: usize) -> bool {
+        let city = &g.cities[&cid];
+        if pid != crate::game::MIRRORED_SEAT
+            || !self.plays_planning_rules()
+            || !Self::capital_watch_suspect(g, pid, rival)
+            || g.shares_the_win(pid, rival)
+            || !Self::border_rival_hostile(g, pid, rival)
+            || g.city_max_wall_hp(city) > 0
+            || (!g.is_at_war(pid, rival)
+                && (g.are_friends(pid, rival)
+                    || g.are_allied(pid, rival)
+                    || g.peace_treaty_until(pid, rival).is_some()
+                    || self.four_faces_spares(g, pid, rival)))
+        {
+            return false;
+        }
+        let power = &g.observed_military_power;
+        let (Some(&ours), Some(&theirs)) = (power.get(&pid), power.get(&rival)) else {
+            return false;
+        };
+        if !ours.is_finite()
+            || !theirs.is_finite()
+            || ours < 0.0
+            || theirs
+                < super::watched_capital_trains_its_defender::WATCHED_CAPITAL_TRAIN_RATIO
+                    * ours.max(1.0)
+        {
+            return false;
+        }
+        let mut count = 0;
+        let mut capturer = false;
+        for uid in g.player_unit_ids(rival) {
+            let u = &g.units[&uid];
+            if u.hp <= 0
+                || g.wdist(city.pos, u.pos) > super::city_centre::CENTRE_THREAT_REACH
+                || !g.host_observed.contains(&u.pos)
+                || !Self::man_soldier(g, u)
+                || !g.unit_visible_to(uid, pid)
+            {
+                continue;
+            }
+            count += 1;
+            capturer |= g.rules.units[u.kind].is_melee_capable();
+            if count >= 2 && capturer {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// At Guarda two turns before war, the capital recalled all three
+    /// Archers even though Georgia was already at the second city's gates.
+    /// Spare a single local shooter when it can enter the empty centre now.
+    /// Once the watch sees fighting, keep the existing wartime orders.
+    fn opening_relief_post(
+        &self,
+        g: &Game,
+        pid: usize,
+        reading: &ManReading,
+        called: &[u32],
+    ) -> Option<(u32, Pos)> {
+        let home = reading.home;
+        if pid != crate::game::MIRRORED_SEAT
+            || reading.war
+            || reading.engines != 0
+            || !Self::early_archers_window_open(g, pid)
+        {
+            return None;
+        }
+        let capital = &g.cities[&g.city_at(home)?];
+        if capital.hp < CITY_MAX_HP
+            || capital.wall_hp < g.city_max_wall_hp(capital)
+            || g.units.values().any(|u| {
+                u.owner != pid
+                    && u.hp > 0
+                    && g.wdist(u.pos, home) <= super::city_centre::CENTRE_THREAT_REACH
+                    && g.host_observed.contains(&u.pos)
+                    && self.man_watched(g, pid, u.owner)
+                    && Self::man_soldier(g, u)
+                    && g.unit_visible_to(u.id, pid)
+            })
+        {
+            return None;
+        }
+        let mut best = None;
+        for cid in g.player_city_ids(pid) {
+            let post = g.cities[&cid].pos;
+            if post == home || !self.opening_invasion_at(g, pid, cid, reading.owner) {
+                continue;
+            }
+            // The capital never calls a garrison. On the next board, hold
+            // the local shooter here again or a later pass can walk it out
+            // just before war. Release it when the visible threat passes.
+            if let Some(&uid) = g
+                .unit_ids_at(post)
+                .iter()
+                .find(|id| Self::man_soldier(g, &g.units[id]))
+            {
+                if self.man_free_shooter(g, pid, uid, post, false) {
+                    return Some((uid, post));
+                }
+                continue;
+            }
+            for &uid in called {
+                let from = g.units[&uid].pos;
+                let distance = g.wdist(from, post);
+                if distance > 2
+                    || distance >= g.wdist(from, home)
+                    || !called.iter().any(|&other| {
+                        other != uid && g.wdist(g.units[&other].pos, home) < g.wdist(from, home)
+                    })
+                    || self.man_step_home(g, pid, uid, post) != Some(post)
+                {
+                    continue;
+                }
+                let candidate = (distance, cid, uid, post);
+                if best.is_none_or(|old| candidate < old) {
+                    best = Some(candidate);
+                }
+            }
+        }
+        best.map(|(_, _, uid, post)| (uid, post))
     }
 
     /// The party that triggered the watch may be at the gates of another
@@ -798,7 +930,15 @@ impl AdvancedAi {
         for guard in self.man_standing_guards(g, pid, reading.home) {
             self.man_fire(g, pid, guard, &reading);
         }
-        let called = self.shooters_man_called(g, pid, &reading);
+        let mut called = self.shooters_man_called(g, pid, &reading);
+        let relief = self
+            .man_relief_post(g, pid, &reading, &called)
+            .or_else(|| self.opening_relief_post(g, pid, &reading, &called));
+        if let Some((uid, _)) = relief {
+            if !called.contains(&uid) {
+                called.push(uid);
+            }
+        }
         if called.is_empty() {
             return BTreeSet::new();
         }
@@ -814,7 +954,6 @@ impl AdvancedAi {
             reading.engines, reading.soldiers, g.players[reading.owner].civ,
             if reading.war { "at war with us" } else { "at peace" },
             reading.guns.len());
-        let relief = self.man_relief_post(g, pid, &reading, &called);
         let covering = if relief.is_none() {
             self.cover_nearby_front(g, pid, &reading, &called)
         } else {
