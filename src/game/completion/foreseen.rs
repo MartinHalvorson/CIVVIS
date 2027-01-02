@@ -16,9 +16,12 @@ impl Game {
     /// The host read its menu with the build still under way, so what only this one unlocks
     /// (a University, for a Library) is added to it at the model's price.
     ///
-    /// Of a project only this is said: a stage of the space race is flown once, and the
-    /// next one may begin. Without it a plan made ahead asked for Mars again in all 16
+    /// Of a project only two things are said. A stage of the space race is flown once, and
+    /// the next one may begin. Without it a plan made ahead asked for Mars again in all 16
     /// games from one save, the host refused, and the city had to wait for a second look.
+    /// And a wall that is mended needs no second repair: that was asked for and refused on
+    /// one of four late turns with six civilizations, and on one of five with nine
+    /// (2027-01-02).
     pub fn foresee_finished_build(&mut self, pid: usize, cid: u32) -> bool {
         let head = |city: &City| (city.owner == pid).then(|| city.queue.first().cloned());
         let Some(item) = self.cities.get(&cid).and_then(head).flatten() else {
@@ -31,6 +34,13 @@ impl Game {
                 let flown = &mut self.players[pid].science_projects;
                 flown.insert(project.to_string());
                 self.offer_the_next_stage(pid, project);
+            }
+            // The host counts the turns to a whole wall, and a whole one is not repaired.
+            Item::Project { project } if project == crate::name!("repair_outer_defenses") => {
+                self.mend_the_wall(cid);
+                if let Some(menu) = Arc::make_mut(&mut self.host_buildable).get_mut(&cid) {
+                    menu.remove(&Self::production_block_key(&item));
+                }
             }
             // What a project does to the world is not for a forecast to say.
             Item::Project { .. } | Item::Product { .. } => {}
@@ -69,6 +79,17 @@ impl Game {
         self.query_memo.producible.borrow_mut().clear();
         self.board_written();
         true
+    }
+
+    fn mend_the_wall(&mut self, cid: u32) {
+        let city = &self.cities[&cid];
+        let whole = self.city_max_wall_hp(city);
+        let forts: Vec<_> = self.defending_districts(city).collect();
+        self.cities.get_mut(&cid).unwrap().wall_hp = whole;
+        for mut fort in forts {
+            fort.wall_hp = whole;
+            self.set_defending_district_state(cid, fort);
+        }
     }
 
     /// The science of the turn that opens completes what `pid` is studying: put it on the

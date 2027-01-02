@@ -30,6 +30,9 @@ local env = setmetatable({
  end,
 }, { __index = _G })
 local chunk = assert(loadstring("return " .. expression)); setfenv(chunk, env)
+local helper = assert(source:match("(function CivvisK%.stock%(.-\nend\n)"))
+env.CivvisK, env.CivvisSolo = {}, {}
+helper = assert(loadstring(helper)); setfenv(helper, env); helper()
 local passed, failed = 0, 0
 local function check(ok, label)
  if ok then passed = passed + 1; else failed = failed + 1; print("FAIL: " .. label); end
@@ -70,5 +73,29 @@ player.GetResources = function() return nil; end
 check(read() == nil, "absent resource object is unknown")
 player.GetResources = function() error("resource subsystem unavailable"); end
 check(read() == nil, "failed resource object lookup is unknown")
+
+-- A board read ahead of the turn tells what the turn opens with.
+player.GetResources = function() return resources; end
+local rates = { Accumulation = 6, Bonus = 2, Unit = 4, Power = 5, Import = 30 }
+local function rate(name) return function() return rates[name] end end
+resources.GetResourceAccumulationPerTurn, resources.GetBonusResourcePerTurn = rate("Accumulation"), rate("Bonus")
+resources.GetUnitResourceDemandPerTurn, resources.GetPowerResourceDemandPerTurn = rate("Unit"), rate("Power")
+resources.GetResourceImportPerTurn = rate("Import")
+resources.GetResourceStockpileCap = function() return 50; end
+local function coal(held)
+ values = { RESOURCE_COAL = held, RESOURCE_IRON = 1 }
+ return (read() or {}).RESOURCE_COAL
+end
+check(coal(3) == 3, "the rival's own turn tells what is held")
+env.CivvisSolo.coming = 124
+check(coal(3) == 2, "what comes in and what is burnt")
+rates.Power = 15
+check(coal(3) == 0, "never less than none")
+rates.Power = 0
+check(coal(49) == 50, "never more than there is room for")
+check(coal(-1) == nil and coal(0/0) == nil and coal(math.huge) == nil, "invalid stock stays unknown")
+resources.GetPowerResourceDemandPerTurn = nil
+check(coal(3) == 3, "a game without Power tells what is held")
+
 print(tostring(passed) .. " stockpile readback checks passed; " .. tostring(failed) .. " failed")
 assert(failed == 0, "stockpile readback regressions")
