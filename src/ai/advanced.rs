@@ -4875,6 +4875,14 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `culture-trade-anchor-is-the-theater`: on a Culture seat a city claims its
+    /// trade district once its Theater Square stands, without waiting for the
+    /// Amphitheater. See `advanced/trade_district_follows_the_campus.rs`. Opt-in.
+    culture_trade_anchor_is_the_theater: bool,
+    /// `culture-trade-floor-is-half`: on a Culture seat the floor under which the
+    /// trade claim waives its anchor is one trade district for every two cities.
+    /// See `advanced/trade_district_follows_the_campus.rs`. Opt-in.
+    culture_trade_floor_is_half: bool,
     /// SiegeTheDay's own plan, set by [`AdvancedAi::conquer_to_the_end`] and by no
     /// gene: conquest to the last turn, and no friendship or alliance with a rival
     /// it may want to attack before that ends. See

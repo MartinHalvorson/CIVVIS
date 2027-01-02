@@ -304,7 +304,10 @@ impl AdvancedAi {
         if !self.trade_district_before_the_library {
             return false;
         }
-        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        // `culture-trade-floor-is-half`: a Culture seat counts as the large boards do.
+        let large_nobarb = self.large_no_barbarians_planning_game(g)
+            || (self.culture_trade_floor_is_half
+                && self.active_victory_target(g) == Some(VictoryTarget::Culture));
         g.cities.with_ids_for_owner(pid, |cities| {
             let floor = if large_nobarb {
                 if cities.len() >= 3 {
@@ -400,7 +403,8 @@ impl AdvancedAi {
         if Self::holds_trade_district(g, city)
             || anchor.is_some_and(|anchor| {
                 !g.city_has_district_family(city, Name::new(anchor.0))
-                    || BasicAi::civ_building(g, pid, cid, anchor.1).is_some()
+                    || (!anchor.1.is_empty()
+                        && BasicAi::civ_building(g, pid, cid, anchor.1).is_some())
             })
         {
             return None;
@@ -501,6 +505,15 @@ impl AdvancedAi {
                     }
                     (false, None) => return None,
                 };
+                // `culture-trade-anchor-is-the-theater`: the Theater Square alone
+                // opens the claim; an empty building name asks for none.
+                let anchor = anchor.map(|pair| {
+                    if self.culture_trade_anchor_is_the_theater && pair == CULTURE_TRADE_ANCHOR {
+                        (pair.0, "")
+                    } else {
+                        pair
+                    }
+                });
                 (
                     Self::trade_claim_district(g, pid, cid, anchor)?,
                     TradeClaim::District,

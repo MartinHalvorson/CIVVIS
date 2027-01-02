@@ -210,6 +210,14 @@ impl AdvancedAi {
         /// it goes at once; see `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `culture-trade-anchor-is-the-theater`: a Culture seat's city
+        /// claims its trade district once its Theater Square stands; see
+        /// `advanced/trade_district_follows_the_campus.rs`.
+        culture_trade_anchor_is_the_theater => enable_culture_trade_anchor_is_the_theater, disable_culture_trade_anchor_is_the_theater;
+        /// Opt-in gene `culture-trade-floor-is-half`: a Culture seat's trade floor
+        /// is one trade district for every two cities; see
+        /// `advanced/trade_district_follows_the_campus.rs`.
+        culture_trade_floor_is_half => enable_culture_trade_floor_is_half, disable_culture_trade_floor_is_half;
         /// Opt-in gene `culture-theaters-lead-the-campuses`: a planning Culture
         /// seat's Theater Squares wait for no Campus; see
         /// `advanced/culture_theater_first.rs`.

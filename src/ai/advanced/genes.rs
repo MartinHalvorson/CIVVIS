@@ -4199,6 +4199,13 @@ pub const GENES: &[Gene] = &[
     // owed city at peace spent one on 25% to 41% of its turns. Opt-in; see
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
+    // Prince bench, 100 maps, 2027-01-02: the Culture seat held 3.0 trade routes
+    // at turn 100 where the Science seat on the same maps held 5.3, on 148
+    // Production for 206. Its trade district waits for the Theater Square and
+    // the Amphitheater, and the floor that waives that is one for three cities.
+    // See `advanced/trade_district_follows_the_campus.rs`. Both opt-in.
+    Gene { tag: "culture-trade-anchor-is-the-theater", field: "culture_trade_anchor_is_the_theater", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_trade_anchor_is_the_theater, disable: AdvancedAi::disable_culture_trade_anchor_is_the_theater },
+    Gene { tag: "culture-trade-floor-is-half", field: "culture_trade_floor_is_half", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_trade_floor_is_half, disable: AdvancedAi::disable_culture_trade_floor_is_half },
     // ---- append: e-f ------------------------------------------------
     // Series 5 Game 7 (2026-12-29): Neutral RHAI rivals took our friendship in
     // 10 of 17 asks while at war with another person's seat and in 0 of 22
