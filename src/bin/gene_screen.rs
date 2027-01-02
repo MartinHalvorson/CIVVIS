@@ -3197,6 +3197,11 @@ struct Header {
     /// (`src/host_tactics.rs`). False — and absent — in every earlier file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     rival_host_tactics: bool,
+    /// ⭐ `--rival-sieges` (2027-01-01): the chairs of Civ VI's own AI take
+    /// cities as often as the live ones (`FIRAXIS_SIEGE_RATES`). False, and
+    /// absent, in every earlier file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    rival_sieges: bool,
     /// ⭐ `--rival-mod` (2026-12-17): the Civilization VI AI mod whose
     /// AI-only rules the rival chairs play under (`rival_mod_bundles`), or
     /// empty for none, which every earlier file played.
@@ -3687,6 +3692,8 @@ struct Profile {
     /// measured seat strike, pick targets and hold at the live host's fitted
     /// rates (`civvis::host_tactics`). Off: no seat is wrapped.
     rival_host_tactics: bool,
+    /// ⭐ `--rival-sieges`: see the header field.
+    rival_sieges: bool,
     /// ⭐ `--rival-mod`: the AI mod whose AI-only rules every rival chair
     /// plays under (`rival_mod_bundles`). `None`: Civilization VI's own.
     rival_mod: Option<String>,
@@ -7024,6 +7031,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.rival_peace_rate != found.rival_peace_rate
                                 || first.rival_walls != found.rival_walls
                                 || first.rival_host_tactics != found.rival_host_tactics
+                                || first.rival_sieges != found.rival_sieges
                                 || first.rival_mod != found.rival_mod
                                 || first.rival_lanes != found.rival_lanes
                                 || first.rival_statue != found.rival_statue
@@ -7138,6 +7146,7 @@ fn shape_of(header: &Header) -> &'static str {
         // written before 2026-08-24 keeps the shape it always had.
         && header.contested_field.is_empty()
         && header.turn_structure.is_empty()
+        && !header.rival_sieges
         && header.rival_mod.is_empty()
         && header.rival_lanes.is_empty()
         && header.rival_statue.is_empty()
@@ -8369,6 +8378,9 @@ fn calibration_read(header: &Header) -> String {
     if header.rival_host_tactics {
         line.push_str(", the chairs' soldiers strike and hold at the live host's rates");
     }
+    if header.rival_sieges {
+        line.push_str(", and take cities as often as at live Deity");
+    }
     if !header.rival_mod.is_empty() {
         line.push_str(&format!(
             ", the chairs play {}'s AI-only rules",
@@ -9435,6 +9447,7 @@ mod tests {
             rival_peace_rate: 0,
             rival_walls: 0,
             rival_host_tactics: false,
+            rival_sieges: false,
             rival_mod: String::new(),
             rival_lanes: String::new(),
             rival_statue: String::new(),
