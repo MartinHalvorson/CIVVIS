@@ -189,6 +189,15 @@ impl<'a> Table<'a> {
             .flatten()
     }
 
+    /// Unmeasured competitive adversary seated at the ten-player CPL table
+    /// (`--cpl-raiders`, `--cpl-ffa`), rotating with the game index.
+    fn cpl_chair(&self, index: usize) -> Option<&'static str> {
+        self.profile
+            .cpl
+            .then(|| self.profile.cpl_stressors.chair_agent(self.game, index))
+            .flatten()
+    }
+
     fn pinned_lane(&self, index: usize) -> Option<VictoryTarget> {
         self.pinned.get(index).copied().flatten()
     }
@@ -204,9 +213,13 @@ impl<'a> Table<'a> {
                 .map(|(_, &pid)| pid)
                 .collect()
         };
-        let chairs = with(&|index| self.rival_chair(index).is_some());
-        let measured =
-            with(&|index| self.pinned_lane(index).is_none() && self.rival_chair(index).is_none());
+        let chairs =
+            with(&|index| self.rival_chair(index).is_some() || self.cpl_chair(index).is_some());
+        let measured = with(&|index| {
+            self.pinned_lane(index).is_none()
+                && self.rival_chair(index).is_none()
+                && self.cpl_chair(index).is_none()
+        });
         Seating {
             measured,
             chairs: chairs.into_iter().collect(),
@@ -230,6 +243,9 @@ impl<'a> Table<'a> {
         let (profile, seed) = (self.profile, self.seed);
         if profile.cpl {
             let mut world = tables::cpl_world(seed);
+            if let Some(refuse) = profile.cpl_stressors.refuse {
+                world.host_gate = Some(Box::new(refuse));
+            }
             world.native_competitions = profile.native_competitions;
             test_setup(&mut world);
             return world;
@@ -368,6 +384,9 @@ impl<'a> Table<'a> {
         if let Some(offset) = self.rival_chair(index) {
             return self.rival(index, offset);
         }
+        if self.cpl_chair(index).is_some() {
+            return AdvancedAi::new();
+        }
         let mut ai = seat_with_genome(self.genes, &self.genomes[index]);
         if let Some(tags) = SEAT_GENES.get() {
             give_genes(tags, &mut ai);
@@ -428,8 +447,11 @@ impl<'a> Table<'a> {
     fn target(&self, index: usize) -> SeatPlan {
         let mix = &self.profile.target_mix;
         if self.change.is_none() && ONE_OF_EACH_LANE.get().is_some() {
-            let measured =
-                |seat: usize| self.rival_chair(seat).is_none() && self.pinned_lane(seat).is_none();
+            let measured = |seat: usize| {
+                self.rival_chair(seat).is_none()
+                    && self.cpl_chair(seat).is_none()
+                    && self.pinned_lane(seat).is_none()
+            };
             if measured(index) {
                 let rank = (0..index).filter(|&seat| measured(seat)).count();
                 return lane_in_turn(self.seed, rank, mix);
@@ -470,7 +492,13 @@ impl<'a> Table<'a> {
                 },
             });
         if profile.cpl {
-            tables::run_cpl(world, ais, |game: &Game| readings.note(game));
+            tables::run_cpl_with(
+                world,
+                ais,
+                &profile.cpl_stressors,
+                |index| self.cpl_chair(index),
+                |game: &Game| readings.note(game),
+            );
             return record;
         }
         let seats = std::mem::take(ais);
@@ -523,7 +551,9 @@ impl<'a> Table<'a> {
 
     /// Only a random rival has a genome in header order.
     fn genome_on_the_row(&self, index: usize) -> String {
-        if self.rival_chair(index).is_some() && self.kind != "random" {
+        if (self.rival_chair(index).is_some() && self.kind != "random")
+            || self.cpl_chair(index).is_some()
+        {
             return String::new();
         }
         genome_string(&self.genomes[index])
@@ -531,9 +561,14 @@ impl<'a> Table<'a> {
 
     /// Say on the row whether the seat was measured, and what it played for.
     fn write_role(&self, row: &mut Row, index: usize) {
+        if let Some(agent) = self.cpl_chair(index) {
+            row.kind = "rival".to_string();
+            row.rival_mix = agent.to_string();
+            return;
+        }
         let Some(offset) = self.rival_chair(index) else {
             row.player_target = self.target(index).as_str().to_string();
-            if self.profile.rivals {
+            if self.profile.rivals || self.cpl_has_chairs() {
                 row.rival_mix = "measured".to_string();
             }
             return;
@@ -551,6 +586,10 @@ impl<'a> Table<'a> {
         } else if self.kind == FAITHFUL_KIND {
             row.rival_target = faithful_lane_name(self.seed, offset).to_string();
         }
+    }
+
+    fn cpl_has_chairs(&self) -> bool {
+        self.profile.cpl && self.profile.cpl_stressors.chairs() > 0
     }
 }
 

@@ -82,6 +82,17 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
         ],
     ),
     (
+        "CPL human-realism stressors (a probe, with --table-mix)",
+        &[
+            flag("--cpl-unstack", "", "On the CPL table, resolve visible stacks first and remember refused settlement sites."),
+            flag("--cpl-refuse", "luxuries | pacts | both", "On the CPL table, decline luxury deals, friendships and alliances, or both."),
+            flag("--cpl-order-limit", "N", "On the CPL table, submit at most N orders a major turn and confirm policy cards in one hand."),
+            flag("--cpl-seconds-per-order", "1-24", "On the CPL table, cap each major's orders by the competitive turn clock at N seconds an order."),
+            flag("--cpl-raiders", "1-8", "On the CPL table, seat this many unmeasured ffa-raid early-rusher chairs."),
+            flag("--cpl-ffa", "1-8", "On the CPL table, seat this many unmeasured ffa adaptive chairs."),
+        ],
+    ),
+    (
         "A contested field: seats pinned to a victory and not measured",
         &[
             flag("--contested", "", "Pin the usual pursuers, one Diplomatic and one Culture."),

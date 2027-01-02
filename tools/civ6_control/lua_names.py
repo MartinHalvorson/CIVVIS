@@ -1,4 +1,4 @@
-"""Short names for the local variables of a Lua 5.1 script, and for globals that are its own.
+"""Short names for the local variables of a Lua 5.1 script, and for globals and functions that are its own.
 
 Civ VI drops a script of about 1 MiB without a word, and the agent is close to that
 (`LUA_SIZE_KNOWN_GOOD` in install.py). A program does not care what its local variables are
@@ -6,9 +6,9 @@ called. A person who reads an error message does, so a long name keeps its begin
 
     python3 tools/civ6_control/lua_names.py [SHORT...]
 
-says what it stands for. Names of fields are never touched. A global gets a short name only
-if the caller says that nobody else knows it, and that one starts with `_`. The script is
-read by Lua's grammar, because only that tells a local from a global with the same name.
+says what it stands for. A global or a field gets a short name only if the caller says that
+nobody else knows it, and that one starts with `_`. The script is read by Lua's grammar,
+because only that tells a local from a global with the same name.
 """
 
 from __future__ import annotations
@@ -31,7 +31,8 @@ _BINARY = frozenset("+ - * / ^ % .. < <= > >= == ~= and or".split())
 
 class _Reader:
     """Walks a script once. `locals` gets every place a local variable is named, in
-    order, `shared` the same for the globals, and `globals` every name of one."""
+    order, `shared` the same for the globals, `fields` for the fields and the keys of
+    tables, and `globals` every name of a global."""
 
     def __init__(self, code: str) -> None:
         self.code, self.at = code, 0
@@ -41,6 +42,7 @@ class _Reader:
         self.scopes: list[set[str]] = []
         self.locals: list[tuple[int, str]] = []
         self.shared: list[tuple[int, str]] = []
+        self.fields: list[tuple[int, str]] = []
         self.globals: set[str] = set()
         self.block("")
 
@@ -137,7 +139,7 @@ class _Reader:
         elif self.skip("function"):
             self.variable()
             while self.skip(".", ":"):
-                self.name()
+                self.fields.append(self.name())
             self.function()
         elif self.skip("local"):
             if self.skip("function"):
@@ -198,7 +200,7 @@ class _Reader:
                 self.take("]")
                 self.take("=")
             elif self.tokens[self.at + 1][1] == "=":
-                self.name()  # a key, not a variable
+                self.fields.append(self.name())  # a key, not a variable
                 self.take("=")
             self.expression()
             if self.next != "}" and not self.skip(",", ";"):
@@ -213,7 +215,7 @@ class _Reader:
             self.variable()
         while True:
             if self.skip(".", ":"):
-                self.name()
+                self.fields.append(self.name())
             elif self.skip("["):
                 self.expression()
                 self.take("]")
@@ -232,6 +234,17 @@ class _Reader:
 def strings(code: str) -> list[str]:
     """Every string in the script, as it is written."""
     return [text for text in _TOKEN.findall(code) if text[:1] in ('"', "'")]
+
+
+def fields(code: str) -> set[tuple[str, str]]:
+    """Every field the script names, with the word before its dot or colon. Nothing stands
+    there for a key of a table, nor for what only looks like one (`a, b = 1, 2`)."""
+    words = [text for text in _TOKEN.findall(code) if not text.isspace() and not text.startswith("--")]
+    found = set()
+    for before, mark, name, after in zip(["", "", *words], ["", *words], words, [*words[1:], ""]):
+        if re.match(r"[A-Za-z_]", name) and (mark in (".", ":") or mark in ("{", ",", ";") and after == "="):
+            found.add((name, before if mark in (".", ":") else ""))
+    return found
 
 
 def _shorter(name: str, most: int) -> Iterable[str]:
@@ -254,8 +267,8 @@ def _shorter(name: str, most: int) -> Iterable[str]:
             yield initial + "".join(tail)
 
 
-def short_names(code: str, most: int, keep: Iterable[str] = (),
-                own: Iterable[str] = ()) -> tuple[str, dict[str, str]]:
+def short_names(code: str, most: int, keep: Iterable[str] = (), own: Iterable[str] = (),
+                own_fields: Iterable[str] = ()) -> tuple[str, dict[str, str]]:
     """The script with no local name above `most` letters, and what each new name stands for.
 
     The whole script has one short name for a long one, and no two share theirs, so
@@ -265,29 +278,33 @@ def short_names(code: str, most: int, keep: Iterable[str] = (),
 
     A global in `own` gets `_` and at most `most - 1` letters of what follows `Civvis`.
     Civ VI has no global like that, and a local variable never takes a name in use.
+    A field in `own_fields` gets one of the same kind, wherever a table has it.
     """
     script = _Reader(code)
     uses = collections.Counter(name for _, name in script.locals)
     stays = {name for name in uses if len(name) <= most} | script.globals | set(keep)
-    taken, new = stays | _KEYWORDS, {}
+    taken, new = stays | _KEYWORDS | {name for _, name in script.fields}, {}
     for name, _ in sorted(uses.items(), key=lambda use: (-use[1], use[0])):
         if name not in stays:
             new[name] = next(short for short in _shorter(name, most) if short not in taken)
             taken.add(new[name])
-    places, wanted = script.locals, set(own) - set(keep)
-    uses = collections.Counter(name for _, name in script.shared if name in wanted)
-    for name, _ in sorted(uses.items(), key=lambda use: (-use[1], use[0])):
-        if len(name) > most:
+    changes = [(start, name, new[name]) for start, name in script.locals if name in new]
+    names = {short: name for name, short in new.items()}
+    for places, others, ours in ((script.shared, script.locals, own), (script.fields, [], own_fields)):
+        wanted, new = set(ours) - set(keep), {}
+        uses = collections.Counter(name for _, name in places if name in wanted and len(name) > most)
+        for name, _ in sorted(uses.items(), key=lambda use: (-use[1], use[0])):
             short = _shorter(name.removeprefix("Civvis") or name, most - 1)
             new[name] = next("_" + rest for rest in short if "_" + rest not in taken)
             taken.add(new[name])
-    if uses:
-        places = sorted(places + [place for place in script.shared if place[1] in uses])
+        # A local variable that shares a global's name keeps sharing it.
+        changes += [(start, name, new[name]) for start, name in places + others if name in new]
+        names.update({short: name for name, short in new.items()})
     parts, end = [], 0
-    for start, name in places:
-        parts += [code[end:start], new.get(name, name)]
+    for start, name, short in sorted(changes):
+        parts += [code[end:start], short]
         end = start + len(name)
-    return "".join(parts) + code[end:], {short: name for name, short in new.items()}
+    return "".join(parts) + code[end:], names
 
 
 def main(asked: list[str]) -> int:

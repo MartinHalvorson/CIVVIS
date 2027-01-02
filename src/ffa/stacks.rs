@@ -180,7 +180,7 @@ fn plan(v: &Game, pid: usize, group: &[u32]) -> Option<Vec<Action>> {
 
 // None means the player started with no visible obligation. False means
 // the group could not clear and the rest of this turn must be withheld.
-pub(super) fn separate(g: &mut Game, pid: usize) -> Option<bool> {
+pub fn separate(g: &mut Game, pid: usize) -> Option<bool> {
     let mut groups = crowded(g, pid);
     if groups.is_empty() {
         return None;
@@ -206,12 +206,12 @@ pub(super) fn separate(g: &mut Game, pid: usize) -> Option<bool> {
 // The caller wraps every major before its first planning or defense order.
 // The host checks the committed prefix only after the whole cycle. No
 // receipt returns to a controller.
-pub(super) struct First {
+pub struct First {
     pub inner: Box<dyn civvis::ai::Ai + Send>,
     pub reports: std::sync::mpsc::Sender<Receipt>,
 }
 
-pub(super) struct Receipt {
+pub struct Receipt {
     turn: u32,
     seat: usize,
     clear: bool,
@@ -221,6 +221,18 @@ pub(super) struct Receipt {
 impl civvis::ai::Ai for First {
     fn uses_player_observation(&self) -> bool {
         self.inner.uses_player_observation()
+    }
+
+    fn set_fog_honest(&mut self, on: bool) {
+        self.inner.set_fog_honest(on);
+    }
+
+    fn kept_yields_mode(&self) -> civvis::ai::player::ViewYields {
+        self.inner.kept_yields_mode()
+    }
+
+    fn attach_journal(&mut self, journal: civvis::reasoning::Journal) {
+        self.inner.attach_journal(journal);
     }
 
     fn take_turn(&mut self, g: &mut Game, seat: usize) {

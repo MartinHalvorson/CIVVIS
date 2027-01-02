@@ -200,6 +200,11 @@ do
         -- larger array only once every word in front of the edge has a value, and a
         -- copy of absent words leaves some without anywhere. So give those one, let a
         -- scheduler choose the moment, and have Lua do it then.
+        -- M.exact fills every word. Until the first crossing even unpack
+        -- can only copy present words. Later it can copy a sparse zero as
+        -- nil, so materialize the used words again at the next crossing.
+        local used, dense = old*page, 0
+        if m.room and not m.edge and used<=m.room then dense = m.room end
         while m.yield do
             local edge = m.edge or m.room
             if not edge then
@@ -208,10 +213,18 @@ do
             end
             if (old+n)*page<=edge then break end
             for i=0,edge-1,1024 do
-                -- Past the end of the memory an absent word reads as nil.
-                for j=i,i+1023 do if (m[j] or 0)==0 then m[j]=0 end end
+                if i>=dense then
+                    if i<used then
+                        -- __index reads an absent word within the limit as zero.
+                        for j=i,i+1023 do m[j]=m[j] end
+                    else
+                        for j=i,i+1023 do m[j]=0 end
+                    end
+                end
+                -- Keep the same checkpoint budget for Faster CIVVIS turns.
                 M.step(m,1024)
             end
+            dense = edge
             local wide = page
             while wide<=edge do wide = 2*wide end
             m.edge = wide
@@ -222,7 +235,7 @@ do
         -- Later pages stay absent, so writes have room before Lua doubles
         -- the array at 256 pages. A table made to measure has its zeros.
         if not m.room and old+n<=192 then
-            for i=old*16384,(old+n)*16384-1 do m[i]=0 end
+            for i=math.max(used,dense),(old+n)*page-1 do m[i]=0 end
         end
         m.size, m.limit = old+n, (old+n)*65536
         return old
