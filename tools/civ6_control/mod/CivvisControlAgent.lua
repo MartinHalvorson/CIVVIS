@@ -33099,7 +33099,8 @@ local function orderGreatPerson(player, unit, id, turn, supportAllowed, controll
 	-- The order pass already sent this creator on its way. Repeating the
 	-- walk can also replace it with a different highlight. A refused walk
 	-- leaves no departure, so the fallback below can try another slot.
-	if CivvisGreatWorks.CLASS_OBJECTS[class] and CivvisQueue.departing[id] then
+	local queued = CivvisQueue.pending[id];
+	if CivvisGreatWorks.CLASS_OBJECTS[class] and (CivvisQueue.departing[id] or queued and queued.departure_wait) then
 		gpPending[id] = nil;
 		return "moving";
 	end
@@ -40601,7 +40602,13 @@ local function applyOrders(player, pid, turn, rows)
 			if acted == nil then return; end
 			gpHandled[id] = true;
 			if acted == "activated" then gpActivated = gpActivated + 1;
-			elseif acted == "moving" then gpMoving = gpMoving + 1;
+			elseif acted == "moving" then
+				gpMoving = gpMoving + 1;
+				-- It is on its way to where it is used. The step that still waits for the
+				-- unit ahead to leave would call it back (turn 147: seven plots gone, to
+				-- (45,13), and then asked to step to (50,22)).
+				local step = gpPending[id] and CivvisQueue.pending[id];
+				if step and step.departure_wait then CivvisQueue.refuseRest(id, step, "queue_great_person_walks"); end
 			elseif acted == "retired" then gpRetired = gpRetired + 1;
 			else gpIdle = gpIdle + 1; end
 		end);
