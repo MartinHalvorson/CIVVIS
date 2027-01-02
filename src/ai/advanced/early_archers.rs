@@ -256,7 +256,17 @@ impl AdvancedAi {
         let no_barbs_threat = !waiting_on_astrology
             && (g.at_war_with_a_major(pid) || g.turn >= g.standard_duration(24))
             && self.no_barbarians_threatened_for_archery(g, pid);
-        (raider || camp || waiting || no_barbs_threat).then_some(node)
+        // Nicomedia saw an Indonesian column on turn 25, yet Pottery
+        // and Irrigation took both slots before the first Archer unlock.
+        let invasion = || {
+            !waiting_on_astrology
+                && cities.iter().any(|&cid| {
+                    g.players
+                        .iter()
+                        .any(|rival| self.opening_invasion_at(g, pid, cid, rival.id))
+                })
+        };
+        (raider || camp || waiting || no_barbs_threat || invasion()).then_some(node)
     }
 
     /// `early-archers`: what `tech` is worth in `tech_value` for leading to
