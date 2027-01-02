@@ -21,4 +21,5 @@ science-seat-races-the-congress
 science-threat-denial
 settle-sooner
 spies-take-machiavellianism
+timed-turn-orders
 trade-production-to-launch
