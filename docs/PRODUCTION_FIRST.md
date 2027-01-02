@@ -369,7 +369,7 @@ least 1.64 standard errors higher. An earlier test of 720 games gave +0.54 (z +1
 the same reading and was turned down by a condition on Production, which falls: on turn
 125 from 401 a seat to 355 there, for 219 Science against 178. Turn 50 was no better.
 
-### A race from turn 1 at the table of ten (2027-01-01, off by default)
+### A race from turn 1 at the table of ten (2027-01-01, on in the filmed games)
 
 Every seat of the default genome plays this opening, and `adaptive-early-victory` names
 its victory on turn 1. HammerTime named none until turn 75, and until then each rule that
@@ -405,6 +405,14 @@ seats together the gain is not proven (+2.4 ± 1.9 games of 100 over all 720 map
 same race with the industry kept to turn 120 gained less (chance +0.27 ± 0.27). The older
 finding below, Science from turn 1 winning 108 of 192 games against the turn-120 switch,
 points the same way.
+
+On film the lack of a victory had a second cost. In both Series 5 games HammerTime played
+(Games 14 and 16) its plan from turn 21 on was Religion ("a Prophet is a finite race worth
+entering now"), and it built a Holy Site it never used. None of 34 other filmed seats with a
+victory of their own other than Religion did that.
+
+The rule is on through `deploy/large-table-force-on.txt`. In `rhai-5-live-whole` and
+`rhai-5-live-science` it changes nothing (6 maps each): they have Barbarians.
 
 ## At Deity, with a victory assigned (2026-12-23)
 
