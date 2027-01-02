@@ -108,12 +108,35 @@
 //! *It lands early where the hold buys nothing* (2026-12-27). Against stronger
 //! rivals the wait is not free. Both Statues ever held in a filmed Hot Seat
 //! game went to a rival: held from t157 on 4 points, gone at t160; held from
-//! t160 on 10 points, gone at t184. The second seat stood on 16 at the t202
-//! session, where the Statue was the win. The hold protects two points, in one
-//! session, from a vote that comes at fifteen or more. So a finisher also
-//! lands when the board would still show fewer than
-//! [`LESSER_WONDER_FROM_POINTS`], and when the next regular session is more
-//! than [`DIPLO_FINISHER_SESSION_NEAR`] turns off.
+//! t160 on 10 points, gone at t184. So a finisher lands at once when the board
+//! would still show fewer than [`LESSER_WONDER_FROM_POINTS`] with its points.
+//!
+//! *It waits for the session however far off that is* (2027-01-02). The rule
+//! of 2026-12-27 also landed a finisher when the next regular session was more
+//! than ten turns off at Standard's pace, and priced the vote at two points.
+//! It costs four, in that session and in each one after it. In 150 live games
+//! of the week to 2027-01-02 with Diplomatic Victory on, stock rivals voted as
+//! a bloc against 2 of 51 seats that entered a World Leader session on 11-14
+//! points, and 40 of them gained five. On 15-18 points the bloc voted against
+//! 57 of 65, which gained one; 6 gained five. (A session that wins the game
+//! leaves no result in the log: those are counted from the jump in points.)
+//! Thirteen of the 73 Statues built in those games landed on 11-13 points
+//! before a session. `civvis-t11-20261231T134622Z` (Deity, Scythia) went from
+//! 11 to 15 with its Statue at t120, gained one point at each of the sessions
+//! of t137 and t157, and lost to a Science victory at t194 on nineteen. Held,
+//! the Statue would have made twenty the turn after the first of them. Three of
+//! the thirteen were lost, and eight of the ten won came nineteen turns or more
+//! after that first session.
+//!
+//! A rival that takes the wonder meanwhile costs little there: landed early,
+//! its four points and the one the session still pays leave the seat where
+//! the session's five leave it without the wonder. On fifteen points or more
+//! the bloc votes whatever the Statue does, so there it lands at once.
+//!
+//! RHAI's rivals vote one by one, so the trap is not theirs: from 15-19 points
+//! 20 of 24 such seats won in the session itself, and an early Statue serves as
+//! well as a held one. It was open to a seat in 2 of that week's 25 Deity games
+//! against RHAI, so the rule does not tell the two fields apart.
 //!
 //! **`religion-seat-claims-the-mahabodhi`** (2026-12-07): a seat aiming at a
 //! Religious victory claims the Mahabodhi Temple, and only it unless
@@ -199,12 +222,6 @@ pub(super) const DIPLO_FINISHER_HOLD_TURNS: f64 = 1.0;
 /// on Online, and a wider window would put the points on the board for the
 /// session that votes them away.
 pub(super) const DIPLO_FINISHER_LAST_TURNS: f64 = 3.0;
-
-/// `diplo-seat-statue-is-the-finisher`: with the next regular session this
-/// many turns off or fewer (at Standard's pace) a finisher waits for it. Any
-/// longer and a rival may complete the wonder first, which costs all four of
-/// its points where the session costs two.
-pub(super) const DIPLO_FINISHER_SESSION_NEAR: u32 = 10;
 
 /// `diplo-seat-statue-is-the-finisher`: a finisher past the 30-turn bar is
 /// started in a city only if it needs at most this many times the turns of
@@ -614,19 +631,10 @@ impl AdvancedAi {
             .min_by(f64::total_cmp)
     }
 
-    /// Turns until the next regular session: the last one's laws stand until
-    /// it, on a simulated board and on a live one. `None` with none in force.
-    fn turns_to_the_next_session(g: &Game) -> Option<u32> {
-        g.active_congress_effects
-            .iter()
-            .map(|law| law.expires.saturating_sub(1).saturating_sub(g.turn))
-            .max()
-    }
-
     /// Why a finisher worth `points` is completed now, if it is: our points
-    /// and its own make twenty, or are too few for rivals to vote away, or no
-    /// session is near enough to do it; or the game is about to end and the
-    /// points go on the last board (a rival's Exoplanet Expedition arrives, by the
+    /// and its own make twenty, or are too few for rivals to vote away, or ours
+    /// alone already draw that vote; or the game is about to end and the points
+    /// go on the last board (a rival's Exoplanet Expedition arrives, by the
     /// host's own reading of its trip where the board carries one, or the
     /// turn limit falls, within [`DIPLO_FINISHER_LAST_TURNS`]). `None` is the
     /// hold. See the module for what is not read here.
@@ -643,10 +651,8 @@ impl AdvancedAi {
         if have + points < LESSER_WONDER_FROM_POINTS as f64 {
             return Some("rivals leave a seat on so few points alone");
         }
-        if Self::turns_to_the_next_session(g)
-            .is_some_and(|turns| turns > g.standard_duration(DIPLO_FINISHER_SESSION_NEAR))
-        {
-            return Some("no session is near, and a rival may complete it first");
+        if have >= LESSER_WONDER_FROM_POINTS as f64 {
+            return Some("rivals vote against the seat with or without it");
         }
         if g.turn_limit()
             .is_some_and(|limit| limit.saturating_sub(g.turn) as f64 <= DIPLO_FINISHER_LAST_TURNS)
