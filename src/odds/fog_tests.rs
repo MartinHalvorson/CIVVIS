@@ -114,7 +114,13 @@ fn host_rebuild_keeps_an_entirely_unlocated_empire_in_the_odds() {
     assert!(game.player_city_ids(1).is_empty());
     assert!(game.player_unit_ids(1).is_empty());
     assert!(game.unseen_city_owners.contains(&1));
-    assert_eq!(city_count(&game, 1), 6);
+    assert_eq!(
+        game.observed_public_empire_stats
+            .get(&1)
+            .and_then(|s| s.city_count),
+        None
+    );
+    assert_eq!(city_count(&game, 1), 1);
     let odds = table(&game, flat);
     assert!(
         odds[&1].now > 0.5,
