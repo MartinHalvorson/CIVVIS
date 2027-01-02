@@ -2238,7 +2238,7 @@ local opening = false;
 -- ★ A RIVAL'S OFFER HOLDS CIV VI'S NOTICES BACK while it is on the screen
 -- (DiplomacyActionView.lua:2116). A turn that ends then ("Auto End Turn" does it) has the
 -- first rival's open before any notice of the end, and each old notice that comes late
--- takes the mark off once more: Civ VI's own AI played turn 90 in 4 of 14 games from one
+-- takes the mark off once more: Civ VI's own AI played turn 90 in 4 of 11 games from one
 -- save (2027-01-02). So the first rival stays marked from such a talk until its screen has
 -- been gone for half a second. Nobody can deal with it there: the screen shows the rival
 -- that spoke, and closes after its talk (DiplomacyActionView.lua:2496).
