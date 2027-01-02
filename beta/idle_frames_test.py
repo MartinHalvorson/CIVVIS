@@ -69,6 +69,7 @@ class FinishedMovesGo(unittest.TestCase):
             f"const anim = {{moves: new Map(Object.entries({json.dumps(moves)}))}};\n"
             "const seen = [];\n"
             "let animTick = function (now) { seen.push([now, [...anim.moves.keys()].sort()]); };\n"
+            + cut("app.js", "const walkIsOver = ", "\n") + "\n"
         )
         return node(stand_in + moves_section() + f"\nanimTick({now});\nconsole.log(JSON.stringify(seen));\n")
 
