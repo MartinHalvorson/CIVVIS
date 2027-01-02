@@ -7420,6 +7420,41 @@ CivvisK.DEDICATION_ORDER = {
 	"COMMEMORATION_CULTURAL",
 };
 
+-- ★ OUTSIDE A GOLDEN AGE THE DEDICATION IS ITS QUEST. The `GA_` grants above
+-- apply only in a Golden Age; in a Normal or Dark age the choice grants an
+-- era-score quest instead, and the quest the seat can actually score is
+-- SCIENTIFIC's (Free Inquiry: +1 era score per Eureka). Measured on nine
+-- live King runs: the seat earned 3–12 Eurekas per Classical era against
+-- 1–4 specialty districts, took INFRASTRUCTURE every time, and fell into 15
+-- Dark Ages, ten of them by five points or fewer. In a Golden Age the
+-- expansion grants are real and the order above stands.
+function CivvisK.dedicationOrder(pid)
+	local golden = CivvisK.readEra(function()
+		return Game.GetEras():HasGoldenAge(pid) or Game.GetEras():HasHeroicGoldenAge(pid);
+	end, false);
+	if golden then return CivvisK.DEDICATION_ORDER; end
+	local order = { "COMMEMORATION_SCIENTIFIC" };
+	for _, name in ipairs(CivvisK.DEDICATION_ORDER) do
+		if name ~= "COMMEMORATION_SCIENTIFIC" then order[#order + 1] = name; end
+	end
+	return order;
+end
+-- As many of those on offer as the seat may choose, behind the era they are for:
+-- "2:,COMMEMORATION_A,COMMEMORATION_B,". Civ VI chooses for a rival in a Single Player
+-- game, by this (CivvisSolo.sql).
+function CivvisK.dedicationWish(pid)
+	local eras, offered, wish = Game.GetEras(), {}, {};
+	for _, choice in ipairs(eras:GetPlayerCommemorateChoices(pid)) do
+		local row = GameInfo.CommemorationTypes[choice];
+		if row then offered[row.CommemorationType] = true; end
+	end
+	local allowed = eras:GetPlayerNumAllowedCommemorations(pid);
+	for _, name in ipairs(CivvisK.dedicationOrder(pid)) do
+		if offered[name] and #wish < allowed then wish[#wish + 1] = name; end
+	end
+	return #wish > 0 and eras:GetCurrentEra() .. ":," .. table.concat(wish, ",") .. "," or nil;
+end
+
 local function chooseDedication(player, pid)
 	-- ⚠ GUARD THE ENUM MEMBERS FIRST. `params[nil] = x` throws "table index is
 	-- nil", and that is exactly how orderSettler silently stopped settling
@@ -7450,27 +7485,8 @@ local function chooseDedication(player, pid)
 	end
 	if #names == 0 then return nil; end
 
-	-- ★ OUTSIDE A GOLDEN AGE THE DEDICATION IS ITS QUEST. The `GA_` grants above
-	-- apply only in a Golden Age; in a Normal or Dark age the choice grants an
-	-- era-score quest instead, and the quest the seat can actually score is
-	-- SCIENTIFIC's (Free Inquiry: +1 era score per Eureka). Measured on nine
-	-- live King runs: the seat earned 3–12 Eurekas per Classical era against
-	-- 1–4 specialty districts, took INFRASTRUCTURE every time, and fell into 15
-	-- Dark Ages, ten of them by five points or fewer. In a Golden Age the
-	-- expansion grants are real and the order above stands.
-	local golden = CivvisK.readEra(function()
-		return Game.GetEras():HasGoldenAge(pid) or Game.GetEras():HasHeroicGoldenAge(pid);
-	end, false);
-	local order = CivvisK.DEDICATION_ORDER;
-	if not golden then
-		order = { "COMMEMORATION_SCIENTIFIC" };
-		for _, name in ipairs(CivvisK.DEDICATION_ORDER) do
-			if name ~= "COMMEMORATION_SCIENTIFIC" then order[#order + 1] = name; end
-		end
-	end
-
 	local taken = 0;
-	for _, preferred in ipairs(order) do
+	for _, preferred in ipairs(CivvisK.dedicationOrder(pid)) do
 		if taken >= allowed then break; end
 		local choice = offered[preferred];
 		if choice ~= nil then
@@ -26766,6 +26782,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		end
 		local eras = CivvisK.readEra(function() return Game.GetEras(); end);
 		if eras == nil then return false, "dedication_no_eras"; end
+		-- Civ VI has taken it for this rival already, as its plan wanted.
+		for _, active in ipairs(try(function() return eras:GetPlayerActiveCommemorations(pid); end) or {}) do
+			local row = GameInfo.CommemorationTypes[active];
+			if row and row.CommemorationType == verb then return true, verb; end
+		end
 		local allowed = tonumber(try(function()
 			return eras:GetPlayerNumAllowedCommemorations(pid);
 		end, 0)) or 0;
