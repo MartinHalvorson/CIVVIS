@@ -124,7 +124,7 @@ fn the_next_stage_waits_for_its_technology_and_a_spaceport() {
         project: Name::new("launch_moon_landing"),
     };
     let (mut game, id) = city_with("spaceport", vec![satellite.clone()]);
-    offer(&mut game, id, &[satellite.clone()]);
+    offer(&mut game, id, std::slice::from_ref(&satellite));
     game.players[0].techs.remove(&Name::new("satellites"));
     assert!(game.foresee_finished_build(0, id));
     assert!(!game.can_produce(0, id, &satellite));
