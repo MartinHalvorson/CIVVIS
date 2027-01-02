@@ -11,7 +11,8 @@
 //! - `exp_space`: Spaceports and space projects are built half as fast again.
 //! - `exp_late`: half as much Science again once Rocketry is known.
 //! - `exp_early`: half as much Science again from turn 40 until Rocketry is known.
-//! - `exp_amenities`: three Amenities more in every city from turn 40.
+//! - `exp_amenities`: three Amenities more in every city from turn 40
+//!   (`exp_amenities_1`, `exp_amenities_2`: one, two).
 //! - `exp_housing`: three Housing more in every city from turn 30.
 //! - `exp_colosseum`: nothing is given. The seat goes for the Colosseum early, as
 //!   `ai/advanced/league_colosseum.rs` has it do at a league table of ten.
@@ -31,7 +32,13 @@ impl Game {
     }
 
     pub(super) fn exp_gift_amenities(&self, pid: usize) -> i64 {
-        3 * i64::from(self.turn >= 40 && self.exp_has(pid, "exp_amenities"))
+        let given = [
+            (1, "exp_amenities_1"),
+            (2, "exp_amenities_2"),
+            (3, "exp_amenities"),
+        ];
+        let held = |(_, name): &&(i64, &str)| self.turn >= 40 && self.exp_has(pid, name);
+        given.iter().filter(held).map(|(more, _)| more).sum()
     }
 
     pub(super) fn exp_gift_housing(&self, pid: usize) -> f64 {

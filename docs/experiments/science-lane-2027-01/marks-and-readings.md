@@ -59,3 +59,25 @@ colo goes on to 500 new maps if it lands 2 turns sooner at Prince (z >= 2.5) and
 level (not below -2 of 100), or wins +5 of 100 (z >= 2) at either. If cfree itself is under +3 of 100 and under
 2 turns at both, the Colosseum is closed here whatever colo shows. Housing, early: under +3 and under 2 turns = closed.
 One look.
+
+## 2 READ (00:55Z, run 53212674798, 2,160 games). One look, by the marks
+| arm | Prince wins of 100 (200 maps, 83.5 without) | landing, both land | Deity, no bonus (240 maps, 1 win without) |
+|---|---|---|---|
+| Amenities +3 | +9.5 (z 3.5) | -15.8 turns (z -16) PASS | 4 wins; Rocketry -6.1 turns |
+| Colosseum given t60 | +3.5 (z 1.5) | -7.2 (z -8.7) | 0 wins |
+| early Colosseum RULE | -2.0 (z -0.7) | -0.7 (z -0.8) MISSED | 1 win |
+| Housing +3 | +1.0 | -3.7 (z -3.6) weak | |
+| early Science x1.5 | +1.0 | -4.8 (z -5.4) weak | |
+The rule is CLOSED in this seat: it stood at t83 in every Prince game, but cost Science on the way (-3.8 on t100).
+VALIDITY: the Deity seat without a bonus makes 12 / 51 Science at t50 / t100, the real one 13 / 52. This is the table
+for Deity. It wins 1 of 240 (real lane: 3 launches in 104). Rivals land at t169 (median); at that turn 47 of its 199
+Science losses had Rocketry, 13 the Moon, none the last ship.
+Real luxury asks (33 recorded games since 12-25, lux_asks.py, ask_times.py): 573 of 1,457 never answered, about 500 of them
+because the talk opened only after the end turn and was closed unasked. First of a turn heard ~80%, second 49%, third 21%.
+Later talks that are heard open within 0.5 s of the one before; the rest had ~3 s of free screen and did not open.
+
+## 3. SMALLER AMENITY GIFTS, AND EVERYTHING AT ONCE AT DEITY (written before play; price/, 3 runs, 640 games)
+Same maps as section 2, whose `off` rows are the baseline (nothing but the new names changed). Prince 200 maps:
+Amenities +1, +2. Deity without a bonus 240 maps: Amenities +3, Housing +3, Science x1.5 early and late together.
+Use: +1 and +2 say what more luxuries can be worth; no mark. Deity: under 60 wins of 240 with everything given,
+no rule for the economy can make Science the way to win at Deity, and the loop says so and works at Immortal and below.
