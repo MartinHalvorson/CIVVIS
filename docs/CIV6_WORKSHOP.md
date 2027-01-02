@@ -811,7 +811,7 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 21. Opponents use less memory in large games. Loading a save releases old planners and skips defeated opponents. Autosaves keep computer players in their own seats. Opponents defend exposed cities, repair Spaceports and try to disrupt rival launches. Your Elo accounts for the opponents in your game. Saves carry over."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 21. Opponents use less memory in large games. Loading a save releases old planners and skips defeated opponents. Autosaves keep computer players in their own seats. Opponents defend exposed cities, repair Spaceports and try to delay other space programs. Your Elo accounts for the opponents in your game. Saves carry over."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua

@@ -50,7 +50,7 @@ In Single Player and Hot Seat, hover over the portrait of a CIVVIS leader you’
 [/list]
 
 [h2]What changed in version 21[/h2]
-Opponents use less memory, especially in large games. Loading a save releases old planners and skips defeated opponents. Autosaves keep computer players in their own seats. Opponents defend exposed cities, repair Spaceports and try to disrupt rival launches. They also recover when World Congress forces a change of government. Your Elo uses the opponents in your game. Existing saves keep their opponents and settings.
+Opponents use less memory, especially in large games. Loading a save releases old planners and skips defeated opponents. Autosaves keep computer players in their own seats. Opponents defend exposed cities, repair Spaceports and try to delay other space programs. They also recover when World Congress forces a change of government. Your Elo uses the opponents in your game. Existing saves keep their opponents and settings.
 
 [url=https://civvis.ai/battle-civvis-ai-in-civ-6/]Setup guide and optional app[/url]  •  [url=https://civvis.ai/battle-civvis-ai-in-civ-6/#faq]FAQ[/url]  •  [url=https://civvis.ai/]Watch CIVVIS play[/url]  •  [url=https://civvis.ai/charts/elo-rankings/]Live Elo leaderboard[/url]  •  [url=https://civvis.ai/charts/win-analytics/]AI win rates[/url]
 
