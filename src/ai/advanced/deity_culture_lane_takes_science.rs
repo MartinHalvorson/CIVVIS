@@ -20,6 +20,13 @@
 //! with Barbarians, where another CIVVIS rival plays too (`docs/CIV6_WORKSHOP.md`,
 //! "At a large table CultureShock plays for Science").
 //!
+//! **In a league game it comes back** (2027-01-01, [`AdvancedAi::culture_waits_here`]).
+//! With the BBG rules and rivals who hold a bonus, a Culture seat at such a table plays
+//! for Science until [`CULTURE_FROM_ONLINE_TURN`] and for Culture from then on. By that
+//! turn the seat has the cities and the Campuses that pay for a late race, and hardly
+//! anything that brings Tourism can be built before it.
+//! `docs/eval/2027-01-01-culture-at-a-table-of-ten.md` has the games.
+//!
 //! A narrower rule, `culture-lane-hands-over-to-a-near-rival`, made the same
 //! change at every level when a rival's city stood within ten tiles of our
 //! capital in the opening. It left the code on 2026-12-24: no live list ever
@@ -30,6 +37,9 @@ use super::*;
 
 /// How many players make a table where the Culture lane is left at once.
 const LARGE_TABLE_PLAYERS: usize = 8;
+
+/// The Online turn from which a Culture seat at a large league table plays for Culture.
+const CULTURE_FROM_ONLINE_TURN: u32 = 60;
 
 impl AdvancedAi {
     /// Whether a Culture victory is out of reach here from the start: a
@@ -43,11 +53,42 @@ impl AdvancedAi {
                 .is_some_and(|rivals| rivals + 1 >= LARGE_TABLE_PLAYERS)
     }
 
+    /// Whether this is a table where a Culture seat plays for Science first and for
+    /// Culture later: a large one without Barbarians, under the BBG rules, whose rivals
+    /// hold a bonus.
+    pub(super) fn culture_waits_here(&self, g: &Game, pid: usize) -> bool {
+        g.base_ruleset.uses_bbg()
+            && self.large_no_barbarians_planning_game(g)
+            && !Self::on_level_terms(g)
+            && self.culture_is_hopeless_at_a_large_table(g, pid)
+    }
+
+    /// Whether [`CULTURE_FROM_ONLINE_TURN`] has come at this game's speed.
+    fn culture_turn_has_come(g: &Game) -> bool {
+        g.turn * crate::setup::GameSpeed::Online.cost_percent()
+            >= CULTURE_FROM_ONLINE_TURN * g.game_speed.cost_percent()
+    }
+
     /// See the module. Runs once a turn, before the turn reads its target.
     /// A no-op on any other target or without Science, and below Deity or with
     /// the gene off unless the table is large.
     pub(super) fn hand_over_the_deity_culture_lane(&mut self, g: &Game, pid: usize) {
         let at_deity = self.deity_culture_lane_takes_science && g.difficulty == "deity";
+        let waits_here = !at_deity && self.culture_waits_here(g, pid);
+        if waits_here && Self::culture_turn_has_come(g) {
+            if std::mem::take(&mut self.culture_waits)
+                && self.victory_target == Some(VictoryTarget::Science)
+                && g.victory_conditions.culture
+            {
+                think!(self.journal(), Strategy, Strategy,
+                       "Back to the Culture lane";
+                       "a large league table: Science first, Culture from Online turn \
+                        {CULTURE_FROM_ONLINE_TURN}; turn {}",
+                       g.turn);
+                self.retarget(VictoryTarget::Culture);
+            }
+            return;
+        }
         if self.victory_target != Some(VictoryTarget::Culture)
             || !(at_deity || self.culture_is_hopeless_at_a_large_table(g, pid))
             || !g
@@ -68,6 +109,7 @@ impl AdvancedAi {
                },
                g.turn);
         self.retarget(VictoryTarget::Science);
+        self.culture_waits = waits_here;
     }
 }
 

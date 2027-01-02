@@ -616,6 +616,58 @@ fn above_prince_prodmaxxer_turns_to_science_sooner() {
     assert_eq!(gene.victory_target, None);
 }
 
+/// At the filmed table of ten the gene names Science on turn 1 and leaves the
+/// industry its seventy-five turns. Without it, with Barbarians, on level terms and
+/// at a smaller table ProdMaxxer names nothing in its opening.
+#[test]
+fn prodmaxxer_races_for_science_from_turn_one_at_the_table_of_ten() {
+    let filmed = |barbarians: bool, rung: &str, turn: u32| {
+        let mut game = Game::new_full(10, 96, 60, 420_122, 250, 0, barbarians);
+        game.game_speed = crate::setup::GameSpeed::Online;
+        game.difficulty = rung.to_string();
+        game.turn = turn;
+        game.host_observed = std::sync::Arc::new([(0, 0)].into());
+        game
+    };
+    let named = |game: &Game, gene: bool| {
+        let mut ai = AdvancedAi::new();
+        ai.play_industry_first();
+        if gene {
+            ai.enable_industry_races_from_the_start();
+        }
+        ai.production_first_names_its_victory(game, 0);
+        ai
+    };
+    let first = filmed(false, "emperor", 1);
+    assert_eq!(named(&first, false).victory_target, None, "gene off");
+    let racer = named(&first, true);
+    assert_eq!(racer.victory_target, Some(VictoryTarget::Science));
+    for (turn, open) in [(1, true), (74, true), (75, false)] {
+        let game = filmed(false, "emperor", turn);
+        assert_eq!(racer.production_first_open(&game, 0), open, "turn {turn}");
+    }
+
+    let mut small = Game::new_full(6, 60, 40, 420_122, 250, 0, false);
+    small.game_speed = crate::setup::GameSpeed::Online;
+    small.difficulty = "emperor".to_string();
+    for (game, why) in [
+        (filmed(true, "emperor", 1), "Barbarians"),
+        (filmed(false, "prince", 1), "level terms"),
+        (small, "a smaller table"),
+    ] {
+        assert_eq!(named(&game, true).victory_target, None, "{why}");
+    }
+}
+
+/// The gene is off in both controllers until a list turns it on.
+#[test]
+fn industry_races_from_the_start_is_opt_in() {
+    crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
+        "industry-races-from-the-start",
+        |ai| ai.industry_races_from_the_start,
+    );
+}
+
 /// ProdMaxxer on `turn` of an Online duel at `rung`, once it has named a victory.
 fn maxxer_in_a_duel(g: &mut Game, turn: u32) -> AdvancedAi {
     g.turn = turn;

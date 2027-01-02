@@ -61,6 +61,8 @@ pub(super) fn open_the_turn(state: &mut StateSnapshot) {
 /// Returns those cities.
 fn foresee(board: &mut LiveMirror, state: &mut StateSnapshot) -> Vec<(i64, String)> {
     let mut foreseen = Vec::new();
+    // Stages of the space race: no other city of this seat can fly them again.
+    let mut flown = Vec::new();
     for city in &mut state.cities {
         if !(0.0..=1.0).contains(&city.production_turns) {
             continue;
@@ -68,10 +70,20 @@ fn foresee(board: &mut LiveMirror, state: &mut StateSnapshot) -> Vec<(i64, Strin
         let Some(done) = city.producing.clone() else {
             continue;
         };
-        let stands = (board.cid_of.get(&city.id))
-            .is_some_and(|&id| board.game.foresee_finished_build(0, id));
-        if !stands {
+        let Some(&id) = board.cid_of.get(&city.id) else {
             continue;
+        };
+        let once = match board.game.cities[&id].queue.first() {
+            Some(civvis::game::Item::Project { project }) => {
+                !board.game.rules.projects[project].repeatable
+            }
+            _ => false,
+        };
+        if !board.game.foresee_finished_build(0, id) {
+            continue;
+        }
+        if once {
+            flown.push(done.clone());
         }
         // As the host tells of a city without a build.
         (city.producing, city.producing_hash) = (None, Some(0));
@@ -85,6 +97,14 @@ fn foresee(board: &mut LiveMirror, state: &mut StateSnapshot) -> Vec<(i64, Strin
             city.buildings.push(done.clone());
         }
         foreseen.push((city.id, done));
+    }
+    for done in flown {
+        for menu in state.cities.iter_mut().flat_map(|city| &mut city.buildable) {
+            menu.retain(|row| row.t != done);
+        }
+        if let Some(projects) = &mut state.science_projects {
+            projects.push(done);
+        }
     }
     foreseen
 }
@@ -268,3 +288,7 @@ impl Session {
         self.before.is_some()
     }
 }
+
+#[cfg(test)]
+#[path = "ahead/tests.rs"]
+mod tests;

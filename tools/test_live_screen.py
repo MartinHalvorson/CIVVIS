@@ -98,6 +98,21 @@ class TheMenu(unittest.TestCase):
         first = list(screen.menu())[:screen.MAX_RULES]
         self.assertEqual(screen.deal(first), (first, {}))
 
+    def test_the_versioned_repo_slot_deals_four_orthogonal_rules_against_every_live_list(self):
+        text = screen.REPO_SLOT.read_text(encoding="utf-8")
+        self.assertTrue(text.endswith("\n"), "end deploy/live-screen-slot.txt with one newline")
+        line = text[:-1]
+        self.assertNotIn("\n", line)
+        self.assertFalse(re.search(r"\s", line), "whitespace drops the screen at the supervisor boundary")
+        raw_tags = line.split(",")
+        self.assertEqual(len(raw_tags), screen.MAX_RULES)
+        self.assertEqual(len(raw_tags), len(set(raw_tags)))
+        base = lane_force.parse((REPO / "deploy" / "live-force-on.txt").read_text(encoding="utf-8"))
+        self.assertEqual(screen.deal(raw_tags, with_=base), (raw_tags, {}))
+        for lane in lane_force.lane_files():
+            combined = [*base, *lane_force.read(lane)]
+            self.assertEqual(screen.deal(raw_tags, with_=combined), (raw_tags, {}), lane)
+
     def test_every_rule_on_the_menu_exists_in_genes_rs_with_zero_family_duplicates(self):
         import genes  # noqa: PLC0415
 
@@ -159,11 +174,13 @@ class TheMenu(unittest.TestCase):
 
 
 class TheHostCheck(unittest.TestCase):
-    def check(self, slot, forced="", environ=None):
+    def check(self, slot, forced="", environ=None, repo_slot=None):
         with tempfile.TemporaryDirectory() as directory:
-            paths = {name: Path(directory) / name for name in ("SLOT", "LOCAL_FORCE", "REPO_FORCE")}
+            paths = {name: Path(directory) / name for name in ("SLOT", "REPO_SLOT", "LOCAL_FORCE", "REPO_FORCE")}
             if slot is not None:
                 paths["SLOT"].write_text(slot)
+            if repo_slot is not None:
+                paths["REPO_SLOT"].write_text(repo_slot)
             paths["REPO_FORCE"].write_text(forced + "\n")
             out = io.StringIO()
             with mock.patch.multiple(screen, **paths), mock.patch.dict("os.environ", environ or {}, clear=True), \
@@ -174,16 +191,51 @@ class TheHostCheck(unittest.TestCase):
     def test_the_check_fails_loudly_on_every_way_a_slot_goes_idle(self):
         first, second = list(screen.menu())[:2]
         self.assertEqual(self.check(f"{first},{second}\n"), (0, f"dealt: {first}\ndealt: {second}\n"))
-        for slot, forced, environ, said in (
-                (f"{first},{second}", f"x,{second}", {}, f"{second} is dealt to no game: it is on this host's force"),
-                (None, "", {}, "names no rule"), ("", "", {}, "names no rule"),
-                (f"{first}, {second}", "", {}, "holds a space"),
-                (first, "", {"CIVVIS_SCREEN_GENE": second}, "different rules")):
-            with self.subTest(slot=slot, forced=forced):
-                code, out = self.check(slot, forced, environ)
+        for slot, repo_slot, forced, environ, said in (
+                (f"{first},{second}", None, f"x,{second}", {}, f"{second} is dealt to no game: it is on this host's force"),
+                (None, None, "", {}, "names no rule"),
+                ("", "", "", {}, "names no rule"),
+                (None, f"{first}, {second}", "", {}, "holds a space"),
+                (f"{first}, {second}", f"{first},{second}\n", "", {}, "holds a space"),
+                (first, f"{first},{second}\n", "", {"CIVVIS_SCREEN_GENE": second}, "different rules")):
+            with self.subTest(slot=slot, repo_slot=repo_slot, forced=forced):
+                code, out = self.check(slot, forced, environ, repo_slot=repo_slot)
                 self.assertEqual(code, 1)
                 self.assertIn("LIVE SCREEN SLOT IDLE", out)
                 self.assertIn(said, out)
+
+    def test_repo_slot_fallback_and_override_precedence(self):
+        first, second, third = list(screen.menu())[:3]
+        expected_two = f"dealt: {first}\ndealt: {second}\n"
+        # Missing or empty local slot falls back to repo_slot.
+        self.assertEqual(self.check(None, repo_slot=f"{first},{second}\n"), (0, expected_two))
+        self.assertEqual(self.check("", repo_slot=f"{first},{second}\n"), (0, expected_two))
+        self.assertEqual(self.check("\n", repo_slot=f"{first},{second}\n"), (0, expected_two))
+        # Non-empty local slot overrides repo_slot.
+        self.assertEqual(self.check(f"{third}\n", repo_slot=f"{first},{second}\n"), (0, f"dealt: {third}\n"))
+        # CIVVIS_SCREEN_GENE overrides repo_slot without conflict when local slot is absent or empty.
+        self.assertEqual(
+            self.check(None, environ={"CIVVIS_SCREEN_GENE": third}, repo_slot=f"{first},{second}\n"),
+            (0, f"dealt: {third}\n"),
+        )
+        self.assertEqual(
+            self.check("", environ={"CIVVIS_SCREEN_GENE": third}, repo_slot=f"{first},{second}\n"),
+            (0, f"dealt: {third}\n"),
+        )
+        # Real repository REPO_SLOT + REPO_FORCE deal 4/4 rules on a host with no local override files.
+        with tempfile.TemporaryDirectory() as directory:
+            missing_slot = Path(directory) / "no-local-slot"
+            missing_local_force = Path(directory) / "no-local-force"
+            out = io.StringIO()
+            with (
+                mock.patch.multiple(screen, SLOT=missing_slot, LOCAL_FORCE=missing_local_force),
+                mock.patch.dict("os.environ", {}, clear=True),
+                contextlib.redirect_stdout(out),
+            ):
+                code = screen.main(["check"])
+            self.assertEqual(code, 0, out.getvalue())
+            expected_tags = screen.split(screen.REPO_SLOT.read_text(encoding="utf-8").strip())
+            self.assertEqual(out.getvalue().splitlines(), [f"dealt: {tag}" for tag in expected_tags])
 
 
 def game(tag, won, arms, level="deity", **marks):
@@ -639,6 +691,130 @@ class HealthAndRefillGuard(unittest.TestCase):
             self.assertIn("ask-friends", plan["after"])
             self.assertEqual(len(plan["after"]), 4)
             self.assertEqual(plan["after"], ["ask-friends", "sell-iron", "march", "gifts"])
+
+    def test_health_and_inline_summary_fall_back_to_repo_slot_and_preserve_explicit_slot_contract(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            missing_slot = root / "missing-slot"
+            empty_slot = root / "empty-slot"
+            local_slot = root / "local-slot"
+            repo_slot = root / "repo-slot.txt"
+            local_force = root / "local-force"
+            repo_force = root / "repo-force.txt"
+            menu_file = root / "menu.txt"
+
+            empty_slot.write_text("\n", encoding="utf-8")
+            local_slot.write_text("ask-friends\n", encoding="utf-8")
+            repo_slot.write_text("walls-first,ask-friends,sell-iron,march\n", encoding="utf-8")
+            repo_force.write_text("", encoding="utf-8")
+            menu_file.write_text(
+                "walls-first = city production\n"
+                "ask-friends = diplomacy\n"
+                "sell-iron = trade deals\n"
+                "march = army orders\n"
+                "gifts = gold purchases\n",
+                encoding="utf-8",
+            )
+
+            # 1. Default host resolution (slot_path=None) falls back to REPO_SLOT and records REPO_SLOT as slot.path.
+            with mock.patch.multiple(screen, SLOT=missing_slot, REPO_SLOT=repo_slot):
+                rep_default = screen.health(
+                    local_force_path=local_force,
+                    repo_force_path=repo_force,
+                    menu_path=menu_file,
+                    environ={},
+                    live_arm=seatable,
+                )
+            self.assertEqual(rep_default["status"], "healthy")
+            self.assertEqual(rep_default["exit_code"], 0)
+            self.assertEqual(rep_default["slot"]["path"], str(repo_slot))
+            self.assertEqual(rep_default["slot"]["dealt"], ["walls-first", "ask-friends", "sell-iron", "march"])
+            self.assertEqual(rep_default["slot"]["open_slots"], 0)
+
+            # 2. Explicit empty slot_path WITH repo_slot_path falls back to repo_slot_path.
+            rep_fallback = screen.health(
+                slot_path=empty_slot,
+                repo_slot_path=repo_slot,
+                local_force_path=local_force,
+                repo_force_path=repo_force,
+                menu_path=menu_file,
+                environ={},
+                live_arm=seatable,
+            )
+            self.assertEqual(rep_fallback["status"], "healthy")
+            self.assertEqual(rep_fallback["slot"]["path"], str(repo_slot))
+            self.assertEqual(rep_fallback["slot"]["active_count"], 4)
+
+            # 3. Non-empty local slot_path overrides repo_slot_path and records local_slot as slot.path.
+            rep_local = screen.health(
+                slot_path=local_slot,
+                repo_slot_path=repo_slot,
+                local_force_path=local_force,
+                repo_force_path=repo_force,
+                menu_path=menu_file,
+                environ={},
+                live_arm=seatable,
+            )
+            self.assertEqual(rep_local["status"], "underfilled")
+            self.assertEqual(rep_local["slot"]["path"], str(local_slot))
+            self.assertEqual(rep_local["slot"]["dealt"], ["ask-friends"])
+
+            # 4. CIVVIS_SCREEN_GENE overrides repo_slot_path and keeps resolved_slot as slot.path.
+            rep_env = screen.health(
+                slot_path=empty_slot,
+                repo_slot_path=repo_slot,
+                local_force_path=local_force,
+                repo_force_path=repo_force,
+                menu_path=menu_file,
+                environ={"CIVVIS_SCREEN_GENE": "gifts"},
+                live_arm=seatable,
+            )
+            self.assertEqual(rep_env["slot"]["path"], str(empty_slot))
+            self.assertEqual(rep_env["slot"]["dealt"], ["gifts"])
+
+            # 5. Missing repo_slot_path keeps resolved_slot as slot.path and reports idle.
+            rep_missing_repo = screen.health(
+                slot_path=missing_slot,
+                repo_slot_path=root / "no-repo-slot.txt",
+                local_force_path=local_force,
+                repo_force_path=repo_force,
+                menu_path=menu_file,
+                environ={},
+                live_arm=seatable,
+            )
+            self.assertEqual(rep_missing_repo["status"], "idle")
+            self.assertEqual(rep_missing_repo["slot"]["path"], str(missing_slot))
+
+            # 6. Explicit empty slot_path WITHOUT repo_slot_path preserves isolated idle behavior.
+            rep_isolated = screen.health(
+                slot_path=empty_slot,
+                local_force_path=local_force,
+                repo_force_path=repo_force,
+                menu_path=menu_file,
+                environ={},
+                live_arm=seatable,
+            )
+            self.assertEqual(rep_isolated["status"], "idle")
+            self.assertEqual(rep_isolated["slot"]["path"], str(empty_slot))
+            self.assertEqual(rep_isolated["slot"]["dealt"], [])
+
+            # 7. inline_health_summary forwards repo_slot_path to both health and forced-tag resolution.
+            repo_force.write_text("walls-first\n", encoding="utf-8")
+            inline = screen.inline_health_summary(
+                slot_path=missing_slot,
+                repo_slot_path=repo_slot,
+                local_force_path=local_force,
+                repo_force_path=repo_force,
+                menu_path=menu_file,
+                scoreboard_path=root / "no-sb.json",
+                hold_path=root / "no-hold.json",
+                environ={},
+                live_arm=seatable,
+            )
+            self.assertEqual(inline["occupancy"], "3/4")
+            self.assertEqual(inline["dealt"], ["ask-friends", "sell-iron", "march"])
+            self.assertNotIn("walls-first", inline["ready_candidates"])
+            self.assertIn("gifts", inline["ready_candidates"])
 
 
 if __name__ == "__main__":

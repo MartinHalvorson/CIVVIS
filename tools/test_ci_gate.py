@@ -1983,7 +1983,7 @@ class OneBuildForTheSmallerTests(unittest.TestCase):
         tools = re.findall(r"--bin (\w+)", steps[self.TOOLS][1])
         # A tool's tests leave the gate by changing this line, not by a slip
         # of the workflow's.
-        self.assertEqual(tools, ["gene_screen", "live_divergence", "victory_eval", "science_race"])
+        self.assertEqual(tools, ["gene_screen", "live_divergence", "victory_eval", "science_race", "audit"])
         for name in tools:
             with self.subTest(tool=name):
                 self.assertEqual(crate.get(name), [FEATURE])

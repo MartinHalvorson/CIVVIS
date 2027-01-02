@@ -74,6 +74,13 @@ def tests_of(data: bytes) -> list[int]:
 class TheSplit(unittest.TestCase):
     """One text, cut into shares."""
 
+    def test_adjacent_markers_at_the_end_and_marker_text_in_other_lines(self):
+        data = b"// #[test]\n #[test] #[test]\r\nx#[test]\n\t#[test]\r\n#[test]"
+        off = b"// #[test]\n #[test] #[test]\r\nx#[test]\n\t#[cfg(any())]\r\n#[cfg(any())]"
+        self.assertEqual(share.test_count(data), 2)
+        self.assertEqual(share.switch_off(data, lambda _: False), (off, 2, 0))
+        self.assertEqual(share.switch_on(off), (data, 2))
+
     def test_every_test_is_kept_by_one_share_and_only_one(self):
         places = tests_of(SEVEN)
         self.assertEqual(len(places), 7)
@@ -530,6 +537,18 @@ class ARun(InATreeOfItsOwn):
         self.assertIn("::error::", done.stdout)
         failed = self.run_share("1/2", STAND_IN_REPORT="nothing", STAND_IN_RUN="7")
         self.assertEqual(failed.returncode, 7)
+
+    def test_plan_checks_the_same_bytes_it_rewrites_once_per_source(self):
+        originals = {}
+        sources = share.library_sources(self.tmp)
+        with mock.patch.object(Path, "read_bytes", autospec=True, side_effect=Path.read_bytes) as read:
+            applied = share.plan(self.tmp, share.a_share(1, 2), originals=originals)
+        self.assertEqual(read.call_args_list, [mock.call(path) for path in sources])
+        self.assertEqual(originals, {path: path.read_bytes() for path in sources})
+        self.assertTrue(applied.files)
+        for path, (before, after, *_) in applied.files.items():
+            self.assertEqual(before, originals[path])
+            self.assertEqual(share.switch_on(after)[0], before)
 
     def test_a_tree_that_is_already_a_share_is_refused_untouched(self):
         path = self.tmp / "src" / "ai" / "mod.rs"
@@ -1019,6 +1038,42 @@ class TheTestsOfWhatChanged(InATreeOfItsOwn):
         state.write_text(baseline.replace("    pub name: String,\n", ""))
         self.git("add", "src/mirror/state.rs")
         self.assertEqual(self.built(), 2)
+
+    def test_a_changed_field_reaches_a_constructor_in_a_small_nested_test_module(self):
+        self.git("checkout", "-q", "main")
+        folder = self.tmp / "src" / "mirror"
+        state = folder.with_suffix(".rs")
+        old = "struct Log<'a> {\n    path: &'a str,\n    open: Option<Metadata>,\n}\n"
+        old += MANY.decode()
+        state.write_text(old)
+        # The entire module is too large to build beside mirror.rs.
+        # Only the small fixture that uses both Log and its field is relevant.
+        reads = b"let mut log = crate::mirror::Log::new(path);\nlog.open = None;\n"
+        for name, code, size in [
+            ("capture", reads, 2),
+            ("large", reads, 101),
+            ("other_type", reads.replace(b"Log::", b"OtherLog::"), 3),
+            ("other_field", reads.replace(b".open", b".opened"), 4),
+        ]:
+            tests = folder / name / "tests.rs"
+            tests.parent.mkdir(parents=True)
+            tests.write_bytes(code + MANY * size)
+        (folder / "literal_tests.rs").write_bytes(b"Log { path, open: None };\n" + MANY)
+        (self.tmp / "src" / "game" / "log_tests.rs").write_bytes(reads + MANY)
+        army = self.tmp / "src" / "game" / "army.rs"
+        army.write_text("struct Army {\n    members: u32,\n}\n")
+        self.git("add", "src")
+        self.git("commit", "-qm", "a log shared with nested test modules")
+        self.git("checkout", "-q", "-B", "work")
+        state.write_text(old.replace("Metadata", "Version"))
+        self.assertEqual(self.built(), 4)
+        self.assertIn("src/mirror/capture/tests.rs", self.changed().stdout)
+
+        # A second module brings its own three nearby tests, but its Army
+        # change must not pull in the unrelated log_tests.rs beside it.
+        army.write_text(army.read_text().replace("u32", "u64"))
+        self.assertEqual(self.built(), 7)
+        self.assertNotIn("src/game/log_tests.rs", self.changed().stdout)
 
     def test_changed_is_committed_or_staged_or_neither(self):
         self.edit("src/game/rules.rs")

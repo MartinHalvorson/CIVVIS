@@ -43,6 +43,23 @@ Steam Workshop subscription, with no external app required.
 | **Built-in tools, victory threat alerts & offline Your Elo** | **Independent AI bonuses (zero-bonus Prince to Deity+2)** |
 | ![Built-in tools, victory threat alerts, and offline Your Elo](workshop_gallery/05-in-game-tools-and-alerts.jpg) | ![Independent AI bonuses from zero-bonus Prince to Deity+2](workshop_gallery/06-independent-ai-bonuses.jpg) |
 
+### Version 21 in Single Player
+
+* Opponents use less memory. In one Large game on Windows with nine
+  opponents, total Lua memory at turn 100 fell from about 1,670 to 1,280 MB.
+  Results vary by game.
+* Loading a save releases old planners and skips defeated opponents.
+  Liberated opponents get their strategy back. Autosaves keep computer
+  players in their own seats.
+* Opponents defend exposed cities, repair Spaceports and try to disrupt
+  rival launches. Idle soldiers patrol less often. Opponents recheck plans
+  made during your turn before acting on them.
+* Opponents can choose a new government after a World Ideology vote.
+  Heroes stick to their assignments. Builders avoid unusable traps and
+  towers in Zombie Defense.
+* Your Elo uses the opponents in your game and updated ratings based on
+  recorded games. Existing saves keep their opponents and settings.
+
 ### Version 20 in Single Player
 
 * Opponents can start planning while you play. They wait until their turn to
@@ -206,6 +223,12 @@ for economic and military decisions. A domination rival with a strong
 army can go to war earlier. Uncheck **CIVVIS competition tactics**
 in **Single Player → Advanced Setup** for the civvis.ai settings.
 **Faster CIVVIS turns** works independently.
+
+**Turns getting slower in a long game?** Save, close Civ VI, start it again and
+load the save. On a computer with little memory Windows moves more and more of
+a long game to the disk, and a fresh start brings it back. On a laptop with
+4 GB, a Small map and five rivals, turns around turn 150 took 49 to 154 seconds.
+After the restart the next 13 took 29 to 43 seconds.
 
 If the interface flashing between rivals bothers you, check **Hide HUD
 between turns** in **Single Player → Advanced Setup** before starting a game.
@@ -794,7 +817,7 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 20. Opponents can plan while you play and act on their own turn. RunUpTheScore joins the lineup. MoonshotMaven is now MoonshotFactory. Quick Deals shows individual purchase prices. Your Elo accounts for CIVVIS opponents and approaching space expeditions. Saves carry over."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 21. Opponents use less memory in large games. Loading a save releases old planners and skips defeated opponents. Autosaves keep computer players in their own seats. Opponents defend exposed cities, repair Spaceports and try to delay other space programs. Your Elo accounts for the opponents in your game. Saves carry over."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
@@ -2148,10 +2171,17 @@ sooner: a notice tells them when a rival's religion has reached a third of the c
 thirds. A religion of their own, soldiers against Missionaries or a war hold it up, and
 Religious Victory can be switched off in Advanced Setup.
 
-**A conqueror that cannot finish turns to Science.** A SiegeTheDay rival that had taken one original
+**SiegeTheDay stays a conqueror.** Since 2027-01-01 it plays for Domination to the last turn of every
+game (the operator: "the purpose of siege the day is to conquer other civs. that is the end goal of
+this strategy"). Two rules below had it leave for another victory, at turn 75 with three players and at
+turn 100 with more. They now hold only for a Domination seat that is not SiegeTheDay. With them it won
+more often, so this rival now takes more cities and wins fewer games; [ELO.md](ELO.md) has the numbers
+from civvis.ai's own games. It was not played again with the mod's own players.
+
+**A conqueror that cannot finish turned to Science.** A SiegeTheDay rival that had taken one original
 capital stayed on conquest to the end of the game. It ended with more cities than anybody else and
 won the least: 7 of 217 seats in one survey, where the other strategies won 9% to 18%. Since
-2026-12-29 it counts at turn 100 of an Online game: if it still lacks three or more of the rivals'
+2026-12-29 such a seat counts at turn 100 of an Online game: if it still lacks three or more of the rivals'
 capitals, it plays for Science (`conquest_is_spent` in
 `src/ai/advanced/stalled_conquest_takes_science.rs`). This needs another CIVVIS rival in the game.
 
@@ -2171,15 +2201,17 @@ on the first 160 maps. SiegeTheDay won 16 instead of 7, but the person's stand-i
 77 (within chance), so live games keep their later clock.
 
 **It keeps the way free for a war it wants.** A friendship or an alliance bars a war for 21 turns of
-an Online game. Since 2026-12-31 SiegeTheDay works out when it wants to attack each player, and signs
-no pact that would still stand then, a person's offers included
-(`src/ai/advanced/friendship_waits_for_the_war.rs`; the numbers are in [ELO.md](ELO.md)). It does
-so only where it plays conquest to the end: where only Domination and Score are open, or while it
-holds another player's original capital. Otherwise it makes friends as before.
+an Online game. SiegeTheDay works out the earliest turn it could want to attack each player, and signs
+a pact only when that is sure to end first, a person's offers included
+(`src/ai/advanced/friendship_waits_for_the_war.rs`; the numbers are in [ELO.md](ELO.md)). Since
+2027-01-01 it does so in every game, and reckons with an army that grows fast. On civvis.ai it also
+counts the allies who would answer a war. The mod's export does not name the alliances between two
+other players, so in Civilization VI it still weighs the target alone.
 
-**With three players it leaves at turn 75.** There a SiegeTheDay rival that is at peace and has taken
-no city by turn 75 of an Online game now turns to Culture on Prince and below, and to Science above
-(2026-12-29, `conquest_among_several` in the same file). It never won one of the 54 seats it had in the
+**With three players it left at turn 75.** There a SiegeTheDay rival that is at peace and has taken
+no city by turn 75 of an Online game turned to Culture on Prince and below, and to Science above
+(2026-12-29 to 2027-01-01, `conquest_among_several` in
+`src/ai/advanced/stalled_conquest_takes_science.rs`). It never won one of the 54 seats it had in the
 first survey. On 320 new maps with three players, Religious Victory off, half on Deity and half on
 Prince:
 
@@ -2213,6 +2245,10 @@ Prince, each played with and without it, a strong stand-in for the person in eve
 On Prince the stand-in won 27 instead of 39 of 100 and on Deity 45 instead of 47. With every victory
 open LeapOfFaith decides most games as before (144 of 160, now 147), and the stand-in won 5 instead
 of 3, within chance. The price is variety: such a table has no Culture race.
+
+With the BBG rules, without Barbarians and with others who hold a bonus it goes back to Culture on
+turn 60 at Online speed (2027-01-01). At a table of ten it then won 22 of 240 games instead of 9, and
+the rest of the table lost nothing by it (`docs/eval/2027-01-01-culture-at-a-table-of-ten.md`).
 
 **With two to four players SwingVote plays for Culture.** The same rule turned round: with few others
 there are few to keep their visitors at home, and a Culture Victory comes before the World Congress is

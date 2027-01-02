@@ -238,32 +238,33 @@ fn at_the_table(g: &Game, table: &str) -> AdvancedAi {
     ai
 }
 
-/// Beside HolyRoller, SwingVote plays for Diplomacy from the first turn on and
-/// leaves it the Great Prophets.
+/// Even beside HolyRoller, SwingVote plays independently by default unless
+/// `table_has_one_faith` is explicitly enabled.
 #[test]
-fn a_rival_of_ours_that_plays_for_religion_is_the_only_founder() {
+fn a_rival_of_ours_that_plays_for_religion_does_not_collude_by_default() {
     const SWING: &str = "swing+diplomat-founds-for-the-mahabodhi:me";
     let mut g = board();
     g.host_observed = std::sync::Arc::new([(0, 0)].into());
     for turn in [1, 40, LOAN_LAST_TURN + 1] {
         g.turn = turn;
-        for table in ["tourist,holy,jack", "holy", "tourist,jack"] {
-            // The last table deals Religion to JackOfAllTrades.
+        let founds = turn <= LOAN_LAST_TURN;
+        let expected = if founds {
+            VictoryTarget::Religion
+        } else {
+            VictoryTarget::Diplomacy
+        };
+        for table in [
+            "tourist,holy,jack",
+            "holy",
+            "tourist,jack",
+            "tourist,siege",
+            "moonshot",
+            "tourist,jack:no-prophet",
+        ] {
             let ai = at_the_table(&g, &format!("{table},{SWING}"));
-            assert_eq!(
-                ai.victory_target,
-                Some(VictoryTarget::Diplomacy),
-                "{table}, turn {turn}"
-            );
-            assert!(ai.leaves_the_prophets(&g, 0), "{table}, turn {turn}");
-            assert!(!ai.diplomat_founding, "{table}, turn {turn}");
-        }
-        // Where none of them plays for Religion the rule is as it was.
-        for table in ["tourist,siege", "moonshot", "tourist,jack:no-prophet"] {
-            let ai = at_the_table(&g, &format!("{table},{SWING}"));
-            let founds = turn <= LOAN_LAST_TURN;
-            assert_eq!(ai.diplomat_founding, founds, "{table}, turn {turn}");
+            assert_eq!(ai.victory_target, Some(expected), "{table}, turn {turn}");
             assert!(!ai.leaves_the_prophets(&g, 0), "{table}, turn {turn}");
+            assert_eq!(ai.diplomat_founding, founds, "{table}, turn {turn}");
         }
     }
 }

@@ -73,8 +73,12 @@ check("the vote cap reads its setting", vote(RTYPE, targets, 0, 400, costs, nil,
     { WorldReligionCondemns = true, WorldReligionCondemnMaxVotes = 5 }, counts, false), nil)
 
 -- The ballot itself: a Science seat with no faith, 100 Favor, Orthodoxy leading.
-local function cityOf(rid)
-    return { GetReligion = function() return { GetMajorityReligion = function() return rid end } end }
+local function cityOf(rid, x, y)
+    return {
+        GetX = function() return x end,
+        GetY = function() return y end,
+        GetReligion = function() return { GetMajorityReligion = function() return rid end } end,
+    }
 end
 local function citiesOf(list)
     return { Members = function()
@@ -91,7 +95,7 @@ local bank = 100
 Players = {}
 for id, list in pairs(holdings) do
     local cities = {}
-    for _, rid in ipairs(list) do cities[#cities + 1] = cityOf(rid) end
+    for idx, rid in ipairs(list) do cities[#cities + 1] = cityOf(rid, id * 10 + idx, 1) end
     Players[id] = {
         GetCities = function() return citiesOf(cities) end,
         GetReligion = function() return { GetReligionTypeCreated = function()
@@ -104,6 +108,9 @@ for id, list in pairs(holdings) do
         GetStats = function() return { GetDiplomaticVictoryPoints = function() return 5 end } end,
     }
 end
+PlayersVisibility = setmetatable({}, { __index = function()
+    return { IsVisible = function() return true end, IsRevealed = function() return true end }
+end })
 PlayerManager = { GetAliveMajorIDs = function() return { 0, 1, 2 } end }
 local tick = upvalue(CivvisQueue.onUiPulse, "tick")
 local config = { Play = true, CivvisDecides = false, VictoryLane = "science" }

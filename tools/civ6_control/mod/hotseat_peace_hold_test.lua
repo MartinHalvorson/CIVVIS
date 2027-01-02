@@ -263,20 +263,19 @@ city(4, "Brisbane", 10, 10, { damage = 0, wall = 75, maxWall = 100 })
 unit(2, 1, 11, 10); unit(2, 1, 9, 10)
 check("walls three quarters gone with two soldiers does not hold", (peace(4)) ~= "peace_held_winning", true)
 
--- 8. A fellow CIVVIS seat: never held, that war only costs the shared result.
+-- 8. By default, another CIVVIS seat is held like any other rival; only when
+-- team mode (`HotseatSeatsNeverWar = true`) is opted in does it yield.
 reset()
 city(3, "Uppsala", 10, 10, { damage = 70, wall = 100, maxWall = 100 })
 unit(2, 1, 11, 10); unit(2, 2, 9, 12)
-check("a fellow seat is never held", hold(2, 3), nil)
-check("a fellow seat's peace reaches the arms", (peace(3)) ~= "peace_held_winning", true)
-
--- On the identical board in a free-for-all, protect the siege even against seat 3.
+check("independent by default: the besieger holds against a CIVVIS rival", (peace(3)), "peace_held_winning")
 reset()
 city(3, "Uppsala", 10, 10, { damage = 70, wall = 100, maxWall = 100 })
 unit(2, 1, 11, 10); unit(2, 2, 9, 12)
-CivvisControlConfig.HotseatFreeForAll = true
-check("the besieger holds against a CIVVIS rival", (peace(3)), "peace_held_winning")
-CivvisControlConfig.HotseatFreeForAll = nil
+CivvisControlConfig.HotseatSeatsNeverWar = true
+check("a protected teammate is never held", hold(2, 3), nil)
+check("a protected teammate's peace reaches the arms", (peace(3)) ~= "peace_held_winning", true)
+CivvisControlConfig.HotseatSeatsNeverWar = nil
 
 -- 9. Off the hotseat table, or switched off: nothing is read.
 reset()

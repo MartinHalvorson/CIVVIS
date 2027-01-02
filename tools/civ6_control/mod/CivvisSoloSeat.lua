@@ -577,16 +577,20 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- the game takes 55 to 117 a second, on a slow computer too. FORTIFY still goes out:
 	-- it is worth Strength.
 	--
-	-- Civ VI carries out one request a draw, so each costs a sixtieth of a second on most
-	-- displays. A quarter of all were `UNITCOMMAND_CANCEL`, two for a unit whose walk of
-	-- the turn before had not reached its end (turns 145 to 149, nine rivals, 2026-12-31:
-	-- 871 of 3,432). Any operation asked for takes that walk's place by itself:
-	-- without the cancels 459 of 462 such units moved as told, of those with no walk left
-	-- 543 of 550. A walk that nothing took the place of is cancelled behind the turn's
-	-- first orders. None of 58 such units had moved by then or later.
+	-- Every request costs 10 to 14 ms of the person's wait, 50 on a slow processor. A
+	-- quarter of all were `UNITCOMMAND_CANCEL`, for a unit with a walk still to go (turns
+	-- 145 to 149, nine rivals, 2026-12-31: 871 of 3,432). Any operation asked for takes
+	-- that walk's place by itself: without the cancels 459 of 462 such units moved as
+	-- told, of those with no walk left 543 of 550.
+	--
+	-- A walk that nothing takes the place of stays as well. Civ VI's own AI plans one
+	-- anew each turn for the units it believes it commands, so a cancel lasted one turn:
+	-- 38 to 41 went out a round once idle soldiers rested. The walk cannot happen. Civ VI
+	-- takes it up as a turn ends, and by then `settle` (CivvisSolo.lua) has used up the
+	-- moves of every unit, whichever way the turn ends.
 	if CivvisControlConfig.SoloEmbedded == true then
 		local shipped, idle = UnitManager, {};
-		local left, clans = {}, nil;
+		local left, leftOn, clans = {}, nil, nil;
 		for _, name in ipairs({ "SKIP_TURN", "ALERT", "SLEEP" }) do
 			pcall(function() idle[GameInfo.UnitOperations["UNITOPERATION_" .. name].Hash] = true; end);
 		end
@@ -603,7 +607,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				return shipped.RequestCommand(...);
 			end,
 		}, { __index = shipped });
-		-- Whether this unit's old walk needs no cancel now (`cancelQueuedPaths`). One that
+		-- Whether this unit's old walk needs no cancel (`cancelQueuedPaths`). One that
 		-- the game is carrying out does, and so does every one where a clan can be hired
 		-- or sent away: that command goes to the unit before any order.
 		function CivvisSolo.leavesPath(id, underway, named)
@@ -612,25 +616,15 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				clans = not ok or row ~= nil;
 			end
 			if underway or clans then return false; end
-			if not named then left[id] = true; end
+			if not named then
+				local turn = Game.GetCurrentGameTurn();
+				if leftOn ~= turn then left, leftOn = {}, turn; end
+				left[id] = true;
+			end
 			return true;
 		end
 		-- The planner's board shows such a walk as cancelled, as it was before.
 		function CivvisSolo.leftPath(id) return left[id] == true; end
-		-- The turn's first orders are out.
-		function CivvisSolo.dropPaths(pid)
-			local walks = left;
-			left = {};
-			for id in pairs(walks) do
-				pcall(function()
-					local unit = UnitManager.GetUnit(pid, id);
-					local cancel = GameInfo.UnitCommands["UNITCOMMAND_CANCEL"].Hash;
-					if unit and shipped.GetQueuedDestination(unit) ~= nil and shipped.CanStartCommand(unit, cancel, false, true) == true then
-						shipped.RequestCommand(unit, cancel);
-					end
-				end);
-			end
-		end
 	end
 	-- What the agent's readers ask of a seat that the planner inside the game plays.
 	do
@@ -1105,6 +1099,22 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			CivvisSolo.wide = nil;
 			return patient(turn) and not wide and (reason == "news" or reason == "strike" or reason == "title")
 				and not idles(player);
+		end
+		-- A plan made ahead often spends the Governor title of the civic that is done as the
+		-- turn opens. In a late turn such a title is no news: in six games with nine rivals
+		-- 7 of 7 looks at one gave no order, 0.8 s each on a quick Mac. What else is new, a
+		-- civic still to choose and a title still to spend keep their look.
+		function CivvisSolo.titlesSpent(player, turn)
+			if CivvisFrames.news ~= "titles" and not CivvisFrames.titled or not patient(turn) then return; end
+			local ok, left = pcall(function()
+				local governors = player:GetGovernors();
+				return governors:GetGovernorPoints() - CivvisK.titlesSpent(turn, governors:GetGovernorPointsSpent());
+			end);
+			if not ok or left > 0 then return; end
+			CivvisFrames.titled = nil;
+			if CivvisFrames.news == "titles" and not CivvisSolo.wide and not CivvisSolo.standsOpen(player) then
+				CivvisFrames.news = nil;
+			end
 		end
 		local function news(key)
 			CivvisSolo.news = key;
@@ -1593,7 +1603,11 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		if CivvisSolo.beats % 5 ~= 0 then
 			-- An early look at the queue (`carriedOut`) is between two ticks as well.
 			local carried = CivvisQueue.carriedOut();
-			if not carried and not (shown and CivvisQueue.awaitsGame()) then return; end
+			-- The turn can open: its units have their moves back. At the end of a turn each
+			-- unit's moves are used up (CivvisSolo.lua, `settle`), so the first tick of the
+			-- next one finds them all short.
+			local opens = CivvisControlConfig.SoloEmbedded == true and CivvisBoard.movesAreBack() == true;
+			if not carried and not opens and not (shown and CivvisQueue.awaitsGame()) then return; end
 			CivvisSolo.between = not carried or CivvisQueue.early or nil;
 		end
 		local fights = ExposedMembers.CivvisSoloFights;

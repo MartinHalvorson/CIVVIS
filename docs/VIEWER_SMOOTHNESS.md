@@ -5407,6 +5407,7 @@ host's own load. Held by `beta/reasoning_panel_test.py`, `beta/shim_test.py` and
 - The graphics process holds 450 MB for the page, but 435 for `/performance` too while that is
   being drawn, and 50 when it rests: Chrome's own, on a Mac. The page asks for 22.
 - The page's process has 60 MB of system font tables, one copy for each size of text: Mac Chrome.
+  A third of the copies went on 2027-01-01 ("On a Mac each weight of text").
 - The longest waits on the front page (110 ms at a sixth of the speed) are a game's first and last
   turn, drawn in one picture on purpose (`render`).
 
@@ -6495,9 +6496,8 @@ the engine, which has not moved, plays the turn as before
 It reaches a seat played by hand in the Single player view (the AI Debugger with
 that switch on, and Edge of Tomorrow), and the Debugger view's Next turn, where
 the seat's Civ AI plays as well: there a turn is played ahead once the person has
-stepped one. A phone, a computer that reports 4 GB or less and
-one with fewer than four threads do without: at turn 125 the engine held
-309 MB, and a fork is that much again until the turn is over.
+stepped one. A phone and a computer with fewer than four threads do without, and
+until 2027-01-02 so did one that reports 4 GB ("On a computer of 4 GB", below).
 
 From pressing the button to the new turn drawn, in headless Chrome on a busy M5
 Max, the production engine of `bc1c9f9e19` under this page, a player who settles
@@ -6521,6 +6521,38 @@ what the agent that opened the game for the test remembers of the person's own
 seat. Copying the memory kept the engine from other requests for 8 ms at turn
 40 and 27 ms at turn 125.
 `beta/turn_ahead_test.py` holds the page's half, over a toy engine.
+
+### On a computer of 4 GB (2027-01-02)
+
+It needs this most and did without: at turn 125 the engine held 309 MB, and a
+fork is that much again until the turn is over. Since the turns kept of a played
+game share their ground ("What a mark holds", `docs/SIM_DEBUGGER.md`) the engine
+holds 223 MB at turn 120. Such a computer plays the turn ahead now while the
+engine and its fork together stay within the 384 MB the page lets one engine
+keep there (`TURN_AHEAD_ROOM`), about a hundred turns of a six-seat game.
+
+From ending the turn to the new one drawn, on a computer as fast as an old
+laptop (four slow cores, 4 GB reported), ms, six turns a run:
+
+| turns | the engine plays it then | played ahead | ready after the last order |
+|---|---:|---:|---:|
+| 20 to 26 | 431, 290 | 189, 153 | 410, 340 |
+| 80 to 86 | 430, 513 | 190, 220 | 642, 869 |
+
+Orders took as long with it as without: a unit's move 69 to 112 ms.
+
+**A fork weighed twice what it should.** The engine's memory is copied, sent to
+the fork's thread and written into the fork's own. The copy was then left to be
+collected, and a thread that waits on a person collects nothing: it lay there as
+long as the fork lived, and the fork is the page's engine from then on. It is
+given back at once now (`adopt` in `beta/worker.js`, `ArrayBuffer.transfer(0)`,
+in browsers from 2024 on). The page's process in a played game with an engine of
+181 MB at turn 92:
+
+| MB | as it was | now | nothing played ahead |
+|---|---:|---:|---:|
+| the turn taken, one engine left | 851 | 677 | 646 |
+| the next turn ready beside it | 1,019 | 843 | |
 
 ## A new world's globe is laid out in less time (2026-12-31)
 
@@ -7025,3 +7057,55 @@ threads at most draws such a world at every second refresh of a 60 Hz screen (`W
 - With four such cores the screen shows 52 pictures a second, and every second refresh would show 29. Turn 100 would come 2.6 ±
   1.2 s sooner of 36. That is not worth it: the engine has a core to itself there.
 - A world that does not turn at all would bring turn 100 sooner by 4.3 ± 1.9 s with two cores and by 3.0 ± 1.0 with four.
+
+## On a Mac each weight of text at each size is one more copy of the font (2027-01-01)
+
+A Mac's interface font is one file that can draw any weight and size, and Chrome makes a copy of it for each pair of the two it
+is asked for. A copy takes time to make and about 0.7 MB. The page used seven weights from 400 to 900 (650, 750 and 850 among
+them) and had asked for 88 such copies after 8 seconds of a visit, 49 of them for text that was on the screen then.
+
+Fonts with a file for each weight (Segoe UI on Windows, Roboto) have none for 650, 750 or 850 and draw the next one up. So the
+page asks for 700, 800 and 900 now, which looks the same there and very little bolder on a Mac. 62 copies are left.
+
+A slow Mac (4 cores, each 4 to 5 times slower than an M5 Pro's), the published page with and without the change by turns,
+medians, and in brackets the difference in pairs, mean and its standard error:
+
+| | turn 2 | turn 5 | turn 10 | turn 20 |
+|---|---|---|---|---|
+| first visit (16 pairs) | 3.12 → 3.08 s (-0.08 ± 0.05) | 3.81 → 3.72 s (-0.08 ± 0.06) | 5.10 → 4.98 s (-0.06 ± 0.06) | 7.50 → 7.40 s (+0.03 ± 0.10) |
+| second (15 pairs) | 3.41 → 3.16 s (-0.24 ± 0.07) | 3.92 → 3.67 s (-0.22 ± 0.08) | 4.62 → 4.36 s (-0.24 ± 0.09) | 6.19 → 5.98 s (-0.17 ± 0.13) |
+| third (16 pairs) | 2.44 → 2.31 s (-0.16 ± 0.04) | 2.98 → 2.81 s (-0.17 ± 0.04) | 3.69 → 3.46 s (-0.22 ± 0.06) | 5.09 → 4.84 s (-0.29 ± 0.07) |
+
+The first visit's gain is within twice its error. The page's process holds about 20 MB less (three pairs: 11, 14 and 33). In
+windows from 500 to 1920 pixels wide no text is cut off that was not before. Windows and Linux gain nothing from this.
+
+Looked at and left:
+
+- Fitted text in steps of half a pixel and not a quarter: 3 MB less, no sooner (8 rounds).
+- `font-optical-sizing: none` and `-apple-system` in place of `system-ui`: as many copies.
+- A font that is not the system's (Helvetica) makes next to none, and turn 5 of a later visit came 0.48 s sooner with it. It is
+  another look.
+
+## The thread that prepared the engine kept its memory (2027-01-01)
+
+In Chrome a first visit brings the engine's parts and makes their code on a thread of its own (`byHand` in `beta/worker.js`).
+When all was done that thread closed itself (`self.close()`). In about half of the visits it was still there a minute later:
+it ran nothing, and nothing it held was let go. That was the parts as they came and as they were put together, and the copy of
+the engine's memory on which a turn of the whole engine had been tried (`rehearse`).
+
+It says that it is done now, and the thread that began it ends it (`terminate()`).
+
+What the page's process held after 12 seconds of a first visit, in MB:
+
+| | as it was | now |
+|---|---|---|
+| 18 cores (3 visits each) | 955, 928, 953 | 752, 763, 736 |
+| said to have 4 cores and 4 GB (3 each) | 893, 896, 710 | 708, 698, 693 |
+| buffers of scripts in them, where the thread stayed | 147 to 157 | 17 to 22 |
+
+- After 40 seconds the copy of the memory had gone by itself and the parts had not: 85 to 92 MB of buffers, where there are 5
+  to 11 now. In another visit 90 MB were left after 60 seconds.
+- It is a matter of moments in Chrome: on civvis.ai the thread stayed in 2 visits of 5, and in none of 2 with 4 slow cores.
+  Why it stays was not found.
+- A browser that has the engine, a computer of two threads and every browser but Chromium's start no such thread.
+- No turn comes sooner or later for it: with 4 slow cores, turn 10 of a first visit at -0.14 ± 0.10 s of 5.1 (12 pairs).

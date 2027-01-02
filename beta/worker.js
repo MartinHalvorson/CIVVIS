@@ -695,7 +695,11 @@ function aside(sent, about, put) {
   return new Promise((resolve, reject) => {
     const made = new Map();
     let last = Promise.resolve();
-    hand.onmessage = ({ data: { loading, due, one, poked, all, failed } }) => {
+    hand.onmessage = ({ data: { loading, due, one, poked, all, failed, over } }) => {
+      if (over) {
+        hand.terminate();
+        return;
+      }
       if (due !== undefined) put({ due: () => due - clock() });
       // (Of the first file it says what this thread would: a world may play on
       // one of its stages by now.)
@@ -776,7 +780,10 @@ async function byHand(sent) {
   } catch (error) {
     self.postMessage({ failed: String((error && error.message) || error) });
   }
-  self.close();
+  // (Ended by the one that began it. One that closed itself was still there a minute
+  // later in many visits, and with it all it held: the parts, and the copy of the
+  // engine's memory that `rehearse` was given, 90 to 180 MB. Chrome, 2027-01-01.)
+  self.postMessage({ over: true });
 }
 
 // A turn of the world that plays, on a copy of it and of the engine it will play on.
@@ -1404,6 +1411,10 @@ function leave() {
 function adopt(module, memory) {
   ready = instanceOf(module).then((fresh) => {
     filled(fresh, memory);
+    // It has been written over, and is given back here and now. Left to be
+    // collected it lay beside this engine's own, as large, for as long as the
+    // thread had nothing to do, which one that waits on a person does not.
+    memory.transfer?.(0);
     compiled = module;
     engine = fresh;
     stopped = false;

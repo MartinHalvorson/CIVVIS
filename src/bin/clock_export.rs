@@ -224,6 +224,7 @@ impl Agent {
             own_wars: false,
             live_army: dealt.army,
             moods: false,
+            table: false,
             peace_rate: None,
         };
         Ok(Box::new(PacedSeat::new(ai, Some(pace))))

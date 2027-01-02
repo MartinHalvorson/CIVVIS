@@ -434,18 +434,21 @@ it (`state.debug` absent) has no switch and keeps the Civilization VI screen.
 ## The timeline
 
 A played session marks the world at the top of every turn its seat opens. A
-mark is a clone of the game; the game shares whatever a turn did not change
-with its clones, so a mark costs what its turn changed and not the whole
-world. That is still megabytes (the figures are below). Every turn keeps its
-mark for as long as there is room, so any turn that was played can be put back
-on the table as it stood, and going there takes about as long as drawing it.
+mark is a copy of the game (`KeptGame`, `src/game/kept.rs`); a copy shares with
+the game whatever neither has written to since, so a mark costs what its turn
+changed and not the whole world. The map and what each player remembers of it
+are one piece each in a game, and are kept in blocks of 16 hexes, each shared
+with the mark before it ("What a mark holds", below). That is still megabytes
+in all (the figures are below). Every turn keeps its mark for as long as there
+is room, so any turn that was played can be put back on the table as it stood,
+and going there takes about as long as drawing it.
 
 Room is 480 marks, and in a browser tab also a line on the memory in use
 (1 GB unless the page names another with `room`), because a tab's memory only
-grows. A mark was measured at 1.3 MB in the first 60 turns of a six-seat game
-and 2.8 MB by turn 130. When room runs out the first mark and the newest 60
-stay whole (the newest half of the room when that is fewer), and between them
-the oldest turns go first, the odd ones before the even: a very long game
+grows. A mark is 0.7 MB in the first 40 turns of a six-seat game and 1.9 MB by
+turn 117. When room runs out the first mark and the newest 60 stay whole (the
+newest half of the room when that is fewer), and between them the oldest turns
+go first, the odd ones before the even: a very long game
 keeps its early turns one in two, then one in four, and so on to one in 64. If
 that is still too many the oldest go, so the room is never exceeded. The first
 turn of each world era stays as the first turn does (`Timeline::thin`), so Era
@@ -460,6 +463,49 @@ There is no gentler floor on purpose. With the line at 256 MB and the room
 never falling below the newest 60 turns, a six-seat game went from 248 MB at
 turn 110 to 425 MB at turn 200 and was still growing by 2 MB a turn, because
 late marks are larger than the early ones they replace.
+
+### What a mark holds
+
+Until 2027-01-01 a mark was a plain clone, 1.2 MB in the first 40 turns and
+2.8 MB by turn 117. Nearly half of that was ground: a turn writes to a few dozen
+hexes, and the first write after a clone copies all 3,200. So every mark held
+the whole map again (0.5 MB), and each player's memory of it (0.85 MB in all).
+
+They are folded now (`crates/civvis-world/src/world/folded.rs`). The map is
+laid out in blocks of 16 hexes, and a block that is as the mark before it had
+it is that mark's block. Blocks of 64, which the map already numbers, would
+have saved half as much: late in a game 25 of its 50 are written to every turn,
+by a few hexes each. For the turn each hex was last seen on, everything in sight
+is written down as "now", since a date would be another one every turn.
+
+Putting a mark back on the table lays the blocks out flat again, under the
+numbers the map had, so the world is the same one and the caches drawn from it
+still count. Nothing else reads a hex out of a mark. A condition breakpoint
+does need the world to ask about, and lays it out.
+
+The 38 marks of one game's turns 80 to 117, in MB (native, seed 7):
+
+| | A plain clone | Folded |
+|---|---|---|
+| The map | 18.7 | 4.8 |
+| What the players remember of it | 32.3 | 12.2 |
+| The agents as they sat (`Minds`) | 16.6 | 15.6 |
+| All else | 37.3 | 37.9 |
+| The marks | 104.9 | 70.5 |
+
+The site's engine, played by hand with every turn kept:
+
+| MB at turn | 40 | 60 | 80 | 100 | 120 |
+|---|---|---|---|---|---|
+| Seed 7, before | 101 | 139 | 184 | 236 | over |
+| Seed 7, folded | 84 | 110 | 143 | 180 | over |
+| Seed 11, before | 99 | 136 | 177 | 232 | 298 |
+| Seed 11, folded | 82 | 108 | 137 | 176 | 223 |
+
+A turn takes as long as it did, and gives the same world: folding costs what the
+copies that are no longer made did. A jump to a kept turn takes about 5 ms more
+late in a game, of about 40. A watched game keeps few turns (`watched.rs`)
+and folds them too: 141 MB for 148 at turn 139.
 
 A thinned turn is not played again to bring it back. A turn played by hand
 cannot be played by an agent, and an agent decides things its logged actions
@@ -1324,7 +1370,7 @@ What it costs is memory: a world's engine holds its world and a copy of the
 page's engine as it stood when the world was seated, which on this page is
 the opening turns. A world's turns grow its engine by about 4.5 MB a turn
 late in a six-seat game (55 MB at turn 30, 199 MB at 100, 623 MB at 195 with
-every turn kept), and an engine keeps turns up to its memory line (`room`,
+every turn kept, measured before marks were folded, which took a quarter off), and an engine keeps turns up to its memory line (`room`,
 1 GB unless told). One engine held every world under one line; an engine a
 world would hold a line each. So each world tells its engine its share of
 the tab's ceiling (384 MB on a small device), never under 128 MB, again

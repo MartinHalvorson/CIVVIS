@@ -357,7 +357,7 @@ class RivalsBuild(unittest.TestCase):
                   AND GroupId='GameOptions' AND Visible AND NOT ReadOnly
                   AND SupportsSinglePlayer AND NOT SupportsHotSeat
                   AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)
-            """)), [("CivvisLastSeen", "CIVVIS last sightings", "bool", 0)])
+            """)), [("CivvisLastSeen", "CIVVIS last sightings", "bool", 1)])
             self.assertEqual(list(db.execute("""
                 SELECT ParameterId, Name, Domain, DefaultValue FROM Parameters
                 WHERE ConfigurationId='CIVVIS_HIDE_HUD' AND ConfigurationGroup='Game'
@@ -408,12 +408,13 @@ class RivalsBuild(unittest.TestCase):
             self.assertEqual((votes.get("criteria"), rule.get("any")), (rule.get("id"), "1"))
             self.assertEqual({tuple(x.text for x in match) for match in rule},
                              {("Game", "CIVVIS_LINEUP", mode) for mode, _ in modes if mode not in ("firaxis", "split")})
-            # Default games load nothing. Old saves keep their raises and only new
-            # exact choices can move the shared Ancient opening into the script.
+            # Match game difficulty also loads the script and exact opening so
+            # CIVVIS seats on Prince receive zero AI bonuses while stock seats stay intact.
             self.assertEqual({tuple(x.text for x in match) for match in picked},
-                             {("Game", "CIVVIS_BONUSES", level) for level in (*rivals.BONUS_LEVELS, *rivals.LEGACY_RAISES)})
+                             {("Game", "CIVVIS_BONUSES", level)
+                              for level in ("difficulty", *rivals.BONUS_LEVELS, *rivals.LEGACY_RAISES)})
             self.assertEqual({tuple(x.text for x in match) for match in opening},
-                             {("Game", "CIVVIS_BONUSES", level) for level in rivals.EXACT_LEVELS})
+                             {("Game", "CIVVIS_BONUSES", level) for level in ("difficulty", *rivals.EXACT_LEVELS)})
             setup, = [a for a in mod.findall("./InGameActions/*") if a.get("criteria") == opening.get("id")]
             self.assertEqual(setup.findtext("File"), "CivvisOpening.sql")
             clones = mod.find("./InGameActions/UpdateDatabase[@id='CivvisBonusesModifiers']")
@@ -764,8 +765,11 @@ class RivalsBuild(unittest.TestCase):
             self.assertTrue(verify.verify(self.content, cache=self.stage, logs=self.stage)["bonus_exact_opening"])
 
         config.write_text(choice("difficulty"))
+        self.assertEqual(verify.verify(self.content, logs=self.stage)["bonus_choice"], "difficulty")
+        self.modding.write_text(self.mod)
         with self.assertRaisesRegex(ValueError, "CivvisBonuses.sql"):
             verify.verify(self.content, logs=self.stage)
+        self.modding.write_text(self.mod + "\n" + components + "UpdateDatabase - Loading CivvisOpening.sql")
 
         for fragment in (None, {}, {"value": {}}, {"value": None}):
             config.write_text(choice("ai2") + "\n" + json.dumps({"PLAYER_1": {}, "GAME_ROOT": fragment}))

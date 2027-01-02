@@ -63,6 +63,14 @@ const WAR_AT_VISITORS: i64 = 3;
 /// Percent of its Culture race from which the leader of it can be answered.
 const LEADER_AT_PERCENT: i64 = 10;
 
+/// Wait for a real pool of domestic tourists. A lead of a visitor or
+/// two on the first turns can otherwise double a small count.
+const THEATERS_AT_HOME: i64 = 12;
+
+/// The Culture leader needs this share of the runner-up's domestic
+/// tourists to justify tying up other cities in the race for Writers.
+const THEATERS_AT_PERCENT: i64 = 140;
+
 /// Technologies and civics of a runaway rival, in percent of the most any other
 /// civilization has.
 const RUNAWAY_KNOWS_PERCENT: usize = 104;
@@ -185,13 +193,17 @@ impl AdvancedAi {
     /// Percent of the way to a Culture Victory: its visitors against the most
     /// any other civilization keeps at home.
     fn culture_race_percent(g: &Game, runner: usize) -> i64 {
+        // World Rankings includes the defense of unmet players. Its target
+        // is one visitor above the domestic count used for these thresholds.
         let at_home = g
-            .players
-            .iter()
-            .filter(|other| other.alive && other.is_major() && other.id != runner)
-            .map(|other| g.domestic_tourists(other.id))
-            .max()
-            .unwrap_or(0)
+            .observed_culture_target(runner)
+            .map(|target| target - 1)
+            .unwrap_or_else(|| {
+                Self::other_majors(g, runner)
+                    .map(|other| g.domestic_tourists(other))
+                    .max()
+                    .unwrap_or(0)
+            })
             .max(1);
         100 * g.foreign_tourists(runner) / at_home
     }
@@ -205,7 +217,7 @@ impl AdvancedAi {
     }
 
     /// Whether the Culture race of `rival` is under way and nobody's is further.
-    fn leads_the_culture_race(g: &Game, rival: usize) -> bool {
+    pub(super) fn leads_the_culture_race(g: &Game, rival: usize) -> bool {
         if g.foreign_tourists(rival) < WAR_AT_VISITORS {
             return false;
         }
@@ -228,6 +240,48 @@ impl AdvancedAi {
             .iter()
             .filter(move |other| other.alive && other.is_major() && other.id != rival)
             .map(|other| other.id)
+    }
+
+    /// An exceptional domestic lead and actual visitors together give
+    /// the other seats time to compete for Writers. The war threshold
+    /// alone leaves too few turns for a district and its Amphitheater.
+    /// Compare only met opponents and answer the same leaders as the
+    /// pact rule. A pair of free seats still leave each other alone.
+    pub(super) fn needs_theater_chain(&self, g: &Game, pid: usize) -> bool {
+        if self.active_victory_target(g) == Some(VictoryTarget::Culture) {
+            return true;
+        }
+        if !self.adaptive_early_victory || !self.plays_culture_free_for_all(g, pid) {
+            return false;
+        }
+        let _memo = g.query_memo();
+        let mut leader = pid;
+        let mut most = g.domestic_tourists(pid);
+        let mut next = 0;
+        for rival in Self::other_majors(g, pid).filter(|&rival| g.has_met(pid, rival)) {
+            let home = g.domestic_tourists(rival);
+            if home > most {
+                next = most;
+                most = home;
+                leader = rival;
+            } else {
+                next = next.max(home);
+            }
+        }
+        if leader == pid
+            || most < THEATERS_AT_HOME
+            || 100 * most < THEATERS_AT_PERCENT * next
+            || !self.answers_an_ordinary_leader(g, pid, leader)
+            || self.converts_a_person(g, pid, leader)
+        {
+            return false;
+        }
+        let visitors = g.foreign_tourists(leader);
+        // When the lead is already this large, the first visitor is
+        // enough. Otherwise wait for a tenth of the visible race.
+        visitors > 0
+            && (most >= 2 * next
+                || (visitors >= WAR_AT_VISITORS && 100 * visitors >= LEADER_AT_PERCENT * next))
     }
 
     /// A long trade commitment can outlast the race even while World
@@ -301,20 +355,47 @@ impl AdvancedAi {
         peers >= 5
     }
 
-    /// Withhold a pact from a rival whose race CIVVIS is answering.
-    /// An alliance also grants Open Borders for its full term.
-    pub(super) fn culture_leader_bars_pact(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        let large_nobarb_bbg_bar = self.large_no_barbarians_planning_game(g)
+    pub(super) fn early_bbg_culture_pact_threat(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        self.large_no_barbarians_planning_game(g)
             && g.base_ruleset.uses_bbg()
             && g.world_era >= EARLY_CULTURE_ERA
             && g.foreign_tourists(rival) >= EARLY_CULTURE_TOURISTS
-            && self.is_culture_threat_at(g, pid, rival, EARLY_CULTURE_PRESSURE);
+            && self.is_culture_threat_at(g, pid, rival, EARLY_CULTURE_PRESSURE)
+    }
+
+    /// Withhold a pact from a rival whose race CIVVIS is answering.
+    /// An alliance also grants Open Borders for its full term.
+    pub(super) fn culture_leader_bars_pact(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.a_person_runs_away(g, pid, rival)
             || self.space_race_bars_pact(g, pid, rival)
             || (g.foreign_tourists(rival) > 0 && self.answers_the_culture_race_of(g, pid, rival))
             || (g.base_ruleset.uses_bbg() && self.is_culture_open_borders_threat(g, pid, rival))
-            || large_nobarb_bbg_bar
+            || self.early_bbg_culture_pact_threat(g, pid, rival)
             || self.runaway_culture_trade_threat(g, pid, rival)
+    }
+
+    /// Withhold a friendship with nothing else in it from `rival`.
+    ///
+    /// Tourism is no reason at the filmed table of ten. An alliance opens the
+    /// borders and a route crosses them, and both bring the leader tourists
+    /// ([`Self::culture_leader_bars_pact`] withholds them as before). A
+    /// friendship brings none and forbids the war. In the 18 filmed Series 5
+    /// games to Game 17 a rival read Friendly that our seat refused was a friend
+    /// or ally 15 turns later in 7% of 108 rival-turns and at war with us in
+    /// 24%, one that was not refused in 41% and 14% of 1,147. The refusal keeps
+    /// open a war on the leader that no seat of ours declared in those games.
+    pub(super) fn culture_leader_bars_friendship(
+        &self,
+        g: &Game,
+        pid: usize,
+        rival: usize,
+    ) -> bool {
+        if !self.large_no_barbarians_planning_game(g) {
+            return self.culture_leader_bars_pact(g, pid, rival);
+        }
+        self.culture_leader_war == Some(rival)
+            || self.a_person_runs_away(g, pid, rival)
+            || self.space_race_bars_pact(g, pid, rival)
     }
 
     /// Percent of the way to a Culture Victory, for a rival far enough along to

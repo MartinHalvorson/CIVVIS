@@ -36,10 +36,22 @@ end
 
 -- A resource the rival knows asks for an improvement of its own: 3 for a luxury or a strategic
 -- one, 1 for a bonus, 0 while it cannot be improved. nil: no such resource here.
-local wants
-local function resourceWorth(player, plot)
+local function resourceKnown(player, plot)
+    if not plot or not player then return nil end
     local kind = plot:GetResourceType() >= 0 and GameInfo.Resources[plot:GetResourceType()]
     if not kind or not player:GetResources():IsResourceVisible(kind.Hash) then return nil end
+    local tech = kind.PrereqTech and GameInfo.Technologies and GameInfo.Technologies[kind.PrereqTech]
+    if tech and not player:GetTechs():HasTech(tech.Index) then return nil end
+    local civic = kind.PrereqCivic and GameInfo.Civics and GameInfo.Civics[kind.PrereqCivic]
+    local culture = civic and player.GetCulture and player:GetCulture()
+    if civic and culture and culture.HasCivic and not culture:HasCivic(civic.Index) then return nil end
+    return kind
+end
+
+local wants
+local function resourceWorth(player, plot)
+    local kind = resourceKnown(player, plot)
+    if not kind then return nil end
     if not wants then
         local found, byBuilder, modeSkip = {}, {}, {}
         -- What a Builder makes. The game's own mark "Buildable" is off for an Oil Well.
@@ -108,11 +120,19 @@ local function enemyNear(player, plot)
     return false
 end
 
--- Another civilian, or anyone else's unit, keeps a Builder off a tile.
+-- Another civilian, or a visible foreign non-Spy unit, keeps a Builder off a tile.
 local function occupied(id, plot)
-    for _, unit in ipairs(Units.GetUnitsInPlotLayerID(plot:GetX(), plot:GetY(), MapLayers.ANY) or {}) do
+    local x, y = plot:GetX(), plot:GetY()
+    local sight = PlayersVisibility and PlayersVisibility[id]
+    local visible = not (sight and sight.IsVisible) or sight:IsVisible(x, y) == true
+    for _, unit in ipairs(Units.GetUnitsInPlotLayerID(x, y, MapLayers.ANY) or {}) do
         local kind = GameInfo.Units[unit:GetType()]
-        if unit:GetOwner() ~= id or not kind or kind.FormationClass == "FORMATION_CLASS_CIVILIAN" then return true end
+        local spy = kind and kind.UnitType == "UNIT_SPY"
+        if unit:GetOwner() == id then
+            if not kind or (kind.FormationClass == "FORMATION_CLASS_CIVILIAN" and not spy) then return true end
+        elseif visible and not spy and (not (sight and sight.IsUnitVisible) or sight:IsUnitVisible(unit) == true) then
+            return true
+        end
     end
     return false
 end
@@ -145,12 +165,11 @@ function nearbyPlots(plot, radius)
     return plots
 end
 
--- A person who sees a Settler walk alone can declare a surprise war and take it in one turn. One did in a test game, after a
--- Warrior had kept beside the Settler for four turns of peace. So Settlers also keep from a person's soldiers, unless a
--- friendship, an alliance or a new treaty rules out that war.
+-- Any major neighbor capable of declaring war can capture an unescorted Settler
+-- in one turn, so human and computer neighbors are treated symmetrically.
 local function mayStrike(diplo, owner)
     local other = Players[owner]
-    return other:IsMajor() and other:IsHuman() and not civvisSeat(owner) and diplo:CanDeclareWarOn(owner)
+    return other ~= nil and other:IsMajor() and diplo:CanDeclareWarOn(owner)
 end
 
 local function meleeCombat(kind)
@@ -317,7 +336,7 @@ local function offered(unit)
     -- For "none" the game gives a number that is no improvement.
     local advised = first and GameInfo.Improvements[found[UnitOperationResults.BEST_IMPROVEMENT] or -1]
     local best = advised and not skipOfferedImprovement(advised) and advised or nil
-    if Map.GetPlot(unit:GetX(), unit:GetY()):GetResourceType() < 0 then
+    if not resourceKnown(Players[unit:GetOwner()], Map.GetPlot(unit:GetX(), unit:GetY())) then
         best = names.IMPROVEMENT_MINE or names.IMPROVEMENT_LUMBER_MILL or best or names.IMPROVEMENT_FARM
     end
     best = best or first

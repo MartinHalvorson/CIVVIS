@@ -210,6 +210,10 @@ impl AdvancedAi {
         /// it goes at once; see `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `culture-theaters-lead-the-campuses`: a planning Culture
+        /// seat's Theater Squares wait for no Campus; see
+        /// `advanced/culture_theater_first.rs`.
+        culture_theaters_lead_the_campuses => enable_culture_theaters_lead_the_campuses, disable_culture_theaters_lead_the_campuses;
         /// Opt-in gene `claimed-holy-site-keeps-its-queue`: a Religion seat's
         /// claimed Holy Site outlasts the governor's rescoring; see
         /// `advanced/claimed_holy_site_keeps_its_queue.rs`.
@@ -580,6 +584,10 @@ impl AdvancedAi {
         /// `advanced/diplo_match_point_research.rs`.
         every_lane_beelines_match_point_dvp => enable_every_lane_beelines_match_point_dvp, disable_every_lane_beelines_match_point_dvp;
         // ---- append: g-k --------------------------------------------
+        /// Opt-in gene `industry-races-from-the-start`: at a large table without
+        /// Barbarians ProdMaxxer plays for Science from turn 1, not turn 75; see
+        /// `advanced/production_first.rs`.
+        industry_races_from_the_start => enable_industry_races_from_the_start, disable_industry_races_from_the_start;
         /// Opt-in `idle-army-takes-the-open-city`; see
         /// `advanced/score_takes_what_pays.rs`.
         idle_army_takes_the_open_city => enable_idle_army_takes_the_open_city, disable_idle_army_takes_the_open_city;
@@ -637,8 +645,6 @@ impl AdvancedAi {
         /// Opt-in gene `last-charge-joins-the-army`; see
         /// `advanced/apostle_army.rs`.
         last_charge_joins_the_army => enable_last_charge_joins_the_army, disable_last_charge_joins_the_army;
-        /// Opt-in gene `no-city-limit`; see `advanced/no_city_limit.rs`.
-        no_city_limit => enable_no_city_limit, disable_no_city_limit;
         /// Opt-in `open-city-is-the-objective`; see
         /// `advanced/open_city_objective.rs`.
         open_city_is_the_objective => enable_open_city_is_the_objective, disable_open_city_is_the_objective;
@@ -809,6 +815,11 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `runaway-rival-denial`: tracks the 10-turn public
+        /// Tourism-gap slope and Space Race ETA to embargo closing rivals,
+        /// buy emergency Culture buildings, and preposition Spaceport Spies;
+        /// see `advanced/runaway_rival_denial.rs`.
+        runaway_rival_denial => enable_runaway_rival_denial, disable_runaway_rival_denial;
         /// Opt-in `production-first-crews-repair-and-synergize`.
         /// See `advanced/production_first_crews_repair_and_synergize.rs`.
         production_first_crews_repair_and_synergize => enable_production_first_crews_repair_and_synergize, disable_production_first_crews_repair_and_synergize;
@@ -4587,6 +4598,30 @@ impl AdvancedAi {
     /// The twin of `enable_denial_spies_fill_every_slot_3`.
     pub fn disable_denial_spies_fill_every_slot_3(&mut self) {
         self.denial_spies_fill_every_slot_3 = false;
+    }
+
+    /// Opt-in gene `no-city-limit`; see `advanced/no_city_limit.rs`.
+    pub fn enable_no_city_limit(&mut self) {
+        self.disable_no_city_limit_2();
+        self.no_city_limit = true;
+    }
+
+    /// The twin of [`Self::enable_no_city_limit`].
+    pub fn disable_no_city_limit(&mut self) {
+        self.no_city_limit = false;
+    }
+
+    /// Opt-in gene `no-city-limit-2`: settle past the plan's target by per-city
+    /// Settler payback, mode horizon, and Amenity margin; see
+    /// `advanced/no_city_limit.rs`. Exclusive with version 1.
+    pub fn enable_no_city_limit_2(&mut self) {
+        self.disable_no_city_limit();
+        self.no_city_limit_2 = true;
+    }
+
+    /// The twin of [`Self::enable_no_city_limit_2`].
+    pub fn disable_no_city_limit_2(&mut self) {
+        self.no_city_limit_2 = false;
     }
 
     // ---- append: a-b ------------------------------------------------

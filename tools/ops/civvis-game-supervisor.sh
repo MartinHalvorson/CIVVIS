@@ -216,17 +216,22 @@ resolve_forced_arm() {
     done
   fi
 }
-# `CIVVIS_SCREEN_GENE` / `~/.civvis-live-screen-gene`: the gene tags, commas
-# between them, whose on/off arms every game of the batch is DEALT from its own
-# run tag (`civ6_civvis_climb.py --screen-gene`, docs/LIVE_SCREEN.md).  The
-# climb decides which of them one game can carry (`live_screen.deal`); this
-# only reads the line and shouts about a slot that compares nothing.  Unlike the
+# `CIVVIS_SCREEN_GENE` / local `.civvis-live-screen-gene` /
+# `deploy/live-screen-slot.txt`: the gene tags, commas between them, whose
+# on/off arms every game of the batch is DEALT from its own run tag
+# (`civ6_civvis_climb.py --screen-gene`, docs/LIVE_SCREEN.md).  The climb
+# decides which of them one game can carry (`live_screen.deal`); this only reads
+# the line and shouts about a slot that compares nothing.  When neither
+# `CIVVIS_SCREEN_GENE` nor a non-empty local slot file is set,
+# `deploy/live-screen-slot.txt` in the tree being built supplies the versioned
+# default (`repo:deploy/live-screen-slot.txt`).  Unlike the
 # force-on file, a bad screen loses the SCREEN and the batch plays unarmed:
 # the force file refuses a batch because a mislabelled arm would be filed as
 # deployment, whereas an undealt screen is exactly deployment, and a typo in
 # this file must not stop an unattended ladder.  Same strict one-line,
 # no-whitespace format, read at the same no-game boundary.
 SCREEN_FILE=${CIVVIS_SCREEN_GENE_FILE:-$HOME/.civvis-live-screen-gene}
+REPO_SCREEN_FILE_REL=deploy/live-screen-slot.txt
 SCREEN_ENV=${CIVVIS_SCREEN_GENE:-}
 SCREEN_GENE=""
 SCREEN_SOURCE="none"
@@ -293,7 +298,7 @@ apply_live_screen_refill() {
 }
 
 resolve_screen_gene() {
-  local from_file=""
+  local from_file="" repo_screen_file="${REPO:-.}/$REPO_SCREEN_FILE_REL"
   SCREEN_GENE="$SCREEN_ENV"
   SCREEN_SOURCE="environment"
   [[ -n "$SCREEN_GENE" ]] || SCREEN_SOURCE="none"
@@ -319,6 +324,23 @@ resolve_screen_gene() {
       fi
       SCREEN_GENE="$from_file"
       SCREEN_SOURCE="file:$SCREEN_FILE"
+    fi
+  fi
+  if [[ -z "$SCREEN_GENE" && -z "${CIVVIS_SCREEN_GENE_FILE:-}" && -e "$repo_screen_file" ]]; then
+    if [[ ! -r "$repo_screen_file" ]]; then
+      say "⛔ LIVE SCREEN SLOT IDLE: screen-gene file exists but is unreadable ($repo_screen_file); no screen this batch"
+      SCREEN_GENE=""; SCREEN_SOURCE="none"
+      return 0
+    fi
+    from_file=$(<"$repo_screen_file")
+    if [[ "$from_file" == *[[:space:]]* ]]; then
+      say "⛔ LIVE SCREEN SLOT IDLE: screen-gene file contains whitespace ($repo_screen_file); no screen this batch"
+      SCREEN_GENE=""; SCREEN_SOURCE="none"
+      return 0
+    fi
+    if [[ -n "$from_file" ]]; then
+      SCREEN_GENE="$from_file"
+      SCREEN_SOURCE="repo:$REPO_SCREEN_FILE_REL"
     fi
   fi
   # The batch's own arm wins: a gene both forced (or withheld) and screened

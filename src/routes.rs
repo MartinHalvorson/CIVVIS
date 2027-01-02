@@ -798,13 +798,14 @@ pub fn load_uploaded(session: &mut Session, parsed: impl UploadedPayload) -> Res
                 Some((seat.parse().ok()?, lane))
             })
             .collect();
+        let person = parsed["mirror_person"] == true;
         let standings_raw = parsed
             .get_mut("game")
             .and_then(Value::as_object_mut)
             .and_then(|g| g.remove("mirror_standings"))
             .unwrap_or(Value::Null);
         let standings = serde_json::from_value(standings_raw).unwrap_or_default();
-        Some((seat, lane, rivals_mod, seats, standings))
+        Some((seat, lane, rivals_mod, seats, standings, person))
     } else {
         None
     };
@@ -835,7 +836,7 @@ pub fn load_uploaded(session: &mut Session, parsed: impl UploadedPayload) -> Res
     // A mirror publishes a frame, not a playable save. Seat and pause it
     // before replacing the session so concurrent polls cannot see the full
     // world between /load and the follower's later /view request.
-    let next = if let Some((seat_res, lane, rivals_mod, seats, standings)) = mirror_meta {
+    let next = if let Some((seat_res, lane, rivals_mod, seats, standings, person)) = mirror_meta {
         let seat = seat_res?;
         let table = server::MirrorTable {
             seat,
@@ -843,6 +844,7 @@ pub fn load_uploaded(session: &mut Session, parsed: impl UploadedPayload) -> Res
             rivals_mod,
             seats,
             standings,
+            person,
         };
         let mut next = Session::from_mirror(params, game, table);
         next.set_view_player(Some(seat))?;
@@ -1184,6 +1186,7 @@ fn forecast_answer(session: &Session, blow: Option<crate::game::CombatForecast>)
 }
 
 /// `POST /view` — seat the viewer on a player, or on the omniscient spectator.
+/// Refused to somebody who is playing ([`Session::watch_as`]).
 ///
 /// Returns the new state with `error` set, which is the shape both front ends
 /// already produced. The browser decorates the result afterwards; that is its
@@ -1199,11 +1202,11 @@ pub fn view(session: &mut Session, parsed: &Value) -> Value {
 /// null.
 pub fn set_view(session: &mut Session, parsed: &Value) -> Value {
     let result = match parsed.get("player") {
-        Some(Value::Null) => session.set_view_player(None),
+        Some(Value::Null) => session.watch_as(None),
         Some(value) => value
             .as_u64()
             .ok_or_else(|| "player must be a non-negative integer or null".to_string())
-            .and_then(|pid| session.set_view_player(Some(pid as usize))),
+            .and_then(|pid| session.watch_as(Some(pid as usize))),
         None => Err("missing player".to_string()),
     };
     match result {

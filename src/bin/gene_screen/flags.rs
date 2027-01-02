@@ -82,6 +82,17 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
         ],
     ),
     (
+        "CPL human-realism stressors (a probe, with --table-mix)",
+        &[
+            flag("--cpl-unstack", "", "On the CPL table, resolve visible stacks first and remember refused settlement sites."),
+            flag("--cpl-refuse", "luxuries | pacts | both", "On the CPL table, decline luxury deals, friendships and alliances, or both."),
+            flag("--cpl-order-limit", "N", "On the CPL table, submit at most N orders a major turn and confirm policy cards in one hand."),
+            flag("--cpl-seconds-per-order", "1-24", "On the CPL table, cap each major's orders by the competitive turn clock at N seconds an order."),
+            flag("--cpl-raiders", "1-8", "On the CPL table, seat this many unmeasured ffa-raid early-rusher chairs."),
+            flag("--cpl-ffa", "1-8", "On the CPL table, seat this many unmeasured ffa adaptive chairs."),
+        ],
+    ),
+    (
         "A contested field: seats pinned to a victory and not measured",
         &[
             flag("--contested", "", "Pin the usual pursuers, one Diplomatic and one Culture."),
@@ -101,7 +112,7 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--rival-rung", "RUNG | -N", "The chairs take another rung's yield bonus: this one, or N below the game's."),
             flag("--rival-pace", "", "The faithful chairs settle at the live rivals' pace."),
             flag("--rival-lanes", "LANE:WEIGHT,...", "The victories the faithful chairs play for, in these shares."),
-            flag("--rival-mod", "NAME", "The AI mod whose rules the chairs play under: rhai-5, rhai-5-live, rhai-5-moods or rhai-5-sieges."),
+            flag("--rival-mod", "NAME", "The AI mod whose rules the chairs play under: rhai-5, rhai-5-live, rhai-5-moods, rhai-5-sieges or rhai-5-table."),
             flag("--rival-victory-pace", "PCT", "What a space project costs the chairs."),
             flag("--rival-late-science", "PCT", "The share of their Science the chairs keep late in the game."),
             flag("--rival-live-yields", "", "The chairs' citizens yield what the live rivals' do."),
@@ -112,6 +123,7 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--rival-peace-rate", "PERMILLE", "How often a chair accepts a measured seat's offer of peace."),
             flag("--rival-walls", "PCT", "The share of a chair's cities that may raise walls."),
             flag("--rival-host-tactics", "", "The chairs' land units near a measured seat fight as the live game's do."),
+            flag("--rival-sieges", "", "With --rival-host-tactics: Civ VI's own AI takes cities as often as it does at live Deity."),
             flag("--chair-tactics-census", "", "Record how the chairs fight on each measured row."),
             flag("--rival-apostle-attacks", "HEALTHY:HURT", "The chances, in percent, a chair takes to attack a measured seat's religious unit."),
             flag("--rival-statue", "PCT:FROM-TO", "In this share of games the chairs may build the Statue of Liberty, from a turn drawn between these."),

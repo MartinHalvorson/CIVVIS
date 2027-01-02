@@ -15,13 +15,13 @@ use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 
 mod fronts;
-mod hand;
-mod inputs;
-mod player;
+pub mod hand;
+pub mod inputs;
+pub mod player;
 mod record;
-mod refusals;
-mod review;
-mod stacks;
+pub mod refusals;
+pub mod review;
+pub mod stacks;
 mod watch;
 use inputs::Inputs;
 use refusals::Refusal;
@@ -477,7 +477,7 @@ fn executable_digest() -> Result<&'static str, String> {
         .map_err(Clone::clone)
 }
 
-pub(super) fn run(args: &[String]) -> Result<(), String> {
+pub fn run(args: &[String]) -> Result<(), String> {
     let setup = Practice::parse(args)?;
     for i in 0..setup.pairs {
         for arm in setup.pair(setup.seed + i)? {

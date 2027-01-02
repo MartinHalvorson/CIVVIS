@@ -1337,6 +1337,9 @@ pub struct StateGreatPersonOffer {
     /// already passed).
     #[serde(default)]
     pub patron_faith: Option<f64>,
+    /// Firaxis CanPatronizePerson for this individual with Faith.
+    #[serde(default)]
+    pub can_patron_faith: Option<bool>,
 }
 
 /// One founded religion as the host's Religion screen lists it: its type, the

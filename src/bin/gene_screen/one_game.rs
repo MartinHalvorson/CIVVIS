@@ -5,7 +5,8 @@ use super::readings::{cities_lost_and_taken, counter, Readings, Seating};
 use super::*;
 use civvis::ai::{run_game_until, Ai};
 use civvis::host_tactics::{
-    HostTactics, HostTacticsSeat, TacticsCensus, FIRAXIS_RATES, RHAI_RATES, RHAI_SIEGE_RATES,
+    HostTactics, HostTacticsSeat, TacticsCensus, FIRAXIS_RATES, FIRAXIS_SIEGE_RATES, RHAI_RATES,
+    RHAI_SIEGE_RATES,
 };
 use civvis::reasoning::Journal;
 use std::sync::atomic::Ordering;
@@ -66,7 +67,16 @@ pub(super) fn play_game_with_target(
             }
         }
     }
-    let moods = rival_moods::Census::with_opinions(table.rhai_moods.then_some(seed));
+    // At a filmed Hot Seat table no friendship ask reaches another person
+    // (`AdvancedAi::set_unheard_friendships`), and the seats know it.
+    if table.rhai_table && MEASURED_PACTS_OFF.get().is_some() {
+        for &pid in &seating.measured {
+            let others = seating.measured.iter().copied().filter(|&of| of != pid);
+            ais[pid].set_unheard_friendships(others.collect());
+        }
+    }
+    let fit = table.rhai_table.then(rival_moods::table_fit);
+    let moods = rival_moods::Census::with_opinions(table.rhai_moods.then_some(seed), fit);
     let mut readings = Readings::new(&world, profile, &seating, moods, journal);
     let mut rivals = table.run(&mut world, &mut ais, &seating, &mut readings);
     for ai in &ais {
@@ -134,6 +144,8 @@ struct Table<'a> {
     rhai_moods: bool,
     /// And take our cities as often as at the ten-player table ([`RHAI_SIEGES`]).
     rhai_sieges: bool,
+    /// And its moods follow the films of that table ([`RHAI_TABLE`]).
+    rhai_table: bool,
 }
 
 impl<'a> Table<'a> {
@@ -161,8 +173,9 @@ impl<'a> Table<'a> {
             pinned: pinned_seats(profile.players, game, &profile.field),
             kind: batch_rival_mode_kind(profile.faithful, profile.oldguard, seed),
             rhai_live: rival_mod.is_some_and(fights_as_live_rhai),
-            rhai_moods: rival_mod == Some(RHAI_MOODS),
-            rhai_sieges: rival_mod == Some(RHAI_SIEGES),
+            rhai_moods: matches!(rival_mod, Some(RHAI_MOODS | RHAI_TABLE)),
+            rhai_sieges: matches!(rival_mod, Some(RHAI_SIEGES | RHAI_TABLE)),
+            rhai_table: rival_mod == Some(RHAI_TABLE),
         }
     }
 
@@ -174,6 +187,15 @@ impl<'a> Table<'a> {
         profile
             .rivals
             .then(|| rival_offset(profile.players, self.game, profile.rival_chairs, index))
+            .flatten()
+    }
+
+    /// Unmeasured competitive adversary seated at the ten-player CPL table
+    /// (`--cpl-raiders`, `--cpl-ffa`), rotating with the game index.
+    fn cpl_chair(&self, index: usize) -> Option<&'static str> {
+        self.profile
+            .cpl
+            .then(|| self.profile.cpl_stressors.chair_agent(self.game, index))
             .flatten()
     }
 
@@ -192,9 +214,13 @@ impl<'a> Table<'a> {
                 .map(|(_, &pid)| pid)
                 .collect()
         };
-        let chairs = with(&|index| self.rival_chair(index).is_some());
-        let measured =
-            with(&|index| self.pinned_lane(index).is_none() && self.rival_chair(index).is_none());
+        let chairs =
+            with(&|index| self.rival_chair(index).is_some() || self.cpl_chair(index).is_some());
+        let measured = with(&|index| {
+            self.pinned_lane(index).is_none()
+                && self.rival_chair(index).is_none()
+                && self.cpl_chair(index).is_none()
+        });
         Seating {
             measured,
             chairs: chairs.into_iter().collect(),
@@ -218,6 +244,9 @@ impl<'a> Table<'a> {
         let (profile, seed) = (self.profile, self.seed);
         if profile.cpl {
             let mut world = tables::cpl_world(seed);
+            if let Some(refuse) = profile.cpl_stressors.refuse {
+                world.host_gate = Some(Box::new(refuse));
+            }
             world.native_competitions = profile.native_competitions;
             test_setup(&mut world);
             return world;
@@ -356,6 +385,9 @@ impl<'a> Table<'a> {
         if let Some(offset) = self.rival_chair(index) {
             return self.rival(index, offset);
         }
+        if self.cpl_chair(index).is_some() {
+            return AdvancedAi::new();
+        }
         let mut ai = seat_with_genome(self.genes, &self.genomes[index]);
         if let Some(tags) = SEAT_GENES.get() {
             give_genes(tags, &mut ai);
@@ -416,8 +448,11 @@ impl<'a> Table<'a> {
     fn target(&self, index: usize) -> SeatPlan {
         let mix = &self.profile.target_mix;
         if self.change.is_none() && ONE_OF_EACH_LANE.get().is_some() {
-            let measured =
-                |seat: usize| self.rival_chair(seat).is_none() && self.pinned_lane(seat).is_none();
+            let measured = |seat: usize| {
+                self.rival_chair(seat).is_none()
+                    && self.cpl_chair(seat).is_none()
+                    && self.pinned_lane(seat).is_none()
+            };
             if measured(index) {
                 let rank = (0..index).filter(|&seat| measured(seat)).count();
                 return lane_in_turn(self.seed, rank, mix);
@@ -453,12 +488,20 @@ impl<'a> Table<'a> {
                     RHAI_SIEGE_RATES
                 } else if self.rhai_live {
                     RHAI_RATES
+                } else if profile.rival_sieges {
+                    FIRAXIS_SIEGE_RATES
                 } else {
                     FIRAXIS_RATES
                 },
             });
         if profile.cpl {
-            tables::run_cpl(world, ais, |game: &Game| readings.note(game));
+            tables::run_cpl_with(
+                world,
+                ais,
+                &profile.cpl_stressors,
+                |index| self.cpl_chair(index),
+                |game: &Game| readings.note(game),
+            );
             return record;
         }
         let seats = std::mem::take(ais);
@@ -504,13 +547,16 @@ impl<'a> Table<'a> {
             own_wars: self.profile.oldguard && deity,
             live_army: self.rhai_live,
             moods: self.rhai_moods,
+            table: self.rhai_table,
             peace_rate: self.profile.rival_peace_rate,
         }
     }
 
     /// Only a random rival has a genome in header order.
     fn genome_on_the_row(&self, index: usize) -> String {
-        if self.rival_chair(index).is_some() && self.kind != "random" {
+        if (self.rival_chair(index).is_some() && self.kind != "random")
+            || self.cpl_chair(index).is_some()
+        {
             return String::new();
         }
         genome_string(&self.genomes[index])
@@ -518,9 +564,14 @@ impl<'a> Table<'a> {
 
     /// Say on the row whether the seat was measured, and what it played for.
     fn write_role(&self, row: &mut Row, index: usize) {
+        if let Some(agent) = self.cpl_chair(index) {
+            row.kind = "rival".to_string();
+            row.rival_mix = agent.to_string();
+            return;
+        }
         let Some(offset) = self.rival_chair(index) else {
             row.player_target = self.target(index).as_str().to_string();
-            if self.profile.rivals {
+            if self.profile.rivals || self.cpl_has_chairs() {
                 row.rival_mix = "measured".to_string();
             }
             return;
@@ -538,6 +589,10 @@ impl<'a> Table<'a> {
         } else if self.kind == FAITHFUL_KIND {
             row.rival_target = faithful_lane_name(self.seed, offset).to_string();
         }
+    }
+
+    fn cpl_has_chairs(&self) -> bool {
+        self.profile.cpl && self.profile.cpl_stressors.chairs() > 0
     }
 }
 

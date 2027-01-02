@@ -771,7 +771,6 @@ fn build_deity_world(profile: DeityProfile, seed: u64, cfg: &WorldConfig) -> (Ga
 
     let mut world = Game::new_with(opts);
     world.native_competitions = profile == DeityProfile::Rhai5Live;
-    world.congress_host_joiners = BTreeSet::from([0]);
 
     let uses_rhai_mod = matches!(
         profile,
@@ -872,6 +871,7 @@ fn build_deity_world(profile: DeityProfile, seed: u64, cfg: &WorldConfig) -> (Ga
                 own_wars: false,
                 live_army: is_rhai,
                 moods: is_rhai && cfg.rival_moods,
+                table: false,
                 peace_rate: is_rhai.then_some(RHAI_LIVE_PEACE_RATE),
             });
             let rates = if is_rhai { RHAI_RATES } else { FIRAXIS_RATES };

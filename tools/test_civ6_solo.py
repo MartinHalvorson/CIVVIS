@@ -1221,9 +1221,10 @@ class TurnScripts(unittest.TestCase):
         lua = shutil.which("lua5.1")
         if not lua:
             self.skipTest("needs lua5.1")
-        script = (MOD / "solo_seat_test.lua").as_posix()
-        done = subprocess.run([lua, script], capture_output=True, text=True)
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        for name in ("solo_seat_test.lua", "solo_leftovers_test.lua"):
+            with self.subTest(name):
+                done = subprocess.run([lua, (MOD / name).as_posix()], capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
 
 if __name__ == "__main__":

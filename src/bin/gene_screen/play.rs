@@ -235,7 +235,7 @@ fn print_progress(rows: &[Row], finished: usize, games: usize, elapsed: f64) {
 
 impl Header {
     /// What a batch is, in the terms its rows are read back with.
-    fn of_batch(
+    pub(super) fn of_batch(
         target_mix: String,
         run: &Run,
         tables: &Tables,
@@ -287,6 +287,7 @@ impl Header {
             contested_field_genes: profile.field_genes.join(","),
             victory_mask: mask.map(VictoryMask::id).unwrap_or_default(),
             table_mix: tables.mix.as_ref().map(TableMix::id).unwrap_or_default(),
+            cpl_stressors: profile.cpl_stressors.id(),
             tables: tables.terms(seed, run.target_games),
             victory_mask_games: mask
                 .map(|mask| {
@@ -331,6 +332,7 @@ impl Header {
             rival_peace_rate: profile.rival_peace_rate.unwrap_or(0),
             rival_walls: profile.rival_walls.unwrap_or(0),
             rival_host_tactics: profile.rival_host_tactics,
+            rival_sieges: profile.rival_sieges,
             rival_mod: profile.rival_mod.clone().unwrap_or_default(),
             rival_lanes: profile
                 .rival_lanes

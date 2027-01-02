@@ -53,7 +53,8 @@
 //! while Rennes was three turns from opening the empire's first. A Museum
 //! is the Archaeological one while `culture-digs-one-museum` wants one,
 //! else the Art Museum.
-//! Off, nothing changes.
+//! The same safety and cost checks apply to a seat defending against a
+//! Culture leader ([`AdvancedAi::needs_theater_chain`]).
 //!
 //! Grep the journal for `culture-theater-buildings-pass-the-claims:`.
 
@@ -109,10 +110,8 @@ impl AdvancedAi {
     }
 
     /// Whether the gene opens `cid` for a Theater building `turns` from
-    /// done. False with the gene off, off the Culture lane or once it is
-    /// lost, for a slow building, for a city not ours, for the plan's
-    /// threatened city or one attacked lately, for a front city while a major
-    /// is at war with us, and while the treasury runs dry.
+    /// done. Offense and defense both need an active plan, a short build,
+    /// a safe city and a treasury that can pay the upkeep.
     pub(super) fn culture_theater_building_opens(
         &self,
         g: &Game,
@@ -123,7 +122,7 @@ impl AdvancedAi {
     ) -> bool {
         if !self.culture_theater_buildings_pass_the_claims
             || self.lane_lost
-            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+            || !self.needs_theater_chain(g, pid)
             || !(turns.is_finite() && turns <= Self::culture_theater_building_turns(g))
         {
             return false;
@@ -288,7 +287,7 @@ impl AdvancedAi {
     ) {
         if !self.culture_theater_buildings_pass_the_claims
             || self.lane_lost
-            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+            || !self.needs_theater_chain(g, pid)
         {
             return;
         }

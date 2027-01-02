@@ -2151,12 +2151,15 @@
   // itself has not moved, and plays the turn as it always did.
   //
   // `?turnahead=0` turns it off, which is how its effect is measured. A phone
-  // or a computer with little memory never does it: late in a game the engine
-  // holds some 300 MB, and the fork as much again.
+  // never does it. A fork is as much memory again as the engine holds, which
+  // is 60 MB on turn 20 and 220 by 120: on a computer of 4 GB the two together
+  // stay within what the page lets one engine keep there (`smallMB`,
+  // web/assets/app_debugger.js), so late in a long game it does without.
   const TURN_AHEAD = GOES_ON && new URL(window.location.href).searchParams.get("turnahead") !== "0" &&
-    (navigator.hardwareConcurrency || 0) >= 4 && (navigator.deviceMemory || 8) > 4 &&
+    (navigator.hardwareConcurrency || 0) >= 4 && (navigator.deviceMemory || 8) >= 4 &&
     !/iPhone|iPad|Android/.test(navigator.userAgent) &&
     !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); // an iPad that says it is a Mac
+  const TURN_AHEAD_ROOM = (navigator.deviceMemory || 8) > 4 ? Infinity : 384 * 1048576;
   // Orders come in bursts: units walked on as a turn opens, a city's queue.
   const TURN_AHEAD_AFTER_MS = 60;
   // Forks in one turn that the person then went on giving orders after, and
@@ -2211,6 +2214,7 @@
     const turn = `${onTable.seed}:${onTable.turn}`;
     if (turnAheadOf !== turn) { turnAheadOf = turn; turnAheadUnused = 0; }
     if (turnAheadUnused >= TURN_AHEAD_UNUSED_MOST) return;
+    if (2 * (meters.get(worker)?.bytes || 0) > TURN_AHEAD_ROOM) return;
     const held = turnAhead = { body, path, engine: null, playing: false, answer: null, gone: false };
     held.answer = forkOf(worker, held).then((engine) => {
       if (!engine || held.gone) return null;

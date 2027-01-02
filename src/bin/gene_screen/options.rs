@@ -321,6 +321,7 @@ impl Profile {
         let speed = GameSpeed::Online;
         Profile {
             cpl: false,
+            cpl_stressors: tables::CplStressors::default(),
             draw_stride: SCREEN_PLAYERS,
             target_mix: civvis::ai::player::parse_targets(civvis::ai::player::TRAINING_TARGETS)
                 .expect("the training targets parse"),
@@ -357,6 +358,7 @@ impl Profile {
             rival_peace_rate: None,
             rival_walls: None,
             rival_host_tactics: false,
+            rival_sieges: false,
             rival_mod: None,
             rival_lanes: None,
             rival_statue: None,
@@ -382,6 +384,7 @@ impl Profile {
         let rungs = difficulty_ladder(&rules);
         let mut profile = Profile::screen();
         profile.read_table(args);
+        profile.read_cpl_stressors(args);
         profile.read_difficulty(args, &rungs);
         profile.read_rivals(args, &rungs);
         profile.refuse_stray_rival_flags();
@@ -419,7 +422,90 @@ impl Profile {
 
     /// How many seats of a game draw a genome and are measured.
     pub(super) fn measured_seats(&self) -> usize {
-        self.players - self.field.len() - if self.rivals { self.rival_chairs } else { 0 }
+        let cpl_chairs = if self.cpl {
+            self.cpl_stressors.chairs()
+        } else {
+            0
+        };
+        self.players
+            - self.field.len()
+            - cpl_chairs
+            - if self.rivals { self.rival_chairs } else { 0 }
+    }
+
+    /// Competitive CPL human-realism stressors (`--cpl-*`), checked against
+    /// `--table-mix` when [`Tables::new`] builds the batch's tables.
+    fn read_cpl_stressors(&mut self, args: &[String]) {
+        let unstack = present(args, "--cpl-unstack");
+        let refuse_deals = if present(args, "--cpl-refuse") && text(args, "--cpl-refuse").is_none()
+        {
+            refuse("--cpl-refuse takes luxuries, pacts or both");
+        } else {
+            parsed(args, "--cpl-refuse", civvis::ffa::refusals::Refusal::parse)
+        };
+        let positive = |flag: &str,
+                        set: bool,
+                        got: Result<Option<usize>, String>,
+                        range_note: &str| match (set, got) {
+            (false, _) => None,
+            (true, Ok(Some(n))) => Some(
+                std::num::NonZeroUsize::new(n)
+                    .unwrap_or_else(|| refuse(format!("{flag}: {range_note}"))),
+            ),
+            (true, Ok(None)) => refuse(format!("{flag}: {range_note}")),
+            (true, Err(why)) => refuse(why),
+        };
+        let order_limit = positive(
+            "--cpl-order-limit",
+            present(args, "--cpl-order-limit"),
+            numeric::<usize>(args, "--cpl-order-limit"),
+            "need a positive order limit",
+        );
+        let seconds_per_order = positive(
+            "--cpl-seconds-per-order",
+            present(args, "--cpl-seconds-per-order"),
+            numeric::<usize>(args, "--cpl-seconds-per-order"),
+            "need 1 to 24 seconds per order",
+        );
+        let inputs = civvis::ffa::inputs::Inputs::parse(order_limit, seconds_per_order)
+            .unwrap_or_else(|why| {
+                refuse(format!(
+                    "--cpl-order-limit / --cpl-seconds-per-order: {why}"
+                ))
+            });
+        let chairs = |flag: &str, got: Result<Option<usize>, String>, set: bool| match (set, got) {
+            (false, _) => 0,
+            (true, Ok(Some(n))) if (1..=8).contains(&n) => n,
+            (true, Ok(_)) => refuse(format!(
+                "{flag} takes 1 to 8 chairs, leaving at least two measured seats"
+            )),
+            (true, Err(why)) => refuse(why),
+        };
+        let raiders = chairs(
+            "--cpl-raiders",
+            numeric::<usize>(args, "--cpl-raiders"),
+            present(args, "--cpl-raiders"),
+        );
+        let ffa = chairs(
+            "--cpl-ffa",
+            numeric::<usize>(args, "--cpl-ffa"),
+            present(args, "--cpl-ffa"),
+        );
+        if raiders + ffa > 8 {
+            refuse(
+                "--cpl-raiders and --cpl-ffa together may seat at most 8 chairs of the 10, \
+                 leaving at least two measured seats",
+            );
+        }
+        self.cpl_stressors = tables::CplStressors {
+            unstack,
+            refuse: refuse_deals,
+            inputs,
+            order_limit,
+            seconds_per_order,
+            raiders,
+            ffa,
+        };
     }
 
     /// The board, the clock and the victories, and what is recorded of a game.
@@ -591,6 +677,7 @@ impl Profile {
         self.rival_peace_rate = knob(args, "--rival-peace-rate", 100, 1..=1_000);
         self.rival_walls = knob(args, "--rival-walls", 100, 0..=100);
         self.rival_host_tactics = present(args, "--rival-host-tactics");
+        self.rival_sieges = present(args, "--rival-sieges");
         self.chair_tactics_census = present(args, "--chair-tactics-census");
         self.rival_mod = text(args, "--rival-mod");
         self.rival_lanes = parsed(args, "--rival-lanes", rival_lanes::RivalLanes::parse);
@@ -718,6 +805,15 @@ impl Profile {
         if (self.rival_host_tactics || self.chair_tactics_census) && !self.rivals {
             refuse(
                 "--rival-host-tactics and --chair-tactics-census act on the rival chairs, so they need --rivals",
+            );
+        }
+        if self.rival_sieges
+            && !(self.rival_host_tactics
+                && !self.rival_mod.as_deref().is_some_and(fights_as_live_rhai))
+        {
+            refuse(
+                "--rival-sieges raises how often Civ VI's own AI attacks a city, so it needs \
+                 --rival-host-tactics and no --rival-mod that fights as RHAI does",
             );
         }
         if (self.rival_war_pace.is_some() || self.rival_walls.is_some()) && !self.rivals {

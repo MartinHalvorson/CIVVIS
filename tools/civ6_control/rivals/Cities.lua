@@ -272,7 +272,8 @@ local function placeNext(city, current, order, plan)
     if not back or back[CityOperationTypes.PARAM_DISTRICT_TYPE] and (order or last and back == last.order) then return end
     local site = plan(true)
     local x = site and site[CityOperationTypes.PARAM_X]
-    if not x or Map.GetPlot(x, site[CityOperationTypes.PARAM_Y]):GetWorkerCount() > 0 then return end
+    local plot = x and Map.GetPlot(x, site[CityOperationTypes.PARAM_Y])
+    if not plot or plot:GetWorkerCount() > 0 then return end
     CityManager.RequestOperation(city, CityOperationTypes.BUILD, site)
     if back ~= order then tell(city, back) end
     return site
@@ -811,8 +812,6 @@ local function votesLeft(player, diplo)
     return goal - most, goal - points(player)
 end
 
-local claimStatue
-do
 -- GetResourceType includes unrevealed Oil. As in the companion's
 -- visibleResourceName, check both the database unlock and this seat's
 -- visibility. IsResourceVisible alone can be true before Refining.
@@ -832,6 +831,9 @@ local function knownResource(plot, player)
     local resources = read(player, "GetResources")
     return read(resources, "IsResourceVisible", false, row.Hash) == true
 end
+
+local claimStatue
+do
 
 -- Open coast next to a tile: with a Harbor there, the Statue of Liberty has a place.
 local function besideCoast(plot, player)
@@ -1217,7 +1219,7 @@ local function goesOn(hash)
 end
 
 -- Two wonders are worth most to the rival that leads in Science. The Great Library gives its owner a boost whenever another
--- player recruits a Great Scientist: about thirteen times from turn 50 on in our Deity test games (Online speed), for 200
+-- player recruits a Great Scientist: about thirteen times from turn 50 on in CIVVIS's Deity test games (Online speed), for 200
 -- Production. Oxford University gives two technologies and a fifth more Science in its city. Left to Civ VI's AI it was
 -- chance which of five rivals had the Library, and in seven games of ten the one that led in Science went without Oxford,
 -- while two or three put Production into it. So the rival that makes the most Science of all it has met, as the leader
@@ -1259,8 +1261,10 @@ function claimWonder(player, taken, atWar)
                         local site, least
                         for _, index in pairs(offer and offer[CityOperationResults.PLOTS] or {}) do
                             local plot = Map.GetPlotByIndex(index)
-                            local loss = (plot:GetWorkerCount() > 0 and 2 or 0) + (plot:GetImprovementType() >= 0 and 2 or 0) + (plot:GetResourceType() >= 0 and 3 or 0)
-                            if not site or loss < least or loss == least and index < site:GetIndex() then site, least = plot, loss end
+                            if plot then
+                                local loss = (plot:GetWorkerCount() > 0 and 2 or 0) + (plot:GetImprovementType() >= 0 and 2 or 0) + (knownResource(plot, player) and 3 or 0)
+                                if not site or loss < least or loss == least and index < site:GetIndex() then site, least = plot, loss end
+                            end
                         end
                         if site then order[CityOperationTypes.PARAM_X], order[CityOperationTypes.PARAM_Y] = site:GetX(), site:GetY()
                         else order, taken[best:GetID()] = nil, nil end
@@ -1318,7 +1322,7 @@ local function boostLand(player, kind)
     for _, city in player:GetCities():Members() do
         for _, index in pairs(Map.GetCityPlots():GetPurchasedPlots(city) or {}) do
             local plot = Map.GetPlotByIndex(index)
-            if plot and plot:GetImprovementType() == kind.built.Index and plot:GetResourceType() == kind.on.Index then return true end
+            if plot and plot:GetImprovementType() == kind.built.Index and knownResource(plot, player) and plot:GetResourceType() == kind.on.Index then return true end
         end
     end
     return false
