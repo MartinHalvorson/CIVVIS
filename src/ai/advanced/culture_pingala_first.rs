@@ -131,6 +131,10 @@ impl AdvancedAi {
         pid: usize,
         strategy: GrandStrategy,
     ) -> GrandStrategy {
+        // See `titles_follow_the_plan_through_war.rs`.
+        if let Some(plan) = self.title_plan_through_war(g, strategy) {
+            return plan;
+        }
         let culture_opening =
             strategy == GrandStrategy::Expansion && self.culture_seat_titles_pingala_first(g);
         let science_opening = strategy != GrandStrategy::Recovery
