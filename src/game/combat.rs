@@ -1765,7 +1765,9 @@ impl Game {
     }
 
     pub fn rock_band_choose_any_promotion(&self, pid: usize) -> bool {
-        self.policy_effect(pid, crate::name!("rock_band_any_promotion")) > 0.0
+        // Trial only (`TRIAL_PRICE` 29): the seat's bands choose from the whole list.
+        self.trial_pays(pid, 29)
+            || self.policy_effect(pid, crate::name!("rock_band_any_promotion")) > 0.0
     }
 
     /// The experience at which a unit of `level` earns its next promotion.

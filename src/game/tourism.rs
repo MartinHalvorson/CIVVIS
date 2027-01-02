@@ -703,6 +703,8 @@ fn at_population(citizens: i32, ten: f64, twenty: f64) -> f64 {
 /// 23, 24: a Culture seat on Monarchy climbs sideways to Theocracy, or to the Merchant Republic.
 /// 25: a Culture seat with three Holy Sites leads its policy deck with Scripture.
 /// 26, 27: a Culture plan of the seat counts a point of Faith as 2.0, or 3.5, in place of 0.8.
+/// 28: a band of the seat that holds a promotion with three stages leaves the level promotions in the deck.
+/// 29: the seat's bands choose from the whole list of promotions.
 pub static TRIAL_PRICE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 impl Game {
@@ -932,6 +934,32 @@ impl Game {
                 .values()
                 .filter(|unit| unit.owner == pid && unit.kind == "rock_band")
                 .map(|unit| [i64::from(unit.level), unit.album_sales])
+                .collect::<Vec<_>>(),
+            // What the seat's bands took as a first and as a later promotion, and how many
+            // concerts a band of each own level (rows 1 to 4) played with a stage worth no,
+            // one or two levels.
+            "band_picks": self
+                .rules
+                .promotions
+                .iter()
+                .filter(|(_, spec)| spec.class == "rock_band")
+                .map(|(name, _)| {
+                    let count = |when: &str| {
+                        let key = format!("trial_band_pick:{when}:{name}");
+                        player.counters.get(&key).copied().unwrap_or(0)
+                    };
+                    (name.to_string(), [count("first"), count("later")])
+                })
+                .collect::<std::collections::BTreeMap<String, [i64; 2]>>(),
+            "stage_bonus": (1..=4)
+                .map(|level| {
+                    (0..=2)
+                        .map(|bonus| {
+                            let key = format!("trial_concert_stage:{level}:{bonus}");
+                            player.counters.get(&key).copied().unwrap_or(0)
+                        })
+                        .collect::<Vec<i64>>()
+                })
                 .collect::<Vec<_>>(),
             "wildcards": self.gov_slots(pid).wildcard,
             "government": player.government.clone(),

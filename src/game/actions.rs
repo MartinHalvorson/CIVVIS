@@ -2646,6 +2646,10 @@ impl Game {
                 ("trial_concert_at_war".to_string(), i64::from(at_war)),
                 (format!("trial_concert_played_at:{effective_level}"), 1),
                 (format!("trial_concert_band_level:{}", band.level), 1),
+                (
+                    format!("trial_concert_stage:{}:{}", band.level.clamp(1, 4), venue_levels.clamp(0, 2)),
+                    1,
+                ),
                 (format!("trial_concert_tier:{tier}"), 1),
             ] {
                 *counters.entry(key).or_insert(0) += add;
@@ -4380,6 +4384,15 @@ impl Game {
             self.players[pid]
                 .promotions_taken
                 .insert(Name::new(promotion));
+        }
+        // Trial only: which promotion the seat's bands took, as a first or a later one.
+        if rock_band && self.trial_seat() == Some(pid) {
+            let first = self.units[&uid].promotions.is_empty();
+            let key = format!(
+                "trial_band_pick:{}:{promotion}",
+                if first { "first" } else { "later" }
+            );
+            *self.players[pid].counters.entry(key).or_insert(0) += 1;
         }
         let fights = self.can_fight(&self.units[&uid]);
         let distinguished = {

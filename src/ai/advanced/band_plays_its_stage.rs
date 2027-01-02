@@ -275,6 +275,55 @@ impl AdvancedAi {
         if offered.is_empty() {
             return None;
         }
+        // Trial only (`TRIAL_PRICE` 28): Civ VI deals a band's promotions from a deck, each
+        // once for the empire before any comes again. A band that already holds one with
+        // three seen stages of its own leaves the level promotions for the next new band.
+        if g.trial_pays(pid, 28) && !unit.promotions.is_empty() {
+            let counts = stage_counts(g, pid, None, None);
+            let has_its_stage = unit
+                .promotions
+                .iter()
+                .filter_map(|held| g.rules.promotions.get(held))
+                .filter_map(|promotion| promotion_stage_lift(&promotion.effects, &counts))
+                .any(|(bonus, stages, _)| bonus > 0 && stages >= 3);
+            if has_its_stage {
+                const SPARE: [&str; 5] = [
+                    "rock_nearby_tourism_pct",
+                    "movement",
+                    "rock_gold_pct",
+                    "rock_loyalty_loss",
+                    "rock_convert_city",
+                ];
+                for effect in SPARE {
+                    let spare = offered.iter().copied().find(|name| {
+                        g.rules.promotions.get(name).is_some_and(|promotion| {
+                            promotion.effects.contains_key(effect)
+                                && promotion_stage_lift(&promotion.effects, &counts).is_none()
+                        })
+                    });
+                    if spare.is_some() {
+                        return spare;
+                    }
+                }
+                // Every offer adds a level somewhere: the one a new band would miss least.
+                let least = offered
+                    .iter()
+                    .copied()
+                    .filter_map(|name| {
+                        let promotion = g.rules.promotions.get(&name)?;
+                        let (bonus, stages, _) = promotion_stage_lift(&promotion.effects, &counts)?;
+                        Some((bonus * stages.min(5), name))
+                    })
+                    .min_by(|left, right| {
+                        left.0
+                            .cmp(&right.0)
+                            .then(left.1.as_str().cmp(right.1.as_str()))
+                    });
+                if let Some((_, name)) = least {
+                    return Some(name);
+                }
+            }
+        }
         let reachable_on = self.base.band_plays_what_it_can_reach || self.plays_planning_rules();
         let ordinary = (self.base.band_plays_at_level_three || reachable_on)
             .then(|| OrdinaryStageEvidence::for_promotion(g, pid, uid))
