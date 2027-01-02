@@ -5116,6 +5116,12 @@ pub const GENES: &[Gene] = &[
     // Eureka or Inspiration is visibly imminent. Opt-in; see
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
+    // Thirty seats of six filmed ten-player games to 2027-01-02: a card the plan
+    // names keeps its seat whatever the others are worth. Two swaps between cards
+    // that can be measured were worth 1.0% of output at turns 50 to 74 and 2.6% at
+    // turns 100 to 124, most often Liberalism for a card worth little. Opt-in; see
+    // `advanced/policies/earned_seats.rs`.
+    Gene { tag: "plan-cards-earn-their-seats", field: "plan_cards_earn_their_seats", kind: Kind::OptIn, enable: AdvancedAi::enable_plan_cards_earn_their_seats, disable: AdvancedAi::disable_plan_cards_earn_their_seats },
     // ---- append: s-s ------------------------------------------------
     // `serfdom-builder-wave`: drives the early `Feudalism` civic chain on
     // peaceful `3+`-city non-Religion seats before Online turn 76, slots

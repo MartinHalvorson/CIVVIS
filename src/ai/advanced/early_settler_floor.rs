@@ -91,8 +91,8 @@ impl AdvancedAi {
 
     /// Whether Large+ No-Barbarians parallel Settler rules apply on this board
     /// when `no-city-limit` is off.
-    pub(super) fn no_barbarians_large_expansion(&self, g: &Game) -> bool {
-        !self.no_city_limit
+    pub(super) fn no_barbarians_large_expansion(&self, g: &Game, pid: usize) -> bool {
+        !self.v1_no_city_limit_for(g, pid)
             && self.plays_planning_rules()
             && g.barb_pid.is_none()
             && g.map.width >= LARGE_NO_BARB_MAP_WIDTH
@@ -101,18 +101,18 @@ impl AdvancedAi {
     /// The cities-plus-walkers floor in force now: the band floor, never
     /// above the plan's own target. Zero with the gene off and past the band
     /// turn.
-    pub(super) fn early_settler_floor(&self, g: &Game, plan: &StrategicPlan) -> usize {
-        if !(self.early_settler_floor || self.no_city_limit)
+    pub(super) fn early_settler_floor(&self, g: &Game, pid: usize, plan: &StrategicPlan) -> usize {
+        if !(self.early_settler_floor || self.v1_no_city_limit_for(g, pid))
             || (g.turn >= g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN))
         {
             return 0;
         }
         // `no-city-limit`: the opening fills to every seat that pays, not to
         // six. See `advanced/no_city_limit.rs`.
-        if self.no_city_limit {
+        if self.v1_no_city_limit_for(g, pid) {
             return self.settlement_target(plan).max(1);
         }
-        let base_floor = if self.no_barbarians_large_expansion(g) {
+        let base_floor = if self.no_barbarians_large_expansion(g, pid) {
             LARGE_NO_BARB_EARLY_FLOOR_CITIES
         } else {
             EARLY_SETTLER_FLOOR_CITIES
@@ -140,7 +140,7 @@ impl AdvancedAi {
         if self.score_bath_holds(g, pid, cid) {
             return true;
         }
-        let floor = self.early_settler_floor(g, plan);
+        let floor = self.early_settler_floor(g, pid, plan);
         if floor == 0
             || self.post_peace_holds_extra_settlers(g, pid)
             || !matches!(
@@ -153,11 +153,12 @@ impl AdvancedAi {
         let (walkers, queued) = Self::early_settler_census(g, pid);
         // `no-city-limit` and Large+ No-Barbarians parallel Settlers count the
         // other queued Settlers so parallel starts do not overshoot the floor.
-        let others = if self.no_city_limit || self.no_barbarians_large_expansion(g) {
-            queued.saturating_sub(1)
-        } else {
-            0
-        };
+        let others =
+            if self.v1_no_city_limit_for(g, pid) || self.no_barbarians_large_expansion(g, pid) {
+                queued.saturating_sub(1)
+            } else {
+                0
+            };
         g.player_city_ids(pid).len() + walkers + others < floor
     }
 
@@ -269,7 +270,7 @@ impl AdvancedAi {
     /// it soonest while the empire is short of the band floor. Exact no-op
     /// with the gene off.
     pub(super) fn claim_early_settler_floor(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        let floor = self.early_settler_floor(g, plan);
+        let floor = self.early_settler_floor(g, pid, plan);
         if floor == 0 || self.post_peace_holds_extra_settlers(g, pid) {
             return;
         }
@@ -286,7 +287,7 @@ impl AdvancedAi {
             return;
         }
         let at_major_war = g.at_war_with_a_major(pid);
-        let wide = if self.no_city_limit {
+        let wide = if self.v1_no_city_limit_for(g, pid) {
             self.no_city_limit_width(g, pid)
         } else {
             None
@@ -298,7 +299,7 @@ impl AdvancedAi {
                 n_cities
             };
         let nb_parallel = wide.is_none()
-            && self.no_barbarians_large_expansion(g)
+            && self.no_barbarians_large_expansion(g, pid)
             && n_cities >= 3
             && !at_major_war
             && plan.threatened_city.is_none()
@@ -551,7 +552,7 @@ mod ancestral_hall_settler_tests {
         let mut plan = plan_ai.assess(&g, 0);
         plan.desired_cities = 10;
         assert_eq!(
-            plan_ai.early_settler_floor(&g, &plan),
+            plan_ai.early_settler_floor(&g, 0, &plan),
             EARLY_SETTLER_FLOOR_CITIES,
             "opening floor stays bounded at 6 even under No Barbarians"
         );
@@ -600,7 +601,7 @@ mod ancestral_hall_settler_tests {
         let mut plan = ai.assess(&g, 0);
         plan.desired_cities = 10;
         assert_eq!(
-            ai.early_settler_floor(&g, &plan),
+            ai.early_settler_floor(&g, 0, &plan),
             LARGE_NO_BARB_EARLY_FLOOR_CITIES,
             "Large No-Barbarians map lifts opening floor to 7"
         );

@@ -693,6 +693,7 @@ fn v2_isolates_per_city_settler_multiplier_and_blocks_mediocre_production_value_
         turn: plan.assessed_turn,
         wanted: 2,
         cities: 4,
+        v2_fair: true,
         ..NoCityLimitTarget::default()
     });
     assert_eq!(v2.settlement_target(&plan), 4);
@@ -708,6 +709,7 @@ fn v2_isolates_per_city_settler_multiplier_and_blocks_mediocre_production_value_
             turn: game.turn,
             wanted: 2,
             cities: 4,
+            v2_fair: true,
             ..NoCityLimitTarget::default()
         });
     }
@@ -882,6 +884,7 @@ fn v2_caps_parallel_width_pauses_in_recovery_and_protects_quarter_built_district
         turn: game.turn,
         wanted: 2,
         cities: 4,
+        v2_fair: true,
         ..NoCityLimitTarget::default()
     });
     recovery_plan.strategy = GrandStrategy::Recovery;
@@ -941,6 +944,7 @@ fn v2_caps_parallel_width_pauses_in_recovery_and_protects_quarter_built_district
         turn: game.turn,
         wanted: 2,
         cities: 4,
+        v2_fair: true,
         ..NoCityLimitTarget::default()
     });
     assert!(v2_outwait.no_city_limit_2_post_target(&game, 0, &peace_plan));
@@ -1063,10 +1067,10 @@ fn v2_is_identical_to_off_below_desired_cities() {
     assert_eq!(v2.no_city_limit_width(&game, 0), None);
     assert!(!v2.no_city_limit_2_post_target(&game, 0, &v2_plan));
     assert_eq!(
-        v2.holdable_land_window(&game),
-        off.holdable_land_window(&game)
+        v2.holdable_land_window(&game, 0),
+        off.holdable_land_window(&game, 0)
     );
-    assert!(!v2.holdable_land_window(&game));
+    assert!(!v2.holdable_land_window(&game, 0));
 
     let plaza_pos = game
         .wdisk(game.cities[&capital].pos, 2)
@@ -1307,4 +1311,241 @@ fn v2_activates_once_empire_reaches_desired_cities_and_shuts_off_late() {
     assert_eq!(v2.settlement_target(&late_plan), late_plan.desired_cities);
     assert!(!v2.no_city_limit_2_post_target(&game, 0, &late_plan));
     assert_eq!(v2.no_city_limit_width(&game, 0), None);
+}
+
+#[test]
+fn v2_fair_play_and_sub_emperor_seats_preserve_v2_discipline() {
+    let mut game = Game::new_full(2, 40, 26, 936_417, 250, 0, false);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    let opener = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "settler")
+        .unwrap();
+    game.apply(0, &Action::FoundCity { unit: opener }).unwrap();
+    for uid in game.player_unit_ids(0) {
+        game.remove_unit(uid);
+    }
+    game.players[0]
+        .explored
+        .extend(game.map.tiles.keys().copied());
+    let capital = game.player_city_ids(0)[0];
+    game.cities.get_mut(&capital).unwrap().pop = 4;
+    game.cities.get_mut(&capital).unwrap().queue.clear();
+    game.turn = 25;
+
+    let mut off = AdvancedAi::new();
+    off.apply_shared_city_target_contract();
+    off.enable_early_settler_floor();
+    off.enable_holdable_land_keeps_settling();
+    off.enable_banked_settler_resumes();
+    let mut v2 = off.clone();
+    v2.enable_no_city_limit_2();
+
+    // Even when a Deity AI rival on seat 1 carries cheat level 4, fair-play and
+    // sub-Emperor seats (`None`, Prince `Some(0)`, King `Some(1)`) on seat 0
+    // keep `v1_no_city_limit_for == false` and `v2_no_city_limit_for == true`.
+    for seat_zero_level in [None, Some(0), Some(1)] {
+        game.seat_cheat_levels.clear();
+        game.seat_cheat_levels.insert(1, 4);
+        if let Some(level) = seat_zero_level {
+            game.seat_cheat_levels.insert(0, level);
+        }
+        assert_eq!(game.seat_cheat_level(0), seat_zero_level);
+        assert!(!v2.v1_no_city_limit_for(&game, 0));
+        assert!(v2.v2_no_city_limit_for(&game, 0));
+
+        let off_plan = off.assess(&game, 0);
+        let v2_plan = v2.assess(&game, 0);
+        assert!(v2.no_city_limit_target.get().v2_fair);
+        assert_eq!(v2.no_city_limit_target.get().cities, 0);
+        assert_eq!(
+            v2.settlement_target(&v2_plan),
+            off.settlement_target(&off_plan)
+        );
+        assert_eq!(
+            v2.early_settler_floor(&game, 0, &v2_plan),
+            off.early_settler_floor(&game, 0, &off_plan)
+        );
+        assert_eq!(
+            v2.holdable_land_window(&game, 0),
+            off.holdable_land_window(&game, 0)
+        );
+        let expected_floor = AdvancedAi::settler_pay_floor_v2(
+            v2.no_city_limit_expected_end_turn(&game, 0) - f64::from(game.turn),
+            90.0 / f64::from(game.standard_duration(90).max(1)),
+            game.item_cost_for_city(0, capital, &AdvancedAi::early_settler_item()),
+            0.0,
+        );
+        assert!((v2.no_city_limit_city_pay_floor(&game, 0, capital) - expected_floor).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn v2_emperor_plus_handicap_seats_match_v1_wide_expansion_byte_for_byte() {
+    use crate::ai::Ai;
+
+    let (mut base_game, capital, second) = two_idle_cities();
+    base_game.game_speed = crate::setup::GameSpeed::Online;
+    base_game.max_turns = 250;
+    base_game.turn = 25;
+    base_game.players[0]
+        .explored
+        .extend(base_game.map.tiles.keys().copied());
+    garrison(&mut base_game);
+
+    let mut chassis = AdvancedAi::new();
+    chassis.apply_shared_city_target_contract();
+    chassis.enable_early_settler_floor();
+    chassis.enable_holdable_land_keeps_settling();
+    chassis.enable_holdable_land_outwaits_the_queue();
+    chassis.enable_banked_settler_resumes();
+
+    let mut v1_probe = chassis.clone();
+    v1_probe.enable_no_city_limit();
+    let mut v2_probe = chassis.clone();
+    v2_probe.enable_no_city_limit_2();
+
+    let plaza_pos = base_game
+        .wdisk(base_game.cities[&capital].pos, 2)
+        .into_iter()
+        .find(|pos| {
+            *pos != base_game.cities[&capital].pos
+                && !base_game.rules.is_water(&base_game.map.tiles[pos])
+                && base_game.rules.is_passable(&base_game.map.tiles[pos])
+        })
+        .unwrap();
+    let plaza_item = Item::District {
+        district: crate::name!("government_plaza"),
+        pos: plaza_pos,
+    };
+    let hall_item = Item::Building {
+        building: crate::name!("ancestral_hall"),
+    };
+    let settler_item = AdvancedAi::early_settler_item();
+
+    for bonus_level in [
+        NO_CITY_LIMIT_V2_BONUS_CHEAT_LEVEL,
+        NO_CITY_LIMIT_V2_BONUS_CHEAT_LEVEL + 1,
+        4,
+    ] {
+        let mut game = base_game.clone();
+        game.seat_cheat_levels.insert(0, bonus_level);
+        assert_eq!(game.seat_cheat_level(0), Some(bonus_level));
+
+        assert!(v2_probe.v1_no_city_limit_for(&game, 0));
+        assert!(!v2_probe.v2_no_city_limit_for(&game, 0));
+
+        let v1_plan = v1_probe.assess(&game, 0);
+        let v2_plan = v2_probe.assess(&game, 0);
+        assert!(!v2_probe.no_city_limit_target.get().v2_fair);
+        assert_eq!(
+            v2_probe.settlement_target(&v2_plan),
+            v1_probe.settlement_target(&v1_plan)
+        );
+        assert!(
+            v2_probe.settlement_target(&v2_plan) > v2_plan.desired_cities,
+            "Emperor+ seat lifts settlement_target pre-target like v1"
+        );
+        assert_eq!(
+            v2_probe.reported_city_target(&v2_plan),
+            v1_probe.reported_city_target(&v1_plan)
+        );
+        assert_eq!(
+            v2_probe.no_city_limit_expected_end_turn(&game, 0),
+            v1_probe.no_city_limit_expected_end_turn(&game, 0)
+        );
+        assert_eq!(
+            v2_probe.no_city_limit_pay_floor(&game, 0),
+            v1_probe.no_city_limit_pay_floor(&game, 0)
+        );
+        assert_eq!(
+            v2_probe.no_city_limit_city_pay_floor(&game, 0, second),
+            v1_probe.no_city_limit_city_pay_floor(&game, 0, second)
+        );
+        assert_eq!(
+            v2_probe.no_city_limit_width(&game, 0),
+            v1_probe.no_city_limit_width(&game, 0)
+        );
+        assert_eq!(
+            v2_probe.early_settler_floor(&game, 0, &v2_plan),
+            v1_probe.early_settler_floor(&game, 0, &v1_plan)
+        );
+        assert!(v2_probe.holdable_land_window(&game, 0));
+        assert!(!v2_probe.no_city_limit_2_post_target(&game, 0, &v2_plan));
+        assert!(!v2_probe.no_city_limit_2_paused(&game, 0, GrandStrategy::Recovery, Some(capital)));
+
+        // Recovery still keeps the lifted target and reported target on Emperor+ seats, matching v1.
+        let mut v1_rec = v1_plan.clone();
+        v1_rec.strategy = GrandStrategy::Recovery;
+        let mut v2_rec = v2_plan.clone();
+        v2_rec.strategy = GrandStrategy::Recovery;
+        assert_eq!(
+            v2_probe.settlement_target(&v2_rec),
+            v1_probe.settlement_target(&v1_rec)
+        );
+        assert_eq!(
+            v2_probe.reported_city_target(&v2_rec),
+            v1_probe.reported_city_target(&v1_rec)
+        );
+
+        let counts = v1_probe.counts(&game, 0);
+        for item in [&plaza_item, &hall_item, &settler_item] {
+            assert_eq!(
+                v2_probe.production_value(&game, 0, capital, item, &v2_plan, &counts),
+                v1_probe.production_value(&game, 0, capital, item, &v1_plan, &counts),
+                "Emperor+ production_value matches v1 for {item:?}"
+            );
+        }
+    }
+
+    // Full `take_turn` replay across multiple turns on an Emperor-bonus seat
+    // (`seat_cheat_level(0) == Some(2)`): `no-city-limit-2` matches `no-city-limit`
+    // v1 byte for byte.
+    let mut g_v1 = Game::new_full(2, 36, 22, 936_421, 250, 0, false);
+    g_v1.game_speed = crate::setup::GameSpeed::Online;
+    g_v1.seat_cheat_levels.insert(0, 2);
+    g_v1.seat_cheat_levels.insert(1, 4);
+    let mut g_v2 = g_v1.clone();
+
+    let mut ai_v1 = chassis.clone();
+    ai_v1.enable_no_city_limit();
+    let mut ai_v2 = chassis;
+    ai_v2.enable_no_city_limit_2();
+    let mut rival_v1 = AdvancedAi::new();
+    let mut rival_v2 = AdvancedAi::new();
+
+    for _ in 0..8 {
+        for pid in 0..2 {
+            if pid == 0 {
+                ai_v1.take_turn(&mut g_v1, 0);
+                ai_v2.take_turn(&mut g_v2, 0);
+                let plan_1 = ai_v1.assess(&g_v1, 0);
+                let plan_2 = ai_v2.assess(&g_v2, 0);
+                assert_eq!(
+                    ai_v2.settlement_target(&plan_2),
+                    ai_v1.settlement_target(&plan_1)
+                );
+                assert_eq!(
+                    ai_v2.reported_city_target(&plan_2),
+                    ai_v1.reported_city_target(&plan_1)
+                );
+            } else {
+                rival_v1.take_turn(&mut g_v1, 1);
+                rival_v2.take_turn(&mut g_v2, 1);
+            }
+            if g_v1.winner.is_none() && g_v1.current == pid {
+                g_v1.apply(pid, &Action::EndTurn).unwrap();
+            }
+            if g_v2.winner.is_none() && g_v2.current == pid {
+                g_v2.apply(pid, &Action::EndTurn).unwrap();
+            }
+        }
+        assert_eq!(
+            serde_json::to_vec(&g_v2).unwrap(),
+            serde_json::to_vec(&g_v1).unwrap(),
+            "Emperor+ seat board state under no-city-limit-2 matches v1 byte for byte on turn {}",
+            g_v1.turn
+        );
+    }
 }

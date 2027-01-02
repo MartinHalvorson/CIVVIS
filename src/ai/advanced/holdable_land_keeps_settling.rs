@@ -133,12 +133,12 @@ pub(crate) struct HoldableLandThreats {
 impl AdvancedAi {
     /// Whether the floor's window is open this turn: on, past the opening
     /// floor's window, and early enough for a new city to repay.
-    pub(super) fn holdable_land_window(&self, g: &Game) -> bool {
+    pub(super) fn holdable_land_window(&self, g: &Game, pid: usize) -> bool {
         // `no-city-limit`: open from the first turn, beside the opening floor;
         // the pay test closes it. `no-city-limit-2` leaves the opening window
         // unchanged and activates only post-target. See
         // `advanced/no_city_limit.rs`.
-        (self.no_city_limit
+        (self.v1_no_city_limit_for(g, pid)
             || (self.holdable_land_keeps_settling
                 && g.turn >= g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN)))
             && g.turn + g.standard_duration(HOLDABLE_LAND_PAYBACK_STANDARD_TURNS) < g.max_turns
@@ -155,7 +155,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> bool {
         let v2_post = self.no_city_limit_2_post_target(g, pid, plan);
-        if !self.holdable_land_window(g)
+        if !self.holdable_land_window(g, pid)
             || self.post_peace_holds_extra_settlers(g, pid)
             || (v2_post && self.no_city_limit_2_paused(g, pid, plan.strategy, plan.threatened_city))
             || !matches!(
@@ -169,7 +169,10 @@ impl AdvancedAi {
         // `no-city-limit`, post-target `no-city-limit-2`, and Large+
         // No-Barbarians parallel Settlers count the other Settlers in
         // production so the last seat is not trained twice.
-        let others = if self.no_city_limit || v2_post || self.no_barbarians_large_expansion(g) {
+        let others = if self.v1_no_city_limit_for(g, pid)
+            || v2_post
+            || self.no_barbarians_large_expansion(g, pid)
+        {
             queued.saturating_sub(1)
         } else {
             0
@@ -546,7 +549,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !self.holdable_land_window(g)
+        if !self.holdable_land_window(g, pid)
             || self.base.minor
             || self.base.barb
             || self.post_peace_holds_extra_settlers(g, pid)
@@ -561,14 +564,14 @@ impl AdvancedAi {
         // at once, each with its own seat. `None` with the gene off or while
         // `no-city-limit-2` is still below `plan.desired_cities`. See
         // `advanced/no_city_limit.rs`.
-        let wide = if self.no_city_limit {
+        let wide = if self.v1_no_city_limit_for(g, pid) {
             self.no_city_limit_width(g, pid)
         } else if v2_post {
             Some(self.no_city_limit_2_width(g, pid))
         } else {
             None
         };
-        let nb_large = wide.is_none() && self.no_barbarians_large_expansion(g);
+        let nb_large = wide.is_none() && self.no_barbarians_large_expansion(g, pid);
         let at_major_war = g.at_war_with_a_major(pid);
         let fighting = at_major_war || plan.strategy == GrandStrategy::Recovery;
         let soldiers = self.counts(g, pid).military;
@@ -687,7 +690,7 @@ impl AdvancedAi {
             // out-earn its Settler, at any city count (post-target
             // `no-city-limit-2` enforces each city's own pay floor per origin
             // below).
-            let good_seat_floor = if self.no_city_limit {
+            let good_seat_floor = if self.v1_no_city_limit_for(g, pid) {
                 self.no_city_limit_pay_floor(g, pid)
             } else if v2_post {
                 0.0
