@@ -1181,6 +1181,22 @@ fn a_waiting_spy_can_steal_a_work_before_the_hosts_culture_finish() {
     let (mut g, capital, _, _) = board();
     let spy = idle_spy(&mut g, capital);
     let pos = g.cities[&capital].pos;
+    // The mirror filed a neighboring Theater Square under this city. The
+    // mission's odds and duration go with the district in the host menu.
+    let neighbors = g.nbrs(pos);
+    let (guessed, quoted) = (neighbors[0], neighbors[1]);
+    for target in [guessed, quoted] {
+        let tile = g.map.tiles.get_mut(&target).unwrap();
+        tile.district = Some(crate::name!("theater_square"));
+        tile.owner_city = Some(capital);
+        tile.pillaged = false;
+        Arc::make_mut(&mut g.host_observed).insert(target);
+    }
+    g.cities
+        .get_mut(&capital)
+        .unwrap()
+        .districts
+        .insert(crate::name!("theater_square"), guessed);
     let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
     let rival = stats.entry(1).or_default();
     rival.foreign_tourists = Some(78);
@@ -1193,7 +1209,11 @@ fn a_waiting_spy_can_steal_a_work_before_the_hosts_culture_finish() {
     ];
     let targets = menu.map(|(op, turns, odds)| {
         let quote = crate::game::HostSpyTarget {
-            pos,
+            pos: if op == "great_work_heist" {
+                quoted
+            } else {
+                pos
+            },
             turns: Some(turns),
             success: Some(odds),
             observed_turn: Some(g.turn),
@@ -1209,6 +1229,17 @@ fn a_waiting_spy_can_steal_a_work_before_the_hosts_culture_finish() {
             ..Default::default()
         },
     );
+    let heist_target = |game: &Game| {
+        game.legal_spy_actions(0, spy)
+            .into_iter()
+            .find_map(|action| match action {
+                Action::SpyMission {
+                    mission, target, ..
+                } if mission == "great_work_heist" => Some(target),
+                _ => None,
+            })
+    };
+    assert_eq!(heist_target(&g), Some(quoted));
     let selected = |mut g: Game| {
         let mut ai = keeps();
         ai.enable_culture_reads_the_engine_clock();
@@ -1260,7 +1291,12 @@ fn a_waiting_spy_can_steal_a_work_before_the_hosts_culture_finish() {
     let mut disabled = g.clone();
     disabled.victory_conditions.culture = false;
     assert_eq!(selected(disabled).as_deref(), Some("listening_post"));
+    let mut fog = g.clone();
+    Arc::make_mut(&mut fog.host_observed).remove(&quoted);
+    assert_eq!(heist_target(&fog), Some(guessed));
+    assert_eq!(selected(fog).as_deref(), Some("listening_post"));
     let mut stale = g.clone();
     stale.turn += 1;
+    assert_eq!(heist_target(&stale), Some(guessed));
     assert_eq!(selected(stale).as_deref(), Some("listening_post"));
 }
