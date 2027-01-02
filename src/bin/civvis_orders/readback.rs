@@ -79,6 +79,7 @@ impl<'a> Readback<'a> {
             "produce" => self.produce(),
             "purchase" | "purchase_faith" => self.purchase(),
             "swap_plot" => native_plot_swap::verify(order, before, after, self.tiles),
+            "seat_citizen" => campus_places::verify(order, before, after),
             "buy_plot" => match order.pos.map(|pos| self.tiles.plot(pos)) {
                 None => Verdict::failed("no_plot"),
                 Some(None) => Verdict::failed("plot_unseen"),

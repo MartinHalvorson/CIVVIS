@@ -197,6 +197,8 @@ mod native_industrial_repair;
 mod native_laser_power;
 #[path = "civvis_orders/native_launch_peace.rs"]
 mod native_launch_peace;
+#[path = "civvis_orders/campus_places.rs"]
+mod campus_places;
 #[path = "civvis_orders/native_plot_swap.rs"]
 mod native_plot_swap;
 #[path = "civvis_orders/native_settler_detour.rs"]

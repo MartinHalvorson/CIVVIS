@@ -241,6 +241,8 @@ impl AdvancedAi {
         // `production-first`: see `advanced/production_first.rs`. Exact no-op
         // with the gene off.
         self.production_first_citizens(g, pid);
+        // See `advanced/campus_places.rs`: a large table without Barbarians only.
+        self.fill_campus_places(g, pid);
         self.observe_prophet_offer(g, pid);
     }
 

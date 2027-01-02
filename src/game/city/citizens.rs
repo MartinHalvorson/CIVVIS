@@ -920,7 +920,7 @@ impl Game {
     /// district. The district supplies the base specialist yield; tier-three
     /// buildings improve every citizen in that district, and every worship
     /// building adds the standard +1 Faith specialist bonus.
-    pub(in crate::game) fn city_specialist_jobs(&self, city: &City) -> Vec<(String, Yields)> {
+    pub(crate) fn city_specialist_jobs(&self, city: &City) -> Vec<(String, Yields)> {
         self.specialist_jobs(city)
             .into_iter()
             .map(|(family, yields)| (family.to_string(), yields))
