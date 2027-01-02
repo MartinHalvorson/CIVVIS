@@ -398,15 +398,17 @@ local function newPlayer(id, seat)
     function me:AttachModifierByID(name) assert(tables.Modifiers.names[name], "no modifier " .. tostring(name)) end
 
     local function reached(row)
-        return ((row.PrereqTech or "") == "" or me.techs[tables.Technologies.names[row.PrereqTech].Index] == true)
-            and ((row.PrereqCivic or "") == "" or me.civics[tables.Civics.names[row.PrereqCivic].Index] == true)
+        local t, c = tables.Technologies.names[row.PrereqTech or ""], tables.Civics.names[row.PrereqCivic or ""]
+        return ((row.PrereqTech or "") == "" or t ~= nil and me.techs[t.Index] == true)
+            and ((row.PrereqCivic or "") == "" or c ~= nil and me.civics[c.Index] == true)
     end
     me.reached = reached
     local function open(kind, done, needs, name, index, call)
         local row = byIndex(kind, index, call)
         if done[index] then return false end
         for _, before in ipairs(needs[row[name]] or {}) do
-            if not done[tables[kind].names[before].Index] then return false end
+            local b = tables[kind].names[before]
+            if not b or not done[b.Index] then return false end
         end
         return true
     end
@@ -485,7 +487,8 @@ local function newPlayer(id, seat)
     end
     function culture:IsPolicyObsolete(hash)
         for _, by in ipairs(obsoleteBy[byHash("Policies", hash, "IsPolicyObsolete").PolicyType] or {}) do
-            if reached(tables.Policies.names[by]) then return true end
+            local newer = tables.Policies.names[by]
+            if newer and reached(newer) then return true end
         end
         return false
     end
@@ -803,7 +806,10 @@ for i, seat in ipairs(options.seats) do
     local me = newPlayer(i, seat)
     me.newCity = function(x, y) return newCity(me, x, y) end
     newCity(me)
-    for n, name in ipairs({"UNIT_WARRIOR", "UNIT_BUILDER", "UNIT_SCOUT"}) do me.units[n] = newUnit(i, name, 15, 10 * i + 10) end
+    for _, name in ipairs({"UNIT_WARRIOR", "UNIT_BUILDER", "UNIT_SCOUT"}) do
+        -- A total conversion can have no Scout.
+        if tables.Units.names[name] then me.units[#me.units+1] = newUnit(i, name, 15, 10 * i + 10) end
+    end
 end
 local majors = {players[0], players[1], players[2]}
 
@@ -1190,6 +1196,8 @@ for current = 1, options.turns do
     turn = current
     if turn % 7 == 0 then
         change()
+        -- All that a city was judged by is drawn anew: to go back to earlier work now is no quarrel of two rules.
+        for i = 1, #options.seats do for _, city in ipairs(players[i].cities) do city.dropped = {} end end
         -- A Warrior of the person or of the barbarians beside one of a rival's cities, or nobody.
         players[0].units[1], wild[1] = nil, nil
         occupants = nil
@@ -1234,7 +1242,7 @@ for current = 1, options.turns do
         if turn % 12 == 0 and #me.cities < 6 then newCity(me) end
         if i == 1 and options.seed % 2 == 0 and (turn == 14 or turn == 20) then
             -- A Great Prophet comes some turns before the religion he founds.
-            if turn == 14 then me.prophet = newUnit(i, "UNIT_GREAT_PROPHET", 15, 20) me.units[#me.units+1] = me.prophet
+            if turn == 14 and tables.Units.names.UNIT_GREAT_PROPHET then me.prophet = newUnit(i, "UNIT_GREAT_PROPHET", 15, 20) me.units[#me.units+1] = me.prophet
             else
                 for n = #me.units, 1, -1 do if me.units[n] == me.prophet then table.remove(me.units, n) end end
                 occupants = nil
