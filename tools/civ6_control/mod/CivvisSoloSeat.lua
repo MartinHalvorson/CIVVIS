@@ -1125,6 +1125,21 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			each(player, "GetCities", function() cities = cities + 1; end);
 			return cities < 4 and turn < 1.2 * CivvisK.speedMultiplier();
 		end
+		-- ★ A REHEARSAL. What an engine learns once, the rules and the map, makes its first
+		-- answer take five times as long as the next: 2.7 s against 0.6 for the whole first
+		-- turn on an efficiency core of this Mac, with everybody waiting for one rival after
+		-- another (four recorded games, 2027-01-01). So an engine that has answered nothing
+		-- yet plans a young rival's turn while the person plays, and that of any rival in a
+		-- game's first turns. That plan is always taken back: the rival answers on its true
+		-- board, to the byte as it would have, and only sooner. From the second turn on it
+		-- would save nothing.
+		--
+		-- Two answers: whether this is such an engine, and whether any plan of its is one.
+		local function unasked()
+			local channel = CivvisSolo.channel;
+			if channel == nil or channel.unasked == nil then return false, false; end
+			return channel.unasked();
+		end
 		-- One more stretch of the early read, of `limit` seconds. Its thread is its own:
 		-- the agent's other parts never see a read of theirs in it.
 		local function stretch(read)
@@ -1149,11 +1164,13 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		-- meets in between: what it passes, no plan made before would know. And not with an
 		-- enemy or barbarians in reach, who move first: in simulated late turns half of
 		-- such plans were broken, of the others one in seven, as in the person's turn.
+		-- `playing`: the person is. Only then is a rehearsal begun. Beside the few orders of
+		-- another rival's first turn it would not be done, and would have to be finished first.
 		local function meets()
 			local ok, left = pcall(function() return Game.GetWorldCongress():GetMeetingStatus().TurnsLeft; end);
 			return ok and type(left) == "number" and left <= 1;
 		end
-		function CivvisSolo.look(limit, round)
+		function CivvisSolo.look(limit, round, playing)
 			if reading == nil then
 				local pid = CivvisSolo.seat;
 				local now = CivvisSolo.shipped.Game.GetCurrentGameTurn();
@@ -1162,7 +1179,10 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				plan = nil;
 				-- An answer of the game's to an earlier order is still on its way.
 				if CivvisFrames == nil or CivvisTiles.publish == nil or not CivvisTiles.settledOrders()
-						or young(player, turn) or (round > now and meets()) then return false; end
+						or (round > now and meets()) then return false; end
+				local cold, rehearsal = unasked();
+				rehearsal = rehearsal or young(player, turn);
+				if rehearsal and not (cold and playing) then return false; end
 				local read = { open = { seat = pid, turn = round }, turn = turn, ahead = true };
 				read.pause = function()
 					local now = CivvisK.wallSeconds();
@@ -1171,7 +1191,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				read.thread = coroutine.create(function()
 					CivvisK.arrive();
 					read.pause();
-					local early = { turn = turn, ground = ground(player, pid, paced(read)) };
+					local early = { turn = turn, ground = ground(player, pid, paced(read)), rehearsal = rehearsal };
 					if round > now and close(early.ground, early.ground.foes, REACH) then return; end
 					early.asked, early.finishing = asked(player, pid), finishing(player);
 					read.research = early.finishing.research ~= nil;
@@ -1193,7 +1213,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		-- What changes in between is seen by the next check, or by `foresaw`.
 		function CivvisSolo.stale(limit)
 			local early, pid = plan, CivvisSolo.seat;
-			if early == nil or reading ~= nil then checking = nil; return false; end
+			if early == nil or early.rehearsal or reading ~= nil then checking = nil; return false; end
 			if not limit or not checking or checking.plan ~= early then
 				local read = { plan = early };
 				read.thread = coroutine.create(function()
@@ -1228,7 +1248,9 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			if ahead == nil then return false; end
 			local early, why = plan, "old";
 			plan = nil;
-			if ahead and early ~= nil and early.turn == turn then
+			if early ~= nil and early.rehearsal then
+				why = "rehearsal";
+			elseif ahead and early ~= nil and early.turn == turn then
 				local ok, reason = pcall(function()
 					local now = ground(player, pid);
 					CivvisSolo.vacated = left(early.ground, now);

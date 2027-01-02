@@ -227,11 +227,63 @@ local function heads(g, from)
 	return table.concat(at, ", ")
 end
 
--- The first turn of a game is played as ever: no engine knows it yet.
-local g = world()
-g.unit(1, 11, 1, 5, 5); g.unit(1, 12, 2, 9, 9); g.unit(1, 13, 3, 9, 9); g.city(1, 21, 5, 5); g.unit(3, 31, 1, 30, 30); g.unit(2, 41, 1, 60, 60)
-g.draws_(200)
-check("nothing is planned for an engine that knows nothing", #g.asked, 0)
+-- A game's first turn is only rehearsed: every rival answers on its true board, as ever, but
+-- its engine knows the rules and the map by then.
+local function people(g)
+	g.unit(1, 11, 1, 5, 5); g.unit(1, 12, 2, 9, 9); g.unit(1, 13, 3, 9, 9); g.city(1, 21, 5, 5); g.unit(3, 31, 1, 30, 30); g.unit(2, 41, 1, 60, 60)
+	return g
+end
+do
+	local h = people(world())
+	check("memory for both engines as the game begins", h.prepared, "2x195")
+	h.draws_(200)
+	check("both rehearse", heads(h), "1@10 ahead, 2@10 ahead")
+	check("and say who they are", h.asked[1].input:find("who 1\nground 10 early 1", 1, true) ~= nil, true)
+	h.now = h.now + 60; h.draws_(200)
+	check("once, whatever the person does", #h.asked, 2)
+	local rows = h.play(1)
+	check("nothing of it is kept", heads(h, 3), "1@10 undo")
+	check("the true board answers", rows and rows[1].verb, "NR_3")
+	check("the map is known", h.asked[3].input:find("early", 1, true), nil)
+	check("and who it is", h.asked[3].input:find("who 1", 1, true), nil)
+	check("one engine", h.starts[1], 1)
+	check("the log says why", table.concat(h.log):find("ahead seat=1 turn=10 undone rehearsal", 1, true) ~= nil, true)
+	h.close(1); h.play(2); h.close(2)
+	check("the other too", heads(h, 4), "2@10 undo")
+
+	-- A turn ended while one rehearses: that one is finished, as its engine cannot stop half
+	-- way, and the others begin none beside its orders.
+	h = people(world())
+	h.work = 400
+	while #h.asked == 0 do h.draw() end
+	check("under way", h.asked[1].done, nil)
+	h.play(1); h.draws_(200); h.close(1)
+	check("finished and taken back", heads(h), "1@10 ahead, 1@10 undo")
+	h.play(2); h.close(2)
+	check("none is begun outside the person's turn", heads(h, 3), "2@10")
+	h.turn, h.active = 11, 0
+	h.draws_(400)
+	check("from then on they plan as ever", heads(h, 4), "1@11 ahead, 2@11 ahead")
+
+	-- The person ends the turn at once.
+	h = people(world())
+	h.round()
+	check("no rehearsal at all", heads(h), "1@10, 2@10")
+	check("with all of the ground", select(2, h.asked[1].input:gsub("who 1", "")), 1)
+
+	-- It fails: a new engine in the rival's own turn.
+	h = people(world())
+	h.fail = true; h.draws_(200); h.fail = nil
+	h.play(1)
+	check("a failed rehearsal costs nothing", heads(h, #h.asked), "1@10")
+	check("but an engine", h.starts[1], 2)
+
+	-- After that turn a young rival plans in its own turn only, and rehearses no more.
+	h = people(world())
+	h.speed = 50; h.draws_(200); h.round(); h.draws_(200)
+	check("a young rival rehearses once", heads(h), "1@10 ahead, 2@10 ahead, 1@10 undo, 2@10 undo")
+end
+local g = people(world())
 g.round()
 check("the first round", heads(g), "1@10, 2@10")
 
@@ -1346,7 +1398,8 @@ do
 	check("no draw is longer for it", p[1].worst < 0.0391 and p[2].worst < 0.0391, true)
 	p = slow({ 12, chip(0.039) }, { 120, chip(0.039) })
 	check("the processor: a quarter longer", p[1].mean < 0.039 * 1.26 and p[2].mean < 0.039 * 1.26, true)
-	check("and but one draw more, where a plan begins", p[1].long <= 1 and p[2].long == 0, true)
+	-- Two parts of the first board fall into it, and the agent here takes 20 ms for each.
+	check("and but two draws more, where a board is read", p[1].long <= 2 and p[2].long == 0, true)
 	check("there as well it gets on", p[2].share > 0.1, true)
 	p = slow({ 120, chip(0.039) }, { 12, chip(0.039), true }, { 12, card(0.039), true })
 	check("what was learned holds in the next turn", p[2].mean < 0.039 * 1.26 and p[2].long <= 1, true)
@@ -1499,9 +1552,15 @@ do
 	h.draws_(200)
 	check("first rival still plans ahead", heads(h), "1@150 ahead")
 	h = loaded({ turn = 19 })
-	check("not in a young game", h.prepared, nil)
+	check("less in a young game", h.prepared, "2x208")
 	h = loaded({ start = 207, turn = 217 })
-	check("nor one that began late", h.prepared, nil)
+	check("and in one that began late", h.prepared, "2x195")
+	h.draws_(200); h.play(1)
+	check("where the first plan is a rehearsal", heads(h), "1@10 ahead, 2@10 ahead, 1@10 undo")
+	-- Loaded on turn 40 with one city: too young to plan ahead, but its engine is new.
+	h = loaded({ turn = 40 })
+	h.speed = 50; h.draws_(200); h.play(1)
+	check("a young rival of a loaded game rehearses", heads(h), "1@40 ahead, 2@40 ahead, 1@40 undo")
 	h = loaded({ turn = 300 })
 	check("no more than it takes", h.prepared, "2x400")
 end
