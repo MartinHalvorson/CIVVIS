@@ -2932,23 +2932,23 @@ do
 	h.opening = true; h.open(0)
 	assert(h.slot[1] == 1, "no mark over what it says")
 	-- Civ VI, 2027-01-01: 0 of 15 trade offers of the first rival came up, 27 of 27 of the others'.
-	local function offering(seat, over)
+	local function offering(seat)
 		local g = game()
 		local function offer(from) return { { to = 0, kind = "MAKE_DEAL", turn = 7, items = { { kind = "gold", from = from, amount = 5, duration = 0 } } } } end
 		g.X.CivvisSoloAsks = { [seat] = offer(seat) }
-		g.opening, g.over = true, nil
-		if over then table.insert(g.hooks.begin, function() g.over = true end) end
-		g.open(0)
+		-- A mark given back while the turn opens comes too late for Civ VI.
+		table.insert(g.hooks.begin, function() g.early = g.slot[seat] == 3 end)
+		g.opening = true; g.open(0)
 		return g
 	end
 	local g = offering(1)
-	assert(#g.deals == 1 and not g.deals[1]:find("marked") and g.sessions["1>0"], "its offer comes up")
+	assert(#g.deals == 1 and not g.early and g.sessions["1>0"], "its offer comes up")
 	fire(g.hooks.activated, 0); g.frame(0.01); assert(g.slot[1] == 1, "and it answers as the computer player it is")
 	g = offering(3)
 	assert(g.sessions["3>0"] and g.slot[1] == 3, "another rival's offer leaves the first one marked while the turn opens")
-	-- End Turn came first: its turn is next, and that counts more than the offer.
-	g = offering(1, true)
-	assert(#g.deals == 0 and g.slot[1] == 3, "no offer to somebody who has ended the turn")
+	-- With nothing for the person it has its mark.
+	g = game(); g.X.CivvisSoloAsks = { { { to = 2, kind = "MAKE_DEAL", turn = 7, items = {} } } }
+	g.opening = true; g.open(0); assert(g.slot[1] == 3, "an offer to another rival is none to the person")
 end
 
 -- A seat with something open with the person is not marked in a Firaxis rival's turn: Civ VI

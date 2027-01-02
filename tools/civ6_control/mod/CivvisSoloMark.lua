@@ -1435,14 +1435,6 @@ local offers, telling, showing, hearer = {}, {}, nil, nil;
 local wants = {}; -- by seat: the terms of its last offer
 local begun = {}; -- by seat: the turn on which it last began a talk
 local function say(seat, ask)
-	-- Civ VI has told the interface of the person's turn before this, and opens it after:
-	-- until then the first rival is marked (`opening`). What a marked one proposes waits
-	-- unseen, as between two people (15 of 15 offers, 2027-01-01). So it speaks unmarked,
-	-- and not at all if End Turn is pressed already: its turn comes first then.
-	if PlayerConfigurations[seat]:GetSlotStatus() == SlotStatus.SS_TAKEN then
-		if UI.HasSentTurnComplete() == true then return false; end
-		mark(seat, false);
-	end
 	if ask.kind == "MAKE_DEAL" then
 		local ok, laid = pcall(lay, seat, ask.to, ask.items, true);
 		if not (ok and laid) then
@@ -1456,6 +1448,13 @@ local function say(seat, ask)
 	end
 	telling[seat] = 0;
 	return true;
+end
+-- Whether a rival has something for the person.
+local function speaks(seat, me)
+	for _, ask in ipairs(X.CivvisSoloAsks ~= nil and X.CivvisSoloAsks[seat] or {}) do
+		if ask.to == me then return true; end
+	end
+	return false;
 end
 -- What a rival has for the person; what it wanted to say two turns ago is old news.
 local function word(seat, me, turn)
@@ -2264,8 +2263,11 @@ Events.LocalPlayerTurnBegin.Add(function()
 	local nextSeat = X.CivvisSoloAfter(me);
 	if nextSeat ~= nil then
 		local taken = PlayerConfigurations[nextSeat]:GetSlotStatus() == SlotStatus.SS_TAKEN;
-		-- `telling`: it is about to speak to the person, as a computer player.
-		if Events.PlayerTurnActivated and telling[nextSeat] == nil and not unsettled(nextSeat, me) then
+		-- One that is about to speak to the person does so as a computer player. It speaks
+		-- after this and before the turn is open, and Civ VI takes a mark given back in
+		-- between for a person's still: its offer then waits unseen.
+		if Events.PlayerTurnActivated and telling[nextSeat] == nil and not speaks(nextSeat, me)
+				and not unsettled(nextSeat, me) then
 			opening = taken or mark(nextSeat, true);
 		elseif taken then
 			X.CivvisSoloMark(nextSeat, false);
