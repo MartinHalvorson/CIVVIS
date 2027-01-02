@@ -3024,12 +3024,18 @@ do
 			end
 			-- Nor does a walk go out at once that would start a war.
 			if early then
-				local guard = CombatManager
-				CombatManager = { IsAttackChangeWarState = function(_, x) return x == 5 and { 4 } or {} end }
+				local ledger
+				for i = 1, 60 do
+					local name, value = debug.getupvalue(queue.followAtOnce, i)
+					if name == "CivvisLedger" then ledger = value end
+				end
+				ledger = ledger or CivvisLedger
+				local asks = ledger.warStarters
+				ledger.warStarters = function(_, x) return x == 5 and { 4 } or nil end
 				start(lead(), follow())
 				check("a walk that starts a war is not asked for", ops(BEHIND), "")
 				check("the one ahead walks", ops(AHEAD), walk)
-				CombatManager = guard
+				ledger.warStarters = asks
 			end
 			-- Nobody walks onto a plot that no accepted walk leaves.
 			host.refuse[AHEAD] = nil
