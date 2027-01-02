@@ -46,7 +46,12 @@ class FollowAUnit(first_frame.Drawn):
           const picked = !badge.hidden && unitIntel?.id === stack.id &&
             label.includes(state.players[stack.owner].civ) && label.includes(titleCase(stack.type));
           const errors = [distance(stack)];
-          const next = state.map.tiles.find(tile => hexDistUI(stack.pos, tile.pos) === 1);
+          // Beside it on the world: on a globe two tiles one number apart can lie on
+          // its two sides, where the map was cut open, and a walk there is not drawn.
+          const at = pos => (planetMap() && PLANET.cells.get(key(pos))?.center) || hexXY(...pos);
+          const from = at(stack.pos), far = tile => Math.hypot(...at(tile.pos).map((v, i) => v - from[i]));
+          const next = state.map.tiles.filter(tile => hexDistUI(stack.pos, tile.pos) === 1)
+            .reduce((best, tile) => far(tile) < far(best) ? tile : best);
           const moved = {...stack, pos:next.pos};
           render({...state, turn:state.turn + 1, units:[first, moved]});
           const move = anim.moves.get(moved.id), ground = [];
