@@ -935,7 +935,7 @@ impl AdvancedAi {
                         // within thirty turns that did not ally. Never off.
                         && !self.alliance_refusal_barred(g, pid, other.id)
                         && !self.only_opposing_team(g, pid, other.id)
-                        && !self.war_comes_before_a_pact_ends(g, pid, other.id)
+                        && !self.war_may_come_before_a_pact_ends(g, pid, other.id)
                         // `faith-war-at-match-point-2`: nor a founder whose faith
                         // threatens our religious veto. Never off.
                         && !self.faith_war_v2_bars_pact(g, pid, other.id)
@@ -1756,6 +1756,10 @@ impl AdvancedAi {
             opening,
             Action::DeclareWar { .. } | Action::DeclareWarWithCasusBelli { .. }
         );
+        // SiegeTheDay counts the allies who would answer, before it denounces too.
+        if self.allies_outweigh_the_war(g, pid, target) {
+            return None;
+        }
         if declares && self.declaration_lacks_a_capture(g, pid, target) {
             return None;
         }

@@ -187,7 +187,7 @@ impl AdvancedAi {
     pub(super) fn campaign_bars_pact(&self, g: &Game, pid: usize, other: usize) -> bool {
         self.campaign_target(g, pid) == Some(other)
             || self.is_kept_as_prey(g, pid, other)
-            || self.war_comes_before_a_pact_ends(g, pid, other)
+            || self.war_may_come_before_a_pact_ends(g, pid, other)
     }
 
     /// Why `other` is not offered a friendship this turn, or `None` when it
@@ -309,8 +309,8 @@ impl AdvancedAi {
         if self.edge_rush_spares_friendship(g, other) {
             return Some("edge-unit-rushes-from-the-capital: a friendship forbids the rush's war");
         }
-        if self.war_comes_before_a_pact_ends(g, pid, other) {
-            return Some("the war planned on them would come before a pact signed now ends");
+        if self.war_may_come_before_a_pact_ends(g, pid, other) {
+            return Some("a war on them could come before a pact signed now ends");
         }
         if self.campaign_bars_pact(g, pid, other) {
             return Some("an active city campaign targets them");

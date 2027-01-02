@@ -384,7 +384,7 @@ impl AdvancedAi {
             {
                 continue;
             }
-            if self.war_comes_before_a_pact_ends(g, pid, id) {
+            if self.war_may_come_before_a_pact_ends(g, pid, id) {
                 continue;
             }
             // The kind: Military under version one; under version two the

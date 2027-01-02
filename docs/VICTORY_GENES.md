@@ -1905,6 +1905,10 @@ opens on nothing there, as before.
 
 ### A Domination seat with no war going leaves conquest (2026-12-24)
 
+SiegeTheDay no longer does (2027-01-01): it conquers to the last turn, whatever that
+costs it in wins ([ELO.md](ELO.md)). What follows is about every other seat assigned
+Domination.
+
 A seat assigned Domination expanded until turn 125 of an Online game. Then
 `stalled-conquest-takes-science` found no rival capital in its hands and gave it
 Science. Of 6,275 such seats in one six-player tournament batch at Prince

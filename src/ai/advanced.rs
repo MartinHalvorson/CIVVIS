@@ -8200,10 +8200,11 @@ pub struct AdvancedAi {
     /// gene: peace, then a war for cities, then a sprint to the count. See
     /// `advanced/runs_up_the_score.rs`.
     plays_for_points: bool,
-    /// SiegeTheDay's own plan, set by [`AdvancedAi::plan_wars_around_pacts`] and by
-    /// no gene: no friendship or alliance that outlasts the peace it wants. See
+    /// SiegeTheDay's own plan, set by [`AdvancedAi::conquer_to_the_end`] and by no
+    /// gene: conquest to the last turn, and no friendship or alliance with a rival
+    /// it may want to attack before that ends. See
     /// `advanced/friendship_waits_for_the_war.rs`.
-    plans_wars_around_pacts: bool,
+    conquers_to_the_end: bool,
     /// That plan's war is on: the seat plays the Domination army for the points
     /// its captures add.
     points_war_is_on: bool,
