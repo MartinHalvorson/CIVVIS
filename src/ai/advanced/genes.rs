@@ -5117,6 +5117,13 @@ pub const GENES: &[Gene] = &[
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
     // ---- append: s-s ------------------------------------------------
+    // `serfdom-builder-wave`: drives the early `Feudalism` civic chain on
+    // peaceful `3+`-city non-Religion seats before Online turn 76, slots
+    // `Serfdom` or `Public Works` in free policy windows to Gold-buy
+    // five-charge Builders above emergency/upkeep/upgrade reserves, buys urgent
+    // zero-copy luxury Builders, and flips one-envoy zero-copy connected-luxury
+    // city-state suzerainties. Opt-in; see `advanced/serfdom_builder_wave.rs`.
+    Gene { tag: "serfdom-builder-wave", field: "serfdom_builder_wave", kind: Kind::OptIn, enable: AdvancedAi::enable_serfdom_builder_wave, disable: AdvancedAi::disable_serfdom_builder_wave },
     // In `TurnStructure::Simultaneous`, fire urgent stationary city/ranged
     // defense shots, one-step threatened civilian retreats, and CPL-FFA
     // visible frontier-city assault volleys at the start of the turn before
