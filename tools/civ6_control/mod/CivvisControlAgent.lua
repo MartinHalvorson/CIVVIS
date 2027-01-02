@@ -1450,9 +1450,11 @@ do
 					-- totals below include towns the seat has never seen.
 					if player.public_stats then
 						local stats = fields(player.public_stats);
-						-- The Religion screen's own list is open to a player.
+						-- The Religion screen's own list is open to a player. It
+						-- crosses under its own name: `city_count` is a full total.
 						local listed = CivvisReligionState.listedCities[seat];
-						stats.city_count, stats.population = listed and listed[player.player], nil;
+						stats.city_count, stats.population = nil, nil;
+						stats.listed_cities = listed and listed[player.player];
 						-- publicSuzerainCounts visits every city-state. The
 						-- mirror can count patrons from met minors instead.
 						stats.suzerain_count = nil;
@@ -1491,8 +1493,8 @@ do
 		-- A city the seat knows counts, whether it follows a religion or not.
 		for _, row in ipairs(board.rivals or {}) do
 			local stats = row.public_stats;
-			if stats and stats.city_count and stats.city_count < #row.cities then
-				stats.city_count = #row.cities;
+			if stats and stats.listed_cities and stats.listed_cities < #row.cities then
+				stats.listed_cities = #row.cities;
 			end
 		end
 		return nextBoard;
@@ -7593,6 +7595,29 @@ CivvisK.governorPost = {};
 -- first submits APPOINT_GOVERNOR and waits for GovernorAppointed before it opens the
 -- assignment flow, so retain that target across the asynchronous engine boundary.
 local pendingGovernorAssignments = {};
+-- Where each rival's Governors were last sent: seat, then Governor. While a rival's turn
+-- ends, Civ VI's own AI has the seat for a moment (`quietly`, CivvisSoloMark.lua) and may
+-- move a Governor to the city it likes better. Sent back every turn, he settles nowhere:
+-- Victor went to Calgary 20 turns in a row and was back in Vancouver each time (six
+-- civilizations without Better Balanced Game, turns 56 to 75, 2027-01-02). So he stays
+-- where he was put, 10 turns the first time, then 20, then 40.
+CivvisK.governorSent = {};
+CivvisK.sendGovernor = function(pid, governor, owner, city, turn)
+	local sent = CivvisK.governorSent[pid] or {};
+	CivvisK.governorSent[pid] = sent;
+	local last = sent[governor];
+	local again = last ~= nil and last.owner == owner and last.city == city;
+	sent[governor] = { owner = owner, city = city, turn = turn,
+		wait = again and math.min(last.wait * (last.turn < turn and 2 or 1), 40) or 10 };
+end
+CivvisK.governorStays = function(pid, governor, appointed, owner, city, turn)
+	local last = (CivvisK.governorSent[pid] or {})[governor];
+	if cfg.SoloSeat ~= true or last == nil or last.owner ~= owner or last.city ~= city
+			or last.turn >= turn or turn >= last.turn + last.wait then return false; end
+	-- An idle Governor is always sent: only one with a city of his own can settle there.
+	local at = appointed ~= nil and try(function() return appointed:GetAssignedCity(); end) or nil;
+	return at ~= nil and not try(function() return at:GetOwner() == owner and at:GetID() == city; end, false);
+end
 
 local function chooseGovernor(player, pid)
 	-- OFF BY DEFAULT: CIVVIS owns Governor strategy. This legacy blocker fallback
@@ -10244,7 +10269,16 @@ CivvisMenus.treeVisibility = function(manager, method)
 	end
 end
 
--- An unreadable shuffled node cannot be named by its price or boost.
+-- TechTree.lua:1247: a technology tree with no IsTechRevealed hides nothing. A
+-- shuffled tree hides everything it cannot answer for.
+CivvisMenus.techVisibility = function(techs, shuffled)
+	if not shuffled and try(function() return techs.IsTechRevealed == nil end) then
+		return function() return true; end
+	end
+	return CivvisMenus.treeVisibility(techs, "IsTechRevealed");
+end
+
+-- An unreadable hidden node cannot be named by its price or boost.
 CivvisMenus.shown = function(visible, index)
 	local ok, answer = pcall(visible, index);
 	return ok and answer == true;
@@ -10252,16 +10286,14 @@ end
 
 -- TechTree.lua:1112/1114 reads these for every node, including locked and
 -- non-current technologies. The host progress already includes earned boosts.
--- Under Tech & Civic Shuffle (`GAMEMODE_TREE_RANDOMIZER` /
--- `CAPABILITY_TREE_RANDOMIZER`), never export unrevealed nodes
--- (`TechTree.lua:1248`, `IsTechRevealed == false`) so hidden shuffled costs
--- cannot leak through the state snapshot.
+-- Never quote an unrevealed node (`TechTree.lua:1248`, `IsTechRevealed ==
+-- false`), in any game. The tree shows it without its name, and the
+-- Civilopedia gives the database's cost, not the one this game drew. The drawn
+-- cost says which column of the future era a hidden technology sits in.
 CivvisMenus.research_quote = function(techs, row, visible)
 	if techs == nil then return nil; end
-	if visible == nil and CivvisMenus.treeShuffled() then
-		visible = CivvisMenus.treeVisibility(techs, "IsTechRevealed");
-	end
-	if visible and not CivvisMenus.shown(visible, row.Index) then return nil; end
+	visible = visible or CivvisMenus.techVisibility(techs, CivvisMenus.treeShuffled());
+	if not CivvisMenus.shown(visible, row.Index) then return nil; end
 	local quote = try(function()
 		return { t = row.TechnologyType,
 			c = techs:GetResearchCost(row.Index),
@@ -14762,7 +14794,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 	CivvisExportClock.mark("minors");
 	local ptechs = try(function() return player:GetTechs(); end);
 	local shuffle = CivvisMenus.treeShuffled();
-	local techVisible = shuffle and CivvisMenus.treeVisibility(ptechs, "IsTechRevealed");
+	local techVisible = ptechs and CivvisMenus.techVisibility(ptechs, shuffle);
 	if ptechs ~= nil then
 		local completed = CivvisMenus.nodeReader(ptechs, "HasTech");
 		local boosted = CivvisMenus.nodeReader(ptechs, "HasBoostBeenTriggered");
@@ -18030,6 +18062,7 @@ local function onGovernorAppointed(playerID, governorID)
 	pendingGovernorAssignments[playerID] = nil;
 	local ok = requestGovernorAssignment(
 		playerID, governorID, pending.city_player, pending.city);
+	if ok then CivvisK.sendGovernor(playerID, governorID, pending.city_player, pending.city, pending.turn); end
 	emit("governor_assignment", {
 		turn = try(Game and Game.GetCurrentGameTurn, -1),
 		player = playerID, governor = governorID,
@@ -24665,8 +24698,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 					and pending.turn == turn then
 				return false, "governor_assign_pending";
 			end
+			if CivvisK.governorStays(pid, governor.Index, appointed, cityOwner, subject, turn) then
+				return false, "governor_moved_on";
+			end
 			local ok = requestGovernorAssignment(
 				pid, governor.Index, cityOwner, subject);
+			if ok then CivvisK.sendGovernor(pid, governor.Index, cityOwner, subject, turn); end
 			if ok and kind == "governor_assign" then
 				pendingGovernorAssignments[pid] = {
 					kind = "assign", governor = governor.Index,
@@ -24685,7 +24722,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		end
 		pendingGovernorAssignments[pid] = {
 			kind = "appoint", governor = governor.Index,
-			city_player = cityOwner, city = subject,
+			city_player = cityOwner, city = subject, turn = turn,
 		};
 		local params = {};
 		-- The shipped GovernorPanel sends row INDEXES in operation parameters.
@@ -28857,6 +28894,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 				for _, index in ipairs(offered) do
 					if index == promotion.Index then available = true; break; end
 				end
+			end
+			-- A plan that was ready as the turn opened comes before Civ VI has cancelled the
+			-- unit's walk (`cancelQueuedPaths`), and until then it offers nothing. It does as
+			-- it is asked in order, so this goes out behind the cancel.
+			if not available and offered == nil and CivvisBoard.freed and CivvisBoard.freed[subject] == turn then
+				available = try(function() return UnitManager.GetQueuedDestination(unit) ~= nil; end, false) == true;
 			end
 			if not available then
 				-- ★★★★ NAME WHAT THE ENGINE OFFERED. The answer is already in hand
@@ -38052,7 +38095,20 @@ CivvisBoard.cancelQueuedPaths = function(player, pid, turn, only)
 			local row = GameInfo.Units[unit:GetUnitType()];
 			return row ~= nil and ((row.Combat or 0) > 0 or (row.RangedCombat or 0) > 0);
 		end, false) == true;
-		if not combat then return; end
+		-- ★ A WALK KEEPS A PROMOTION AWAY. Civ VI offers none while a unit has one stored,
+		-- and a promotion does not take its place, as a move does. So an Archer with 15 of
+		-- 15 experience walked four turns without one, and an Apostle three. One draw after
+		-- the cancel each had its promotions to choose from, the only command that any of 32
+		-- units with a walk got back by it (2027-01-02, t60 and t61 of a Small game).
+		local due = false;
+		if queued ~= nil then
+			pcall(function()
+				local xp = unit:GetExperience();
+				local needed = xp:GetExperienceForNextLevel();
+				due = needed > 0 and xp:GetExperiencePoints() >= needed;
+			end);
+		end
+		if not combat and not due then return; end
 		local activeOperation = try(function()
 			return ActivityTypes ~= nil
 				and ActivityTypes.ACTIVITY_OPERATION ~= nil
@@ -38062,7 +38118,8 @@ CivvisBoard.cancelQueuedPaths = function(player, pid, turn, only)
 		if queued == nil then found = found + 1; end
 		if activeOperation then activeOperations = activeOperations + 1; end
 		-- See `CivvisSolo.leavesPath`: most of these requests change nothing.
-		if cfg.SoloEmbedded == true and CivvisSolo.leavesPath and CivvisSolo.leavesPath(id, activeOperation, only ~= nil) then return; end
+		if cfg.SoloEmbedded == true and CivvisSolo.leavesPath and CivvisSolo.leavesPath(id, activeOperation, only ~= nil)
+				and not due then return; end
 		local hash = CMD["UNITCOMMAND_CANCEL"];
 		if hash == nil then return; end
 		local ok = try(function()
@@ -38070,6 +38127,10 @@ CivvisBoard.cancelQueuedPaths = function(player, pid, turn, only)
 		end, false);
 		if ok and pcall(function() UnitManager.RequestCommand(unit, hash); end) then
 			cancelled = cancelled + 1;
+			if due then
+				CivvisBoard.freed = CivvisBoard.freed or {};
+				CivvisBoard.freed[id] = turn;
+			end
 		end
 	end);
 	if found > 0 then

@@ -350,7 +350,12 @@ pub(super) fn apply_public_empire_stats(
     let observed = Arc::make_mut(&mut game.observed_public_empire_stats)
         .entry(owner)
         .or_default();
-    observed.city_count = is_own.then(|| count(source.city_count)).flatten();
+    // A rival's full total is private. What the Religion screen lists is not.
+    observed.city_count = count(if is_own {
+        source.city_count
+    } else {
+        source.listed_cities
+    });
     observed.population = population;
     observed.wonder_count = count(source.wonder_count);
     observed.suzerain_count = is_own.then(|| count(source.suzerain_count)).flatten();

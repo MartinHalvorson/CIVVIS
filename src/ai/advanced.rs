@@ -8249,6 +8249,16 @@ pub struct AdvancedAi {
     /// each one's only wait is over.
     research_park_deadlines: RefCell<BTreeMap<(bool, Name), u32>>,
     // ---- append: s-s ------------------------------------------------
+    /// `serfdom-builder-wave`: drives the early `Feudalism` civic chain on
+    /// peaceful `3+`-city non-Religion seats, slots `Serfdom` / `Public Works`
+    /// in free policy windows to Gold-buy five-charge Builders, buys urgent
+    /// zero-copy luxury Builders, and flips one-envoy zero-copy luxury
+    /// city-states. See `advanced/serfdom_builder_wave.rs`. Off by default.
+    serfdom_builder_wave: bool,
+    /// `(pid, turn)` on which `serfdom-builder-wave` slotted `Serfdom` /
+    /// `Public Works` in a free window and Gold-bought a five-charge Builder,
+    /// keeping the card seated for the rest of that turn.
+    serfdom_wave_policy_turn: std::cell::Cell<Option<(usize, u32)>>,
     /// `simultaneous-turn-initiative`: urgent stationary defensive shots,
     /// one-step threatened civilian retreats, and CPL-FFA local frontier
     /// assault volleys at the start of a simultaneous turn before slow empire
@@ -9116,6 +9126,12 @@ pub struct AdvancedAi {
     /// See `advanced/policies/deck/spy_time.rs`. Off by default.
     spies_take_machiavellianism: bool,
     // ---- append: t-z ------------------------------------------------
+    /// `timed-turn-orders`: compress visible multi-step walks into `MoveTo`,
+    /// collapse redundant policy card edits, cast missing regular World
+    /// Congress ballots inside the frame, and schedule urgent combat and key
+    /// decisions ahead of routine orders. See
+    /// `advanced/timed_turn_orders.rs`. Off by default.
+    timed_turn_orders: bool,
     /// The majors whose friendship ask the live bridge drops unsent, by seat.
     /// Empty on a native board. See `advanced/refused_friendship_waits.rs`.
     unheard_friendships: BTreeSet<usize>,
@@ -11149,6 +11165,8 @@ mod post_peace_defense_hold;
 /// Version two of rapid city expansion keeps the measured-positive opening
 /// pace and safety gates without version one's forced queues, sprawl, or war.
 pub(super) mod rapid_city_expansion;
+/// `serfdom-builder-wave`: see `advanced/serfdom_builder_wave.rs`.
+mod serfdom_builder_wave;
 /// The exhaustion fallback takes seen ground before the fog. One opt-in
 /// gene; see `advanced/settler_fallback_takes_seen_ground.rs`.
 mod settler_fallback_takes_seen_ground;
@@ -11223,6 +11241,8 @@ mod threatened_capital_trains_its_shooters;
 /// its land defender while its menu sells one. See
 /// `advanced/threatened_city_purchase.rs`.
 mod threatened_city_purchase;
+/// `timed-turn-orders`: see `advanced/timed_turn_orders.rs`.
+mod timed_turn_orders;
 /// `timing-push-upgrade-wave`: see `advanced/timing_push_wave.rs`.
 mod timing_push_wave;
 /// `unfriendly-soldiers-make-a-neighbour`: see
@@ -12132,6 +12152,8 @@ impl AdvancedAi {
             research_parks_at_boost_line: false,
             research_park_deadlines: RefCell::default(),
             // ---- append: s-s ----------------------------------------
+            serfdom_builder_wave: false,
+            serfdom_wave_policy_turn: std::cell::Cell::new(None),
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
             science_chain_crosses_window: false,
@@ -12145,6 +12167,7 @@ impl AdvancedAi {
             science_gold_buys_the_library: false,
             stalled_expansion_hands_over_the_lane: false,
             // ---- append: t-z ----------------------------------------
+            timed_turn_orders: false,
             trader_braves_the_far_raid: false,
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,
@@ -22237,27 +22260,13 @@ impl AdvancedAi {
                         })
                     };
                     if let Some(site) = site {
-                        let v2_holds = if self.no_city_limit_2 {
-                            let past_target = city_count + counts.settlers >= plan.desired_cities;
-                            let past_opening = city_count + counts.settlers
-                                >= early_settler_floor::EARLY_SETTLER_FLOOR_CITIES
-                                || g.turn
-                                    >= g.standard_duration(
-                                        early_settler_floor::EARLY_SETTLER_FLOOR_STANDARD_TURN,
-                                    );
-                            if past_target {
-                                self.no_city_limit_2_paused(
-                                    g,
-                                    pid,
-                                    plan.strategy,
-                                    plan.threatened_city,
-                                ) || site.1
+                        let v2_holds = if self.no_city_limit_2
+                            && city_count + counts.settlers >= plan.desired_cities
+                        {
+                            self.no_city_limit_2_paused(g, pid, plan.strategy, plan.threatened_city)
+                                || site.1
                                     < self
                                         .no_city_limit_site_pay_floor_for_city(g, pid, cid, site.0)
-                            } else {
-                                past_opening
-                                    && !self.no_city_limit_city_pay_floor(g, pid, cid).is_finite()
-                            }
                         } else {
                             false
                         };
@@ -23138,7 +23147,7 @@ impl AdvancedAi {
                 // makes their Settlers cheap and their cities quick.
                 let expansion_hall = if (self.expansion_hall && self.land_grab)
                     || self.expansion_scales_with_difficulty
-                    || self.any_no_city_limit()
+                    || self.no_city_limit
                 {
                     let seats_short = self
                         .settlement_target(plan)

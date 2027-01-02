@@ -134,10 +134,11 @@ impl AdvancedAi {
     /// Whether the floor's window is open this turn: on, past the opening
     /// floor's window, and early enough for a new city to repay.
     pub(super) fn holdable_land_window(&self, g: &Game) -> bool {
-        // `no-city-limit` / `no-city-limit-2`: open from the first turn,
-        // beside the opening floor; the pay test closes it. See
+        // `no-city-limit`: open from the first turn, beside the opening floor;
+        // the pay test closes it. `no-city-limit-2` leaves the opening window
+        // unchanged and activates only post-target. See
         // `advanced/no_city_limit.rs`.
-        (self.any_no_city_limit()
+        (self.no_city_limit
             || (self.holdable_land_keeps_settling
                 && g.turn >= g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN)))
             && g.turn + g.standard_duration(HOLDABLE_LAND_PAYBACK_STANDARD_TURNS) < g.max_turns
@@ -153,9 +154,10 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> bool {
+        let v2_post = self.no_city_limit_2_post_target(g, pid, plan);
         if !self.holdable_land_window(g)
             || self.post_peace_holds_extra_settlers(g, pid)
-            || self.no_city_limit_2_paused(g, pid, plan.strategy, plan.threatened_city)
+            || (v2_post && self.no_city_limit_2_paused(g, pid, plan.strategy, plan.threatened_city))
             || !matches!(
                 g.cities[&cid].queue.first(),
                 Some(Item::Unit { unit }) if *unit == "settler"
@@ -164,10 +166,10 @@ impl AdvancedAi {
             return false;
         }
         let (walkers, queued) = Self::early_settler_census(g, pid);
-        // `no-city-limit` family and Large+ No-Barbarians parallel Settlers
-        // count the other Settlers in production so the last seat is not
-        // trained twice.
-        let others = if self.any_no_city_limit() || self.no_barbarians_large_expansion(g) {
+        // `no-city-limit`, post-target `no-city-limit-2`, and Large+
+        // No-Barbarians parallel Settlers count the other Settlers in
+        // production so the last seat is not trained twice.
+        let others = if self.no_city_limit || v2_post || self.no_barbarians_large_expansion(g) {
             queued.saturating_sub(1)
         } else {
             0
@@ -554,9 +556,18 @@ impl AdvancedAi {
         let city_ids = g.player_city_ids(pid);
         let n_cities = city_ids.len();
         let target = self.settlement_target(plan);
-        // `no-city-limit`: several Settlers at once, each with its own seat.
-        // `None` with the gene off. See `advanced/no_city_limit.rs`.
-        let wide = self.no_city_limit_width(g, pid);
+        let v2_post = self.no_city_limit_2_post_target(g, pid, plan);
+        // `no-city-limit` (and post-target `no-city-limit-2`): several Settlers
+        // at once, each with its own seat. `None` with the gene off or while
+        // `no-city-limit-2` is still below `plan.desired_cities`. See
+        // `advanced/no_city_limit.rs`.
+        let wide = if self.no_city_limit {
+            self.no_city_limit_width(g, pid)
+        } else if v2_post {
+            Some(self.no_city_limit_2_width(g, pid))
+        } else {
+            None
+        };
         let nb_large = wide.is_none() && self.no_barbarians_large_expansion(g);
         let at_major_war = g.at_war_with_a_major(pid);
         let fighting = at_major_war || plan.strategy == GrandStrategy::Recovery;
@@ -622,7 +633,7 @@ impl AdvancedAi {
             // No-Barbarians maps, an unthreatened interior with >= 1 soldier per
             // city uses the same safe-interior rule.
             if (plan.strategy == GrandStrategy::Recovery || plan.threatened_city.is_some())
-                && ((wide.is_none() && !nb_war_interior) || self.no_city_limit_2)
+                && ((wide.is_none() && !nb_war_interior) || v2_post)
             {
                 if want_journal {
                     self.journal_holdable_land_decline(
@@ -635,12 +646,12 @@ impl AdvancedAi {
             }
             // `no-city-limit` v1: a war or a Recovery stops the Settlers only
             // while the army is short of a soldier for every city. Under
-            // `no-city-limit-2`, an outgunned major war pauses too.
+            // post-target `no-city-limit-2`, an outgunned major war pauses too.
             let core_is_settling_in_peace = n_cities >= 5 && walkers > 0 && !fighting;
             if fighting
                 && ((wide.is_none() && !nb_war_interior)
                     || self.counts(g, pid).military < n_cities
-                    || (self.no_city_limit_2 && Self::no_city_limit_2_outgunned_war(g, pid)))
+                    || (v2_post && Self::no_city_limit_2_outgunned_war(g, pid)))
             {
                 if want_journal {
                     self.journal_holdable_land_decline(
@@ -673,11 +684,12 @@ impl AdvancedAi {
             let mut threats_cache: Option<HoldableLandThreats> = None;
             let mut claimed_cache: Option<Vec<Pos>> = None;
             // `no-city-limit`: the seat must be worth what a city needs to
-            // out-earn its Settler, at any city count (`no-city-limit-2`
-            // enforces each city's own pay floor per origin below).
+            // out-earn its Settler, at any city count (post-target
+            // `no-city-limit-2` enforces each city's own pay floor per origin
+            // below).
             let good_seat_floor = if self.no_city_limit {
                 self.no_city_limit_pay_floor(g, pid)
-            } else if self.no_city_limit_2 {
+            } else if v2_post {
                 0.0
             } else {
                 self.good_land_seat_floor(n_cities + walkers)
@@ -721,8 +733,7 @@ impl AdvancedAi {
                     None => Self::early_settler_raider_near(g, pid, city.pos),
                 } {
                     Some("a raider in its ring")
-                } else if (self.no_city_limit_2
-                    && Self::no_city_limit_2_queue_protected(g, pid, cid))
+                } else if (v2_post && Self::no_city_limit_2_queue_protected(g, pid, cid))
                     || (outwaited.is_none()
                         && (self.science_campus_holds_repeat_settler(g, pid, cid, plan)
                             || self.culture_queue_holds_settler(g, pid, cid, plan, n_cities)
@@ -791,9 +802,7 @@ impl AdvancedAi {
                 }) {
                     continue;
                 }
-                if self.no_city_limit_2
-                    && !self.no_city_limit_city_pay_floor(g, pid, cid).is_finite()
-                {
+                if v2_post && !self.no_city_limit_city_pay_floor(g, pid, cid).is_finite() {
                     if want_journal {
                         *passed
                             .entry("no good seat past the shared target")
@@ -806,7 +815,7 @@ impl AdvancedAi {
                     t.strong_soldiers.extend(war_soldiers.iter().copied());
                     t
                 });
-                let v2_cid = self.no_city_limit_2.then_some(cid);
+                let v2_cid = v2_post.then_some(cid);
                 let far_seats = wide.is_some() || nb_large;
                 if !want_journal {
                     let claimed = claimed_cache.get_or_insert_with(|| {

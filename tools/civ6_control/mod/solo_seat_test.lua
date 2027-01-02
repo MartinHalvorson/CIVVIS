@@ -232,7 +232,8 @@ local function game(refuse, set, X0)
 				GetItemCount = function() return #items end, Validate = function()
 					if g.validate then g.validate(items) end
 				end, IsValid = function() return true end,
-				AddItemOfType = function(_, kind, from, to, sub, value)
+				GetItemParent = function(_, item) return item.parent end,
+				AddItemOfType = function(deal, kind, from, to, sub, value)
 					if kind == "city" and (type(to) ~= "number" or type(sub) ~= "number" or type(value) ~= "number") then
 						error("DealItemTypes.CITIES requires 5-arg AddItemOfType(kind, from, to, sub, value)")
 					end
@@ -248,7 +249,14 @@ local function game(refuse, set, X0)
 					function item:IsLocked() return self.locked end
 					function item:SetLocked(v) self.locked = v end
 					function item:SetSubType(v) self.sub = v end
-					function item:SetValueType(v) self.value = v end
+					function item:SetValueType(v)
+						self.value = v
+						-- Civ VI lays what a city brings with it beside the city.
+						if g.cargo and self.kind == "city" and not self.brings then
+							self.brings = deal:AddItemOfType("resource", self.from)
+							self.brings.value, self.brings.amount, self.brings.duration, self.brings.parent = 7, 1, 30, self
+						end
+					end
 					function item:SetDuration(v)
 						if self.kind == "city" then error("SetDuration called on DealItemTypes.CITIES") end
 						self.duration = v
@@ -5513,8 +5521,9 @@ end
 -- Peace deals carrying DealItemTypes.CITIES (demand or cede occupied town) use
 -- Civ VI's 5-arg AddItemOfType(CITIES, from, receiver, sub, value) without calling
 -- SetDuration, both to the human player and between fellow CIVVIS rivals.
-do
-	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+-- With `cargo` the city has a resource, and Civ VI adds that to the deal by itself.
+for _, cargo in ipairs({ false, true }) do
+	g = game(0, person); g.cargo = cargo; fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 	local side = g.agent.DealManager.GetWorkingDeal("out", 1, 0)
 	local peace = side:AddItemOfType("agreement", 1)
 	peace:SetSubType(4); peace:SetDuration(10); peace:SetLocked(true)
@@ -5524,11 +5533,11 @@ do
 	theirs(g)
 	assert(#g.deals == 1 and g.deals[1]:find("^1>0 proposed "), "city peace offer laid and sent to human")
 	local laid = g.table(1, 0)
-	assert(#laid == 2 and laid[2].kind == "city" and laid[2].from == 0 and laid[2].to == 1
+	assert(#laid == (cargo and 3 or 2) and laid[2].kind == "city" and laid[2].from == 0 and laid[2].to == 1
 		and laid[2].sub == 0 and laid[2].value == 65536, "5-arg city item preserved to human")
 
 	-- Between two CIVVIS rivals: CEDE_OCCUPIED (SubType 1) survives mail and lay() on ACCEPTED.
-	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); local two = g.other(2)
+	g = game(0, person); g.cargo = cargo; fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); local two = g.other(2)
 	for _, seat in ipairs({ 1, 2 }) do
 		local agent = seat == 1 and g.agent or two
 		local s = agent.DealManager.GetWorkingDeal("out", seat, 3 - seat)
@@ -5544,7 +5553,7 @@ do
 	frames(g, 12)
 	assert(#g.deals == 1 and g.deals[1]:find("^2>1 accepted "), "city peace offer enacted between CIVVIS rivals")
 	local laid2 = g.table(2, 1)
-	assert(#laid2 == 3 and laid2[3].kind == "city" and laid2[3].from == 1 and laid2[3].to == 2
+	assert(#laid2 == (cargo and 4 or 3) and laid2[3].kind == "city" and laid2[3].from == 1 and laid2[3].to == 2
 		and laid2[3].sub == 1 and laid2[3].value == 131072, "5-arg CEDE_OCCUPIED item preserved between rivals")
 end
 

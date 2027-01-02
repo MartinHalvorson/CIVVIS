@@ -68,9 +68,26 @@
 //!   technology and an unknown gateway (Nanotechnology, Nuclear Fusion,
 //!   Robotics);
 //! - toward Smart Materials or Seasteads: the cheaper of a revealed first-column
-//!   technology and an unknown gateway. If the host's quoted cost places
-//!   the goal in the first occupied column, go straight to a gateway.
-//!   Another technology in the same column cannot reveal it.
+//!   technology and an unknown gateway. Which column the goal sits in is not
+//!   known before it shows. Its price would tell, and Civilization VI shows no
+//!   price for a hidden technology.
+//!
+//! ## Under Better Balanced Game
+//!
+//! Its prices put the three gateways between the two columns
+//! (`future_technology::column_before`). A first-column technology hangs off the
+//! tier before them (Composites, Guidance Systems, Lasers, Satellites, Stealth
+//! Technology, Telecommunications) and nothing hangs off it. A second-column one
+//! hangs off a gateway, and Offworld Mission off the second column. Ten of the
+//! sixteen Series 5 seats of ours that learnt Smart Materials went on to one to
+//! three first-column technologies before the lasers. In Game 18 Japan took
+//! Cybernetics, behind Satellites, for two turns while its expedition was being
+//! built. So there:
+//! - toward Offworld Mission: a revealed technology behind a gateway first, then
+//!   the cheaper unknown gateway. One behind an earlier technology opens nothing;
+//! - toward Smart Materials or Seasteads: an unknown gateway or an unknown
+//!   technology of the tier before, by the cost of the road for the chance that
+//!   the goal shows on it. A revealed technology shows neither.
 //!
 //! "Cheapest" is the host's remaining cost of the whole road, so a boost in
 //! hand counts. Only technologies the host says can be researched now are
@@ -92,7 +109,16 @@ pub(super) enum HiddenGoalOpening {
     FirstColumn,
     /// A technology of the last fixed column, which reveals the first.
     Gateway,
+    /// A technology of the fixed column before that one, which reveals the first
+    /// under Better Balanced Game.
+    EarlyGateway,
 }
+
+/// How likely a goal still hidden after Nanotechnology shows at a gateway, and at
+/// a technology of the tier before: a column each is as likely, a technology has
+/// one or two parents, and most of the earlier six are known by then.
+const GATEWAY_CHANCE: f64 = 9.0;
+const EARLY_GATEWAY_CHANCE: f64 = 4.0;
 
 /// The step research takes toward a hidden goal, and what it is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,6 +158,39 @@ impl AdvancedAi {
             .collect()
     }
 
+    /// Where the gateways are dearer than the first randomized column, the fixed
+    /// technologies that column hangs off: the dearest of the same era cheaper than
+    /// it. Empty in the shipped rules, where it hangs off the gateways.
+    pub(super) fn early_gateways(g: &Game) -> Vec<Name> {
+        let techs = &g.rules.techs;
+        let Some(first) = techs
+            .values()
+            .filter_map(|spec| spec.random_costs.first().copied())
+            .min_by(f64::total_cmp)
+        else {
+            return Vec::new();
+        };
+        let Some(gateway) = Self::future_tree_gateways(g)
+            .first()
+            .map(|name| &techs[*name])
+        else {
+            return Vec::new();
+        };
+        if gateway.cost <= first {
+            return Vec::new();
+        }
+        let earlier = || {
+            techs.iter().filter(|(_, spec)| {
+                !spec.random_prereqs && spec.era == gateway.era && spec.cost < first
+            })
+        };
+        let dearest = earlier().map(|(_, spec)| spec.cost).fold(0.0, f64::max);
+        earlier()
+            .filter(|(_, spec)| spec.cost >= dearest)
+            .map(|(name, _)| *name)
+            .collect()
+    }
+
     /// What is left of one technology: the host's quote, else the model's
     /// price at this speed.
     fn hidden_goal_remaining(g: &Game, pid: usize, tech: Name) -> f64 {
@@ -141,7 +200,7 @@ impl AdvancedAi {
 
     /// The unknown technologies on the road to `target`, itself included.
     /// `None` when the host has not shown every one of them.
-    fn hidden_goal_road(g: &Game, pid: usize, target: Name) -> Option<Vec<Name>> {
+    pub(super) fn hidden_goal_road(g: &Game, pid: usize, target: Name) -> Option<Vec<Name>> {
         let known = &g.players[pid].techs;
         let mut road = vec![target];
         if let Some(ancestors) = g.rules.tech_ancestors.get(target.as_str()) {
@@ -155,82 +214,6 @@ impl AdvancedAi {
         road.iter()
             .all(|tech| g.host_research_prerequisites_revealed(*tech))
             .then_some(road)
-    }
-
-    /// The host prices a tech at its actual randomized-column cost, even
-    /// before showing the prerequisites. Normalize with Offworld Mission's
-    /// same-era quote so the native speed and era adjustment cancel. Require
-    /// a revealed first-column quote to corroborate the rounded price. This
-    /// distinguishes columns, not the hidden parents of any technology.
-    fn hidden_goal_first_column_quoted(
-        g: &Game,
-        pid: usize,
-        goal: Name,
-        openers: &[(Name, HiddenGoalOpening)],
-    ) -> bool {
-        let spec = &g.rules.techs[goal.as_str()];
-        let [first, second] = spec.random_costs.as_slice() else {
-            return false;
-        };
-        let endcap = crate::name!("offworld_mission");
-        let Some(endcap_spec) = g.rules.techs.get(endcap.as_str()) else {
-            return false;
-        };
-        if endcap_spec.era != spec.era
-            || !endcap_spec.random_costs.is_empty()
-            || endcap_spec.cost <= 0.0
-        {
-            return false;
-        }
-        let Some(quotes) = g.host_research_quotes.get(&pid) else {
-            return false;
-        };
-        let price = |tech| {
-            quotes
-                .get(&tech)?
-                .cost
-                .filter(|cost| cost.is_finite() && *cost > 0.0)
-        };
-        let (Some(goal_price), Some(endcap_price)) = (price(goal), price(endcap)) else {
-            return false;
-        };
-        let era_scale = endcap_price / endcap_spec.cost;
-        let first_price = era_scale * first;
-        let second_price = era_scale * second;
-        let cheap = (goal_price - first_price).abs() <= 1.0;
-        let dear = (goal_price - second_price).abs() <= 1.0;
-        if cheap == dear {
-            return false;
-        }
-        if cheap {
-            return openers.iter().any(|(tech, _)| {
-                price(*tech).is_some_and(|cost| (cost - first_price).abs() <= 1.0)
-            });
-        }
-        // The higher price is also the first occupied column when the
-        // cheaper one is empty. Require a revealed example directly off
-        // the gateways and agreeing prices for every unfinished sibling.
-        // Never read an unrevealed prerequisite or the simulator's draw.
-        let higher_quote =
-            |tech| price(tech).is_some_and(|cost| (cost - second_price).abs() <= 1.0);
-        openers.iter().any(|(tech, _)| {
-            let node = &g.rules.techs[*tech];
-            node.random_costs == spec.random_costs
-                && !node.requires.is_empty()
-                && node.requires.iter().all(|p| {
-                    g.rules
-                        .techs
-                        .get(p.as_str())
-                        .is_some_and(|root| root.random_tree_root)
-                })
-                && higher_quote(*tech)
-        }) && g.rules.techs.iter().all(|(name, node)| {
-            !node.random_prereqs
-                || node.era != spec.era
-                || node.random_costs != spec.random_costs
-                || g.players[pid].techs.contains(name)
-                || higher_quote(*name)
-        })
     }
 
     /// The control mod exports a row only once the technology and each
@@ -334,8 +317,10 @@ impl AdvancedAi {
         if open.is_empty() {
             return None;
         }
-        let mut gateways = Self::future_tree_gateways(g);
+        let all_gateways = Self::future_tree_gateways(g);
+        let mut gateways = all_gateways.clone();
         gateways.retain(|tech| !known.contains(tech));
+        let early = Self::early_gateways(g);
         let mut second = Vec::new();
         let mut first = Vec::new();
         if incomplete.is_some() {
@@ -359,16 +344,13 @@ impl AdvancedAi {
                 {
                     continue;
                 }
-                if node.requires.iter().any(randomized) {
+                let behind_a_gateway = || node.requires.iter().any(|p| all_gateways.contains(p));
+                if node.requires.iter().any(randomized) || (!early.is_empty() && behind_a_gateway())
+                {
                     second.push((*name, HiddenGoalOpening::SecondColumn));
-                } else {
+                } else if early.is_empty() {
                     first.push((*name, HiddenGoalOpening::FirstColumn));
                 }
-            }
-            if !gateways.is_empty()
-                && Self::hidden_goal_first_column_quoted(g, pid, goal_name, &first)
-            {
-                first.clear();
             }
         }
         first.extend(
@@ -378,10 +360,35 @@ impl AdvancedAi {
         );
         // The node behind both columns (no column cost of its own) is shown
         // by a second-column node; a column node never is.
-        let tiers = if spec.random_costs.is_empty() {
+        let behind_the_columns = spec.random_costs.is_empty();
+        let tiers = if behind_the_columns {
             vec![second, first]
         } else {
+            first.extend(
+                early
+                    .iter()
+                    .filter(|tech| !known.contains(*tech))
+                    .map(|tech| (*tech, HiddenGoalOpening::EarlyGateway)),
+            );
             vec![first]
+        };
+        // Better Balanced Game shows a column node at two kinds of technology. A
+        // road is worth the chances of all it passes.
+        let chance = |road: &[Name]| {
+            if behind_the_columns || early.is_empty() {
+                return 1.0;
+            }
+            road.iter()
+                .map(|tech| {
+                    if all_gateways.contains(tech) {
+                        GATEWAY_CHANCE
+                    } else if early.contains(tech) {
+                        EARLY_GATEWAY_CHANCE
+                    } else {
+                        0.0
+                    }
+                })
+                .sum::<f64>()
         };
         let remaining = |tech: &Name| Self::hidden_goal_remaining(g, pid, *tech);
         for tier in tiers {
@@ -398,7 +405,7 @@ impl AdvancedAi {
                 else {
                     continue;
                 };
-                let cost: f64 = road.iter().map(remaining).sum();
+                let cost = road.iter().map(remaining).sum::<f64>() / chance(&road);
                 if best.as_ref().is_none_or(|(seen, old)| {
                     cost < *seen || (cost == *seen && target < old.target)
                 }) {
@@ -432,6 +439,9 @@ impl AdvancedAi {
             }
             HiddenGoalOpening::Gateway => {
                 "one of the last fixed technologies, which show the future tree"
+            }
+            HiddenGoalOpening::EarlyGateway => {
+                "a fixed technology that shows the first future column"
             }
         };
         let tag = if goal == "seasteads" {

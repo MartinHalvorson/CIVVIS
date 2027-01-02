@@ -23,6 +23,7 @@ fn allows_handoff(state: &StateSnapshot, city: i64, first: &str, next: &str) -> 
         &HostProductionLease {
             verb: first.to_string(),
             frame: 0,
+            bought: None,
         },
         next,
     )

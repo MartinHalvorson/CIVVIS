@@ -1259,23 +1259,30 @@ end
 -- the agent will use the working deal again while this one waits.
 local function readTerms(from, to, expected)
 	local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, from, to);
-	local items = {};
+	local items, along = {}, 0;
 	for item in deal:Items() do
-		local owner, kind = item:GetFromPlayerID(), item:GetType();
-		if (owner ~= from and owner ~= to) or kind == nil then return nil; end
-		local term = { from = owner, kind = kind, amount = item:GetAmount(), duration = item:GetDuration() or 0 };
-		if item.IsLocked ~= nil and item:IsLocked() == true then term.locked = true; end
-		if kind ~= DealItemTypes.GOLD and kind ~= DealItemTypes.FAVOR then
-			term.sub, term.value = item:GetSubType(), item:GetValueType();
-			if kind == DealItemTypes.AGREEMENTS and DealAgreementTypes and DealAgreementTypes.JOINT_WAR
-					and term.sub == DealAgreementTypes.JOINT_WAR then
-				term.war_type = item:GetParameterValue("WarType");
-				if type(term.war_type) ~= "number" or type(term.value) ~= "number" then return nil; end
+		-- What a city brings with it, a resource or a Great Work, Civ VI adds by itself
+		-- (DiplomacyDealView.lua:2286). It is no term: counted as one, every trade for such
+		-- a city looked changed and was dropped (35 of 50 offers to a person, 2027-01-02).
+		if deal.GetItemParent ~= nil and deal:GetItemParent(item) ~= nil then
+			along = along + 1;
+		else
+			local owner, kind = item:GetFromPlayerID(), item:GetType();
+			if (owner ~= from and owner ~= to) or kind == nil then return nil; end
+			local term = { from = owner, kind = kind, amount = item:GetAmount(), duration = item:GetDuration() or 0 };
+			if item.IsLocked ~= nil and item:IsLocked() == true then term.locked = true; end
+			if kind ~= DealItemTypes.GOLD and kind ~= DealItemTypes.FAVOR then
+				term.sub, term.value = item:GetSubType(), item:GetValueType();
+				if kind == DealItemTypes.AGREEMENTS and DealAgreementTypes and DealAgreementTypes.JOINT_WAR
+						and term.sub == DealAgreementTypes.JOINT_WAR then
+					term.war_type = item:GetParameterValue("WarType");
+					if type(term.war_type) ~= "number" or type(term.value) ~= "number" then return nil; end
+				end
 			end
+			items[#items + 1] = term;
 		end
-		items[#items + 1] = term;
 	end
-	if #items == 0 or #items ~= deal:GetItemCount() then return nil; end
+	if #items == 0 or #items + along ~= deal:GetItemCount() then return nil; end
 	if expected ~= nil and not sameTerms(items, expected) then return nil; end
 	return items;
 end

@@ -1443,6 +1443,11 @@ pub struct StateTradeRoute {
 pub struct StatePublicEmpireStats {
     #[serde(default)]
     pub city_count: Option<i64>,
+    /// A met rival's cities that a player can count without seeing them: those the
+    /// Religion screen lists (`ReligionScreen.lua:1060-1094`), at least one for the
+    /// capital, and never fewer than the seat knows.
+    #[serde(default)]
+    pub listed_cities: Option<i64>,
     #[serde(default)]
     pub population: Option<i64>,
     #[serde(default)]

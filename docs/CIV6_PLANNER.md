@@ -243,8 +243,16 @@ After loading a save all rivals plan ahead from your first turn on. Their planne
 memory is made for it as the loading screen goes (`foresee` in
 `CivvisSoloEmbedded.lua`), which takes 0.4 to 0.7 s for nine rivals on a fast Mac and
 would show as a jerk later. A rival's first plan tells its planner who it is and the whole
-map. Taken back, it leaves both there. In the first 20 turns of a game, and if Civ VI
-refuses the memory, a rival's first plan is made in its own turn.
+map. Taken back, it leaves both there. If Civ VI refuses the memory, a rival's first plan
+is made in its own turn.
+
+In the first 20 turns of a game that first plan is only a rehearsal, and so is that of a
+rival of a loaded game that is too young to plan ahead. It is made in your turn and always
+taken back, so the rival decides what it would have decided without it. But its planner knows
+the rules and the map by then, which make its first turn five times as long as those after
+it. In four recorded games a rival's first turn took the shipped Lua code 2.7 s of thinking
+without a rehearsal and 0.6 s with one, on an efficiency core of an M4 Max. A rehearsal of
+later turns would gain nothing. None is begun beside another rival's orders: it would not be done in time.
 
 Nine planners hold about 1.3 GB in Civ VI's script memory, which every clearing of that
 memory reads. In one go that stops a draw for 0.13 s on a fast Mac and several times as
@@ -252,9 +260,13 @@ long on an old PC, and it used to happen once or twice a round. The draws of the
 turns now share the work, in larger bites the more there is to clear (`bite` in
 `CivvisSolo.lua`). A whole clearing at once is the last resort, at 512 MB.
 
-A rival with fewer than four cities plans in its own turn only, until turn 60 at Online
-speed and turn 120 at Standard. Its turns are short, and planned ahead it founded its
-second city half a turn later, which it never made up.
+A rival with fewer than four cities is young until turn 60 at Online speed and turn 120 at
+Standard. Its turns are short, and when it kept every plan made ahead it founded its second
+city half a turn later, which it never made up. So it keeps one only where nothing is new
+when its turn opens: no unit, citizen, boost, build, civic or offer, and no enemy near. None
+is made where a build, a civic or a citizen is due. In 20 recorded seats that left a plan
+for half of the turns up to turn 20 and for next to none from turn 30 on. Of 180 such plans
+170 gave the orders that the rival gave in its own turn.
 
 Whether a plan is ready depends on how long you take, so two plays of the same save
 can differ. Hot Seat, the desktop app and the Workshop priorities do none of this.

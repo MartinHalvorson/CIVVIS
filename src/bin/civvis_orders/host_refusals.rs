@@ -168,6 +168,30 @@ pub(super) struct HostFrontierProbe {
 pub(super) struct HostProductionLease {
     pub(super) verb: String,
     pub(super) frame: u32,
+    /// The frame that bought this very item, which leaves the city with an empty queue.
+    pub(super) bought: Option<u32>,
+}
+
+impl HostProductionLease {
+    fn new(verb: &str, frame: u32) -> Self {
+        Self {
+            verb: verb.to_string(),
+            frame,
+            bought: None,
+        }
+    }
+
+    /// Whether the item was bought, so that the city needs its next one. Civ VI takes a
+    /// bought building or district out of the queue, and goes on with a bought unit. A later
+    /// board that still shows the item says that the purchase was refused, or is on its way.
+    fn is_spent(&self, state: &civvis::mirror::StateSnapshot, city: i64) -> bool {
+        self.bought.is_some_and(|frame| {
+            frame == state.frame
+                || state.cities.iter().any(|observed| {
+                    observed.id == city && observed.producing.as_deref() != Some(&self.verb)
+                })
+        })
+    }
 }
 
 impl HostMoveRefusals {
@@ -187,6 +211,11 @@ impl HostMoveRefusals {
     /// hand a non-fortified queue to Walls once, without reopening routine
     /// production churn. Attack orders are deliberately
     /// excluded: a fresh combat frame may legitimately finish the same target.
+    ///
+    /// A build bought in a later frame ends its request. The city's next build was
+    /// dropped as well until 2027-01-02: the city stood idle, the mod opened one more
+    /// look for it (2.3 s of a rival's turn on a fast Mac), that answer was dropped too,
+    /// and Civ VI's own AI chose the build.
     ///
     /// `ours` is repaired when a later production choice is dropped. The map is
     /// consulted before the next frame's speculative board is built; leaving the
@@ -234,6 +263,7 @@ impl HostMoveRefusals {
         });
         let frame = state.frame;
         let mut dropped = before - orders.len();
+        self.note_bought_builds(orders, state);
         let mut planned_move_dest: std::collections::BTreeMap<i64, (i32, i32)> =
             std::collections::BTreeMap::new();
         let mut suppressed_move_units: std::collections::BTreeSet<i64> =
@@ -243,15 +273,11 @@ impl HostMoveRefusals {
                 if let (Some(city), Some(verb)) = (order.subject, order.verb.as_deref()) {
                     let first = match self.same_turn_production_orders.entry(city) {
                         std::collections::btree_map::Entry::Vacant(entry) => {
-                            let selected = verb.to_string();
-                            entry.insert(HostProductionLease {
-                                verb: selected.clone(),
-                                frame: state.frame,
-                            });
+                            entry.insert(HostProductionLease::new(verb, state.frame));
                             // Keep the helper self-contained as well as safe
                             // for the normal translation path, which records
                             // this before reaching the filter.
-                            ours.insert(city, selected);
+                            ours.insert(city, verb.to_string());
                             None
                         }
                         std::collections::btree_map::Entry::Occupied(mut entry) => {
@@ -259,12 +285,10 @@ impl HostMoveRefusals {
                             if entry.get().verb != verb
                                 && (refused.is_some_and(|items| {
                                     items.contains(&entry.get().verb) && !items.contains(verb)
-                                }) || same_turn_wall_handoff(state, city, entry.get(), verb))
+                                }) || same_turn_wall_handoff(state, city, entry.get(), verb)
+                                    || entry.get().is_spent(state, city))
                             {
-                                entry.insert(HostProductionLease {
-                                    verb: verb.to_string(),
-                                    frame: state.frame,
-                                });
+                                entry.insert(HostProductionLease::new(verb, state.frame));
                                 ours.insert(city, verb.to_string());
                                 None
                             } else {
@@ -458,7 +482,29 @@ impl HostMoveRefusals {
             }
             true
         });
+        // A build can also be asked for and bought in one answer.
+        self.note_bought_builds(orders, state);
         dropped
+    }
+
+    /// Note which of the builds asked for this turn `orders` buys. A purchase that is
+    /// dropped further on (`keep_paid`) buys nothing.
+    fn note_bought_builds(&mut self, orders: &[Order], state: &civvis::mirror::StateSnapshot) {
+        let unpaid = self.purchases_and_founds.unpaid(state);
+        for order in orders {
+            let (Some(city), Some(verb)) = (order.subject, order.verb.as_deref()) else {
+                continue;
+            };
+            let paid = order.kind == "purchase_faith" || (order.kind == "purchase" && !unpaid);
+            if !paid || !(verb.starts_with("BUILDING_") || verb.starts_with("DISTRICT_")) {
+                continue;
+            }
+            if let Some(lease) = self.same_turn_production_orders.get_mut(&city) {
+                if lease.verb == verb {
+                    lease.bought = Some(state.frame);
+                }
+            }
+        }
     }
 
     /// Releasing the governor's focus restores the earlier surplus. That

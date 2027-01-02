@@ -622,7 +622,7 @@ do
 				if atWork() and not (WHILE_BUSY and (current or between)) then return; end
 				local w = scout;
 				w.reading = true;
-				local ok, state = pcall(w.look, seconds_, turn);
+				local ok, state = pcall(w.look, seconds_, turn, not current and not between);
 				w.reading = nil;
 				if ok and not state and between then
 					-- Not yet. It is asked again in the person's turn.
@@ -665,12 +665,13 @@ do
 		-- eight such draws. One with work (`spent`) says nothing: where a draw waits for the
 		-- graphics side it is no longer with 20 ms of ours in it, and less our part a slow
 		-- computer's 39 ms passed for 12 (2027-01-01). Nor does one in which the open rival
-		-- read its board.
-		local beats, beat, spent, read = {}, 0, nil, false;
+		-- read its board. True if this draw had a plan's work in it beside a core that was
+		-- opening a turn (`carryOn`).
+		local beats, beat, spent, read, carried = {}, 0, nil, false, nil;
 		local function pace(dt, open)
-			local took, before = spent, read;
-			spent, read = nil, type(open) == "table" and open.reading == true;
-			if took and took > 0.002 or before or read then return; end
+			local took, before, worked = spent, read, carried;
+			spent, read, carried = nil, type(open) == "table" and open.reading == true, nil;
+			if took and took > 0.002 or before or read then return worked; end
 			table.insert(beats, 1, dt);
 			beats[9] = nil;
 			local low, second = math.huge, math.huge;
@@ -678,6 +679,7 @@ do
 				if one < low then low, second = one, low; elseif one < second then second = one; end
 			end
 			beat = second < math.huge and second or low;
+			return worked;
 		end
 		-- Whether the rival whose turn comes next still waits for its plan.
 		local function hasty(open)
@@ -710,6 +712,27 @@ do
 				return slow and 0.018 or open and hasty(open) and 0.010 or 0.004;
 			end
 			return slow and open and not moving and math.max(0.018, math.min(slowSlice, 0.9 * beat)) or 0.018;
+		end
+		-- Civ VI works for a while before a rival's turn begins: 0.5 s on a fast Mac, and 3.3 s
+		-- for one with eighteen cities, whose Great Works it weighs against every place for them
+		-- (in its own AI's game as well, 2027-01-02). Nobody was planning then, and a plan that
+		-- was not finished kept the person waiting for another 1.7 s. So it goes on beside that,
+		-- `from`'s own first, whose turn is the next to wait for, and then those after it.
+		-- No board is read here, and once Civ VI rests the turn's own agent has the say.
+		local function carryOn(turn, from, moving, open)
+			if not atWork() then return; end
+			local job;
+			for _, id in ipairs(order) do
+				local a = id >= from and workers[id].ahead;
+				if a and a.thread and a.round == turn and not a.open and not resting(id) then job = a; break; end
+			end
+			if not job then return; end
+			-- A plan under way for a later one waits (`ahead` takes it up again).
+			foresight = job;
+			local began = seconds();
+			ahead(turn, job.seat ~= from and gap(open, moving)
+				or moving and 0.018 or math.max(0.018, math.min(slowSlice, 0.9 * beat)), from);
+			spent, carried = began and (seconds() or began) - began, true;
 		end
 		-- What the person's turn was good for, in the log of an automated game: its draws, how
 		-- long one took without work, the share at the end, and the seconds worked in all.
@@ -747,7 +770,10 @@ do
 					-- taken back, as one planned while the person plays.
 					if not known or not BETWEEN then return; end
 					for _, id in ipairs(order) do
-						if (workers[id].turn or turn) < turn and not resting(id) and Players[id]:IsAlive() then return; end
+						if (workers[id].turn or turn) < turn and not resting(id) and Players[id]:IsAlive() then
+							carryOn(turn, id, moving);
+							return;
+						end
 					end
 					local from = seconds();
 					ahead(turn + 1, gap(), nil, true);
@@ -770,7 +796,7 @@ do
 		end
 		local function advance(open, dt, moving)
 			if not live() then return; end
-			pace(dt, open);
+			local worked = pace(dt, open);
 			if pending and (pending.open ~= open or open.close
 					or (open.turn ~= pending.turn + late() and not pending.spoilt)) then
 				fail(pending.open.seat, "turn changed while deciding");
@@ -820,6 +846,8 @@ do
 				end
 				priorDraw, lastDraw = lastDraw, dt;
 				sampling = sampling - 1;
+			elseif worked then
+				-- The draw just measured had a plan's work in it (`carryOn`). It is no quiet one.
 			elseif not open or (not pending and not charged) then
 				local quiet = math.min(lastDraw, priorDraw, 1 / 15);
 				draw = math.min(dt, math.max(1 / 60, quiet));
@@ -944,7 +972,12 @@ do
 			if working > 120 and not dispatched then stop("time limit"); return; end
 			if working > 120 or idle > 40 or executing > 300 or frames > 15000 then fail(open.seat, "time limit", true); return; end
 			if not request then
-				if times.looks > 0 then stage = "last"; idly(open, dt, moving); end
+				if times.looks > 0 then
+					stage = "last";
+					idly(open, dt, moving);
+				elseif not open.reading then
+					carryOn(open.turn, open.seat, moving, open);
+				end
 				if progressed then progressed, open.embeddedProgressed = false, nil; return true; end
 				return;
 			end
@@ -1066,6 +1099,12 @@ do
 			function port.foreseen(turn)
 				local a = live() and not resting(seat) and w.ahead;
 				if a then return a.turn == turn; end
+			end
+			-- Whether this seat has memory for an engine that has answered nothing yet, and
+			-- whether its first plan is a rehearsal whatever the rival has (`CivvisSolo.look`).
+			function port.unasked()
+				local cold = w.engine == nil and w.room ~= nil;
+				return cold, cold and w.room == "rehearsal";
 			end
 			-- Its turn has opened. A plan that `stands` is this turn's first answer,
 			-- as soon as it is ready. One that does not has to be finished first if it
@@ -1243,12 +1282,13 @@ do
 		-- long as the next: each rival's engine was made and told of it with the person
 		-- waiting. So their memory is made as the loading screen goes, in steps of 30 to
 		-- 200 ms that would show in play, and all plan ahead from the person's first turn
-		-- on. What a first plan takes grows with the game: 141 pages on turn 20, 288 to
-		-- 345 on turn 145 of a game with nine rivals.
+		-- on. What a first plan takes grows with the game: 175 pages on turn 1, 288 to
+		-- 345 on turn 145 of a game with nine rivals. In a game's first 20 turns that plan is
+		-- only a rehearsal (`CivvisSolo.look`).
 		local function foresee()
 			local turn = Game.GetCurrentGameTurn();
 			local played = turn - late();
-			if played < 20 or not code.prepare then return; end
+			if not code.prepare then return; end
 			-- The lineup includes defeated rivals in case they are liberated.
 			-- Leave their engines for their first turn back. A table reserved
 			-- here can otherwise sit unused for the rest of the game.
@@ -1260,7 +1300,7 @@ do
 			local made = code.prepare(#living, math.min(400, 180 + math.floor(1.5 * played)));
 			for i = 1, math.min(made, #living) do
 				local w = living[i];
-				w.room, w.turn = true, turn - 1;
+				w.room, w.turn = played < 20 and "rehearsal" or true, turn - 1;
 			end
 			if X.CivvisSoloTidy then X.CivvisSoloTidy(false, true); end
 		end

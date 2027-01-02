@@ -7109,3 +7109,119 @@ What the page's process held after 12 seconds of a first visit, in MB:
   Why it stays was not found.
 - A browser that has the engine, a computer of two threads and every browser but Chromium's start no such thread.
 - No turn comes sooner or later for it: with 4 slow cores, turn 10 of a first visit at -0.14 ± 0.10 s of 5.1 (12 pairs).
+
+## An order lays the page out once (2027-01-02)
+
+A box that is read after the page has changed makes the browser lay the page out there and then, and once more for the picture.
+In a played game that happened for each order and each end of a turn, for heights that were nearly always what they had been:
+
+- the unit panel was written anew and its height read (`drawUbar`), for the rails that stand off it;
+- the debugger's bar was measured after every state (`debugDock`);
+- at the end of a turn the watcher of both corners read one, wrote it where every panel follows it, and then read the other.
+
+The unit panel's buttons carry signs (⚔ ⬆ ➜ ☾) that none of the page's fonts has. The browser looks for each among the system's
+fonts when its button is made, and that was most of a layout of the panel: 1.15 ms with the signs and 0.15 without (this Mac).
+
+Now the unit panel is patched, so that a button that stays is not made again. Its height is read only while none is published: the
+watcher (`ResizeObserver`) says the rest before the next picture. The watcher reads both corners before it writes either. The
+debugger's bar is measured after the picture, and at once only when it has no place yet or belongs to a split. The words on End turn
+are written when they change.
+
+Traced in a game at turn 60 to 64, in ms on this Mac, over 56 orders and 4 ends of a turn on each side:
+
+| | an order, before | now | an end of a turn, before | now |
+|---|---|---|---|---|
+| layouts, styles and markup that a script waited for | 7.1 | 2.8 | 16.0 | 10.2 |
+| and those of the picture itself | 1.2 | 4.3 | 4.1 | 7.2 |
+| both | 8.3 | 7.1 | 20.1 | 17.4 |
+
+- From the engine's answer to the end of the page's own work an order took 11 to 12 ms and takes 7 (49 walks, two games each).
+  All the page's thread does for an order, the pictures of the walk included, went from 109 ms to 103.
+- A walk's picture comes no sooner here: it waits for the screen either way (27 to 29 ms from the order on both sides). A new
+  turn's came after 31 and 29 ms, where it took 36 and 40 (half of four ends of a turn, two games each).
+- On four slow cores, turns 60 to 68, from the order to its picture: 141, 136 and 128 ms before, 106 and 100 now. An end of a
+  turn: 271, 268 and 250 before, 200 and 187 now (each figure is the mean of 101 walks, or 8 ends of a turn, in one game).
+
+## A unit sets off when it is told to (2027-01-02)
+
+A unit told to walk stood still until the engine had answered and the page had drawn the answer: some 130 ms on an old laptop
+(four slow cores), and only then did it walk, for 180 to 450 ms more.
+
+The page knows the walk before it is ordered. While the tile is aimed at, the engine is asked for the route, to draw it
+(`showRouteAt`), and the route says in which turn each tile is reached. So the walk begins with the order, along this turn's part
+of that route (`setOffAtOnce`, `web/assets/app_camera.js`), and the answer finds the unit on its way:
+
+- The engine decides all the same. Only the token on the map moves early: what the unit has left, what it sees and who stands
+  where are the answer's.
+- An answer that gives the same walk does not begin it again. One with another end (something unseen stood in the way) has the
+  unit go on from where it has got to.
+- If the order is refused, or nothing comes back, the unit is drawn where it stood (`turnBackEarly`).
+- If the answer is late, the unit waits at the end of its walk.
+- A unit whose route was not drawn yet waits for the answer, as before. So do attacks, flights and the steps of a world of gates.
+
+Walks of a game at turn 50, each aimed at and then ordered, ms from the order (means of 24 walks in each game, give or take 2 to
+5 for the first column and 15 for the second):
+
+| | the unit has left its tile, before | now | it stands on its new one, before | now |
+|---|---|---|---|---|
+| four slow cores | 76, 47 | 31, 30 | 294, 250 | 239, 248 |
+| the page slowed five times, the engine 45 ms later | 101, 95 | 26, 24 | 304, 307 | 242, 226 |
+| M5 Pro | 15, 16 | 9, 9 | 226, 227 | 217, 215 |
+
+- The answer itself is drawn no sooner. In one game of each pair on the four slow cores it came later (86 ms for 45), with the
+  computer busier: the walk no longer waits for it either way.
+
+## A city opens with one layout (2027-01-02)
+
+Of what a person does between orders, opening a city was the slowest: more than 200 ms on a page slowed five times. Its own
+scripts had the page laid out five times for each opening (18 ms of layout on an M5 Pro, and 11 ms of styles), and drew the
+panel twice.
+
+- **Where the open map's middle is, is read before the page is changed.** The camera flies there, and it asked for it just after
+  the panel had been opened. Nothing that stands round the map moves for the panel. The map is painted by the next frame, which
+  comes before the panel is shown anyway: painted at once, it needed the page's styles, and so its layout.
+- **A column is written when it says something else** (`writeWhereNew`). Each opening asks the engine what the city sells for
+  more than the player has, and drew the whole panel again with the answer. Under "Choose production" that is the same panel. It
+  stays as it is now, with the sizes of its names and with the button the keyboard is on.
+- **The list says how far it is scrolled**, in its own `scroll` event. It was asked while the panel was being drawn.
+- **A panel that was put away is not fitted.** The fitter took the closing of a panel for a change of size: it measured the names
+  of a hidden list, and all of them once more when the panel came back. Now a hidden panel is let be, and one that comes back as
+  wide as it was is only gone over (`recheckResponsiveType`). This holds for the trees, the empire's screens and the rest as well.
+
+Cities opened one after another, at turn 60 unless it says otherwise (the medians of 16 openings in each game; the second picture after the press):
+
+| | scripts, before | now | the picture, before | now |
+|---|---|---|---|---|
+| four slow cores, turn 50 | 60, 67 ms | 1, 8 | 230, 220 ms | 101, 120 |
+| the page slowed five times | 66, 57 | 6, 6 | 227, 195 | 126, 117 |
+| M5 Pro (medians of 10) | 12.5 | 1.3 | 39 | 31 |
+
+`beta/city_opens_once_test.py` holds the order of these steps.
+
+**Looked at and left:**
+
+- A unit picked, the mouse led over the map: the map is painted once for each tile the mouse comes to, and not at all while it
+  rests. There is no painting to save.
+- A new world takes the engine 20 to 100 ms to make, for 2 to 12 players.
+- "Click to travel" calls with a ring until it has been used. At rest that is half of what the page costs: 19 ms a second with it
+  and 10 without, on an M5 Pro. It is there to be seen.
+
+## A tree opens at once, and its lines meet its nodes (2027-01-02)
+
+With the technology tree just opened, the browser laid the whole tree out and painted it for every picture of the next 130 ms,
+some 10 ms each on an M5 Pro. The tree's nodes had `transition: .12s` and nothing else, which moves everything a node has: also
+the size of its text, which the fitter writes just then (`responsiveFit`). The fitter even measured the text at the size it was
+moving from, and let one civic's name stand 1.25 pixels too large.
+
+- **A node moves what a pointer moves**: its place and its ground (`transition: transform .12s, background .12s`).
+  `beta/tree_lines_test.py` goes through every rule of the page: a transition names what it moves. This was the only one that did
+  not.
+- **The lines between the nodes are drawn when the nodes stand** (`onceTreeIsLaid`, `web/assets/app_moments.js`). They were drawn
+  before the text had its size, and the nodes grew under them: at turn 60 the ends of the lines stood 65 pixels off in the middle
+  and 184 at the most in the technology tree, and 74 and 244 in the civics tree, so they led to other nodes than they should.
+  A `ResizeObserver` on the nodes calls once they are laid out and before they are shown, and again whenever one comes to another
+  size. All ends are 0 pixels off now. Nothing is measured while the tree is being written, which saves a layout as well.
+
+What the browser does for styles, layout and painting for each tree opened and shown for 0.9 s, on an M5 Pro: 93 ms before, 26 now.
+On a page slowed five times, two games each: the longest wait between two pictures 70 and 67 ms before, 51 and 52 now, and 24 and
+23 pictures in the first half second before, 28 and 28 now.

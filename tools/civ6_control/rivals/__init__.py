@@ -105,6 +105,7 @@ def own_ai(version: str = "") -> dict[str, str]:
         MANIFEST: source(MANIFEST),
         "CivvisSetup.sql": source("CivvisSetup.sql") + "\n" + source("CivvisBonusOptions.sql"),
         "CivvisPriorities.sql": priorities.sql(),
+        "CivvisAdjacencies.sql": source("CivvisAdjacencies.sql"),
         "CivvisVotes.sql": source("CivvisVotes.sql"),
         "CivvisVotesXP2.sql": source("CivvisVotesXP2.sql"),
         "CivvisRivals.lua": game,
@@ -146,17 +147,16 @@ def bonuses() -> dict[str, str]:
                                   + install.installed_lua(source(install.MOD_SOURCE, f"{shared}.lua")))}
 
 
-def bonus_criteria() -> str:
-    """Every bonus mode, including Match game difficulty (which suppresses Firaxis's
-    Prince bonus on CIVVIS seats while preserving stock Firaxis seats)."""
-    def one(name, levels):
-        matches = "".join("      <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_BONUSES"
-                          f"</ConfigurationId><Value>{level}</Value></ConfigurationValueMatches>\n"
-                          for level in levels)
-        return f'    <Criteria id="{name}" any="1">\n{matches}    </Criteria>\n'
+def _picked(name: str, levels) -> str:
+    matches = "".join("      <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_BONUSES"
+                      f"</ConfigurationId><Value>{level}</Value></ConfigurationValueMatches>\n"
+                      for level in levels)
+    return f'    <Criteria id="{name}" any="1">\n{matches}    </Criteria>\n'
 
-    return (one("CivvisBonusesPicked", ("difficulty", *BONUS_LEVELS, *LEGACY_RAISES))
-            + one("CivvisExactOpening", ("difficulty", *EXACT_LEVELS)))
+
+def bonus_criteria() -> str:
+    """Every explicit level. The values are fixed: see `MATCH_FILES`."""
+    return _picked("CivvisBonusesPicked", (*BONUS_LEVELS, *LEGACY_RAISES)) + _picked("CivvisExactOpening", EXACT_LEVELS)
 
 
 BONUS_ACTIONS = """    <UpdateDatabase id="CivvisBonusesModifiers" criteria="CivvisBonusesPicked">
@@ -171,6 +171,22 @@ BONUS_ACTIONS = """    <UpdateDatabase id="CivvisBonusesModifiers" criteria="Civ
       <File>CivvisBonuses.lua</File>
     </AddGameplayScripts>
 """
+
+# Match game difficulty takes Firaxis's Prince bonus from the CIVVIS seats and leaves the stock
+# ones as they are, so it needs the same three files. But Steam updates the item on its own, and
+# a desktop app that is already installed asks for exactly the values above, and for exactly one
+# action for each of these files (`civ6_solo._needs_helper`). It would refuse the item and no
+# Single Player game would start from it. So this choice has a condition of its own and the files
+# once more, under names no app asks for. Any later choice has to do the same.
+MATCH_FILES = {name: name.replace(".", "Match.") for name in ("CivvisBonuses.sql", "CivvisOpening.sql", "CivvisBonuses.lua")}
+MATCH_CRITERIA = _picked("CivvisMatchDifficulty", ("difficulty",))
+MATCH_ACTIONS = re.sub(r'criteria="\w+"', 'criteria="CivvisMatchDifficulty"',
+                       re.sub(r'(id="\w+|<File>\w+)', r"\1Match", BONUS_ACTIONS))
+
+
+def match_bonuses() -> dict[str, str]:
+    """`bonuses()` for Match game difficulty."""
+    return {MATCH_FILES[name]: text for name, text in bonuses().items()}
 
 
 #: Civ VI's trade screen loads every script whose name begins with its own. This one asks a CIVVIS rival (Deals.lua).
@@ -219,14 +235,14 @@ def version_date() -> str:
 
 def files(pages: dict[str, str] | None = None) -> dict[str, str]:
     """The benchmark can exercise the fallback scripts alone. Steam always supplies the pages."""
-    extra = {**bonuses(), DEAL_SCREEN: (SOURCE / "DealScreen.lua").read_text(encoding="utf-8"),
+    extra = {**bonuses(), **match_bonuses(), DEAL_SCREEN: (SOURCE / "DealScreen.lua").read_text(encoding="utf-8"),
              DEAL_LOADER: (SOURCE / "DealLoader.lua").read_text(encoding="utf-8"),
              QUICK_DEALS_SCREEN: (SOURCE / "QuickDeals.lua").read_text(encoding="utf-8")}
     seats = solo.payload(embedded=pages is not None)
     # Only stamp the subscriber build. Benchmark identities depend on content alone.
     payload = {**own_ai(version_date() if pages is not None else ""), **extra, **seats}
     listed = "".join(f"    <File>{name}</File>\n" for name in (*extra, *seats))
-    actions = BONUS_ACTIONS + DEAL_ACTIONS + solo.actions(embedded=pages is not None)
+    actions = BONUS_ACTIONS + MATCH_ACTIONS + DEAL_ACTIONS + solo.actions(embedded=pages is not None)
     if pages is not None:
         if "CivvisPlanner.lua" not in pages or payload.keys() & pages.keys():
             raise ValueError("missing or conflicting Workshop planner")
@@ -235,7 +251,7 @@ def files(pages: dict[str, str] | None = None) -> dict[str, str]:
         actions += f'    <ImportFiles id="CivvisPlanner">\n{scripts}    </ImportFiles>\n'
         listed += scripts
     payload[MANIFEST] = payload[MANIFEST].replace(
-        "  </ActionCriteria>\n", bonus_criteria() + QUICK_DEALS_CRITERIA + "  </ActionCriteria>\n").replace(
+        "  </ActionCriteria>\n", bonus_criteria() + MATCH_CRITERIA + QUICK_DEALS_CRITERIA + "  </ActionCriteria>\n").replace(
         "  </InGameActions>\n", actions + "  </InGameActions>\n").replace(
         "  </Files>\n", listed + "  </Files>\n")
     info = ET.fromstring(payload[MANIFEST])
@@ -259,7 +275,7 @@ _TRIAL_NAMES = ((re.compile(r"\bCIVVIS_(?!LINEUP\b|OPEN_BOOK\b|SHOW_STRATEGIES\b
                 (re.compile(r"\bCivvisSoloPlans\b"), "CivvisTrialEnginePlans"),
                 (re.compile(r"\bCivvisSoloOpen\b"), "CivvisTrialEngineOpen"),
                 (re.compile(r"\bCivvisAiFix(?=Only\b|Build\b|Rest\b)"), "CivvisAiFixTrial"),
-                (re.compile(r"\bCivvis(?=Rivals|Report|Priorities|Votes)"), "CivvisTrial"))
+                (re.compile(r"\bCivvis(?=Rivals|Report|Priorities|Adjacencies|Votes)"), "CivvisTrial"))
 
 
 def trial_names(text: str) -> str:

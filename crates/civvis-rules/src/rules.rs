@@ -3461,7 +3461,8 @@ fn random_tree_layout(
 
     // The first randomized column hangs from the preceding era's marked roots
     // (`TechSpec::random_tree_root`), or from every leaf of that era when it
-    // marks none.
+    // marks none. Gathering Storm's technologies take theirs by price instead
+    // (`future_technology::column_before`).
     let roots: Vec<Name> = random_tree_roots(kind, tree, previous_era)?
         .into_iter()
         .collect();
@@ -3479,7 +3480,15 @@ fn random_tree_layout(
     let mut requirements: BTreeMap<Name, Vec<Name>> =
         randomized.iter().map(|name| (*name, Vec::new())).collect();
     if future {
-        future_technology::connect(&roots, first, second, gateways[0], rng, &mut requirements);
+        future_technology::connect(
+            tree,
+            previous_era,
+            first,
+            second,
+            gateways[0],
+            rng,
+            &mut requirements,
+        );
     } else {
         connect_random_layers(&roots, first, rng, &mut requirements)?;
         connect_random_layers(first, second, rng, &mut requirements)?;
@@ -3649,6 +3658,21 @@ pub fn apply_tree_layout(
     let roots = random_tree_roots(kind, tree, previous_era)?;
     let initial = if first.is_empty() { &second } else { &first };
     let final_column = if second.is_empty() { &first } else { &second };
+    // A tree saved before the columns were ordered by price (2027-01-02) is held
+    // to the older shape below.
+    if future
+        && future_technology::fits(
+            tree,
+            previous_era,
+            layout,
+            [&first, &second],
+            gateways[0],
+            terminals[0],
+        )
+    {
+        install_tree_layout(tree, layout);
+        return Ok(());
+    }
     validate_layer(initial, &roots, !future, "first-column").or_else(|error| {
         if roots == previous_leaves {
             Err(error)
@@ -3679,6 +3703,11 @@ pub fn apply_tree_layout(
         ));
     }
 
+    install_tree_layout(tree, layout);
+    Ok(())
+}
+
+fn install_tree_layout(tree: &mut SpecMap<TechSpec>, layout: &BTreeMap<Name, TreeLayoutEntry>) {
     for (name, entry) in layout {
         let spec = tree
             .get_interned_mut(*name)
@@ -3686,7 +3715,6 @@ pub fn apply_tree_layout(
         spec.cost = entry.cost;
         spec.requires = entry.requires.clone();
     }
-    Ok(())
 }
 
 /// The transitive prerequisites of every node in a tree.
@@ -5043,13 +5071,13 @@ impl RuleSheet {
 
 impl Rules {
     /// The future technology tree a seat guesses before Civilization VI shows
-    /// it: the randomized technologies' prerequisites drawn again from
-    /// `seed`, with every cost and every fixed technology unchanged.
+    /// it: the randomized technologies' prerequisites and prices drawn again from
+    /// `seed`, with every fixed technology unchanged.
     ///
     /// The live mirror is built on its own seed. On the live board, every
     /// node the host has not revealed carries the mirror's own draw
-    /// (`Game::set_host_research_prerequisites`), and the host's quotes give
-    /// every node's real cost. A simulated seat's view plans on this guess
+    /// (`Game::set_host_research_prerequisites`), and the host quotes only the
+    /// nodes it has revealed. A simulated seat's view plans on this guess
     /// the same way (`Game::plan_on_the_shown_research_tree`).
     pub fn with_guessed_future_techs(&self, seed: u64) -> Rules {
         let mut rules = self.sheet.clone();
@@ -5066,6 +5094,7 @@ impl Rules {
         for (name, entry) in layout {
             if let Some(spec) = rules.techs.get_mut(name) {
                 spec.requires = entry.requires;
+                spec.cost = entry.cost;
             }
         }
         rules.index_tech_ancestors();

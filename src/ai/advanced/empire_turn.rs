@@ -123,7 +123,7 @@ impl AdvancedAi {
             return;
         }
         let defense = self.buy_the_defense(g, pid, plan);
-        let acropolis_site = self.buy_at_peace(g, pid, plan, defense);
+        let (acropolis_site, serfdom_wave_bought) = self.buy_at_peace(g, pid, plan, defense);
         self.modernize_the_army(g, pid, plan);
         self.govern(g, pid, plan);
         self.spend_on_the_plan(g, pid, plan, defense);
@@ -131,6 +131,12 @@ impl AdvancedAi {
         // (`heritage_tourism`, `satellite_broadcasts`, `sports_media`) are
         // not on an expansion deck.
         self.strategic_policies(g, pid, self.policy_lane(plan));
+        if !serfdom_wave_bought
+            && defense == DefensePurchase::None
+            && !self.base.civil_purchases_held
+        {
+            self.serfdom_wave_builder_purchase(g, pid, plan);
+        }
         self.slot_raid_card_for_active_pillage(g, pid, plan);
         let war = self.hold_the_war_queues(g, pid, plan, &observed_frontier_queues);
         self.deal_with_the_world(g, pid, plan);
@@ -191,6 +197,7 @@ impl AdvancedAi {
     }
 
     fn forget_the_last_turn(&mut self, g: &mut Game, pid: usize) {
+        self.serfdom_wave_policy_turn.set(None);
         // See `founder_faith` (`founder-spreads-only-its-faith`).
         self.record_turn_start_faith(g, pid);
         self.air_city_assault = None;
@@ -558,14 +565,15 @@ impl AdvancedAi {
         }
     }
 
-    /// The purchases that wait while a city is in danger. Returns the site held for an Acropolis.
+    /// The purchases that wait while a city is in danger. Returns the site held for an Acropolis
+    /// and whether `serfdom-builder-wave` already executed its Gold Builder purchase this frame.
     fn buy_at_peace(
         &mut self,
         g: &mut Game,
         pid: usize,
         plan: &StrategicPlan,
         defense: DefensePurchase,
-    ) -> Option<culture_theater_first::CultureSiteReservation> {
+    ) -> (Option<culture_theater_first::CultureSiteReservation>, bool) {
         // A watched prewar capital can arm one healthy Slinger before the
         // peaceful portfolio spends. Then `gold-buys-the-idle-trader` fills
         // an empty route slot. Both preserve the city-saving purchase lane.
@@ -587,8 +595,12 @@ impl AdvancedAi {
             || besieged_capital_chest
             || fresh_war_chest
         {
-            return None;
+            return (None, false);
         }
+        // `serfdom-builder-wave`: slots `Serfdom` / `Public Works` first when a
+        // free policy window is open for an eligible five-charge Gold Builder
+        // wave, or buys an urgent zero-copy luxury Builder. Exact no-op while off.
+        let serfdom_wave_bought = self.serfdom_wave_builder_purchase(g, pid, plan);
         // `gold-buys-the-opening-builder`: a builderless opening's Builder
         // before the route slot's Trader. See
         // `advanced/gold_buys_the_opening_builder.rs`.
@@ -630,7 +642,7 @@ impl AdvancedAi {
         if defer_early_library_buy {
             self.science_library_purchase(g, pid, plan);
         }
-        held_acropolis_site
+        (held_acropolis_site, serfdom_wave_bought)
     }
 
     fn modernize_the_army(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
@@ -1647,6 +1659,9 @@ impl AdvancedAi {
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);
         if g.winner.is_none() && g.current == pid {
+            if self.timed_turn_orders_on(g) && self.learns.is_none() {
+                self.finish_tournament_ballots(g, pid);
+            }
             g.fortify_idle_soldiers(pid);
             let _ = g.apply(pid, &Action::EndTurn);
         }

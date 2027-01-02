@@ -90,6 +90,17 @@ assert(#quotes == 2 and quotes[1].t == "TECH_RADIO" and quotes[2].t == "TECH_ADV
 assert(quotes[1].c == 200 and quotes[1].p == 60)
 assert(quotes[2].c == 300 and quotes[2].p == 90)
 assert(source:find("research_quotes = research_quotes,", 1, true), "quote list is not wired to the state event")
+-- The future era hides its technologies in an ordinary game too. Their drawn
+-- price stays unread. An earned Eureka is announced by name and crosses.
+techs.IsTechRevealed = function(_, i) return i == 3 end
+local priced = {}
+local costOf = techs.GetResearchCost
+techs.GetResearchCost = function(t, i) priced[#priced + 1] = i; return costOf(t, i) end
+completed, boosted, quotes = export()
+assert(#quotes == 1 and quotes[1].t == "TECH_ADVANCED_FLIGHT" and quotes[1].c == 300)
+assert(table.concat(priced) == "3", "the price of a hidden technology was read")
+assert(#boosted == 1 and boosted[1] == "TECH_RADIO")
+techs.GetResearchCost = costOf
 -- Shuffle must not reveal a hidden target through an earned Eureka. A
 -- missing live visibility answer is insufficient to read prices or boosts.
 shuffled = true

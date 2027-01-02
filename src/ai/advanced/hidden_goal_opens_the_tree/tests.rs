@@ -364,98 +364,6 @@ fn a_hidden_launch_technology_is_not_sought_in_the_second_column() {
     );
 }
 
-#[test]
-fn the_native_randomized_price_can_rule_out_a_sibling_column() {
-    // 072211Z advanced power cells and 205911Z seasteads were ready but
-    // could not reveal first-column Smart Materials. 044706Z really had
-    // second-column Smart Materials, so Seasteads remained a legal opener.
-    for (opener, endcap_price, goal_price, expected) in [
-        ("seasteads", 1500.0, Some(1320.0), "advanced_ballistics"),
-        (
-            "advanced_power_cells",
-            1250.0,
-            Some(1100.0),
-            "advanced_ballistics",
-        ),
-        ("seasteads", 1500.0, Some(1380.0), "seasteads"),
-        ("seasteads", 1500.0, Some(1366.0), "seasteads"),
-        ("seasteads", 1500.0, None, "seasteads"),
-    ] {
-        let (mut g, ai, plan) = seat(&[]);
-        show(&mut g, &[(opener, &["nanotechnology"])]);
-        let quote = |cost, progress| HostResearchQuote {
-            cost,
-            progress: Some(progress),
-        };
-        g.host_research_quotes = Arc::new(BTreeMap::from([(
-            0,
-            BTreeMap::from([
-                (
-                    crate::name!("offworld_mission"),
-                    quote(Some(endcap_price), 0.0),
-                ),
-                (crate::name!("smart_materials"), quote(goal_price, 41.0)),
-                (Name::new(opener), quote(Some(endcap_price * 0.88), 500.0)),
-            ]),
-        )]));
-        assert_eq!(
-            step(&ai, &g, "smart_materials").map(|found| found.0),
-            Some(expected.into()),
-            "{opener}, {goal_price:?}"
-        );
-        ai.advanced_research(&mut g, 0, &plan);
-        assert_eq!(g.players[0].research.as_deref(), Some(expected));
-    }
-}
-
-/// civvis-t11-20261207T083934Z. Nanotechnology had exposed two
-/// technologies at the higher price. All six shared that column.
-#[test]
-fn one_occupied_column_at_the_higher_price() {
-    use HiddenGoalOpening::{FirstColumn, Gateway};
-    for (known, last_price, opening) in [
-        (false, Some(1380.0), Gateway),
-        (true, Some(1380.0), Gateway),
-        (false, Some(1320.0), FirstColumn),
-        (false, Some(1350.0), FirstColumn),
-        (false, None, FirstColumn),
-    ] {
-        let (mut g, ai, plan) = seat(if known { &["advanced_ai"] } else { &[] });
-        show(
-            &mut g,
-            &[
-                ("advanced_ai", &["nanotechnology"]),
-                ("predictive_systems", &["nanotechnology"]),
-            ],
-        );
-        let quote = |cost| HostResearchQuote {
-            cost,
-            progress: Some(0.0),
-        };
-        let mut quotes = BTreeMap::from([(crate::name!("offworld_mission"), quote(Some(1500.0)))]);
-        for (tech, node) in g.rules.techs.iter() {
-            if node.random_costs.len() == 2 && !g.players[0].techs.contains(tech) {
-                let cost = if *tech == crate::name!("seasteads") {
-                    last_price
-                } else {
-                    Some(1380.0)
-                };
-                quotes.insert(*tech, quote(cost));
-            }
-        }
-        g.host_research_quotes = Arc::new(BTreeMap::from([(0, quotes)]));
-        let (choice, _, kind, _) = step(&ai, &g, "smart_materials").unwrap();
-        assert_eq!(kind, opening, "{known} {last_price:?}");
-        if kind == Gateway {
-            assert_eq!(choice, "advanced_ballistics");
-        }
-        // Those same ready siblings can still reveal Offworld Mission.
-        assert_eq!(step(&ai, &g, "offworld_mission").unwrap().2, FirstColumn);
-        ai.advanced_research(&mut g, 0, &plan);
-        assert_eq!(g.players[0].research.as_deref(), Some(choice.as_str()));
-    }
-}
-
 /// The host's remaining cost orders the roads, so a boost in hand counts.
 #[test]
 fn the_cheaper_road_by_the_hosts_quote_wins() {
@@ -684,5 +592,119 @@ fn post_statue_diplomacy_at_fifteen_points_opens_hidden_seasteads_even_under_rec
     assert_eq!(
         g.players[0].research.as_deref(),
         Some("advanced_ballistics")
+    );
+}
+
+/// `seat` in a League game: Better Balanced Game's prices, and `unknown` still to
+/// learn of the fixed technologies.
+fn league_seat(unknown: &[&str], future: &[&str]) -> (Game, AdvancedAi, StrategicPlan) {
+    let (_, ai, plan) = seat(&[]);
+    let mut options = crate::game::GameOptions::new(2, 24, 16, 21, 250, 0);
+    options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    let mut g = Game::new_with(options);
+    g.turn = 130;
+    g.world_era = 7;
+    g.players[0].techs = g
+        .rules
+        .techs
+        .iter()
+        .filter(|(name, spec)| {
+            if spec.random_prereqs {
+                future.contains(&name.as_str())
+            } else {
+                !unknown.contains(&name.as_str())
+            }
+        })
+        .map(|(name, _)| *name)
+        .collect();
+    g.players[0].research = None;
+    g.players[0]
+        .science_projects
+        .insert("launch_moon_landing".into());
+    (g, ai, plan)
+}
+
+#[test]
+fn league_prices_put_the_gateways_between_the_columns() {
+    let (g, ..) = league_seat(&[], &[]);
+    let mut early: Vec<String> = AdvancedAi::early_gateways(&g)
+        .into_iter()
+        .map(|tech| tech.to_string())
+        .collect();
+    early.sort();
+    assert_eq!(
+        early,
+        [
+            "composites",
+            "guidance_systems",
+            "lasers",
+            "satellites",
+            "stealth_technology",
+            "telecommunications"
+        ]
+    );
+    assert!(AdvancedAi::early_gateways(&seat(&[]).0).is_empty());
+}
+
+/// Series 5 Game 18, Japan. On turn 130 Cybernetics stood open behind Satellites
+/// and Predictive Systems behind Nanotechnology. Cybernetics was taken first and
+/// cost two turns. Offworld Mission came to hang off Advanced Power Cells, behind
+/// Nuclear Fusion and Robotics.
+#[test]
+fn in_a_league_game_a_first_column_technology_opens_nothing() {
+    let late = [
+        "computers",
+        "lasers",
+        "nuclear_fusion",
+        "robotics",
+        "stealth_technology",
+        "telecommunications",
+    ];
+    let (mut g, ai, plan) = league_seat(&late, &["smart_materials"]);
+    let smart: (&str, &[&str]) = ("smart_materials", &["guidance_systems", "satellites"]);
+    let cyber: (&str, &[&str]) = ("cybernetics", &["satellites"]);
+    let predictive: (&str, &[&str]) = ("predictive_systems", &["nanotechnology"]);
+    show(&mut g, &[smart, cyber, predictive]);
+    assert_eq!(
+        step(&ai, &g, "offworld_mission"),
+        Some((
+            "predictive_systems".into(),
+            "predictive_systems".into(),
+            HiddenGoalOpening::SecondColumn,
+            1
+        ))
+    );
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(g.players[0].research.as_deref(), Some("predictive_systems"));
+
+    // With only Cybernetics open the road is to the next gateway.
+    show(&mut g, &[smart, cyber]);
+    let road = step(&ai, &g, "offworld_mission").expect("a road to a gateway");
+    assert_eq!(road.0, "lasers");
+    assert_eq!(road.1, "nuclear_fusion");
+    assert_eq!(road.2, HiddenGoalOpening::Gateway);
+}
+
+/// Smart Materials hung off the tier before the gateways in most League games of
+/// Series 5 and off a gateway in the others. Lasers lies on the road to both
+/// gateways left.
+#[test]
+fn in_a_league_game_hidden_smart_materials_is_sought_at_both_tiers() {
+    let (mut g, ai, _) = league_seat(
+        &["lasers", "nuclear_fusion", "robotics", "stealth_technology"],
+        &[],
+    );
+    let cyber: (&str, &[&str]) = ("cybernetics", &["satellites"]);
+    show(&mut g, &[cyber]);
+    let mut walked = Vec::new();
+    while let Some(found) = ai.hidden_goal_step(&g, 0, "smart_materials") {
+        walked.push(found.step.to_string());
+        g.players[0].techs.insert(found.step);
+        show(&mut g, &[cyber]);
+        assert!(walked.len() <= 4);
+    }
+    assert_eq!(
+        walked,
+        ["lasers", "nuclear_fusion", "robotics", "stealth_technology"]
     );
 }
