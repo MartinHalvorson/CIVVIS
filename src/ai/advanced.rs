@@ -9096,6 +9096,9 @@ pub struct AdvancedAi {
     /// See `advanced/policies/deck/spy_time.rs`. Off by default.
     spies_take_machiavellianism: bool,
     // ---- append: t-z ------------------------------------------------
+    /// The majors whose friendship ask the live bridge drops unsent, by seat.
+    /// Empty on a native board. See `advanced/refused_friendship_waits.rs`.
+    unheard_friendships: BTreeSet<usize>,
     /// `victory-clock-critical-path`: coupled Space Race critical-path DAG
     /// bottleneck scoring, scoped vanilla standing-Theater `Amphitheater` /
     /// `Broadcast Center` unblock, and conditional Culture-clock lane

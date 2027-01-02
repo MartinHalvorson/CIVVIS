@@ -228,6 +228,11 @@ impl AdvancedAi {
         if g.are_friends(pid, other) {
             return Some("already a friend");
         }
+        if self.friendship_goes_unheard(other) {
+            return Some(
+                "a person plays them, and no friendship ask reaches a person at this table",
+            );
+        }
         // `refused-friendship-waits`: a major that refused our last ask is
         // not asked again for five or ten turns. `false` with the gene off. See
         // `advanced/refused_friendship_waits.rs`.
