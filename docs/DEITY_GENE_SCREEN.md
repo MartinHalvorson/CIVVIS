@@ -340,6 +340,35 @@ the mean). `tools/deity_gene_screen.py` guards against this in two ways:
      primary metric that reached `|signed_z| >= 1.5` in one block; or
    - independent block baselines drift apart by `|Welch z| >= 2.5` on a primary
      metric.
+3. **Paired map-change concordance, active-pair efficiency & discordant win sign
+   test (`--mode paired` and `--mode bundle`, single-block and multi-block):**
+   - Every paired or bundle arm records `changed_pairs`, `active_share`
+     (`changed_pairs / pairs`), `inert` (`changed_pairs == 0`), and
+     `paired_efficiency_x` (`1.0 / active_share` when `active_share > 0`, `null`
+     when `0`) in the JSON report, the main Markdown summary table (`Changed`
+     column), and each arm's detail section. `changed_pairs == 0` identifies a
+     rule that never altered a tracked outcome, metric, or turn on that baseline
+     genome; for conditional or late-game rules active on only a fraction of
+     maps, `1.0 - active_share` of map pairs cancel identically (`ON == OFF`,
+     `d_s = 0`), yielding `paired_efficiency_x` variance reduction over
+     multi-gene foldover screens where co-toggled rules perturb every map.
+   - Every paired or bundle arm also records `wins_gained` (`ON` won and `OFF`
+     lost), `wins_lost` (`OFF` won and `ON` lost), `wins_tied` (`ON` and `OFF`
+     had the same win outcome), and `win_sign_p` — the exact two-sided
+     `Binomial(wins_gained + wins_lost, 0.5)` p-value over discordant win pairs
+     (`1.0` when `wins_gained + wins_lost == 0`) — in both JSON and Markdown
+     (`Wins +/− (sign p)` column and arm concordance summary).
+4. **Foldover butterfly-spillover diagnostic (`foldover_spillover` in
+   `--mode paired-random`):**
+   - Measures `foldover_diverged_pairs` and `foldover_diverged_share` across all
+     paired block halves `(block_a, block_b)`. When at least `4` orthogonal gene
+     factors (`len(grouped_candidates) >= 4`) are co-toggled and
+     `foldover_diverged_share >= 0.85`, emits a `foldover_spillover` warning in
+     JSON and Markdown noting that co-toggled genes perturbed `X%` of map pairs
+     (removing `ON == OFF` seed cancellation for sparse or late rules, which can
+     create apparent deltas on `0%`-active inert rules) and recommending
+     `--mode paired --confirm-blocks 2` to confirm candidates or verify
+     inertness.
 
 ## What the labels are worth (2026-12-26)
 
