@@ -966,6 +966,37 @@ g.close(1)
 rows = g.play(2)
 check("and planned once", heads(g, n + 1), "1@" .. g.turn .. " ahead, 2@" .. g.turn .. " ahead")
 g.close(2); g.turn, g.active = g.turn + 1, 0
+-- A slow computer with a still map reads for two quiet draws' time in each, the open rival
+-- (`readFor`, which its agent goes by) as well as the next one whose board is waited for.
+do
+	local function kept(dt, moving)
+		local h = world()
+		h.unit(1, 11, 1, 5, 5)
+		local two = h.unit(2, 41, 1, 60, 60)
+		h.round(); h.draws_(300)
+		h.play(1)
+		h.moving = moving
+		for _ = 1, 20 do h.draw(dt) end
+		local open, most, held = h.X.CivvisSoloOpen, 0, 0
+		two.x, open.close = two.x + 1, "agent"
+		repeat
+			local from = h.now
+			h.draw(dt)
+			most, held = math.max(most, h.now - from - dt), held + 1
+		until not h.holds(open, dt) or held > 100
+		return h.seats[2].reads, held, most, open.readFor
+	end
+	local function near(got, want) return math.abs(got - want) < 0.0045 end
+	local reads, held, most, mine = kept(1 / 60)
+	local all, usual = reads, held
+	check("60 draws a second: the usual stretch", mine == nil and near(most, 0.020), true)
+	reads, held, most, mine = kept(0.025)
+	check("40: 50 ms", near(mine, 0.050) and near(most, 0.060) and reads == all and held < usual, true)
+	reads, held, most, mine = kept(0.100)
+	check("never more than 60", mine == 0.060 and near(most, 0.060) and reads == all and held < usual, true)
+	reads, held, most, mine = kept(0.025, true)
+	check("not with the map in motion", mine == nil and near(most, 0.020) and reads == all and held == usual, true)
+end
 do
 	-- The plan of a later rival is under way: it waits for the next one's and goes on then.
 	local h = world({ ours = 3 })

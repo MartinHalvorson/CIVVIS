@@ -679,6 +679,13 @@ do
 			end
 			beat = second < math.huge and second or low;
 		end
+		-- How long a rival may read in a draw while everybody waits for its board and a draw
+		-- without work takes more than 20 ms: two of those, as its planner may take (`window`).
+		-- At 16 ms a board of 130 took eight draws of 25 ms, with work in only a third of that
+		-- time. nil leaves it at the usual stretch.
+		local function patient(moving)
+			if beat > 0.020 and query ~= nil and not moving then return math.min(stillSlice, 2 * beat); end
+		end
 		-- Whether the rival whose turn comes next still waits for its plan.
 		local function hasty(open)
 			for _, id in ipairs(order) do
@@ -709,6 +716,8 @@ do
 			if ok and busy and not (open and open.quiet == "closed") then
 				return slow and 0.018 or open and hasty(open) and 0.010 or 0.004;
 			end
+			-- The turn of `open` is over and kept only for the next rival's board (`holds`).
+			if open and open.boardFor ~= nil and scout == open.boardFor then return patient(moving) or 0.018; end
 			return slow and open and not moving and math.max(0.018, math.min(slowSlice, 0.9 * beat)) or 0.018;
 		end
 		-- What the person's turn was good for, in the log of an automated game: its draws, how
@@ -771,6 +780,7 @@ do
 		local function advance(open, dt, moving)
 			if not live() then return; end
 			pace(dt, open);
+			if open then open.readFor = patient(moving); end
 			if pending and (pending.open ~= open or open.close
 					or (open.turn ~= pending.turn + late() and not pending.spoilt)) then
 				fail(pending.open.seat, "turn changed while deciding");

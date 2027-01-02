@@ -128,7 +128,7 @@ end
 
 -- One board of the embedded seat: what it reads, and the pairs of each draw.
 local function board(player, clock)
-    local open = { seat = 0, turn = 88, panning = clock == 'pan' }
+    local open = { seat = 0, turn = 88, panning = clock == 'pan', readFor = clock == 'slow' and .05 or nil }
     if clock == 'tail' then
         -- A post-order terrain scan has already used 14 ms of this draw.
         open.polling, open.readSlice = true, wall - .014
@@ -154,7 +154,7 @@ local function board(player, clock)
     local done, last, lastMenus = CivvisTiles.openBoard(start, player, 0, 88), 0, 0
     while true do
         draws[#draws + 1], last = asked - last, asked
-        assert(menus - lastMenus <= 9, 'a draw read ' .. menus - lastMenus .. ' menus')
+        assert(menus - lastMenus <= (clock == 'slow' and 26 or 9), 'a draw read ' .. menus - lastMenus .. ' menus')
         lastMenus = menus
         if done then break end
         assert(answer == nil and #draws < 500)
@@ -169,7 +169,7 @@ local function board(player, clock)
     return text(answer, cities), draws, inBoard
 end
 
-local closedMenus, compared = 0, 0
+local closedMenus, compared, fewer = 0, 0, 0
 for seed = 1, 60 do
     broken = seed % 5 == 0 and 2 or nil
     wall = 1000
@@ -185,6 +185,12 @@ for seed = 1, 60 do
     assert(inBoard == 0, 'the board does not ask a second time')
     for _, pairs in ipairs(draws) do assert(pairs <= 176, 'a draw asked ' .. pairs .. ' pairs') end
     if expected:find(' true', 1, true) then closedMenus = closedMenus + 1 end
+    -- A slow computer with a still map: about a third of the draws.
+    local usual = #draws
+    got, draws = board(player, 'slow')
+    assert(got == expected and #draws <= usual and (usual < 9 or #draws < usual / 2), 'slow: ' .. #draws .. ' draws, not ' .. usual)
+    fewer = fewer + usual - #draws
+    for _, pairs in ipairs(draws) do assert(pairs <= 528, 'a slow draw asked ' .. pairs .. ' pairs') end
     got, draws = board(player, 'pan')
     assert(got == expected)
     for _, pairs in ipairs(draws) do assert(pairs <= 96, 'panning: ' .. pairs) end
@@ -200,6 +206,7 @@ for seed = 1, 60 do
     compared = compared + 1
 end
 assert(compared == 60 and closedMenus > 5, 'the comparison met empty menus: ' .. closedMenus)
+assert(fewer > 60, 'a slow computer hardly saves a draw: ' .. fewer)
 
 -- Without a Trader that could leave, a survey serves this turn's later looks and
 -- the next two turns. With one, or with another city of ours, it is asked anew.
