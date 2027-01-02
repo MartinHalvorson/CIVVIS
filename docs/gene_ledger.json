@@ -6825,6 +6825,15 @@
           "naval-recon-3": null
         }
       },
+      "no-city-limit": {
+        "rule_on": [],
+        "head": null,
+        "ships": null,
+        "versions": {
+          "no-city-limit": null,
+          "no-city-limit-2": null
+        }
+      },
       "opportunistic-war": {
         "rule_on": [],
         "head": "opportunistic-war",

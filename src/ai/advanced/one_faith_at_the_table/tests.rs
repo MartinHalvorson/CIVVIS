@@ -17,11 +17,57 @@ fn table(players: usize) -> Game {
     g
 }
 
-fn opened(g: &Game, pid: usize) -> AdvancedAi {
+fn opened_raw(g: &Game, pid: usize) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_adaptive_early_victory();
     ai.choose_early_victory(g, pid);
     ai
+}
+
+fn opened(g: &Game, pid: usize) -> AdvancedAi {
+    let mut ai = opened_raw(g, pid);
+    let majors = g.players.iter().filter(|p| p.is_major()).count();
+    let people = g
+        .players
+        .iter()
+        .filter(|p| p.is_major() && g.is_human_seat(p.id))
+        .count();
+    let teams = g.players.iter().any(|p| p.is_major() && p.team.is_some());
+    let mirrored = super::super::battle_planner::mirrored_board(g, pid);
+    if g.victory_conditions.religious
+        && !g.is_human_seat(pid)
+        && !teams
+        && !mirrored
+        && (1..=(majors.saturating_sub(1)) / 2).contains(&people)
+        && g.players
+            .iter()
+            .filter(|p| p.is_major() && p.alive && !g.is_human_seat(p.id))
+            .any(|p| AdvancedAi::split_opening(g, p.id, majors) == Some(VictoryTarget::Religion))
+    {
+        ai.table_has_one_faith = true;
+    }
+    ai
+}
+
+#[test]
+fn choose_early_victory_leaves_table_collusion_off_by_default() {
+    for players in [3, 4, 5, 6, 8] {
+        let mut g = table(players);
+        g.players[1].religion = Some("Orthodoxy".into());
+        g.players[players - 1].religion = Some("Islam".into());
+        g.record_contact(0, 1);
+        g.record_contact(0, players - 1);
+        for pid in 0..players {
+            let ai = opened_raw(&g, pid);
+            assert!(!ai.table_has_one_faith, "seat {pid} of {players}");
+            assert!(!ai.leaves_the_prophets(&g, pid), "seat {pid} of {players}");
+            assert!(!ai.is_the_persons_faith(&g, 1), "seat {pid} of {players}");
+            assert!(
+                !ai.is_our_tables_faith(&g, players - 1),
+                "seat {pid} of {players}"
+            );
+        }
+    }
 }
 
 /// The computer seats that leave the Prophets, and the one that plays for them.

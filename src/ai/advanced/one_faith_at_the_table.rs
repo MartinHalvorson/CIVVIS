@@ -40,25 +40,8 @@ use super::adaptive_early_victory::CRUSADE_MAJORS;
 use super::*;
 
 impl AdvancedAi {
-    /// Whether people are at the table, more computers than people are, and one
-    /// of the computer seats was dealt Religion. Asked once, when the seats open.
-    pub(super) fn a_computer_plays_for_religion(g: &Game, pid: usize) -> bool {
-        let majors = || g.players.iter().filter(|p| p.is_major());
-        let people = majors().filter(|p| g.is_human_seat(p.id)).count();
-        g.victory_conditions.religious
-            && !g.is_human_seat(pid)
-            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
-            && !super::battle_planner::mirrored_board(g, pid)
-            && (1..=(majors().count() - 1) / 2).contains(&people)
-            && majors()
-                .filter(|p| p.alive && !g.is_human_seat(p.id))
-                .any(|p| {
-                    Self::split_opening(g, p.id, majors().count()) == Some(VictoryTarget::Religion)
-                })
-    }
-
     /// Whether this seat leaves the Great Prophets to the seat that plays for
-    /// Religion.
+    /// Religion. Off by default so every seat competes independently.
     pub(super) fn leaves_the_prophets(&self, g: &Game, pid: usize) -> bool {
         self.table_has_one_faith
             && g.players[pid].religion.is_none()

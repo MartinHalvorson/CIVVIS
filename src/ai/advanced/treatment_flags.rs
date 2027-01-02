@@ -645,8 +645,6 @@ impl AdvancedAi {
         /// Opt-in gene `last-charge-joins-the-army`; see
         /// `advanced/apostle_army.rs`.
         last_charge_joins_the_army => enable_last_charge_joins_the_army, disable_last_charge_joins_the_army;
-        /// Opt-in gene `no-city-limit`; see `advanced/no_city_limit.rs`.
-        no_city_limit => enable_no_city_limit, disable_no_city_limit;
         /// Opt-in `open-city-is-the-objective`; see
         /// `advanced/open_city_objective.rs`.
         open_city_is_the_objective => enable_open_city_is_the_objective, disable_open_city_is_the_objective;
@@ -4600,6 +4598,30 @@ impl AdvancedAi {
     /// The twin of `enable_denial_spies_fill_every_slot_3`.
     pub fn disable_denial_spies_fill_every_slot_3(&mut self) {
         self.denial_spies_fill_every_slot_3 = false;
+    }
+
+    /// Opt-in gene `no-city-limit`; see `advanced/no_city_limit.rs`.
+    pub fn enable_no_city_limit(&mut self) {
+        self.disable_no_city_limit_2();
+        self.no_city_limit = true;
+    }
+
+    /// The twin of [`Self::enable_no_city_limit`].
+    pub fn disable_no_city_limit(&mut self) {
+        self.no_city_limit = false;
+    }
+
+    /// Opt-in gene `no-city-limit-2`: settle past the plan's target by per-city
+    /// Settler payback, mode horizon, and Amenity margin; see
+    /// `advanced/no_city_limit.rs`. Exclusive with version 1.
+    pub fn enable_no_city_limit_2(&mut self) {
+        self.disable_no_city_limit();
+        self.no_city_limit_2 = true;
+    }
+
+    /// The twin of [`Self::enable_no_city_limit_2`].
+    pub fn disable_no_city_limit_2(&mut self) {
+        self.no_city_limit_2 = false;
     }
 
     // ---- append: a-b ------------------------------------------------
