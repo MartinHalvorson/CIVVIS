@@ -2956,6 +2956,35 @@ do
 		check("heal the arriving Apostle once", ops(42), "UNITOPERATION_RELIGIOUS_HEAL")
 	end
 
+	-- Three in a column. Once all is done the second sets off, and in that same pass
+	-- the third must not take its plot for one that stays taken.
+	do
+		local config
+		for i = 1, 60 do
+			local name, value = debug.getupvalue(applyOrders, i)
+			if name == "cfg" then config = value; break end
+		end
+		local LAST, walk = 1507340, "UNITOPERATION_MOVE_TO"
+		withRivalTurn(config, function(mode)
+			if mode ~= "built-in" then return end
+			local done = false
+			CivvisSolo.allDone = function() return done end
+			column()
+			host.units[LAST] = {id = LAST, kind = "UNIT_ARCHER", x = 3, y = 5, moves = 2}
+			applyOrders(player, PID, 7, {lead(), follow(), row(LAST, "MOVE_TO", 4, 5), row(LAST, "RANGE_ATTACK", 7, 5)})
+			host.arrive(AHEAD); done = true
+			queue.drain(player, PID, 7)
+			check("the second of three sets off", ops(BEHIND), walk)
+			check("the third waits for it", queue.pending[LAST] ~= nil, true)
+			done = false; host.arrive(BEHIND)
+			queue.drain(player, PID, 7)
+			check("and walks behind it", ops(LAST), walk)
+			host.arrive(LAST)
+			for _ = 1, 2 do queue.drain(player, PID, 7) end
+			check("to shoot from there", ops(LAST), walk .. ",UNITOPERATION_RANGE_ATTACK")
+		end)
+	end
+
 	-- A plot opening up does not clear a safety refusal. Feed the flags
 	-- set by the board checks to the same column as the positive case.
 	for _, reason in ipairs({"builder_barbarian_guard_hold", "builder_barbarian_capture_hold",
@@ -3073,6 +3102,26 @@ do
 		part("UNIT_WARRIOR")
 		queue.drain(player, PID, 7)
 		check("other unlinks still finish on the first callback", queue.stats.refusals.move_no_path, 1)
+		-- A fast escort leaves a slow Settler. While the game still shows the
+		-- pair, its path has the pair's reach.
+		local byIndex = Map.GetPlotByIndex
+		Map.GetPlotByIndex = function() return { GetX = function() return 6 end, GetY = function() return 5 end } end
+		for _, lasts in ipairs({1, 9}) do
+			local calls = 0
+			UnitManager.GetMoveToPathEx = function(unit, target)
+				if unit.GetID() ~= AHEAD then return path(unit, target) end
+				calls = calls + 1
+				return { plots = { 1, 2, target }, turns = { 0, 1, calls > lasts and 1 or 2 } }
+			end
+			column()
+			applyOrders(player, PID, 7, {row(AHEAD, "EXIT_FORMATION"), row(AHEAD, "MOVE_TO", 8, 5)})
+			queue.drain(player, PID, 7)
+			check("the pair's reach does not cut the walk of the one who left", ops(AHEAD), "")
+			for _ = 1, 2 do queue.drain(player, PID, 7) end
+			check("its walk goes out", ops(AHEAD), "UNITOPERATION_MOVE_TO")
+			check("whole once the pair is gone, and as far as it gets if the reach is its own", host.units[AHEAD].pendingX, lasts == 1 and 8 or 6)
+		end
+		Map.GetPlotByIndex = byIndex
 		UnitManager.GetMoveToPathEx = path
 		-- The same handoff is common after a settler unlinks from its guard.
 		GameInfo.Units.UNIT_BUILDER = {UnitType = "UNIT_BUILDER", Domain = "DOMAIN_LAND",

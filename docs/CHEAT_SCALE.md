@@ -980,6 +980,49 @@ Still off:
 - Whether RHAI itself would answer a new rule this way is not shown here. Only a
   live game shows that.
 
+### `--rival-mod rhai-5-table`: the pacts and wars of the ten-player films
+
+**Use this field for a rule about friendship, alliances or opinion at a table of
+ten** (2027-01-01), with the Series 5 recipe and `--rival-war-pace 100`.
+`rhai-5-sieges`, the field of the other ten-player tests, deals friendships by turn
+whatever our seats do, signs almost no alliance and never denounces after turn 100.
+`rhai-5-moods` was counted in six-player games against older builds. This field is
+`rhai-5-sieges` with the moods of `rhai-5-moods`, every chance in them counted again
+in the 18 filmed Series 5 games of 2026-12-28 to 2027-01-01 (`TableFit`: 90 seats of
+ours, five RHAI 5.227 a game, Emperor, Online speed).
+
+| Share of a RHAI rival's turns toward our seat, percent, and its chance of war a turn | t1-30, film / field | t31-60 | t61-100 | t101+ |
+| --- | ---: | ---: | ---: | ---: |
+| Neutral | 29 / 37 | 18 / 22 | 8 / 10 | 5 / 7 |
+| Friendly | 0 / 1 | 2 / 1 | 3 / 2 | 7 / 2 |
+| Unfriendly | 64 / 49 | 49 / 43 | 31 / 31 | 22 / 24 |
+| Denounced | 4 / 4 | 9 / 14 | 21 / 21 | 30 / 25 |
+| Declared friend | 3 / 10 | 22 / 20 | 21 / 20 | 22 / 28 |
+| Ally | 0 / 0 | 0 / 0 | 16 / 17 | 14 / 14 |
+| Its wars on one seat of ours | 0.14 / 0.12 | 0.73 / 0.79 | 1.60 / 1.84 | 2.86 / 2.38 |
+| War a turn from Unfriendly | 1.1 / 0.5 | 1.7 / 1.4 | 1.3 / 1.7 | 2.1 / 2.6 |
+| War a turn from Denounced | 6.5 / 4.2 | 3.4 / 2.6 | 3.2 / 3.0 | 3.8 / 3.3 |
+| War a turn from a friend or an ally | 0 / 0 | 0.2 / 0.1 | 0.2 / 0.1 | 0.2 / 0.2 |
+
+48 maps (seeds 7597200 to 7597247, 240 seats), 5.1 wars a seat against 5.3 on film; a
+CIVVIS seat won 46% of the games, 8 of 17 in the series. The film's column is what the
+field was counted from, so this shows that the parts fit together, not that they
+foretell the next game.
+
+What it takes over from the films:
+
+- The answers of RHAI: a Friendly rival signs a friendship 78% of the time, a Neutral
+  one 20% (43% if it fights another person), one that just made peace with us 80%, and
+  a friend signs an alliance 78%. After a no the asks of the next 5 turns (Friendly) or
+  10 go unheard, as the live bridge holds them back.
+- A friendship that lapsed protects nobody: the rival is as warm as its opinion then.
+- With `--no-measured-pacts` the seats know that no ask reaches another person
+  (`AdvancedAi::set_unheard_friendships`).
+
+What it leaves out: RHAI's dislike of another late government (up to -129 points from
+turn 108 on), agendas, grievances, and gifts. The late wars stand for them
+(`TableFit::late_wars`).
+
 ### `--rival-lanes` and `--rival-no-era-boosts`: rivals that also win on Culture
 
 **Use this field to test victory timing and rival openings** (2026-12-23).

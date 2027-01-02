@@ -313,6 +313,9 @@ pub struct Pace {
     /// relationship with each measured seat (`rival_moods`), in place of the
     /// hazard, the opening lift, [`JOINS`] and the warm set here.
     pub moods: bool,
+    /// `--rival-mod rhai-5-table`: and those moods follow the filmed games of
+    /// the ten-player table ([`rival_moods::TableFit`]).
+    pub table: bool,
     /// `--rival-peace-rate`: the chance in a thousand that the chair takes a
     /// peace offer of a measured seat on its turn, in place of its own AI's
     /// answer. `None` leaves the answer to the AI.
@@ -486,6 +489,10 @@ pub struct PacedSeat {
 
 impl PacedSeat {
     pub fn new(ai: AdvancedAi, pace: Option<Pace>) -> PacedSeat {
+        let moods = match &pace {
+            Some(pace) if pace.table => Moods::at_the_table(),
+            _ => Moods::default(),
+        };
         PacedSeat {
             ai,
             pace,
@@ -504,7 +511,7 @@ impl PacedSeat {
             footing: None,
             warm: BTreeSet::new(),
             friends_before: BTreeSet::new(),
-            moods: Moods::default(),
+            moods,
             befriended: 0,
             bond_census: BTreeMap::new(),
         }
@@ -897,7 +904,8 @@ impl Ai for PacedSeat {
                 let joins = pace.live_army && self.a_war_opened(g, pid, target);
                 let (chance, join) = if pace.moods {
                     let mood = self.moods.stance(target, g.turn);
-                    let chance = rival_moods::turn_chance(g, pid, target, mood, pace.pct);
+                    let fit = pace.table.then(rival_moods::table_fit);
+                    let chance = rival_moods::turn_chance(g, pid, target, mood, pace.pct, fit);
                     (chance, rival_moods::joins(mood))
                 } else if pace.live_army {
                     let also = foes_of(g, target).any(|foe| foe != pid);
@@ -1535,6 +1543,7 @@ mod tests {
             own_wars: false,
             live_army: false,
             moods: false,
+            table: false,
             peace_rate: None,
         };
         (

@@ -21,6 +21,46 @@ from civ6_control import install, lua_names  # noqa: E402
 from civ6_control.lua_names import short_names  # noqa: E402
 
 LUA = shutil.which("lua5.1")
+# These tests run the finished package, with the names that it has.
+PACKAGED = {"solo_seat_test.lua", "policy_deck_repair_test.lua", "solo_clans_test.lua",
+            "test_civ6_solo_embedded.py", "test_workshop_strategy_coverage.py"}
+
+
+def words(code: str) -> set[str]:
+    return set(re.findall(r"\w+", code))
+
+
+def functions(code: str) -> set[str]:
+    """What the code takes from the agent's tables, or from a local variable that stands for
+    one: `local frames = agent.CivvisFrames frames.noteStrike()`."""
+    tables = "|".join(["Civvis\\w+", *re.findall(r"\blocal (\w+) *= *(?:\w+\.)*Civvis\w+\s", code)])
+    return set(re.findall(rf"\b(?:{tables})\s*[.:]\s*(\w+)", code))
+
+
+def told(names: frozenset[str], written) -> dict[str, set[str]]:
+    """Which of the agent's names a tool, or a test of the finished package, names itself.
+
+    `written` finds the names in Lua. Of a Python file only the strings count, and no
+    docstring: what it can write into a script, not what it says of one."""
+    found: dict[str, set[str]] = {}
+    for path in [*install.MOD_SOURCE.parent.rglob("*.lua"), *install.MOD_SOURCE.parent.rglob("*.py"),
+                 *TOOLS.glob("*.py")]:
+        test = path.name.startswith("test_") or path.name.endswith("_test.lua")
+        if test and path.name not in PACKAGED or path.name == "CivvisControlAgent.lua":
+            continue
+        code = path.read_text(encoding="utf-8")
+        if names.isdisjoint(words(code)):
+            continue
+        if path.suffix == ".py":
+            tree = ast.parse(code)
+            notes = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+            code = "\n".join(node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)
+                            and isinstance(node.value, str) and id(node) not in notes)
+        else:
+            code = "\n".join(line.split("--")[0] for line in code.splitlines())
+        for name in names & written(code):
+            found.setdefault(name, set()).add(path.name)
+    return found
 
 
 class ShortNamesTest(unittest.TestCase):
@@ -81,6 +121,22 @@ class ShortNamesTest(unittest.TestCase):
                           "do local _T3, _Tr = 1 end CivvisTile, _X = 2, _Ti",
                           {"_T3": "CivvisTrade", "_T4": "CivvisTrades", "_X": "CivvisX"}))
 
+    def test_a_field_of_its_own_gets_a_short_name_wherever_a_table_has_it(self) -> None:
+        source = ("T.reader = function(me) return me.reader, reader, 'reader' end function T.sub:render() end "
+                  "T.re, T._re = { reader = 1, reached = 2, [reader] = reader }, T:reader():render().reached")
+        self.assertEqual(short_names(source, 3, own_fields={"reader", "render", "sub", "missing"}),
+                         ("T._r2 = function(me) return me._r2, reader, 'reader' end function T.sub:_r3() end "
+                          "T.re, T._re = { _r2 = 1, reached = 2, [reader] = reader }, T:_r2():_r3().reached",
+                          {"_r2": "reader", "_r3": "render"}))
+        # A global and a field that share a name are two things.
+        self.assertEqual(short_names("CivvisTrade = {} CivvisTrade.CivvisTrade = CivvisTrade", 3, (), {"CivvisTrade"}, {"CivvisTrade"}),
+                         ("_Tr = {} _Tr._T2 = _Tr", {"_Tr": "CivvisTrade", "_T2": "CivvisTrade"}))
+        self.assertEqual(short_names("T.reader = 1", 3, {"reader"}, (), {"reader"}), ("T.reader = 1", {}))
+
+    def test_fields_are_listed_with_the_table_they_are_taken_from(self) -> None:
+        self.assertEqual(lua_names.fields("a.b = c:d().e -- x.y\nf = { g = 'h.i', [j] = k; l = m.n.o } p[1].q = r == s"),
+                         {("b", "a"), ("d", "c"), ("e", ")"), ("g", ""), ("l", ""), ("n", "m"), ("o", "n"), ("q", "]")})
+
     def test_many_names_with_one_prefix_still_start_with_a_letter(self) -> None:
         # The controller already has dozens of s-prefixed names competing
         # for the same numeric suffixes. A variable cannot be called 100.
@@ -122,28 +178,26 @@ class AgentNamesTest(unittest.TestCase):
         renamed = install.agent_globals(source) - install.AGENT_NAMES_KEPT
         self.assertIn("CivvisLedger", renamed)
         self.assertNotIn("CivvisTrade", renamed, "CivvisHotseatCover.lua reads it")
-        # These run the finished package, with the names that it has.
-        packaged = {"solo_seat_test.lua", "policy_deck_repair_test.lua", "solo_clans_test.lua",
-                    "test_civ6_solo_embedded.py"}
-        told: dict[str, set[str]] = {}
-        for path in [*install.MOD_SOURCE.parent.rglob("*.lua"), *install.MOD_SOURCE.parent.rglob("*.py"),
-                     *TOOLS.glob("*.py")]:
-            test = path.name.startswith("test_") or path.name.endswith("_test.lua")
-            if test and path.name not in packaged or path.name == "CivvisControlAgent.lua":
-                continue
-            code = path.read_text(encoding="utf-8")
-            if renamed.isdisjoint(re.findall(r"Civvis\w+", code)):
-                continue
-            if path.suffix == ".py":  # what it can write into a script, not what it says of one
-                tree = ast.parse(code)
-                notes = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
-                code = " ".join(node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)
-                                and isinstance(node.value, str) and id(node) not in notes)
-            else:
-                code = "\n".join(line.split("--")[0] for line in code.splitlines())
-            for name in renamed.intersection(re.findall(r"\w+", code)):
-                told.setdefault(name, set()).add(path.name)
-        self.assertEqual(told, {}, "add these to AGENT_NAMES_KEPT in tools/civ6_control/install.py")
+        self.assertEqual(told(renamed, words), {}, "add these to AGENT_NAMES_KEPT in tools/civ6_control/install.py")
+
+    def test_only_functions_that_nothing_else_can_mean_get_a_short_name(self) -> None:
+        source = ("CivvisOwn = {}; CivvisOwn.onlyHere = function() end; CivvisOwn.inText = function() end; "
+                  "function CivvisOwn.aKey() end function CivvisOwn:method() end CivvisOwn.byOther = function() end; "
+                  "CivvisOwn.aNumber = 1; local own = CivvisOwn; "
+                  "own.onlyHere(own:method(), 'inText', { aKey = 1 }, unit:byOther()) CivvisOwn.sub.deeper = function() end; "
+                  "CivvisOwn.drain = function() end;")
+        self.assertIn("drain", install._named_around(""), "CivvisSoloSeat.lua calls it")
+        self.assertEqual(install.agent_functions(source), {"onlyHere", "method"})
+
+    def test_a_function_that_something_else_names_keeps_its_name(self) -> None:
+        source = install._agent_source()
+        renamed = install.agent_functions(source) & set(install.agent_names().values())
+        self.assertGreater(len(renamed), 400)
+        # No script of the mod has a field that a short name could be taken for.
+        self.assertFalse(install._named_around(source) & set(install.agent_names()) & {
+            short for short, name in install.agent_names().items() if name in renamed})
+        self.assertEqual(told(renamed, functions), {},
+                         "add these to AGENT_NAMES_KEPT in tools/civ6_control/install.py")
 
     def test_a_short_name_can_be_looked_up(self) -> None:
         short, name = next(iter(install.agent_names().items()))

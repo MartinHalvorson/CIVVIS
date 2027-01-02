@@ -171,11 +171,12 @@ assert(out:close())
                 return (Path(folder) / "body.luac").read_bytes()
 
         source = (install.MOD_SOURCE / "CivvisControlAgent.lua").read_text(encoding="utf-8")
-        # The agent's own globals are the one difference in what Lua compiles.
-        ours = install.agent_globals(source)
-        own = {old: new for new, old in install.agent_names().items() if old in ours}
-        self.assertGreater(len(own), 100)
-        source = re.sub(r"(?<![.:\w])Civvis\w+", lambda found: own.get(found[0], found[0]), source)
+        # The agent's own globals and functions are the one difference in what Lua compiles.
+        for ours, place in ((install.agent_globals(source), r"(?<![.:\w])Civvis\w+"),
+                            (install.agent_functions(source), r"(?<=[.:])[A-Za-z_]\w*")):
+            own = {old: new for new, old in install.agent_names().items() if old in ours}
+            self.assertGreater(len(own), 100)
+            source = re.sub(place, lambda found: own.get(found[0], found[0]), source)
         (whole, long), (packed, short) = (self._without_lines(compile_body(text))
                                           for text in (install.installed_lua(source), solo.body()))
         self.assertGreater(len(whole), 10_000)

@@ -15,6 +15,9 @@ Profiles:
                             bonuses: a Science seat that wins about half of them
   deity-no-diplo-religion   Deity 6P Continents (no Diplomatic/Religious) vs calibrated Firaxis rivals
   deity-duel-domination     Deity 2P Pangaea Duel (Domination/Score) vs handicapped RHAI v5 rival
+  cpl-stressor-viable       10P CPL FFA vs 8 competitive chairs (6 ffa + 2 ffa-raid), 2 CIVVIS seats on viable lanes
+  cpl-stressor-science      10P CPL FFA vs 8 competitive chairs (6 ffa + 2 ffa-raid), 2 CIVVIS seats on Science
+  cpl-stressor-whole        10P CPL FFA vs 8 competitive chairs (6 ffa + 2 ffa-raid), 2 CIVVIS seats on all training lanes
 
 Modes:
   paired         Shared baseline on N seeds + one toggled arm per gene on the exact same seeds
@@ -71,6 +74,8 @@ BUTTERFLY_MIN_ARMS = 3
 BUTTERFLY_STRONG_FLIP_COMP_Z = 1.0
 BUTTERFLY_STRONG_FLIP_METRIC_Z = 1.5
 BASELINE_BLOCK_DRIFT_Z = 2.5
+FOLDOVER_SPILLOVER_MIN_FACTORS = 4
+FOLDOVER_SPILLOVER_DIVERGED_THRESHOLD = 0.85
 
 
 @dataclass(frozen=True)
@@ -323,6 +328,27 @@ RHAI_WHOLE_GAME_ARGS = (
     "--trace",
 )
 
+#: Ten-seat CPL FFA table with eight unmeasured competitive adversaries
+#: (six `ffa` and two `ffa-raid`), visible combat unstacking, luxury and pact
+#: refusal, and a 3s/order turn clock, leaving two measured CIVVIS seats per game.
+CPL_STRESSOR_BASE_ARGS = (
+    "--table-mix", "cpl:100",
+    "--cpl-unstack",
+    "--cpl-refuse", "both",
+    "--cpl-seconds-per-order", "3",
+    "--cpl-raiders", "2",
+    "--cpl-ffa", "6",
+    "--turns", "250",
+)
+
+CPL_STRESSOR_PRIMARY_METRICS = (
+    "finish_pp",
+    "game_elo",
+    "win_pp",
+    "turn_margin",
+    "score_ratio",
+)
+
 
 @dataclass(frozen=True)
 class Profile:
@@ -502,6 +528,54 @@ PROFILES: dict[str, Profile] = {
             "Live 2P Pangaea Domination/Score duel shape (docs/GENE_SCREEN.md, 2026-12-22)."
         ),
     ),
+    "cpl-stressor-viable": Profile(
+        name="cpl-stressor-viable",
+        description=(
+            "10P CPL FFA (CPL practice ruleset, simultaneous, visible unstacking, luxury+pact refusal, "
+            "3s/order clock) vs six ffa and two ffa-raid chairs; two measured CIVVIS seats on viable CPL lanes."
+        ),
+        gene_screen_args=(
+            *CPL_STRESSOR_BASE_ARGS,
+            "--target-mix", "science,culture,domination,production,civvis",
+        ),
+        primary_metrics=CPL_STRESSOR_PRIMARY_METRICS,
+        default_turns=250,
+        reference_note=(
+            "Ten-player CPL human-stressor confirmation field excluding Religion and Diplomatic lanes "
+            "(docs/CPL_FFA.md, docs/DEITY_GENE_SCREEN.md)."
+        ),
+    ),
+    "cpl-stressor-science": Profile(
+        name="cpl-stressor-science",
+        description=(
+            "10P CPL FFA human-stressor table vs six ffa and two ffa-raid chairs; "
+            "two measured CIVVIS seats targeting Science."
+        ),
+        gene_screen_args=(
+            *CPL_STRESSOR_BASE_ARGS,
+            "--target-mix", "science",
+        ),
+        primary_metrics=CPL_STRESSOR_PRIMARY_METRICS,
+        default_turns=250,
+        reference_note=(
+            "Ten-player CPL human-stressor confirmation field focused on the Science lane "
+            "(docs/CPL_FFA.md, docs/DEITY_GENE_SCREEN.md)."
+        ),
+    ),
+    "cpl-stressor-whole": Profile(
+        name="cpl-stressor-whole",
+        description=(
+            "10P CPL FFA human-stressor table vs six ffa and two ffa-raid chairs; "
+            "two measured CIVVIS seats across the full training target mix."
+        ),
+        gene_screen_args=CPL_STRESSOR_BASE_ARGS,
+        primary_metrics=CPL_STRESSOR_PRIMARY_METRICS,
+        default_turns=250,
+        reference_note=(
+            "Ten-player CPL human-stressor confirmation field with default training target mix "
+            "(docs/CPL_FFA.md, docs/DEITY_GENE_SCREEN.md)."
+        ),
+    ),
 }
 
 
@@ -538,6 +612,7 @@ class GameRecord:
     metrics: dict[str, float]
     #: The marks of `Profile.live_reference` this game has a reading for.
     field: dict[str, float] = dataclass_field(default_factory=dict)
+    seats: tuple[GameRecord, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -631,6 +706,23 @@ def build_families(tags: Sequence[str]) -> dict[str, tuple[str, ...]]:
             for tag in group:
                 families[tag] = group
     return families
+
+
+def group_candidate_families(candidates: Sequence[str]) -> list[list[str]]:
+    """Group candidate gene tags by version family so mutually exclusive siblings share one factor."""
+    fams = build_families(candidates)
+    grouped: list[list[str]] = []
+    seen_fams: set[tuple[str, ...]] = set()
+    for tag in candidates:
+        fam = fams.get(tag)
+        if fam is not None:
+            if fam in seen_fams:
+                continue
+            seen_fams.add(fam)
+            grouped.append([t for t in candidates if t in fam])
+        else:
+            grouped.append([tag])
+    return grouped
 
 
 def load_baseline_genome(path: Path | None = None) -> list[str]:
@@ -1053,9 +1145,8 @@ def extract_game_records(path: Path) -> tuple[dict[str, Any], list[GameRecord]]:
     for (seed, arm) in sorted(grouped):
         rows = grouped[(seed, arm)]
         measured_rows = [r for r in rows if r.get("kind") == "game"]
-        rival_rows = [r for r in rows if r.get("kind") == "rival"]
         for m in measured_rows:
-            others = rival_rows if rival_rows else [r for r in measured_rows if r.get("seat") != m.get("seat")]
+            others = [r for r in rows if r.get("seat") != m.get("seat")]
             best_rival_score = max((float(r.get("score", 0.0)) for r in others), default=0.0)
             rival_winner = next((r for r in others if r.get("win")), None)
             rival_victory = str(rival_winner.get("victory") or "") if rival_winner else None
@@ -1271,9 +1362,57 @@ def unpaired_metric_delta(
     )
 
 
+def _record_seats(record: GameRecord) -> tuple[GameRecord, ...]:
+    return record.seats if record.seats else (record,)
+
+
+def cluster_records_by_seed(records: Sequence[GameRecord]) -> dict[int, GameRecord]:
+    """Group measured seat records by map seed, averaging multi-seat boards into one game cluster."""
+    grouped: dict[int, list[GameRecord]] = {}
+    for rec in records:
+        grouped.setdefault(rec.seed, []).append(rec)
+    clustered: dict[int, GameRecord] = {}
+    for seed, group in grouped.items():
+        if len(group) == 1:
+            clustered[seed] = group[0]
+            continue
+        ordered = tuple(sorted(group, key=lambda r: r.seat))
+        n = len(ordered)
+        first = ordered[0]
+        metrics = {
+            key: math.fsum(r.metrics[key] for r in ordered) / n
+            for key in ALL_METRIC_KEYS
+        }
+        field_keys = {fkey for r in ordered for fkey in r.field}
+        field = {
+            fkey: math.fsum(r.field[fkey] for r in ordered if fkey in r.field)
+            / sum(1 for r in ordered if fkey in r.field)
+            for fkey in field_keys
+        }
+        clustered[seed] = GameRecord(
+            seed=seed,
+            arm=first.arm,
+            seat=-1,
+            genome=first.genome,
+            win=any(r.win for r in ordered),
+            alive=any(r.alive for r in ordered),
+            turn=first.turn,
+            turn_limit=first.turn_limit,
+            victory=first.victory,
+            rival_victory=first.rival_victory,
+            rival_win_turn=first.rival_win_turn,
+            death_turn=None,
+            metrics=metrics,
+            field=field,
+            seats=ordered,
+        )
+    return clustered
+
+
 def summarize_records(records: Sequence[GameRecord], profile: Profile | None = None) -> dict[str, Any]:
     """Aggregate summary stats for one arm (baseline or treated); with its
     `profile`, also how the field compares with live games."""
+    records = [seat for r in records for seat in _record_seats(r)]
     n = len(records)
     if n == 0:
         return {"games": 0}
@@ -1427,6 +1566,9 @@ def _average_ranks(values: Sequence[float]) -> list[float]:
 
 def _record_changed(a: GameRecord, b: GameRecord) -> bool:
     """Return True when two paired records on the same seed diverged."""
+    if a.seats or b.seats:
+        sa, sb = _record_seats(a), _record_seats(b)
+        return len(sa) != len(sb) or any(_record_changed(x, y) for x, y in zip(sa, sb))
     return (
         a.win != b.win
         or a.alive != b.alive
@@ -1434,6 +1576,10 @@ def _record_changed(a: GameRecord, b: GameRecord) -> bool:
         or a.victory != b.victory
         or a.metrics != b.metrics
     )
+
+
+def _seed_wins(record: GameRecord) -> int:
+    return sum(r.win for r in _record_seats(record))
 
 
 def _two_sided_sign_binom_p(majority: int, total: int) -> float:
@@ -1459,6 +1605,34 @@ def _welch_z(xs: Sequence[float], ys: Sequence[float]) -> tuple[float, float, fl
     return mx, my, delta, z
 
 
+def summarize_paired_concordance(
+    common_seeds: Sequence[int],
+    on_map: dict[int, GameRecord],
+    off_map: dict[int, GameRecord],
+) -> dict[str, Any]:
+    """Summarize paired map divergence, active-pair efficiency, and discordant win sign test."""
+    n_pairs = len(common_seeds)
+    if n_pairs == 0:
+        raise ValueError("no overlapping seeds for paired concordance")
+    changed_pairs = sum(1 for s in common_seeds if _record_changed(on_map[s], off_map[s]))
+    active_share = changed_pairs / n_pairs
+    paired_efficiency_x = (1.0 / active_share) if changed_pairs > 0 else None
+    wins_gained = sum(1 for s in common_seeds if _seed_wins(on_map[s]) > _seed_wins(off_map[s]))
+    wins_lost = sum(1 for s in common_seeds if _seed_wins(off_map[s]) > _seed_wins(on_map[s]))
+    wins_tied = n_pairs - wins_gained - wins_lost
+    win_sign_p = _two_sided_sign_binom_p(max(wins_gained, wins_lost), wins_gained + wins_lost)
+    return {
+        "changed_pairs": changed_pairs,
+        "active_share": active_share,
+        "inert": changed_pairs == 0,
+        "paired_efficiency_x": paired_efficiency_x,
+        "wins_gained": wins_gained,
+        "wins_lost": wins_lost,
+        "wins_tied": wins_tied,
+        "win_sign_p": win_sign_p,
+    }
+
+
 def evaluate_paired_arm(
     profile: Profile,
     tag: str,
@@ -1471,15 +1645,15 @@ def evaluate_paired_arm(
     bootstrap_seed: int = 20261222,
 ) -> dict[str, Any]:
     """Compare one paired candidate arm against the shared baseline, oriented ON minus OFF."""
-    base_by_seed = {r.seed: r for r in baseline_records}
-    arm_by_seed = {r.seed: r for r in arm_records}
+    base_by_seed = cluster_records_by_seed(baseline_records)
+    arm_by_seed = cluster_records_by_seed(arm_records)
     common_seeds = sorted(set(base_by_seed) & set(arm_by_seed))
     if not common_seeds:
         raise ValueError(f"no overlapping seeds between baseline and arm {tag}")
 
     on_map = base_by_seed if baseline_was_on else arm_by_seed
     off_map = arm_by_seed if baseline_was_on else base_by_seed
-    changed_pairs = sum(1 for s in common_seeds if _record_changed(on_map[s], off_map[s]))
+    concordance = summarize_paired_concordance(common_seeds, on_map, off_map)
 
     deltas: dict[str, MetricDelta] = {}
     for idx, key in enumerate(ALL_METRIC_KEYS):
@@ -1499,7 +1673,7 @@ def evaluate_paired_arm(
         "baseline_default_on": baseline_was_on,
         "replaced_siblings": list(replaced_siblings),
         "pairs": len(common_seeds),
-        "changed_pairs": changed_pairs,
+        **concordance,
         "seed_first": common_seeds[0],
         "seed_last": common_seeds[-1],
         "arm_vs_base_composite_z": arm_vs_base_comp_z,
@@ -1595,6 +1769,13 @@ def evaluate_multi_block_arm(
                 "seed_last": ev["seed_last"],
                 "pairs": ev["pairs"],
                 "changed_pairs": ev["changed_pairs"],
+                "active_share": ev["active_share"],
+                "inert": ev["inert"],
+                "paired_efficiency_x": ev["paired_efficiency_x"],
+                "wins_gained": ev["wins_gained"],
+                "wins_lost": ev["wins_lost"],
+                "wins_tied": ev["wins_tied"],
+                "win_sign_p": ev["win_sign_p"],
                 "composite_z": ev["verdict"]["composite_z"],
                 "arm_vs_base_composite_z": ev["arm_vs_base_composite_z"],
                 "best_metric": ev["verdict"]["best_metric"],
@@ -1734,13 +1915,15 @@ def _baseline_block_drift(
         bi, recs_i = block_baseline_records[i]
         if not recs_i:
             continue
+        clusters_i = list(cluster_records_by_seed(recs_i).values())
         for j in range(i + 1, len(block_baseline_records)):
             bj, recs_j = block_baseline_records[j]
             if not recs_j:
                 continue
+            clusters_j = list(cluster_records_by_seed(recs_j).values())
             for mkey in profile.primary_metrics:
-                xs = [r.metrics[mkey] for r in recs_i]
-                ys = [r.metrics[mkey] for r in recs_j]
+                xs = [r.metrics[mkey] for r in clusters_i]
+                ys = [r.metrics[mkey] for r in clusters_j]
                 mx, my, delta, z = _welch_z(xs, ys)
                 if abs(z) >= z_threshold:
                     drifts.append(
@@ -1989,8 +2172,8 @@ def evaluate_paired_random_blocks(
             in_b = tag in genome_b
             if in_a == in_b:
                 continue
-            map_a = {r.seed: r for r in recs_a}
-            map_b = {r.seed: r for r in recs_b}
+            map_a = cluster_records_by_seed(recs_a)
+            map_b = cluster_records_by_seed(recs_b)
             for seed in sorted(set(map_a) & set(map_b)):
                 if in_a:
                     on_by_seed[seed] = map_a[seed]
@@ -2030,6 +2213,49 @@ def evaluate_paired_random_blocks(
             }
         )
     return results
+
+
+def diagnose_foldover_spillover(
+    tags: Sequence[str],
+    block_pairs: Sequence[tuple[set[str], list[GameRecord], set[str], list[GameRecord]]],
+    *,
+    min_factors: int = FOLDOVER_SPILLOVER_MIN_FACTORS,
+    diverged_threshold: float = FOLDOVER_SPILLOVER_DIVERGED_THRESHOLD,
+) -> dict[str, Any]:
+    """Measure paired-seed foldover map divergence and flag multi-gene butterfly spillover."""
+    grouped = group_candidate_families(tags)
+    n_factors = len(grouped)
+    total_pairs = 0
+    diverged_pairs = 0
+    for _genome_a, recs_a, _genome_b, recs_b in block_pairs:
+        map_a = cluster_records_by_seed(recs_a)
+        map_b = cluster_records_by_seed(recs_b)
+        for seed in sorted(set(map_a) & set(map_b)):
+            total_pairs += 1
+            if _record_changed(map_a[seed], map_b[seed]):
+                diverged_pairs += 1
+    diverged_share = (diverged_pairs / total_pairs) if total_pairs else 0.0
+    flagged = (n_factors >= min_factors) and (diverged_share >= diverged_threshold)
+    note = (
+        f"Co-toggled candidate genes ({n_factors} orthogonal factors) perturbed "
+        f"{diverged_pairs}/{total_pairs} ({100.0 * diverged_share:.1f}%) "
+        f"foldover map pairs, removing ON == OFF seed cancellation for sparse or late genes; "
+        f"confirm candidates or test inertness with `--mode paired --confirm-blocks 2`."
+        if flagged
+        else None
+    )
+    return {
+        "flagged": flagged,
+        "n_candidates": len(tags),
+        "n_factors": n_factors,
+        "min_factors": min_factors,
+        "diverged_threshold": diverged_threshold,
+        "foldover_pairs": total_pairs,
+        "foldover_diverged_pairs": diverged_pairs,
+        "foldover_diverged_share": diverged_share,
+        "recommended_followup": "--mode paired --confirm-blocks 2",
+        "note": note,
+    }
 
 
 def evaluate_random_screen(
@@ -2262,6 +2488,15 @@ def _fmt_short_delta(delta: dict[str, Any]) -> str:
     return f"{delta['delta']:+.{prec}f}{spec.unit} (z={delta['z']:+.2f})"
 
 
+def _fmt_changed_cell(item: dict[str, Any]) -> str:
+    suffix = ", inert" if item.get("inert") else ""
+    return f"{item['changed_pairs']}/{item['pairs']} ({100.0 * item['active_share']:.1f}%{suffix})"
+
+
+def _fmt_win_sign_cell(item: dict[str, Any]) -> str:
+    return f"+{item['wins_gained']}/-{item['wins_lost']} (p={item['win_sign_p']:.4f})"
+
+
 def render_markdown(report: dict[str, Any]) -> str:
     """Render a Deity gene screen report as a GitHub-flavored Markdown document."""
     profile_name = report["profile"]
@@ -2326,9 +2561,10 @@ def render_markdown(report: dict[str, Any]) -> str:
         if not bbs.get("games"):
             continue
         bbm = bbs["means"]
+        seed_end = int(blk_base["start_seed"]) + int(blk_base.get("games", bbs["games"])) - 1
         lines.append(
             f"  - **Block {blk_base['block']} baseline** "
-            f"(seeds `{blk_base['start_seed']}..{int(blk_base['start_seed']) + int(bbs['games']) - 1}`, "
+            f"(seeds `{blk_base['start_seed']}..{seed_end}`, "
             f"n={bbs['games']}): win {bbm['win_pp']:.1f}% ({bbs['wins']}/{bbs['games']}), "
             f"alive t80 {bbm['alive_t80_pp']:.1f}%, alive t100 {bbm['alive_t100_pp']:.1f}%, "
             f"cities lost t100 {bbm['cities_lost_100']:.2f}, "
@@ -2371,6 +2607,14 @@ def render_markdown(report: dict[str, Any]) -> str:
             )
     if meta.get("design"):
         lines.append(f"- **Block design:** `{meta['design']}`")
+    fs = report.get("foldover_spillover")
+    if fs:
+        lines.append(
+            f"- **Foldover map divergence:** {fs['foldover_diverged_pairs']}/{fs['foldover_pairs']} "
+            f"({100.0 * fs['foldover_diverged_share']:.1f}%) paired block maps diverged"
+        )
+        if fs.get("flagged"):
+            lines.append(f"- ⚠ **Foldover butterfly-spillover diagnostic:** {fs['note']}")
     rho = report["summary"].get("spearman_rho_prince_vs_deity")
     if rho is not None:
         lines.append(
@@ -2385,17 +2629,26 @@ def render_markdown(report: dict[str, Any]) -> str:
     # The finish and Game Elo stand beside the verdict's own metrics and count toward none.
     shown = [*primary, *(k for k in ("finish_pp", "game_elo") if k not in primary)]
     has_blocks = any(item.get("block_confirmation") for item in report["results"])
+    has_concordance = any("changed_pairs" in item for item in report["results"])
     header_cols = [
         "Deity Rank",
         "Gene",
         "Prince Rank / Default / Diff",
+        *(("Changed", "Wins +/− (sign p)") if has_concordance else ()),
         *(METRICS[k].label for k in shown),
         "Comp z",
         *(("Block Comp z", "Blocks") if has_blocks else ()),
         "Prince vs Deity",
     ]
     lines.append("| " + " | ".join(header_cols) + " |")
-    align_cols = ["---:", "---", "---", *("---:" for _ in shown), "---:"]
+    align_cols = [
+        "---:",
+        "---",
+        "---",
+        *(("---:", "---:") if has_concordance else ()),
+        *("---:" for _ in shown),
+        "---:",
+    ]
     if has_blocks:
         align_cols.extend(["---", "---"])
     align_cols.append("---")
@@ -2417,6 +2670,7 @@ def render_markdown(report: dict[str, Any]) -> str:
             str(v.get("deity_rank", "—")),
             tag_cell,
             p_cell,
+            *((_fmt_changed_cell(item), _fmt_win_sign_cell(item)) if has_concordance else ()),
             *(_fmt_short_delta(item["metrics"][k]) for k in shown),
             f"{v['composite_z']:+.2f}",
         ]
@@ -2456,6 +2710,19 @@ def render_markdown(report: dict[str, Any]) -> str:
             note = f" — replaces default-on sibling(s): {', '.join(item['replaced_siblings'])}"
         lines.append(f"### `{item['tag']}` ({v['deity_signal']} · {v['prince_vs_deity']}){note}")
         lines.append("")
+        if "changed_pairs" in item:
+            eff = (
+                f"{item['paired_efficiency_x']:.2f}x paired efficiency"
+                if item.get("paired_efficiency_x") is not None
+                else "inert on baseline genome"
+            )
+            lines.append(
+                f"- **Paired concordance:** {item['changed_pairs']}/{item['pairs']} maps changed "
+                f"({100.0 * item['active_share']:.1f}% active, {eff}) · "
+                f"wins +{item['wins_gained']} / -{item['wins_lost']} "
+                f"({item['wins_tied']} tied, two-sided sign-test p={item['win_sign_p']:.4f})"
+            )
+            lines.append("")
         bc = item.get("block_confirmation")
         if bc:
             lines.append(
@@ -2468,18 +2735,20 @@ def render_markdown(report: dict[str, Any]) -> str:
                 "Block",
                 "Seeds",
                 "Changed",
+                "Wins +/−",
                 "Comp z",
                 "arm−base z",
                 *(METRICS[k].label for k in primary),
                 "Signal",
             ]
             lines.append("| " + " | ".join(b_headers) + " |")
-            lines.append("|---:|---|---:|---:|---:|" + "---:|" * len(primary) + "---|")
+            lines.append("|---:|---|---:|---:|---:|---:|" + "---:|" * len(primary) + "---|")
             for b in bc["blocks"]:
                 b_cells = [
                     str(b["block"]),
                     f"`{b['seed_first']}..{b['seed_last']}`",
-                    f"{b['changed_pairs']}/{b['pairs']}",
+                    f"{b['changed_pairs']}/{b['pairs']} ({100.0 * b['active_share']:.1f}%)",
+                    f"+{b['wins_gained']}/-{b['wins_lost']}",
                     f"{b['composite_z']:+.2f}",
                     f"{b['arm_vs_base_composite_z']:+.2f}",
                     *(
@@ -2717,7 +2986,7 @@ def _analyze_confirm_runs(
             {
                 "block": blk_idx,
                 "start_seed": start_seed,
-                "games": len(base_records),
+                "games": len({r.seed for r in base_records}),
                 "summary": summarize_records(base_records, profile),
             }
         )
@@ -3008,17 +3277,7 @@ def run_screen(args: argparse.Namespace) -> dict[str, Any]:
                 raise SystemExit(f"unknown screenable gene tag(s): {', '.join(unknown)}")
             blocks = max(1, min(args.blocks, args.games))
             # Respect family mutual exclusion per block factor: group by family.
-            grouped_candidates: list[list[str]] = []
-            seen_fams: set[tuple[str, ...]] = set()
-            for tag in candidates:
-                fam = families.get(tag)
-                if fam is not None:
-                    if fam in seen_fams:
-                        continue
-                    seen_fams.add(fam)
-                    grouped_candidates.append([t for t in candidates if t in fam])
-                else:
-                    grouped_candidates.append([tag])
+            grouped_candidates = group_candidate_families(candidates)
             design_matrix, design_name = foldover_design_matrix(
                 blocks, len(grouped_candidates), args.start_seed
             )
@@ -3167,6 +3426,7 @@ def analyze_manifest(
     baseline_summary: dict[str, Any] | None = None
     block_baselines: list[dict[str, Any]] = []
     butterfly_bias: dict[str, Any] | None = None
+    foldover_spillover: dict[str, Any] | None = None
     block_seeds: list[int] = []
     results: list[dict[str, Any]] = []
 
@@ -3227,6 +3487,7 @@ def analyze_manifest(
             bootstrap_samples=bootstrap_samples,
             bootstrap_seed=bootstrap_seed,
         )
+        foldover_spillover = diagnose_foldover_spillover(manifest["genes"], block_pairs)
     elif mode == "random":
         hdr, recs = extract_game_records(Path(manifest["random_jsonl"]))
         build_info = hdr.get("build")
@@ -3279,6 +3540,8 @@ def analyze_manifest(
         report["block_baselines"] = block_baselines
     if butterfly_bias is not None:
         report["butterfly_bias"] = butterfly_bias
+    if foldover_spillover is not None:
+        report["foldover_spillover"] = foldover_spillover
     if prod_cal is not None:
         report["production_calibration"] = prod_cal
     return report

@@ -435,3 +435,57 @@ fn a_public_refusal_still_applies_and_the_receiver_can_accept_peace() {
     assert!(!g.is_at_war(0, 1));
     assert!(g.host_gate.is_some());
 }
+
+#[test]
+fn rolling_major_observation_matches_cloned_seat_worlds_across_cycles() {
+    let mut rolling_board = table(3, 2);
+    let mut cloned_board = rolling_board.clone();
+    let seats = rolling_board.players.len();
+    let mut rolling_ais: Vec<_> = (0..seats).map(|_| crate::ai::AdvancedAi::new()).collect();
+    let mut cloned_ais = rolling_ais.clone();
+
+    for _ in 0..3 {
+        let mut rolling_census = SimultaneousCensus::default();
+        let mut rolling_receipts = Vec::new();
+        assert!(step_observed_cycle_with_receipts(
+            &mut rolling_board,
+            &mut rolling_ais,
+            &mut rolling_census,
+            None,
+            &mut rolling_receipts,
+        ));
+
+        let mut cloned_census = SimultaneousCensus::default();
+        let mut cloned_receipts = Vec::new();
+        let slots = Slots::observed(&cloned_board).unwrap();
+        assert!(crate::simultaneous::checked_cycle(
+            &mut cloned_board,
+            &mut cloned_census,
+            Some(&mut cloned_receipts),
+            slots,
+            |prepared| {
+                prepared
+                    .into_iter()
+                    .map(|(seat, world)| {
+                        let ai = &mut cloned_ais[seat];
+                        let plan = if world.players[seat].is_major() {
+                            record_observed(&world, seat, ai, slots)?
+                        } else {
+                            PlannedSeat::record(world, seat, ai)
+                        };
+                        Some((seat, plan))
+                    })
+                    .collect()
+            },
+        ));
+
+        assert_eq!(format!("{rolling_census:?}"), format!("{cloned_census:?}"));
+        assert_eq!(rolling_receipts, cloned_receipts);
+        assert_eq!(rolling_board.turn, cloned_board.turn);
+        assert_eq!(rolling_board.next_id, cloned_board.next_id);
+        assert_eq!(rolling_board.log.len(), cloned_board.log.len());
+        for (a, b) in rolling_board.log.iter().zip(cloned_board.log.iter()) {
+            assert_eq!(a, b);
+        }
+    }
+}

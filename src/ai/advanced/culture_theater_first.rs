@@ -234,13 +234,16 @@ impl AdvancedAi {
         self.culture_seat_theater_first_2 || self.large_no_barbarians_planning_game(g)
     }
 
-    /// Whether another Theater Square may be claimed now: version two's gate,
-    /// or `culture-theaters-lead-the-campuses` on a Culture seat that plays
-    /// the planning rules, for which no Theater Square waits for a Campus.
+    /// A Culture seat can use `culture-theaters-lead-the-campuses` to
+    /// claim Theaters before Campuses. Defenders and large league tables
+    /// where the seat opens with Science ([`Self::culture_waits_here`])
+    /// keep version two's gate. See
+    /// `docs/eval/2027-01-02-culture-theaters-lead-the-campuses.md`.
     fn theaters_go_ahead(&self, g: &Game, pid: usize) -> bool {
         (self.culture_theaters_lead_the_campuses
             && self.plays_planning_rules()
-            && self.active_victory_target(g) == Some(VictoryTarget::Culture))
+            && self.active_victory_target(g) == Some(VictoryTarget::Culture)
+            && !self.culture_waits_here(g, pid))
             || self.theaters_trail_campuses(g, pid)
     }
 

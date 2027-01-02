@@ -8,9 +8,11 @@ use crate::name::Name;
 use crate::sphere::trig;
 use crate::{hex, Pos};
 
+mod folded;
 mod portals;
 mod ruler;
 mod tile_lookup;
+pub use folded::{FoldedGround, FoldedMemory};
 use portals::PortalMap;
 pub use portals::Zone as PortalZone;
 pub use ruler::Ruler;

@@ -82,7 +82,8 @@ def reports(source: pathlib.Path) -> list[dict]:
         return []
     newest = json.loads(max(named)[1].read_text(encoding="utf-8"))
     kept, games = [], 0
-    for report in evidence_floor.published_reports(source / REPORTS, newest):
+    # `genes_by_mask` plays only the six-seat standard table across unmixed and CPL-mixed batches.
+    for report in evidence_floor.published_reports(source / REPORTS, newest, same_table_mix=False):
         if games >= GAMES:
             break
         if report.get("genes_by_mask"):

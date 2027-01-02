@@ -817,6 +817,11 @@ impl AdvancedAi {
         /// turn; see `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_keeps_out_of_reach => enable_near_home_walk_keeps_out_of_reach, disable_near_home_walk_keeps_out_of_reach;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `runaway-rival-denial`: tracks the 10-turn public
+        /// Tourism-gap slope and Space Race ETA to embargo closing rivals,
+        /// buy emergency Culture buildings, and preposition Spaceport Spies;
+        /// see `advanced/runaway_rival_denial.rs`.
+        runaway_rival_denial => enable_runaway_rival_denial, disable_runaway_rival_denial;
         /// Opt-in `production-first-crews-repair-and-synergize`.
         /// See `advanced/production_first_crews_repair_and_synergize.rs`.
         production_first_crews_repair_and_synergize => enable_production_first_crews_repair_and_synergize, disable_production_first_crews_repair_and_synergize;

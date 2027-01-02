@@ -289,6 +289,7 @@ impl AdvancedAi {
                     // `alliance-remembers-the-refusal`. Never off.
                     && !self.alliance_refusal_barred(g, pid, *partner)
                     && !self.culture_leader_bars_pact(g, pid, *partner)
+                    && !self.runaway_rival_bars_pact(g, pid, *partner)
                     && !self.converter_bars_pact(g, pid, *partner)
                     && !self.only_opposing_team(g, pid, *partner)
                     && !self.war_comes_before_a_pact_ends(g, pid, *partner)

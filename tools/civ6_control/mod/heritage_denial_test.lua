@@ -136,15 +136,43 @@ local city = { GetBuildings = function() return {
     GetGreatWorkInSlot = function(_, index, slot) return slots[index][slot + 1] end,
     GetGreatWorkTypeFromIndex = function(_, work) return kinds[work] end,
 } end }
-Players = { [2] = { GetCities = function() return {
-    Members = function() local done = false
-        return function() if done then return nil end; done = true; return 1, city end
+Players = {
+    [0] = {
+        GetCities = function() return {
+            Members = function() local done = false
+                return function() if done then return nil end; done = true; return 1, city end
+            end,
+        } end,
+        GetDiplomacy = function() return {
+            HasMet = function(_, other) return other == 2 end,
+            IsAtWarWith = function(_, other) return other == 3 end,
+        } end,
+    },
+    [2] = { GetCities = function() error("must not walk foreign city slots directly") end },
+    [3] = { GetCities = function() error("must not walk warring rival city slots") end },
+    [4] = { GetCities = function() error("must not walk unmet rival city slots") end },
+}
+DealItemTypes = { GREATWORK = 9 }
+DealManager = {
+    GetPossibleDealItems = function(from, to, kind)
+        assert(from == 2 and to == 0 and kind == 9)
+        return {
+            { ForType = 1000, ForTypeDescriptionID = 100, IsValid = true },
+            { ForType = 1000, ForTypeDescriptionID = 100, IsValid = true },
+            { ForType = 1001, ForTypeDescriptionID = 100, IsValid = true },
+            { ForType = 1002, ForTypeDescriptionID = 101, IsValid = true },
+        }
     end,
-} end } }
-local tourism = CivvisHeritageTourismByType(2)
-check("relic tourism summed once per building", tourism[RELIC], 16)
-check("writing tourism", tourism[WRITING], 2)
-check("a player with no cities reads empty", next(CivvisHeritageTourismByType(7)), nil)
+}
+local ownTourism = CivvisHeritageTourismByType(0, 0)
+check("own relic tourism summed once per building", ownTourism[RELIC], 16)
+check("own writing tourism", ownTourism[WRITING], 2)
+local tourism = CivvisHeritageTourismByType(2, 0)
+check("met peaceful rival relic tourism read from deal inventory", tourism[RELIC], 16)
+check("met peaceful rival writing tourism", tourism[WRITING], 2)
+check("warring rival Great Works are hidden", next(CivvisHeritageTourismByType(3, 0)), nil)
+check("unmet rival Great Works are hidden", next(CivvisHeritageTourismByType(4, 0)), nil)
+check("a player with no cities reads empty", next(CivvisHeritageTourismByType(7, 7)), nil)
 
 -- The ballot itself: a Diplomatic seat, Heritage on the ballot, a rival
 -- culture leader at 20% holding relics.
@@ -183,11 +211,14 @@ local function player(id)
             GetStaycationers = function() return culture[id][1] end,
             GetTouristsTo = function() return culture[id][2] end,
         } end,
-        GetCities = function() return {
-            Members = function() local done = id ~= 2
-                return function() if done then return nil end; done = true; return 1, city end
-            end,
+        GetDiplomacy = function() return {
+            HasMet = function(_, other) return other ~= id end,
+            IsAtWarWith = function() return false end,
         } end,
+        GetCities = function()
+            assert(id == 0, "foreign city buildings must not be walked during ballot")
+            return { Members = function() return function() return nil end end }
+        end,
     }
 end
 Players = {}

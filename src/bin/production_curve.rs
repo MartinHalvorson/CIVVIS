@@ -524,6 +524,7 @@ fn play_deity_no_diplo(tables: &Tables, seed: u64, index: usize) -> Vec<Value> {
         own_wars: false,
         live_army: false,
         moods: false,
+        table: false,
         peace_rate: None,
     };
 

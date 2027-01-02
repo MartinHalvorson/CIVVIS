@@ -89,7 +89,7 @@ impl AdvancedAi {
     /// See the module. Runs once a turn, before the turn reads its target.
     /// A no-op with the gene off.
     pub(super) fn play_a_hopeless_duel_for_score(&mut self, g: &Game, pid: usize) {
-        if !self.hopeless_duel_plays_for_score {
+        if !self.hopeless_duel_plays_for_score || self.conquers_to_the_end {
             return;
         }
         // Playing Score: release when the watched walls open or the capital

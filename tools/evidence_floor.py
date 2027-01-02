@@ -29,8 +29,16 @@ from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 Z_BAR = 2.0
+SIBLING_Z_BAR = 1.0
 WINDOW_GAMES = 200_000
 WINDOW_REPORTS = 3
+STAGE1_REPORTS = 3
+#: Unversioned 75/25 draw weight (`0.75 * 0.25 * 100 = 18.75` wins per 10,000
+#: total seats per 1 pp of win effect), putting `p = 0.05..0.45` versioned arms
+#: on the same `+-0.16 pp` (`+3 / -3`) Stage-1 footing as unversioned genes.
+STAGE1_SCALE = 18.75
+STAGE1_ON_ABOVE = 3.0
+STAGE1_OFF_BELOW = -3.0
 CHARGE_PP_PER_PCT = 0.25
 RIP_COST_PCT = 1.0
 RIP_LIMIT = 2
@@ -41,17 +49,36 @@ SHIPPED_SHARE = 0.9
 #: How every note of this rule begins, so a reader of the ledger can tell a
 #: selection it decided from one an operator retained by hand.
 NOTE_HEAD = "Evidence-floor reselection"
-#: A gene's effect on score share is read ten times as reliably as its effect on
-#: wins, and a point of share goes with three points of win; but a gene can buy
-#: science with score, so the win effect lies about 0.2 points either side of
-#: what the share says, however many games are read. With that error counted the
-#: share decides most while a gene is new and little once it has many games.
+#: Graded victory-proximity placement (`finish` in `#13736`, `[0, 1]` share of
+#: rivals finished ahead of, `1.0` for every win and `game_elo` victory-clock
+#: proximity behind the winner) resolves about twice as much rating information
+#: per game as binary wins without penalizing fast victories that skip score.
+#: Across `cpl:70,standard:30` (`data/game_elo.json` table strengths), a point
+#: of finish goes with half a point of win, leaving a 0.15 pp structural gap
+#: between non-winner proximity and actual wins.
+WIN_PER_FINISH = 0.5
+FINISH_GAP_PP = 0.15
+FINISH_CORRELATION = 0.55
+#: Pre-`#13736` reports carry no `finish` reading and fall back to score share:
+#: a point of share goes with three points of win, with a 0.2 pp structural gap
+#: where a gene buys faster victory with a smaller score tally.
 WIN_PER_SHARE = 3.0
 SHARE_GAP_PP = 0.2
-#: How far one batch's errors in the two effects move together.
+#: How far one batch's errors in win and score share move together.
 ERROR_CORRELATION = 0.4
+#: Preferred per-row fields: joint-OLS `adjusted_*` removes mutually-exclusive
+#: sibling cannibalization, falling back cleanly when a slice or legacy report
+#: carries only marginal contrasts or lacks `adjusted_se_pp`.
+WIN_FIELDS = (
+    ("adjusted_pp", ("adjusted_se_pp", "win_se_pp")),
+    ("win_delta_pp", ("win_se_pp",)),
+)
+FINISH_FIELDS = (
+    ("adjusted_finish_pp", ("adjusted_finish_se_pp", "finish_se_pp")),
+    ("finish_delta_pp", ("finish_se_pp",)),
+)
 #: What the note says of the reading.
-NOTE_READING = "z read from win and score share together"
+NOTE_READING = "z read from adjusted win and finish placement, or score share before finish"
 #: And of the guard: a ledger without it was decided by an earlier form of this
 #: rule, which this one cannot re-derive.
 NOTE_FORM = (f"over {SHIPPED_SHARE:.0%} of the genome that shipped before stays on, and a gene that only the "
@@ -73,12 +100,18 @@ SAME_EPOCH_MIXES = {
 BATCH_START = re.compile(r"-(\d{8}T\d{6}Z)-[0-9a-f]{4}\.json$")
 
 
+def table_mix_of(profile: dict) -> str:
+    """Canonical `table_mix` (`cpl:70,standard:30`), or `""` when unset."""
+    raw = profile.get("table_mix") or ""
+    return ",".join(sorted(part.strip() for part in raw.split(",") if part.strip()))
+
+
 def contract_of(profile: dict) -> tuple:
-    """The player and visibility contract a profile was played under. Batches
-    are read together only when these three legs agree."""
+    """The player, visibility and table contract a profile was played under.
+    Batches are read together only when these four legs agree."""
     mix = profile.get("target_mix", "")
     return (profile.get("player_contract", ""), SAME_EPOCH_MIXES.get(mix, mix),
-            profile.get("native_competitions", False))
+            profile.get("native_competitions", False), table_mix_of(profile))
 
 
 def pooled(readings: list[tuple[float, float]]) -> tuple[float, float] | None:
@@ -91,7 +124,8 @@ def pooled(readings: list[tuple[float, float]]) -> tuple[float, float] | None:
 
 
 def published_reports(folder: Path, like: dict, absent: Iterable[Path] = (),
-                      bring: Callable[[], None] | None = None) -> Iterator[dict]:
+                      bring: Callable[[], None] | None = None, *,
+                      same_table_mix: bool = True) -> Iterator[dict]:
     """The continuous batches in `folder` played under the contract of `like`,
     the newest played first, each read only when it is asked for.
 
@@ -99,9 +133,12 @@ def published_reports(folder: Path, like: dict, absent: Iterable[Path] = (),
     (`tools/checkout_reports.py`): when the turn of one comes it is brought and
     read, because a window that passed over it would be another window. The
     caller hands them in, and this imports nothing for it: the site's builders
-    load this file by its path, with `tools/` on no path."""
+    load this file by its path, with `tools/` on no path. `same_table_mix=False`
+    spans `table_mix` cuts for readers of `genes_by_mask`, which plays only the
+    six-seat standard table."""
     def contract(report: dict) -> tuple:
-        return contract_of(report.get("profile") or {})
+        found = contract_of(report.get("profile") or {})
+        return found if same_table_mix else found[:-1]
 
     dated = [(found.group(1), path) for path in {*folder.glob("*.json"), *absent}
              if (found := BATCH_START.search(path.name))]
@@ -125,28 +162,152 @@ def window_of(reports: Iterable[dict]) -> list[dict]:
     return kept
 
 
-def readings(window: list[dict], effect: str, error: str, mask: str | None = None
-             ) -> dict[str, tuple[float, float]]:
-    """Every gene's pooled reading over the window, over one mask's games."""
+def row_reading(row: dict, fields: tuple[tuple[str, tuple[str, ...]], ...]
+                ) -> tuple[float, float] | None:
+    """One gene row's `(effect, standard error)` from the first populated pair."""
+    for effect_key, error_keys in fields:
+        effect = row.get(effect_key)
+        if effect is None:
+            continue
+        for error_key in error_keys:
+            error = row.get(error_key)
+            if error is not None and error > 0:
+                return float(effect), float(error)
+    return None
+
+
+def preferred_readings(window: list[dict], fields: tuple[tuple[str, tuple[str, ...]], ...],
+                       mask: str | None = None) -> dict[str, tuple[float, float]]:
+    """Every gene's pooled reading over the window from `fields`."""
     found: dict[str, list[tuple[float, float]]] = {}
     for report in window:
         genes = (report["genes"] if mask is None
                  else (report.get("genes_by_mask") or {}).get(mask, {}).get("genes") or [])
         for row in genes:
-            if row.get(effect) is not None and row.get(error):
-                found.setdefault(row["tag"], []).append((row[effect], row[error]))
+            pair = row_reading(row, fields)
+            if pair is not None:
+                found.setdefault(row["tag"], []).append(pair)
     pools = {tag: pooled(rows) for tag, rows in found.items()}
     return {tag: pool for tag, pool in pools.items() if pool is not None}
 
 
-def together(win: tuple[float, float], share: tuple[float, float]) -> tuple[float, float]:
-    """The win effect that the win and score-share readings show together, each
-    weighted by how well it resolves one, and its standard error."""
-    scaled = WIN_PER_SHARE * share[1]
-    a, b = win[1] ** 2, scaled ** 2 + SHARE_GAP_PP ** 2
-    both = ERROR_CORRELATION * win[1] * scaled
+def readings(window: list[dict], effect: str, error: str, mask: str | None = None
+             ) -> dict[str, tuple[float, float]]:
+    """Every gene's pooled reading over the window, over one mask's games."""
+    return preferred_readings(window, ((effect, (error,)),), mask)
+
+
+def finish_correlations(window: list[dict], win: dict[str, tuple[float, float]],
+                        finish: dict[str, tuple[float, float]]) -> dict[str, float]:
+    """Effective win-to-finish sampling correlation per gene across `window`.
+
+    Equals `FINISH_CORRELATION` when every report pricing the gene carries
+    `finish`, and scales down by the inverse-SE overlap when a transition
+    window mixes pre-`finish` and `finish` reports.
+    """
+    cross: dict[str, float] = {}
+    for report in window:
+        for row in report["genes"]:
+            w_pair = row_reading(row, WIN_FIELDS)
+            f_pair = row_reading(row, FINISH_FIELDS)
+            if w_pair is not None and f_pair is not None:
+                tag = row["tag"]
+                cross[tag] = cross.get(tag, 0.0) + 1.0 / (w_pair[1] * f_pair[1])
+    return {
+        tag: FINISH_CORRELATION * win[tag][1] * finish[tag][1] * total
+        for tag, total in cross.items()
+    }
+
+
+def sibling_correlations(window: list[dict], win: dict[str, tuple[float, float]],
+                         families: list[list[str]]) -> dict[tuple[str, ...], float]:
+    """Shared-off-arm sampling correlation between sibling versions across `window`.
+
+    Mutually-exclusive versions in one joint-OLS fit share the family's off arm,
+    whose variance cancels in `beta_a - beta_b`. When seat counts are absent
+    (synthetic fixtures), returns `{}` so `sibling_se` reduces to `math.hypot`.
+    """
+    cross: dict[tuple[str, ...], float] = {}
+    for report in window:
+        by_tag = {row["tag"]: row for row in report["genes"]}
+        for members in families:
+            present = [
+                (tag, int(row["n_on"]), int(row["n_off"]), pair[1])
+                for tag in members
+                if (row := by_tag.get(tag)) is not None
+                and (pair := row_reading(row, WIN_FIELDS)) is not None
+                and row.get("n_on") is not None and row.get("n_off") is not None
+                and row["n_on"] > 0
+            ]
+            if len(present) < 2:
+                continue
+            off_seats = present[0][1] + present[0][2] - sum(n_on for _, n_on, _, _ in present)
+            if off_seats <= 0:
+                continue
+            for index, (a, n_a, _, se_a) in enumerate(present):
+                for b, n_b, _, se_b in present[index + 1:]:
+                    rho = 1.0 / math.sqrt((1.0 + off_seats / n_a) * (1.0 + off_seats / n_b))
+                    key = tuple(sorted((a, b)))
+                    cross[key] = cross.get(key, 0.0) + rho / (se_a * se_b)
+    return {
+        (a, b): win[a][1] * win[b][1] * total
+        for (a, b), total in cross.items()
+    }
+
+
+def propose(batches: Iterable[dict], tags: Iterable[str], families: list[list[str]],
+            prior: set[str]) -> set[str]:
+    """De-biased latest-three Stage-1 proposal, invariant to draw rate and
+    sibling cannibalization.
+
+    Scales each gene's `adjusted_pp` (or `win_delta_pp` when unadjusted) by
+    `STAGE1_SCALE` (`18.75`, the unversioned 75/25 draw's wins per 10,000 total
+    seats per 1 pp of win effect), weighted by completed seats across up to
+    `STAGE1_REPORTS` batches, with the `+3 / -3` hysteresis band and
+    one-version-per-family head rule.
+    """
+    all_tags = list(tags)
+    weighted: dict[str, list[tuple[float, int]]] = {}
+    for batch in list(batches)[:STAGE1_REPORTS]:
+        seats = int(batch.get("seats") or 0)
+        if seats <= 0:
+            continue
+        for row in batch.get("genes") or ():
+            effect = row.get("adjusted_pp")
+            if effect is None:
+                effect = row.get("win_delta_pp")
+            if effect is not None:
+                weighted.setdefault(row["tag"], []).append((STAGE1_SCALE * float(effect), seats))
+    averages = {
+        tag: sum(value * seats for value, seats in pairs) / sum(seats for _, seats in pairs)
+        for tag, pairs in weighted.items()
+    }
+    qualifies = {
+        tag for tag in all_tags
+        if (tag in averages and averages[tag] > STAGE1_ON_ABOVE)
+        or (tag in prior and (tag not in averages or averages[tag] >= STAGE1_OFF_BELOW))
+    }
+    selected = set(qualifies)
+    for members in families:
+        qualifying = [tag for tag in members if tag in qualifies]
+        if len(qualifying) >= 2:
+            selected.difference_update(qualifying)
+            selected.add(max(qualifying,
+                             key=lambda tag: (averages.get(tag, float("-inf")), members.index(tag))))
+    return selected
+
+
+def together(win: tuple[float, float], share: tuple[float, float],
+             scale: float = WIN_PER_SHARE, gap_pp: float = SHARE_GAP_PP,
+             correlation: float = ERROR_CORRELATION) -> tuple[float, float]:
+    """The win effect that a direct win reading and a secondary placement or
+    score-share reading show together, each weighted by how well it resolves
+    one, and its standard error."""
+    scaled = scale * share[1]
+    a, b = win[1] ** 2, scaled ** 2 + gap_pp ** 2
+    both = correlation * win[1] * scaled
     weight = min(1.0, max(0.0, (a - both) / (a + b - 2.0 * both)))
-    return ((1.0 - weight) * win[0] + weight * WIN_PER_SHARE * share[0],
+    return ((1.0 - weight) * win[0] + weight * scale * share[0],
             math.sqrt((1.0 - weight) ** 2 * a + weight ** 2 * b + 2.0 * weight * (1.0 - weight) * both))
 
 
@@ -162,14 +323,23 @@ def decide(prior: set[str], proposed: set[str], reports: Iterable[dict], familie
     """
     proposed = (proposed - live_only | prior & live_only) - held_off
     window = window_of(reports)
-    win = readings(window, "win_delta_pp", "win_se_pp")
+    win = preferred_readings(window, WIN_FIELDS)
+    finish = preferred_readings(window, FINISH_FIELDS)
     share = readings(window, "share_delta_pp", "share_se_pp")
     cost = readings(window, "compute_cost_pct", "compute_cost_se_pct")
-    star = readings(window, "win_delta_pp", "win_se_pp", NORTH_STAR_MASK)
+    star = preferred_readings(window, WIN_FIELDS, NORTH_STAR_MASK)
+    finish_corr = finish_correlations(window, win, finish)
+    sibling_corr = sibling_correlations(window, win, families)
     charged = {tag for tag, (pct, se) in cost.items() if pct / se >= Z_BAR}
 
     def reading(tag: str) -> tuple[float, float]:
-        effect, se = together(win[tag], share[tag]) if tag in share else win[tag]
+        if tag in finish:
+            effect, se = together(win[tag], finish[tag], WIN_PER_FINISH, FINISH_GAP_PP,
+                                  finish_corr.get(tag, 0.0))
+        elif tag in share:
+            effect, se = together(win[tag], share[tag])
+        else:
+            effect, se = win[tag]
         return effect - (CHARGE_PP_PER_PCT * cost[tag][0] if tag in charged else 0.0), se
 
     def z(tag: str) -> float | None:
@@ -186,11 +356,18 @@ def decide(prior: set[str], proposed: set[str], reports: Iterable[dict], familie
 
     family = {tag: members for members in families for tag in members}
 
+    def sibling_se(a: str, b: str, se_a: float, se_b: float) -> float:
+        rho = sibling_corr.get(tuple(sorted((a, b))), 0.0)
+        return math.sqrt(se_a ** 2 + se_b ** 2 - 2.0 * rho * se_a * se_b)
+
     def outdone(tag: str) -> bool:
         """A sibling that ships also clears, and `tag` is not resolved better."""
         effect, se = reading(tag)
-        return any(clears(sibling) and effect - reading(sibling)[0] < Z_BAR * math.hypot(se, reading(sibling)[1])
-                   for sibling in set(family.get(tag, ())) & prior)
+        return any(
+            clears(sibling)
+            and effect - reading(sibling)[0] < SIBLING_Z_BAR * sibling_se(tag, sibling, se, reading(sibling)[1])
+            for sibling in set(family.get(tag, ())) & prior
+        )
 
     arrivals, held_star = set(), set()
     for tag in proposed - prior:

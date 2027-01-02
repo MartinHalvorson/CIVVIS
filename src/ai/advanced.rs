@@ -115,6 +115,8 @@ mod production_first_crews_repair_and_synergize;
 mod production_values;
 mod reads_the_line_up;
 mod regional_production_commitments;
+/// `runaway-rival-denial`: see `advanced/runaway_rival_denial.rs`.
+mod runaway_rival_denial;
 #[cfg(test)]
 mod siege_never_displaces_field_defenders_tests;
 
@@ -4873,6 +4875,11 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// SiegeTheDay's own plan, set by [`AdvancedAi::conquer_to_the_end`] and by no
+    /// gene: conquest to the last turn, and no friendship or alliance with a rival
+    /// it may want to attack before that ends. See
+    /// `advanced/friendship_waits_for_the_war.rs`.
+    conquers_to_the_end: bool,
     /// `culture-theaters-lead-the-campuses`: a planning Culture seat's Theater
     /// Squares wait for no Campus. See `AdvancedAi::theaters_go_ahead` in
     /// `advanced/culture_theater_first.rs`. Off by default.
@@ -7598,6 +7605,14 @@ pub struct AdvancedAi {
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     near_home_walk_keeps_out_of_reach: bool,
     // ---- append: p-r ------------------------------------------------
+    /// `runaway-rival-denial`: 10-turn rolling Tourism-gap slope clock,
+    /// diplomatic/Open-Borders/luxury embargo, emergency Culture building Gold
+    /// defense, and travel-aware Spaceport Spy prepositioning. See
+    /// `advanced/runaway_rival_denial.rs`. Off by default.
+    runaway_rival_denial: bool,
+    /// Per-rival rolling 10-turn public Tourism-gap history for
+    /// `runaway-rival-denial`.
+    runaway_rival_trends: RefCell<runaway_rival_denial::RunawayTrends>,
     /// Opt-in `production-first-crews-repair-and-synergize`. Off by default;
     /// see `advanced/production_first_crews_repair_and_synergize.rs`.
     production_first_crews_repair_and_synergize: bool,
@@ -8204,10 +8219,6 @@ pub struct AdvancedAi {
     /// gene: peace, then a war for cities, then a sprint to the count. See
     /// `advanced/runs_up_the_score.rs`.
     plays_for_points: bool,
-    /// SiegeTheDay's own plan, set by [`AdvancedAi::plan_wars_around_pacts`] and by
-    /// no gene: no friendship or alliance that outlasts the peace it wants. See
-    /// `advanced/friendship_waits_for_the_war.rs`.
-    plans_wars_around_pacts: bool,
     /// That plan's war is on: the seat plays the Domination army for the points
     /// its captures add.
     points_war_is_on: bool,
@@ -12095,6 +12106,8 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            runaway_rival_denial: false,
+            runaway_rival_trends: RefCell::default(),
             production_first_crews_repair_and_synergize: false,
             rival_guards_no_faith: false,
             racer_names_the_likely_winner: false,
@@ -16694,6 +16707,7 @@ impl AdvancedAi {
         // while a city of ours is threatened or bleeding. `stock` comes back
         // unchanged while the gene is off. See `advanced/gold_and_cards.rs`.
         let reserve = self.reserve_for_the_threatened_city(g, pid, plan, reserve);
+        let bought_culture_defense = self.runaway_rival_culture_defense_purchase(g, pid, plan);
         // `culture-gold-buys-the-shrines`: a wanted Shrine or Temple keeps its
         // price from the discretionary purchases below. See
         // `advanced/culture_faith_sources.rs`.
@@ -16734,7 +16748,8 @@ impl AdvancedAi {
             1
         };
         let bought_horse_pasture = self.native_duel_keshig_pasture_purchase(g, pid, plan, reserve);
-        let mut purchased = bought_out_an_outpost
+        let mut purchased = bought_culture_defense
+            || bought_out_an_outpost
             || bought_chokepoint_pass
             || bought_a_first_asset
             || bought_horse_pasture;
@@ -25838,6 +25853,7 @@ impl AdvancedAi {
         // turn number or the acting civilization.
         self.journal().begin_turn(g.turn, pid);
         self.release_disabled_target(g);
+        self.observe_runaway_rivals(g, pid);
         self.choose_early_victory(g, pid);
         // `unchosen-war-takes-the-first-peace`: who began each war, read from
         // the board as the frame opens and from the frame's own declarations
