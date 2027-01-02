@@ -105,6 +105,7 @@ def own_ai(version: str = "") -> dict[str, str]:
         MANIFEST: source(MANIFEST),
         "CivvisSetup.sql": source("CivvisSetup.sql") + "\n" + source("CivvisBonusOptions.sql"),
         "CivvisPriorities.sql": priorities.sql(),
+        "CivvisAdjacencies.sql": source("CivvisAdjacencies.sql"),
         "CivvisVotes.sql": source("CivvisVotes.sql"),
         "CivvisVotesXP2.sql": source("CivvisVotesXP2.sql"),
         "CivvisRivals.lua": game,
@@ -274,7 +275,7 @@ _TRIAL_NAMES = ((re.compile(r"\bCIVVIS_(?!LINEUP\b|OPEN_BOOK\b|SHOW_STRATEGIES\b
                 (re.compile(r"\bCivvisSoloPlans\b"), "CivvisTrialEnginePlans"),
                 (re.compile(r"\bCivvisSoloOpen\b"), "CivvisTrialEngineOpen"),
                 (re.compile(r"\bCivvisAiFix(?=Only\b|Build\b|Rest\b)"), "CivvisAiFixTrial"),
-                (re.compile(r"\bCivvis(?=Rivals|Report|Priorities|Votes)"), "CivvisTrial"))
+                (re.compile(r"\bCivvis(?=Rivals|Report|Priorities|Adjacencies|Votes)"), "CivvisTrial"))
 
 
 def trial_names(text: str) -> str:
