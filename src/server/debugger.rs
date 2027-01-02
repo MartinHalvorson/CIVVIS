@@ -48,9 +48,9 @@
 //!   ends (`Seer`). The copy keeps none of the turns it plays, so the whole
 //!   of a game's future costs one world and not a mark a turn.
 //!
-//! A mark is a clone of the game. The game shares what a turn did not change
-//! with its clones, so a mark costs what its turn changed rather than the
-//! world. That is still megabytes (`ROOMY_MARKS` has the measurement), so
+//! A mark is a copy of the game ([`KeptGame`]). It shares what a turn did not
+//! change with the game and the mark before it, so a mark costs what its turn
+//! changed rather than the world. That is still megabytes (`ROOMY_MARKS` has the measurement), so
 //! every turn keeps its mark only for as long as there is room
 //! (`ROOMY_MARKS`, and in a browser tab the memory line, because a tab's
 //! memory only grows). When room runs out the oldest turns are thinned first
@@ -72,8 +72,9 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 
 use super::Session;
+use crate::actionlog::ActionLog;
 use crate::ai::Ai;
-use crate::game::{Action, BlackSwan, BlackSwanKind, Event, Game};
+use crate::game::{Action, BlackSwan, BlackSwanKind, Chronicle, Event, Game, KeptGame};
 use crate::shared_sort::SharedSort;
 
 /// The newest marks are kept one a turn when older ones have to go, for as
@@ -281,11 +282,8 @@ impl Condition {
 
 /// The id of the last nuclear strike on a world's record, which changes on
 /// the turn a device goes off.
-fn last_strike(game: &Game) -> Option<u32> {
-    game.chronicle
-        .nuclear_strikes
-        .last()
-        .map(|strike| strike.id)
+fn last_strike(chronicle: &Chronicle) -> Option<u32> {
+    chronicle.nuclear_strikes.last().map(|strike| strike.id)
 }
 
 /// A reading as a number, when it is something that can be held to a line.
@@ -456,9 +454,9 @@ impl Breakpoints {
 
     /// A nuclear device went off between two worlds of the line, when the
     /// nuclear breakpoint is set.
-    fn detonated(&self, before: &Game, after: &Game) -> Option<Value> {
+    fn detonated(&self, turn: u32, before: &Chronicle, after: &Chronicle) -> Option<Value> {
         (self.nuclear && last_strike(after) != last_strike(before))
-            .then(|| json!({"kind": "nuclear", "turn": after.turn}))
+            .then(|| json!({"kind": "nuclear", "turn": turn}))
     }
 
     /// The first condition a freshly played turn made true: one that holds
@@ -515,9 +513,9 @@ impl Breakpoints {
     }
 
     /// The first thing in a freshly played turn that a breakpoint names.
-    fn hit(&self, game: &Game, fresh: &[Event]) -> Option<Value> {
-        if self.turns.contains(&game.turn) {
-            return Some(json!({"kind": "turn", "turn": game.turn}));
+    fn hit(&self, turn: u32, fresh: &[Event]) -> Option<Value> {
+        if self.turns.contains(&turn) {
+            return Some(json!({"kind": "turn", "turn": turn}));
         }
         fresh
             .iter()
@@ -544,7 +542,7 @@ impl Breakpoints {
 }
 
 /// Marks a timeline holds before the oldest are thinned. A mark costs what
-/// its turn changed, which was 1.3 MB early and 2.8 MB by turn 130 in a
+/// its turn changed, which was 0.7 MB early and 1.9 MB by turn 117 in a
 /// six-seat game when this was measured, so this many is about the ceiling of
 /// what a long game should be allowed to keep.
 const ROOMY_MARKS: usize = 480;
@@ -579,8 +577,8 @@ pub(super) fn memory_in_use() -> Option<usize> {
 }
 
 /// Whether one of two worlds was played on from the other.
-fn on_one_line(a: &Game, b: &Game) -> bool {
-    a.log.continues(&b.log) || b.log.continues(&a.log)
+fn on_one_line(a: &ActionLog, b: &ActionLog) -> bool {
+    a.continues(b) || b.continues(a)
 }
 
 /// A running FNV-1a of what is written to it.
@@ -622,7 +620,7 @@ fn world_print(game: &Game, earlier: Option<&Mark>) -> u64 {
     print_on(
         game,
         earlier
-            .filter(|mark| game.log.continues(&mark.game.log))
+            .filter(|mark| game.log.continues(mark.game.log()))
             .map(|mark| (mark.world, mark.actions)),
     )
 }
@@ -662,7 +660,7 @@ struct Mark {
     /// How long the action log was. Everything past it in the live game is
     /// what the seat has done with the turn since.
     actions: usize,
-    game: Game,
+    game: KeptGame,
     /// The Civ AI whose play opened this turn, by its id: it held the seat
     /// for the turn before. `None` for a turn the person ended by hand, and
     /// for the turn a timeline begins on.
@@ -1170,7 +1168,7 @@ impl Timeline {
         self.marks.push(Mark {
             turn: game.turn,
             actions: game.log.len(),
-            game: game.clone(),
+            game: KeptGame::of(game, self.marks.last().map(|mark| &mark.game)),
             by: None,
             whole: false,
             minds: None,
@@ -1285,8 +1283,8 @@ impl Timeline {
         marks
             .iter()
             .map(|mark| {
-                let dawn = era != Some(mark.game.world_era);
-                era = Some(mark.game.world_era);
+                let dawn = era != Some(mark.game.world_era());
+                era = Some(mark.game.world_era());
                 dawn
             })
             .collect()
@@ -1305,7 +1303,7 @@ impl Timeline {
         let acted = self.acted(game);
         let top = self
             .mark(game.turn)
-            .filter(|mark| game.log.continues(&mark.game.log))
+            .filter(|mark| game.log.continues(mark.game.log()))
             .cloned();
         self.save_ids += 1;
         self.saves.push(SavePoint {
@@ -1345,9 +1343,9 @@ impl Timeline {
         for mark in marks {
             if eras
                 .last()
-                .is_none_or(|(era, _)| *era != mark.game.world_era)
+                .is_none_or(|(era, _)| *era != mark.game.world_era())
             {
-                eras.push((mark.game.world_era, mark.turn));
+                eras.push((mark.game.world_era(), mark.turn));
             }
         }
         eras
@@ -1429,7 +1427,7 @@ impl Timeline {
             // read off the open turn's world, where one that is still to
             // come is not going on yet.
             "swans": line.last().map_or_else(Vec::new, |mark| {
-                mark.game.black_swans.iter().map(|swan| {
+                mark.game.black_swans().iter().map(|swan| {
                     let mut told = swan.json(game.turn);
                     told["ongoing"] = json!(game.black_swans.iter().any(|now| {
                         now.turn == swan.turn && now.seed == swan.seed && now.kind == swan.kind
@@ -1528,7 +1526,7 @@ impl Session {
         let game = &self.game;
         game.current == 0
             && self.debugger.mark(game.turn).is_some_and(|mark| {
-                mark.actions == game.log.len() && game.log.continues(&mark.game.log)
+                mark.actions == game.log.len() && game.log.continues(mark.game.log())
             })
     }
 
@@ -1757,7 +1755,7 @@ impl Session {
         let Some(mark) = line.iter().rev().find(|mark| mark.turn <= turn) else {
             return Err(format!("turn {turn} is before this timeline begins"));
         };
-        let (reached, game, minds) = (mark.turn, mark.game.clone(), mark.minds.clone());
+        let (reached, game, minds) = (mark.turn, mark.game.game(), mark.minds.clone());
         self.debug_put(game, minds);
         Ok(reached)
     }
@@ -1854,31 +1852,36 @@ impl Session {
         let mut reached = at;
         let mut stopped = None;
         for next in at + 1..=last {
-            let (before, mark) = (&marks[reached].game, &marks[next]);
+            let (before, mark) = (&marks[reached], &marks[next]);
             if until.is_some_and(|until| mark.turn > until) {
                 break;
             }
-            let game = &mark.game;
+            let (turn, game) = (mark.turn, &mark.game);
+            let (told, now) = (before.game.chronicle(), game.chronicle());
             let fresh = fresh_events(
-                before.chronicle.events.len(),
-                before.chronicle.events.last(),
+                told.events.len(),
+                told.events.last(),
                 before.turn,
-                &game.chronicle.events,
+                &now.events,
             );
-            stopped = if game.is_finished() || !game.players[0].alive {
-                Some(json!({"kind": "end", "turn": game.turn}))
+            stopped = if game.over_for_the_first_seat() {
+                Some(json!({"kind": "end", "turn": turn}))
             } else {
                 breakpoints
-                    .hit(game, fresh)
+                    .hit(turn, fresh)
                     .or_else(|| {
-                        ((era || breakpoints.eras) && game.world_era != before.world_era).then(
-                            || json!({"kind": "era", "turn": game.turn, "era": game.world_era}),
-                        )
+                        let begun = game.world_era();
+                        ((era || breakpoints.eras) && begun != before.game.world_era())
+                            .then(|| json!({"kind": "era", "turn": turn, "era": begun}))
                     })
-                    .or_else(|| breakpoints.detonated(before, game))
+                    .or_else(|| breakpoints.detonated(turn, told, now))
                     .or_else(|| {
-                        let after = readings(game, &breakpoints.conditions);
-                        let hit = breakpoints.crossed(game.turn, &read, &after);
+                        // Only a condition asks about the world itself.
+                        if breakpoints.conditions.is_empty() {
+                            return None;
+                        }
+                        let after = readings(&game.game(), &breakpoints.conditions);
+                        let hit = breakpoints.crossed(turn, &read, &after);
                         read = after;
                         hit
                     })
@@ -1892,7 +1895,7 @@ impl Session {
             return turn;
         }
         let mark = &marks[reached];
-        let (to, game, minds) = (mark.turn, mark.game.clone(), mark.minds.clone());
+        let (to, game, minds) = (mark.turn, mark.game.game(), mark.minds.clone());
         self.debug_put(game, minds);
         self.debugger.stopped = stopped;
         to
@@ -1926,11 +1929,9 @@ impl Session {
         };
         let (game, top, minds) = (save.game.clone(), save.top.clone(), save.minds.clone());
         let left = &self.game;
-        let kept = self
-            .debugger
-            .saves
-            .iter()
-            .any(|save| save.game.log.len() == left.log.len() && on_one_line(&save.game, left));
+        let kept = self.debugger.saves.iter().any(|save| {
+            save.game.log.len() == left.log.len() && on_one_line(&save.game.log, &left.log)
+        });
         if !kept {
             // With no room for it the world left is simply not kept.
             if self.debugger.keep(WHERE_YOU_WERE, &self.game, true).is_ok() {
@@ -1939,7 +1940,7 @@ impl Session {
         }
         self.debugger
             .marks
-            .retain(|mark| on_one_line(&mark.game, &game));
+            .retain(|mark| on_one_line(mark.game.log(), &game.log));
         if let Some(top) = top.filter(|top| self.debugger.mark(top.turn).is_none()) {
             let at = self
                 .debugger
@@ -1972,7 +1973,7 @@ impl Session {
         if done.is_empty() {
             return Err("nothing has been done this turn".to_string());
         }
-        let (mut game, minds) = (mark.game.clone(), mark.minds.clone());
+        let (mut game, minds) = (mark.game.game(), mark.minds.clone());
         for (seat, action) in &done[..done.len() - 1] {
             game.apply(*seat, action)
                 .map_err(|error| format!("the turn could not be replayed: {error}"))?;
@@ -1997,7 +1998,7 @@ impl Session {
             .unwrap_or_else(|| readings(&self.game, &self.debugger.breakpoints.conditions));
         let mut read_after = None;
         let era_before = self.game.world_era;
-        let struck_before = last_strike(&self.game);
+        let struck_before = last_strike(&self.game.chronicle);
         // In the middle of a round the next whole thing to play is the rest
         // of it: the rivals finish, and the turn that opens is the person's.
         let played = if self.debug_mid_round() {
@@ -2023,7 +2024,7 @@ impl Session {
         } else {
             self.debugger
                 .breakpoints
-                .hit(&self.game, fresh)
+                .hit(self.game.turn, fresh)
                 .or_else(|| {
                     // The turn that opened is the first of a new world era.
                     (self.debugger.breakpoints.eras && self.game.world_era != era_before).then(
@@ -2033,7 +2034,7 @@ impl Session {
                 .or_else(|| {
                     // A nuclear device went off in the turn played.
                     (self.debugger.breakpoints.nuclear
-                        && last_strike(&self.game) != struck_before)
+                        && last_strike(&self.game.chronicle) != struck_before)
                         .then(|| json!({"kind": "nuclear", "turn": self.game.turn}))
                 })
                 .or_else(|| {
@@ -2174,7 +2175,7 @@ impl Session {
         // Home: the open turn's own mark where it is still kept, and the
         // world it held where the marks ahead have thinned it away.
         let home = self.debugger.mark(here).cloned().unwrap_or(home);
-        self.debug_put(home.game, home.minds);
+        self.debug_put(home.game.game(), home.minds);
         self.debugger.scouts = scouts;
         // Why the play ahead stopped is not why the open turn would.
         self.debugger.stopped = None;
@@ -2249,10 +2250,9 @@ impl Session {
                 let minds = kept
                     .map(|kept| kept.minds.clone())
                     .or_else(|| mark.minds.clone().filter(|_| !self.debugger.forgetful));
-                let game = kept
-                    .and_then(|kept| kept.ended.as_deref())
-                    .unwrap_or(&mark.game);
-                (game.clone(), minds, mark.world, mark.actions, None)
+                let ended = kept.and_then(|kept| kept.ended.as_deref());
+                let game = ended.map_or_else(|| mark.game.game(), Game::clone);
+                (game, minds, mark.world, mark.actions, None)
             }
             None => {
                 let Some(mark) = self.debugger.mark(here) else {
@@ -2312,7 +2312,7 @@ impl Session {
         let eras: Vec<(u32, usize)> = self
             .debug_line()
             .iter()
-            .map(|mark| (mark.turn, mark.game.world_era))
+            .map(|mark| (mark.turn, mark.game.world_era()))
             .collect();
         seer.gather(|turn| {
             eras.iter()
