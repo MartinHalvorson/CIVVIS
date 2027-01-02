@@ -864,7 +864,7 @@ impl Game {
             "people": player.great_people.len(),
             "religion": player.religion.is_some(),
             "themed": self.themed_buildings(pid),
-            "concerts": [
+            "concerts": Vec::from([
                 "trial_concerts", "trial_concert_tourism", "trial_concert_venue",
                 "trial_concert_drawn", "trial_concert_broke_up", "trial_concert_at_war",
                 "trial_concert_played_at:1", "trial_concert_played_at:2",
@@ -872,13 +872,15 @@ impl Game {
                 "trial_concert_played_at:5", "trial_concert_played_at:6",
                 "trial_concert_band_level:1", "trial_concert_band_level:2",
                 "trial_concert_band_level:3", "trial_concert_band_level:4",
-            ]
-            .map(|key| player.counters.get(key).copied().unwrap_or(0)),
+            ])
+            .into_iter()
+            .map(|key| player.counters.get(key).copied().unwrap_or(0))
+            .collect::<Vec<i64>>(),
             "band_sales": self
                 .units
                 .values()
                 .filter(|unit| unit.owner == pid && unit.kind == "rock_band")
-                .map(|unit| [i64::from(unit.level), i64::from(unit.album_sales)])
+                .map(|unit| [i64::from(unit.level), unit.album_sales])
                 .collect::<Vec<_>>(),
             "wildcards": self.gov_slots(pid).wildcard,
             "government": player.government.clone(),
