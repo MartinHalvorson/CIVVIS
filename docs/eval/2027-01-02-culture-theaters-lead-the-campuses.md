@@ -113,6 +113,32 @@ both arms, is a Diplomatic one at about turn 152 and none is a Culture win: it e
 to 15 visitors and 4.5 cities. The rule is a gain where the seat is in the Culture race,
 which these rivals do not let it be.
 
+## At a table of ten the rule stands aside
+
+Series 5 plays ten players under league rules, five CIVVIS seats on Prince against five
+RHAI seats on Emperor. A Culture seat plays for Science there until Online turn 60 and for
+Culture from then on (`docs/eval/2027-01-01-culture-at-a-table-of-ten.md`). The live
+Culture list was played at that table with the rule and without it, on one build and the
+same maps. The decision was fixed before a game of it: fewer CIVVIS wins with the rule over
+the three blocks, and it is off at such a table.
+
+| Maps | The seat's wins, without / with | CIVVIS wins, without / with |
+|---|---:|---:|
+| 120 from seed 7590000 | 11 / 8 | 63 / 56 |
+| 120 from seed 7800720 | 13 / 12 | 67 / 61 |
+| 120 from seed 7800840 | 10 / 9 | 56 / 59 |
+| **All 360** | **34 / 29** | **186 / 176** |
+
+Map by map 24 were gained and 34 lost (sign test 0.24), so **harm is not proven**; there is
+only no sign of a gain, and the decision fixed beforehand turns it off. With the rule the
+seat has more Culture (+8) and Tourism (+9) at turn 100 and less Science (-7 of 93) and
+Production (-10 of 339). By turn 125 the Tourism is level and it still lacks 10 Science and
+20 Production. RHAI won 111 of the maps by Science for 108 and 73 by Culture for 66.
+
+`AdvancedAi::theaters_go_ahead` therefore keeps version two's gate where
+`AdvancedAi::culture_waits_here` holds: a table of eight or more under league rules, without
+Barbarians, whose rivals hold a bonus. Every other table keeps the rule.
+
 ## What is still open
 
 - **Sieges: answered on 2027-01-02.** The board of the Prince and King tests

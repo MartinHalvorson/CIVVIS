@@ -150,6 +150,9 @@ class TestProfilesAndCliArgs(unittest.TestCase):
                 "deity-no-diplo",
                 "deity-no-diplo-religion",
                 "deity-duel-domination",
+                "cpl-stressor-viable",
+                "cpl-stressor-science",
+                "cpl-stressor-whole",
             },
         )
         rhai = dgs.PROFILES["rhai-5-live"]
@@ -202,6 +205,55 @@ class TestProfilesAndCliArgs(unittest.TestCase):
         self.assertIn("domination,score", duel.gene_screen_args)
         self.assertIn("--players", duel.gene_screen_args)
         self.assertIn("2", duel.gene_screen_args)
+
+        self.assertEqual(
+            dgs.CPL_STRESSOR_BASE_ARGS,
+            (
+                "--table-mix", "cpl:100",
+                "--cpl-unstack",
+                "--cpl-refuse", "both",
+                "--cpl-seconds-per-order", "3",
+                "--cpl-raiders", "2",
+                "--cpl-ffa", "6",
+                "--turns", "250",
+            ),
+        )
+        expected_cpl_metrics = (
+            "finish_pp",
+            "game_elo",
+            "win_pp",
+            "turn_margin",
+            "score_ratio",
+        )
+        self.assertEqual(dgs.CPL_STRESSOR_PRIMARY_METRICS, expected_cpl_metrics)
+
+        cpl_viable = dgs.PROFILES["cpl-stressor-viable"]
+        cpl_science = dgs.PROFILES["cpl-stressor-science"]
+        cpl_whole = dgs.PROFILES["cpl-stressor-whole"]
+        for name, prof, expected_args in (
+            (
+                "cpl-stressor-viable",
+                cpl_viable,
+                (*dgs.CPL_STRESSOR_BASE_ARGS, "--target-mix", "science,culture,domination,production,civvis"),
+            ),
+            (
+                "cpl-stressor-science",
+                cpl_science,
+                (*dgs.CPL_STRESSOR_BASE_ARGS, "--target-mix", "science"),
+            ),
+            (
+                "cpl-stressor-whole",
+                cpl_whole,
+                dgs.CPL_STRESSOR_BASE_ARGS,
+            ),
+        ):
+            self.assertEqual(prof.name, name)
+            self.assertEqual(prof.gene_screen_args, expected_args)
+            self.assertEqual(prof.primary_metrics, expected_cpl_metrics)
+            self.assertEqual(prof.default_turns, 250)
+            self.assertIsNone(prof.live_reference)
+            self.assertTrue(prof.description)
+            self.assertTrue(prof.reference_note)
 
     def test_profile_cli_overrides_do_not_mutate_profile(self) -> None:
         prof = dgs.PROFILES["rhai-5-live"]
@@ -1730,6 +1782,489 @@ class TestPairedConcordanceAndFoldoverSpillover(unittest.TestCase):
             self.assertEqual(fs_fam4["n_candidates"], 5)
             self.assertEqual(fs_fam4["n_factors"], 4)
             self.assertTrue(fs_fam4["flagged"])
+
+
+class TestMultiSeatMixedBoardAndCplStressorProfiles(unittest.TestCase):
+    def _make_cpl_ten_seat_rows(
+        self,
+        seed: int,
+        *,
+        seat_a: tuple[int, bool, bool, int, float | None, str],
+        seat_b: tuple[int, bool, bool, int, float | None, str],
+        turn: int = 200,
+        victory: str = "science",
+        rival_win_seat: int | None = None,
+        rival_victory: str = "science",
+        seat_a_trace: list[dict] | None = None,
+        seat_b_trace: list[dict] | None = None,
+        reverse_measured_order: bool = False,
+    ) -> list[dict]:
+        """Build a 10-major CPL stressor board (8 `rival` chairs + 2 `game` measured seats)."""
+        idx_a, win_a, alive_a, score_a, finish_a, genome_a = seat_a
+        idx_b, win_b, alive_b, score_b, finish_b, genome_b = seat_b
+        rival_indices = [i for i in range(10) if i not in (idx_a, idx_b)]
+        rival_scores = {idx: 100 * (pos + 1) for pos, idx in enumerate(rival_indices)}
+        total_score = max(1, score_a + score_b + sum(rival_scores.values()))
+
+        rows: list[dict] = []
+        for idx in rival_indices:
+            r_win = rival_win_seat == idx
+            r_score = 900 if r_win else rival_scores[idx]
+            rows.append(
+                {
+                    "kind": "rival",
+                    "seed": seed,
+                    "arm": 0,
+                    "seat": idx,
+                    "genome": "",
+                    "win": r_win,
+                    "victory": rival_victory if r_win else victory,
+                    "turn": turn,
+                    "score": r_score,
+                    "score_share": r_score / total_score,
+                    "alive": True,
+                }
+            )
+
+        def build_measured(
+            idx: int,
+            m_win: bool,
+            m_alive: bool,
+            m_score: int,
+            m_finish: float | None,
+            m_genome: str,
+            m_trace: list[dict] | None,
+        ) -> dict:
+            if m_trace is None:
+                m_trace = [
+                    {"turn": 80, "alive": True, "production": 60.0, "cities": 5},
+                    {
+                        "turn": 100,
+                        "alive": m_alive,
+                        "production": 120.0 if m_alive else 0.0,
+                        "cities": 6 if m_alive else 0,
+                    },
+                ]
+            row: dict = {
+                "kind": "game",
+                "seed": seed,
+                "arm": 0,
+                "seat": idx,
+                "genome": m_genome,
+                "win": m_win,
+                "victory": victory,
+                "turn": turn,
+                "score": m_score,
+                "score_share": m_score / total_score,
+                "alive": m_alive,
+                "cities_lost": 0 if m_alive else 3,
+                "cities_taken": 1 if m_win else 0,
+                "units_killed": 24,
+                "units_lost": 8,
+                "capital_held": m_alive,
+                "trace": m_trace,
+            }
+            if m_finish is not None:
+                row["finish"] = m_finish
+            return row
+
+        measured_pair = [
+            build_measured(idx_a, win_a, alive_a, score_a, finish_a, genome_a, seat_a_trace),
+            build_measured(idx_b, win_b, alive_b, score_b, finish_b, genome_b, seat_b_trace),
+        ]
+        if reverse_measured_order:
+            measured_pair.reverse()
+        rows.extend(measured_pair)
+        return rows
+
+    def test_extract_game_records_mixed_board_sees_all_nine_other_seats(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            hdr = _make_header(["g1", "g2"], turns=250)
+            # Seed 500: measured seat 8 wins Science at t190 (score 950); co-measured seat 9 loses (score 850).
+            # The 8 CPL rival chairs have scores 100..800 and win=False.
+            rows_500 = self._make_cpl_ten_seat_rows(
+                500,
+                seat_a=(8, True, True, 950, None, "10"),
+                seat_b=(9, False, True, 850, None, "10"),
+                turn=190,
+                victory="science",
+            )
+            # Seed 501: CPL chair 3 wins Culture at t205 (score 900); co-measured seat 9 outscores all chairs (1000)
+            # while measured seat 8 is eliminated at t90 (score 400). Emit seat 9 before seat 8 in JSONL.
+            rows_501 = self._make_cpl_ten_seat_rows(
+                501,
+                seat_a=(8, False, False, 400, None, "10"),
+                seat_b=(9, False, True, 1000, None, "01"),
+                turn=205,
+                victory="culture",
+                rival_win_seat=3,
+                rival_victory="culture",
+                seat_a_trace=[
+                    {"turn": 80, "alive": True, "production": 45.0, "cities": 4},
+                    {"turn": 90, "alive": False, "production": 0.0, "cities": 0},
+                    {"turn": 100, "alive": False, "production": 0.0, "cities": 0},
+                ],
+                reverse_measured_order=True,
+            )
+            path = _write_jsonl(root / "cpl.jsonl", hdr, rows_500 + rows_501)
+            _, records = dgs.extract_game_records(path)
+            self.assertEqual(len(records), 4)
+
+            by_key = {(r.seed, r.seat): r for r in records}
+            r500_8 = by_key[(500, 8)]
+            r500_9 = by_key[(500, 9)]
+            # Seat 8's highest opponent score is co-measured seat 9 (850), not CPL chair 7 (800).
+            self.assertAlmostEqual(r500_8.metrics["score_ratio"], 950.0 / 850.0)
+            self.assertIsNone(r500_8.rival_victory)
+            self.assertIsNone(r500_8.rival_win_turn)
+            self.assertAlmostEqual(r500_8.metrics["finish_pp"], 100.0)
+            self.assertAlmostEqual(r500_8.metrics["turn_margin"], 60.0)
+
+            # Seat 9 sees co-measured seat 8 as the rival winner (Science at t190, score 950) and finishes ahead of 8/9 opponents.
+            self.assertAlmostEqual(r500_9.metrics["score_ratio"], 850.0 / 950.0)
+            self.assertEqual(r500_9.rival_victory, "science")
+            self.assertEqual(r500_9.rival_win_turn, 190)
+            self.assertAlmostEqual(r500_9.metrics["turn_margin"], -60.0)
+            self.assertAlmostEqual(r500_9.field["rival_science_turn"], 190.0)
+            self.assertAlmostEqual(r500_9.metrics["finish_pp"], 100.0 * (8.0 / 9.0))
+
+            r501_8 = by_key[(501, 8)]
+            r501_9 = by_key[(501, 9)]
+            # Seat 8 sees co-measured seat 9's score (1000) above winning CPL chair 3 (900).
+            self.assertAlmostEqual(r501_8.metrics["score_ratio"], 400.0 / 1000.0)
+            self.assertEqual(r501_8.rival_victory, "culture")
+            self.assertEqual(r501_8.rival_win_turn, 205)
+            # Seat 9 sees CPL chair 3's score (900) as highest among the other 9 seats.
+            self.assertAlmostEqual(r501_9.metrics["score_ratio"], 1000.0 / 900.0)
+
+            # Direct cluster_records_by_seed verification on single-seat vs out-of-order 2-seat seeds.
+            single_only = dgs.cluster_records_by_seed([r500_8])
+            self.assertIs(single_only[500], r500_8)
+            self.assertEqual(single_only[500].seats, ())
+
+            clustered = dgs.cluster_records_by_seed(records)
+            self.assertEqual(sorted(clustered), [500, 501])
+            c500 = clustered[500]
+            c501 = clustered[501]
+            self.assertEqual(c500.seat, -1)
+            self.assertEqual([s.seat for s in c500.seats], [8, 9])
+            self.assertTrue(c500.win)
+            self.assertTrue(c500.alive)
+            self.assertAlmostEqual(c500.metrics["win_pp"], 50.0)
+            self.assertAlmostEqual(
+                c500.metrics["finish_pp"],
+                0.5 * (r500_8.metrics["finish_pp"] + r500_9.metrics["finish_pp"]),
+            )
+            # Out-of-order input [seat 9, seat 8] on seed 501 sorts by seat [8, 9], taking first=seat 8 (genome "10").
+            self.assertEqual([s.seat for s in c501.seats], [8, 9])
+            self.assertEqual(c501.genome, "10")
+            self.assertFalse(c501.win)
+            self.assertTrue(c501.alive)
+            # Seat 8 died at t90 (no t100 alive sample -> no production_100 in field); seat 9 had production_100=120.0.
+            self.assertAlmostEqual(c501.field["alive_100"], 0.5)
+            self.assertAlmostEqual(c501.field["production_100"], 120.0)
+
+            # _record_changed boundary checks on multi-seat clusters.
+            c501_same = dgs.cluster_records_by_seed([r501_8, r501_9])[501]
+            self.assertIs(dgs._record_changed(c501, c501_same), False)
+
+            # Divergence on seat 9 alone (while seat 8 is identical) marks the cluster changed.
+            r501_9_alt = dgs.GameRecord(
+                **{**r501_9.__dict__, "metrics": {**r501_9.metrics, "score_ratio": 1.25}}
+            )
+            c501_seat9_changed = dgs.cluster_records_by_seed([r501_8, r501_9_alt])[501]
+            self.assertIs(dgs._record_changed(c501, c501_seat9_changed), True)
+
+            # Comparing a 2-seat cluster against a 1-seat record with matching averaged metrics still reports changed.
+            synthetic_single = dgs.GameRecord(**{**c501.__dict__, "seat": 8, "seats": ()})
+            self.assertIs(dgs._record_changed(c501, synthetic_single), True)
+            self.assertIs(dgs._record_changed(synthetic_single, c501), True)
+
+    def test_multi_seat_paired_bundle_foldover_and_block_drift_end_to_end(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ranking = _fixed_ranking(root)
+            prince_map = dgs.parse_prince_ranking(ranking)
+            hdr = _make_header(["settle-sooner", "g2", "g3", "g4"], turns=250)
+
+            base_rows: list[dict] = []
+            arm_rows: list[dict] = []
+            # 10 seeds (1000..1009), 2 measured seats (8 and 9) per seed = 20 measured seats per arm:
+            # - Seeds 1000..1002 (3 seeds): arm gains a win on seat 9 (seat 8 unchanged) -> +3 wins_gained
+            # - Seed 1003 (1 seed): baseline won on seat 8, arm wins on seat 9 (1 win vs 1 win -> tied win, changed pair!)
+            # - Seed 1004 (1 seed): baseline won on seat 9, arm loses both -> +1 wins_lost
+            # - Seed 1005 (1 seed): both lose, seat 8 unchanged, seat 9 improves finish/score -> changed pair, tied win
+            # - Seeds 1006..1009 (4 seeds): completely identical across both seats -> 4 unchanged pairs
+            for s in range(1000, 1010):
+                if s <= 1002:
+                    base_rows.extend(
+                        self._make_cpl_ten_seat_rows(
+                            s,
+                            seat_a=(8, False, False, 300, 0.2, "0"),
+                            seat_b=(9, False, True, 600, 0.6, "0"),
+                            turn=195,
+                            rival_win_seat=2,
+                        )
+                    )
+                    arm_rows.extend(
+                        self._make_cpl_ten_seat_rows(
+                            s,
+                            seat_a=(8, False, False, 300, 0.2, "1"),
+                            seat_b=(9, True, True, 980, 1.0, "1"),
+                            turn=180,
+                        )
+                    )
+                elif s == 1003:
+                    base_rows.extend(
+                        self._make_cpl_ten_seat_rows(
+                            s,
+                            seat_a=(8, True, True, 960, 1.0, "0"),
+                            seat_b=(9, False, True, 500, 0.5, "0"),
+                            turn=185,
+                        )
+                    )
+                    arm_rows.extend(
+                        self._make_cpl_ten_seat_rows(
+                            s,
+                            seat_a=(8, False, True, 500, 0.5, "1"),
+                            seat_b=(9, True, True, 960, 1.0, "1"),
+                            turn=185,
+                        )
+                    )
+                elif s == 1004:
+                    base_rows.extend(
+                        self._make_cpl_ten_seat_rows(
+                            s,
+                            seat_a=(8, False, True, 480, 0.4, "0"),
+                            seat_b=(9, True, True, 940, 1.0, "0"),
+                            turn=188,
+                        )
+                    )
+                    arm_rows.extend(
+                        self._make_cpl_ten_seat_rows(
+                            s,
+                            seat_a=(8, False, True, 480, 0.4, "1"),
+                            seat_b=(9, False, True, 620, 0.7, "1"),
+                            turn=196,
+                            rival_win_seat=2,
+                        )
+                    )
+                elif s == 1005:
+                    base_rows.extend(
+                        self._make_cpl_ten_seat_rows(
+                            s,
+                            seat_a=(8, False, True, 500, 0.5, "0"),
+                            seat_b=(9, False, True, 520, 0.5, "0"),
+                            turn=200,
+                            rival_win_seat=2,
+                        )
+                    )
+                    arm_rows.extend(
+                        self._make_cpl_ten_seat_rows(
+                            s,
+                            seat_a=(8, False, True, 500, 0.5, "1"),
+                            seat_b=(9, False, True, 760, 0.8, "1"),
+                            turn=200,
+                            rival_win_seat=2,
+                        )
+                    )
+                else:
+                    identical = self._make_cpl_ten_seat_rows(
+                        s,
+                        seat_a=(8, False, True, 510, 0.5, "0"),
+                        seat_b=(9, False, True, 540, 0.6, "0"),
+                        turn=200,
+                        rival_win_seat=2,
+                    )
+                    base_rows.extend(identical)
+                    arm_rows.extend(identical)
+
+            p_base = _write_jsonl(root / "cpl_base.jsonl", hdr, base_rows)
+            p_arm = _write_jsonl(root / "cpl_arm.jsonl", hdr, arm_rows)
+
+            for mode, tag in (("paired", "settle-sooner"), ("bundle", "+settle-sooner")):
+                manifest = {
+                    "profile": "cpl-stressor-viable",
+                    "mode": mode,
+                    "games": 10,
+                    "start_seed": 1000,
+                    "baseline_jsonl": str(p_base),
+                    "arms": [
+                        {
+                            "tag": tag,
+                            "jsonl": str(p_arm),
+                            "baseline_was_on": False,
+                            "replaced_siblings": [],
+                        }
+                    ],
+                }
+                rep = dgs.analyze_manifest(manifest, prince_map, bootstrap_samples=150)
+                res = rep["results"][0]
+                self.assertEqual(res["pairs"], 10)
+                self.assertEqual(res["changed_pairs"], 6)
+                self.assertAlmostEqual(res["active_share"], 0.60)
+                self.assertEqual((res["wins_gained"], res["wins_lost"], res["wins_tied"]), (3, 1, 6))
+                self.assertAlmostEqual(res["win_sign_p"], 0.625)
+
+                # Summaries reflect all 20 measured seats (2 seats x 10 seeds), preserving fractional per-seed wins & eliminations.
+                self.assertEqual(res["off_summary"]["games"], 20)
+                self.assertEqual(res["off_summary"]["wins"], 2)
+                self.assertEqual(res["off_summary"]["eliminations"], 3)
+                self.assertAlmostEqual(res["off_summary"]["means"]["win_pp"], 10.0)
+                self.assertEqual(res["on_summary"]["games"], 20)
+                self.assertEqual(res["on_summary"]["wins"], 4)
+                self.assertEqual(res["on_summary"]["eliminations"], 3)
+                self.assertAlmostEqual(res["on_summary"]["means"]["win_pp"], 20.0)
+                self.assertAlmostEqual(res["metrics"]["win_pp"]["mean_off"], 10.0)
+                self.assertAlmostEqual(res["metrics"]["win_pp"]["mean_on"], 20.0)
+                self.assertAlmostEqual(res["metrics"]["win_pp"]["delta"], 10.0)
+
+            # Multi-block confirmation & block-drift clustering check:
+            # Block 1 (seeds 101000..101009): every seed has 1 winning seat (finish 1.0) and 1 losing seat (finish 0.0)
+            # -> per-seed cluster win_pp is identically 50.0 (cluster variance 0.0, whereas raw seat variance is huge!).
+            b1_base_rows: list[dict] = []
+            for s in range(101000, 101010):
+                b1_base_rows.extend(
+                    self._make_cpl_ten_seat_rows(
+                        s,
+                        seat_a=(8, True, True, 970, 1.0, "0"),
+                        seat_b=(9, False, True, 200, 0.0, "0"),
+                        turn=182,
+                    )
+                )
+            p_b1_base = _write_jsonl(root / "cpl_b1_base.jsonl", hdr, b1_base_rows)
+            confirm_manifest = {
+                "profile": "cpl-stressor-viable",
+                "mode": "paired",
+                "games": 10,
+                "start_seed": 1000,
+                "confirm_blocks": 2,
+                "block_stride": 100000,
+                "confirm_runs": [
+                    {
+                        "block": 0,
+                        "start_seed": 1000,
+                        "games": 10,
+                        "baseline_jsonl": str(p_base),
+                        "arms": [{"tag": "settle-sooner", "jsonl": str(p_arm), "baseline_was_on": False, "replaced_siblings": []}],
+                    },
+                    {
+                        "block": 1,
+                        "start_seed": 101000,
+                        "games": 10,
+                        "baseline_jsonl": str(p_b1_base),
+                        "arms": [{"tag": "settle-sooner", "jsonl": str(p_b1_base), "baseline_was_on": False, "replaced_siblings": []}],
+                    },
+                ],
+            }
+            rep_confirm = dgs.analyze_manifest(confirm_manifest, prince_map, bootstrap_samples=100)
+            self.assertEqual([b["games"] for b in rep_confirm["block_baselines"]], [10, 10])
+            md_confirm = dgs.render_markdown(rep_confirm)
+            self.assertIn("(seeds `1000..1009`, n=20): win 10.0% (2/20)", md_confirm)
+            self.assertIn("(seeds `101000..101009`, n=20): win 50.0% (10/20)", md_confirm)
+            drifted_metrics = {d["metric"] for d in rep_confirm["butterfly_bias"]["baseline_block_drift"]}
+            self.assertIn("win_pp", drifted_metrics)
+
+            # Cluster-level Welch drift test where unclustered seat variance would mask a real cluster shift:
+            # Block A: 10 seeds, each [win_pp=100, win_pp=0] -> cluster mean 50.0, cluster variance 0.0 (seat SD ~51.3).
+            # Block B: 9 seeds [40, 40] + 1 seed [42, 42] -> cluster mean 40.2, cluster SE 0.2 -> cluster z=+49.0 >= 2.5,
+            # whereas unclustered seat SE is ~11.47 -> unclustered z=+0.85 < 2.5!
+            _, b1_recs = dgs.extract_game_records(p_b1_base)
+            synth_b: list[dgs.GameRecord] = []
+            for idx, s in enumerate(range(202000, 202010)):
+                val = 42.0 if idx == 9 else 40.0
+                for st in (8, 9):
+                    synth_b.append(
+                        dgs.GameRecord(
+                            seed=s,
+                            arm=0,
+                            seat=st,
+                            genome="0",
+                            win=False,
+                            alive=True,
+                            turn=200,
+                            turn_limit=250,
+                            victory="science",
+                            rival_victory="science",
+                            rival_win_turn=200,
+                            death_turn=None,
+                            metrics={k: val for k in dgs.ALL_METRIC_KEYS},
+                        )
+                    )
+            cluster_drifts = dgs._baseline_block_drift(
+                dgs.PROFILES["cpl-stressor-viable"],
+                [(0, b1_recs), (1, synth_b)],
+            )
+            self.assertIn("win_pp", {d["metric"] for d in cluster_drifts})
+
+            # Paired-random foldover & spillover on 2-seat CPL games (6/10 seeds diverged, several only on seat 9).
+            pr_manifest = {
+                "profile": "cpl-stressor-viable",
+                "mode": "paired-random",
+                "design": "orthogonal-hadamard-4",
+                "games": 10,
+                "start_seed": 1000,
+                "genes": ["settle-sooner", "g2", "g3", "g4"],
+                "baseline_tags": [],
+                "blocks": [
+                    {
+                        "block": 0,
+                        "start_seed": 1000,
+                        "games": 10,
+                        "genome_a": ["settle-sooner", "g2"],
+                        "genome_b": ["g3", "g4"],
+                        "jsonl_a": str(p_arm),
+                        "jsonl_b": str(p_base),
+                    }
+                ],
+            }
+            rep_pr = dgs.analyze_manifest(pr_manifest, prince_map, bootstrap_samples=100)
+            pr_by_tag = {r["tag"]: r for r in rep_pr["results"]}
+            self.assertEqual(pr_by_tag["settle-sooner"]["pairs"], 10)
+            self.assertAlmostEqual(pr_by_tag["settle-sooner"]["metrics"]["win_pp"]["delta"], 10.0)
+            self.assertEqual(pr_by_tag["settle-sooner"]["on_summary"]["games"], 20)
+            self.assertEqual(rep_pr["foldover_spillover"]["foldover_pairs"], 10)
+            self.assertEqual(rep_pr["foldover_spillover"]["foldover_diverged_pairs"], 6)
+
+    def test_cpl_stressor_profiles_cli_and_dry_run(self) -> None:
+        buf_prof = io.StringIO()
+        with contextlib.redirect_stdout(buf_prof):
+            self.assertEqual(dgs.main(["profiles"]), 0)
+        for name in ("cpl-stressor-viable", "cpl-stressor-science", "cpl-stressor-whole"):
+            self.assertIn(name, buf_prof.getvalue())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stub_bin = root / "gene_screen"
+            stub_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            stub_bin.chmod(0o755)
+            for profile_name, expected_mix in (
+                ("cpl-stressor-viable", "--target-mix science,culture,domination,production,civvis"),
+                ("cpl-stressor-science", "--target-mix science"),
+                ("cpl-stressor-whole", None),
+            ):
+                with self.subTest(profile=profile_name):
+                    buf = io.StringIO()
+                    with contextlib.redirect_stdout(buf):
+                        rc = dgs.main([
+                            "run",
+                            "--profile", profile_name,
+                            "--mode", "paired",
+                            "--genes", "settle-sooner",
+                            "--games", "8",
+                            "--binary", str(stub_bin),
+                            "--dry-run",
+                        ])
+                    self.assertEqual(rc, 0)
+                    out = buf.getvalue()
+                    self.assertIn(f"DRY RUN: profile={profile_name} mode=paired (2 command(s))", out)
+                    self.assertIn("--table-mix cpl:100 --cpl-unstack --cpl-refuse both --cpl-seconds-per-order 3 --cpl-raiders 2 --cpl-ffa 6 --turns 250", out)
+                    self.assertIn("--deployment-genome --live-genome", out)
+                    if expected_mix is not None:
+                        self.assertIn(expected_mix, out)
+                    else:
+                        self.assertNotIn("--target-mix", out)
 
 
 if __name__ == "__main__":

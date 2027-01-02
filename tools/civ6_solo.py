@@ -361,7 +361,8 @@ def _needs_helper(item: Path) -> bool:
                 if old:
                     expected.discard("fair4")
                 actual = levels.get(criterion, set())
-                if actual.intersection((*rivals.BONUS_LEVELS, "difficulty")) != expected:
+                matched = actual.intersection((*rivals.BONUS_LEVELS, "difficulty"))
+                if matched not in (expected, expected | {"difficulty"}):
                     raise ValueError(f"Incorrect difficulty choices for {name}")
             elif name == "CivvisVotes.sql":
                 if criterion not in rules:

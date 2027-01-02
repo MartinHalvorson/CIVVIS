@@ -106,9 +106,11 @@ local function tradeBanned(key)
     return v == true or v == 1
 end
 
--- What rival `id` pays rival `other` for one copy of the luxury `wish`, in Gold a turn, and the most it should: halfway, and three
--- quarters of the way, from the least the one would sell for to the most the other would pay, each by its own price. With `mine`
--- it gives a copy of that as well, and pays what evens the two gains out. Nil when there is too little in it for either.
+-- Outgoing luxury offers from rival `id` to rival `other`, priced solely from
+-- `id`'s own empire state and public partner stats (never reading `other`'s
+-- private city list). Spare-for-spare swaps open one-for-one when `id` gains;
+-- cash purchases bid halfway between a 2-GPT duplicate-luxury floor and `id`'s
+-- maximum willingness to pay, stepping up up to three quarters of that surplus.
 function fairTerms(id, other, wish, mine)
     if tradeBanned("DIPLOMATIC_DEAL") or tradeBanned("NO_TRADING_LUXURIES") then return nil end
     local function copy(index)
@@ -118,15 +120,20 @@ function fairTerms(id, other, wish, mine)
     end
     local want, give = copy(wish), mine and copy(mine) or {}
     if not want or not give or not Players[id] or not Players[other] then return nil end
-    local ours, theirs = placeOf(id), placeOf(other)
-    local worth, cost = Price.net(ours, give, want, theirs), -Price.net(theirs, want, give, ours)
-    local gain, turnly = worth - cost, Price.net(ours, {}, {{type = "GOLD", amount = 1, duration = 30}}, theirs)
-    -- Each side should come away with 5 Gold, the least a deal has to bring (`Price.margin`).
-    if not (gain >= 10 and gain < math.huge and turnly and turnly > 0) then return nil end
-    local price = math.max(math.floor((worth + cost) / 2 / turnly + 0.5), 0)
-    -- A swap that leaves us less than a quarter of the gain, and the other has nothing to pay with, is not fair either.
-    if worth - price * turnly < gain / 4 then return nil end
-    return price, math.floor((cost + gain * 3 / 4) / turnly)
+    local selfPos = placeOf(id)
+    local publicPartner = {military = read(read(Players[other], "GetStats"), "GetMilitaryStrength", 0)}
+    local worth = Price.net(selfPos, give, want, publicPartner)
+    local turnly = Price.net(selfPos, {}, {{type = "GOLD", amount = 1, duration = 30}}, publicPartner)
+    if not (worth < math.huge and turnly and turnly > 0) then return nil end
+    if mine then
+        if worth < 5 then return nil end
+        return 0, 0
+    end
+    local floorCost = 2 * turnly
+    local gain = worth - floorCost
+    if gain < 10 then return nil end
+    local price = math.max(math.floor((worth + floorCost) / 2 / turnly + 0.5), 2)
+    return price, math.floor((floorCost + gain * 3 / 4) / turnly)
 end
 
 -- One item of the screen, as Price.lua takes it (DiplomacyDealView.lua:2244-2290 and :2495).

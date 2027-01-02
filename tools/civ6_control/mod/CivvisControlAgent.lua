@@ -1433,7 +1433,7 @@ do
 	end
 	local function cities(memory, seat, board)
 		local sight = try(function() return PlayersVisibility[seat]; end, nil);
-		local owners, nextBoard = {}, {};
+		local owners, nextBoard, fogged = {}, {}, {};
 		local function keep(owner, city)
 			local group = owners[owner];
 			group[#group + 1] = copy(city);
@@ -1449,7 +1449,9 @@ do
 					-- totals below include towns the seat has never seen.
 					if player.public_stats then
 						local stats = fields(player.public_stats);
-						stats.city_count, stats.population = nil, nil;
+						-- The Religion screen's own list is open to a player.
+						local listed = CivvisReligionState.listedCities[seat];
+						stats.city_count, stats.population = listed and listed[player.player], nil;
 						-- publicSuzerainCounts visits every city-state. The
 						-- mirror can count patrons from met minors instead.
 						stats.suzerain_count = nil;
@@ -1461,6 +1463,8 @@ do
 					for _, c in ipairs(player.cities or {}) do
 						if sight and try(function() return sight:IsVisible(c.x, c.y); end, nil) == true then
 							keep(row.player, c);
+						else
+							fogged[row.player .. ":" .. tostring(c.id)] = c;
 						end
 					end
 				end
@@ -1473,7 +1477,21 @@ do
 			if owners[prior.owner] and sight and try(function()
 				return sight:IsVisible(c.x, c.y) == false and sight:IsRevealed(c.x, c.y) == true;
 			end, false) then
+				-- The banner of a city in fog keeps its faith up to date
+				-- (`CivvisReligionState.visibleCity`). All else stays as last seen.
+				local now = fogged[prior.owner .. ":" .. tostring(c.id)];
+				if now and now.religion_observed == true and now.x == c.x and now.y == c.y then
+					c = fields(c);
+					c.religion_observed, c.religion, c.faiths = true, now.religion, now.faiths;
+				end
 				keep(prior.owner, c);
+			end
+		end
+		-- A city the seat knows counts, whether it follows a religion or not.
+		for _, row in ipairs(board.rivals or {}) do
+			local stats = row.public_stats;
+			if stats and stats.city_count and stats.city_count < #row.cities then
+				stats.city_count = #row.cities;
 			end
 		end
 		return nextBoard;
@@ -6886,6 +6904,32 @@ function CivvisReligionState.cityFaiths(city)
 	return rows;
 end
 -- END city banner faith rows
+
+-- BEGIN cities on the Religion screen
+-- Base/Assets/UI/ReligionScreen.lua:1060-1094 walks every city of every living
+-- player. With the filter on "religion present" it lists each one that holds
+-- followers of a founded religion, and :1199-1200 prints the owner when the seat
+-- has met it. No sight is asked. So a player can count a met rival's cities
+-- that hold a religion, those never found included. A Pantheon (0) is no
+-- religion there. WorldRankings.lua:1830-1834 shows a living rival once it has
+-- a capital: that is one city before any religion spreads.
+-- By seat, then by rival. `CivvisK.lastSighting` reads it in place of the total.
+CivvisReligionState.listedCities = {};
+function CivvisReligionState.listed(city, faiths)
+	if faiths ~= nil then
+		for _, row in ipairs(faiths) do
+			if row.religion ~= nil and row.religion ~= "RELIGION_PANTHEON" then return true; end
+		end
+		return false;
+	end
+	return try(function()
+		for _, entry in pairs(city:GetReligion():GetReligionsInCity()) do
+			if type(entry.Religion) == "number" and entry.Religion > 0 then return true; end
+		end
+		return false;
+	end, false);
+end
+-- END cities on the Religion screen
 
 local function cityNextReligion(city)
 	local id = try(function() return city:GetReligion():GetNextReligion(); end, -1);
@@ -13900,6 +13944,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 	-- Rivals: only what we have actually met, so the mirror never contains
 	-- knowledge the seat has not earned.
 	local rivals = {};
+	local listedCities = {};
+	CivvisReligionState.listedCities[pid] = listedCities;
 	local diplomacy = try(function() return player:GetDiplomacy(); end);
 	for _, otherId in ipairs(aliveMajors) do
 		CivvisK.breathe();
@@ -13915,6 +13961,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			otherPublicStats.religious_conversion = religionVictory ~= nil and religionVictory[otherId] or nil;
 			local theirCities = {};
 			CivvisK.guard(function()
+				local listed = 0;
 				for _, city in other:GetCities():Members() do
 					-- ⚠ ONLY CITIES WE HAVE ACTUALLY SEEN.
 					--
@@ -13927,6 +13974,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 					local cx = city:GetX();
 					local cy = city:GetY();
 					local seen = plotRevealed(pid, cx, cy);
+					local faiths;
 					if seen then
 						-- ⚠ THIS is the number that decides which war gate to move,
 						-- and it read -1 for the project's whole history: the
@@ -13937,10 +13985,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 						local theirDef, theirDmg, theirMax, theirWallDmg, theirWallMax =
 							cityDefence(cx, cy);
 						local religionObserved, majorityReligion = CivvisReligionState.visibleCity(pid, city);
+						faiths = religionObserved and CivvisReligionState.cityFaiths(city) or nil;
 						theirCities[#theirCities + 1] = {
 							religion_observed = religionObserved,
 							religion = majorityReligion,
-							faiths = religionObserved and CivvisReligionState.cityFaiths(city) or nil,
+							faiths = faiths,
 							id = try(function() return city:GetID(); end, -1),
 							x = cx, y = cy,
 							name = try(function()
@@ -13964,6 +14013,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 							max_wall_damage = theirWallMax,
 						};
 					end
+					if CivvisReligionState.listed(city, faiths) then listed = listed + 1; end
+					listedCities[otherId] = math.max(1, listed);
 				end
 			end);
 			-- ⚠ Visible enemy units, so CIVVIS can weigh a field army rather than only
@@ -32137,7 +32188,8 @@ local function orderGreatPerson(player, unit, id, turn, supportAllowed, controll
 	-- The order pass already sent this creator on its way. Repeating the
 	-- walk can also replace it with a different highlight. A refused walk
 	-- leaves no departure, so the fallback below can try another slot.
-	if CivvisGreatWorks.CLASS_OBJECTS[class] and CivvisQueue.departing[id] then
+	local queued = CivvisQueue.pending[id];
+	if CivvisGreatWorks.CLASS_OBJECTS[class] and (CivvisQueue.departing[id] or queued and queued.departure_wait) then
 		gpPending[id] = nil;
 		return "moving";
 	end
@@ -34621,7 +34673,8 @@ CivvisQueue.drain = function(player, pid, turn)
 								entry.departure_grace = true;
 							end
 						end
-						if ahead == "stuck" or expired or limit or (still and ahead == "leaving") then
+						-- (`still` is from before this pass: the one ahead may have set off in it.)
+						if ahead == "stuck" or expired or limit or (still and ran == 0 and ahead == "leaving") then
 							emit("queue_move_departure_abandoned", {
 								turn = turn, unit = subject, waited = entry.wait, verb = entry.departure_wait.verb,
 								counted = entry.departure_ticks or 0, ahead = ahead,
@@ -39603,7 +39656,13 @@ local function applyOrders(player, pid, turn, rows)
 			if acted == nil then return; end
 			gpHandled[id] = true;
 			if acted == "activated" then gpActivated = gpActivated + 1;
-			elseif acted == "moving" then gpMoving = gpMoving + 1;
+			elseif acted == "moving" then
+				gpMoving = gpMoving + 1;
+				-- It is on its way to where it is used. The step that still waits for the
+				-- unit ahead to leave would call it back (turn 147: seven plots gone, to
+				-- (45,13), and then asked to step to (50,22)).
+				local step = gpPending[id] and CivvisQueue.pending[id];
+				if step and step.departure_wait then CivvisQueue.refuseRest(id, step, "queue_great_person_walks"); end
 			elseif acted == "retired" then gpRetired = gpRetired + 1;
 			else gpIdle = gpIdle + 1; end
 		end);
