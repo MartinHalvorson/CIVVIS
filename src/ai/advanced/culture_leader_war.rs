@@ -205,7 +205,7 @@ impl AdvancedAi {
     }
 
     /// Whether the Culture race of `rival` is under way and nobody's is further.
-    fn leads_the_culture_race(g: &Game, rival: usize) -> bool {
+    pub(super) fn leads_the_culture_race(g: &Game, rival: usize) -> bool {
         if g.foreign_tourists(rival) < WAR_AT_VISITORS {
             return false;
         }

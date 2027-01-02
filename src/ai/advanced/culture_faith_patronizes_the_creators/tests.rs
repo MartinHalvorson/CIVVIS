@@ -198,6 +198,13 @@ fn a_defender_can_buy_a_writer_it_will_lose_on_points() {
         |g: &mut Game| g.base_ruleset = crate::setup::BaseRuleset::Civ6,
         |g: &mut Game| g.players[0].religion = Some("test".into()),
         |g: &mut Game| g.barb_pid = Some(5),
+        |g: &mut Game| {
+            g.record_contact(0, 2);
+            std::sync::Arc::make_mut(&mut g.observed_public_empire_stats)
+                .entry(2)
+                .or_default()
+                .foreign_tourists = Some(160);
+        },
         |g: &mut Game| g.victory_conditions.culture = false,
         |g: &mut Game| g.players[0].live_open_great_work_slots = None,
         |g: &mut Game| g.players[0].live_open_great_work_slots = Some(["art".to_string()].into()),

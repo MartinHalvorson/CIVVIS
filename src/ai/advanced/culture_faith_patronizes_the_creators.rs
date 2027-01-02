@@ -111,7 +111,8 @@ impl AdvancedAi {
             return false;
         }
         // Only a player close to setting the tourist target can raise it.
-        // Require both the domestic lead and the existing early pact warning.
+        // In Series 5 Game 5 the domestic leader had 46/179 visitors,
+        // behind another player at 88/223. Keep the 2,030 Faith then.
         let domestic = g.domestic_tourists(pid);
         g.players.iter().any(|rival| {
             let id = rival.id;
@@ -122,6 +123,7 @@ impl AdvancedAi {
                     && g.domestic_tourists(id) > bar
                     && !g.shares_the_win(pid, id)
                     && self.early_bbg_culture_pact_threat(g, pid, id)
+                    && Self::leads_the_culture_race(g, id)
             })
         })
     }
