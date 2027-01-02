@@ -1001,12 +1001,16 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		-- foresaw stands idle. All else has its orders a turn later, and a plan that leaves
 		-- the seat without a technology or a civic asks for itself (`leftOpen`). So does a
 		-- civic that was finished: the game lets the seat change its cards on that turn.
+		--
+		-- Nor can it choose where nothing is left. Civ VI's own AI dedicates a new age just
+		-- before the rival's turn opens: on turn 145 all nine had theirs, and eight of them
+		-- looked again for nothing, 10 s of that round (2027-01-02).
 		local NOW = { titles = true, beliefs = true, pantheon = true, dedication = true };
 		local function waits(player, early, key, value)
 			if key == "offers" then
 				return not string.find(value, "person", 1, true) or string.find(early.asked.offers, "person", 1, true) ~= nil;
 			end
-			if key ~= "production" then return not NOW[key]; end
+			if key ~= "production" then return not NOW[key] or value == "0"; end
 			local idle = false;
 			each(player, "GetCities", function(city)
 				if city:GetBuildQueue():GetCurrentProductionTypeHash() == 0 and not early.finishing[city:GetID()] then idle = true; end

@@ -89,6 +89,7 @@ local function world(set)
 		ExposedMembers = X, Players = Players,
 		Game = { GetLocalPlayer = function() return g.me or 0 end, GetCurrentGameTurn = function() return g.turn end,
 			GetEmergencyManager = function() return { GetEmergencyInfoTable = function(_, id) return g.crises and g.crises[id] or {} end } end,
+			GetEras = function() return { GetPlayerNumAllowedCommemorations = function() return g.dedications or 0 end } end,
 			GetWorldCongress = function() return { GetMeetingStatus = function() return { TurnsLeft = g.congress or 30 } end } end },
 		GameConfiguration = { IsAnyMultiplayer = function() return false end, GetStartTurn = function() return (set.start or 0) + 1 end,
 			GetValue = function() end },
@@ -515,6 +516,9 @@ do
 	-- Unspent, a title would end the turn by the switch.
 	stands("late, a Governor title", function() g.titles = 1 end, "titles")
 	check("which the small look settles", seat.CivvisSolo.wide, nil)
+	stands("late, an age to dedicate", function() g.dedications = 3 end, "dedication")
+	check("which takes the whole look as well", seat.CivvisSolo.wide, true)
+	stands("late, one that Civ VI's own AI has dedicated", function() g.dedications = 0 end)
 	stands("late, a civic", function() g.civic = -1 end)
 	stands("late, the civic after it", function() g.civic = 4 end)
 	stands("late, a build begun", function() city.builds, city.left = 7, 1 end)
