@@ -987,7 +987,7 @@ where
 fn checked_cycle<F>(
     g: &mut Game,
     census: &mut SimultaneousCensus,
-    mut receipts: Option<&mut Vec<OrderReceipt>>,
+    receipts: Option<&mut Vec<OrderReceipt>>,
     slots: provisional::Slots,
     plan: F,
 ) -> bool
@@ -996,7 +996,6 @@ where
 {
     let opened = (g.turn, g.current);
     let cycle_start = g.next_id;
-    let mut upkeep_start = cycle_start;
     let cycle_turn = g.turn;
     // One cycle visits each seat once; the slack absorbs a seat that
     // comes alive mid-cycle. Exceeding it means the cursor is not
@@ -1055,6 +1054,90 @@ where
         census.aborted = true;
         return false;
     };
+    commit_planned_cycle(
+        g,
+        census,
+        receipts,
+        opened,
+        cycle_start,
+        cycle_turn,
+        bound,
+        planned,
+    )
+}
+
+/// Serial variant of [`checked_cycle`] that plans each seat immediately on
+/// the rolling world before advancing upkeep to the next seat. Major observed
+/// seats read `&rolling` directly without cloning a throwaway full `Game`,
+/// keeping `rolling`'s public-rate memo warm across the round while dropping
+/// minor planning copies before the next seat's upkeep writes the board.
+fn checked_cycle_each<F>(
+    g: &mut Game,
+    census: &mut SimultaneousCensus,
+    receipts: Option<&mut Vec<OrderReceipt>>,
+    slots: provisional::Slots,
+    mut plan_seat: F,
+) -> bool
+where
+    F: FnMut(usize, &mut Game, u64, u32) -> Option<PlannedSeat>,
+{
+    let opened = (g.turn, g.current);
+    let cycle_start = g.next_id;
+    let cycle_turn = g.turn;
+    let bound = 2 * g.players.len() + 8;
+    let mut planned: Vec<(usize, PlannedSeat)> = Vec::new();
+    {
+        let mut rolling = g.clone();
+        rolling.set_planning_role(PlanningRole::Rolling);
+        rolling.log.track_creations();
+        let mut forwarded = 0u64;
+        let mut steps = 0;
+        while rolling.winner.is_none() && rolling.turn == cycle_turn && steps < bound {
+            steps += 1;
+            let seat = rolling.current;
+            if planned.iter().any(|(prior, _)| *prior == seat) {
+                break;
+            }
+            let Some(plan) = plan_seat(seat, &mut rolling, g.seed, cycle_turn) else {
+                census.aborted = true;
+                return false;
+            };
+            planned.push((seat, plan));
+            let allowance = slots.upkeep(&mut rolling, seat);
+            let closed = close_seat_turn(&mut rolling, seat, &mut forwarded);
+            if !allowance.contains(&rolling.next_id) {
+                census.aborted = true;
+                return false;
+            }
+            if !closed {
+                break;
+            }
+        }
+    }
+    commit_planned_cycle(
+        g,
+        census,
+        receipts,
+        opened,
+        cycle_start,
+        cycle_turn,
+        bound,
+        planned,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn commit_planned_cycle(
+    g: &mut Game,
+    census: &mut SimultaneousCensus,
+    mut receipts: Option<&mut Vec<OrderReceipt>>,
+    opened: (u32, usize),
+    cycle_start: u32,
+    cycle_turn: u32,
+    bound: usize,
+    planned: Vec<(usize, PlannedSeat)>,
+) -> bool {
+    let mut upkeep_start = cycle_start;
     let mut plans = BTreeMap::new();
     for (seat, plan) in planned {
         census.planned += plan.actions.len() as u64;

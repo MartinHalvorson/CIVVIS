@@ -61,10 +61,16 @@ local cfg = CivvisControlConfig
 -- (TouristTrap's Catholicism); seat 2, MoonshotMaven, founded none; 4 is an
 -- RHAI rival that founded 7 (Protestantism).
 local founded = { [0] = 3, [1] = 5, [2] = -1, [4] = 7 }
+local met = { [0] = true, [1] = true, [2] = true, [4] = true }
 Players = setmetatable({}, { __index = function(_, id)
-	return { GetReligion = function()
-		return { GetReligionTypeCreated = function() return founded[id] end }
-	end }
+	return {
+		GetReligion = function()
+			return { GetReligionTypeCreated = function() return founded[id] end }
+		end,
+		GetDiplomacy = function()
+			return { HasMet = function(_, other) return met[other] == true end }
+		end,
+	}
 end })
 -- Cities by the tile a religious unit stands on: (10, 10) is one of ours on
 -- Buddhism, (20, 20) on Protestantism, (30, 30) on Catholicism, (40, 40) on
@@ -99,6 +105,13 @@ check("outside hotseat nothing is refused", refused(2, unitAt(10, 10, protestant
 cfg.Hotseat = true
 cfg.HotseatSeats = { 0, 1, 2 }
 cfg.VictoryLane = "science"
+check("independent by default: spread is not refused",
+	refused(2, unitAt(10, 10, protestant), "SPREAD_RELIGION"), false)
+cfg.HotseatSparesSeatFaith = true
+met[0] = false
+check("unmet fellow seat's religion is not peeked",
+	refused(2, unitAt(10, 10, protestant), "SPREAD_RELIGION"), false)
+met[0] = true
 check("a counterweight spread into our Buddhist city is refused",
 	refused(2, unitAt(10, 10, protestant), "SPREAD_RELIGION"), true)
 check("so is a purge of the fellow seat's faith there",
@@ -134,7 +147,7 @@ check("no fellow-founded faith: the spread goes", refused(2, unitAt(10, 10, prot
 founded[0], founded[1] = 3, 5
 cfg.HotseatSparesSeatFaith = false
 check("switched off: nothing is refused", refused(2, unitAt(10, 10, protestant), "SPREAD_RELIGION"), false)
-cfg.HotseatSparesSeatFaith = nil
+cfg.HotseatSparesSeatFaith = true
 
 -- The order arm: the counterweight spread is refused before the engine is
 -- asked; the same spread into an RHAI rival's faith reaches it.
@@ -185,6 +198,7 @@ local function cityOn(majority)
 	end }
 end
 cfg.Hotseat, cfg.VictoryLane = true, "culture"
+cfg.HotseatBuysSeatFaith = true
 check("a Missionary bought in a city on our own faith is refused", buying(1, cityOn(5), "UNIT_MISSIONARY"), true)
 check("so is an Apostle", buying(1, cityOn(5), "UNIT_APOSTLE"), true)
 check("and one in a city on an RHAI rival's faith", buying(1, cityOn(7), "UNIT_MISSIONARY"), true)
@@ -205,10 +219,10 @@ check("no fellow seat has founded a faith: nothing is refused", buying(1, cityOn
 founded[0], founded[2] = 3, -1
 cfg.HotseatBuysSeatFaith = false
 check("switched off: nothing is refused", buying(1, cityOn(5), "UNIT_MISSIONARY"), false)
-cfg.HotseatBuysSeatFaith = nil
+cfg.HotseatBuysSeatFaith = true
 cfg.HotseatSparesSeatFaith = false
 check("off with the rule it extends", buying(1, cityOn(5), "UNIT_MISSIONARY"), false)
-cfg.HotseatSparesSeatFaith = nil
+cfg.HotseatSparesSeatFaith = true
 cfg.Hotseat = nil
 check("outside hotseat nothing is refused", buying(1, cityOn(5), "UNIT_MISSIONARY"), false)
 cfg.Hotseat = true
@@ -268,7 +282,7 @@ check("an unreadable majority leaves the menu intact", menu("throws", 1).UNIT_AP
 check("a missing owner leaves the menu intact", menu(5).UNIT_MISSIONARY, 70)
 cfg.HotseatBuysSeatFaith = false
 check("the same switch turns off the menu rule", menu(5, 1).UNIT_APOSTLE, 210)
-cfg.HotseatBuysSeatFaith = nil
+cfg.HotseatBuysSeatFaith = true
 cfg.VictoryLane = "religious"
 check("the religious lane still buys its own faith", menu(3, 0).UNIT_MISSIONARY, 70)
 cfg.VictoryLane = "science"

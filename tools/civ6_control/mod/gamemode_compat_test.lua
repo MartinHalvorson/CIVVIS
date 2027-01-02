@@ -223,10 +223,14 @@ check("present Formal War was queried", queried["DIPLOACTION_DECLARE_FORMAL_WAR"
 -- 2. ZOMBIE-SPY-01: SPY_ZOMBIFY refused on teammate and resolved via opHash on rival
 plotOwners["4,5"] = 1
 plotOwners["8,9"] = 2
-check("SPY_ZOMBIFY refused against fellow hotseat seat",
+check("SPY_ZOMBIFY allowed by default against independent hotseat seat",
+	CivvisHotseatSpyRefused(0, "SPY_ZOMBIFY", 4, 5), false)
+CivvisControlConfig.HotseatSpiesSpareSeats = true
+check("SPY_ZOMBIFY refused against fellow hotseat seat when team sparing is enabled",
 	CivvisHotseatSpyRefused(0, "SPY_ZOMBIFY", 4, 5), true)
 check("SPY_ZOMBIFY allowed against rival",
 	CivvisHotseatSpyRefused(0, "SPY_ZOMBIFY", 8, 9), false)
+CivvisControlConfig.HotseatSpiesSpareSeats = nil
 local okSpy, whySpy = CivvisApplyOrder({}, 0, {
 	kind = "unit", subject = 42, verb = "SPY_ZOMBIFY", x = 8, y = 9,
 }, 50)
