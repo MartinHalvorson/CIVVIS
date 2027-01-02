@@ -461,7 +461,9 @@ impl AdvancedAi {
                 self.plan = Some(current);
             }
         }
-        self.plan.clone().unwrap()
+        let mut plan = self.plan.clone().unwrap();
+        self.keep_culture_plan(g, pid, &mut plan);
+        plan
     }
 
     fn prepare_for_the_plan(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan, lane: Lane) {
