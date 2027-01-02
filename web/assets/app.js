@@ -27311,16 +27311,6 @@ function syncVictoryLeaderCapacity(victoryHud = document.getElementById("victory
 // The turn plate is the standings' left cell: the world's age and turn first,
 // then the handful of setup and display choices a viewer needs at a glance.
 // The whole observer sentence remains on its tooltip.
-// A difficulty's rung on the ruleset's ladder, counted from one the way the
-// verification lane names its games ("Lv 6" is Emperor, sixth of eight).
-function difficultyLevel(id) {
-  const ladder = RULES?.difficulties && typeof RULES.difficulties === "object"
-    ? RULES.difficulties : null;
-  const spec = ladder?.[id];
-  if (!spec || !Number.isInteger(spec.order)) return null;
-  return {level: spec.order + 1, of: Object.keys(ladder).length, name: spec.name || titleCase(id)};
-}
-
 function hudTurnPlate() {
   const actor = state.players[SPEC ? state.current : 0] || state.players[state.player];
   const viewer = state.players[state.player] || actor;
@@ -27348,23 +27338,15 @@ function hudTurnPlate() {
   const mapScript = state.map.script || "tenins_ball";
   const mapName = mapScript === "tenins_ball" ? "Tennis Ball" : mapScript === "mobius_strip" ? "Möbius Strip" : titleCase(mapScript);
   const speedName = titleCase(state.game_speed || "standard");
-  // Beside a live Civilization VI game the plate also names the level the game
-  // is played at (operator 2026-10-14: "Difficulty/Speed: Lv 6 / Online"),
-  // read off the host game's export like its speed.
-  const liveLevel = livePause.available ? difficultyLevel(state.difficulty) : null;
   // The map first, as the lobby names it: how many civilizations were dealt
   // and on which script ("4P Pangaea"). The dealt count includes the fallen.
   const dealtCivs = state.players.filter(p => !p.is_minor && !p.is_barbarian).length;
   const mapRowValue = `${dealtCivs}P ${mapName}`;
-  // The map, a live game's level and the speed are one line with no labels
-  // (operator 2026-10-14: "combine the top 2 rows to be 4P Pangaea Lv 6
-  // Online … all one line"): "4P Pangaea · Lv 6 · Online". Each part reads on
-  // its own, and the tooltip spells them out.
-  const setupLine = [mapRowValue, liveLevel && `Lv ${liveLevel.level}`, speedName]
-    .filter(Boolean).join(" · ");
-  const setupTitle = [`${dealtCivs} civilizations on ${mapName}`,
-    liveLevel && `${liveLevel.name} difficulty (level ${liveLevel.level} of ${liveLevel.of})`,
-    `${speedName} game speed`].filter(Boolean).join(" · ");
+  // The map and the speed are one line with no labels: "10P Pangaea · Online".
+  // No level: each player has its own, in its name in the standings (operator
+  // 2027-01-02: "the Lv is set on an individual player level").
+  const setupLine = `${mapRowValue} · ${speedName}`;
+  const setupTitle = `${dealtCivs} civilizations on ${mapName} · ${speedName} game speed`;
   // "Remaining" is a count of who is still playing, so a civilization that has
   // been wiped off the map no longer appears in it. The count it was taken out
   // of is worth as much as the count itself — eight remaining reads very
@@ -27433,7 +27415,6 @@ function hudTurnPlate() {
   const plateLabel = `${context}; ${ageLabel}; turn ${turn} of ${turnCap}; ` +
     (liveTime ? `live time ${liveTime.spoken}; ` : ``) +
     `map ${mapRowValue}; ` +
-    (liveLevel ? `difficulty level ${liveLevel.level}, ${liveLevel.name}; ` : ``) +
     `game speed ${speedName}; ` +
     (fogRow ? `in-game fog ${state.tactics.fog ? "on" : "off"}; ` : ``) +
     `${civCount} ${civCount === 1 ? "civilization" : "civilizations"} remaining, ${civsLost} eliminated; ` +
@@ -27452,7 +27433,7 @@ function hudTurnPlate() {
     `<span>${label}</span><b>${escapeAttr(value)}</b></div>` +
     (record ? `<div class="turn-mode-record" title="${escapeAttr(title)}"><b>${escapeAttr(record)}</b></div>` : ``);
   // The stopwatch is the plate's own top section, above the age (operator
-  // 2026-10-14), then the map, level and speed, which are game settings
+  // 2026-10-14), then the map and speed, which are game settings
   // (2026-11-24: "should be more highly visible"). Mode and POV stay below the
   // turn counter. The speed ceiling stands in the deck (2026-12-30).
   return `<section class="victory-turn${liveTimeText !== null ? " has-live-time" : ""}" ` +
