@@ -1433,6 +1433,7 @@ end
 -- left waiting (single-20261224T093510Z t55, t63, t67). Everything else is a session.
 local offers, telling, showing, hearer = {}, {}, nil, nil;
 local wants = {}; -- by seat: the terms of its last offer
+local begun = {}; -- by seat: the turn on which it last began a talk
 local function say(seat, ask)
 	if ask.kind == "MAKE_DEAL" then
 		local ok, laid = pcall(lay, seat, ask.to, ask.items, true);
@@ -1556,9 +1557,17 @@ pcall(function()
 		-- Not `GetLocalPlayer`: while End Turn is pressed that is the seat itself.
 		if to ~= hearer or not thisMark or thisMark ~= X.CivvisSoloMark then return; end
 		telling[from], showing = nil, from;
-		local act = type(said) == "table" and said.Initiator == from and said.RespondingToDealAction;
-		if act and (act == DealProposalAction.INSPECT or act == DealProposalAction.REJECTED_PERMANENT) then
-			pcall(stopAsking, from, to);
+		-- The button is there only in a talk the rival began. Its offer names it as the one who
+		-- did, its answer to the button names nobody (-1, seen in Civ VI on 2027-01-01).
+		if type(said) == "table" then
+			local began = said.Initiator;
+			if began == from then begun[from] = Game.GetCurrentGameTurn();
+			elseif began == to then begun[from] = nil; end
+			local act = said.RespondingToDealAction;
+			if begun[from] == Game.GetCurrentGameTurn()
+				and (act == DealProposalAction.INSPECT or act == DealProposalAction.REJECTED_PERMANENT) then
+				pcall(stopAsking, from, to);
+			end
 		end
 		-- A friendship offered, for when to ask again (CivvisSoloSeat.lua, `befriend`). One
 		-- sent while the person had the trade table open with that rival never came up

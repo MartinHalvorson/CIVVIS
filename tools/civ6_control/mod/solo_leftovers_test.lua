@@ -62,17 +62,19 @@ local function trading(save, marked)
 			if deal:find("^" .. seat .. ">0 proposed") then
 				-- The screen copies the offer to the person's own side (DiplomacyDealView.lua:3043).
 				g.tables["0>" .. seat] = g.tables[seat .. ">0"]
+				fire(g.hooks.said, seat, 0, { Initiator = seat, StatementType = "MAKE_DEAL", DealAction = "proposed", RespondingToDealAction = "none" })
 				return true
 			end
 		end
 		return false
 	end
-	-- The person presses the button on it, and the rival's side answers.
+	-- The person presses the button on it, and the rival's side answers. Civ VI names nobody as
+	-- the one who began (-1). With `initiator` it does, which a talk of the person's own may.
 	function g.press(seat, thing, act, initiator)
 		for _, item in ipairs(g.table(0, seat)) do
 			if item.from == 0 and item.kind == thing[1] and item.sub == thing[2] and item.value == thing[3] then item.bad = true end
 		end
-		fire(g.hooks.said, seat, 0, { Initiator = initiator or seat, StatementType = "MAKE_DEAL", RespondingToDealAction = act or "inspect" })
+		fire(g.hooks.said, seat, 0, { Initiator = initiator or -1, StatementType = "MAKE_DEAL", RespondingToDealAction = act or "inspect" })
 	end
 	return g
 end
@@ -81,7 +83,7 @@ for _, thing in ipairs({ WORK, CITY, PACT }) do
 	local save = {}
 	local g = trading(save)
 	assert(g.asks(10, 1, thing) and g.asks(20, 1, thing))
-	fire(g.hooks.said, 1, 0, { Initiator = 1, StatementType = "MAKE_DEAL", RespondingToDealAction = "rejected" })
+	fire(g.hooks.said, 1, 0, { Initiator = -1, StatementType = "MAKE_DEAL", RespondingToDealAction = "rejected" })
 	assert(g.asks(30, 1, thing) and next(save) == nil, "a refusal without the button changes nothing")
 	-- The button: never again in this game, but that rival and that thing only.
 	g.press(1, thing)
@@ -107,7 +109,7 @@ do
 	local copy = g.table(0, 1); copy[#copy + 1] = { bad = true, kind = "agreement", sub = 3, value = 0, from = 0,
 		IsUnacceptable = function() return true end, GetFromPlayerID = function() return 0 end, GetType = function() return "agreement" end,
 		GetSubType = function() return 3 end, GetValueType = function() return 0 end }
-	fire(g.hooks.said, 1, 0, { Initiator = 1, StatementType = "MAKE_DEAL", RespondingToDealAction = "inspect" })
+	fire(g.hooks.said, 1, 0, { Initiator = -1, StatementType = "MAKE_DEAL", RespondingToDealAction = "inspect" })
 	assert(g.asks(20, 1, PACT) and next(save) == nil)
 	g.press(1, PACT, "inspect", 0); assert(g.asks(30, 1, PACT) and next(save) == nil)
 	-- A game that is closing takes no more orders. This session still knows.
