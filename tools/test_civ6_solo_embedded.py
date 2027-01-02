@@ -458,7 +458,8 @@ class EmbeddedController(unittest.TestCase):
                 end
                 context(1)
                 local stale=contexts[1].ContextPtr.stop
-                if stale then stale(); context(1) end
+                -- The app's seat opens as it loads, so both contexts do. What the first opened is over.
+                if stale then stale(); bodies={}; context(1) end
                 context(0)
                 for id=2,11 do context(id) end
                 loaded()
@@ -527,7 +528,11 @@ class EmbeddedController(unittest.TestCase):
                 local function quiet() end
                 local events = setmetatable({
                     CivvisSoloPlannerReady={Add=function(f) ready=f end},
-                    PlayerTurnActivated={Add=function(f) activated=f end}
+                    PlayerTurnActivated={Add=function(f)
+                        -- Civ VI calls every listener, in the order they came.
+                        local before=activated
+                        activated=before and function(...) before(...) f(...) end or f
+                    end}
                 }, {__index=function() return {Add=quiet} end})
                 local function context(script)
                     local config = {

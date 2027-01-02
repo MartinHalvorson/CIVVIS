@@ -211,6 +211,29 @@ class OneGlobalScope(unittest.TestCase):
         )
 
 
+class TextHasNoWeightBetweenTwoFaces(unittest.TestCase):
+    """650, 750 and 850 look like the next weight up in a font that has a file
+    for each weight, and cost a Mac one more copy of its font for every size
+    they are used at (docs/VIEWER_SMOOTHNESS.md, 2027-01-01)."""
+
+    WEIGHT = re.compile(r"""font-weight: ?[1-9]50\b|\bfont: ?(?:italic )?[1-9]50 |["'`][1-9]50 [^"'`]*px """
+                        r"""|\? [5-8]50 : [4-9]00\b|\? [4-9]00 : [5-8]50\b""")
+
+    def test_the_page_and_its_scripts_name_none(self):
+        found = [f"{path.name}:{number}: {match.group(0)}"
+                 for path in [INDEX, *sorted(ASSETS.glob("*.js"))]
+                 for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+                 for match in self.WEIGHT.finditer(line)]
+        self.assertEqual(found, [], "use the next weight up: 700, 800 or 900")
+
+    def test_the_rule_knows_one_when_it_sees_one(self):
+        for text in ("a { font-weight: 650; }", "a { font: 850 1.04em/1 var(--font-ui); }", 'cx.font = "650 10px system-ui"',
+                     "cx.font = `750 ${step}px system-ui`", "drawn(x, cityState ? 650 : 800, size)"):
+            self.assertTrue(self.WEIGHT.search(text), text)
+        for text in ("a { font-weight: 800; }", "bottom:750", "const MAPH = 850;"):
+            self.assertFalse(self.WEIGHT.search(text), text)
+
+
 class ThePublishPipelineVisitsEveryScript(unittest.TestCase):
     """A carve must not strand a root-absolute asset reference in a lane.
 
@@ -1736,7 +1759,7 @@ console.log(JSON.stringify(out));
                      "  .winner-next > .winner-again { min-width: 112px; min-height: 38px; padding-block: 5px; }\n",
                      # A word to a line, so the tick box's end is narrow.
                      "  .winner-always span { width: min-content; }\n",
-                     "    font-size: var(--type-control); font-weight: 750; letter-spacing: .03em; text-transform: none;\n"):
+                     "    font-size: var(--type-control); font-weight: 800; letter-spacing: .03em; text-transform: none;\n"):
             self.assertEqual(self.page.count(rule), 1, rule)
         # With the charts open the verdict folds into a band: the title and
         # the count, the menu on a line of its own until there is room for it
@@ -2633,6 +2656,32 @@ for (const total of [1, 2, 4, 8]) {
     }
   }
 }
+
+// Play On: the Domination box lists four, and its further rows are paid for.
+const playing = (width, height, total = 6, focusRank = -1, fixedRows = null, leadFocus = -1) =>
+  chooseVictoryLayout({width, height, count:6, total, focusRank, fixedRows, leadFocus, playOn:true});
+const snug = playing(191, 474);
+eq([...brief(snug), snug.leaders, snug.whole], [1, 2, 12.5, 4, true], "four fit a laptop rail");
+eq([playing(191, 458).leaders, playing(191, 458).whole], [4, false], "a shorter rail scrolls and still lists four");
+eq(playing(191, 900, 3).leaders, 3, "three civilizations are three rows");
+eq(playing(191, 854, 6, -1, 2).leaders, 0, "the dedicated display still lists two");
+eq(layout(191, 649).leaders, 0, "and no path is longer than another before the result");
+eq([playing(191, 496, 6, 0, null, 4).rows, playing(191, 496, 6, 0, null, 4).extraRows], [2, 3],
+   "a civilization fifth in Domination and first elsewhere takes no row from the other paths");
+for (const [focusRank, leadFocus] of [[-1, -1], [2, 2], [5, 5], [0, 5], [5, 0]]) {
+  for (const width of [155, 191, 312, 572, 1010]) {
+    for (let height = 30; height < 1400; height += 7) {
+      const fit = playing(width, height, 6, focusRank, null, leadFocus), strip = fit.columns === 6;
+      if (!strip && fit.leaders !== 4) throw new Error(`${fit.leaders} listed at ${width}x${height}`);
+      if (!fit.whole) continue;
+      const band = (rows, focus) => victoryBandHeight(rows + (focus >= rows ? 1 : 0), fit.type);
+      const first = band(Math.max(fit.rows, fit.leaders), leadFocus) + PLAY_ON_EXTRA_HEIGHT;
+      const further = strip ? 0 : Math.ceil(5 / fit.columns);
+      const taken = first + further * (band(fit.rows, focusRank) + VICTORY_RIBBON_GAP);
+      if (taken > height + 1e-6) throw new Error(`${taken}px of bands in ${width}x${height}: ${brief(fit)}`);
+    }
+  }
+}
 console.log("victory fit checks passed");
 """
 
@@ -2653,6 +2702,19 @@ class TheVictoryTrackerFitsItsRoom(unittest.TestCase):
         )
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("victory fit checks passed", done.stdout)
+
+
+class DominationMetersWearTheirCivilization(unittest.TestCase):
+    """Operator, 2027-01-01: "for the domination bars per civ in the victory
+    tracker, lets color code each to match the civs color"."""
+
+    def test_the_meter_is_the_color_of_the_dot(self):
+        page = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        rule = page[page.index('.victory-track[data-key="domination"] .victory-meter b {'):]
+        self.assertIn("var(--civ);", rule[:rule.index("}")])
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        entry = source[source.index('return `<div class="victory-entry'):]
+        self.assertIn('style="--civ:${pcol(player.id)}"', entry[:entry.index("victoryMeter(")])
 
 
 @unittest.skipUnless(NODE, "needs node to draw the tracker")
@@ -2708,12 +2770,30 @@ players[0].victories.domination.cities = 1;
 players[2].victories.domination.cities = 11;
 const next = playerHudOverview();
 assert.deepEqual(paths(next), paths(first));
-assert.deepEqual(rows(next), rows(first));
-assert.match(next, /flex-grow:11;--owner:green.*flex-grow:6;--owner:blue.*flex-grow:1;--owner:red/);
+for (const id of paths(first).filter(id => id !== "domination"))
+  assert.deepEqual(rows(section(next, id)), rows(section(first, id)), id);
+// That race is still being run: capitals first, then cities, as ever.
+assert.deepEqual(rows(section(first, "domination")), ["0","1","2"]);
+assert.deepEqual(rows(section(next, "domination")), ["2","1","0"]);
+players[1].victories.domination.progress = 66.7;
+assert.deepEqual(rows(section(playerHudOverview(), "domination")), ["1","2","0"]);
+players[1].victories.domination.progress = 0;
+// Egypt now holds the most and Rome the least, and each part of the bar over
+// the rows is still where it was when Play On started.
+const parts = html => [...section(html, "domination").matchAll(/<span data-key="(\w+)" title="[^"]*" style="flex-grow:(\d+)/g)].map(m => m[1] + ":" + m[2]);
+assert.deepEqual(parts(first), ["0:8", "1:6", "2:4", "other:2"]);
+assert.deepEqual(parts(next), ["0:1", "1:6", "2:11", "other:2"]);
 players[0].alive = false;
 const gone = playerHudOverview();
 assert.match(section(gone, "diplomatic"), /data-winner .*Rome won by Diplomacy on turn 150 · Eliminated/);
 assert.doesNotMatch(section(gone, "domination"), /Rome/);
+assert.deepEqual(parts(gone), ["1:6", "2:11", "other:3"]);
+players[0].alive = true;
+assert.deepEqual(parts(playerHudOverview()), ["0:1", "1:6", "2:11", "other:2"]);
+players.push(seat(3,"Nubia",2,1));
+assert.deepEqual(parts(playerHudOverview()), ["0:1", "1:6", "2:11", "3:2"]);
+players.pop();
+players[0].alive = false;
 state.seed++;
 state.decided = null;
 const fresh = playerHudOverview();
@@ -2735,9 +2815,16 @@ assert.doesNotMatch(playerHudOverview(), /domination-shares|play-on-result/);
 // A late spectator gets the winner even if the current figures put it
 // behind two other seats. Retain the watched seat as well.
 const entries = players.map(p => ({dataset:{victoryFocus:String(p.id === 1)}}));
-const fitVictoryTracker = () => ({rows:2, type:null, trackEntries:[entries]});
+let fitted = {rows:2, type:null, trackEntries:[entries]};
+const fitVictoryTracker = () => fitted;
 syncVictoryLeaderCapacity({querySelectorAll:() => [{dataset:{winnerRank:"2"}}]});
 assert.deepEqual(entries.map(e => "away" in e.dataset), [true, false, false]);
+
+// The Domination box lists four where the other paths have room for two.
+const five = () => Array.from({length:5}, () => ({dataset:{victoryFocus:"false"}}));
+fitted = {rows:2, leaders:4, type:null, trackEntries:[five(), five()]};
+syncVictoryLeaderCapacity({querySelectorAll:() => [{dataset:{}}, {dataset:{}}]});
+assert.deepEqual(fitted.trackEntries.map(track => track.filter(e => !("away" in e.dataset)).length), [4, 2]);
 """)
         done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=20)
         self.assertEqual(done.returncode, 0, done.stderr.strip())
@@ -5306,7 +5393,7 @@ class LiveTimeCountsHundredthsWithTheFramesAlreadyPainting(unittest.TestCase):
         self.assertNotIn('"#playerhud .turn-live .turn-label"', self.source)
         row = self.page[self.page.index("  .turn-live {"):self.page.index("  .turn-era {")]
         for piece in ("justify-content: safe center;", "margin: 0 12px 4px 0;", "font-size: 14px;",
-                      ".turn-live .turn-label { font-size: .8em; }", "font: 850 1.04em/1 var(--font-ui);",
+                      ".turn-live .turn-label { font-size: .8em; }", "font: 900 1.04em/1 var(--font-ui);",
                       "font-variant-numeric: tabular-nums;"):
             self.assertIn(piece, row)
 

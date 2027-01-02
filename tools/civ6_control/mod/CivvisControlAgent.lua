@@ -891,6 +891,31 @@ CivvisPolicy.changeWindow = function(culture)
 	end
 	return true, nil, observed;
 end;
+-- The Golden Age cards of Dramatic Ages, the best for the seat's lane first. Nil
+-- without that mode.
+CivvisPolicy.goldenOrder = function()
+	local ok, mode = pcall(function() return GameConfiguration.GetValue("GAMEMODE_DRAMATICAGES"); end);
+	if not ok or (mode ~= true and mode ~= 1) then return nil; end
+	return cfg.VictoryLane == "domination" and {
+		"POLICY_TO_ARMS", "POLICY_PRAETORIAN_GUARD", "POLICY_MILITARY_INDUSTRIAL_COMPLEX",
+		"POLICY_CULTURE_INDUSTRY", "POLICY_HEARTBEAT_OF_STEAM", "POLICY_MONUMENTALITY",
+		"POLICY_SAKDINA", "POLICY_SOLDARITY", "POLICY_FREE_ENQUIRY",
+	} or cfg.VictoryLane == "culture" and {
+		"POLICY_WISH_YOU_WERE_HERE", "POLICY_MONUMENTALITY", "POLICY_CULTURE_INDUSTRY",
+		"POLICY_MANDALA_STATE", "POLICY_POPULAR_FRONT", "POLICY_SAKDINA",
+		"POLICY_FREE_ENQUIRY", "POLICY_REFORM_THE_COINAGE", "POLICY_HEARTBEAT_OF_STEAM",
+		"POLICY_SOLDARITY",
+	} or cfg.VictoryLane == "religious" and {
+		"POLICY_EXODUS_OF_THE_EVANGELISTS", "POLICY_MONUMENTALITY", "POLICY_SOLDARITY",
+		"POLICY_MANDALA_STATE", "POLICY_CULTURE_INDUSTRY", "POLICY_POPULAR_FRONT",
+		"POLICY_FREE_ENQUIRY", "POLICY_REFORM_THE_COINAGE",
+	} or {
+		"POLICY_SKY_AND_STARS", "POLICY_HEARTBEAT_OF_STEAM", "POLICY_FREE_ENQUIRY",
+		"POLICY_MILITARY_INDUSTRIAL_COMPLEX", "POLICY_CULTURE_INDUSTRY", "POLICY_SAKDINA",
+		"POLICY_MONUMENTALITY", "POLICY_POPULAR_FRONT", "POLICY_REFORM_THE_COINAGE",
+		"POLICY_MANDALA_STATE", "POLICY_SOLDARITY",
+	};
+end;
 -- Per-city production names the engine has already rejected on this turn. This is
 -- deliberately turn-scoped: a strategic resource or prerequisite can change later,
 -- but retrying the same impossible choice in every blocker pass cannot help.
@@ -7639,12 +7664,16 @@ end
 --
 -- So the agent joins with the first free title, before the board goes out: the
 -- society its lane has most use for among those the seat has met. It pays only
--- for phases that work by themselves. Nobody gives the orders yet that Vampires,
--- Cultists, Ley Lines and the two projects need. The Hermetic Order's first
--- phase only shows the Ley Lines, so that one waits for the era of its second.
+-- for phases that work by themselves, or that this agent has orders for: the Pact's
+-- each bring a Vampire, and `leadSocietyUnit` builds their Castles. Nobody gives the
+-- orders yet that Ley Lines and the two projects need, nor buys a Cultist. That unit
+-- is all the Voidsingers' third phase brings. It is paid in Faith (`MustPurchase`)
+-- and has to walk to a foreign city, and the planner does not know it. The Hermetic
+-- Order's first phase only shows the Ley Lines, so that one waits for the era of its
+-- second.
 CivvisK.SOCIETY_PHASES = {
 	OWLS_OF_MINERVA = { [2] = "TECH_BANKING", [3] = true },
-	VOIDSINGERS = { [2] = true, [3] = true },
+	VOIDSINGERS = { [2] = true },
 	HERMETIC_ORDER = { [2] = "TECH_EDUCATION" },
 	SANGUINE_PACT = { [2] = true, [3] = true, [4] = true },
 };
@@ -8236,29 +8265,7 @@ local function fillPolicies(player)
 	-- card goes into. Under Dramatic Ages, Golden Age Wildcard policies are
 	-- prioritized for open Wildcard slots and `CivvisPolicy.isAvailable` blocks
 	-- age-gated or Congress-banned cards from poisoning the request.
-	local dramaticVal = try(function() return GameConfiguration.GetValue("GAMEMODE_DRAMATICAGES"); end, false);
-	local dramatic = dramaticVal == true or dramaticVal == 1;
-	local goldenOrder = dramatic and (
-		cfg.VictoryLane == "domination" and {
-			"POLICY_TO_ARMS", "POLICY_PRAETORIAN_GUARD", "POLICY_MILITARY_INDUSTRIAL_COMPLEX",
-			"POLICY_CULTURE_INDUSTRY", "POLICY_HEARTBEAT_OF_STEAM", "POLICY_MONUMENTALITY",
-			"POLICY_SAKDINA", "POLICY_SOLDARITY", "POLICY_FREE_ENQUIRY",
-		} or cfg.VictoryLane == "culture" and {
-			"POLICY_WISH_YOU_WERE_HERE", "POLICY_MONUMENTALITY", "POLICY_CULTURE_INDUSTRY",
-			"POLICY_MANDALA_STATE", "POLICY_POPULAR_FRONT", "POLICY_SAKDINA",
-			"POLICY_FREE_ENQUIRY", "POLICY_REFORM_THE_COINAGE", "POLICY_HEARTBEAT_OF_STEAM",
-			"POLICY_SOLDARITY",
-		} or cfg.VictoryLane == "religious" and {
-			"POLICY_EXODUS_OF_THE_EVANGELISTS", "POLICY_MONUMENTALITY", "POLICY_SOLDARITY",
-			"POLICY_MANDALA_STATE", "POLICY_CULTURE_INDUSTRY", "POLICY_POPULAR_FRONT",
-			"POLICY_FREE_ENQUIRY", "POLICY_REFORM_THE_COINAGE",
-		} or {
-			"POLICY_SKY_AND_STARS", "POLICY_HEARTBEAT_OF_STEAM", "POLICY_FREE_ENQUIRY",
-			"POLICY_MILITARY_INDUSTRIAL_COMPLEX", "POLICY_CULTURE_INDUSTRY", "POLICY_SAKDINA",
-			"POLICY_MONUMENTALITY", "POLICY_POPULAR_FRONT", "POLICY_REFORM_THE_COINAGE",
-			"POLICY_MANDALA_STATE", "POLICY_SOLDARITY",
-		}
-	) or nil;
+	local goldenOrder = CivvisPolicy.goldenOrder();
 	local function usablePolicy(row)
 		return row ~= nil and not taken[row.Index]
 			and try(function() return culture:IsPolicyUnlocked(row.Hash); end, false)
@@ -15346,7 +15353,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 		policies = policies,
 		available_policies = CivvisPolicy.availableNames(pcult),
 		policy_slots = policy_slots,
-		policy_slot_types = CivvisPolicy.slotTypes(policy_slot_details),
+		-- Without the one that a golden card holds (`CivvisSolo.golden`).
+		policy_slot_types = CivvisPolicy.slotTypes(cfg.SoloEmbedded == true and CivvisSolo.golden
+			and CivvisSolo.golden.beside(player, pcult, policy_slot_details) or policy_slot_details),
 		policy_change = CivvisPolicy.unlockObservation(pcult),
 		hostiles = hostiles,
 		gold = try(function() return math.floor(player:GetTreasury():GetGoldBalance()); end, -1),
@@ -18076,7 +18085,7 @@ CivvisTrade.COUNTER_HOLD_SECONDS = 3;
 -- turn's hold, so the window restarts when the refusal lands. An unreadable
 -- clock leaves the window where it was.
 CivvisTrade.restartReplyWindow = function(session)
-	local now = try(function() return CivvisClock.now(); end, nil);
+	local now = try(CivvisClock.now);
 	if type(now) == "number" then session.reply_at = now; end
 end;
 -- ★★ OPT-IN (`DealCounterRefuse`, off unless set): A REFUSAL LEFT ON THE DEAL
@@ -18172,7 +18181,7 @@ CivvisTrade.refuseInSession = function(pid, subject, session, turn, screen, deal
 	local trade = CivvisTrade;
 	local wait = session.counter_wait;
 	local grace = tonumber(cfg.DealCounterRefuseGraceSeconds) or trade.COUNTER_REFUSE_GRACE_SECONDS;
-	wait.refused = { at = try(function() return CivvisClock.now(); end, nil) };
+	wait.refused = { at = try(CivvisClock.now) };
 	emit("deal_session", { turn = turn, target = subject, kind = session.kind,
 		session = session.sessionID or -1, phase = "refusing", screen = screen,
 		deal_up = dealUp, grace = grace, unanswered = wait.silent });
@@ -18535,12 +18544,95 @@ CivvisTrade.ask = function(pid, subject, action, kind, turn, invitation)
 		DealManager.SendWorkingDeal(DealProposalAction[action], pid, subject);
 		return "direct";
 	end
-	trade.sessions[subject] = { kind = kind, action = action, turn = turn, sent = false, invitation = invitation,
-		opened_at = try(function() return CivvisClock.now(); end, nil) };
-	pcall(function() LuaEvents.CivvisDealSession(subject, true, cfg.DealSessionHoldSeconds or 4); end);
-	DiplomacyManager.RequestSession(pid, subject, "MAKE_DEAL");
-	emit("deal_session", { turn = turn, target = subject, kind = kind, action = action, phase = "opening" });
+	local session = { kind = kind, action = action, turn = turn, sent = false, invitation = invitation,
+		opened_at = try(CivvisClock.now) };
+	-- From the tick, even the first: a visit may follow in the same orders.
+	local up = trade.tradesOnTick();
+	for _, talk in pairs(trade.sessions) do
+		up = up or talk.turn == turn and not talk.end_turn_hold_expired;
+	end
+	trade.sessions[subject] = session;
+	if up and cfg.DealTalksInLine ~= false then
+		trade.place = (trade.place or 0) + 1;
+		session.in_line, session.asker = trade.place, pid;
+	end
+	trade.openTalk(pid, subject, session, turn);
 	return "session";
+end;
+
+-- ★★★ ONE TALK AT A TIME: THE NEXT RIVAL IS ASKED ONCE THE LAST TALK CLOSED.
+-- The game shows one leader at a time. A session requested while another of
+-- ours is up waits in the engine's queue, and half of those never open until
+-- the end turn goes through, when the question is too late ("CLOSED, NOT
+-- ASKED" below). Live, 73 games of 2026-12-15 to 2027-01-01: requested while
+-- another was up, 457 of 913 trade asks were heard and 19 of 178 peace and
+-- alliance offers; requested after the last talk had closed, 2,327 of 2,330
+-- and 5 of 5, half of them within 0.05 s. Waiting longer does not help the
+-- queued ones: those that open at all do so within 0.5 s of the last close.
+-- So an ask stands in our own line (`in_line`) with its deal built, and the
+-- tick requests its session when no other is up. Where the tick asks
+-- (`tradesOnTick`) the first of a turn does too, so that a visit later in the
+-- same orders goes before it. `DealTalksInLine = false` requests them all at
+-- once, as before.
+CivvisTrade.openTalk = function(pid, subject, session, turn)
+	if not session.in_line then
+		pcall(function() LuaEvents.CivvisDealSession(subject, true, cfg.DealSessionHoldSeconds or 4); end);
+		DiplomacyManager.RequestSession(pid, subject, "MAKE_DEAL");
+	end
+	emit("deal_session", { turn = turn, target = subject, kind = session.kind, action = session.action,
+		phase = session.in_line and "in_line" or "opening" });
+end;
+
+-- ★★★ NOR WHILE A FRIENDSHIP OR DELEGATION SCREEN OF OURS IS UP. The screen
+-- closer shuts such a screen after 0.05 s, unless a deal talk has asked it to
+-- leave the leader screen alone (`CivvisDealSession`, 4 s). A talk requested
+-- behind the visit did just that, so the visit stayed up longer than the 3 s
+-- the turn waits. Live, 92 games of 2026-12-15 to 2027-01-02: the first talk of
+-- a turn went unheard on 264 of 524 turns with a friendship, delegation, aid
+-- or war order, and on 17 of 3,709 without; as often with the visit ordered
+-- after the deal (45 of 90) as before it (376 of 758). A visit whose close we
+-- do not see counts for two seconds.
+CivvisTrade.visitUp = function(turn)
+	for _, visit in pairs(CivvisTrade.visits) do
+		if visit.turn == turn and not visit.closed
+				and (try(CivvisClock.now) or 0) - (visit.began or -2) < 2 then return true; end
+	end
+end;
+
+-- No question goes out: the ask's retry wait is given back, and the ledger
+-- says so. One that never left the line has no `id`.
+CivvisTrade.leaveUnasked = function(session, other, turn, id)
+	session.sent, session.unasked = true, { turn = turn };
+	CivvisTrade.restoreAskMarker(session.kind, other);
+	emit("deal_session", { turn = turn, target = other, kind = session.kind, action = session.action,
+		session = id or -1, phase = "unasked", why = session.in_line and "turn_over_in_line" or "opened_after_end_turn" });
+end;
+
+-- From the tick, never from inside a statement or a close. An ask whose turn
+-- is over before its talk could open is dropped as one that opened too late
+-- is: nothing went out, and the next turn asks again. A rival that still owes
+-- an answer (`turnHold`) keeps the screen too.
+CivvisTrade.nextTalk = function()
+	local trade = CivvisTrade;
+	local subject, first;
+	local turn, pid = Game.GetCurrentGameTurn(), Game.GetLocalPlayer();
+	local up = trade.turnHold or trade.visitUp(turn);
+	for other, session in pairs(trade.sessions) do
+		local live = session.turn == turn and not session.end_turn_hold_expired;
+		if not session.in_line then
+			up = up or live;
+		elseif not live or session.asker ~= pid then
+			trade.sessions[other] = nil;
+			-- The turn it was asked on: `civvis_orders` finds the ask by it.
+			trade.leaveUnasked(session, other, session.turn);
+		elseif not first or session.in_line < first.in_line then
+			subject, first = other, session;
+		end
+	end
+	if first and not up then
+		first.in_line, first.opened_at = nil, first.since or try(CivvisClock.now);
+		trade.openTalk(pid, subject, first, turn);
+	end
 end;
 
 -- Whether a deal session we opened with `subject` this turn, of `kind` when
@@ -18554,7 +18646,7 @@ CivvisTrade.close = function(pid, subject, why, already_closed, detail)
 	local trade = CivvisTrade;
 	local session = trade.sessions[subject];
 	trade.sessions[subject] = nil;
-	trade.screenFreeAt = try(function() return CivvisClock.now(); end, nil);
+	trade.screenFreeAt = try(CivvisClock.now);
 	if not already_closed and session ~= nil and session.sessionID ~= nil then
 		pcall(function() DiplomacyManager.CloseSession(session.sessionID); end);
 	end
@@ -18787,7 +18879,7 @@ CivvisTrade.favorMarketTick = function()
 		end
 		market.target = nil;
 	end
-	local now = try(function() return CivvisClock.now(); end, nil);
+	local now = try(CivvisClock.now);
 	if market.committing or trade.disabled or type(now) ~= "number" or now >= market.until_at
 			or trade.inCongress()
 			or not try(function() return trade.ownsTurn(market); end, false)
@@ -18837,7 +18929,7 @@ CivvisTrade.favorMarketStart = function(pid, turn, kind, first, others, amount, 
 	local trade = CivvisTrade;
 	if cfg.DealSessions == false or cfg.DealSessions == "peace" or trade.disabled
 			or (not luxury and DealItemTypes.FAVOR == nil) then return nil; end -- Single-rival fallback.
-	local now = try(function() return CivvisClock.now(); end, nil);
+	local now = try(CivvisClock.now);
 	if type(now) ~= "number" then return nil; end
 	if trade.favorMarket ~= nil or next(trade.sessions) ~= nil or trade.turnHold ~= nil then return false; end
 	if next(trade.pending) ~= nil then return nil; end -- Let the targeted arm expire its own ask.
@@ -19230,7 +19322,7 @@ CivvisTrade.putQuestion = function(pid, other, session, sessionID, turn)
 		end, nil);
 	end
 	session.sent = true;
-	session.reply_at = try(function() return CivvisClock.now(); end, nil);
+	session.reply_at = try(CivvisClock.now);
 	session.end_turn_hold_expired = nil;
 	session.end_turn_hold_reported = nil;
 	-- ★★★★ THE ANSWER IS WAITED FOR, NOT TIMED OUT. The rival evaluates
@@ -19292,6 +19384,7 @@ end;
 CivvisTrade.askDeferred = function()
 	local trade = CivvisTrade;
 	if trade.waitingForVisit then trade.checkVisits(true); end
+	if next(trade.sessions) then CivvisK.guard(trade.nextTalk); end
 	if cfg.DealAskOnTick ~= true then return; end
 	local waiting = {};
 	for other, session in pairs(trade.sessions) do
@@ -19309,12 +19402,7 @@ CivvisTrade.askDeferred = function()
 		session.ask_on_tick = nil;
 		if trade.sessions[other] == session and not session.sent then
 			if session.end_turn_hold_expired or wait.turn ~= turn then
-				session.sent = true;
-				session.unasked = { turn = turn };
-				CivvisTrade.restoreAskMarker(session.kind, other);
-				emit("deal_session", { turn = turn, target = other, kind = session.kind,
-					action = session.action, session = wait.session or -1, phase = "unasked",
-					why = "opened_after_end_turn" });
+				trade.leaveUnasked(session, other, turn, wait.session);
 				if wait.acknowledged then CivvisTrade.close(pid, other, "opened_after_end_turn"); end
 			elseif not CivvisTrade.cashBidLapsed(pid, other) then
 				CivvisTrade.putQuestion(pid, other, session, wait.session, turn);
@@ -19557,7 +19645,8 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 		trade.withdrawLater(hold, "rival_spoke");
 	end
 	local session = trade.sessions[other];
-	if session == nil then return; end
+	-- Ours has not opened while it stands in line: this talk is the rival's own.
+	if session == nil or session.in_line then return; end
 	-- Firaxis dispatches by StatementType and separates a MAKE_DEAL opening
 	-- acknowledgement from evaluation (DiplomacyActionView.lua:2547-2559,
 	-- 2757-2761). A greeting or another session must not consume this offer.
@@ -19608,12 +19697,7 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 		-- in 90 (one of them accepted), and none in the 223 turns after they
 		-- were closed as well (issue #9425).
 		if session.end_turn_hold_expired then
-			session.sent = true;
-			session.unasked = { turn = turn };
-			CivvisTrade.restoreAskMarker(session.kind, other);
-			emit("deal_session", { turn = turn, target = other, kind = session.kind,
-				action = session.action, session = sessionID or -1, phase = "unasked",
-				why = "opened_after_end_turn" });
+			trade.leaveUnasked(session, other, turn, sessionID);
 			if fromPlayer == other then
 				CivvisTrade.close(pid, other, "opened_after_end_turn");
 			end
@@ -19914,7 +19998,8 @@ CivvisOnDealSessionClosed = function(sessionID)
 		CivvisTrade.delivered = nil;
 	end
 	for subject, session in pairs(CivvisTrade.sessions) do
-		if session.sessionID == sessionID or (session.sessionID == nil and sessionID == nil) then
+		if not session.in_line
+				and (session.sessionID == sessionID or (session.sessionID == nil and sessionID == nil)) then
 			local pid = try(function() return Game.GetLocalPlayer(); end, -1);
 			if session.favor_quote_answered then
 				CivvisTrade.close(pid, subject, "favor_market_answered", true);
@@ -20816,7 +20901,7 @@ CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
 		PROPOSE = "PROPOSED", WITHDRAW = "CLOSED" })[action];
 	trade.sessions[other] = { kind = "hotseat", action = send, verb = action, id = id,
 		answers = answers, round = round, give = give, get = get, turn = turn, sent = false,
-		opened_at = try(function() return CivvisClock.now(); end, nil) };
+		opened_at = try(CivvisClock.now) };
 	pcall(function() LuaEvents.CivvisDealSession(other, true, cfg.DealSessionHoldSeconds or 4); end);
 	local ok = CivvisK.attempt(function() DiplomacyManager.RequestSession(pid, other, "MAKE_DEAL"); end);
 	if not ok then
@@ -20871,7 +20956,7 @@ end;
 CivvisTrade.agreementBySeat = function(pid, other, turn, invitation)
 	local session = { kind = "hotseat", action = "PROPOSED", round = 1,
 		verb = invitation and "JOINT_WAR" or "PEACE", invitation = invitation,
-		turn = turn, sent = false, opened_at = try(function() return CivvisClock.now(); end, nil) };
+		turn = turn, sent = false, opened_at = try(CivvisClock.now) };
 	CivvisTrade.sessions[other] = session;
 	pcall(function() LuaEvents.CivvisDealSession(other, true, cfg.DealSessionHoldSeconds or 4); end);
 	emit("deal_session", { turn = turn, target = other, kind = "hotseat", action = "PROPOSED",
@@ -21881,7 +21966,7 @@ CivvisTrade.seatSend = function(pid, other, session, sessionID, turn)
 	end
 	-- `held_ms`: from the session's request to this send, real seconds
 	-- (`CivvisClock`), the part of the seat's turn the deal took.
-	local now = try(function() return CivvisClock.now(); end, nil);
+	local now = try(CivvisClock.now);
 	local heldMs = (type(now) == "number" and type(session.opened_at) == "number"
 		and now >= session.opened_at) and math.floor((now - session.opened_at) * 1000 + 0.5) or nil;
 	emit("deal_answer", { turn = turn, to = other, to_kind = CivvisTrade.seatKind(other),
@@ -22514,7 +22599,7 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 		-- Renew the timeout without changing which turn's purchase this answers.
 		pending.asked_turn = pending.turn;
 		pending.turn = turn;
-		activeSession.reply_at = try(function() return CivvisClock.now(); end, nil);
+		activeSession.reply_at = try(CivvisClock.now);
 		activeSession.end_turn_hold_expired = nil;
 		activeSession.end_turn_hold_reported = nil;
 		CivvisK.guard(function()
@@ -24004,7 +24089,10 @@ CivvisTrade.visit = function(pid, subject, statement, turn)
 	local trade = CivvisTrade;
 	local prior = trade.visits[subject];
 	local track = trade.tradesOnTick() and (not prior or prior.turn ~= turn);
-	if track then trade.visits[subject] = { pid = pid, turn = turn, statement = statement }; end
+	if track then
+		trade.visits[subject] = { pid = pid, turn = turn, statement = statement,
+			began = try(CivvisClock.now) };
+	end
 	local ok = CivvisK.attempt(function()
 		DiplomacyManager.RequestSession(pid, subject, statement);
 	end);
@@ -25204,9 +25292,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 					step = "friendship", submitted = ok and true or false, reason = friendWhy });
 				return ok, friendWhy;
 			end
-			local ok = CivvisK.attempt(function()
-				DiplomacyManager.RequestSession(pid, subject, "DECLARE_FRIEND");
-			end);
+			local ok = CivvisTrade.visit(pid, subject, "DECLARE_FRIEND", turn);
 			if ok then peaceAsked["DECLARE_FRIEND" .. subject] = turn; end
 			emit("alliance_request", { turn = turn, target = subject, alliance = verb,
 				step = "friendship", submitted = ok });
@@ -26163,6 +26249,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 
 		local slots = try(function() return culture:GetNumPolicySlots(); end, 0) or 0;
 		if #desired > slots then return false, "policy_deck_too_large"; end
+		-- In Dramatic Ages a golden card goes in with it (CivvisSoloSeat.lua). A deferral
+		-- still names the deck as the planner ordered it, for it looks for that one.
+		local ordered, golden = desiredNames, cfg.SoloEmbedded == true and CivvisSolo.golden or nil;
+		if golden and not row.confirmHeld then
+			desired, desiredNames = golden.deck(player, culture, desired, desiredNames);
+		end
 		local signature = table.concat(desiredNames, ",");
 		local samePlan = CivvisPolicy.signature == signature;
 		CivvisPolicy.signature = signature;
@@ -26267,6 +26359,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			-- same-turn frame/replan requests otherwise race the first transaction;
 			-- a later export, not another pcall, is the useful feedback signal.
 			CivvisPolicy.attempt_turn = turn;
+			if golden and golden.wanted then golden.tries = golden.tries + 1; end
 			local ok, result = pcall(function()
 				return culture:RequestPolicyChanges(clearList, addList);
 			end);
@@ -26292,7 +26385,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		if exactDeck() and not carriedOver then return true, "policy_deck_already_applied"; end
 		if CivvisPolicy.attempt_turn == turn then
 			emit("policy_deck_deferred", {
-				turn = turn, desired = desiredNames,
+				turn = turn, desired = ordered,
 				why = "same_turn_transaction_in_flight",
 			});
 			return false, "policy_deck_same_turn";
@@ -26300,7 +26393,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		local allowed, why, observed = CivvisPolicy.changeWindow(culture);
 		if not allowed then
 			emit("policy_deck_deferred", {
-				turn = turn, desired = desiredNames, why = why,
+				turn = turn, desired = ordered, why = why,
 				observation = observed,
 			});
 			return false, why;
@@ -28965,7 +29058,7 @@ CivvisTrade.checkVisits = function(tick)
 						ok, why = false, "throw";
 					elseif ok and trade.sessions[subject] then
 						-- Do not give an opening another three seconds after the visit.
-						trade.sessions[subject].opened_at = visit.at;
+						trade.sessions[subject].since = visit.at;
 					end
 				end
 				emit("trade_after_visit", { turn = visit.turn, target = subject,
@@ -39221,7 +39314,7 @@ CivvisFrames.contactWaits = function(pid)
 			or CivvisTrade.sessionThisTurn(contact.subject, contact.turn, "borders"))) then
 		return false;
 	end
-	local now = try(function() return CivvisClock.now(); end, nil);
+	local now = try(CivvisClock.now);
 	contact.since = contact.since or now;
 	contact.polls = contact.polls + 1;
 	-- Between two rivals of Single Player there is no scene and nobody to close one.
@@ -40492,7 +40585,6 @@ local function applyOrders(player, pid, turn, rows)
 		CivvisK.guard(function() CivvisTrade.aiDealCheck(pid, turn); end);
 		CivvisK.guard(function() CivvisTrade.clearOldHaggles(player, pid, turn); end);
 	end
-	if cfg.SoloEmbedded == true and CivvisSolo.dropPaths then CivvisSolo.dropPaths(pid); end
 	-- An order planned ahead that no longer fits asks for another look.
 	if CivvisFrames.foreseen and (awaiting.frame or 0) == 0 then
 		CivvisFrames.news = CivvisFrames.news or CivvisSolo.leftOpen(player, rows, refused, turn, refusedByKind);
@@ -42129,14 +42221,13 @@ end;
 -- 3 s those same holds are 556 s. A session that opens after the release is
 -- closed and asked again next turn (see "CLOSED, NOT ASKED").
 --
--- ★ A PEACE OFFER'S THREE SECONDS START WHEN THE SCREEN IS FREE. All of a
--- turn's offers open together and wait for one leader screen, so the first
--- talk used up the time of the rest. Live 2026-12-28 and 29 (30 Deity games),
--- the first offer of a turn went unheard 13 times in 159 and a later one 54
--- times in 56: in civvis-t12-20261229T012213Z Germany did not hear one from
--- turn 159 to 171, behind a Macedon that never agreed. The 22 later offers
--- that were heard went out within 1.8 s of the talk before them. An enemy
--- that hears its first offer of a war accepts 63 times in 146.
+-- ★ AN ASK IN LINE HAS ITS THREE SECONDS FROM WHEN THE SCREEN IS FREE
+-- (`CivvisTrade.nextTalk`): the talks before it do not use up its time. Until
+-- 2027-01-02 all of a turn's offers opened together. Live 2026-12-28 and 29
+-- (30 Deity games), the first peace offer of a turn went unheard 13 times in
+-- 159 and a later one 54 times in 56: in civvis-t12-20261229T012213Z Germany
+-- did not hear one from turn 159 to 171, behind a Macedon that never agreed.
+-- An enemy that hears its first offer of a war accepts 63 times in 146.
 CivvisTrade.OPENING_HOLD_SECONDS = 3;
 CivvisTrade.holdSeconds = function(opening)
 	local limit = tonumber(cfg.DealAnswerHoldSeconds) or 30;
@@ -42168,7 +42259,7 @@ CivvisTrade.holdsEndTurn = function(turn)
 					and not session.end_turn_hold_expired then
 				local now = CivvisClock.now();
 				local free = CivvisTrade.screenFreeAt;
-				if opening and session.kind == "peace" and type(free) == "number" and free > at then
+				if opening and session.in_line and type(free) == "number" and free > at then
 					at = free;
 				end
 				if type(now) == "number" and now >= at and now - at < CivvisTrade.holdSeconds(opening) then
@@ -42952,7 +43043,11 @@ CivvisPolicy.refreshHeld = function(turn)
 	local culture = player:GetCulture();
 	-- GovernmentScreen.lua:848. With every slot occupied a civic must
 	-- have opened editing, even if the quote happens to be zero.
-	if culture:CivicCompletedThisTurn() ~= true or not CivvisPolicy.changeWindow(culture) then return false; end
+	-- A new era opens it too (b20-modes, t61), and with it a golden card can come on
+	-- offer. The deck held now then goes out once more, and that card with it.
+	local golden = cfg.SoloEmbedded == true and CivvisSolo.golden and CivvisSolo.golden.wants(player, culture);
+	if (not golden and culture:CivicCompletedThisTurn() ~= true)
+			or not CivvisPolicy.changeWindow(culture) then return false; end
 	local government = culture:GetCurrentGovernment();
 	if type(government) ~= "number" or government < 0 then return false; end
 	local pending = CivvisPolicy.government_pending;
@@ -42967,7 +43062,7 @@ CivvisPolicy.refreshHeld = function(turn)
 		if not card or not card.PolicyType then return false; end
 		names[i + 1], current[index] = card.PolicyType, true;
 	end
-	if not CivvisPolicy.carried(pid, culture, government, current, slots) then
+	if not golden and not CivvisPolicy.carried(pid, culture, government, current, slots) then
 		local saved = CivvisPolicy.savedHand;
 		if not saved then return false; end
 		CivvisPolicy.savedHand = false;
@@ -42978,7 +43073,7 @@ CivvisPolicy.refreshHeld = function(turn)
 		last.unbound = unbound;
 	end
 	local ok, reason = applyOrder(player, pid,
-		{ kind = "policy_deck", verb = table.concat(names, ","), confirmHeld = true }, turn);
+		{ kind = "policy_deck", verb = table.concat(names, ","), confirmHeld = not golden }, turn);
 	return ok and reason == "policy_deck";
 end;
 

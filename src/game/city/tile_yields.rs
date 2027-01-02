@@ -283,7 +283,7 @@ fn read_row<T: Default>(
 
 /// What the league's Chichen Itza, Mont St. Michel and Huey Teocalli add to the tiles
 /// of their owner's whole empire.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 struct LeagueWonderLand {
     rainforest: Yields,
     floodplain: Yields,
@@ -391,13 +391,24 @@ impl CityTileBonuses {
                 *improvements,
             )
         };
-        self.pantheon == other.pantheon
-            && self.auckland_production == other.auckland_production
-            && self.governor == other.governor
-            && self.buildings == other.buildings
-            && self.wonders == other.wonders
-            && (Arc::ptr_eq(&self.empire, &other.empire)
-                || of_the_empire(self) == of_the_empire(other))
+        // Every field by name, so that one somebody adds cannot be left out of this: the
+        // Wonders of BBG were, and their owner's cities kept the yields from before them.
+        let Self {
+            empire,
+            pantheon,
+            league_wonders,
+            auckland_production,
+            governor,
+            buildings,
+            wonders,
+        } = self;
+        *pantheon == other.pantheon
+            && *league_wonders == other.league_wonders
+            && *auckland_production == other.auckland_production
+            && *governor == other.governor
+            && *buildings == other.buildings
+            && *wonders == other.wonders
+            && (Arc::ptr_eq(empire, &other.empire) || of_the_empire(self) == of_the_empire(other))
     }
 }
 

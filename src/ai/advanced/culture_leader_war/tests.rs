@@ -703,3 +703,37 @@ fn a_crusader_opens_no_war_over_the_culture_race_of_a_person() {
     g.human_seats.clear();
     assert_eq!(ai.culture_leader_race(&g, 0, 1), Some(75));
 }
+
+#[test]
+fn a_missing_domestic_count_does_not_promote_a_trailing_contender() {
+    let mut g = board(4);
+    tourists(&mut g, 64, 86);
+    let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
+    let first = stats.get_mut(&1).unwrap();
+    first.domestic_tourists = Some(214);
+    first.culture_tourists_required = Some(99);
+    let second = stats.get_mut(&2).unwrap();
+    second.foreign_tourists = Some(150);
+    second.culture_tourists_required = Some(215);
+    stats.get_mut(&3).unwrap().domestic_tourists = None;
+    g.board_written();
+
+    // World Rankings still gives the target set by the missing 98 at home.
+    assert!(!AdvancedAi::leads_the_culture_race(&g, 1));
+    assert!(AdvancedAi::leads_the_culture_race(&g, 2));
+    assert_eq!(AdvancedAi::culture_race_percent(&g, 1), 65);
+
+    // With neither reading, fall back to the strongest visible defense.
+    let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
+    stats.get_mut(&1).unwrap().culture_tourists_required = None;
+    g.board_written();
+    assert_eq!(AdvancedAi::culture_race_percent(&g, 1), 74);
+    assert!(AdvancedAi::leads_the_culture_race(&g, 1));
+
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .get_mut(&3)
+        .unwrap()
+        .domestic_tourists = Some(98);
+    g.board_written();
+    assert!(!AdvancedAi::leads_the_culture_race(&g, 1));
+}

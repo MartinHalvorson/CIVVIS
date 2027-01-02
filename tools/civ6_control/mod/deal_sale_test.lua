@@ -2088,6 +2088,7 @@ end)()
 	end
 	begin("friendship")
 	luxuryOrder(7, 3, player, turn, 200)
+	trade.askDeferred()
 	check("a synchronous reply has already cleared the screen", screens[2], "3:MAKE_DEAL")
 	setup()
 	DiplomacyManager.RequestSession = function() error("visitor not available") end
@@ -2095,6 +2096,7 @@ end)()
 	check("a throwing visit is refused", sent, false)
 	DiplomacyManager.RequestSession = function(pid, other, statement) screens[1] = statement end
 	luxuryOrder(7, 3, player, turn, 200)
+	trade.askDeferred()
 	check("no wait for a failed visit", screens[1], "MAKE_DEAL")
 
 	for _, change in ipairs({"war", "later", "inactive", "another seat", "overdue", "already own",
@@ -2133,7 +2135,45 @@ end)()
 	setup()
 	begin("friendship", 2)
 	luxuryOrder(7, 3, player, turn, 200)
-	check("an unrelated leader need not wait", screens[2], "3:MAKE_DEAL")
+	-- Live civvis-t11-20270102T021627Z t135: a delegation to 3 and a purchase
+	-- from 2 in one batch. The purchase kept the delegation's screen up for 4 s
+	-- and was never put: lost on 264 of 524 such turns, 17 of 3,709 others.
+	check("another leader waits for the visit as well", screens[2], nil)
+	trade.askDeferred()
+	check("…on the tick too while it is up", screens[2], nil)
+	check("…and holds the turn", trade.holdsEndTurn(turn), true)
+	shown("DECLARE_FRIEND", 23, 2)
+	CivvisOnDealSessionClosed(23)
+	check("no request from inside the close", screens[2], nil)
+	trade.askDeferred()
+	check("its talk opens once the visit has closed", screens[2], "3:MAKE_DEAL")
+	setup()
+	begin("friendship", 2)
+	luxuryOrder(7, 3, player, turn, 200)
+	now = now + 1.9
+	trade.askDeferred()
+	check("a visit that never closes is waited for", screens[2], nil)
+	now = now + 0.2
+	trade.askDeferred()
+	check("…for two seconds", screens[2], "3:MAKE_DEAL")
+	now = now + 2.5
+	check("its talk then has its own three seconds", trade.holdsEndTurn(turn), true)
+	setup()
+	luxuryOrder(7, 3, player, turn, 200)
+	check("no talk opens while the orders are being given", screens[1], nil)
+	begin("delegation", 2)
+	trade.askDeferred()
+	check("a visit ordered after the deal goes first", table.concat(screens, ","), "2:DIPLOMATIC_DELEGATION")
+	shown("DIPLOMATIC_DELEGATION", 24, 2)
+	CivvisOnDealSessionClosed(24)
+	trade.askDeferred()
+	check("…and the deal follows it", screens[2], "3:MAKE_DEAL")
+	setup()
+	cfg.DealTalksInLine = false
+	begin("friendship", 2)
+	luxuryOrder(7, 3, player, turn, 200)
+	check("the switch asks at once as before", screens[2], "3:MAKE_DEAL")
+	cfg.DealTalksInLine = nil
 	for _, key in ipairs({"Hotseat", "CivvisDecides", "DealAskOnTick"}) do
 		setup()
 		cfg[key] = not cfg[key]

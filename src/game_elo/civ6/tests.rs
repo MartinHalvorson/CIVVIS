@@ -45,17 +45,32 @@ fn table_of(ours: Figures, level: usize, theirs: Figures) -> Vec<Seat> {
     seats
 }
 
+/// An empire this many times as large.
+fn times(of: Figures, size: f64) -> Figures {
+    Figures {
+        score: of.score * size,
+        military: of.military * size,
+        cities: (of.cities * size).ceil(),
+        techs: of.techs,
+        production: of.production.map(|production| production * size),
+        gold: of.gold * size,
+        science: of.science * size,
+        culture: of.culture * size,
+        ..of
+    }
+}
+
 fn readings(turn: f64, seats: &[Seat]) -> Vec<Reading> {
     let table = table(turn, seats).unwrap();
     table.iter().map(|seat| seat.reading.unwrap()).collect()
 }
 
 #[test]
-fn an_empire_reads_as_the_level_that_builds_one_like_it() {
+fn a_player_earns_credit_for_building_the_same_empire_without_bonuses() {
     let prince = readings(100.0, &table_of(PRINCE_EMPIRE, 4, PRINCE_EMPIRE));
     let deity = readings(100.0, &table_of(DEITY_EMPIRE, 8, DEITY_EMPIRE));
-    assert!((prince[0].own - 1000.0).abs() < 120.0, "{:?}", prince[0]);
-    assert!((deity[0].own - 1944.0).abs() < 120.0, "{:?}", deity[0]);
+    assert!((prince[0].own - 1234.9).abs() < 1.0, "{:?}", prince[0]);
+    assert!((deity[0].own - 2575.3).abs() < 1.0, "{:?}", deity[0]);
     // The game's AI has its level's rating, whatever it built.
     assert!(prince[1].rated && prince[1].own == 1000.0 && deity[1].own == 1944.0);
     assert_eq!(level_elo(2), (1000.0, "Prince"));
@@ -108,14 +123,14 @@ fn a_rival_our_agent_plays_is_as_good_as_a_person() {
     // The one the game's AI plays has the least, with the same board.
     let mixed = table_against(4, PRINCE_EMPIRE, PRINCE_EMPIRE);
     assert!(mixed[5].now < 0.05 && mixed[4].now > 0.15);
-    // A better board still tells, and a win is worth what it was.
+    // A better board still tells. Beating CIVVIS earns more than beating stock Prince.
     let better = table_against(5, DEITY_EMPIRE, PRINCE_EMPIRE);
     assert!(better[0].now > 0.6 && better[0].standing > better[1].standing);
     let won = |ours| {
         let table = table_against(ours, PRINCE_EMPIRE, PRINCE_EMPIRE);
         table[0].reading.unwrap().if_won
     };
-    assert!((won(0) - won(5)).abs() < 1.0);
+    assert!(won(5) > won(0) && won(5) >= 2226.0);
 
     // Before a turn is played: even at Prince, and behind their bonuses above it.
     let start = |level, ours| {
@@ -182,6 +197,37 @@ fn an_expedition_about_to_arrive_has_as_good_as_won() {
     assert_eq!(table(156.0, &seats).unwrap()[3].now, 0.0);
 }
 
+/// The launch of the only rival met says nothing about the four others, so nobody else
+/// gains by it, and the nearer it is to arriving the less they have left.
+#[test]
+fn a_launch_by_the_only_rival_met_helps_nobody_else() {
+    let at = |turn: f64, arrives: Option<f64>| {
+        let mut seats = table_of(DEITY_EMPIRE, 4, PRINCE_EMPIRE);
+        for seat in &mut seats[1..] {
+            seat.ours = true;
+        }
+        for seat in &mut seats[2..] {
+            seat.figures = None;
+        }
+        seats[1].figures.as_mut().unwrap().arrives = arrives;
+        let table = table(turn, &seats).unwrap();
+        let total: f64 = table.iter().map(|seat| seat.now).sum();
+        assert!((total - 1.0).abs() < 1e-9, "{total}");
+        table
+    };
+    for turn in [12.0, 60.0, 156.0] {
+        let mut last = at(turn, None);
+        for left in [50.0, 10.0, 1.0] {
+            let next = at(turn, Some(left));
+            let (before, after) = (last[0].reading.unwrap(), next[0].reading.unwrap());
+            assert!(after.elo <= before.elo, "turn {turn}, {left} to go");
+            assert!(next[0].now < last[0].now && next[2].now < last[2].now);
+            last = next;
+        }
+        assert!(last[1].now > 0.85, "{}", last[1].now);
+    }
+}
+
 #[test]
 fn nobody_is_read_before_there_is_something_to_read() {
     let mut seats = table_of(PRINCE_EMPIRE, 6, PRINCE_EMPIRE);
@@ -215,6 +261,66 @@ fn a_rival_out_of_the_game_is_behind_everybody() {
     let (out, ours) = (after[1].reading.unwrap(), after[0].reading.unwrap());
     assert!((out.elo - out.if_lost).abs() < 1e-6 && out.elo < out.own);
     assert!(ours.elo > before[0].reading.unwrap().elo);
+
+    // Even with no living contact, eliminate only the fallen seat from the odds.
+    for seat in &mut seats[2..] {
+        seat.figures = None;
+    }
+    let partial = table(100.0, &seats).unwrap();
+    assert_eq!(partial[1].now, 0.0);
+    assert!(partial[0].now > partial[0].start);
+    assert!((partial.iter().map(|seat| seat.now).sum::<f64>() - 1.0).abs() < 1e-9);
+}
+
+/// A small neighbour's fall makes nobody else look stronger, and it remains known.
+#[test]
+fn no_fall_of_a_rival_lowers_the_reading() {
+    for turn in [12.0, 60.0, 100.0, 160.0] {
+        for met in [1, 2, 4, 5] {
+            for (mine, size) in [(1.0, 0.05), (1.0, 0.3), (1.0, 2.0), (0.4, 0.3), (2.0, 1.0)] {
+                let mut seats = table_of(times(PRINCE_EMPIRE, mine), 4, PRINCE_EMPIRE);
+                seats[1].figures = Some(times(PRINCE_EMPIRE, size));
+                for seat in &mut seats[met + 1..] {
+                    seat.figures = None;
+                }
+                let before = table(turn, &seats).unwrap()[0];
+                seats[1].alive = false;
+                seats[1].figures = None;
+                let after = table(turn, &seats).unwrap()[0];
+                let case = format!("turn {turn}, {met} met, {mine} against {size}");
+                assert!(after.now >= before.now, "{case}");
+                let (before, after) = (before.reading.unwrap(), after.reading.unwrap());
+                assert!(after.elo >= before.elo, "{case}: {before:?} {after:?}");
+            }
+        }
+    }
+}
+
+/// Nobody learns their place among the losers at the end, so the rating after a defeat is
+/// the one the page gave for it, and never above the last one.
+#[test]
+fn a_defeat_is_worth_what_the_page_said() {
+    for turn in [12.0, 60.0, 156.0] {
+        for mine in [0.3, 1.0, 1.5, 4.0] {
+            for arrives in [None, Some(1.0)] {
+                let mut seats = table_of(times(PRINCE_EMPIRE, mine), 5, PRINCE_EMPIRE);
+                seats[3].figures.as_mut().unwrap().arrives = arrives;
+                let page = readings(turn, &seats);
+                seats[3].won = true;
+                let end = readings(turn, &seats);
+                for at in [0, 1, 2, 4, 5] {
+                    assert!((end[at].elo - page[at].if_lost).abs() < 1e-9);
+                    assert!(end[at].elo <= page[at].elo, "{:?}", end[at]);
+                }
+                assert!((end[3].elo - page[3].if_won).abs() < 1e-9);
+                // And so it is for the player out of the game before anybody wins it.
+                seats[3].won = false;
+                seats[0].alive = false;
+                let out = table(turn, &seats).unwrap()[0];
+                assert!(out.now == 0.0 && (out.reading.unwrap().elo - end[0].elo).abs() < 1e-9);
+            }
+        }
+    }
 }
 
 /// Before a turn is played our agent has the chance its record at that level gives it,
@@ -243,4 +349,48 @@ fn a_game_starts_at_what_our_agent_won_at_that_level() {
     assert_eq!(table(1, 5), table(4, 5));
     let person = (None, false);
     assert!(start(&[person, person, (Some(8), false)]).is_none() && start(&[person]).is_none());
+}
+
+#[test]
+fn same_turn_37_as_the_in_game_report() {
+    let player = Figures {
+        score: 128.0,
+        military: 200.0,
+        cities: 6.0,
+        techs: 13.0,
+        production: Some(48.0),
+        gold: 21.0,
+        science: 25.0,
+        culture: 18.0,
+        ..Figures::default()
+    };
+    let neighbour = Figures {
+        score: 63.0,
+        military: 110.0,
+        cities: 2.0,
+        techs: 8.0,
+        gold: 7.0,
+        science: 8.0,
+        culture: 4.0,
+        ..Figures::default()
+    };
+    let mut seats = table_of(player, 4, neighbour);
+    for (i, seat) in seats.iter_mut().enumerate().skip(1) {
+        seat.ours = true;
+        if i > 1 {
+            seat.figures = None;
+        }
+    }
+    let rules = VictoryConditions {
+        diplomatic: false,
+        ..VictoryConditions::default()
+    };
+    let forecast = table_with_victories(37.0, &seats, rules).unwrap();
+    let me = forecast[0].reading.unwrap();
+    assert!((me.elo - 2288.973).abs() < 0.01, "{me:?}");
+    assert!((me.if_won - 2436.741).abs() < 0.01);
+    assert!((me.if_lost - 2115.120).abs() < 0.01);
+    assert!((forecast[0].now - 0.540553).abs() < 0.00001);
+    assert_eq!(forecast[1].reading.unwrap().own, 2012.0);
+    assert!(forecast[2].reading.is_none());
 }

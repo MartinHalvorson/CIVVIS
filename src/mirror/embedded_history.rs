@@ -14,7 +14,7 @@
 //! in [`Record`].
 
 use super::{
-    embedded_search::line_ends, json_may_have_value, merge_chunk, tiles_chunk, EventsRead,
+    embedded_search::line_ends, json_may_have_value, tiles_chunk, EventsRead, TileUpdate,
     TilesChunk, EVENTS_READ, SNAPSHOT_PREFIX,
 };
 use crate::shared_sort::SharedSort;
@@ -497,8 +497,8 @@ impl EventsRead {
                 let Some(text) = pillaged_only(line, &chunk) else {
                     break;
                 };
-                merge_chunk(&mut prefix.snapshot, &text, &chunk);
                 prefix.max_turn = prefix.max_turn.max(chunk.turn);
+                TileUpdate::from_chunk(chunk, &text).merge(&mut prefix.snapshot);
                 edits.push(Edit { start, end, text });
             }
         });

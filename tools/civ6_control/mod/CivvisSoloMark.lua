@@ -4,6 +4,13 @@
 -- Ships in one file with CivvisSoloEmbedded.lua (verified Workshop build only)
 local cfg = CivvisControlConfig or {};
 local X = ExposedMembers;
+-- A save can be loaded from inside a game. Should LuaEvents outlast that, one listener
+-- there holds all of this. So they go at shutdown, as in the shipped ProductionPanel.lua:2475.
+local heard = {};
+local function hear(event, f)
+	event.Add(f);
+	heard[#heard + 1] = { event, f };
+end
 local function clock()
 	local ok, now = pcall(function() return Automation.GetTime(); end);
 	return ok and tonumber(now) or 0;
@@ -76,6 +83,29 @@ X.CivvisSoloMark = function(pid, human)
 		return false;
 	end
 	return mark(pid, human);
+end
+local function unsettled(seat, me)
+	return DiplomacyManager.FindOpenSessionID(seat, me) ~= nil
+		or DealManager.HasPendingDeal(seat, me) == true or DealManager.HasPendingDeal(me, seat) == true;
+end
+-- ★ END TURN CAN COME BEFORE CIV VI HAS OPENED THE TURN: a quick player, or a slow PC.
+-- Civ VI then ends that turn and opens the first rival's in one go, and every notice of the
+-- end comes after that. The rival stayed unmarked and Civ VI's own AI played its turn: once
+-- or twice in a long game, and 12 of 87 handovers in a Duel where End Turn was pressed at
+-- once. So the rival stays marked until the turn is open (`opening` below). After a load
+-- nobody marks it that early, and each frame asks for the press. That alone still missed 3
+-- of 55: a frame can take a second there. With something open between the two, the end
+-- itself decides, as before.
+local function pressed()
+	if UI.HasSentTurnComplete() ~= true then return; end
+	local me = home();
+	if me == nil or Players[me]:IsTurnActive() ~= true then return; end
+	local nextSeat = X.CivvisSoloAfter(me, true);
+	if nextSeat == nil or PlayerConfigurations[nextSeat]:GetSlotStatus() == SlotStatus.SS_TAKEN
+			or unsettled(nextSeat, me) then
+		return;
+	end
+	X.CivvisSoloEndPerson(me);
 end
 -- The observer controls fog. The HUD, plot icons and camera instead follow
 -- the local player (TopPanel.lua:47, WorldViewIconsManager.lua:369). For
@@ -656,13 +686,13 @@ if cfg.RequireHarness == true then
 		Events.LensLayerOff.Add(function(layer) earlyYield(layer); end);
 	end
 	if LuaEvents and LuaEvents.PlotInfo_HideYieldIcons then
-		LuaEvents.PlotInfo_HideYieldIcons.Add(function() earlyYield(yields.Yield_Icons); end);
+		hear(LuaEvents.PlotInfo_HideYieldIcons, function() earlyYield(yields.Yield_Icons); end);
 	end
 	-- MinimapPanel.lua:242,525 can reapply the person's yield option
 	-- during a switch. LensLayerOn may arrive a draw later. Leave
 	-- the person's map alone while the switch is merely queued.
 	if LuaEvents and LuaEvents.PlotInfo_ShowYieldIcons then
-		LuaEvents.PlotInfo_ShowYieldIcons.Add(function()
+		hear(LuaEvents.PlotInfo_ShowYieldIcons, function()
 			if X.CivvisSoloRestore ~= restore or earlyYield(yields.Yield_Icons) then return; end
 			if waitHUD or (view and X.CivvisSoloViewer ~= nil) then
 				pcall(hideYield, "Yield_Icons");
@@ -816,8 +846,9 @@ if ContextPtr.SetShutdown then
 	ContextPtr:SetShutdown(function()
 		endView();
 		restore(true);
+		for _, h in ipairs(heard) do pcall(h[1].Remove, h[2]); end
+		if cfg.SoloEmbedded == true then CivvisEmbedded.shutdown(); end
 		if X.CivvisSoloMark == thisMark then
-			if cfg.SoloEmbedded == true then CivvisEmbedded.shutdown(); end
 			X.CivvisSoloApp, X.CivvisSoloReselect = nil, nil;
 			X.CivvisRivalsEngine, X.CivvisRivalsAppLane, X.CivvisRivalsTactics = nil, nil, nil;
 			X.CivvisHandicapReports, X.CivvisHandicapRelayed = nil, nil;
@@ -1743,7 +1774,7 @@ local function quietly(open, dt)
 		end
 		open.partner = partner(open);
 		if open.partner == nil then return false; end
-		open.quiet, open.quietFor = "asked", 0;
+		open.quiet, open.quietFor, open.quietIdle = "asked", 0, 0;
 		UI.RequestPlayerOperation(seat, PlayerOperations.EXECUTE_SCRIPT, { OnStart = "CivvisSoloSettle" });
 		DiplomacyManager.RequestSession(seat, open.partner, "MAKE_DEAL");
 		return true;
@@ -1753,17 +1784,20 @@ local function quietly(open, dt)
 		if open.quietFor >= LATE and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then X.CivvisSoloRelease(open); end
 		return true;
 	end
+	-- A core at work is still ending the turn: 1.1 s on a processor 4.5 times as slow,
+	-- 0.3 at most on a fast one (nine rivals, turns 145 to 149).
+	if not UI.IsGameCoreBusy() then open.quietIdle = open.quietIdle + dt; end
 	local session;
 	if open.quiet ~= "closed" and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then
 		session = DiplomacyManager.FindOpenSessionID(seat, open.partner);
 	end
 	if open.quiet == "settled" and session ~= nil then
-		open.quiet, open.quietFor = "closed", 0;
+		open.quiet, open.quietFor, open.quietIdle = "closed", 0, 0;
 		X.CivvisSoloMark(seat, false);
 		DiplomacyManager.CloseSession(session);
 		return true;
 	end
-	if open.quietFor < 1 then return true; end
+	if open.quietIdle < 1 and open.quietFor < 3 then return true; end
 	-- The game kept the turn. Take the seat back before End Turn, and do not
 	-- lose this second again next turn: what kept it can last.
 	beware(open);
@@ -1811,6 +1845,8 @@ local function finish(open, dt)
 	if open.marked == nil then
 		-- Marking the next seat looks up what it has open with the person.
 		if open.ending < 0.5 then return; end
+		-- The next rival's board is read first if its plan has to be made again.
+		if cfg.SoloEmbedded == true and CivvisEmbedded.holds(open, dt) then return; end
 		if working(open, 0.5) then
 			-- `quietly` waits for the same: this is a part of its time, not more of it.
 			local wait = UI.IsGameCoreBusy() and "rest" or "pending";
@@ -1981,6 +2017,7 @@ ContextPtr:SetUpdate(function(dt)
 	local busy = released(dt);
 	local open = X.CivvisSoloOpen;
 	updateView(open, dt);
+	if type(open) ~= "table" then pcall(pressed); end
 	pcall(quietButton, open);
 	-- A slow handoff can finish on the first frame of our own turn.
 	if hideHUD then betweenTurns(open); end
@@ -2010,6 +2047,8 @@ ContextPtr:SetUpdate(function(dt)
 	-- Civ VI stands still behind the end of the game, in the middle of the winner's turn,
 	-- until the person leaves or plays on (single-20261224T124449Z t140).
 	if shows("EndGameMenu") then
+		-- The person's time at that screen is not this seat's waiting.
+		if since ~= nil then since = now; end
 		if cfg.SoloEmbedded == true then CivvisEmbedded.finishFrame(); end
 		if waitHUD then betweenTurns(open, true); end
 		return;
@@ -2112,6 +2151,20 @@ Events.LocalPlayerTurnEnd.Add(function() endPerson(); end);
 -- Both load callbacks can precede a usable local ID. Only retry here
 -- after one of them has requested a roster and found none.
 local retryRoster;
+-- The person's turn is open: from here to its end the first rival answers their deals.
+local opening = false;
+if Events.PlayerTurnActivated then
+	Events.PlayerTurnActivated.Add(function(pid)
+		if not opening or X.CivvisSoloMark ~= thisMark or pid ~= home() then return; end
+		opening = false;
+		-- Pressed already: the end is on its way, or even the rival's turn is open.
+		local nextSeat = X.CivvisSoloAfter(pid, true);
+		if nextSeat ~= nil and UI.HasSentTurnComplete() ~= true
+				and PlayerConfigurations[nextSeat]:GetSlotStatus() == SlotStatus.SS_TAKEN then
+			X.CivvisSoloMark(nextSeat, false);
+		end
+	end);
+end
 -- Civ VI can refuse, when a trade has just opened for one, and hands the person their
 -- turn back. Still marked, that seat would answer none of their deals.
 Events.LocalPlayerTurnBegin.Add(function()
@@ -2126,9 +2179,16 @@ Events.LocalPlayerTurnBegin.Add(function()
 	if me == nil then return; end
 	gaze.city, gaze.unit, gaze.opened, gaze.picked = nil, nil, nil, nil;
 	if waitHUD then betweenTurns(nil); end
+	opening = false;
 	local nextSeat = X.CivvisSoloAfter(me);
-	if nextSeat ~= nil and PlayerConfigurations[nextSeat]:GetSlotStatus() == SlotStatus.SS_TAKEN then
-		X.CivvisSoloMark(nextSeat, false);
+	if nextSeat ~= nil then
+		local taken = PlayerConfigurations[nextSeat]:GetSlotStatus() == SlotStatus.SS_TAKEN;
+		-- `telling`: it is about to speak to the person, as a computer player.
+		if Events.PlayerTurnActivated and telling[nextSeat] == nil and not unsettled(nextSeat, me) then
+			opening = taken or mark(nextSeat, true);
+		elseif taken then
+			X.CivvisSoloMark(nextSeat, false);
+		end
 	end
 	for seat in pairs(X.CivvisSoloSeats or listed) do
 		if waiting == nil and DealManager.HasPendingDeal(me, seat) == true then

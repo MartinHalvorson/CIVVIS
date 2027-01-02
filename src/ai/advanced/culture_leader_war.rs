@@ -185,13 +185,17 @@ impl AdvancedAi {
     /// Percent of the way to a Culture Victory: its visitors against the most
     /// any other civilization keeps at home.
     fn culture_race_percent(g: &Game, runner: usize) -> i64 {
+        // World Rankings includes the defense of unmet players. Its target
+        // is one visitor above the domestic count used for these thresholds.
         let at_home = g
-            .players
-            .iter()
-            .filter(|other| other.alive && other.is_major() && other.id != runner)
-            .map(|other| g.domestic_tourists(other.id))
-            .max()
-            .unwrap_or(0)
+            .observed_culture_target(runner)
+            .map(|target| target - 1)
+            .unwrap_or_else(|| {
+                Self::other_majors(g, runner)
+                    .map(|other| g.domestic_tourists(other))
+                    .max()
+                    .unwrap_or(0)
+            })
             .max(1);
         100 * g.foreign_tourists(runner) / at_home
     }
@@ -235,10 +239,9 @@ impl AdvancedAi {
     /// 88 of Deity 030424Z at 6/49 visitors, 160 domestic and 268 Tourism.
     /// The route was still running when Egypt won on turn 111.
     ///
-    /// Use the early pact thresholds for the engine clock only when the
-    /// rival has twice the domestic tourists of its strongest opponent.
-    /// Require the public target even if some opponents remain unmet.
-    /// This changes the price of granting Tourism, never the war clock.
+    /// A double domestic lead with visitors already arriving, or a
+    /// dominant BBG Tourism rate, warrants caution with long commitments.
+    /// Neither changes the war clock.
     pub(super) fn runaway_culture_trade_threat(&self, g: &Game, pid: usize, rival: usize) -> bool {
         if !self.culture_reads_the_engine_clock
             || !self.plays_planning_rules()
@@ -256,15 +259,50 @@ impl AdvancedAi {
             return false;
         };
         let bar = required - 1;
+        if bar < super::culture_strategy::CULTURE_THREAT_MIN_TOURISTS
+            || g.culture_turns_to_victory(rival).is_none()
+        {
+            return false;
+        }
+        let Some(&tourism) = g.observed_tourism_per_turn.get(&rival) else {
+            return false;
+        };
         let visitors = g.foreign_tourists(rival);
-        g.culture_turns_to_victory(rival).is_some()
-            && bar >= super::culture_strategy::CULTURE_THREAT_MIN_TOURISTS
-            && visitors >= EARLY_CULTURE_TOURISTS
+        (visitors >= EARLY_CULTURE_TOURISTS
             && 100 * visitors >= i64::from(EARLY_CULTURE_PRESSURE) * required
             && g.domestic_tourists(rival) >= 2 * bar
-            && g.observed_tourism_per_turn
+            && tourism >= TOURISM_LEADER_FLOOR)
+            || self.bbg_tourism_lead(g, pid, rival, bar, tourism)
+    }
+
+    /// Series 5 Game 15, turn 82. Rome allied with Sweden at 0/47
+    /// visitors. Sweden already led 49 to 46 at home and produced 106
+    /// Tourism against the next known 46. The alliance still held when
+    /// World Rankings first projected a finish on turn 101.
+    fn bbg_tourism_lead(&self, g: &Game, pid: usize, rival: usize, bar: i64, tourism: f64) -> bool {
+        if !g.base_ruleset.uses_bbg()
+            || tourism < 2.0 * TOURISM_LEADER_FLOOR
+            || !self.large_no_barbarians_planning_game(g)
+            || g.observed_public_empire_stats
                 .get(&rival)
-                .is_some_and(|&tourism| tourism >= TOURISM_LEADER_FLOOR)
+                .and_then(|stats| stats.domestic_tourists)
+                .is_none_or(|domestic| domestic <= bar as usize)
+        {
+            return false;
+        }
+        // Compare at least a six-player field, including the deciding
+        // seat and the leader. A missing reading cannot count as zero.
+        let mut peers = 0;
+        for other in Self::other_majors(g, rival).filter(|&other| g.has_met(pid, other)) {
+            let Some(&rate) = g.observed_tourism_per_turn.get(&other) else {
+                return false;
+            };
+            if tourism < 2.0 * rate {
+                return false;
+            }
+            peers += 1;
+        }
+        peers >= 5
     }
 
     /// Withhold a pact from a rival whose race CIVVIS is answering.

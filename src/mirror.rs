@@ -601,23 +601,37 @@ impl Snapshot {
     }
 
     fn merge_plots(&mut self, chunk: &TilesChunk, frame: u32) {
-        self.width = self.width.max(chunk.width);
-        self.height = self.height.max(chunk.height);
-        self.transfers
-            .retain(|transfer| transfer.turn == chunk.turn);
-        for plot in &chunk.plots {
+        self.write_plots(
+            (chunk.turn, frame),
+            chunk.width,
+            chunk.height,
+            chunk.plots.iter().cloned(),
+        );
+    }
+
+    // A caller that keeps its chunk lends us the plots. The event reader
+    // gives them up, names and all, as soon as it has read the row.
+    fn write_plots(
+        &mut self,
+        written: (u32, u32),
+        width: i32,
+        height: i32,
+        plots: impl IntoIterator<Item = Plot>,
+    ) {
+        self.width = self.width.max(width);
+        self.height = self.height.max(height);
+        self.transfers.retain(|transfer| transfer.turn == written.0);
+        for plot in plots {
             if let Some(city) = plot.oc {
                 if plot.wo.is_none()
                     && plot.vis
                     && plot.dc == Some(true)
                     && plot.d.as_deref() == Some("DISTRICT_WONDER")
                 {
-                    self.remember_transfer(plot, city, chunk.turn);
+                    self.remember_transfer(&plot, city, written.0);
                 }
             }
-            let written = (chunk.turn, frame);
-            self.revealed
-                .insert((plot.x, plot.y), plot.clone(), written);
+            self.revealed.insert((plot.x, plot.y), plot, written);
         }
     }
 
@@ -807,11 +821,11 @@ pub fn snapshot_from_events_at(
     }
     let mut keep = generation.is_some();
     for &(start, end) in &head[done..] {
-        if let Some(chunk) = tiles_chunk(&raw[start..end]) {
+        if let Some(chunk) = TileUpdate::read(&raw[start..end]) {
             if !chunk.plots.is_empty() {
                 if turn.is_none_or(|limit| chunk.turn <= limit) {
-                    merge_chunk(&mut snapshot, &raw[start..end], &chunk);
                     max_turn = max_turn.max(chunk.turn);
+                    chunk.merge(&mut snapshot);
                 } else {
                     // A later request with a higher limit would merge this
                     // chunk here; never keep a prefix that skipped it.
@@ -835,9 +849,9 @@ pub fn snapshot_from_events_at(
     }
     for (start, end) in post_state_tiles(&raw, &ranges, split, board) {
         let line = &raw[start..end];
-        if let Some(chunk) = tiles_chunk(line) {
+        if let Some(chunk) = TileUpdate::read(line) {
             if !chunk.plots.is_empty() && turn.is_none_or(|limit| chunk.turn <= limit) {
-                merge_chunk(&mut snapshot, line, &chunk);
+                chunk.merge(&mut snapshot);
             }
         }
     }
@@ -886,18 +900,71 @@ struct SnapshotPrefix {
     snapshot: Snapshot,
 }
 
-/// Merge one parsed `tiles` chunk as a sweep, or as a delta when its line says so.
-fn merge_chunk(snapshot: &mut Snapshot, line: &str, chunk: &TilesChunk) {
-    let stamp = serde_json::from_str::<TilesDeltaStamp>(line).unwrap_or_default();
-    let frame = stamp
-        .frame
-        .as_u64()
-        .and_then(|f| u32::try_from(f).ok())
-        .unwrap_or(0);
-    if !stamp.delta {
-        snapshot.turn = snapshot.turn.max(chunk.turn);
+/// One tile event in a log. Read the stamp along with the chunk so that
+/// finding two fields does not require a second pass over all the plots.
+/// Callers constructing a `TilesChunk` can still leave the stamp out.
+#[cfg_attr(test, derive(Debug))]
+#[derive(Deserialize)]
+struct TileUpdate {
+    turn: u32,
+    width: i32,
+    height: i32,
+    // Validate the chunk number just as TilesChunk does.
+    #[serde(default, rename = "chunk")]
+    _chunk: u32,
+    #[serde(default)]
+    plots: Vec<Plot>,
+    #[serde(default)]
+    delta: bool,
+    #[serde(default)]
+    frame: serde_json::Value,
+}
+
+impl TileUpdate {
+    fn read(line: &str) -> Option<Self> {
+        // Serde also accepts a struct as a sequence. Only a named record
+        // can safely combine fields that used to be read separately.
+        #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
+        if line.starts_with('{') {
+            if let Ok(row) = serde_json::from_str::<Self>(line) {
+                #[cfg(test)]
+                {
+                    let separate = Self::from_chunk(tiles_chunk(line).unwrap(), line);
+                    assert_eq!(format!("{row:?}"), format!("{separate:?}"));
+                }
+                return Some(row);
+            }
+        }
+        // The Workshop reads chunks from its tape. For a malformed log row,
+        // repair only the chunk. A bad stamp cannot discard the plots, and
+        // repairing a plot cannot change the stamp.
+        Some(Self::from_chunk(tiles_chunk(line)?, line))
     }
-    snapshot.merge_plots(chunk, frame);
+
+    fn from_chunk(chunk: TilesChunk, line: &str) -> Self {
+        let stamp = serde_json::from_str::<TilesDeltaStamp>(line).unwrap_or_default();
+        Self {
+            turn: chunk.turn,
+            width: chunk.width,
+            height: chunk.height,
+            _chunk: chunk.chunk,
+            plots: chunk.plots,
+            delta: stamp.delta,
+            frame: stamp.frame,
+        }
+    }
+
+    fn merge(self, snapshot: &mut Snapshot) {
+        let frame = self
+            .frame
+            .as_u64()
+            .and_then(|f| u32::try_from(f).ok())
+            .unwrap_or(0);
+        if !self.delta {
+            snapshot.turn = snapshot.turn.max(self.turn);
+        }
+        snapshot.write_plots((self.turn, frame), self.width, self.height, self.plots);
+    }
 }
 
 // The live reader requests one turn, but late-game logs contain hundreds of
@@ -8167,6 +8234,7 @@ pub(crate) struct HostStepCtx<'a> {
     /// `CIVVIS_SYNC_NO_TERRAIN`, the sync path's bisect switch. Never set on the
     /// rebuild path.
     skip_terrain: bool,
+    purpose: BoardPurpose,
     /// [`HostPass::laid`].
     laid: Option<&'a kept_ground::Laid>,
     /// [`Mirror::last_treasury`], differenced by the sync-only derived income
@@ -8180,10 +8248,20 @@ static NO_CITY_IDS: std::collections::BTreeMap<i64, u32> = std::collections::BTr
 static NO_UNIT_IDS: std::collections::BTreeMap<i64, u32> = std::collections::BTreeMap::new();
 static NO_HOST_SEATS: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
 
+/// Only a board built solely for a fresh order request can leave out
+/// the copies of tiles used to draw fog. The terrain and exploration
+/// that the planner reads are present in either case.
+#[derive(Clone, Copy)]
+enum BoardPurpose {
+    Observation,
+    FreshOrders,
+}
+
 /// The constants of one host-state pass, fixed before the first step runs.
 #[derive(Clone, Copy)]
 pub(crate) struct HostPass<'a> {
     mode: MirrorMode,
+    purpose: BoardPurpose,
     /// The horizon the rebuild was asked for. Unused on the sync path, which
     /// never rewrites it.
     max_turns: u32,
@@ -8209,6 +8287,7 @@ impl<'a> HostStepCtx<'a> {
     ) -> Self {
         HostStepCtx {
             mode: pass.mode,
+            purpose: pass.purpose,
             game,
             snapshot,
             state,
@@ -8812,12 +8891,11 @@ fn step_territory(ctx: &mut HostStepCtx<'_>) {
 }
 
 fn step_tile_memory(ctx: &mut HostStepCtx<'_>) {
-    // ⚠ AFTER territory, not before. `apply_terrain` already recorded the seat's memory
-    // of every revealed plot, but ownership is written there — so a memory taken earlier
-    // would say every fogged tile is unowned, and `obs.rs` reads `memory.owner` for
-    // exactly those tiles. Re-recording is idempotent and costs one pass over the
-    // revealed set.
-    apply_tile_memory(ctx.game, ctx.snapshot);
+    // Record the ground after territory so a tile keeps its owner
+    // when it passes under fog. A fresh order request has no map to draw.
+    if let BoardPurpose::Observation = ctx.purpose {
+        apply_tile_memory(ctx.game, ctx.snapshot);
+    }
 }
 
 fn step_city_memory(ctx: &mut HostStepCtx<'_>) {
@@ -9119,6 +9197,26 @@ pub fn rebuild_from_state(
     max_turns: u32,
     frontier_depth: u32,
 ) -> Reconstruction {
+    rebuild_board(
+        snapshot,
+        state,
+        players,
+        seed,
+        max_turns,
+        frontier_depth,
+        BoardPurpose::Observation,
+    )
+}
+
+fn rebuild_board(
+    snapshot: &Snapshot,
+    state: &StateSnapshot,
+    players: usize,
+    seed: u64,
+    max_turns: u32,
+    frontier_depth: u32,
+    purpose: BoardPurpose,
+) -> Reconstruction {
     let listed = (state.minors.iter())
         .filter(|minor| minor.is_city_state())
         .count();
@@ -9133,6 +9231,7 @@ pub fn rebuild_from_state(
     // nothing, the other reconciles one against its Civilization VI ids.
     let pass = HostPass {
         mode: MirrorMode::Rebuild,
+        purpose,
         max_turns,
         frontier_depth,
         // The bisect switch belongs to the sync path; a rebuild always applies
@@ -10460,6 +10559,32 @@ impl LiveMirror {
         frontier_depth: u32,
     ) -> LiveMirror {
         let rebuilt = rebuild_from_state(snapshot, state, players, seed, max_turns, frontier_depth);
+        Self::from_board(rebuilt, state)
+    }
+
+    /// Plan one request without preparing a fogged map for a viewer.
+    /// Use [`Self::new`] for observations and for boards that will be synced.
+    pub fn for_orders(
+        snapshot: &Snapshot,
+        state: &StateSnapshot,
+        players: usize,
+        seed: u64,
+        max_turns: u32,
+        frontier_depth: u32,
+    ) -> Self {
+        let rebuilt = rebuild_board(
+            snapshot,
+            state,
+            players,
+            seed,
+            max_turns,
+            frontier_depth,
+            BoardPurpose::FreshOrders,
+        );
+        Self::from_board(rebuilt, state)
+    }
+
+    fn from_board(rebuilt: Reconstruction, state: &StateSnapshot) -> Self {
         let mut uid_of = std::collections::BTreeMap::new();
         for (uid, civ6) in &rebuilt.unit_ids {
             uid_of.insert(*civ6, *uid);
@@ -10625,6 +10750,7 @@ impl LiveMirror {
         // The constants of this pass; the steps of `HOST_STATE_STEPS` read them.
         let pass = HostPass {
             mode: MirrorMode::Sync,
+            purpose: BoardPurpose::Observation,
             // The horizon is the reconstruction's answer — a sync never rewrites
             // it, so the step that would is not on this path.
             max_turns: 0,
