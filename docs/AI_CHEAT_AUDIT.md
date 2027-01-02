@@ -729,6 +729,11 @@ RHAI v5.227 above, cross-checked directly against Firaxis's shipped UI scripts.
      resource, loyalty, or combat bonuses — only native `AiLists` /
      `AiFavoredItems` weights, 3 UI notifications, and internal runaway-leader
      opinion `CIVVIS_FEARS_<LeaderType>`.
+   - `CivvisAdjacencies.sql` runs in every game and gives nobody anything: each
+     player keeps exactly the district bonuses it had. It only writes the list
+     of exceptions (`ExcludedAdjacencies`) in one row a bonus instead of up to
+     152, because Civ VI's core searches the whole list after every order.
+     `tools/test_civ6_adjacency_exceptions.py` compares every seat.
 
 ### B. Out-of-the-Box Bonus Default vs. Zero-Bonus Option (`CivvisBonusOptions.sql`)
 - **Default (`CIVVIS_BONUSES = 'difficulty'`, `"Match game difficulty"`)**:
