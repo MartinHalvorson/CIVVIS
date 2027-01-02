@@ -572,6 +572,7 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
             + statement("app.js", "let playerHudSteadyTurn = ")
             + function("app.js", "syncPlayerHudColumns") + "\n"
             + function("app.js", "drawQuickDeals") + "\n"
+            + function("app.js", "soloHeight") + "\n"
             + function("app.js", "publishSoloHeight") + "\n"
             + function("app.js", "syncMapSearchStatus") + "\n"
             "syncPlayerHudColumns();\n"  # initial tracks changed -> places grips
@@ -602,7 +603,7 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
 
     def test_identical_turn_notices_keep_their_buttons_but_act_on_the_latest_orders(self):
         script = "\n".join(function("app.js", name) for name in (
-            "drawTurnButton", "noticeAct", "noticeDismiss", "escapeAttr",
+            "sayOnTurnButton", "drawTurnButton", "noticeAct", "noticeDismiss", "escapeAttr",
         )) + """
 const assert = require("node:assert/strict");
 const state = {players: [{alive:true}]}, autoplaying = false;
@@ -658,19 +659,20 @@ console.log(JSON.stringify(writes));
             "const document = {getElementById: id => id === 'maparea' ? area : null};\n"
             "const getComputedStyle = () => ({display: 'block'}), civ6Frame = () => framed;\n"
             + function("app.js", "setCssProp") + "\n"
+            + function("app.js", "soloHeight") + "\n"
             + function("app.js", "publishSoloHeight") + "\n"
             + statement("app.js", "let cornersWatched = ") + "\n"
-            + function("app.js", "publishActionHeight") + "\n"
+            + function("app.js", "publishCornerHeight") + "\n"
             "const said = () => [reads, bag['--solo-action-height']], out = {};\n"
-            "publishActionHeight(panel); height = 150; publishActionHeight(panel); out.unwatched = said();\n"
+            "publishCornerHeight(panel, '--solo-action-height'); height = 150; publishCornerHeight(panel, '--solo-action-height'); out.unwatched = said();\n"
             "cornersWatched = true; height = 180;\n"
-            "for (let i = 0; i < 4; i++) publishActionHeight(panel);\n"
+            "for (let i = 0; i < 4; i++) publishCornerHeight(panel, '--solo-action-height');\n"
             "out.watched = said();\n"
             # The watcher's own call, which measures whatever is published.
             "publishSoloHeight(panel, '--solo-action-height'); out.resized = said();\n"
             # The frame is left, which publishes nothing at all, and come back to.
             "framed = false; publishSoloHeight(panel, '--solo-action-height'); out.left = said();\n"
-            "framed = true; publishActionHeight(panel); out.back = said();\n"
+            "framed = true; publishCornerHeight(panel, '--solo-action-height'); out.back = said();\n"
             "console.log(JSON.stringify(out));\n"
         )
         self.assertEqual(node(script), {
@@ -683,7 +685,7 @@ console.log(JSON.stringify(writes));
         # The way out of the frame publishes for itself, and the watcher is what `cornersWatched` says.
         corner = code(function("app.js", "paintActionCorner"))
         self.assertEqual(corner.count('publishSoloHeight(panel, "--solo-action-height");'), 1)
-        self.assertEqual(corner.count("publishActionHeight(panel);"), 1)
+        self.assertEqual(corner.count('publishCornerHeight(panel, "--solo-action-height");'), 1)
         self.assertIn("  cornersWatched = !!corner;\n", source("app.js"))
 
     def test_wave13_tabular_fit_holds_and_settle_timer_only_arms_for_stale_roots(self):

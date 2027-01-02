@@ -146,3 +146,35 @@ fn joint_war_uses_the_actors_current_menu_and_never_starts_a_war_by_itself() {
     let mut live = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
     assert!(live.game.apply(0, &invite).is_err());
 }
+
+/// Whom a rival is allied with crosses by host player ID, counts toward who would
+/// answer a war on it, and is gone with the alliance. An older export says nothing.
+#[test]
+fn a_rivals_allies_answer_a_war_on_it() {
+    let (snapshot, mut state) = board();
+    state.rivals[0].diplomatic_state = Some("DIPLO_STATE_NEUTRAL".into());
+    state.rivals[1].diplomatic_state = Some("DIPLO_STATE_NEUTRAL".into());
+    let (inca, japan) = (3, 1);
+    let mut live = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    assert!(live.game.allies_who_would_answer(0, inca).is_empty());
+
+    // Host player 0 is Japan, 1 is our own seat and 9 is nobody it has met.
+    state.rivals[0].allied_with = Some(vec![0, 1, 9]);
+    state.turn += 1;
+    live.sync(&snapshot, &state, 0);
+    assert_eq!(live.game.players[inca].shown_allies, vec![japan]);
+    assert_eq!(live.game.players[japan].shown_allies, vec![inca]);
+    assert!(
+        live.game.players[inca].alliances.is_empty(),
+        "no rule reads it"
+    );
+    let answer = |game: &Game| game.allies_who_would_answer(0, inca);
+    assert_eq!(answer(&live.game), [japan].into());
+    assert_eq!(answer(&live.game.player_decision_view(0)), [japan].into());
+
+    state.rivals[0].allied_with = Some(Vec::new());
+    state.turn += 1;
+    live.sync(&snapshot, &state, 0);
+    assert!(answer(&live.game).is_empty());
+    assert!(live.game.players[japan].shown_allies.is_empty());
+}

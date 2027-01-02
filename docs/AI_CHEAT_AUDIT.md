@@ -39,13 +39,13 @@ human player sitting at an unmodded Civilization VI UI screen on even terms**:
 
 | Dimension | RHAI v5.227 Beta (`rhai-5-227`, default SP/1H) | CIVVIS Live Seat (`CivvisControl`, default unhandicapped) | `CIVVIS AI fix` Workshop Mod (`tools/civ6_control/rivals/`) |
 | --- | --- | --- | --- |
-| **Database yield / cost / combat bonuses** | **141+ active AI-only SQLite modifiers** at Prince+ (`-1..-4` upkeep, `45–95%` upgrade discounts, `-20%` strategic unit cost, `+30–100%` district/WMD prod, extra strategics + free Uranium, Siege Move-and-Shoot, `+1` Amenity/Luxury, `+10` Loyalty, permanent Rationalism, spy/tourism/free-unit tiers) + **3 hidden AI-only WMD units** | **Zero** (`<UpdateDatabase>` and `<AddGameplayScripts>` absent from `<InGameActions>`) | **Zero mod-added bonuses**. Out-of-the-box `CIVVIS_BONUSES = 'difficulty'` keeps stock Firaxis difficulty bonuses (`+8%` Sci/Cul/Faith, `+20%` Prod/Gold, `+10%` XP on Prince); **`Lv 4 (Prince) - No bonuses` (`fair4`)** strips all bonuses to **zero** |
+| **Database yield / cost / combat bonuses** | **141+ active AI-only SQLite modifiers** at Prince+ (`-1..-4` upkeep, `45–95%` upgrade discounts, `-20%` strategic unit cost, `+30–100%` district/WMD prod, extra strategics + free Uranium, Siege Move-and-Shoot, `+1` Amenity/Luxury, `+10` Loyalty, permanent Rationalism, spy/tourism/free-unit tiers) + **3 hidden AI-only WMD units** | **Zero** (`<UpdateDatabase>` and `<AddGameplayScripts>` absent from `<InGameActions>`) | **Zero mod-added bonuses**. Both out-of-the-box `CIVVIS_BONUSES = 'difficulty'` (`"Match game difficulty"`) on Settler–Prince and **`Lv 4 (Prince) - No bonuses` (`fair4`)** strip Firaxis's stock Prince AI boosts to **zero** on CIVVIS seats (#13773), while `"Match game difficulty"` matches King–Deity on higher rungs and `Prince with Firaxis bonuses` (`ai4`) opts into stock Firaxis Prince |
 | **Scripted unit discounts & spawning** | **30–50% era discounts** stacking to **70–99.25% off** AA/Nuclear Sub/Nuclear Bomber/Siege/Support; frozen Builder/Trader/Religious costs; **75%-off Loss-Comp tokens & 100% refunds**; direct `Units:Create` with **0 strategics spent**, **full move/attack on spawn**, **1UPT up to 8 units**, air-slot/building bypasses, anytime Faith Settlers/Builders, Faith Air/Naval via GMC | **Zero** (all training/purchases go through stock `CityManager` at 100% engine cost and resource deduction) | **Zero** scripted Gold or Faith purchases (`Cities.lua` uses `CityManager.RequestOperation(BUILD)` after `CanProduce`) |
 | **Free formations & upgrades** | **1 standalone unit promoted to 2-unit Corps / 3-unit Army for 0 cost** when `> 10` tiles from human cities; auto-upgrades **spend 0 strategics**, keep full MP, ignore 2x/3x Corps/Army & game-speed costs, and work in non-suzerain CS / Allied land | **Zero** (stock `UnitCommandTypes.FORM_CORPS` / `FORM_ARMY` / `UPGRADE` only) | **Zero** |
 | **Treasury & credit manipulation** | **Spy-proof / deal-proof hidden vaults** (`RH_VAULT_*`) + bailout drip; **same-turn double/triple-spend `SteadyGold` re-minting** + CS levy ratchet; **90% forgivable 0%-interest credit** for Encampment/Barracks/Armory & `120g` Gov Plaza without Reyna; free pre-civic policy clear | **Zero**; actively blocks Civ VI's C++ free mid-turn policy-unlock bug (`CivvisPolicy.changeWindow`) | **Zero**; `Cards.lua` checks `GetCostToUnlockPolicies() == 0` (overwriting C++'s auto-slotted cards at most once on a free civic-completion turn) |
-| **`WorldBuilder` / direct map & city edits** | **Destroys & relocates placed Districts and started Wonders**; Ludwig 0-hammer Wonder stamps; custom-formula tile buying + human-only contested tile sniping; **free instant Missile Silos**; remote `67g`/`134g` tile improvements without Builders; 0-charge Roman Forts; remote Railroads; 2x-range WMD aircraft teleports into pillaged Aerodromes; **human-only Settler spite-deletion** | **Zero** direct Gameplay or `WorldBuilder` calls anywhere | No district/wonder deletion, no remote improvements, no spite-deletion. Uses `SetImprovementType` + property charge counter for AI Builders, `cities:Create` + `Kill` for AI Settlers, and `MoveUnit`/`PlaceUnit` hop over friendly units (see Part 2, Section 2.2.G for subtle engine side effects) |
-| **Fog of war, stealth & hidden rival state** | **Full omniscient map-hack**: sees all submerged Submarines, invisible `UNIT_SPY`s, unrevealed strategics (`+3.0` district stamp bonus), rival city build queues, WMD counts, slotted policies, unsettled human Settlers, and **exfiltrates human MP client stats over network** (`RH_SelfReport_UI.lua`) | Map tiles, unrevealed strategics, shuffled trees, stealth units (`IsUnitVisible`), `UNIT_SPY`, and unmet civs strictly filtered. **Gaps found**: (1) World Congress pre-ballot peek of AI cast votes/Favor spend when `deploy/live-policy.txt` switches are armed; (2) WC default Heritage Great Work & global per-city religion counts; (3) met rivals' fogged total `population` & `city_count`; (4) systematic reads of stock UI's live stale-fog plot/banner values; (5) met CS `EarlyEmpire` bit | Active enemy unit sight checks `IsVisible` + `IsUnitVisible`. **Gaps found**: (1) `foundPantheon` reads black-shroud terrain/features in city rings 2–3; (2) `claimWonder` / `timber` / `offered` check raw `GetResourceType()` and `Settle`/`Crew` rely on `IsResourceVisible` without `HasTech` (Oil quirk); (3) `occupied()` checks `MapLayers.ANY` without `IsVisible`/`IsUnitVisible`; (4) stale-fog live plot/city reads (`CIVVIS_LAST_SEEN=0` default; `Settle.lua` `knownCities` lacks `HasMet`) |
-| **Multi-seat collusion & `IsHuman()` targeting** | **Fake AI-AI puppet wars to feed AI Australia `+100%` Prod**; human-only multi-AI war coalitions, FoW Settler-snipe wars, `1.5x` nuke & `1.15x` naval human targeting; pre-contact AI peace sanctuaries & forced AI-AI peace (`+40%/turn` when fighting a human); C++ deal-refusal override + spoofed leader dialogue | Independent in Single Player and `--free-for-all` Hot Seat / CPL. When `--free-for-all` is omitted in multi-seat Hot Seat, CIVVIS seats default to cooperative non-aggression (`HotseatSeatsNeverWar`, `shares_the_win`, spy/faith sparing, unmet fellow-seat religion check) | Turn-1 pre-contact playbook assignment & Prophet lane swap across AI seats; `mayStrike` Settler escort/detour near peaceful **human** soldiers within 4 visible hexes; AI-only proactive luxury swap offers & bilateral private-city surplus split (`fairTerms`) between CIVVIS AIs. Symmetric war targeting (`0` `IsHuman()` war bias) |
+| **`WorldBuilder` / direct map & city edits** | **Destroys & relocates placed Districts and started Wonders**; Ludwig 0-hammer Wonder stamps; custom-formula tile buying + human-only contested tile sniping; **free instant Missile Silos**; remote `67g`/`134g` tile improvements without Builders; 0-charge Roman Forts; remote Railroads; 2x-range WMD aircraft teleports into pillaged Aerodromes; **human-only Settler spite-deletion** | **Zero** direct Gameplay or `WorldBuilder` calls anywhere | No district/wonder deletion, no remote improvements, no spite-deletion. Uses `SetImprovementType` + property charge counter for AI Builders, `cities:Create` + `Kill` (enforcing `POLICY_ISOLATIONISM`, #13773) for AI Settlers, and `MoveUnit`/`PlaceUnit` hop over friendly units (see Part 2, Section 2.2.E for Gameplay Lua engine constraints) |
+| **Fog of war, stealth & hidden rival state** | **Full omniscient map-hack**: sees all submerged Submarines, invisible `UNIT_SPY`s, unrevealed strategics (`+3.0` district stamp bonus), rival city build queues, WMD counts, slotted policies, unsettled human Settlers, and **exfiltrates human MP client stats over network** (`RH_SelfReport_UI.lua`) | **Strict human-UI + last-seen fog parity** (#13767, #13771): unrevealed tiles, unrevealed strategics, shuffled trees, stealth units (`IsUnitVisible`), `UNIT_SPY`, and unmet civs strictly filtered; `CivvisK.lastSighting` freezes stale-fog plots & foreign cities to last active sight by default across all seats; zero World Congress `GetReview` or live-Favor peeking; WC Heritage Great Works restricted to met peaceful Deal-screen items and World Religion city counts restricted to own + visible + last-seen cities; met rivals' fogged `population`, `city_count`, unit counts, and WMD stockpiles withheld from the planner; foreign Open Borders civic known only when observable on a peaceful Deal screen | **Strict active-sight + last-seen fog parity** (#13773): `CIVVIS_LAST_SEEN = 1` by default freezes stale-fog plots and foreign cities to last active unit sight (`Settle.lua`, `Observe.lua`); enemy sight and `occupied()` require `IsVisible` + `IsUnitVisible` (excluding `UNIT_SPY`); `foundPantheon` requires `IsRevealed` + fog-safe ownership; `claimWonder`, `boostLand`, `Settle.lua`, `Crew.lua`, and `Research.lua` enforce resource visibility and tech/civic unlock gates |
+| **Multi-seat collusion & `IsHuman()` targeting** | **Fake AI-AI puppet wars to feed AI Australia `+100%` Prod**; human-only multi-AI war coalitions, FoW Settler-snipe wars, `1.5x` nuke & `1.15x` naval human targeting; pre-contact AI peace sanctuaries & forced AI-AI peace (`+40%/turn` when fighting a human); C++ deal-refusal override + spoofed leader dialogue | **Strict seat independence by default** (#13767): all Hot Seat tables default the five teammate switches to `false` unless `--cooperative-seats` is explicitly passed, and fellow-seat `GetReligionTypeCreated()` checks require `HasMet`. Zero `IsHuman()` targeting bias | **Strict seat independence & human/computer symmetry** (#13771, #13773): setup deals distinct opening playbooks across AI slots (swapping `holy` off non-founders like Kongo), after which seats compete independently for Prophets and victories (`table_has_one_faith` off); `mayStrike` treats peaceful human and computer neighbors symmetrically; `fairTerms` prices luxury offers without reading the partner's private cities; symmetric war targeting (`0` `IsHuman()` war bias) |
 
 ---
 
@@ -571,138 +571,122 @@ RHAI v5.227 above, cross-checked directly against Firaxis's shipped UI scripts.
     submerged Submarines/stealth units, and `line 13976` unconditionally drops
     foreign `UNIT_SPY` units.
   - `rivals` (`line 13878`), `minors` (`line 14485`), `city_states_gone`
-    (`lines 12445-12500`), and third-party `at_war_with` (`lines 19043-19057`)
-    are gated on `HasMet`. Met rivals export only tech/civic *counts* (never
+    (`lines 12445-12500`), and third-party `at_war_with` and `allied_with`
+    (`CivvisRivalWars`, `CivvisRivalAllies`) are gated on `HasMet`; the diplomacy
+    screen shows both (`AddOverviewOtherRelationships`). Met rivals export only tech/civic *counts* (never
     identities), never export Food/Production/unit counts/WMD stockpiles
     (`isOwn`-only at `lines 12575-12638`), and never export rival build queues,
     slotted policies, dedications, or governor rosters.
   - CPL lab observer scripts (`tools/civ6_control/cpl_*.lua`) run only in
     offline verification harnesses, never in `CivvisControl.modinfo`.
 
-### B. Audited Departures from Strict Human-UI Parity in `CivvisControl`
+### B. Audited Departures in `CivvisControl` — All Resolved on `main` (#13767, #13771)
 
-1. **[Critical When Armed in `deploy/live-policy.txt`] World Congress Pre-Ballot Peeking of Rivals' Secret Cast Votes and Session Favor Spend**:
-   - **Files & Lines**: `CivvisControlAgent.lua:30535-31521` (`CivvisDvCastSoFar`,
-     `CivvisDvPredict`, `CivvisDvJoinWinner`, `CivvisWcJoinPlurality`,
-     `CivvisWcJoinCast`), invoked during live ballot submission at
-     `lines 43422-43427, 43718-43734, 43930-43985`; switch defaults in
-     `tools/civ6_switches.py:72-158`; armed for Single Player ladder climbs in
-     `deploy/live-policy.txt:49-56` (`CIVVIS_DV_JOIN_WINNER=1`,
-     `CIVVIS_DV_JOIN_CAST=1`, `CIVVIS_DV_CLAIM_CAST=1`, `CIVVIS_WC_JOIN_CAST=1`,
-     `CIVVIS_WC_CARRY_TIE=1`, `CIVVIS_WC_CARRY_OFFERED=1`,
-     `CIVVIS_WC_MILITARY_EDGE=1`). Off (`False`) by default in bare
-     `civ6_play.py` and `civ6_hotseat.py` unless explicitly passed.
-   - **Why it violates human rules**: Civ VI processes AI Congress votes inside
-     C++ right before opening the human player's Stage 1/2 ballot, and shipped
-     `DLC/Expansion2/UI/Additions/WorldCongressPopup.lua` deliberately hides
-     both `GetReview()` (`lines 191-192`, hidden until `stageNum == 4`) and
+Every information-parity and multi-seat default departure identified during the
+initial audit of `CivvisControl` and `LiveMirror` has been closed on `main`:
+
+1. **[Resolved in #13767] World Congress Pre-Ballot Peeking of Rivals' Secret Cast Votes and Session Favor Spend**:
+   - **Prior audit finding**: Civ VI processes AI Congress votes inside C++
+     right before opening the human player's Stage 1/2 ballot, and shipped
+     `DLC/Expansion2/UI/Additions/WorldCongressPopup.lua` hides both
+     `GetReview()` (`lines 191-192`, hidden until `stageNum == 4`) and
      mid-session Favor deductions (`line 466`, displaying
-     `GetFavorEnteringCongress()` instead of `GetFavor()`). Before casting
-     CIVVIS's vote, `voteWorldCongress` calls `wc:GetReview(pid)` and
-     `GetFavorEnteringCongress() - GetFavor()`, revealing every AI rival's
-     exact cast `(OptionChosen, ResolutionTarget, Votes)` — including unmet
-     AIs. When those policy switches are armed, CIVVIS moves its ballot onto
-     the winning `(option, target)` for 1 free vote (or minimum Favor) to
-     collect `+1` Diplomatic VP per resolution, or computes exact minimum votes
-     to win `+2` DVP / inflict `-2` DVP / break ties / debuff a duel rival's
-     chosen unit class.
+     `GetFavorEnteringCongress()` instead of `GetFavor()`). Previously, when
+     switches in `deploy/live-policy.txt` were armed, `voteWorldCongress` read
+     `wc:GetReview(pid)` and `GetFavorEnteringCongress() - GetFavor()` before
+     submitting CIVVIS's ballot.
+   - **Fix on `main` (#13767)**: Removed all `wc:GetReview(pid)` and live rival
+     `Players[otherID]:GetFavor()` vote-peeking functions (`CivvisDvCastSoFar`,
+     `CivvisDvPredict`, `CivvisDvJoinWinner`, `CivvisWcJoinPlurality`,
+     `CivvisWcJoinCast`) and switches (`CIVVIS_DV_JOIN_WINNER`,
+     `CIVVIS_DV_JOIN_CAST`, `CIVVIS_DV_CLAIM_CAST`, `CIVVIS_WC_JOIN_CAST`,
+     `CIVVIS_WC_CARRY_TIE`, `CIVVIS_WC_CARRY_OFFERED`,
+     `CIVVIS_WC_MILITARY_EDGE`) from `CivvisControlAgent.lua`,
+     `deploy/live-policy.txt`, and `tools/civ6_switches.py`. Every Stage 1/2
+     ballot is now cast blind from pre-session public state
+     (`GetFavorEnteringCongress()`).
 
-2. **[High — Enabled by Default] World Congress Reads of Rivals' Private Great Work Slots and Global Per-City Religions**:
-   - **Files & Lines**: `CivvisControlAgent.lua:43412-43429` (`candidates` from
-     `PlayerManager.GetAliveMajorIDs()` without `HasMet`),
-     `30019-30050, 30243-30325` (`CivvisHeritageTourismByType`,
-     `CivvisHeritageDenial`, `CivvisHeritageCultureSeat`, called at
-     `lines 43817-43829`), and `30072-30165` (`CivvisReligionMajorityCounts`,
-     `CivvisWorldReligionCondemn`, `CivvisWorldReligionTarget`, called at
-     `lines 43805-43814`).
-   - **Why it violates human rules**:
-     - On `WC_RES_HERITAGE_ORG`, `CivvisHeritageTourismByType(leader)`
-       (`HeritageDenial ~= false`) iterates every city and Great Work slot of
-       the leading culture rival — including **unmet** rivals, **unrevealed**
-       cities, works inside the 10-turn art lock, and rivals **at war** whose
-       Deal screen cannot be opened — to sum exact Tourism by
-       `GreatWorkObjectType`.
-     - On `WC_RES_WORLD_RELIGION`, `CivvisReligionMajorityCounts()`
-       (`WorldReligionGuard ~= false`) iterates every city of every alive major
-       (including **unmet** majors and **unrevealed** cities) calling
-       `city:GetReligion():GetMajorityReligion()`. Stock
-       `Base/Assets/UI/PartialScreens/WorldRankings.lua:1990-2065` exposes how
-       many *civilizations* each religion has converted, not exact per-city
-       majorities across unrevealed empires.
-     - *(Note: Scalar DVP, domestic/visiting tourists, and completed space-project
-       counts across `candidates` DO appear in stock `WorldRankings.lua` /
-       `WorldRankings_Expansion2.lua` even for `"Unmet Player"` entries, so
-       those scalar victory-progress reads match stock UI.)*
+2. **[Resolved in #13767] World Congress Reads of Rivals' Great Work Slots and Global Per-City Religions**:
+   - **Prior audit finding**: `CivvisHeritageTourismByType` previously scanned
+     all cities and Great Work slots of the leading culture rival (including
+     unmet or warring seats and locked works), and
+     `CivvisReligionMajorityCounts` scanned every city of every alive major
+     across unrevealed territory.
+   - **Fix on `main` (#13767)**:
+     - On `WC_RES_HERITAGE_ORG`, `CivvisHeritageTourismByType` restricts rival
+       inspection to met (`HasMet`), non-warring (`not IsAtWarWith`) majors and
+       sums only tradeable Great Works exposed by
+       `DealManager.GetPossibleDealItems(localID, playerID, DealItemTypes.GREATWORK)`
+       (matching the human Deal screen, which automatically excludes locked and
+       untradeable works).
+     - On `WC_RES_WORLD_RELIGION`, `CivvisReligionMajorityCounts` counts only
+       the seat's own cities plus foreign major cities that are currently in
+       active sight (`IsVisible == true`) or frozen in
+       `CivvisK.rememberedCities(viewer)`.
+     - *(Scalar DVP, domestic/visiting tourists, and completed space-project
+       counts across `candidates` remain permitted because stock
+       `WorldRankings.lua` / `WorldRankings_Expansion2.lua` exposes them even
+       for `"Unmet Player"` entries.)*
 
-3. **[Medium-High — Enabled by Default] Met Rivals' Exact Total `population` and `city_count` Across Unrevealed Fog Cities**:
-   - **Files & Lines**: `CivvisControlAgent.lua:12561-12639, 13885-13887`
-     (`publicEmpireStats` -> `rivals[].public_stats`), imported by
-     `src/mirror/rivals.rs:297-327` into `game.observed_public_empire_stats`.
-   - **Planner consumers**:
-     - `population`: read by `src/ai/advanced/one_war.rs:1191-1212`
-       (`front_production` under `parity-reads-the-front`) to compute
-       `front_pop / rival_total_population`. Stock Civ VI UI never displays a
-       rival's exact total population across unrevealed cities (Score Details
-       in `WorldRankings.lua:1066-1071` reports only composite `CATEGORY_EMPIRE`
-       score).
-     - `city_count`: read by `src/belief.rs:271-276, 307-309`
-       (`RivalBelief::unseen_cities_of`),
-       `src/ai/advanced/duel_scout_charts_the_rival.rs:190-195`,
-       `src/ai/advanced/religion_seat_charts_the_rivals.rs:196-204`,
-       `src/ai/advanced/spare_charges_hold_the_majority.rs:241-247`, and
-       `src/ai/advanced/victory_portfolio/learned_clock.rs:1332-1337`. While a
-       human at peace can count a met rival's non-capital cities on the Deal
-       screen (`+1` capital), stock UI hides the Deal screen during the 10-turn
-       mandatory war cooldown.
-     - *(By contrast, `wonder_count`, `suzerain_count`, and `mirror_standings`
-       at `lines 3495-3558, 12549-12559` are consumed only by spectator overlays
-       and never read by `src/ai/`.)*
+3. **[Resolved in #13771] Met Rivals' Fogged `population`, `city_count`, and Empire Totals**:
+   - **Prior audit finding**: `publicEmpireStats` imported met rivals' exact
+     total `population` and `city_count` across unrevealed fog cities into
+     `game.observed_public_empire_stats`, where planner routines such as
+     `one_war.rs` and `RivalBelief::unseen_cities_of` could read them even
+     during war cooldowns when the Deal screen is closed.
+   - **Fix on `main` (#13771)**: `LiveMirror::apply_public_empire_stats`
+     (`src/mirror/rivals.rs`) withholds foreign (`owner != 0`) `city_count`,
+     `population`, `suzerain_count`, `unit_count`, `military_unit_count`,
+     `nuclear_devices`, and `thermonuclear_devices` from planner state (while
+     `src/mirror/seat.rs` keeps living met majors with zero located cities in
+     `game.unseen_city_owners`), and `RivalReader::show_all`
+     (`src/game/player_view/rival_seats.rs`) never injects omniscient
+     `.or(Some(city_count))` for foreign seats.
+   - **What a player can count instead (#13780, #13786)**: the Religion screen
+     lists every city that holds followers of a founded religion, with its owner
+     once met and no test of sight (`ReligionScreen.lua:1060-1094`, `:1199`).
+     A seat reads that count, `public_stats.listed_cities`: at least one for the
+     capital and never fewer than the cities it knows. `show_all` gives a
+     simulated seat the same. Cities without a religion stay unknown.
 
-4. **[Conditional — Multi-Seat Hot Seat When `--free-for-all` Is Omitted] Cross-Seat Cooperative Defaults**:
-   - **Files & Lines**: `tools/civ6_hotseat.py:918-928`,
-     `CivvisControlAgent.lua:437-447, 10885-11002, 14078, 20935-20944, 21042-21049,
-     24806, 26780-26790, 28695-28710, 28751`, `src/mirror/rivals.rs:274-288`,
-     `src/game.rs:14296-14302` (`shares_the_win`).
-   - **Behavior**: Each Hot Seat CIVVIS seat runs an isolated UI context and
-     planner process seeing only its own `PlayersVisibility[pid]`. However,
-     unless `--free-for-all` is passed (CPL FFA and `SOLO_SETTINGS` in
-     `install.py:1311-1315` **do** set `HotseatFreeForAll = True`), multi-seat
-     `civ6_hotseat.py` defaults five teammate switches to `true`: refusing
-     inter-CIVVIS war orders (`CivvisHotseatTeammate`), marking fellow CIVVIS
-     seats as shared-win allies (`shares_the_win`), refusing offensive Spy
-     missions against fellow seats (`CivvisHotseatSpyRefused`), and reading
-     `Players[seat]:GetReligion():GetReligionTypeCreated()` across
-     `cfg.HotseatSeats` (even pre-contact) so CIVVIS seats spare and propagate
-     each other's religions.
+4. **[Resolved in #13767] Multi-Seat Hot Seat Independence Defaults**:
+   - **Prior audit finding**: When `--free-for-all` was omitted in multi-seat
+     `civ6_hotseat.py`, five teammate flags defaulted to `true`
+     (`HotseatSeatsNeverWar`, `HotseatFellowSeats` / `shares_the_win`,
+     `HotseatSpiesSpareSeats`, `HotseatSparesSeatFaith`, `HotseatBuysSeatFaith`)
+     and checked `GetReligionTypeCreated()` across `cfg.HotseatSeats` without
+     `HasMet`.
+   - **Fix on `main` (#13767)**: `tools/civ6_hotseat.py` and
+     `CivvisControlAgent.lua` now default all five teammate flags to `false` on
+     every Hot Seat table (so seats play as independent non-colluding opponents
+     unless cooperative team play is explicitly requested) and gate fellow-seat
+     `GetReligionTypeCreated()` checks on `HasMet`.
 
-5. **[Low-Medium — Stock Civ VI UI Quirk Read Automatically] Live Stale-Fog Tile and City-Banner Reads (`IsRevealed == true`, `IsVisible == false`)**:
-   - **Files & Lines**: `CivvisControlAgent.lua:13903-13944, 14491-14518,
-     16328-16576, 16896-17135`.
-   - **Stock-UI comparison**: Direct verification against Firaxis's shipped
-     `Base/Assets/UI/ToolTips/PlotToolTip.lua:633-825` and
-     `DLC/Expansion2/UI/CityBanners/CityBannerManager.lua:757-769, 1255-1330,
-     1903-2095, 3425-3455` confirms that **unmodded Civilization VI's own UI**
-     updates plot ownership, features, improvements, pillage flags, districts,
-     wonders, yields, and revealed foreign city banners (population, capital,
-     wall/garrison HP, defense strength, majority religion) live in stale fog!
-     `CivvisControlAgent.lua` is actually *stricter* than stock `PlotToolTip.lua`
-     (which leaks `GetBuildingsAtLocation` and `GetConstructionsAtLocation` on
-     stale-fog tiles, whereas `CivvisControlAgent.lua` never reads foreign city
-     buildings/queues and gates `cityRangedStrength`, non-center district
-     health/pillage, and fallout on `IsVisible == true`), though `exportTiles`
-     sweeps all revealed plots automatically every turn without mouseover
-     effort (unless frozen via `CIVVIS_LAST_SEEN = 1`).
+5. **[Resolved in #13767] Strict Last-Seen Fog Memory Enabled by Default Across All Seats**:
+   - **Prior audit finding**: Unmodded Civilization VI's own UI
+     (`PlotToolTip.lua`, `CityBannerManager.lua`) updates plot ownership,
+     improvements, districts, wonders, and revealed city banners live in stale
+     fog (`IsRevealed == true`, `IsVisible == false`), and `CivvisK.lastSighting`
+     previously defaulted on only for embedded `SoloSeat == true`.
+   - **Fix on `main` (#13767)**: `CivvisK.lastSighting` (`CivvisControlAgent.lua`)
+     is now enabled by default across all seats (Single Player, Hot Seat, and
+     multiplayer unless `CIVVIS_LAST_SEEN = 0` is explicitly set), freezing
+     previously explored plots and out-of-sight foreign cities to their last
+     active unit sighting (`IsVisible == true`).
 
-6. **[Low] Met City-State `enforces_borders` Civic Bit & Defense-in-Depth Log Drops**:
-   - `CivvisControlAgent.lua:14649-14653` (`src/mirror.rs:9828`) reads
-     `minor:GetCulture():HasCivic(EarlyEmpire)` on met city-states (which stock
-     UI does not directly display from afar without testing border entry).
+6. **[Resolved in #13767, #13771] Foreign `EarlyEmpire` / `enforces_borders` Civic Bit & Defense-in-Depth Log Drops**:
+   - **Fix on `main` (#13767, #13771)**: `CivvisControlAgent.lua` no longer
+     reads `HasCivic(EarlyEmpire)` on foreign majors or met city-states
+     (`LiveMirror` keeps foreign `enforces_borders` at `true`), and
+     `RivalReader::write_seat` (`src/game/player_view/rival_seats.rs`) exposes
+     `game.enforces_borders(other)` in the simulator only when both seats are
+     peaceful met majors and the viewer itself enforces borders (where Open
+     Borders is observable on the Deal screen).
    - Two raw log fields in `events.jsonl` — unrevealed origin coordinates on
-     incoming foreign trade routes (`line 12650`) and numeric player IDs on
-     unmet city-state envoys/suzerains/religions (`lines 14612, 14642, 15167`)
-     — are verified **discarded** by `src/mirror.rs:2540-2544` (`city_at(pos)`
-     check) and `src/mirror/rivals.rs:884` (`seat_of_host` met-rival map) before
-     reaching the planner.
+     incoming foreign trade routes and numeric player IDs on unmet city-state
+     envoys/suzerains/religions — remain verified discarded by
+     `src/mirror.rs` (`city_at(pos)` check) and `src/mirror/rivals.rs`
+     (`seat_of_host` met-rival map) before reaching the planner.
 
 ---
 
@@ -729,105 +713,96 @@ RHAI v5.227 above, cross-checked directly against Firaxis's shipped UI scripts.
      resource, loyalty, or combat bonuses — only native `AiLists` /
      `AiFavoredItems` weights, 3 UI notifications, and internal runaway-leader
      opinion `CIVVIS_FEARS_<LeaderType>`.
+   - `CivvisAdjacencies.sql` runs in every game and gives nobody anything: each
+     player keeps exactly the district bonuses it had. It only writes the list
+     of exceptions (`ExcludedAdjacencies`) in one row a bonus instead of up to
+     152, because Civ VI's core searches the whole list after every order.
+     `tools/test_civ6_adjacency_exceptions.py` compares every seat.
 
-### B. Out-of-the-Box Bonus Default vs. Zero-Bonus Option (`CivvisBonusOptions.sql`)
-- **Default (`CIVVIS_BONUSES = 'difficulty'`, `"Match game difficulty"`)**:
-  Applies no SQL/Lua handicap override (`rivals/__init__.py:114-123`). If a
-  human starts a **Prince** game without opening Advanced Setup, CIVVIS computer
-  seats inherit Firaxis's stock Prince AI modifiers (`+8%` Science, Culture, and
-  Faith; `+20%` Production and Gold; `+10%` unit XP; `+1` tech/civic boost in
-  Base Game `RULESET_STANDARD`).
-- **Strict Zero-Cheat Parity (`CIVVIS_BONUSES = 'fair4'`, `"Lv 4 (Prince) - No
-  bonuses"`)**: `CivvisOpening.sql:1-62` and `Bonuses.lua:1-38` detach all 7
-  `HIGH_DIFFICULTY_*` `TraitModifiers` and delete the `AiOnly = 1`
-  `DISTRICT_CITY_CENTER` `MajorStartingUnits` rows for CIVVIS seats (while
-  re-attaching `"stock"` bonuses to any Firaxis AI seats in `CIVVIS + Firaxis`
-  split games and leaving human players and city-states untouched), resulting
-  in **0 yield, XP, combat, boost, or starting-unit bonuses** even when the
-  human's own difficulty is Deity.
+### B. Zero-Bonus Prince Under Both `"Match game difficulty"` and `"Lv 4 (Prince) - No bonuses"` (`CivvisBonusOptions.sql`, #13773)
+- **Out-of-the-Box Default (`CIVVIS_BONUSES = 'difficulty'`, `"Match game
+  difficulty"`, #13773)**: Loads the exact opening and gameplay bonus scripts
+  (`CivvisOpening*.sql`, `rivals/Bonuses.lua`, `CivvisHotseatHandicap.lua`)
+  with `HandicapFairPrince = true`. On Settler through Lv 4 (Prince), CIVVIS
+  seats detach all 7 `HIGH_DIFFICULTY_*` `TraitModifiers` (`+8%`
+  Science/Culture/Faith, `+20%` Production/Gold, `+10%` unit XP, `+1`
+  Standard-ruleset tech/civic boost) and play with **0 AI bonuses**; on King
+  through Deity (`ai5`–`ai8`), `"Match game difficulty"` matches the selected
+  game difficulty while leaving stock Firaxis seats (`"stock"`) intact in split
+  games and preserving pre-existing saves via `"refused"`.
+- **Difficulty-Independent Zero-Bonus Option (`CIVVIS_BONUSES = 'fair4'`,
+  `"Lv 4 (Prince) - No bonuses"`)**: Detaches all `HIGH_DIFFICULTY_*`
+  `TraitModifiers` and deletes the `AiOnly = 1` `DISTRICT_CITY_CENTER`
+  `MajorStartingUnits` rows for CIVVIS seats across all game difficulties,
+  resulting in **0 yield, XP, combat, boost, or starting-unit bonuses** even
+  when the human player sets Deity (while `Prince with Firaxis bonuses` / `ai4`
+  explicitly opts into stock Firaxis Prince).
 
-### C. Fog-of-War, Black-Shroud, and Unrevealed Resource Gaps in `rivals/*.lua`
-1. **Unrevealed Black-Shroud Terrain/Feature Read in `foundPantheon`**
-   (`rivals/Work.lua:126-146`):
-   - Scans every plot within `range = 3` of owned cities where
-     `plot:GetOwner() == id or plot:GetOwner() == -1` **without checking
-     `PlayersVisibility[id]:IsRevealed(plot:GetIndex())`**. Although line `143`
-     checks `HasTech(reveal.Index)` on resources, unscouted black-shroud
-     terrain, features, and tech-unlocked resources in rings 2–3 around early
-     cities are counted when scoring Pantheons.
-2. **Unrevealed Strategic Resource Checks**:
-   - `rivals/Cities.lua:1253` (`claimWonder`): Scores candidate plots for
-     `BUILDING_GREAT_LIBRARY` and `BUILDING_OXFORD_UNIVERSITY` with
-     `(plot:GetResourceType() >= 0 and 3 or 0)` — omitting `knownResource(plot,
-     player)` (`Cities.lua:807-825`) and penalizing tiles that secretly hold
-     unrevealed future Niter/Coal/Oil/Aluminum/Uranium by `+3` so wonders avoid
-     crushing them.
-   - `rivals/Research.lua:208, 232` (`survey` -> `timber`) and
-     `rivals/Crew.lua:320` (`offered`): Check raw `plot:GetResourceType() < 0`
-     without checking whether the resource is revealed to `player`.
-   - `rivals/Settle.lua:83-89` (`landValue`) and `rivals/Crew.lua:41-42`
-     (`resourceWorth`): Check `IsResourceVisible(kind.Hash)` without also
-     checking `HasTech(PrereqTech)` / `HasCivic(PrereqCivic)`. Because Civ VI
-     can return `IsResourceVisible == true` for `RESOURCE_OIL` before
-     `TECH_REFINING` (documented in `Cities.lua:807-809`), unrevealed Oil can
-     receive `+1.5` settlement value in `Settle.lua` and suppress Farm
-     placement (`rare = 0`) in `Crew.lua`.
-3. **Fogged / Stealthed Unit Occupancy Check in `occupied(id, plot)`**
-   (`rivals/Crew.lua:107-113`):
-   - While `enemyNear`, `look`, `dangerous`, and `company` strictly check both
-     `sight:IsVisible(x, y)` and `sight:IsUnitVisible(unit)`, `occupied()` calls
-     `Units.GetUnitsInPlotLayerID(x, y, MapLayers.ANY)` with neither check,
-     letting Settlers and Builders see ahead of movement whether a reachable
-     destination 2–4 tiles away in stale fog (or holding a stealthed unit / Spy)
-     is occupied.
-4. **Stale-Fog Live Plot/City Reads (`CIVVIS_LAST_SEEN = 0` Default &
-   `Settle.lua:20-28`)**:
-   - `CivvisSetup.sql:26-28` defaults `CIVVIS_LAST_SEEN` (`"CIVVIS last
-     sightings"`) to `0` (OFF) in Single Player (so loading saves does not lose
-     fog memory), leaving the Single Player engine with live stale-fog plot/city
-     updates (and `publicEmpireStats` met-rival totals) unless toggled ON.
-   - `rivals/Settle.lua:20-28` (`knownCities`) never checks `CIVVIS_LAST_SEEN`
-     or `diplo:HasMet`: if an **unmet** major or city-state later founds a city
-     on a previously scouted tile now in stale fog (`IsRevealed == true`),
-     `knownCities` detects the city, `owner:IsMajor()`, and its live population
-     for loyalty and 3-tile settle spacing.
+### C. Fog-of-War, Black-Shroud, Resource, and Last-Seen Fixes Resolved in `rivals/*.lua` (#13773)
+1. **[Resolved in #13773] Revealed-Tile & Fog-Safe Ownership Gate in
+   `foundPantheon`** (`rivals/Work.lua`):
+   - `foundPantheon` now requires `sight:IsRevealed(plot:GetIndex())` before
+     scoring any plot around owned cities and checks `plot:GetOwner() ~= id`
+     only when the plot is actively visible (`not lastSeen or
+     sight:IsVisible(plot:GetX(), plot:GetY())`), preventing unscouted
+     black-shroud reads and unseen foreign border expansion leaks.
+2. **[Resolved in #13773] Strategic & Bonus Resource Unlock Gates Across UI and
+   Gameplay Scripts**:
+   - In UI-context scripts (`CivvisReport.lua`), `Cities.lua:claimWonder`,
+     `Cities.lua:boostLand`, `Settle.lua:knownPlotResource`, and
+     `Crew.lua:resourceKnown` (used by `resourceWorth` and `offered`) all
+     require `IsResourceVisible(kind.Hash)` **plus** `HasTech(PrereqTech)` and
+     `HasCivic(PrereqCivic)` (closing Civ VI's pre-`TECH_REFINING`
+     `RESOURCE_OIL` visibility quirk).
+   - In Gameplay-context scripts (`CivvisRivals.lua`, where `IsResourceVisible`
+     does not exist on the Gameplay VM), `Research.lua:knownLandResource`
+     (`timber`) and `Work.lua:foundPantheon` enforce `HasTech(PrereqTech)` and
+     `HasCivic(PrereqCivic)`.
+3. **[Resolved in #13773] Active Plot & Unit Visibility Gate in
+   `occupied(id, plot)`** (`rivals/Crew.lua`):
+   - Foreign units on a candidate plot count as occupying it only when
+     `sight:IsVisible(x, y) == true`, `sight:IsUnitVisible(unit) == true`, and
+     `kind.UnitType ~= "UNIT_SPY"`, keeping fogged units, submerged Submarines,
+     and Spies invisible to civilian destination checks.
+4. **[Resolved in #13773] `CIVVIS_LAST_SEEN = 1` Default & Per-Seat Fog Memory**
+   (`rivals/CivvisSetup.sql`, `Settle.lua`, `Observe.lua`):
+   - `CivvisSetup.sql` now defaults `CIVVIS_LAST_SEEN` (`"CIVVIS last
+     sightings"`) to `1` (`true`), and `Settle.lua` (`seenCities`, `seenPlots`)
+     plus `Observe.lua` (`seenNeighbourCities`) freeze foreign cities and
+     non-owned plot state to active unit sightings (`IsVisible == true`),
+     hiding cities founded later in stale fog until a unit actively sights
+     them.
 
-### D. Turn-1 Pre-Contact Roster Coordination and `IsHuman()` Asymmetries
-1. **Turn-1 Pre-Contact Strategy Assignment & Prophet Ceding**
-   (`rivals/Site.lua:71-112`, `rivals/Plan.lua:34-61, 96-135`,
-   `mod/CivvisSoloEmbedded.lua:1022-1049`):
-   - Deals complementary, non-colliding victory playbooks across AI seats at
-     Turn 1, swaps `holy` off non-founder leaders (e.g., Kongo) by checking
-     `PlayerConfigurations` across unmet AI seats, and passes the table-wide
-     AI strategy string (`workers[id].table`) so adaptive AI seats cede the
-     Great Prophet race when an unmet CIVVIS rival drew `LeapOfFaith`. (After
-     Turn 1, AIs fight and compete symmetrically with zero AI-AI peace bias.)
-2. **Anti-Human Peacetime Settler Escort & Detour (`mayStrike`)**
-   (`rivals/Crew.lua:148-154`, used by `Crew.lua:177, 200-225` and
-   `rivals/Settle.lua:159-164, 370`):
-   - `return other:IsMajor() and other:IsHuman() and not civvisSeat(owner) and
-     diplo:CanDeclareWarOn(owner)`: when an AI rival is not behind in Science,
-     its Settlers ignore peaceful AI military units, whereas a peaceful
-     **human** military unit within 4 visible hexes (without Friendship,
-     Alliance, or peace treaty) triggers an escort assignment and 2-hex
-     capture-hazard avoidance.
-3. **AI-Only Proactive Luxury Swaps & Bilateral Private-City Surplus Split**
-   (`rivals/Swaps.lua:84-133`, `rivals/Deals.lua:51-127`):
-   - `Swaps.lua:86` (`not partner:IsHuman()`) proactively sends 1-for-1 spare
-     luxury swaps and GPT luxury bids only to AI majors, never to humans. When
-     both partners are CIVVIS AIs (`kin`), `fairTerms` reads both seats' full
-     private `positionOf` city tables (including unrevealed cities) to split
-     trade value 50/50 before submitting via `DealManager.SendWorkingDeal`.
-   - *(All war declarations in `Coalition.lua:30-35, 96-103` and
-     `Plan.lua:366-402` have **zero** `IsHuman()` bias and strictly require
-     `IsDiplomaticActionValid`.)*
+### D. Setup Playbook Dealing, Independent Prophet Competition, and Human/Computer Symmetry (#13771, #13773)
+1. **[Resolved in #13771] Lobby Setup Playbook Dealing Without Ongoing Prophet
+   Collusion** (`rivals/Site.lua`, `rivals/Plan.lua`,
+   `src/ai/advanced/adaptive_early_victory.rs`):
+   - Setup deals distinct opening playbooks across AI slots (`races_dealt`) and
+     swaps `holy` off non-founder leaders (such as Kongo), while
+     `choose_early_victory` keeps `table_has_one_faith` off so every seat
+     competes independently for Great Prophets after setup and treats human and
+     computer founders symmetrically.
+2. **[Resolved in #13773] Symmetric Peacetime Settler Escort & Detour
+   (`mayStrike`)** (`rivals/Crew.lua`):
+   - `mayStrike(diplo, owner)` is now `other ~= nil and other:IsMajor() and
+     diplo:CanDeclareWarOn(owner)`, applying the exact same peacetime Settler
+     escort and 2-hex capture-hazard caution near capable human and computer
+     military units alike.
+3. **[Resolved in #13773] Private-City Isolation in Outgoing Luxury Offers
+   (`fairTerms`)** (`rivals/Deals.lua`, `rivals/Swaps.lua`):
+   - `Deals.lua:fairTerms` prices outgoing AI-to-AI luxury offers solely from
+     the proposing seat's own state and legal `DealManager.GetPossibleDealItems`
+     entries, never reading the partner seat's private `placeOf(other)` city
+     table. (`Swaps.lua` avoids spamming human players with unsolicited AI deal
+     popups; humans trade directly via `QuickDeals.lua` or the Deal screen. All
+     war declarations in `Coalition.lua` and `Plan.lua` retain zero `IsHuman()`
+     bias and require `IsDiplomaticActionValid`.)
 
-### E. Gameplay Lua API Workarounds and Subtle Engine Side Effects (`rivals/Work.lua`, `Cards.lua`, `CivvisSolo.lua`)
+### E. Gameplay Lua Engine Constraints (`rivals/Work.lua`, `Cards.lua`, `CivvisSolo.lua`)
 Because Civ VI ignores UI `BUILD_IMPROVEMENT` and `FOUND_CITY` requests on
 `SS_COMPUTER` slots, `rivals/Work.lua` emulates them in Gameplay context while
-enforcing `> 0` remaining MP, `CanHaveImprovement`, `IsValidFoundLocation`, and
-charge/unit consumption, leaving five minor mechanical discrepancies versus
-human UI operations:
+enforcing `> 0` remaining MP, `CanHaveImprovement`, `IsValidFoundLocation`,
+`POLICY_ISOLATIONISM` (#13773), and charge/unit consumption:
 1. **Builder Charge Property (`Work.lua:63-102`)**: Places improvements via
    `ImprovementBuilder.SetImprovementType` and tracks spent charges in
    `CivvisRivalsWork1` rather than C++ `m_iBuildCharges`. Consequently: (a) an
@@ -836,21 +811,22 @@ human UI operations:
    the 0-real-charge Builder survives until `Work.lua:79` kills it at the start
    of the AI's next turn; and (c) unit-operation hooks on `BUILD_IMPROVEMENT`
    (such as Gaul's Mine Culture Bomb) do not fire.
-2. **Settler Founding Under Dark Age `POLICY_ISOLATIONISM`
-   (`Work.lua:195-204`)**: While `Observe.lua:214` blocks *training* Settlers
-   under `POLICY_ISOLATIONISM`, `leadSettlers` checks
-   `cities:IsValidFoundLocation` without checking whether
-   `POLICY_ISOLATIONISM` (*"nor settle new cities"*) is currently slotted before
-   calling `cities:Create(x, y)` + `UnitManager.Kill(unit)`.
-3. **`PlaceUnit` Friendly-Unit Hop & City River-Crossing Cost
-   (`Work.lua:3-57`)**: When `walk()` uses `PlaceUnit` to pass across
-   contiguous friendly-occupied hexes onto a free tile, intermediate tiles skip
-   mid-step sight/ZOC hooks; and `stepCost()` (`lines 6-10`) waives river
-   movement cost into/out of city centers even before bridges unlock.
-4. **Civic-Turn Policy Replacement (`Cards.lua:444-451`)**: Omits
-   `PolicyChangeMade()` while requiring `CivicCompletedThisTurn() == true` and
-   `GetCostToUnlockPolicies() == 0`, allowing `Cards.lua` to replace C++'s
-   auto-slotted deck once during that free civic-completion turn.
+2. **[Resolved in #13773] Settler Founding Under Dark Age
+   `POLICY_ISOLATIONISM` (`Work.lua`)**: `leadSettlers` now checks
+   `not hasPolicy(player, "POLICY_ISOLATIONISM")` alongside
+   `cities:IsValidFoundLocation` before calling `cities:Create(x, y)` +
+   `UnitManager.Kill(unit)`, matching the human UI restriction.
+3. **`PlaceUnit` Friendly-Unit Hop & Verified City River Cost (`Work.lua`)**:
+   When `walk()` uses `PlaceUnit` to pass across contiguous friendly-occupied
+   hexes onto a free tile, intermediate tiles skip mid-step sight/ZOC hooks.
+   *(Live Civ VI verification in `workshop_settle_test.lua:612-627` confirmed
+   that Firaxis's C++ `UnitManager.GetReachableMovement` treats entering or
+   leaving a City Center across a river as 1 MP with no river penalty, so
+   `stepCost()` matches C++ human `MOVE_TO` pathing.)*
+4. **Civic-Turn Policy Replacement (`Cards.lua:444-451`)**: Requires
+   `CivicCompletedThisTurn() == true` and `GetCostToUnlockPolicies() == 0`,
+   allowing `Cards.lua` to replace C++'s auto-slotted deck once during that
+   free civic-completion turn.
 5. **Symmetrical Barbarian Clan Camp-Defender Hold
    (`mod/CivvisSolo.lua:319-349`)**: Calls `UnitManager.FinishMoves` on
    Barbarian anti-cavalry units standing on `IMPROVEMENT_BARBARIAN_CAMP` in
@@ -875,22 +851,24 @@ human UI operations:
      prefix (`tools/ai_bonuses.py:55-58, 250-264`) so `civ6_ladder.py` excludes
      it from unassisted rankings; Hot Seat runs record `seat_cheat_levels` and
      `firaxis_cheat_levels` in `table.json` / `people_elo.py:124-135`.
-2. **Native Rust Simulator (`civvis` / `gene_screen` / `strategy_elo`)**:
+2. **Native Rust Simulator (`civvis` / `gene_screen` / `strategy_elo` /
+   `production_curve` / `decision_corpus`, hardened in #13771)**:
    - Every roster strategy plans through `through_fog` (`Ai::set_fog_honest(true)`,
      `src/strategies.rs:209-212`) on a per-seat fog-redacted clone
      (`game.player_decision_view(pid)`, `src/ai/player.rs:265`), seeing only
      explored tiles, actively visible units, frozen `remembered_cities` for
      fogged cities, and its own revealed future tech/civic tree.
-   - Two live-mirror behaviors carry over into simulated benchmarks unless
-     toggled off:
-     1. `congress_host_joiners` (`src/bin/gene_screen/one_game.rs:302`,
-        disabled via `--no-host-join`): models live `WcJoinCast` / `DvJoinCast`
-        / `DvClaimCast` pre-ballot Congress peeking (`Game::join_the_cast`,
-        `src/game/congress.rs:786-860`) to match `deploy/live-policy.txt`
-        ladder games.
-     2. `ObservedPublicEmpireStats.city_count`
-        (`src/game/player_view/rival_seats.rs:161-165`): exposes met rivals'
-        city count (`population` is `None` in `rival_seats.rs`).
+   - Both former live-mirror leaks in simulated evaluation were closed in
+     #13771:
+     1. `congress_host_joiners` (`gene_screen`, `strategy_elo`,
+        `production_curve`, `decision_corpus`) now defaults to empty across all
+        benchmark and rating runners (`--no-host-join` is retained as a
+        backward-compatible CLI flag), matching `CivvisControl`'s blind World
+        Congress voting (#13767).
+     2. `RivalReader::show_all` (`src/game/player_view/rival_seats.rs`) no
+        longer injects omniscient `ObservedPublicEmpireStats.city_count` for
+        foreign seats and exposes `borders_enforced` only when observable via a
+        peaceful major-to-major Deal screen.
    - All `gene_screen` field-calibration flags (`--rival-victory-pace`,
      `--rival-live-yields`, `--rival-mod`, `--rhai-live`) modify only opponent
      benchmark chairs, never the measured CIVVIS seat.
@@ -930,28 +908,27 @@ human UI operations:
      (2+ human online)**, and **Step 5 (SP / Hot Seat / 1H default)**, where
      the full Lua mutator stack operates.
 
-2. **How CIVVIS Should Be Classified on the Scale**:
+2. **How CIVVIS Is Classified on the Scale (Post-#13767, #13771, #13773)**:
    - **Yield / Cost / Combat / Unit Handicap Axis (what Scale of Cheating stars
-     currently count)**:
-     - `CivvisControl` (unhandicapped SP / Hot Seat / CPL) and `CIVVIS AI fix`
-       on **`Lv 4 (Prince) - No bonuses` (`fair4`)** grant **0** bonus yields,
-       **0** discounts, **0** Combat Strength or XP bonuses, and **0** extra
-       units (`0` stars / non-cheating on the handicap scale).
-     - `CIVVIS AI fix` at its out-of-the-box lobby default
-       (`CIVVIS_BONUSES = 'difficulty'`) on a **Prince** game inherits Firaxis's
-       stock Prince AI package (`+8%` Sci/Cul/Faith, `+20%` Prod/Gold, `+10%`
-       XP — row `0` of the Firaxis table in [CHEAT_SCALE.md](CHEAT_SCALE.md#what-each-level-hands-an-ai),
-       distinct from `fair4` zero-bonus parity).
-   - **Information-Parity & Strict Competitive Human-Rules Axis (follow-up
-     hardening candidates if strict zero-leak UI parity is desired)**:
-     - In `CivvisControl`: gating or retiring `deploy/live-policy.txt` World
-       Congress `GetReview` / live-Favor pre-ballot peeking (`WcJoinCast` /
-       `DvJoinCast` / `DvClaimCast`); restricting `CivvisHeritageTourismByType`
-       and `CivvisReligionMajorityCounts` to public/met-and-visible knowledge;
-       and gating `publicEmpireStats` (`population`, `city_count`) + city-state
-       `enforces_borders` out of planner inputs during fog/war-cooldown windows.
-     - In `CIVVIS AI fix` (`rivals/`): adding `IsRevealed` to `foundPantheon`;
-       using `knownResource` in `claimWonder`, `timber`, `offered`,
-       `Settle.lua`, and `Crew.lua`; adding `IsVisible` + `IsUnitVisible` to
-       `occupied()`; adding `HasMet` to `Settle.lua` `knownCities`; and checking
-       `POLICY_ISOLATIONISM` before `cities:Create` in `Work.lua`.
+     count)**:
+     - Both `CivvisControl` (unhandicapped SP / Hot Seat / CPL) and `CIVVIS AI
+       fix` out of the box on Settler through Lv 4 Prince (`"Match game
+       difficulty"`, #13773) as well as **`Lv 4 (Prince) - No bonuses`
+       (`fair4`)** grant **0** bonus yields, **0** discounts, **0** Combat
+       Strength or XP bonuses, and **0** extra units (`0` stars / non-cheating
+       on the handicap scale).
+     - Higher handicaps apply only when the player selects King–Deity under
+       `"Match game difficulty"`, explicitly picks `Prince with Firaxis
+       bonuses` (`ai4`) or `ai5`–`ai10` in Advanced Setup, or passes an opt-in
+       diagnostic CLI handicap flag (`--cheat-level`, `--rival-cheat-level`,
+       `--agent-cheat-level`, `--firaxis-cheat-level`).
+   - **Information-Parity & Strict Competitive Human-Rules Axis**:
+     - Following #13767, #13771, and #13773, `CivvisControl`, `CIVVIS AI fix`,
+       and the native simulator enforce strict human-UI + last-seen fog parity
+       by default: blind World Congress ballots (`GetReview` and live-Favor
+       peeking removed), Deal-screen-bounded Great Work and Open Borders
+       visibility, active-sight + last-seen plot and city memory across all
+       seats, withheld foreign fogged empire totals (`population`,
+       `city_count`, unit counts, WMD stockpiles), `POLICY_ISOLATIONISM`
+       settler enforcement, independent non-colluding seats after lobby setup
+       playbook dealing, and symmetric human/computer targeting.

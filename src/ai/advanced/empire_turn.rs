@@ -461,7 +461,9 @@ impl AdvancedAi {
                 self.plan = Some(current);
             }
         }
-        self.plan.clone().unwrap()
+        let mut plan = self.plan.clone().unwrap();
+        self.keep_culture_plan(g, pid, &mut plan);
+        plan
     }
 
     fn prepare_for_the_plan(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan, lane: Lane) {
@@ -1645,6 +1647,9 @@ impl AdvancedAi {
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);
         if g.winner.is_none() && g.current == pid {
+            if self.timed_turn_orders && self.learns.is_none() {
+                self.finish_tournament_ballots(g, pid);
+            }
             g.fortify_idle_soldiers(pid);
             let _ = g.apply(pid, &Action::EndTurn);
         }

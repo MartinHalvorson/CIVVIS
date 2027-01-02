@@ -870,7 +870,7 @@ fn balanced_theater_policy_does_not_buy_a_site_ahead_of_its_campus_gap() {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
     ai.enable_culture_seat_theater_first_2();
     let plan = ai.assess(&game, 0);
-    assert!(!AdvancedAi::theaters_trail_campuses(&game, 0));
+    assert!(!ai.theaters_trail_campuses(&game, 0));
     assert!(ai
         .culture_acropolis_site_purchase(&mut game, 0, &plan)
         .is_none());
@@ -884,7 +884,8 @@ fn balanced_theater_policy_does_not_buy_a_site_ahead_of_its_campus_gap() {
 fn leading_theaters_wait_for_no_campus() {
     let (mut game, cities) = theater_less_empire();
     crate::game::install_test_district(&mut game, cities[0], "theater_square");
-    assert!(!AdvancedAi::theaters_trail_campuses(&game, 0));
+    let two = seat_two();
+    assert!(!two.theaters_trail_campuses(&game, 0));
     let claimed = |game: &Game| {
         cities[1..]
             .iter()
@@ -892,7 +893,6 @@ fn leading_theaters_wait_for_no_campus() {
             .count()
     };
 
-    let two = seat_two();
     let plan = two.assess(&game, 0);
     assert!(!two.theaters_go_ahead(&game, 0));
     assert!(two
@@ -918,13 +918,42 @@ fn leading_theaters_wait_for_no_campus() {
         .culture_theater_item(&game, 0, cities[1], &plan)
         .is_none());
 
-    // Another lane's seat is untouched: the claim asks for the Culture target.
+    // A Science seat has no Culture leader to answer here.
     let mut science = AdvancedAi::targeting(VictoryTarget::Science);
     science.enable_culture_seat_theater_first_2();
     science.enable_culture_theaters_lead_the_campuses();
     assert!(science
         .culture_theater_item(&game, 0, cities[1], &plan)
         .is_none());
+}
+
+/// At a large league table whose rivals hold a bonus the seat plays for Science
+/// first and its Theater Squares wait for Campuses, with the rule on as well. The
+/// base game's table of the same size keeps the rule.
+#[test]
+fn theaters_wait_for_campuses_at_a_large_league_table() {
+    for (ruleset, ahead) in [
+        (crate::setup::BaseRuleset::CplPractice, false),
+        (crate::setup::BaseRuleset::Civ6, true),
+    ] {
+        let mut options = crate::game::GameOptions::new(10, 96, 60, 936_812, 250, 0);
+        options.barbarians = false;
+        options.base_ruleset = ruleset;
+        options.speed = "online".into();
+        let mut game = Game::new_with(options);
+        game.difficulty = "emperor".into();
+        let settler = game
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        let city = game.player_city_ids(0)[0];
+        crate::game::install_test_district(&mut game, city, "theater_square");
+        let mut leads = seat_two();
+        leads.enable_culture_theaters_lead_the_campuses();
+        assert_eq!(leads.theaters_go_ahead(&game, 0), ahead, "{ruleset:?}");
+    }
 }
 
 #[test]

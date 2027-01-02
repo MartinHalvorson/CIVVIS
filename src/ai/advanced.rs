@@ -6897,6 +6897,11 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// `no-city-limit-2`: settle past the plan's target by each city's own
+    /// Settler payback, mode- and rival-capped horizon, and empire Amenity
+    /// margin, with bounded parallel width and Recovery/queue protection. See
+    /// `advanced/no_city_limit.rs`. Off by default.
+    no_city_limit_2: bool,
     /// `magnus-chop-and-cluster-diamonds`: `Public Works` / `Serfdom` charge
     /// waves, Magnus Spaceport/wonder chop placement, uncrewed chop Builder
     /// supply, and multi-city district cluster diamond adjacency. See
@@ -9111,6 +9116,12 @@ pub struct AdvancedAi {
     /// See `advanced/policies/deck/spy_time.rs`. Off by default.
     spies_take_machiavellianism: bool,
     // ---- append: t-z ------------------------------------------------
+    /// `timed-turn-orders`: compress visible multi-step walks into `MoveTo`,
+    /// collapse redundant policy card edits, cast missing regular World
+    /// Congress ballots inside the frame, and schedule urgent combat and key
+    /// decisions ahead of routine orders. See
+    /// `advanced/timed_turn_orders.rs`. Off by default.
+    timed_turn_orders: bool,
     /// The majors whose friendship ask the live bridge drops unsent, by seat.
     /// Empty on a native board. See `advanced/refused_friendship_waits.rs`.
     unheard_friendships: BTreeSet<usize>,
@@ -11084,7 +11095,7 @@ mod domination_target_tests;
 pub mod gene_ledger;
 pub use gene_ledger::{
     deployment_treatments, gene_ledger as gene_ledger_rows, ledger_default_on, ledger_verdict,
-    GeneLedgerApplied, GeneVerdict, Measure, Verdict,
+    tracked_wins_pp, GeneLedgerApplied, GeneVerdict, Measure, Verdict,
 };
 
 /// `camp-tile-buyout`: the plot a Barbarian Outpost stands on is bought for
@@ -11218,6 +11229,8 @@ mod threatened_capital_trains_its_shooters;
 /// its land defender while its menu sells one. See
 /// `advanced/threatened_city_purchase.rs`.
 mod threatened_city_purchase;
+/// `timed-turn-orders`: see `advanced/timed_turn_orders.rs`.
+mod timed_turn_orders;
 /// `timing-push-upgrade-wave`: see `advanced/timing_push_wave.rs`.
 mod timing_push_wave;
 /// `unfriendly-soldiers-make-a-neighbour`: see
@@ -12100,6 +12113,7 @@ impl AdvancedAi {
             industry_races_from_the_start: false,
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
+            no_city_limit_2: false,
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,
@@ -12139,6 +12153,7 @@ impl AdvancedAi {
             science_gold_buys_the_library: false,
             stalled_expansion_hands_over_the_lane: false,
             // ---- append: t-z ----------------------------------------
+            timed_turn_orders: false,
             trader_braves_the_far_raid: false,
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,
@@ -15767,13 +15782,15 @@ impl AdvancedAi {
             })
         };
 
-        // Matching the leading Culture defender removes the full -40%
-        // Gathering Storm penalty between distinct Tier 3/4 governments.
-        // Lower-tier governments have zero intolerance and do not justify
-        // giving up the stronger late-game government effects.
-        let culture_match = self
-            .culture_government_match(g, pid, objective)
-            .filter(|government| unlocked(government));
+        // Keep the initial choice. When weighing a change, a match with
+        // the leading defender can cost more visitors in other markets.
+        let culture_match =
+            if g.players[pid].government.is_some() && self.racing_for_visitors(g, pid) {
+                Self::tourism_government(g, pid, unlocked)
+            } else {
+                self.culture_government_match(g, pid, objective)
+                    .filter(|government| unlocked(government))
+            };
 
         let has_faith_army_or_religion = g.players[pid].religion.is_some()
             || g.player_city_ids(pid).into_iter().any(|cid| {
@@ -21271,7 +21288,11 @@ impl AdvancedAi {
         // the plan's own turn. Zero with the gene off. See
         // `advanced/no_city_limit.rs`.
         let noted = self.no_city_limit_target.get();
-        if self.no_city_limit && noted.turn == plan.assessed_turn {
+        if self.any_no_city_limit()
+            && noted.turn == plan.assessed_turn
+            && !(self.no_city_limit_2
+                && (plan.strategy == GrandStrategy::Recovery || plan.threatened_city.is_some()))
+        {
             target.max(noted.cities)
         } else {
             target
@@ -22225,7 +22246,21 @@ impl AdvancedAi {
                         })
                     };
                     if let Some(site) = site {
-                        (920.0 + site.1 * 4.0) * self.settler_price
+                        let v2_holds = if self.no_city_limit_2
+                            && city_count + counts.settlers >= plan.desired_cities
+                        {
+                            self.no_city_limit_2_paused(g, pid, plan.strategy, plan.threatened_city)
+                                || site.1
+                                    < self
+                                        .no_city_limit_site_pay_floor_for_city(g, pid, cid, site.0)
+                        } else {
+                            false
+                        };
+                        if v2_holds {
+                            -10_000.0
+                        } else {
+                            (920.0 + site.1 * 4.0) * self.settler_price
+                        }
                     } else {
                         -10_000.0
                     }

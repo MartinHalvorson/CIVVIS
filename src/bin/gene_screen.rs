@@ -284,23 +284,13 @@ static BASE_RULESET: std::sync::OnceLock<civvis::setup::BaseRuleset> = std::sync
 /// matching CPL FFA (`GAME_NO_BARBARIANS`).
 static NO_BARBARIANS: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 
-/// The seats whose World Congress ballots move onto the side the other cast
-/// votes carry, as the live host moves ours: the measured seats of a table
-/// with rival chairs, and nobody where all of them are ours.
-///
-/// ⭐ From 2026-12-15 to 12-24 all six seats of a self-play game moved. Live,
-/// one seat of six can: the rivals vote first and cannot answer it. With six
-/// moving, every ballot ended on the winning side and paid its Diplomatic
-/// Victory point: of the same 160 deals with every victory on, 140 ended by
-/// Diplomacy with it and 53 without (`data/interpretability/congress_votes.json`),
-/// so the screen priced every rule in a race no seat of Civilization VI plays (operator
-/// 2026-12-24, asked whether self-play should stop moving votes after seeing
-/// the others': "yes").
+/// World Congress ballots are cast blind by default, matching the hardened live
+/// seat controller (`WorldCongressPopup.lua` hides `ReviewContainer` until
+/// `stageNum == 4`). `--no-host-join` remains accepted on the command line for
+/// backward compatibility with existing sweep scripts.
 fn host_joiners(players: usize, rival_chair: impl Fn(usize) -> bool) -> BTreeSet<usize> {
-    if HOST_JOIN_OFF.get().is_some() || !(0..players).any(&rival_chair) {
-        return BTreeSet::new();
-    }
-    (0..players).filter(|&index| !rival_chair(index)).collect()
+    let _ = (players, rival_chair, HOST_JOIN_OFF.get());
+    BTreeSet::new()
 }
 
 /// Switch off the host-only genes one measured seat withholds under
@@ -895,8 +885,9 @@ struct Gene {
     /// On in the explicit deployment genome, or the universe state for a tag
     /// the native screen cannot price. See `gene_ledger.rs`.
     default_on: bool,
-    /// The ledger's pooled on−off win difference in points — the gene's
-    /// tracked wins over every screen that priced it (`win_diff_pp`).
+    /// Tracked win-rate delta in percentage points on the current reporting
+    /// window (`civvis::ai::tracked_wins_pp`), falling back to the ledger's
+    /// pooled `win_diff_pp` when no reporting batch has priced the tag, or
     /// `None` for an unmeasured gene. Decides which version of a family is
     /// the best; see `best_version`.
     tracked_wins: Option<f64>,
@@ -1017,7 +1008,7 @@ fn gene_table() -> Vec<Gene> {
             after_setup_on: gene.universe_on(),
             stock_on: gene.stock_on(),
             default_on: ledger_default(gene.tag, gene.universe_on()),
-            tracked_wins: civvis::ai::ledger_verdict(gene.tag).and_then(|row| row.win_diff_pp),
+            tracked_wins: civvis::ai::tracked_wins_pp(gene.tag),
             restore_order: None,
             flip: if gene.universe_on() {
                 gene.disable
@@ -12239,21 +12230,16 @@ mod tests {
         assert_eq!(lanes["domination"], 5);
     }
 
-    /// Live, one seat's votes move after the others are cast. A table of our
-    /// own seats has no such seat, and one with rivals moves only ours.
+    /// Live seats cast blind World Congress ballots without seeing rival votes
+    /// before resolution, so `host_joiners` stays empty across every table.
     #[test]
     fn only_a_seat_facing_rival_chairs_moves_its_votes_after_theirs() {
         assert!(host_joiners(6, |_| false).is_empty());
         for game in 0..12 {
             let chair = |index: usize| rival_offset(6, game, 5, index).is_some();
-            let ours: BTreeSet<usize> = (0..6).filter(|&index| !chair(index)).collect();
-            assert_eq!(ours.len(), 1);
-            assert_eq!(host_joiners(6, chair), ours, "game {game}");
+            assert!(host_joiners(6, chair).is_empty(), "game {game}");
         }
-        assert_eq!(
-            host_joiners(4, |index| index % 2 == 0),
-            BTreeSet::from([1, 3])
-        );
+        assert!(host_joiners(4, |index| index % 2 == 0).is_empty());
     }
 
     /// ⭐ `--handicap rivals` and `--rival-chairs` need the mix, the chairs
@@ -12901,6 +12887,34 @@ mod tests {
         assert_eq!(held, vec![1.0, 0.0]);
         let held = on_probabilities(&genes, &[true, false], 0.5, 0.75, &[vec![0, 1]]);
         assert_eq!(held, vec![0.75, 0.0]);
+    }
+
+    #[test]
+    fn gene_table_populates_tracked_wins_from_active_reporting_window_for_best_version() {
+        let table = gene_table();
+        let cat_v1 = table
+            .iter()
+            .position(|gene| gene.tag == "campus-adjacency-threshold")
+            .expect("campus-adjacency-threshold in gene_table");
+        let cat_v2 = table
+            .iter()
+            .position(|gene| gene.tag == "campus-adjacency-threshold-2")
+            .expect("campus-adjacency-threshold-2 in gene_table");
+        assert_eq!(
+            table[cat_v1].tracked_wins,
+            civvis::ai::tracked_wins_pp("campus-adjacency-threshold")
+        );
+        assert_eq!(
+            table[cat_v2].tracked_wins,
+            civvis::ai::tracked_wins_pp("campus-adjacency-threshold-2")
+        );
+        assert!(
+            table[cat_v2].tracked_wins > table[cat_v1].tracked_wins,
+            "v2 ({:?}) must exceed v1 ({:?}) on the reporting window",
+            table[cat_v2].tracked_wins,
+            table[cat_v1].tracked_wins
+        );
+        assert_eq!(best_version(&table, &[cat_v1, cat_v2]), Some(cat_v2));
     }
 
     /// A planted improvement reads as one: version 2 beats off and beats

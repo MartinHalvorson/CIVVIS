@@ -490,6 +490,12 @@ local function turnStarted(pid, newGame)
 			return;
 		end
 		if not opening or cfg.HotseatAgentCheatNewGame ~= true then
+			if cfg.HandicapMatchDifficulty == true and not opening then
+				-- Saves created on "Match game difficulty" before exact Prince handling
+				-- already hold their saved native modifiers and have no property receipt.
+				reportOnce(pid, "carried", { { "level", math.max(0, level) } });
+				return;
+			end
 			reportOnce(pid, "refused", { { "level", level },
 				{ "why", "this save has no AI bonuses; they are only given on a new game's first turn" } });
 			return;

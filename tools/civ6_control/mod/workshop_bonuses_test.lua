@@ -143,10 +143,40 @@ eq(warriors(0), 0);
 -- Beside Firaxis opponents, only ours; and none in a game that is all Firaxis.
 eq(game("split", "lv10"), "1:6(RAISE_4_TO_6) 3:6(RAISE_4_TO_6) 5:6(RAISE_4_TO_6)");
 eq(game("firaxis", "lv9"), "");
--- Match game difficulty: nothing at all, and no hook.
-eq(game("mixed", "difficulty"), "");
-eq(activate, nil);
+-- Match game difficulty: zero AI bonuses up through Lv 4 (Prince) for CIVVIS
+-- seats while keeping stock Firaxis seats intact and matching King through Deity.
+eq(game("mixed", "difficulty", "DIFFICULTY_PRINCE"), "");
+for id = 1, 5 do
+	eq(Players[id]:GetProperty("CivvisHandicapDifficulty"), 4);
+	eq(Players[id]:GetProperty("CivvisHandicapLevel"), nil);
+	eq(#Players[id].mods, 0);
+	eq(warriors(id), 0);
+end
+eq(game("split", "difficulty", "DIFFICULTY_PRINCE"), "");
+for _, id in ipairs({1, 3, 5}) do
+	eq(Players[id]:GetProperty("CivvisHandicapDifficulty"), 4);
+	eq(#Players[id].mods, 0);
+end
+for _, id in ipairs({2, 4}) do
+	eq(Players[id]:GetProperty("CivvisHandicapStockLevel"), 0);
+	eq(#Players[id].mods, 9);
+end
+eq(game("mixed", "difficulty", "DIFFICULTY_KING"), "1:1(1) 2:1(1) 3:1(1) 4:1(1) 5:1(1)");
+eq(game("mixed", "difficulty", "DIFFICULTY_DEITY"), "1:4(4) 2:4(4) 3:4(4) 4:4(4) 5:4(4)");
+-- Pre-existing save on "Match game difficulty" without property receipts carries cleanly.
+do
+	setup, difficulty = { CIVVIS_LINEUP = "mixed", CIVVIS_BONUSES = "difficulty" }, "DIFFICULTY_PRINCE";
+	people, turn = { [0] = true }, 4;
+	Players, ExposedMembers, activate, begin = {}, {}, nil, nil;
+	for id = 0, 5 do Players[id] = seat(id); end
+	script();
+	for id = 0, 5 do activate(id); end
+	for _, event in ipairs(ExposedMembers.CivvisHandicapReports or {}) do
+		assert(event.status ~= "refused");
+	end
+end
 eq(game("mixed", nil), "");
+eq(activate, nil);
 -- A person on Prince against Deity's bonuses. Below Prince the game pays its AI nothing,
 -- so there a seat gets the whole package.
 eq(game("holy", "lv8", "DIFFICULTY_PRINCE"), "1:4(RAISE_0_TO_4) 2:4(RAISE_0_TO_4) 3:4(RAISE_0_TO_4) 4:4(RAISE_0_TO_4) 5:4(RAISE_0_TO_4)");

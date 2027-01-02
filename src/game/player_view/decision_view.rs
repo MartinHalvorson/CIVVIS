@@ -158,9 +158,9 @@ impl Game {
         }
 
         let met_minors = self.met_city_states(pid);
-        let city_counts = self.show_standing_wonders(&mut view, pid, &tiles.tile_wonders);
+        let listed = self.show_standing_wonders(&mut view, pid, &tiles.tile_wonders);
         let rivals = RivalReader::new(self, pid, &met_minors);
-        rivals.show_all(&mut view, &city_counts);
+        rivals.show_all(&mut view, &listed);
         // IDs are opaque execution handles. Preserve the allocator so actions
         // referring to a city founded earlier in this plan remain replayable.
         for unit in view.units.values() {
@@ -560,12 +560,12 @@ impl Game {
         pid: usize,
         tile_wonders: &[Name],
     ) -> SmallList<usize, 32> {
-        let mut city_counts = SmallList::filled(0, self.players.len());
+        let mut listed = SmallList::filled(0, self.players.len());
         let host = Arc::make_mut(&mut view.host);
         let mut missing: Vec<Name> = Vec::new();
         for city in self.cities.values() {
-            if city.owner < city_counts.len() {
-                city_counts[city.owner] += 1;
+            if city.owner < listed.len() && self.on_the_religion_screen(city) {
+                listed[city.owner] += 1;
             }
             for &wonder in city.wonders.keys() {
                 if !host.host_unavailable_wonders.contains(&wonder) {
@@ -589,7 +589,17 @@ impl Game {
         if !missing.is_empty() {
             Arc::make_mut(&mut host.host_unavailable_wonders).extend(missing);
         }
-        city_counts
+        listed
+    }
+
+    /// Whether Civ VI's Religion screen lists `city`: a founded religion has
+    /// followers in it (`ReligionScreen.lua:1060-1094`). The screen asks for no
+    /// sight and names the owner to everybody who has met it, so a player can
+    /// count a rival's cities there.
+    fn on_the_religion_screen(&self, city: &City) -> bool {
+        city.pressure
+            .keys()
+            .any(|faith| self.religious_followers_in_city(city, faith) > 0.0)
     }
 
     /// Unrevealed resources are hidden even on remembered terrain. Reuse the

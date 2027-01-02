@@ -271,7 +271,7 @@ fn a_live_seat_asks_the_third_only_with_the_gene() {
 
 /// Seat 0 of a live board with `faith-war-at-match-point-2`, told `table`, once
 /// it has opened. Seat 1 founded the religion; seat `person` is the person's.
-fn told(g: &mut Game, table: &str, person: Option<usize>) -> AdvancedAi {
+fn told_raw(g: &mut Game, table: &str, person: Option<usize>) -> AdvancedAi {
     Arc::make_mut(&mut g.host_observed).insert((4, 8));
     g.human_seats = person.into_iter().collect();
     g.turn = 1;
@@ -282,6 +282,27 @@ fn told(g: &mut Game, table: &str, person: Option<usize>) -> AdvancedAi {
     ai.choose_early_victory(g, 0);
     ai.reads_the_table(g, 0);
     ai
+}
+
+fn told(g: &mut Game, table: &str, person: Option<usize>) -> AdvancedAi {
+    let mut ai = told_raw(g, table, person);
+    let dealt = ai.races_dealt(g);
+    if dealt.len() > 1 && dealt.contains(&Some(VictoryTarget::Religion)) {
+        ai.table_has_one_faith = true;
+    }
+    ai.reads_the_table(g, 0);
+    ai
+}
+
+#[test]
+fn by_default_a_dealt_table_treats_human_and_computer_founders_symmetrically() {
+    let mut g = level_board(5);
+    for person in [Some(4), Some(1), None] {
+        let ai = told_raw(&mut g, "jack:me,holy,tourist,swing", person);
+        assert!(!ai.table_has_one_faith);
+        assert!(!ai.is_our_tables_faith(&g, 1));
+        assert!(ai.answers_the_faith_of(&g, 0, 1));
+    }
 }
 
 #[test]

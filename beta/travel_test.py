@@ -22,6 +22,7 @@ PAGE = "\n".join([
 let state = null, SPEC = false, sel = null; const window = {civvisSeatHandsOff: false}, unitOrders = new Map(), did = [], asked = [];
 const key = pos => pos.join(), whexDist = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
 const besideKeys = pos => [1, -1].map(d => key([pos[0] + d, 0])), TMAP = {has: at => state.map.tiles.some(t => key(t.pos) === at)};
+const setOffAtOnce = () => {}, turnBackEarly = () => {}; // early_walk_test.py
 const drawUbar = () => did.push("bar"), drawTurnLoop = () => did.push("loop"), advanceToNextActionUnit = () => did.push("next unit");
 // The turn's picture counts the units that still wait, so what it finds under orders is part of it.
 const render = st => { state = st; did.push(`picture:${[...unitOrders].map(([id, held]) => id + held.order[0]).join(",")}`); };

@@ -1411,6 +1411,10 @@ function leave() {
 function adopt(module, memory) {
   ready = instanceOf(module).then((fresh) => {
     filled(fresh, memory);
+    // It has been written over, and is given back here and now. Left to be
+    // collected it lay beside this engine's own, as large, for as long as the
+    // thread had nothing to do, which one that waits on a person does not.
+    memory.transfer?.(0);
     compiled = module;
     engine = fresh;
     stopped = false;

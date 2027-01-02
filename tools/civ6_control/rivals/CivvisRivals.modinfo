@@ -47,6 +47,12 @@ Hover met leader portraits for strategies. After turn 1, open Reports and check 
       <Properties><LoadOrder>300000100</LoadOrder></Properties>
       <File>CivvisPriorities.sql</File>
     </UpdateDatabase>
+    <!-- No criteria: it changes no rule and speeds up the original AI's turns as well.
+         After every mod that adds exceptions of its own. -->
+    <UpdateDatabase id="CivvisRivalsAdjacencies">
+      <Properties><LoadOrder>300000102</LoadOrder></Properties>
+      <File>CivvisAdjacencies.sql</File>
+    </UpdateDatabase>
     <UpdateDatabase id="CivvisRivalsVotes" criteria="CivvisRivalsOpponents">
       <Properties><LoadOrder>300000100</LoadOrder></Properties>
       <File>CivvisVotes.sql</File>
@@ -66,6 +72,7 @@ Hover met leader portraits for strategies. After turn 1, open Reports and check 
   <Files>
     <File>CivvisSetup.sql</File>
     <File>CivvisPriorities.sql</File>
+    <File>CivvisAdjacencies.sql</File>
     <File>CivvisVotes.sql</File>
     <File>CivvisVotesXP2.sql</File>
     <File>CivvisRivals.lua</File>

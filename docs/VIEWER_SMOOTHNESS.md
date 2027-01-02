@@ -6496,9 +6496,8 @@ the engine, which has not moved, plays the turn as before
 It reaches a seat played by hand in the Single player view (the AI Debugger with
 that switch on, and Edge of Tomorrow), and the Debugger view's Next turn, where
 the seat's Civ AI plays as well: there a turn is played ahead once the person has
-stepped one. A phone, a computer that reports 4 GB or less and
-one with fewer than four threads do without: at turn 125 the engine held
-309 MB, and a fork is that much again until the turn is over.
+stepped one. A phone and a computer with fewer than four threads do without, and
+until 2027-01-02 so did one that reports 4 GB ("On a computer of 4 GB", below).
 
 From pressing the button to the new turn drawn, in headless Chrome on a busy M5
 Max, the production engine of `bc1c9f9e19` under this page, a player who settles
@@ -6522,6 +6521,38 @@ what the agent that opened the game for the test remembers of the person's own
 seat. Copying the memory kept the engine from other requests for 8 ms at turn
 40 and 27 ms at turn 125.
 `beta/turn_ahead_test.py` holds the page's half, over a toy engine.
+
+### On a computer of 4 GB (2027-01-02)
+
+It needs this most and did without: at turn 125 the engine held 309 MB, and a
+fork is that much again until the turn is over. Since the turns kept of a played
+game share their ground ("What a mark holds", `docs/SIM_DEBUGGER.md`) the engine
+holds 223 MB at turn 120. Such a computer plays the turn ahead now while the
+engine and its fork together stay within the 384 MB the page lets one engine
+keep there (`TURN_AHEAD_ROOM`), about a hundred turns of a six-seat game.
+
+From ending the turn to the new one drawn, on a computer as fast as an old
+laptop (four slow cores, 4 GB reported), ms, six turns a run:
+
+| turns | the engine plays it then | played ahead | ready after the last order |
+|---|---:|---:|---:|
+| 20 to 26 | 431, 290 | 189, 153 | 410, 340 |
+| 80 to 86 | 430, 513 | 190, 220 | 642, 869 |
+
+Orders took as long with it as without: a unit's move 69 to 112 ms.
+
+**A fork weighed twice what it should.** The engine's memory is copied, sent to
+the fork's thread and written into the fork's own. The copy was then left to be
+collected, and a thread that waits on a person collects nothing: it lay there as
+long as the fork lived, and the fork is the page's engine from then on. It is
+given back at once now (`adopt` in `beta/worker.js`, `ArrayBuffer.transfer(0)`,
+in browsers from 2024 on). The page's process in a played game with an engine of
+181 MB at turn 92:
+
+| MB | as it was | now | nothing played ahead |
+|---|---:|---:|---:|
+| the turn taken, one engine left | 851 | 677 | 646 |
+| the next turn ready beside it | 1,019 | 843 | |
 
 ## A new world's globe is laid out in less time (2026-12-31)
 
@@ -7078,3 +7109,64 @@ What the page's process held after 12 seconds of a first visit, in MB:
   Why it stays was not found.
 - A browser that has the engine, a computer of two threads and every browser but Chromium's start no such thread.
 - No turn comes sooner or later for it: with 4 slow cores, turn 10 of a first visit at -0.14 ± 0.10 s of 5.1 (12 pairs).
+
+## An order lays the page out once (2027-01-02)
+
+A box that is read after the page has changed makes the browser lay the page out there and then, and once more for the picture.
+In a played game that happened for each order and each end of a turn, for heights that were nearly always what they had been:
+
+- the unit panel was written anew and its height read (`drawUbar`), for the rails that stand off it;
+- the debugger's bar was measured after every state (`debugDock`);
+- at the end of a turn the watcher of both corners read one, wrote it where every panel follows it, and then read the other.
+
+The unit panel's buttons carry signs (⚔ ⬆ ➜ ☾) that none of the page's fonts has. The browser looks for each among the system's
+fonts when its button is made, and that was most of a layout of the panel: 1.15 ms with the signs and 0.15 without (this Mac).
+
+Now the unit panel is patched, so that a button that stays is not made again. Its height is read only while none is published: the
+watcher (`ResizeObserver`) says the rest before the next picture. The watcher reads both corners before it writes either. The
+debugger's bar is measured after the picture, and at once only when it has no place yet or belongs to a split. The words on End turn
+are written when they change.
+
+Traced in a game at turn 60 to 64, in ms on this Mac, over 56 orders and 4 ends of a turn on each side:
+
+| | an order, before | now | an end of a turn, before | now |
+|---|---|---|---|---|
+| layouts, styles and markup that a script waited for | 7.1 | 2.8 | 16.0 | 10.2 |
+| and those of the picture itself | 1.2 | 4.3 | 4.1 | 7.2 |
+| both | 8.3 | 7.1 | 20.1 | 17.4 |
+
+- From the engine's answer to the end of the page's own work an order took 11 to 12 ms and takes 7 (49 walks, two games each).
+  All the page's thread does for an order, the pictures of the walk included, went from 109 ms to 103.
+- A walk's picture comes no sooner here: it waits for the screen either way (27 to 29 ms from the order on both sides). A new
+  turn's came after 31 and 29 ms, where it took 36 and 40 (half of four ends of a turn, two games each).
+- On four slow cores, turns 60 to 68, from the order to its picture: 141, 136 and 128 ms before, 106 and 100 now. An end of a
+  turn: 271, 268 and 250 before, 200 and 187 now (each figure is the mean of 101 walks, or 8 ends of a turn, in one game).
+
+## A unit sets off when it is told to (2027-01-02)
+
+A unit told to walk stood still until the engine had answered and the page had drawn the answer: some 130 ms on an old laptop
+(four slow cores), and only then did it walk, for 180 to 450 ms more.
+
+The page knows the walk before it is ordered. While the tile is aimed at, the engine is asked for the route, to draw it
+(`showRouteAt`), and the route says in which turn each tile is reached. So the walk begins with the order, along this turn's part
+of that route (`setOffAtOnce`, `web/assets/app_camera.js`), and the answer finds the unit on its way:
+
+- The engine decides all the same. Only the token on the map moves early: what the unit has left, what it sees and who stands
+  where are the answer's.
+- An answer that gives the same walk does not begin it again. One with another end (something unseen stood in the way) has the
+  unit go on from where it has got to.
+- If the order is refused, or nothing comes back, the unit is drawn where it stood (`turnBackEarly`).
+- If the answer is late, the unit waits at the end of its walk.
+- A unit whose route was not drawn yet waits for the answer, as before. So do attacks, flights and the steps of a world of gates.
+
+Walks of a game at turn 50, each aimed at and then ordered, ms from the order (means of 24 walks in each game, give or take 2 to
+5 for the first column and 15 for the second):
+
+| | the unit has left its tile, before | now | it stands on its new one, before | now |
+|---|---|---|---|---|
+| four slow cores | 76, 47 | 31, 30 | 294, 250 | 239, 248 |
+| the page slowed five times, the engine 45 ms later | 101, 95 | 26, 24 | 304, 307 | 242, 226 |
+| M5 Pro | 15, 16 | 9, 9 | 226, 227 | 217, 215 |
+
+- The answer itself is drawn no sooner. In one game of each pair on the four slow cores it came later (86 ms for 45), with the
+  computer busier: the walk no longer waits for it either way.

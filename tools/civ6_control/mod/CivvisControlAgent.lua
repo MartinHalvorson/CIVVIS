@@ -309,12 +309,13 @@ function CivvisWarDeclarations.isValid(diplomacy, target, statement)
     if ok and type(allowed) == "boolean" then return allowed; end
     return nil;
 end
-function CivvisWarDeclarations.canDeclareAny(diplomacy, target)
+-- `facts` is the answer `permissions` already gave for this target: the board
+-- needs both, and each type is a question to the game.
+function CivvisWarDeclarations.canDeclareAny(diplomacy, target, facts)
     local unknown = false;
-    for statement in pairs(CivvisWarDeclarations.statements) do
-        local allowed = CivvisWarDeclarations.isValid(diplomacy, target, statement);
-        if allowed == true then return true; end
-        if allowed == nil then unknown = true; end
+    for _, fact in ipairs(facts or CivvisWarDeclarations.permissions(diplomacy, target)) do
+        if fact.allowed == true then return true; end
+        if fact.allowed == nil then unknown = true; end
     end
     if unknown then return nil; end
     return false;
@@ -1433,7 +1434,7 @@ do
 	end
 	local function cities(memory, seat, board)
 		local sight = try(function() return PlayersVisibility[seat]; end, nil);
-		local owners, nextBoard = {}, {};
+		local owners, nextBoard, fogged = {}, {}, {};
 		local function keep(owner, city)
 			local group = owners[owner];
 			group[#group + 1] = copy(city);
@@ -1449,7 +1450,11 @@ do
 					-- totals below include towns the seat has never seen.
 					if player.public_stats then
 						local stats = fields(player.public_stats);
+						-- The Religion screen's own list is open to a player. It
+						-- crosses under its own name: `city_count` is a full total.
+						local listed = CivvisReligionState.listedCities[seat];
 						stats.city_count, stats.population = nil, nil;
+						stats.listed_cities = listed and listed[player.player];
 						-- publicSuzerainCounts visits every city-state. The
 						-- mirror can count patrons from met minors instead.
 						stats.suzerain_count = nil;
@@ -1461,6 +1466,8 @@ do
 					for _, c in ipairs(player.cities or {}) do
 						if sight and try(function() return sight:IsVisible(c.x, c.y); end, nil) == true then
 							keep(row.player, c);
+						else
+							fogged[row.player .. ":" .. tostring(c.id)] = c;
 						end
 					end
 				end
@@ -1473,7 +1480,21 @@ do
 			if owners[prior.owner] and sight and try(function()
 				return sight:IsVisible(c.x, c.y) == false and sight:IsRevealed(c.x, c.y) == true;
 			end, false) then
+				-- The banner of a city in fog keeps its faith up to date
+				-- (`CivvisReligionState.visibleCity`). All else stays as last seen.
+				local now = fogged[prior.owner .. ":" .. tostring(c.id)];
+				if now and now.religion_observed == true and now.x == c.x and now.y == c.y then
+					c = fields(c);
+					c.religion_observed, c.religion, c.faiths = true, now.religion, now.faiths;
+				end
 				keep(prior.owner, c);
+			end
+		end
+		-- A city the seat knows counts, whether it follows a religion or not.
+		for _, row in ipairs(board.rivals or {}) do
+			local stats = row.public_stats;
+			if stats and stats.listed_cities and stats.listed_cities < #row.cities then
+				stats.listed_cities = #row.cities;
 			end
 		end
 		return nextBoard;
@@ -1586,10 +1607,11 @@ end;
 -- lacks. Kept as a bare global because the control agent is already at the
 -- Lua 5.1 main-chunk local ceiling; the exporter and its offline regression
 -- both call the same predicate instead of maintaining two trade catalogues.
-CivvisTradeableLuxuries = function(player, pid, otherId)
+-- `goods` is that column where the board has read it already (`theirGoods`).
+CivvisTradeableLuxuries = function(player, pid, otherId, goods)
 	local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, otherId);
 	if deal == nil then return nil; end
-	local possible = DealManager.GetPossibleDealItems(
+	local possible = goods or DealManager.GetPossibleDealItems(
 		otherId, pid, DealItemTypes.RESOURCES, deal) or {};
 	local resources = player:GetResources();
 	if resources == nil then return nil; end
@@ -1763,7 +1785,7 @@ end;
 -- Quantities in one column of the deal screen for this pair of players.
 -- Read their existing deal only: never clear, add to, price or submit it.
 -- DiplomacyDealView.lua:1715,1722-1725 reads and displays this same MaxAmount.
-CivvisK.offerAmounts = function(player, pid, otherId, ours, checkLuxuries)
+CivvisK.offerAmounts = function(player, pid, otherId, ours, checkLuxuries, goods)
 	local diplomacy = player:GetDiplomacy();
 	if diplomacy == nil or not diplomacy:HasMet(otherId)
 			or diplomacy:IsAtWarWith(otherId) or not Players[otherId]:IsMajor() then
@@ -1771,7 +1793,7 @@ CivvisK.offerAmounts = function(player, pid, otherId, ours, checkLuxuries)
 	end
 	local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, otherId);
 	if deal == nil then return nil; end
-	local possible = DealManager.GetPossibleDealItems(
+	local possible = goods or DealManager.GetPossibleDealItems(
 		ours and pid or otherId, ours and otherId or pid, DealItemTypes.RESOURCES, deal);
 	if type(possible) ~= "table" then return nil; end
 	-- Absence is evidence only on an empty working deal with no hidden
@@ -1807,8 +1829,18 @@ CivvisK.offerAmounts = function(player, pid, otherId, ours, checkLuxuries)
 	return out;
 end;
 
-CivvisTradeableStrategics = function(player, pid, otherId)
-	return CivvisK.offerAmounts(player, pid, otherId, false);
+CivvisTradeableStrategics = function(player, pid, otherId, goods)
+	return CivvisK.offerAmounts(player, pid, otherId, false, nil, goods);
+end;
+
+-- The resources in a rival's column of the deal screen. The game puts that
+-- list together anew for every question, so one board asks once and takes the
+-- luxuries and the strategics from the same answer. nil where it cannot be read.
+CivvisK.theirGoods = function(pid, otherId)
+	return try(function()
+		local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, otherId);
+		return deal and DealManager.GetPossibleDealItems(otherId, pid, DealItemTypes.RESOURCES, deal);
+	end, nil);
 end;
 
 -- `siege-buys-the-gun-resource`: put `ask` of the strategic `name` from
@@ -6887,6 +6919,32 @@ function CivvisReligionState.cityFaiths(city)
 end
 -- END city banner faith rows
 
+-- BEGIN cities on the Religion screen
+-- Base/Assets/UI/ReligionScreen.lua:1060-1094 walks every city of every living
+-- player. With the filter on "religion present" it lists each one that holds
+-- followers of a founded religion, and :1199-1200 prints the owner when the seat
+-- has met it. No sight is asked. So a player can count a met rival's cities
+-- that hold a religion, those never found included. A Pantheon (0) is no
+-- religion there. WorldRankings.lua:1830-1834 shows a living rival once it has
+-- a capital: that is one city before any religion spreads.
+-- By seat, then by rival. `CivvisK.lastSighting` reads it in place of the total.
+CivvisReligionState.listedCities = {};
+function CivvisReligionState.listed(city, faiths)
+	if faiths ~= nil then
+		for _, row in ipairs(faiths) do
+			if row.religion ~= nil and row.religion ~= "RELIGION_PANTHEON" then return true; end
+		end
+		return false;
+	end
+	return try(function()
+		for _, entry in pairs(city:GetReligion():GetReligionsInCity()) do
+			if type(entry.Religion) == "number" and entry.Religion > 0 then return true; end
+		end
+		return false;
+	end, false);
+end
+-- END cities on the Religion screen
+
 local function cityNextReligion(city)
 	local id = try(function() return city:GetReligion():GetNextReligion(); end, -1);
 	if id == nil or id < 0 then return nil; end
@@ -7537,6 +7595,29 @@ CivvisK.governorPost = {};
 -- first submits APPOINT_GOVERNOR and waits for GovernorAppointed before it opens the
 -- assignment flow, so retain that target across the asynchronous engine boundary.
 local pendingGovernorAssignments = {};
+-- Where each rival's Governors were last sent: seat, then Governor. While a rival's turn
+-- ends, Civ VI's own AI has the seat for a moment (`quietly`, CivvisSoloMark.lua) and may
+-- move a Governor to the city it likes better. Sent back every turn, he settles nowhere:
+-- Victor went to Calgary 20 turns in a row and was back in Vancouver each time (six
+-- civilizations without Better Balanced Game, turns 56 to 75, 2027-01-02). So he stays
+-- where he was put, 10 turns the first time, then 20, then 40.
+CivvisK.governorSent = {};
+CivvisK.sendGovernor = function(pid, governor, owner, city, turn)
+	local sent = CivvisK.governorSent[pid] or {};
+	CivvisK.governorSent[pid] = sent;
+	local last = sent[governor];
+	local again = last ~= nil and last.owner == owner and last.city == city;
+	sent[governor] = { owner = owner, city = city, turn = turn,
+		wait = again and math.min(last.wait * (last.turn < turn and 2 or 1), 40) or 10 };
+end
+CivvisK.governorStays = function(pid, governor, appointed, owner, city, turn)
+	local last = (CivvisK.governorSent[pid] or {})[governor];
+	if cfg.SoloSeat ~= true or last == nil or last.owner ~= owner or last.city ~= city
+			or last.turn >= turn or turn >= last.turn + last.wait then return false; end
+	-- An idle Governor is always sent: only one with a city of his own can settle there.
+	local at = appointed ~= nil and try(function() return appointed:GetAssignedCity(); end) or nil;
+	return at ~= nil and not try(function() return at:GetOwner() == owner and at:GetID() == city; end, false);
+end
 
 local function chooseGovernor(player, pid)
 	-- OFF BY DEFAULT: CIVVIS owns Governor strategy. This legacy blocker fallback
@@ -13900,6 +13981,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 	-- Rivals: only what we have actually met, so the mirror never contains
 	-- knowledge the seat has not earned.
 	local rivals = {};
+	local listedCities = {};
+	CivvisReligionState.listedCities[pid] = listedCities;
 	local diplomacy = try(function() return player:GetDiplomacy(); end);
 	for _, otherId in ipairs(aliveMajors) do
 		CivvisK.breathe();
@@ -13915,6 +13998,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			otherPublicStats.religious_conversion = religionVictory ~= nil and religionVictory[otherId] or nil;
 			local theirCities = {};
 			CivvisK.guard(function()
+				local listed = 0;
 				for _, city in other:GetCities():Members() do
 					-- ⚠ ONLY CITIES WE HAVE ACTUALLY SEEN.
 					--
@@ -13927,6 +14011,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 					local cx = city:GetX();
 					local cy = city:GetY();
 					local seen = plotRevealed(pid, cx, cy);
+					local faiths;
 					if seen then
 						-- ⚠ THIS is the number that decides which war gate to move,
 						-- and it read -1 for the project's whole history: the
@@ -13937,10 +14022,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 						local theirDef, theirDmg, theirMax, theirWallDmg, theirWallMax =
 							cityDefence(cx, cy);
 						local religionObserved, majorityReligion = CivvisReligionState.visibleCity(pid, city);
+						faiths = religionObserved and CivvisReligionState.cityFaiths(city) or nil;
 						theirCities[#theirCities + 1] = {
 							religion_observed = religionObserved,
 							religion = majorityReligion,
-							faiths = religionObserved and CivvisReligionState.cityFaiths(city) or nil,
+							faiths = faiths,
 							id = try(function() return city:GetID(); end, -1),
 							x = cx, y = cy,
 							name = try(function()
@@ -13964,6 +14050,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 							max_wall_damage = theirWallMax,
 						};
 					end
+					if CivvisReligionState.listed(city, faiths) then listed = listed + 1; end
+					listedCities[otherId] = math.max(1, listed);
 				end
 			end);
 			-- ⚠ Visible enemy units, so CIVVIS can weigh a field army rather than only
@@ -14038,9 +14126,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 				other, "GetTechs", GameInfo.Technologies, "HasTech");
 			local theirCivics = CivvisK.readRivalTree(
 				other, "GetCulture", GameInfo.Civics, "HasCivic");
+			local theirGoods = CivvisK.theirGoods(pid, otherId);
 			local theirLuxuries = try(function()
-				return CivvisTradeableLuxuries(player, pid, otherId);
+				return CivvisTradeableLuxuries(player, pid, otherId, theirGoods);
 			end, nil);
+			local wars = CivvisWarDeclarations.permissions(diplomacy, otherId);
 			local completeLuxuryMenu;
 			rivals[#rivals + 1] = {
 				player = otherId,
@@ -14078,6 +14168,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- (`CivvisRivalWars`): an ally already at war with our enemy
 				-- is the Military Alliance's +5.
 				at_war_with = CivvisRivalWars(pid, otherId),
+				-- The other majors THEY are allied with, among those we have met
+				-- (`CivvisRivalAllies`): an ally answers a war on them.
+				allied_with = CivvisRivalAllies(pid, otherId),
 				-- Hotseat only: whether a person plays this rival. The harness
 				-- lists the person's seat in `HotseatHumanSeats`; a person can
 				-- declare war and take a civilian on one turn, so the decider's
@@ -14115,31 +14208,14 @@ local function exportState(player, pid, turn, frame, eventKind)
 				open_borders = try(function()
 					return diplomacy:HasOpenBordersFrom(otherId);
 				end, nil),
-				-- Whether THEIR border exists at all. Civilization VI shuts a
-				-- civilization's territory to foreign units only once it holds
-				-- Early Empire ("unlocks the abilities to enforce borders and
-				-- grant Open Borders"; CIVIC_ENFORCE_BORDERS hangs off it). The
-				-- mirror does not model a rival's civics and used to answer
-				-- "free passage" for every rival whose city it could see: run
-				-- 184456Z sent 37 military steps into a rival's closed border
-				-- and none arrived. nil when the host cannot be asked; the
-				-- mirror reads nil as enforced.
-				enforces_borders = try(function()
-					if diplomacy:HasOpenBordersFrom(otherId) == true then return true; end
-					if diplomacy:IsAtWarWith(otherId) == true then return nil; end
-					local agreements = DealItemTypes and DealItemTypes.AGREEMENTS;
-					local ob = DealAgreementTypes and DealAgreementTypes.OPEN_BORDERS;
-					if agreements == nil or ob == nil or DealManager == nil then return nil; end
-					for _, item in ipairs(DealManager.GetPossibleDealItems(otherId, pid, agreements) or {}) do
-						if item.SubType == ob then return true; end
-					end
-					return nil;
-				end, nil),
+				-- No `enforces_borders`: a rival's civics are its own business, and the
+				-- deal screen only ever said yes or nothing. The mirror reads a rival
+				-- without the key as one whose border is shut, the same as yes.
 				-- At least one named declaration is currently legal. The order path
 				-- repeats the native validation for the exact selected war type.
 				-- An unavailable API stays unknown, not an invented treaty.
-				can_declare = CivvisWarDeclarations.canDeclareAny(diplomacy, otherId),
-				war_declarations = CivvisWarDeclarations.permissions(diplomacy, otherId),
+				can_declare = CivvisWarDeclarations.canDeclareAny(diplomacy, otherId, wars),
+				war_declarations = wars,
 				-- ★★★★★ THE RELATIONSHIP ITSELF, ONE-TO-ONE. `can_declare` says a war is
 				-- LEGAL; nothing said whether it was ruinous. Every war, peace,
 				-- denounce and alliance decision on the board was taken blind to the
@@ -14382,7 +14458,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 					return CivvisK.offerAmounts(player, pid, otherId, true);
 				end, nil),
 				tradeable_strategics = try(function()
-					return CivvisTradeableStrategics(player, pid, otherId);
+					return CivvisTradeableStrategics(player, pid, otherId, theirGoods);
 				end, nil),
 				-- Our Spies this rival holds captive (`CivvisCaptivesHeld`).
 				captives_of_ours = try(function()
@@ -17979,6 +18055,7 @@ local function onGovernorAppointed(playerID, governorID)
 	pendingGovernorAssignments[playerID] = nil;
 	local ok = requestGovernorAssignment(
 		playerID, governorID, pending.city_player, pending.city);
+	if ok then CivvisK.sendGovernor(playerID, governorID, pending.city_player, pending.city, pending.turn); end
 	emit("governor_assignment", {
 		turn = try(Game and Game.GetCurrentGameTurn, -1),
 		player = playerID, governor = governorID,
@@ -19180,6 +19257,41 @@ CivvisRivalWars = function(pid, otherId)
 		end
 	end
 	return wars;
+end;
+
+-- The majors `otherId` is allied with, among those the seat `pid` has met, by
+-- player id. The diplomacy screen shows a met leader's standing with every
+-- other major, and names those the viewer has met too
+-- (`AddOverviewOtherRelationships`, DiplomacyActionView.lua:1524-1577); this
+-- reads the same index. An Alliance is a Defensive Pact, so each of them
+-- answers a war on `otherId`; until this export a seat counted the target's
+-- army alone. The seat's own alliance with them crosses as `alliance_type`,
+-- so it is left out. nil when the seat's diplomacy is unreadable or the host
+-- tells no standing at all; an empty table (`[]`) when they have no such ally.
+-- Bare global for rival_allies_test.lua.
+CivvisRivalAllies = function(pid, otherId)
+	local mine = try(function() return Players[pid]:GetDiplomacy(); end);
+	local theirs = try(function() return Players[otherId]:GetDiplomacy(); end);
+	if mine == nil or theirs == nil then return nil; end
+	local allies, told, others = {}, false, false;
+	for _, id in ipairs(try(PlayerManager and PlayerManager.GetAliveMajorIDs, {}) or {}) do
+		local third = tonumber(id);
+		if third ~= nil and third ~= pid and third ~= otherId
+				and try(function() return mine:HasMet(third); end, false)
+				and try(function() return theirs:HasMet(third); end, false) then
+			others = true;
+			local standing = try(function()
+				local index = Players[third]:GetDiplomaticAI():GetDiplomaticStateIndex(otherId);
+				return index ~= nil and GameInfo.DiplomaticStates[index] or nil;
+			end);
+			if standing ~= nil then
+				told = true;
+				if standing.StateType == "DIPLO_STATE_ALLIED" then allies[#allies + 1] = third; end
+			end
+		end
+	end
+	if others and not told then return nil; end
+	return allies;
 end;
 
 -- ★★ THE PLANNER'S ALLIANCE, ASKED IN THE ORDER THE HOST ALLOWS IT.
@@ -24579,8 +24691,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 					and pending.turn == turn then
 				return false, "governor_assign_pending";
 			end
+			if CivvisK.governorStays(pid, governor.Index, appointed, cityOwner, subject, turn) then
+				return false, "governor_moved_on";
+			end
 			local ok = requestGovernorAssignment(
 				pid, governor.Index, cityOwner, subject);
+			if ok then CivvisK.sendGovernor(pid, governor.Index, cityOwner, subject, turn); end
 			if ok and kind == "governor_assign" then
 				pendingGovernorAssignments[pid] = {
 					kind = "assign", governor = governor.Index,
@@ -24599,7 +24715,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		end
 		pendingGovernorAssignments[pid] = {
 			kind = "appoint", governor = governor.Index,
-			city_player = cityOwner, city = subject,
+			city_player = cityOwner, city = subject, turn = turn,
 		};
 		local params = {};
 		-- The shipped GovernorPanel sends row INDEXES in operation parameters.
@@ -32137,7 +32253,8 @@ local function orderGreatPerson(player, unit, id, turn, supportAllowed, controll
 	-- The order pass already sent this creator on its way. Repeating the
 	-- walk can also replace it with a different highlight. A refused walk
 	-- leaves no departure, so the fallback below can try another slot.
-	if CivvisGreatWorks.CLASS_OBJECTS[class] and CivvisQueue.departing[id] then
+	local queued = CivvisQueue.pending[id];
+	if CivvisGreatWorks.CLASS_OBJECTS[class] and (CivvisQueue.departing[id] or queued and queued.departure_wait) then
 		gpPending[id] = nil;
 		return "moving";
 	end
@@ -34621,7 +34738,8 @@ CivvisQueue.drain = function(player, pid, turn)
 								entry.departure_grace = true;
 							end
 						end
-						if ahead == "stuck" or expired or limit or (still and ahead == "leaving") then
+						-- (`still` is from before this pass: the one ahead may have set off in it.)
+						if ahead == "stuck" or expired or limit or (still and ran == 0 and ahead == "leaving") then
 							emit("queue_move_departure_abandoned", {
 								turn = turn, unit = subject, waited = entry.wait, verb = entry.departure_wait.verb,
 								counted = entry.departure_ticks or 0, ahead = ahead,
@@ -39603,7 +39721,13 @@ local function applyOrders(player, pid, turn, rows)
 			if acted == nil then return; end
 			gpHandled[id] = true;
 			if acted == "activated" then gpActivated = gpActivated + 1;
-			elseif acted == "moving" then gpMoving = gpMoving + 1;
+			elseif acted == "moving" then
+				gpMoving = gpMoving + 1;
+				-- It is on its way to where it is used. The step that still waits for the
+				-- unit ahead to leave would call it back (turn 147: seven plots gone, to
+				-- (45,13), and then asked to step to (50,22)).
+				local step = gpPending[id] and CivvisQueue.pending[id];
+				if step and step.departure_wait then CivvisQueue.refuseRest(id, step, "queue_great_person_walks"); end
 			elseif acted == "retired" then gpRetired = gpRetired + 1;
 			else gpIdle = gpIdle + 1; end
 		end);

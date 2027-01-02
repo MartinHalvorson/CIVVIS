@@ -219,15 +219,75 @@ const NO_CITY_LIMIT_SEATS_COUNTED: usize = 24;
 /// while the empire's cities and walking Settlers are unchanged.
 const NO_CITY_LIMIT_RECOUNT_TURNS: u32 = 3;
 
+/// `no-city-limit-2` expected game end share on BBG or 8+ major tables:
+/// Online turn 140 of 250.
+pub(crate) const NO_CITY_LIMIT_V2_COMPETITIVE_END_SHARE: f64 = 0.56;
+
+/// `no-city-limit-2` expected game end share on Standard 6-player tables:
+/// Online turn 162.5 of 250.
+pub(crate) const NO_CITY_LIMIT_V2_STANDARD_END_SHARE: f64 = 0.65;
+
+/// `no-city-limit-2` bare-site share of [`NO_CITY_LIMIT_YIELD_SLOPE`]:
+/// worth-0 snow does not earn 75% of a par-60 seat.
+pub(crate) const NO_CITY_LIMIT_V2_BARE_SHARE: f64 = 0.45;
+
+/// `no-city-limit-2` home return per standard turn (4% per Online turn,
+/// matching [`NO_CITY_LIMIT_ALTERNATIVE_RETURN`] against the mode-aware
+/// horizon).
+pub(crate) const NO_CITY_LIMIT_V2_ALTERNATIVE_RETURN: f64 = NO_CITY_LIMIT_ALTERNATIVE_RETURN;
+
+/// Minimum owned cities before empire-wide Amenity strain taxes 0-luxury seats.
+pub(crate) const NO_CITY_LIMIT_V2_AMENITY_MIN_CITIES: usize = 6;
+
+/// Negative-Amenity cities that mark the empire's Amenity margin as strained.
+pub(crate) const NO_CITY_LIMIT_V2_AMENITY_MIN_NEGATIVE_CITIES: usize = 2;
+
+/// Ring radius around a candidate site checked for a new unowned luxury.
+pub(crate) const NO_CITY_LIMIT_V2_AMENITY_LUXURY_RING: i32 = 2;
+
+/// Standard-turn yield drag added to `alternative` under Amenity strain when a
+/// candidate site connects no new luxury resource.
+pub(crate) const NO_CITY_LIMIT_V2_AMENITY_DRAG: f64 = 0.75;
+
+/// Minimum cities before `no-city-limit-2` opens a 2-wide parallel pipeline.
+pub(crate) const NO_CITY_LIMIT_V2_PARALLEL_MIN_CITIES: usize = 4;
+
+/// Peaceful parallel Settler width under `no-city-limit-2` without Ancestral Hall.
+pub(crate) const NO_CITY_LIMIT_V2_PEACE_WIDTH: usize = 2;
+
+/// Peaceful parallel Settler width under `no-city-limit-2` with Ancestral Hall.
+pub(crate) const NO_CITY_LIMIT_V2_HALL_WIDTH: usize = 3;
+
+/// Invested production share above which `no-city-limit-2` refuses to displace
+/// an in-progress District, Wonder, or Win-Condition Project.
+pub(crate) const NO_CITY_LIMIT_V2_PROTECTED_QUEUE_SHARE: f64 = 0.25;
+
+/// Remaining standard-turn closure cap once a met rival lands on the Moon or
+/// finishes two Space Race projects.
+const NO_CITY_LIMIT_V2_MOON_CLOSURE_STD_TURNS: u32 = 30;
+
+/// Remaining standard-turn closure cap once a met rival launches Exoplanet.
+const NO_CITY_LIMIT_V2_EXOPLANET_CLOSURE_STD_TURNS: u32 = 15;
+
+/// Remaining standard-turn closure cap once a met rival reaches 80% of its
+/// Culture Victory tourist target.
+const NO_CITY_LIMIT_V2_CULTURE_CLOSURE_STD_TURNS: u32 = 24;
+
+/// Minimum Culture Victory tourist target before the 80% closure cap applies.
+const NO_CITY_LIMIT_V2_MIN_CULTURE_TARGET: i64 = 15;
+
 /// The lifted settlement target, with the turn it was noted on, and the
 /// count of free seats behind it with the board that count was taken on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct NoCityLimitTarget {
     pub(crate) turn: u32,
+    pub(crate) wanted: usize,
     pub(crate) cities: usize,
     counted_turn: u32,
     counted_held: usize,
     counted_walkers: usize,
+    counted_end_tenth: u32,
+    counted_strained: bool,
     free: usize,
 }
 
@@ -265,10 +325,229 @@ impl AdvancedAi {
         }
     }
 
+    /// [`Self::settler_pay_floor`] under `no-city-limit-2`: tighter bare-land
+    /// yield share, 4%/Online-turn home alternative over the mode-aware
+    /// closure horizon, and optional per-standard-turn Amenity deficit drag.
+    pub(super) fn settler_pay_floor_v2(
+        turns_left: f64,
+        standard_per_turn: f64,
+        cost: f64,
+        amenity_drag_per_std_turn: f64,
+    ) -> f64 {
+        if turns_left <= 0.0 || standard_per_turn <= 0.0 {
+            return f64::INFINITY;
+        }
+        let left = turns_left * standard_per_turn;
+        let earning = left - NO_CITY_LIMIT_LEAD_STANDARD_TURNS - NO_CITY_LIMIT_DELAY_STANDARD_TURNS;
+        if earning <= 0.0 {
+            return f64::INFINITY;
+        }
+        let par = NO_CITY_LIMIT_FOUNDS * 0.5 * NO_CITY_LIMIT_YIELD_SLOPE * earning * earning;
+        let alternative = (cost.max(0.0) * NO_CITY_LIMIT_V2_ALTERNATIVE_RETURN
+            + amenity_drag_per_std_turn.max(0.0))
+            * left;
+        let citizen = NO_CITY_LIMIT_CITIZEN_YIELD * NO_CITY_LIMIT_CITIZEN_STANDARD_TURNS.min(left);
+        let needed = (alternative + citizen) / par;
+        let best = NO_CITY_LIMIT_V2_BARE_SHARE
+            + (1.0 - NO_CITY_LIMIT_V2_BARE_SHARE) * NO_CITY_LIMIT_WORTH_CAP
+                / NO_CITY_LIMIT_PAR_WORTH;
+        if needed > best {
+            f64::INFINITY
+        } else {
+            ((needed - NO_CITY_LIMIT_V2_BARE_SHARE) / (1.0 - NO_CITY_LIMIT_V2_BARE_SHARE)
+                * NO_CITY_LIMIT_PAR_WORTH)
+                .max(0.0)
+        }
+    }
+
+    /// Expected game end turn for Settler payback: fixed `0.78 * max_turns`
+    /// under version 1, or mode-aware (`0.56` on BBG / 8+ majors, `0.65` on
+    /// Standard 6-player tables) capped by met rivals' public Space and
+    /// Tourism closure clocks under `no-city-limit-2`.
+    pub(super) fn no_city_limit_expected_end_turn(&self, g: &Game, pid: usize) -> f64 {
+        if !self.no_city_limit_2 {
+            return f64::from(g.max_turns) * NO_CITY_LIMIT_EXPECTED_END_SHARE;
+        }
+        let majors = g.players.iter().filter(|p| p.is_major()).count();
+        let share = if g.base_ruleset.uses_bbg() || majors >= 8 {
+            NO_CITY_LIMIT_V2_COMPETITIVE_END_SHARE
+        } else {
+            NO_CITY_LIMIT_V2_STANDARD_END_SHARE
+        };
+        let mut end = f64::from(g.max_turns) * share;
+        let victories = g.effective_victory_conditions();
+        let now = f64::from(g.turn);
+        for rival in g.players.iter().filter(|p| {
+            p.id != pid
+                && p.alive
+                && p.is_major()
+                && !g.shares_the_win(pid, p.id)
+                && g.has_met(pid, p.id)
+        }) {
+            if victories.science {
+                if rival.science_projects.contains("exoplanet_expedition") {
+                    end = end.min(
+                        now + f64::from(
+                            g.standard_duration(NO_CITY_LIMIT_V2_EXOPLANET_CLOSURE_STD_TURNS),
+                        ),
+                    );
+                } else if rival.science_projects.contains("launch_moon_landing")
+                    || rival.science_projects.len() >= 2
+                {
+                    end = end.min(
+                        now + f64::from(
+                            g.standard_duration(NO_CITY_LIMIT_V2_MOON_CLOSURE_STD_TURNS),
+                        ),
+                    );
+                }
+            }
+            if victories.culture {
+                let target = g.culture_visitors_needed(rival.id);
+                let visitors = g.foreign_tourists(rival.id);
+                if target >= NO_CITY_LIMIT_V2_MIN_CULTURE_TARGET && visitors * 5 >= target * 4 {
+                    end = end.min(
+                        now + f64::from(
+                            g.standard_duration(NO_CITY_LIMIT_V2_CULTURE_CLOSURE_STD_TURNS),
+                        ),
+                    );
+                }
+            }
+        }
+        end
+    }
+
+    /// Whether `pid`'s owned cities have a strained Amenity margin: at least
+    /// [`NO_CITY_LIMIT_V2_AMENITY_MIN_CITIES`] cities and either two or more
+    /// negative-Amenity cities or a non-positive empire-wide mean surplus.
+    pub(super) fn no_city_limit_amenity_strained(g: &Game, pid: usize) -> bool {
+        let city_ids = g.player_city_ids(pid);
+        if city_ids.len() < NO_CITY_LIMIT_V2_AMENITY_MIN_CITIES {
+            return false;
+        }
+        let mut negative = 0_usize;
+        let mut total = 0_i64;
+        for cid in city_ids {
+            let surplus = g.city_amenity_surplus(&g.cities[&cid]);
+            if surplus < 0 {
+                negative += 1;
+            }
+            total += surplus;
+        }
+        negative >= NO_CITY_LIMIT_V2_AMENITY_MIN_NEGATIVE_CITIES || total <= 0
+    }
+
+    /// Whether `site`'s 2-tile ring holds an explored, visible luxury resource
+    /// not yet connected or acquired by `pid`.
+    pub(super) fn no_city_limit_site_connects_new_luxury(g: &Game, pid: usize, site: Pos) -> bool {
+        let Some(seat) = g.players.get(pid) else {
+            return false;
+        };
+        for pos in g.wdisk(site, NO_CITY_LIMIT_V2_AMENITY_LUXURY_RING) {
+            if !seat.explored.contains(&pos) {
+                continue;
+            }
+            let Some(tile) = g.map.tiles.get(&pos) else {
+                continue;
+            };
+            let Some(resource) = tile.resource else {
+                continue;
+            };
+            if !g.resource_visible_to(pid, resource) {
+                continue;
+            }
+            if g.cities.values().any(|city| {
+                city.owner != pid
+                    && seat.explored.contains(&city.pos)
+                    && city.owned_tiles.contains(&pos)
+            }) {
+                continue;
+            }
+            if g.rules
+                .resources
+                .get_interned(resource)
+                .is_some_and(|spec| spec.class == "luxury")
+                && g.resource_access_count(pid, resource.as_str()) == 0
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn no_city_limit_city_pay_floor_with_drag(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        amenity_drag: f64,
+    ) -> f64 {
+        if !g.cities.get(&cid).is_some_and(|city| city.owner == pid) {
+            return f64::INFINITY;
+        }
+        let settler = Self::early_settler_item();
+        let cost = g.item_cost_for_city(pid, cid, &settler)
+            / g.item_prod_mult(pid, cid, Some(&settler)).max(0.1);
+        let end = self.no_city_limit_expected_end_turn(g, pid);
+        let standard_per_turn = 90.0 / f64::from(g.standard_duration(90).max(1));
+        Self::settler_pay_floor_v2(
+            end - f64::from(g.turn),
+            standard_per_turn,
+            cost,
+            amenity_drag,
+        )
+    }
+
+    /// Per-city Settler payback floor for `cid` without Amenity drag: prices
+    /// `cid`'s own Settler cost and production multiplier so an Ancestral Hall
+    /// city's discount never leaks to unboosted cities under `no-city-limit-2`.
+    pub(super) fn no_city_limit_city_pay_floor(&self, g: &Game, pid: usize, cid: u32) -> f64 {
+        if self.no_city_limit {
+            return self.no_city_limit_pay_floor(g, pid);
+        }
+        if !self.no_city_limit_2 {
+            return 0.0;
+        }
+        self.no_city_limit_city_pay_floor_with_drag(g, pid, cid, 0.0)
+    }
+
+    /// Per-city and per-site Settler payback floor for `cid` settling `site`,
+    /// including the marginal Amenity deficit drag when the empire's Amenity
+    /// margin is strained and `site` connects no new luxury resource.
+    pub(super) fn no_city_limit_site_pay_floor_for_city(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        site: Pos,
+    ) -> f64 {
+        if self.no_city_limit {
+            return self.no_city_limit_pay_floor(g, pid);
+        }
+        if !self.no_city_limit_2 {
+            return 0.0;
+        }
+        let drag = if Self::no_city_limit_amenity_strained(g, pid)
+            && !Self::no_city_limit_site_connects_new_luxury(g, pid, site)
+        {
+            NO_CITY_LIMIT_V2_AMENITY_DRAG
+        } else {
+            0.0
+        };
+        self.no_city_limit_city_pay_floor_with_drag(g, pid, cid, drag)
+    }
+
     /// [`Self::settler_pay_floor`] on this board for the next Settler `pid`
     /// trains: its cost, after the city's Settler modifiers, where it is
-    /// cheapest. Zero with the gene off.
+    /// cheapest. Zero with the gene family off.
     pub(super) fn no_city_limit_pay_floor(&self, g: &Game, pid: usize) -> f64 {
+        if self.no_city_limit_2 {
+            return g
+                .player_city_ids(pid)
+                .into_iter()
+                .map(|cid| self.no_city_limit_city_pay_floor(g, pid, cid))
+                .min_by(|a, b| a.total_cmp(b))
+                .unwrap_or(f64::INFINITY);
+        }
         if !self.no_city_limit {
             return 0.0;
         }
@@ -291,11 +570,144 @@ impl AdvancedAi {
         Self::settler_pay_floor(end - f64::from(g.turn), standard_per_turn, cost)
     }
 
+    /// Whether either `no-city-limit` version is active on this planner.
+    #[inline]
+    pub(super) fn any_no_city_limit(&self) -> bool {
+        self.no_city_limit || self.no_city_limit_2
+    }
+
     /// Whether this agent settles by the payback test: every seat it can
     /// hold whose city out-earns its Settler, with no city count of its own.
     /// See the module.
     pub fn plays_no_city_limit(&self) -> bool {
-        self.no_city_limit
+        self.no_city_limit || self.no_city_limit_2
+    }
+
+    /// Whether `pid` holds an unpillaged Ancestral Hall in any owned city.
+    pub(super) fn player_holds_ancestral_hall(g: &Game, pid: usize) -> bool {
+        let hall = crate::name!("ancestral_hall");
+        g.player_city_ids(pid).into_iter().any(|cid| {
+            let city = &g.cities[&cid];
+            city.buildings.contains(&hall) && !city.pillaged_buildings.contains(&hall)
+        })
+    }
+
+    /// Whether `pid` is at war with a living major rival whose public military
+    /// strength exceeds `pid`'s.
+    pub(super) fn no_city_limit_2_outgunned_war(g: &Game, pid: usize) -> bool {
+        if !g.at_war_with_a_major(pid) {
+            return false;
+        }
+        let own = g.military_power(pid);
+        g.players.iter().any(|other| {
+            other.id != pid
+                && other.alive
+                && other.is_major()
+                && g.is_at_war(pid, other.id)
+                && g.military_power(other.id) > own
+        })
+    }
+
+    /// Whether `no-city-limit-2` pauses extra expansion on this turn: in
+    /// Recovery, while a city is threatened, or in an outgunned major war.
+    pub(super) fn no_city_limit_2_paused(
+        &self,
+        g: &Game,
+        pid: usize,
+        strategy: GrandStrategy,
+        threatened_city: Option<u32>,
+    ) -> bool {
+        self.no_city_limit_2
+            && (strategy == GrandStrategy::Recovery
+                || threatened_city.is_some()
+                || Self::no_city_limit_2_outgunned_war(g, pid))
+    }
+
+    /// Whether `project` advances or defends a victory condition.
+    pub(super) fn is_win_condition_project(g: &Game, project: Name) -> bool {
+        let id = project.as_str();
+        g.rules.space_race().contains(&id)
+            || matches!(
+                id,
+                "lagrange_laser_station"
+                    | "terrestrial_laser_station"
+                    | "train_astronauts"
+                    | "send_aid"
+                    | "train_athletes"
+                    | "carbon_recapture"
+                    | "manhattan_project"
+                    | "operation_ivy"
+                    | "build_nuclear_device"
+                    | "build_thermonuclear_device"
+                    | "court_festival"
+                    | "theater_square_festival"
+                    | "holy_site_prayers"
+                    | "campus_research_grants"
+            )
+    }
+
+    /// Whether `cid` is more than 25% through building a District, Wonder, or
+    /// Win-Condition Project and must keep its queue under `no-city-limit-2`.
+    pub(super) fn no_city_limit_2_queue_protected(g: &Game, pid: usize, cid: u32) -> bool {
+        let Some(item) = g.cities.get(&cid).and_then(|city| city.queue.first()) else {
+            return false;
+        };
+        let protected = match item {
+            Item::District { .. } | Item::Wonder { .. } => true,
+            Item::Project { project } => Self::is_win_condition_project(g, *project),
+            _ => false,
+        };
+        if !protected {
+            return false;
+        }
+        let cost = g.item_cost_for_city(pid, cid, item);
+        let invested = g.item_invested_production(cid, item);
+        cost > 0.0 && invested > NO_CITY_LIMIT_V2_PROTECTED_QUEUE_SHARE * cost
+    }
+
+    /// Parallel Settlers allowed under `no-city-limit-2`: capped at 2 in peace
+    /// with at least four cities and a soldier per city (3 when holding the
+    /// Ancestral Hall), and 1 at war, below four cities, or short of soldiers.
+    pub(super) fn no_city_limit_2_width_for(
+        cities: usize,
+        soldiers: usize,
+        at_major_war: bool,
+        has_ancestral_hall: bool,
+    ) -> usize {
+        if at_major_war || cities < NO_CITY_LIMIT_V2_PARALLEL_MIN_CITIES || soldiers < cities {
+            1
+        } else if has_ancestral_hall {
+            NO_CITY_LIMIT_V2_HALL_WIDTH
+        } else {
+            NO_CITY_LIMIT_V2_PEACE_WIDTH
+        }
+    }
+
+    /// Whether `no-city-limit-2` is actively expanding past `plan.desired_cities`:
+    /// owned cities plus walking and queued Settlers have reached
+    /// `plan.desired_cities`, and payback-positive free seats lift
+    /// `settlement_target(plan)` strictly above `plan.desired_cities`.
+    pub(super) fn no_city_limit_2_post_target(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> bool {
+        if !self.no_city_limit_2 {
+            return false;
+        }
+        let (walkers, queued) = Self::early_settler_census(g, pid);
+        g.player_city_ids(pid).len() + walkers + queued >= plan.desired_cities
+            && self.settlement_target(plan) > plan.desired_cities
+    }
+
+    /// Post-target parallel Settler width under `no-city-limit-2` on this board.
+    pub(super) fn no_city_limit_2_width(&self, g: &Game, pid: usize) -> usize {
+        let cities = g.player_city_ids(pid).len();
+        let soldiers = self.counts(g, pid).military;
+        let at_major_war = g.at_war_with_a_major(pid);
+        let has_hall = Self::player_holds_ancestral_hall(g, pid);
+        Self::no_city_limit_2_width_for(cities, soldiers, at_major_war, has_hall)
     }
 
     /// The Settlers that may be walking or in production at once for an
@@ -309,32 +721,54 @@ impl AdvancedAi {
         }
     }
 
-    /// [`Self::no_city_limit_width_for`] on this board, `None` with the gene
-    /// off.
+    /// [`Self::no_city_limit_width_for`] (v1) or post-target
+    /// [`Self::no_city_limit_2_width`] (v2, once `cities + walkers + queued`
+    /// reaches `desired_cities` and payback-positive seats lift the target
+    /// above it), `None` with the gene family off or while v2 is still below
+    /// `desired_cities`.
     pub(super) fn no_city_limit_width(&self, g: &Game, pid: usize) -> Option<usize> {
-        self.no_city_limit.then(|| {
+        if self.no_city_limit {
             let cities = g.player_city_ids(pid).len();
             let soldiers = self.counts(g, pid).military;
-            Self::no_city_limit_width_for(cities, soldiers)
-        })
+            Some(Self::no_city_limit_width_for(cities, soldiers))
+        } else if self.no_city_limit_2 {
+            let noted = self.no_city_limit_target.get();
+            let (walkers, queued) = Self::early_settler_census(g, pid);
+            let cities = g.player_city_ids(pid).len();
+            if noted.turn == g.turn
+                && noted.cities > noted.wanted
+                && cities + walkers + queued >= noted.wanted
+            {
+                Some(self.no_city_limit_2_width(g, pid))
+            } else {
+                None
+            }
+        } else {
+            None
+        }
     }
 
     /// See the module: count the free seats that pay and note the lifted
     /// settlement target for this turn. `wanted` is the plan's own target and
-    /// is returned to no caller changed. Exact no-op with the gene off.
+    /// is returned to no caller changed. Exact no-op with the gene family off,
+    /// and under `no-city-limit-2` notes `cities = 0` without scanning until
+    /// `cities.len() + walkers + queued >= wanted`.
     pub(super) fn note_no_city_limit_target(
         &self,
         g: &Game,
         pid: usize,
         wanted: usize,
         cities: &[u32],
+        strategy: GrandStrategy,
+        threatened_city: Option<u32>,
     ) {
-        if !self.no_city_limit {
+        if !self.any_no_city_limit() {
             return;
         }
         let last = self.no_city_limit_target.get();
         let mut noted = NoCityLimitTarget {
             turn: g.turn,
+            wanted,
             cities: 0,
             ..last
         };
@@ -348,34 +782,66 @@ impl AdvancedAi {
             self.no_city_limit_target.set(noted);
             return;
         }
-        let (walkers, _) = Self::early_settler_census(g, pid);
+        let (walkers, queued) = Self::early_settler_census(g, pid);
+        if self.no_city_limit_2
+            && (cities.len() + walkers + queued < wanted
+                || self.no_city_limit_2_paused(g, pid, strategy, threatened_city))
+        {
+            self.no_city_limit_target.set(NoCityLimitTarget {
+                turn: g.turn,
+                wanted,
+                cities: 0,
+                ..NoCityLimitTarget::default()
+            });
+            return;
+        }
+        let (end_tenth, strained) = if self.no_city_limit_2 {
+            (
+                (self.no_city_limit_expected_end_turn(g, pid) * 10.0).round() as u32,
+                Self::no_city_limit_amenity_strained(g, pid),
+            )
+        } else {
+            (0, false)
+        };
         // The scan is the dear part of `assess`: a count stands for
         // `NO_CITY_LIMIT_RECOUNT_TURNS` while nothing was founded, lost or
-        // trained.
+        // trained (and under v2 while the expected horizon and Amenity strain
+        // state are unchanged).
         let fresh = last.counted_turn > 0
             && g.turn >= last.counted_turn
             && g.turn < last.counted_turn + NO_CITY_LIMIT_RECOUNT_TURNS
             && last.counted_held == cities.len()
-            && last.counted_walkers == walkers;
+            && last.counted_walkers == walkers
+            && last.counted_end_tenth == end_tenth
+            && last.counted_strained == strained;
         let mut counted: Option<(f64, Option<(Pos, f64)>)> = None;
         if !fresh {
             let pay_floor = self.no_city_limit_pay_floor(g, pid);
-            let floor = pay_floor.max(Self::settler_site_gate_floor(cities.len()));
-            let (free, best) = if floor.is_finite() {
+            let gate_floor = Self::settler_site_gate_floor(cities.len());
+            let floor = pay_floor.max(gate_floor);
+            let (free, best) = if !floor.is_finite() {
+                (0, None)
+            } else if self.no_city_limit_2 {
+                self.no_city_limit_free_seats_v2(g, pid, cities, gate_floor, strained, walkers)
+            } else {
                 let origins: Vec<Pos> = cities.iter().map(|cid| g.cities[cid].pos).collect();
                 self.no_city_limit_free_seats(g, pid, &origins, floor, walkers)
-            } else {
-                (0, None)
             };
             noted.counted_turn = g.turn.max(1);
             noted.counted_held = cities.len();
             noted.counted_walkers = walkers;
+            noted.counted_end_tenth = end_tenth;
+            noted.counted_strained = strained;
             noted.free = free;
             counted = Some((floor, best));
         }
         let free = noted.free;
         let lifted = wanted.max(cities.len() + walkers + free);
-        noted.cities = lifted;
+        noted.cities = if self.no_city_limit_2 && lifted <= wanted {
+            0
+        } else {
+            lifted
+        };
         self.no_city_limit_target.set(noted);
         if let Some((floor, best)) = counted {
             if lifted > wanted
@@ -385,14 +851,146 @@ impl AdvancedAi {
                 let best = best.map_or(String::new(), |(site, worth)| {
                     format!(", the best {site:?} worth {worth:.1}")
                 });
-                think!(self.journal(), Expansion, Detail,
-                    "No city limit: {lifted} cities pay";
-                    "no-city-limit: {} cities and {walkers} walking against {wanted} planned; \
-                     {free} free seat(s) we can hold worth {floor:.0} or more, the least a \
-                     city must be worth to out-earn its Settler{best}",
-                    cities.len());
+                if self.no_city_limit_2 {
+                    think!(self.journal(), Expansion, Detail,
+                        "No city limit v2: {lifted} cities pay";
+                        "no-city-limit-2: {} cities and {walkers} walking against {wanted} planned; \
+                         {free} free holdable seat(s) worth {floor:.0} or more{best}",
+                        cities.len());
+                } else {
+                    think!(self.journal(), Expansion, Detail,
+                        "No city limit: {lifted} cities pay";
+                        "no-city-limit: {} cities and {walkers} walking against {wanted} planned; \
+                         {free} free seat(s) we can hold worth {floor:.0} or more, the least a \
+                         city must be worth to out-earn its Settler{best}",
+                        cities.len());
+                }
             }
         }
+    }
+
+    /// Per-city free-seat scan for `no-city-limit-2`: each origin `cid` pairs
+    /// strictly with sites meeting `cid`'s own [`Self::no_city_limit_city_pay_floor`]
+    /// (and Amenity-strained floor unless the site connects a new luxury).
+    fn no_city_limit_free_seats_v2(
+        &self,
+        g: &Game,
+        pid: usize,
+        cities: &[u32],
+        gate_floor: f64,
+        strained: bool,
+        walkers: usize,
+    ) -> (usize, Option<(Pos, f64)>) {
+        let claimed: Vec<Pos> = self
+            .settler_targets
+            .iter()
+            .filter(|(uid, _)| {
+                g.units
+                    .get(uid)
+                    .is_some_and(|unit| unit.owner == pid && unit.kind == "settler")
+            })
+            .map(|(_, target)| *target)
+            .collect();
+        let unseated = walkers.saturating_sub(claimed.len());
+        let rival_cities = Self::holdable_land_threats(g, pid).rival_cities;
+        let settler = Self::early_settler_item();
+        let mut worth_at: BTreeMap<Pos, f64> = BTreeMap::new();
+        let mut score_cache = SettlementScores::default();
+        let mut shared = SettlementScanShared::default();
+        for &cid in cities {
+            let plain_floor = self
+                .no_city_limit_city_pay_floor(g, pid, cid)
+                .max(gate_floor);
+            if !plain_floor.is_finite() {
+                continue;
+            }
+            let strained_floor = if strained {
+                self.no_city_limit_city_pay_floor_with_drag(
+                    g,
+                    pid,
+                    cid,
+                    NO_CITY_LIMIT_V2_AMENITY_DRAG,
+                )
+                .max(gate_floor)
+            } else {
+                plain_floor
+            };
+            let origin = g.cities[&cid].pos;
+            let mut matched_near = false;
+            for (site, worth) in self.settle_sites_scanning_shared(
+                g,
+                pid,
+                origin,
+                NO_CITY_LIMIT_SITE_RADIUS,
+                None,
+                Some(&mut score_cache),
+                false,
+                false,
+                Some(&mut shared),
+            ) {
+                if worth < plain_floor {
+                    break;
+                }
+                if worth < strained_floor
+                    && !Self::no_city_limit_site_connects_new_luxury(g, pid, site)
+                {
+                    continue;
+                }
+                matched_near = true;
+                let entry = worth_at.entry(site).or_insert(worth);
+                *entry = entry.max(worth);
+            }
+            if !matched_near && g.item_prod_mult(pid, cid, Some(&settler)) > 1.05 {
+                for (site, worth) in self.settle_sites_scanning_shared(
+                    g,
+                    pid,
+                    origin,
+                    NO_CITY_LIMIT_FAR_SEAT_RADIUS,
+                    None,
+                    Some(&mut score_cache),
+                    false,
+                    false,
+                    Some(&mut shared),
+                ) {
+                    if worth < plain_floor {
+                        break;
+                    }
+                    if worth < strained_floor
+                        && !Self::no_city_limit_site_connects_new_luxury(g, pid, site)
+                    {
+                        continue;
+                    }
+                    let entry = worth_at.entry(site).or_insert(worth);
+                    *entry = entry.max(worth);
+                }
+            }
+        }
+        let mut sites: Vec<(Pos, f64)> = worth_at.into_iter().collect();
+        sites.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        let mut seats: Vec<(Pos, f64)> = Vec::new();
+        for (site, worth) in sites {
+            if seats.len() >= NO_CITY_LIMIT_SEATS_COUNTED + unseated {
+                break;
+            }
+            if claimed
+                .iter()
+                .chain(seats.iter().map(|(seat, _)| seat))
+                .any(|taken| g.wdist(*taken, site) < SETTLEMENT_SPACING)
+            {
+                continue;
+            }
+            if rival_cities
+                .iter()
+                .any(|city| g.wdist(*city, site) < HOLDABLE_LAND_RIVAL_CITY_TILES)
+                || self.exhaustion_site_unpriceable(g, pid, site).is_some()
+                || Self::inside_rival_sphere(g, pid, site)
+                || self.holdable_land_loyalty_refuses(g, pid, site)
+            {
+                continue;
+            }
+            seats.push((site, worth));
+        }
+        (seats.len().saturating_sub(unseated), seats.first().copied())
     }
 
     /// The free seats that pay within reach of `origins`, and the best of
@@ -522,7 +1120,11 @@ impl AdvancedAi {
     /// read "wants 10".
     pub(super) fn reported_city_target(&self, plan: &StrategicPlan) -> usize {
         let noted = self.no_city_limit_target.get();
-        if self.no_city_limit && noted.turn == plan.assessed_turn {
+        if self.any_no_city_limit()
+            && noted.turn == plan.assessed_turn
+            && !(self.no_city_limit_2
+                && (plan.strategy == GrandStrategy::Recovery || plan.threatened_city.is_some()))
+        {
             plan.desired_cities.max(noted.cities)
         } else {
             plan.desired_cities

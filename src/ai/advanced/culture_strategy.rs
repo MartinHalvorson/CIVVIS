@@ -36,6 +36,113 @@ pub(super) const CULTURE_THREAT_MIN_TOURISTS: i64 = 25;
 pub(super) const CULTURE_ATOMIC_CENSORSHIP_PRESSURE: i32 = 60;
 
 impl AdvancedAi {
+    /// A solo seat in a simulated Culture race with at least three
+    /// majors. Live seats, frozen opponents and BBG keep their own plans.
+    pub(super) fn plays_culture_free_for_all(&self, g: &Game, pid: usize) -> bool {
+        self.plays_planning_rules()
+            && g.victory_conditions.culture
+            && !self.plays_as_a_live_seat(g, pid)
+            && !g.base_ruleset.uses_bbg()
+            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
+    }
+
+    pub(super) fn racing_for_visitors(&self, g: &Game, pid: usize) -> bool {
+        self.active_victory_target(g) == Some(VictoryTarget::Culture)
+            && !self.lane_lost
+            && self.plays_culture_free_for_all(g, pid)
+    }
+
+    /// Nationalism opens the Faith reserve for Rock Bands. A distant war
+    /// can leave that Faith in the treasury through the end of the game.
+    /// Keep military targets, direct counters to another victory and the
+    /// stored assessment intact. If a city is threatened and any city was
+    /// hit this turn or in the previous three, keep the wartime plan.
+    pub(super) fn keep_culture_plan(&self, g: &Game, pid: usize, plan: &mut StrategicPlan) {
+        if !matches!(
+            plan.strategy,
+            GrandStrategy::Expansion | GrandStrategy::Recovery
+        ) || !g.players[pid].civics.contains(&crate::name!("nationalism"))
+            || !self.racing_for_visitors(g, pid)
+        {
+            return;
+        }
+        if plan.threatened_city.is_some()
+            && g.cities.values().any(|city| {
+                city.owner == pid
+                    && city.last_attacked > 0
+                    && g.turn.saturating_sub(city.last_attacked) <= 3
+            })
+        {
+            return;
+        }
+        if plan.assessed_turn == g.turn {
+            crate::think!(self.journal(), Strategy, Strategy,
+                   "Keeping the Culture plan during {}", plan.strategy.as_str();
+                   "after Nationalism the economy can fund Rock Bands while the army keeps its targets");
+        }
+        plan.strategy = GrandStrategy::Culture;
+    }
+
+    /// Compare the Tourism lost to differing governments across known
+    /// markets. A visitor from the rival with the most domestic tourists
+    /// also lowers the bar by one, so that market counts twice. When
+    /// governments are split, a zero-intolerance government can beat
+    /// any single match. On a tie take the first modern government.
+    pub(super) fn tourism_government(
+        g: &Game,
+        pid: usize,
+        unlocked: impl Fn(&str) -> bool,
+    ) -> Option<String> {
+        let player = &g.players[pid];
+        let current = player.government.as_deref()?;
+        let rules = &g.rules.governments;
+        let mut choices = rules
+            .iter()
+            .filter(|(id, spec)| {
+                spec.tourism_intolerance > 0.0
+                    && unlocked(id.as_str())
+                    && !player.past_governments.contains(id.as_str())
+            })
+            .peekable();
+        choices.peek()?;
+
+        let _memo = g.query_memo();
+        let markets: Vec<_> = g
+            .players
+            .iter()
+            .filter(|p| p.id != pid && p.alive && p.is_major() && g.has_met(pid, p.id))
+            .filter_map(|p| {
+                let id = p.government.as_deref()?;
+                Some((p.id, id, rules.get(id)?.tourism_intolerance))
+            })
+            .collect();
+        let &(leader, _, _) = markets
+            .iter()
+            .max_by_key(|&&(id, _, _)| (g.domestic_tourists(id), id))?;
+        // The government term of Game::international_tourism_multiplier.
+        let loss = |candidate: &str, own: f64| {
+            markets
+                .iter()
+                .map(|&(id, government, other)| {
+                    if government == candidate {
+                        0.0
+                    } else if id == leader {
+                        2.0 * (own + other)
+                    } else {
+                        own + other
+                    }
+                })
+                .sum::<f64>()
+        };
+        let here = rules.get(current)?.tourism_intolerance;
+        let stay = loss(current, here);
+        let (best, cost) = choices
+            .map(|(id, spec)| (id.as_str(), loss(id.as_str(), spec.tourism_intolerance)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))?;
+        let take = cost < stay || (cost == stay && here == 0.0);
+        Some(if take { best } else { current }.to_owned())
+    }
+
     /// After the core tourism technologies, Culture stops compulsory Campus
     /// investment. Ordinary production scoring can still choose science.
     pub(super) fn culture_releases_science_claims(&self, g: &Game, pid: usize) -> bool {

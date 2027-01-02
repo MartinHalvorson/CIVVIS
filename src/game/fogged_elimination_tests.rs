@@ -74,9 +74,12 @@ fn killing_a_visible_unit_does_not_eliminate_a_rival_with_hidden_cities() {
 }
 
 #[test]
-fn a_second_view_preserves_the_public_city_count_and_hidden_city_survival() {
-    let view = board().player_decision_view(0);
+fn a_second_view_preserves_hidden_city_survival_without_exposing_city_count() {
+    let mut hidden = board();
+    hidden.found_city_for(1, (30, 18), None);
+    let view = hidden.player_decision_view(0);
     let mut again = view.player_decision_view(0);
+    // Two cities stand. A capital is all a seat can infer before religions spread.
     assert_eq!(again.observed_public_empire_stats[&1].city_count, Some(1));
     kill_visible_warrior(&mut again);
     assert!(again.players[1].alive);
@@ -206,9 +209,47 @@ fn the_host_city_total_protects_a_rival_whose_cities_are_all_unrevealed() {
     let (snapshot, state) = host_board();
     let mut g = rebuild_from_state(&snapshot, &state, 2, 3626, 400, 0).game;
     assert!(g.player_city_ids(1).is_empty());
-    assert_eq!(g.observed_public_empire_stats[&1].city_count, Some(6));
+    assert_eq!(g.observed_public_empire_stats[&1].city_count, None);
+    assert!(g.unseen_city_owners.contains(&1));
     kill_visible_warrior(&mut g);
     assert!(g.players[1].alive);
+}
+
+/// The Religion screen lists a met rival's cities that hold a religion, found or not
+/// (`ReligionScreen.lua:1060-1094`). The mirror keeps that count and still drops the
+/// full total an old export carried.
+#[test]
+fn a_rivals_cities_on_the_religion_screen_are_counted() {
+    let (snapshot, mut state) = host_board();
+    state.rivals[0].public_stats.listed_cities = Some(4);
+    state.rivals[0].cities = vec![serde_json::from_value(serde_json::json!({
+        "id":2,"name":"Revealed","x":10,"y":6,"pop":3
+    }))
+    .unwrap()];
+    let g = rebuild_from_state(&snapshot, &state, 2, 3626, 400, 0).game;
+    assert_eq!(g.player_city_ids(1).len(), 1);
+    assert_eq!(g.observed_public_empire_stats[&1].city_count, Some(4));
+    assert!(g.unseen_city_owners.contains(&1));
+}
+
+/// A simulated seat counts the same cities: those with followers of a religion, in
+/// fog as in sight, and never those without one.
+#[test]
+fn a_simulated_seat_counts_the_cities_that_hold_a_religion() {
+    let mut g = board();
+    for pos in [(30, 18), (20, 12), (28, 12)] {
+        g.found_city_for(1, pos, None);
+    }
+    let cities = g.player_city_ids(1);
+    assert_eq!(cities.len(), 4);
+    for cid in &cities[..3] {
+        let city = g.cities.get_mut(cid).unwrap();
+        city.pop = 3;
+        city.pressure.insert("Catholicism".to_string(), 500.0);
+    }
+    let view = g.player_decision_view(0);
+    assert!(view.player_city_ids(1).is_empty());
+    assert_eq!(view.observed_public_empire_stats[&1].city_count, Some(3));
 }
 
 #[test]

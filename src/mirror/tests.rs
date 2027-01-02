@@ -3288,6 +3288,7 @@ fn public_empire_hud_totals_reach_every_civilization_and_refresh() {
         heroic_golden_age: Some(false),
         public_stats: StatePublicEmpireStats {
             city_count: Some(4),
+            listed_cities: None,
             population: Some(31),
             food: Some(48.0),
             production: Some(29.0),
@@ -3318,6 +3319,7 @@ fn public_empire_hud_totals_reach_every_civilization_and_refresh() {
             heroic_golden_age: Some(true),
             public_stats: StatePublicEmpireStats {
                 city_count: Some(7),
+                listed_cities: Some(5),
                 population: Some(49),
                 food: Some(76.0),
                 production: Some(43.0),
@@ -3369,8 +3371,9 @@ fn public_empire_hud_totals_reach_every_civilization_and_refresh() {
     assert_eq!(mine["unit_count"], serde_json::json!(11));
     assert_eq!(mine["military_unit_count"], serde_json::json!(6));
 
-    assert_eq!(rival["cities"], serde_json::json!(7));
-    assert_eq!(rival["population"], serde_json::json!(49));
+    // What the Religion screen lists, not the full total of 7.
+    assert_eq!(rival["cities"], serde_json::json!(5));
+    assert_eq!(rival["population"], serde_json::json!(0));
     assert_eq!(rival["yields"]["food"], serde_json::json!(76.0));
     assert_eq!(rival["yields"]["production"], serde_json::json!(43.0));
     assert_eq!(rival["yields"]["science"], serde_json::json!(41.5));
@@ -3382,14 +3385,14 @@ fn public_empire_hud_totals_reach_every_civilization_and_refresh() {
     assert_eq!(rival["military"], serde_json::json!(670));
     assert_eq!(rival["government"], serde_json::json!("fascism"));
     assert_eq!(rival["age"], serde_json::json!("heroic"));
-    assert_eq!(rival["nuclear_devices"], serde_json::json!(4));
-    assert_eq!(rival["thermonuclear_devices"], serde_json::json!(1));
-    // The rival has no unit on the board at all: the count is the host's.
+    assert_eq!(rival["nuclear_devices"], serde_json::json!(0));
+    assert_eq!(rival["thermonuclear_devices"], serde_json::json!(0));
+    // Private rival unit, city, population, and suzerain totals stay withheld.
     assert!(mirror.game.units.values().all(|unit| unit.owner != 1));
-    assert_eq!(rival["unit_count"], serde_json::json!(23));
-    assert_eq!(rival["military_unit_count"], serde_json::json!(17));
+    assert!(rival["unit_count"].is_null());
+    assert!(rival["military_unit_count"].is_null());
     assert_eq!(rival["wonder_count"], serde_json::json!(5));
-    assert_eq!(rival["suzerain_count"], serde_json::json!(2));
+    assert_eq!(rival["suzerain_count"], serde_json::json!(0));
     assert_eq!(rival["score"], serde_json::json!(926));
     assert_eq!(rival["tourism_per_turn"], serde_json::json!(61.0));
     assert_eq!(
@@ -3404,9 +3407,9 @@ fn public_empire_hud_totals_reach_every_civilization_and_refresh() {
     let saved = serde_json::to_string(&mirror.game).expect("save mirrored game");
     let loaded: crate::game::Game = serde_json::from_str(&saved).expect("load mirrored game");
     assert_eq!(
-        crate::obs::observation_spectator(&loaded, 0)["players"][1]["cities"],
-        serde_json::json!(7),
-        "the public totals survive a saved spectator frame"
+        crate::obs::observation_spectator(&loaded, 0)["players"][0]["cities"],
+        serde_json::json!(4),
+        "the local seat's totals survive a saved spectator frame"
     );
     assert_eq!(loaded.religious_conversion_from_host(1), Some((3, 4)));
     assert_eq!(
@@ -3450,7 +3453,7 @@ fn public_empire_hud_totals_reach_every_civilization_and_refresh() {
     assert_eq!(refreshed["players"][0]["unit_count"], serde_json::json!(11));
     assert!(refreshed["players"][1]["unit_count"].is_null());
     assert!(refreshed["players"][1]["military_unit_count"].is_null());
-    assert_eq!(refreshed["players"][1]["population"], serde_json::json!(55));
+    assert_eq!(refreshed["players"][1]["population"], serde_json::json!(0));
     assert_eq!(
         refreshed["players"][1]["yields"]["food"],
         serde_json::json!(80.0)

@@ -622,7 +622,7 @@ do
 				if atWork() and not (WHILE_BUSY and (current or between)) then return; end
 				local w = scout;
 				w.reading = true;
-				local ok, state = pcall(w.look, seconds_, turn);
+				local ok, state = pcall(w.look, seconds_, turn, not current and not between);
 				w.reading = nil;
 				if ok and not state and between then
 					-- Not yet. It is asked again in the person's turn.
@@ -1067,6 +1067,12 @@ do
 				local a = live() and not resting(seat) and w.ahead;
 				if a then return a.turn == turn; end
 			end
+			-- Whether this seat has memory for an engine that has answered nothing yet, and
+			-- whether its first plan is a rehearsal whatever the rival has (`CivvisSolo.look`).
+			function port.unasked()
+				local cold = w.engine == nil and w.room ~= nil;
+				return cold, cold and w.room == "rehearsal";
+			end
 			-- Its turn has opened. A plan that `stands` is this turn's first answer,
 			-- as soon as it is ready. One that does not has to be finished first if it
 			-- was begun; if not, only its facts go to the engine, with the next board.
@@ -1243,12 +1249,13 @@ do
 		-- long as the next: each rival's engine was made and told of it with the person
 		-- waiting. So their memory is made as the loading screen goes, in steps of 30 to
 		-- 200 ms that would show in play, and all plan ahead from the person's first turn
-		-- on. What a first plan takes grows with the game: 141 pages on turn 20, 288 to
-		-- 345 on turn 145 of a game with nine rivals.
+		-- on. What a first plan takes grows with the game: 175 pages on turn 1, 288 to
+		-- 345 on turn 145 of a game with nine rivals. In a game's first 20 turns that plan is
+		-- only a rehearsal (`CivvisSolo.look`).
 		local function foresee()
 			local turn = Game.GetCurrentGameTurn();
 			local played = turn - late();
-			if played < 20 or not code.prepare then return; end
+			if not code.prepare then return; end
 			-- The lineup includes defeated rivals in case they are liberated.
 			-- Leave their engines for their first turn back. A table reserved
 			-- here can otherwise sit unused for the rest of the game.
@@ -1260,7 +1267,7 @@ do
 			local made = code.prepare(#living, math.min(400, 180 + math.floor(1.5 * played)));
 			for i = 1, math.min(made, #living) do
 				local w = living[i];
-				w.room, w.turn = true, turn - 1;
+				w.room, w.turn = played < 20 and "rehearsal" or true, turn - 1;
 			end
 			if X.CivvisSoloTidy then X.CivvisSoloTidy(false, true); end
 		end

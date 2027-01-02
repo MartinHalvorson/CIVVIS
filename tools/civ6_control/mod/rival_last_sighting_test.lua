@@ -143,5 +143,40 @@ for _, option in ipairs({{}, {1}, {true}, {"1"}, {"true"}}) do
     assert(not result.rivals[1].public_stats.population and not result.rivals[1].public_stats.city_count)
     Automation.Log = function() error("private board sent to a log") end
     config.SoloSeat=true
+    -- A city once seen keeps the faith its banner shows under fog. Its size and
+    -- its walls stay as last seen.
+    local function following(size, faith, pressure)
+        local b=board(size)
+        local c=b.rivals[1].cities[1]
+        c.religion_observed,c.religion,c.faiths=true,faith,{{religion=faith,followers=size,pressure=pressure}}
+        return b
+    end
+    views[1][3],views[1][9]=true,true
+    emit("state",following(6,"RELIGION_ISLAM",100))
+    views[1][3],views[1][9]=false,false
+    emit("state",following(8,"RELIGION_BUDDHISM",300))
+    local town=result.rivals[1].cities[1]
+    assert(town.religion=="RELIGION_BUDDHISM" and town.faiths[1].pressure==300, "a banner in fog shows today's faith")
+    assert(town.pop==6)
+    -- The Religion screen counts a rival's cities for everybody who has met it.
+    -- One seat's count is never another's, and cities the seat knows all count.
+    CivvisReligionState.listedCities={[1]={[4]=3},[2]={[4]=5}}
+    emit("state",board(8))
+    assert(result.rivals[1].public_stats.listed_cities==3 and not result.rivals[1].public_stats.population)
+    assert(not result.rivals[1].public_stats.city_count, "the full total stays home")
+    CivvisReligionState.listedCities={[1]={[4]=0}}
+    emit("state",board(8))
+    assert(result.rivals[1].public_stats.listed_cities==1)
+    CivvisReligionState.listedCities={}
 end
+-- What the Religion screen lists: a founded religion's followers, no Pantheon.
+local function town(...)
+    local rows={...}
+    return {GetReligion=function() return {GetReligionsInCity=function() return rows end} end}
+end
+assert(CivvisReligionState.listed(town({Religion=0},{Religion=3,Followers=1})))
+assert(not CivvisReligionState.listed(town({Religion=0,Followers=4},{Religion=-1,Followers=2})))
+assert(not CivvisReligionState.listed({}))
+assert(CivvisReligionState.listed({}, {{religion="RELIGION_PANTHEON"},{religion="RELIGION_ISLAM"}}))
+assert(not CivvisReligionState.listed(nil, {{religion="RELIGION_PANTHEON"},{followers=3}}))
 print("rival last sightings passed")

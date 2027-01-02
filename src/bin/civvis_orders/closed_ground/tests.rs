@@ -414,9 +414,10 @@ fn a_scout_can_look_from_the_first_hill_on_a_retry() {
     state.frame = 0;
     assert_eq!(plan(&state, &map), full);
     state.frame = 1;
-    state.rivals[0].enforces_borders = None;
+    state.rivals[0].enforces_borders = Some(false);
     assert_eq!(plan(&state, &map), full);
-    state.rivals[0].enforces_borders = Some(true);
+    // What an export leaves out is a shut border (#13789).
+    state.rivals[0].enforces_borders = None;
     state.units[0].embarked = Some(true);
     assert_eq!(plan(&state, &map), full);
     state.units[0].embarked = Some(false);

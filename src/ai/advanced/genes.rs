@@ -4537,6 +4537,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
+    // `no-city-limit-2`: settle past the plan's target by each city's own
+    // Settler payback, mode- and rival-capped horizon, and empire Amenity
+    // margin, with bounded parallel width and Recovery/queue protection.
+    // Opt-in; see `advanced/no_city_limit.rs`.
+    Gene { tag: "no-city-limit-2", field: "no_city_limit_2", kind: Kind::OptIn, enable: AdvancedAi::enable_no_city_limit_2, disable: AdvancedAi::disable_no_city_limit_2 },
     // `magnus-chop-and-cluster-diamonds`: slot Public Works / Serfdom past
     // Civil Engineering for due Builders, seat Magnus (+50% chop payout) in
     // Spaceport and Victory-Wonder chop cities, buy an uncrewed Spaceport or
@@ -5533,6 +5538,15 @@ pub const GENES: &[Gene] = &[
     // against a known racer. See `advanced/policies/deck/spy_time.rs`.
     Gene { tag: "spies-take-machiavellianism", field: "spies_take_machiavellianism", kind: Kind::OptIn, enable: AdvancedAi::enable_spies_take_machiavellianism, disable: AdvancedAi::disable_spies_take_machiavellianism },
     // ---- append: t-z ------------------------------------------------
+    // `timed-turn-orders`: under a competitive turn clock (`--cpl-seconds-per-order 3`
+    // or `--cpl-order-limit`), redundant policy toggles, routine civilian walks
+    // and diplomatic clutter ahead of bombardments, melee captures, city
+    // foundings and post-loop World Congress ballots truncated captures and
+    // votes. Compresses visible multi-step walks into `MoveTo`, reduces policy
+    // card runs, logs Congress ballots inside the frame, and schedules combat
+    // and critical decisions first with speculative replay verification.
+    // Opt-in; see `advanced/timed_turn_orders.rs`.
+    Gene { tag: "timed-turn-orders", field: "timed_turn_orders", kind: Kind::OptIn, enable: AdvancedAi::enable_timed_turn_orders, disable: AdvancedAi::disable_timed_turn_orders },
     // `victory-clock-critical-path`: steer production and project queues along
     // the coupled Space Race critical-path bottleneck (research_ready vs
     // production_ready from victory_portfolio), unblock Tier-1 Amphitheater and
