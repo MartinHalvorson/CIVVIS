@@ -21,6 +21,7 @@ struct SeatStamp {
     named: bool,
     falls_are_public: bool,
     ffa_ribbon: bool,
+    deal_screen_shows_borders: bool,
     seat_epoch: u64,
     met_minors_hash: u64,
     /// The allies named on it. They change with whom this player meets too.
@@ -135,7 +136,7 @@ impl<'a> RivalReader<'a> {
         let scores = Arc::make_mut(&mut host.observed_score);
         let empires = Arc::make_mut(&mut host.observed_public_empire_stats);
         let mut majorities = None;
-        for (other, &city_count) in city_counts.iter().enumerate() {
+        for (other, &_city_count) in city_counts.iter().enumerate() {
             if other == self.pid {
                 continue;
             }
@@ -161,9 +162,7 @@ impl<'a> RivalReader<'a> {
             empires.insert(
                 other,
                 ObservedPublicEmpireStats {
-                    city_count: earlier
-                        .and_then(|stats| stats.city_count)
-                        .or(Some(city_count)),
+                    city_count: earlier.and_then(|stats| stats.city_count),
                     techs: same_seat
                         .and_then(|stats| stats.techs)
                         .or(Some(source.techs.len())),
@@ -218,12 +217,17 @@ impl<'a> RivalReader<'a> {
     fn shown_seat(&self, other: usize, known: bool) -> Arc<Player> {
         let source = &self.game.players[other];
         let governs = known && !source.governor_roster.is_empty();
+        let deal_screen_shows_borders = known
+            && source.is_major()
+            && !self.game.is_at_war(self.pid, other)
+            && self.game.enforces_borders(self.pid);
         let stamp = SeatStamp {
             rules_ptr: self.rules_ptr,
             known,
             named: self.is_named(other, known),
             falls_are_public: self.game.plays_to_the_last_civ(),
             ffa_ribbon: self.ffa_ribbon,
+            deal_screen_shows_borders,
             seat_epoch: self.game.players.seat_epoch(other).unwrap_or(0),
             met_minors_hash: if governs || (known && !source.envoys.is_empty()) {
                 self.met_minors_hash
@@ -331,7 +335,16 @@ impl<'a> RivalReader<'a> {
         copy_if_changed(&mut shown.civ, &source.civ);
         shown.team = source.team;
         copy_if_changed(&mut shown.government, &source.government);
-        shown.borders_enforced = Some(game.enforces_borders(other));
+        // DealManager.GetPossibleDealItems(..., AGREEMENTS) reveals whether a met
+        // peaceful major can offer Open Borders once the viewer has Early Empire.
+        // City-states and untradable rivals keep the conservative enforced default.
+        let deal_screen_shows_borders =
+            source.is_major() && !game.is_at_war(pid, other) && game.enforces_borders(pid);
+        shown.borders_enforced = Some(if deal_screen_shows_borders {
+            game.enforces_borders(other)
+        } else {
+            true
+        });
         // The city-state panel shows an active levy (`HasLevyActive`).
         shown.levy_contract = source.levy_contract;
         // DiplomacyRibbon.lua shows whole Gold for met leaders. In MPH's

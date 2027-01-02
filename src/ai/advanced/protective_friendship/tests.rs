@@ -201,7 +201,9 @@ fn the_founder_whose_faith_leads_the_race_is_not_befriended() {
 /// founder that plays for Religion beside it, and still not the person.
 #[test]
 fn the_founder_our_own_table_plays_for_is_befriended() {
-    for (person, asked) in [(1, 2), (2, 1)] {
+    // Default independent seats pass over the leading founder symmetrically;
+    // explicit `table_has_one_faith` opts into cooperative team play.
+    for (opt_in, person, asked) in [(false, 1, 1), (false, 2, 1), (true, 1, 2), (true, 2, 1)] {
         let mut game = three_majors();
         found_faith(&mut game, 2, "Christianity", &[2]);
         game.human_seats = [person].into();
@@ -211,7 +213,14 @@ fn the_founder_our_own_table_plays_for_is_befriended() {
         ai.enable_friendship_spares_the_converter();
         crate::strategies::sit_at(&mut ai, "jack:me,holy").unwrap();
         ai.choose_early_victory(&game, 0);
-        assert_eq!(first_offer(&ai, &game), Some(asked), "person {person}");
+        if opt_in {
+            ai.table_has_one_faith = true;
+        }
+        assert_eq!(
+            first_offer(&ai, &game),
+            Some(asked),
+            "{opt_in} person {person}"
+        );
     }
 }
 

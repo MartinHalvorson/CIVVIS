@@ -175,20 +175,19 @@ fn the_deal_is_the_same_after_a_load() {
 }
 
 #[test]
-fn the_table_leaves_the_prophets_to_its_founder() {
+fn the_table_competes_independently_for_prophets_by_default() {
     let g = board(1);
     let leaves = |table: &str| seated(&g, table).leaves_the_prophets(&g, 0);
-    assert!(leaves("tourist:me,holy,jack"));
-    assert!(leaves("tourist,holy,jack:me"));
+    assert!(!leaves("tourist:me,holy,jack"));
+    assert!(!leaves("tourist,holy,jack:me"));
     assert!(!leaves("tourist,holy:me,jack"));
-    // Nobody plays for Religion, so everybody may found one for its beliefs.
     assert!(!leaves("tourist:me,swing,moonshot"));
 }
 
-/// With one founder of theirs the rivals turn sooner to the person's faith, so
-/// inside Civilization VI too they answer it at once.
+/// Seats dealt distinct opening playbooks still treat human and computer
+/// founders symmetrically on level terms rather than banding against a person.
 #[test]
-fn the_persons_faith_is_answered_by_a_table_with_one_founder() {
+fn the_persons_faith_is_treated_symmetrically_by_a_dealt_table() {
     let mut g = board(1);
     g.human_seats = [1].into();
     for pid in 0..6 {
@@ -205,16 +204,14 @@ fn the_persons_faith_is_answered_by_a_table_with_one_founder() {
         ai.reads_the_table(&later, 0);
         ai.meets_the_converter_early(&later, 0, whose)
     };
-    assert!(answers("tourist:me,holy,jack", 1));
-    assert!(answers("tourist,holy:me,jack", 1));
-    assert!(!answers("tourist:me,holy,jack", 2), "a rival's");
-    // Nobody plays for Religion, or nobody else at the table is ours.
+    assert!(!answers("tourist:me,holy,jack", 1));
+    assert!(!answers("tourist,holy:me,jack", 1));
+    assert!(!answers("tourist:me,holy,jack", 2));
     assert!(!answers("tourist:me,swing,moonshot", 1));
     assert!(!answers("tourist:me", 1));
     later.players[1].religion = None;
     let mut ai = seated(&g, "tourist:me,holy,jack");
     ai.reads_the_table(&later, 0);
-    // Its own flag: `faith-war-at-match-point-2` fights the converter too.
     assert!(!ai.guards_its_faith, "the person founded none");
 }
 
