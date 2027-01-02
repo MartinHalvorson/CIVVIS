@@ -631,6 +631,7 @@ impl Game {
         bypass_walls: bool,
     ) {
         self.a_free_city_was_hurt(cid, attacker);
+        let (dmg, on_walls) = self.exp_siege_blow(cid, (dmg, on_walls), wall_mult);
         let (wall, max) = {
             let c = &self.cities[&cid];
             (c.wall_hp, self.city_max_wall_hp(c))

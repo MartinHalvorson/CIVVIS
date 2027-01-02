@@ -303,6 +303,7 @@ impl<'a> Readings<'a> {
             "exp_bank_known",
             "exp_bank_in_pad",
             "exp_bank_astray",
+            "exp_shooters_given",
         ] {
             let value = counter(world, seat, name);
             if value > 0 {
@@ -518,7 +519,10 @@ fn note_space_road(turns: &mut BTreeMap<String, u32>, game: &Game, seat: usize) 
         "smart_materials",
         "offworld_mission",
     ] {
-        if game.players[seat].techs.contains(&civvis::name::Name::new(tech)) {
+        if game.players[seat]
+            .techs
+            .contains(&civvis::name::Name::new(tech))
+        {
             turns.entry(format!("tech:{tech}")).or_insert(game.turn);
         }
     }

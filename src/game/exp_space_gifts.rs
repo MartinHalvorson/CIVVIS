@@ -17,6 +17,11 @@
 //! - `exp_colosseum`: nothing is given. The seat goes for the Colosseum early, as
 //!   `ai/advanced/league_colosseum.rs` has it do at a league table of ten.
 //! - `exp_colosseum_free`: the Colosseum on turn 60.
+//! - `exp_peace`: nobody may declare war on the seat before turn 100.
+//! - `exp_siege_half`: before turn 100 a siege gun's blow takes half as much from the
+//!   seat's cities and their walls.
+//! - `exp_shooters`: on turn 40 one Archer (a Crossbowman once Machinery is known) in
+//!   every city, with its upkeep.
 use super::*;
 
 const BANKED: &str = "exp_banked";
@@ -98,7 +103,40 @@ impl Game {
         })
     }
 
+    pub(super) fn exp_left_in_peace(&self, pid: usize) -> bool {
+        self.turn < 100 && self.exp_has(pid, "exp_peace")
+    }
+
+    /// Only a siege gun's blow lands on walls in full (`wall_mult` 1).
+    pub(super) fn exp_siege_blow(&self, cid: u32, blow: (i32, i32), wall_mult: f64) -> (i32, i32) {
+        let owner = self.cities[&cid].owner;
+        if self.turn < 100 && wall_mult >= 1.0 && self.exp_has(owner, "exp_siege_half") {
+            (blow.0 / 2, blow.1 / 2)
+        } else {
+            blow
+        }
+    }
+
+    fn exp_give_shooters(&mut self, pid: usize) {
+        if self.planning_role != PlanningRole::Off
+            || self.turn != 40
+            || !self.exp_has(pid, "exp_shooters")
+        {
+            return;
+        }
+        let late = (self.players[pid].techs).contains(&crate::name!("machinery"));
+        let kind = if late { "crossbowman" } else { "archer" };
+        for cid in self.player_city_ids(pid) {
+            let at = self.cities[&cid].pos;
+            if self.place_new_unit(kind, pid, at).is_some() {
+                let given = self.exp_count(pid, "exp_shooters_given") + 1;
+                (self.players[pid].counters).insert("exp_shooters_given".to_string(), given);
+            }
+        }
+    }
+
     pub(super) fn exp_give_gifts(&mut self, pid: usize) {
+        self.exp_give_shooters(pid);
         self.exp_open_the_bank(pid);
         self.exp_give_colosseum(pid);
         if self.planning_role != PlanningRole::Off
@@ -133,7 +171,9 @@ impl Game {
         }
         let near = |id: &u32| {
             let at = self.cities[id].pos;
-            let reached = cities.iter().filter(|other| self.wdist(self.cities[other].pos, at) <= 6);
+            let reached = cities
+                .iter()
+                .filter(|other| self.wdist(self.cities[other].pos, at) <= 6);
             (reached.count(), std::cmp::Reverse(*id))
         };
         let Some(city) = cities.iter().copied().max_by_key(near) else {
@@ -180,8 +220,7 @@ impl Game {
             }
         }
         let price: f64 = way.iter().map(|tech| self.tech_cost(*tech)).sum();
-        let begun = (player.research.as_deref())
-            .is_some_and(|tech| way.contains(&Name::new(tech)));
+        let begun = (player.research.as_deref()).is_some_and(|tech| way.contains(&Name::new(tech)));
         let paid = if begun { player.research_progress } else { 0.0 };
         ((price - paid).max(0.0), way.len())
     }
@@ -212,7 +251,11 @@ impl Game {
                 return made;
             }
             counters.insert(BANKED.to_string(), 0);
-            let name = if on_pad { "exp_bank_in_pad" } else { "exp_bank_astray" };
+            let name = if on_pad {
+                "exp_bank_in_pad"
+            } else {
+                "exp_bank_astray"
+            };
             counters.insert(name.to_string(), banked as i64);
             return made + banked;
         }
@@ -223,7 +266,8 @@ impl Game {
         if techs > 4 {
             return made;
         }
-        let best = if bank_city != 0 && self.cities.get(&bank_city).is_some_and(|c| c.owner == pid) {
+        let best = if bank_city != 0 && self.cities.get(&bank_city).is_some_and(|c| c.owner == pid)
+        {
             Some(bank_city)
         } else {
             self.exp_pad_site(pid).map(|(city, _)| city)
