@@ -313,13 +313,16 @@ local function direct(cities, options)
             return own
         end}), GetPlotByIndex = function(index)
             if index > 100 then return plots[index] end
+            if options.missingPlots and options.missingPlots[index] then return nil end
+            local resource = (options.resources or {})[index]
             return {GetIndex = constant(index), GetX = constant(index * 10), GetY = constant(index * 10 + 1),
                 CanHaveDistrict = function(_, district, owner, town)
                     assert(owner == 1 and list[town] and info.Districts[district])
                     return not (list[town].spec.barred or {})[index]
                 end,
                 GetWorkerCount = constant((options.workers or options.worked or {})[index] or 0),
-                GetImprovementType = constant((options.improvements or {})[index] or -1), GetResourceType = constant(-1),
+                GetImprovementType = constant((options.improvements or {})[index] or -1),
+                GetResourceType = constant(resource and info.Resources[resource].Index or -1),
                 GetOwner = constant(1), GetAdjacencyYield = function(_, owner, town, district, yield)
                     assert(owner == 1 and list[town] and info.Districts[district])
                     local wanted = {DISTRICT_THEATER = 12, DISTRICT_SPACEPORT = 13, DISTRICT_INDUSTRIAL_ZONE = 13,
@@ -1451,6 +1454,12 @@ gets({now = GRANARY, left = 3, can = {GREAT}, shore = {7}, pace = 30}, {science 
 gets({now = GRANARY, left = 4, can = {GREAT}, shore = {7}, pace = 30}, {science = 30, knows = HISTORY}, GREAT .. " 7")
 gets({now = AID, can = {GREAT}, shore = {7}, pace = 30}, {science = 30, knows = HISTORY}, nil) -- a contest of the World Congress goes on
 gets({can = {OXFORD, LIBRARY}, shore = {7}, pace = 30}, {science = 30, knows = {TECH_SCIENTIFIC_THEORY = true}}, OXFORD .. " 7")
+-- Wonder placement checks only resources the rival has unlocked and revealed, and skips missing plots.
+gets({can = {GREAT}, shore = {7, 8}, pace = 30}, {science = 30, knows = HISTORY, resources = {[7] = "RESOURCE_OIL"}}, GREAT .. " 7")
+gets({can = {GREAT}, shore = {7, 8}, pace = 30}, {science = 30, knows = {CIVIC_RECORDED_HISTORY = true, TECH_REFINING = true}, resources = {[7] = "RESOURCE_OIL"}}, GREAT .. " 8")
+gets({can = {GREAT}, shore = {7, 8}, pace = 30}, {science = 30, knows = {CIVIC_RECORDED_HISTORY = true, TECH_REFINING = true}, resources = {[7] = "RESOURCE_OIL"}, hidden = true}, GREAT .. " 7")
+gets({can = {GREAT}, shore = {7, 8}, pace = 30}, {science = 30, knows = HISTORY, resources = {[7] = "RESOURCE_COAL"}}, GREAT .. " 8")
+gets({can = {GREAT}, shore = {7, 8}, pace = 30}, {science = 30, knows = HISTORY, missingPlots = {[7] = true}}, GREAT .. " 8")
 race({{can = {GREAT, LIBRARY}, shore = {7}, pace = 20}, {can = {GREAT, LIBRARY}, shore = {8}, pace = 30}}, {science = 30, knows = HISTORY}, {LIBRARY, GREAT .. " 8"})
 -- Boosts a city can earn. The research tells what comes up next and in which order (Research.lua, coming).
 do
