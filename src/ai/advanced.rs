@@ -8141,9 +8141,6 @@ pub struct AdvancedAi {
     /// friendship ask, by seat, as the live bridge last handed it. Empty on a
     /// native board.
     refused_friendships: BTreeMap<usize, u32>,
-    /// The majors whose friendship ask the live bridge drops unsent, by seat.
-    /// Empty on a native board. See `advanced/refused_friendship_waits.rs`.
-    unheard_friendships: BTreeSet<usize>,
     /// `person-units-threaten-civilians` (hotseat): the soldiers of a rival
     /// a person plays threaten our civilians whatever the war state. See
     /// `advanced/person_units_threaten_civilians.rs`. Off by default.
@@ -9099,6 +9096,9 @@ pub struct AdvancedAi {
     /// See `advanced/policies/deck/spy_time.rs`. Off by default.
     spies_take_machiavellianism: bool,
     // ---- append: t-z ------------------------------------------------
+    /// The majors whose friendship ask the live bridge drops unsent, by seat.
+    /// Empty on a native board. See `advanced/refused_friendship_waits.rs`.
+    unheard_friendships: BTreeSet<usize>,
     /// `victory-clock-critical-path`: coupled Space Race critical-path DAG
     /// bottleneck scoring, scoped vanilla standing-Theater `Amphitheater` /
     /// `Broadcast Center` unblock, and conditional Culture-clock lane
