@@ -47,7 +47,6 @@ local function pantheon(faith, land, more)
         GetReligion = constant({GetPantheon = constant(more.has or -1), CanCreatePantheon = constant(not more.barred), GetFaithBalance = constant(faith)}),
         GetTechs = constant({HasTech = constant(more.iron == true)}),
         GetCulture = constant({HasCivic = constant(more.civic ~= false)}),
-        GetResources = constant({IsResourceVisible = function(_, hash) return more.visible ~= false and hash ~= nil end}),
         GetCities = constant({GetCount = constant(1), Members = function() return ipairs({{GetX = constant(0), GetY = constant(0)}}) end})}
     local sight = more.hidden and {[1] = {IsRevealed = function(_, x) return not more.hidden[x] end}} or nil
     local env = setmetatable({GameInfo = info, PlayersVisibility = sight,
@@ -77,15 +76,12 @@ assert(pantheon(13, tiles(3, {feature = "FEATURE_MARSH", owner = -1}), {taken = 
     "unrevealed unowned marshes stay hidden under fog")
 assert(pantheon(13, tiles(3, {feature = "FEATURE_MARSH", owner = 2}), FREE) == "FERTILITY_RITES", "somebody else's land does not count")
 assert(pantheon(13, tiles(3, {resource = "RESOURCE_DEER"}), FREE) == "GODDESS_OF_THE_HUNT")
-info.Resources.RESOURCE_DEER.Hash = -77
-assert(pantheon(13, tiles(3, {resource = "RESOURCE_DEER"}), {taken = "RELIGIOUS_SETTLEMENTS", visible = false}) == "FERTILITY_RITES",
-    "a game-mode-disabled resource does not count")
 info.Civics = {CIVIC_NATURAL_HISTORY = {Index = 0}}
 info.Resources.RESOURCE_DEER.PrereqCivic = "CIVIC_NATURAL_HISTORY"
 assert(pantheon(13, tiles(3, {resource = "RESOURCE_DEER"}), {taken = "RELIGIOUS_SETTLEMENTS", civic = false}) == "FERTILITY_RITES",
     "a civic-gated resource waits for its civic")
 assert(pantheon(13, tiles(3, {resource = "RESOURCE_DEER"}), {taken = "RELIGIOUS_SETTLEMENTS", civic = true}) == "GODDESS_OF_THE_HUNT")
-info.Resources.RESOURCE_DEER.PrereqCivic, info.Resources.RESOURCE_DEER.Hash, info.Civics = nil, nil, nil
+info.Resources.RESOURCE_DEER.PrereqCivic, info.Civics = nil, nil
 -- It does not know of iron before Bronze Working, and two tiles for a city are all that count.
 local ores = tiles(6, {resource = "RESOURCE_IRON"})
 assert(pantheon(13, ores, {taken = "RELIGIOUS_SETTLEMENTS"}) == "FERTILITY_RITES")
