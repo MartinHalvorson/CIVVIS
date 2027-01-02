@@ -314,8 +314,6 @@ pub fn table_with_victories(
     let living = rivals().filter(|at| seats[*at].alive).count();
     let ramp = if !faced {
         0.0
-    } else if due.iter().any(|p| *p > 0.0) {
-        1.0
     } else {
         ((turn - 1.0) / model.ramp).clamp(0.0, 1.0) * met.len() as f64 / living as f64
     };
@@ -448,7 +446,14 @@ impl Field<'_> {
             .zip(&worth)
             .map(|(seat, &value)| if seat.alive { value } else { -BEYOND })
             .collect();
-        let remaining = shares(&alive);
+        // Seeing an expedition does not reveal anything about the seats nobody has met, so
+        // it counts beside their ratings too.
+        let seen = self.ramp > 0.0;
+        let remaining = if seen {
+            shares(&self.settle(alive.clone()))
+        } else {
+            shares(&alive)
+        };
         let over = seats.iter().any(|seat| seat.won);
         let (chance, order, ramp) = if over {
             let mut order = self.price(&model.win, None);
@@ -478,7 +483,12 @@ impl Field<'_> {
                 }
             });
             let current = ahead(at, &|other| {
-                sigmoid((alive[at] - alive[other]) * model.place_scale)
+                let level = sigmoid((alive[at] - alive[other]) * model.place_scale);
+                if seen {
+                    self.due[at] + (1.0 - self.due[at] - self.due[other]) * level
+                } else {
+                    level
+                }
             });
             [
                 start[at],

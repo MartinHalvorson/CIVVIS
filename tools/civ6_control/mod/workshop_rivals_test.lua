@@ -2729,6 +2729,7 @@ handoff()
 local function ratedWorld(hotseat)
     local row = world("mixed", hotseat, hotseat)
     row.endPanel, row.turn, row.seat = {}, 100, 0
+    row.env.ExposedMembers.CivvisSoloSeats, row.env.ExposedMembers.CivvisAiFixRest = {true, true, true, true, true}, ","
     row.info.GameSpeeds[1].CostMultiplier = 50
     row.info.Difficulties = {[-44]={DifficultyType="DIFFICULTY_PRINCE"}, [-88]={DifficultyType="DIFFICULTY_DEITY"}}
     row.info.Eras = {[0]={EraType="ERA_ANCIENT"}, [1]={EraType="ERA_MEDIEVAL"}}
@@ -2853,6 +2854,9 @@ local function eloFollowsTheGame()
         local function against(mode)
             local row = table_(1, 1, nil, turn)
             row.mode = mode
+            if mode == "split" then
+                row.env.ExposedMembers.CivvisSoloSeats, row.env.ExposedMembers.CivvisAiFixRest = {[1]=true, [3]=true, [5]=true}, ",2,4,"
+            end
             return read(row)
         end
         local civvis, win = against("mixed")
