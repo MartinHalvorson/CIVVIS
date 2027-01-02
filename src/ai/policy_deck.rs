@@ -1810,6 +1810,21 @@ pub(super) fn revise_policy_deck_with_bonus(
     // an incumbent `heritage_tourism` while housed Art and Artifacts actually
     // pay for the slot.
     let heritage = crate::name!("heritage_tourism");
+    // In the league the same goes for the other two cards that bring Tourism alone.
+    if w.pol_culture > 0.0 && g.base_ruleset.uses_bbg() {
+        for card in ["satellite_broadcasts", "online_communities"].map(Name::new) {
+            if !held.contains(&card) {
+                continue;
+            }
+            let brings = g.tourism_a_card_brings(pid, card);
+            if brings >= 8.0 {
+                let max_score = scored.iter().map(|entry| entry.0).fold(0.0_f64, f64::max);
+                for entry in scored.iter_mut().filter(|entry| entry.3 == card) {
+                    entry.0 += max_score + brings;
+                }
+            }
+        }
+    }
     if w.pol_culture > 0.0 && held.contains(&heritage) {
         let art_tourism: f64 = g
             .housed_great_works(pid)
