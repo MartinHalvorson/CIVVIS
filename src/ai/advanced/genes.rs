@@ -4210,6 +4210,11 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "culture-trial-quiet-table", field: "culture_trial_quiet_table", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_trial_quiet_table, disable: AdvancedAi::disable_culture_trial_quiet_table },
     Gene { tag: "culture-trade-anchor-is-the-theater", field: "culture_trade_anchor_is_the_theater", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_trade_anchor_is_the_theater, disable: AdvancedAi::disable_culture_trade_anchor_is_the_theater },
     Gene { tag: "culture-trade-floor-is-half", field: "culture_trade_floor_is_half", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_trade_floor_is_half, disable: AdvancedAi::disable_culture_trade_floor_is_half },
+    // Culture loop (2027-01-02): with every band bank rule on, the rated Culture seat still
+    // paid 42% of its Faith from turn 100 to something other than a Rock Band. Holding it
+    // gave 19.6 concerts a game for 16.3 and 10% more visitors at turn 160 (300 Prince maps,
+    // 112 wins for 105). Opt-in; see `advanced/culture_band_bank.rs`.
+    Gene { tag: "culture-faith-waits-for-the-bands", field: "culture_faith_waits_for_the_bands", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_faith_waits_for_the_bands, disable: AdvancedAi::disable_culture_faith_waits_for_the_bands },
     // ---- append: e-f ------------------------------------------------
     // Series 5 Game 7 (2026-12-29): Neutral RHAI rivals took our friendship in
     // 10 of 17 asks while at war with another person's seat and in 0 of 22

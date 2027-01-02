@@ -57,12 +57,48 @@
 //! still leaves the bank (`culture_band_bank_for_people`). Every other pass
 //! and the army's Faith keep the release; Cold War spends the bank on bands
 //! as before.
+//!
+//! ## `culture-faith-waits-for-the-bands`
+//!
+//! **Why (Culture loop, 2027-01-02).** With every rule above on, the rated
+//! Culture seat still paid 42% of its Faith from turn 100 to something other
+//! than a Rock Band (300 Prince games at Online speed: Great People 11%,
+//! worship buildings 8%, Missionaries 5%), most of it before Nationalism
+//! opens the bank and after Cold War closes it. In 50 real Culture games the
+//! seat knew Nationalism at turn 117 and Cold War at turn 137, and its Faith
+//! bought 6.6 other things a game from turn 100 to Nationalism and 2.4 after
+//! Cold War. A band bought on the unlock turn has the longest career.
+//!
+//! **What the gene does.** From turn 100 at Online speed (200 at Standard) a
+//! Culture seat that plays the planning rules holds a bank no treasury
+//! reaches, before and after the band civic. Every pass that leaves the bank
+//! untouched therefore buys nothing: Great People, worship buildings, the
+//! secondary religious campaign, Naturalists and Monumentality civilians. The
+//! Missionary holds of `culture-bank-holds-the-counterweight` start at that
+//! turn too, and keep their release at a rival faith's match point. The Rock
+//! Band pass does not ask for the bank. The release while a city is under
+//! fire, the army's Faith and the base governor's Builders are unchanged.
+//!
+//! **Keep the religious defence out of it.** A trial that gave the seat no
+//! Faith price for anything but a band lost 45 of 300 games to a rival's
+//! Religious victory, where this rule loses 27 and the seat without it 25:
+//! the Missionaries, Apostles and Inquisitors the seat still buys (about 500
+//! Faith a game from turn 100) are what stops a rival faith. See
+//! `docs/eval/2027-01-02-culture-faith-waits-for-the-bands.md`.
 
 use super::*;
 
 /// The first four Rock Bands at Standard speed (600 + 700 + 800 + 900): 1,500
 /// at Online, matching the host's quoted purchase costs.
 const BAND_BANK_STANDARD: f64 = 3_000.0;
+
+/// `culture-faith-waits-for-the-bands`: the turn at Standard speed from which
+/// the whole of the Faith waits, 100 at Online.
+const FAITH_WAITS_FROM_STANDARD: f64 = 200.0;
+
+/// `culture-faith-waits-for-the-bands`: a bank that no treasury reaches, so a
+/// pass that leaves the bank untouched buys nothing.
+const FAITH_WAITS_BANK: f64 = 1.0e9;
 
 /// Turns after an attack on a city during which the bank stands aside.
 const BAND_BANK_UNDER_FIRE_TURNS: u32 = 4;
@@ -107,14 +143,35 @@ impl AdvancedAi {
         )
     }
 
+    /// `culture-faith-waits-for-the-bands`: whether this seat's Faith waits for
+    /// its Rock Bands now. From turn 100 at Online speed, before and after the
+    /// band civic, for a live Culture target that plays the planning rules.
+    pub(super) fn culture_faith_waits_now(&self, g: &Game) -> bool {
+        self.culture_faith_waits_for_the_bands
+            && self.plays_planning_rules()
+            && !self.lane_lost
+            && self.active_victory_target(g) == Some(VictoryTarget::Culture)
+            && f64::from(g.turn) >= g.game_speed.scale(FAITH_WAITS_FROM_STANDARD)
+    }
+
     fn culture_band_bank_held(&self, g: &Game, pid: usize, through_fire: bool) -> f64 {
         let banks_for_bands =
             self.culture_banks_for_the_bands || self.large_no_barbarians_planning_game(g);
-        if !(banks_for_bands || self.culture_bank_opens_at_nationalism)
+        let waits = self.culture_faith_waits_now(g);
+        if !(banks_for_bands || self.culture_bank_opens_at_nationalism || waits)
             || self.lane_lost
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
         {
             return 0.0;
+        }
+        if waits {
+            // The defence keeps its release; the bands are bought by their own pass,
+            // which does not ask for this bank.
+            return if self.band_bank_under_fire(g, pid) && !through_fire {
+                0.0
+            } else {
+                FAITH_WAITS_BANK
+            };
         }
         let player = &g.players[pid];
         let band_civic = Self::rock_band_civic(g);
@@ -134,15 +191,19 @@ impl AdvancedAi {
             player.civics.contains(&crate::name!("cold_war"))
                 || player.civic.as_deref() == Some(band_civic.as_str())
         };
-        let under_fire = g.player_city_ids(pid).iter().any(|cid| {
-            let city = &g.cities[cid];
-            city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= BAND_BANK_UNDER_FIRE_TURNS
-        });
-        if !nearing || (under_fire && !through_fire) {
+        if !nearing || (self.band_bank_under_fire(g, pid) && !through_fire) {
             return 0.0;
         }
         g.game_speed.scale(BAND_BANK_STANDARD)
+    }
+
+    /// Whether a city of `pid` was attacked in the last few turns.
+    fn band_bank_under_fire(&self, g: &Game, pid: usize) -> bool {
+        g.player_city_ids(pid).iter().any(|cid| {
+            let city = &g.cities[cid];
+            city.last_attacked > 0
+                && g.turn.saturating_sub(city.last_attacked) <= BAND_BANK_UNDER_FIRE_TURNS
+        })
     }
 
     /// `culture-bank-opens-at-nationalism`: whether Faith may not buy out the
@@ -196,10 +257,12 @@ impl AdvancedAi {
         pid: usize,
         threat: &str,
     ) -> bool {
-        if !self.culture_bank_holds_the_counterweight
-            || self.lane_lost
-            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
-            || !g.players[pid].civics.contains(&crate::name!("nationalism"))
+        // `culture-faith-waits-for-the-bands` starts the hold at its own turn.
+        if !self.culture_faith_waits_now(g)
+            && (!self.culture_bank_holds_the_counterweight
+                || self.lane_lost
+                || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+                || !g.players[pid].civics.contains(&crate::name!("nationalism")))
         {
             return false;
         }
@@ -227,10 +290,12 @@ impl AdvancedAi {
     /// religious victory denial is active. False with
     /// `culture-bank-holds-the-counterweight` off.
     pub(super) fn culture_bank_holds_secondary_religion(&self, g: &Game, pid: usize) -> bool {
-        if !self.culture_bank_holds_the_counterweight
-            || self.lane_lost
-            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
-            || !g.players[pid].civics.contains(&crate::name!("nationalism"))
+        // `culture-faith-waits-for-the-bands` starts the hold at its own turn.
+        if !self.culture_faith_waits_now(g)
+            && (!self.culture_bank_holds_the_counterweight
+                || self.lane_lost
+                || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+                || !g.players[pid].civics.contains(&crate::name!("nationalism")))
         {
             return false;
         }
@@ -626,6 +691,102 @@ mod tests {
             GrandStrategy::Recovery,
             "artist"
         ));
+    }
+
+    fn waiting_seat() -> AdvancedAi {
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        ai.enable_culture_faith_waits_for_the_bands();
+        ai
+    }
+
+    #[test]
+    fn faith_waits_from_turn_100_at_online_before_and_after_the_band_civic() {
+        let mut g = board();
+        g.game_speed = GameSpeed::Online;
+        g.turn = 99;
+        assert_eq!(waiting_seat().culture_band_bank(&g, 0), 0.0);
+        assert!(!waiting_seat().culture_band_bank_holds_naturalists(&g, 0));
+        g.turn = 100;
+        assert_eq!(waiting_seat().culture_band_bank(&g, 0), FAITH_WAITS_BANK);
+        assert_eq!(
+            waiting_seat().culture_band_bank_for_people(&g, 0),
+            FAITH_WAITS_BANK
+        );
+        g.players[0].faith = 50_000.0;
+        assert!(
+            waiting_seat().culture_band_bank_holds_naturalists(&g, 0),
+            "no treasury reaches the bank, so a Naturalist waits too"
+        );
+        known(&mut g, "cold_war");
+        assert_eq!(
+            waiting_seat().culture_band_bank(&g, 0),
+            FAITH_WAITS_BANK,
+            "the bands keep the Faith once they can be bought"
+        );
+        // Twice as late at Standard speed.
+        g.game_speed = GameSpeed::Standard;
+        g.turn = 199;
+        assert_eq!(waiting_seat().culture_band_bank(&g, 0), 0.0);
+        g.turn = 200;
+        assert_eq!(waiting_seat().culture_band_bank(&g, 0), FAITH_WAITS_BANK);
+    }
+
+    #[test]
+    fn a_city_under_fire_releases_the_waiting_faith_for_the_defence() {
+        let mut g = board();
+        g.game_speed = GameSpeed::Online;
+        let city = g.player_city_ids(0)[0];
+        g.cities.get_mut(&city).unwrap().last_attacked = g.turn - 1;
+        let mut ai = waiting_seat();
+        assert_eq!(ai.culture_band_bank(&g, 0), 0.0);
+        assert_eq!(ai.culture_band_bank_for_people(&g, 0), 0.0);
+        // `band-bank-bars-people-under-fire` keeps the Great Person pass out, as before.
+        ai.enable_band_bank_bars_people_under_fire();
+        assert_eq!(ai.culture_band_bank(&g, 0), 0.0);
+        assert_eq!(ai.culture_band_bank_for_people(&g, 0), FAITH_WAITS_BANK);
+        g.cities.get_mut(&city).unwrap().last_attacked = g.turn - 5;
+        assert_eq!(ai.culture_band_bank(&g, 0), FAITH_WAITS_BANK);
+    }
+
+    #[test]
+    fn only_a_planning_culture_seat_with_a_live_lane_waits() {
+        let mut g = board();
+        g.game_speed = GameSpeed::Online;
+        assert!(waiting_seat().culture_faith_waits_now(&g));
+        let off = AdvancedAi::targeting(VictoryTarget::Culture);
+        assert!(!off.culture_faith_waits_now(&g));
+        assert_eq!(off.culture_band_bank(&g, 0), 0.0);
+        let mut science = AdvancedAi::targeting(VictoryTarget::Science);
+        science.enable_culture_faith_waits_for_the_bands();
+        assert!(!science.culture_faith_waits_now(&g));
+        let mut released = waiting_seat();
+        released.lane_lost = true;
+        assert!(!released.culture_faith_waits_now(&g));
+        assert_eq!(released.culture_band_bank(&g, 0), 0.0);
+        // A frozen rival does not play the planning rules.
+        let mut frozen = waiting_seat();
+        frozen.victory_planning = false;
+        assert!(!frozen.culture_faith_waits_now(&g));
+        assert_eq!(frozen.culture_band_bank(&g, 0), 0.0);
+    }
+
+    #[test]
+    fn the_missionary_holds_start_with_the_wait() {
+        let mut g = board();
+        g.game_speed = GameSpeed::Online;
+        g.players[1].religion = Some("buddhism".into());
+        let ai = waiting_seat();
+        assert!(
+            !ai.faith_at_match_point(&g, 1),
+            "the fixture is short of match point"
+        );
+        g.turn = 99;
+        assert!(!ai.culture_bank_holds_counterweight(&g, 0, "buddhism"));
+        assert!(!ai.culture_bank_holds_secondary_religion(&g, 0));
+        // Nationalism is not known: the wait alone holds the Missionaries.
+        g.turn = 100;
+        assert!(ai.culture_bank_holds_counterweight(&g, 0, "buddhism"));
+        assert!(ai.culture_bank_holds_secondary_religion(&g, 0));
     }
 
     #[test]
