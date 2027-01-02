@@ -693,7 +693,15 @@ fn audit_board(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
                     found,
                     "two cities closer than they may be founded",
                     format!("{} {}", city.id, other.id),
-                    format!("t{turn} {} and {}: {apart}", city.name, other.name),
+                    format!(
+                        "t{turn} {} and {}: {apart} ids {} {} of {} cities, {}",
+                        city.name,
+                        other.name,
+                        city.id,
+                        other.id,
+                        cities.len(),
+                        g.diag_way_over_land(city.pos, other.pos)
+                    ),
                 );
             }
         }

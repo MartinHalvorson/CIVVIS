@@ -422,6 +422,49 @@ impl Game {
         areas[i] != 0 && areas[j] != 0 && areas[i] != areas[j]
     }
 
+    /// DIAGNOSTIC, to be taken back: the way over land from one tile to another.
+    pub fn diag_way_over_land(&self, a: Pos, b: Pos) -> String {
+        let water = |pos: &Pos| self.rules.is_water(&self.map.tiles[pos]);
+        let mut from: std::collections::BTreeMap<Pos, Pos> = [(a, a)].into();
+        let mut open = std::collections::VecDeque::from([a]);
+        while let Some(pos) = open.pop_front() {
+            for next in self.map.neighbors(pos) {
+                if !water(&next) && !from.contains_key(&next) {
+                    from.insert(next, pos);
+                    open.push_back(next);
+                }
+            }
+        }
+        let mut way = Vec::new();
+        let mut at = b;
+        while let Some(&before) = from.get(&at) {
+            let tile = &self.map.tiles[&at];
+            way.push(format!(
+                "{at:?} {} {:?} polar={} thawed_by={:?}",
+                tile.terrain,
+                tile.feature,
+                self.map.polar_land.contains(&at),
+                self.map
+                    .polar_thaw
+                    .iter()
+                    .position(|layer| layer.contains(&at))
+            ));
+            if before == at {
+                break;
+            }
+            at = before;
+        }
+        let labels = self.founding_land_areas();
+        let label = |pos: Pos| self.map.tiles.index_of(pos).map(|at| labels[at]);
+        format!(
+            "phase {} labels {:?} {:?} way {}",
+            self.climate_phase,
+            label(a),
+            label(b),
+            way.join(" < ")
+        )
+    }
+
     /// Whether a standing city rules out founding at `site`.
     pub fn within_city_range(&self, site: Pos) -> bool {
         self.cities
