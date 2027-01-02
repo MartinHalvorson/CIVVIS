@@ -365,12 +365,20 @@ class RivalsBuild(unittest.TestCase):
                   AND SupportsSinglePlayer AND NOT SupportsHotSeat
                   AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)
             """)), [("CivvisHideHUD", "Hide HUD between turns", "bool", 0)])
-            for setting, value in (("WORLD_BUILDER", "1"), ("CIVVIS_LINEUP", "firaxis")):
-                self.assertTrue(db.execute("""
-                    SELECT 1 FROM ParameterDependencies WHERE ParameterId='CivvisHideHUD'
-                      AND ConfigurationGroup='Game' AND ConfigurationId=? AND Operator='NotEquals'
-                      AND CAST(ConfigurationValue AS TEXT)=?
-                """, (setting, value)).fetchone())
+            self.assertEqual(list(db.execute("""
+                SELECT ParameterId, Name, Domain, DefaultValue FROM Parameters
+                WHERE ConfigurationId='CIVVIS_SKIP_ANIMATIONS' AND ConfigurationGroup='Game'
+                  AND GroupId='GameOptions' AND Visible AND NOT ReadOnly
+                  AND SupportsSinglePlayer AND NOT SupportsHotSeat
+                  AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)
+            """)), [("CivvisSkipAnimations", "Skip opponent animations", "bool", 0)])
+            for option in ("CivvisHideHUD", "CivvisSkipAnimations"):
+                for setting, value in (("WORLD_BUILDER", "1"), ("CIVVIS_LINEUP", "firaxis")):
+                    self.assertTrue(db.execute("""
+                        SELECT 1 FROM ParameterDependencies WHERE ParameterId=?
+                          AND ConfigurationGroup='Game' AND ConfigurationId=? AND Operator='NotEquals'
+                          AND CAST(ConfigurationValue AS TEXT)=?
+                    """, (option, setting, value)).fetchone())
             for flag in ("SupportsLANMultiplayer", "SupportsInternetMultiplayer", "SupportsPlayByCloud"):
                 self.assertEqual(list(db.execute(f"""
                     SELECT ConfigurationId, GroupId, DefaultValue FROM Parameters

@@ -27,7 +27,9 @@ VALUES
   ('CivvisLastSeen', 'CIVVIS last sightings', 'CIVVIS opponents remember plot details and foreign cities as they last saw them. After loading a save they must see those places again to recover their detail.',
    'bool', 1, 'Game', 'CIVVIS_LAST_SEEN', 'GameOptions', 219, 0, 0, 0, 0),
   ('CivvisHideHUD', 'Hide HUD between turns', 'Reduce flashing by hiding the main interface and yield icons from the first CIVVIS opponent until your turn. You can still watch the map, answer leaders and open the pause menu.',
-   'bool', 0, 'Game', 'CIVVIS_HIDE_HUD', 'GameOptions', 220, 0, 0, 0, 0);
+   'bool', 0, 'Game', 'CIVVIS_HIDE_HUD', 'GameOptions', 220, 0, 0, 0, 0),
+  ('CivvisSkipAnimations', 'Skip opponent animations', 'Shorter waits between your turns. Everybody you are at peace with moves and fights without the walking and battle animations. Civilizations you are at war with, barbarians and your own turn follow your Quick Movement and Quick Combat options.',
+   'bool', 0, 'Game', 'CIVVIS_SKIP_ANIMATIONS', 'GameOptions', 221, 0, 0, 0, 0);
 
 -- Like GameSpeeds in SetupParameters.xml, two mutually exclusive rows
 -- write the same game setting. A network host opts in. In the staging
@@ -46,7 +48,8 @@ INSERT INTO ParameterDependencies
   (ParameterId, ConfigurationGroup, ConfigurationId, Operator, ConfigurationValue)
 SELECT ParameterId, 'Game', 'RULESET', 'Exists', 'RULESET_STANDARD,RULESET_EXPANSION_1,RULESET_EXPANSION_2'
 FROM Parameters WHERE ParameterId IN ('CivvisLineup', 'CivvisNetworkLineup', 'CivvisShowStrategies',
-  'CivvisOpenBook', 'CivvisQuickTurns', 'CivvisLiveRules', 'CivvisLastSeen', 'CivvisHideHUD');
+  'CivvisOpenBook', 'CivvisQuickTurns', 'CivvisLiveRules', 'CivvisLastSeen', 'CivvisHideHUD',
+  'CivvisSkipAnimations');
 
 INSERT INTO ParameterDependencies
   (ParameterId, ConfigurationGroup, ConfigurationId, Operator, ConfigurationValue)
@@ -64,7 +67,9 @@ VALUES
   ('CivvisLastSeen', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
   ('CivvisLastSeen', 'Game', 'CIVVIS_LINEUP', 'NotEquals', 'firaxis'),
   ('CivvisHideHUD', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
-  ('CivvisHideHUD', 'Game', 'CIVVIS_LINEUP', 'NotEquals', 'firaxis');
+  ('CivvisHideHUD', 'Game', 'CIVVIS_LINEUP', 'NotEquals', 'firaxis'),
+  ('CivvisSkipAnimations', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
+  ('CivvisSkipAnimations', 'Game', 'CIVVIS_LINEUP', 'NotEquals', 'firaxis');
 
 INSERT INTO DomainValues (Domain, Value, Name, Description, SortIndex) VALUES
   ('CivvisLineups', 'mixed',    'CIVVIS - Mixed AI Strategies', 'Computer opponents start with different top-rated CIVVIS strategies and adapt to the victories available.', 10),

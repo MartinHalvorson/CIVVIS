@@ -434,6 +434,9 @@ end
             self.assertTrue(shown.CivvisHideHUD.Visible and shown.CivvisHideHUD.Enabled)
             self.assertIs(shown.CivvisHideHUD.Value, False)
             self.assertIs(g.settings.CIVVIS_HIDE_HUD, False)
+            self.assertTrue(shown.CivvisSkipAnimations.Visible and shown.CivvisSkipAnimations.Enabled)
+            self.assertIs(shown.CivvisSkipAnimations.Value, False)
+            self.assertIs(g.settings.CIVVIS_SKIP_ANIMATIONS, False)
             return shown
 
         values = ("ai1", "ai2", "ai3", "fair4", "ai4", "ai5", "ai6", "ai7", "ai8", "lv9", "lv10")
@@ -455,7 +458,8 @@ end
                         self.assertEqual(g.settings.CIVVIS_LINEUP, choice)
                         expected = {which, "CivvisShowStrategies", "CivvisOpenBook"} if local else {which}
                         if lobby == "single":
-                            expected |= {"CivvisQuickTurns", "CivvisLiveRules", "CivvisLastSeen", "CivvisHideHUD"}
+                            expected |= {"CivvisQuickTurns", "CivvisLiveRules", "CivvisLastSeen", "CivvisHideHUD",
+                                         "CivvisSkipAnimations"}
                         if era in verify.START_ERAS:
                             expected.add("CivvisBonuses")
                         self.assertEqual(set(params), expected, (lobby, rules, era, choice))

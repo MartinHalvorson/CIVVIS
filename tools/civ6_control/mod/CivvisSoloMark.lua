@@ -842,8 +842,45 @@ if cfg.RequireHarness == true then
 		end);
 	end
 end
+-- "Skip opponent animations" in Advanced Setup (rivals/CivvisSetup.sql), off unless chosen.
+-- Civ VI plays every march and battle in the person's sight before it lets a turn end,
+-- and a rival's order waits for it too. At the end of the rivals' turns alone that was
+-- 7 s of a round of 19 to 21 on turns 89 to 92 of a Huge game (#13714). With this its own
+-- two quick settings are on from the person's End Turn to their next turn. Not in the turn
+-- of anybody they are at war with,
+-- barbarians included: an attack on them is theirs to see.
+--
+-- Options.lua:237-238 changes them in the same way in a running game. What the person
+-- chose stays in `Options` and comes back from there, so a choice made on the options
+-- screen while rivals play is kept as well.
+local skip = { on = false, seat = nil };
+function skip.apply(pid)
+	if X.CivvisSoloMark ~= thisMark or not skip.on then return; end
+	skip.seat = pid;
+	local me = X.CivvisSoloPerson;
+	local hide = me ~= nil and pid ~= me and not GameConfiguration.IsAnyMultiplayer()
+		and Players[me]:GetDiplomacy():IsAtWarWith(pid) == false;
+	for name, quick in pairs({ QuickMovement = UserConfiguration.IsQuickMovement, QuickCombat = UserConfiguration.IsQuickCombat }) do
+		local own = Options.GetUserOption("Gameplay", name);
+		if (own == 0 or own == 1) and not UserConfiguration.IsValueLocked(name) then
+			local want = hide or own == 1;
+			if quick() ~= want then UserConfiguration.SetValue(name, want and 1 or 0); end
+		end
+	end
+end
+if Events.PlayerTurnActivated then
+	hear(Events.PlayerTurnActivated, function(pid) pcall(skip.apply, pid); end);
+	hear(Events.LocalPlayerTurnBegin, function()
+		if Game.GetLocalPlayer() == X.CivvisSoloPerson then pcall(skip.apply, X.CivvisSoloPerson); end
+	end);
+	-- War declared in the middle of a rival's turn: what follows is shown.
+	if Events.DiplomacyDeclareWar then
+		hear(Events.DiplomacyDeclareWar, function() if skip.seat then pcall(skip.apply, skip.seat); end end);
+	end
+end
 if ContextPtr.SetShutdown then
 	ContextPtr:SetShutdown(function()
+		pcall(skip.apply, X.CivvisSoloPerson);
 		endView();
 		restore(true);
 		for _, h in ipairs(heard) do pcall(h[1].Remove, h[2]); end
@@ -2606,6 +2643,8 @@ local function show()
 			if playing then
 				local got, value = pcall(GameConfiguration.GetValue, "CIVVIS_HIDE_HUD");
 				hideHUD = got and (value == true or value == 1);
+				got, value = pcall(GameConfiguration.GetValue, "CIVVIS_SKIP_ANIMATIONS");
+				skip.on = got and (value == true or value == 1);
 			end
 			if playing and canPair then pcall(function() LuaEvents.CivvisSoloPlaying(); end); end
 		else

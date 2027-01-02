@@ -237,6 +237,14 @@ opponent starts. They stay off until your next turn. You can still watch
 the map, answer leaders and press Esc to open the pause menu. The option
 starts off and older saves keep their usual interface.
 
+**Want shorter waits late in a big game?** Check **Skip opponent animations**
+in the same place. Civ VI plays every march and battle you can see before a
+turn ends. With this option it skips them for everybody you are at peace with.
+You still see the moves of anyone you are at war with, and of barbarians, as
+your own **Quick Movement** and **Quick Combat** options say. Your own turn
+does not change. The camera does not follow the moves it skips. The option
+starts off, and a game has to be started with it.
+
 New Single Player and Hot Seat games have **Show CIVVIS strategies** on
 by default. After you meet a CIVVIS opponent, hover over their leader portrait
 at the top right. Below the usual name you’ll see a line like
@@ -1126,6 +1134,13 @@ must stay off between rivals. The interface and the player's yield setting
 must return on the player's active turn. Each report gives the number of
 complete waits in `handoffs.hidden_waits`. With the command above, expect
 five in the fresh game, two on reload and five in the animated replay.
+
+To check **Skip opponent animations**, play the same save with and without
+it, with Quick Movement and Quick Combat off in Options. Compare the time
+between `closing` and the next rival, and the whole wait, over ten late
+rounds. Then let a rival declare war and attack: the attack must be shown.
+After the last rival, and after leaving the game in the middle of a rival's
+turn, both options must be as they were.
 
 To stress movement and diplomacy, repeat with `--start-era ERA_INFORMATION`
 and `--turns 12`. Keep that report separately as `late-handoffs.json`.

@@ -27,7 +27,8 @@ the [Workshop player guide](CIV6_WORKSHOP.md#playing).
   opponents finish turns without map flicker or opponent unit sounds. Advanced
   Setup also offers **CIVVIS competition tactics** (on by default for sharper
   competitive economy and warfare while keeping each opponent's victory goal),
-  **Faster CIVVIS turns** (quicker late-game turns on large maps), **Hide HUD
+  **Faster CIVVIS turns** (quicker late-game turns on large maps), **Skip
+  opponent animations** (shorter waits between your turns), **Hide HUD
   between turns**, **CIVVIS last sightings**, and **CIVVIS open playbooks**.
 
 > Everything below documents how the built-in engine works under the hood and

@@ -51,7 +51,7 @@ local function game(refuse, set, X0)
 	hooks.CivvisSoloCheckMark, hooks.CivvisSoloHeard, hooks.CivvisSoloSettle = {}, {}, {}
 	hooks.CivvisSoloDone = {}
 	hooks.move, hooks.attack, hooks.done = {}, {}, {}
-	hooks.moved, hooks.playback = {}, {}
+	hooks.moved, hooks.playback, hooks.warred = {}, {}, {}
 	hooks.coreEnd, hooks.coreDeactivated = {}, {}
 	local function core(f) if (g.busy or 0) > 0 then queue[#queue + 1] = f else f() end end
 	function g.work(dt)
@@ -292,6 +292,10 @@ local function game(refuse, set, X0)
 					if set and set.hideHUD ~= nil then return set.hideHUD end
 					return
 				end
+				if key == "CIVVIS_SKIP_ANIMATIONS" then
+					if set and set.skipAnimations ~= nil then return set.skipAnimations end
+					return
+				end
 				if key == "RULESET" then return set and set.rules or "RULESET_EXPANSION_2" end
 				if key == "CIVVIS_LINEUP" or key == "CIVVIS_BONUSES" then
 					local value = set and set[key == "CIVVIS_LINEUP" and "lineup" or "bonuses"]
@@ -341,7 +345,7 @@ local function game(refuse, set, X0)
 			LocalPlayerTurnEnd = event(hooks.over), LocalPlayerTurnBegin = event(hooks.begin), Camera_Updated = event(hooks.camera), LensLayerOn = event(hooks.layer), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
 			LensLayerOff = event(hooks.layerOff),
 			DiplomacyDealEnacted = event(hooks.enacted), DiplomacySessionClosed = event(hooks.shut),
-			DiplomacyStatement = event(hooks.said) },
+			DiplomacyStatement = event(hooks.said), DiplomacyDeclareWar = event(hooks.warred) },
 		Keys = { VK_ESCAPE = 27 },
 		Controls = { TurnWait = { SetHide = function(_, hide) g.cover = not hide end },
 			NoticeText = { SetText = function(_, text) g.text = text end },
@@ -5545,6 +5549,61 @@ for _, embedded in ipairs({ true, false }) do
 	assert(open.close == "timeout" or (embedded and open.close == "planner"),
 		"stalled seat failed to time out after 46 s of silence: " .. tostring(open.close))
 	if embedded then assert(h.scheduler.rests(1)) end
+end
+
+-- "Skip opponent animations": Civ VI's two quick settings are on while anybody plays whom the
+-- person is at peace with, and as the person set them at every other moment.
+do
+	local function quick(option, own, locked)
+		local h = game(0, { embedded = true, lineup = "site", skipAnimations = option })
+		local now, writes = { QuickMovement = own.QuickMovement == 1, QuickCombat = own.QuickCombat == 1 }, 0
+		h.shared.Options = { GetUserOption = function(group, name) assert(group == "Gameplay"); return own[name] end }
+		h.shared.UserConfiguration = {
+			IsQuickMovement = function() return now.QuickMovement end, IsQuickCombat = function() return now.QuickCombat end,
+			IsValueLocked = function(name) return locked == name end,
+			SetValue = function(name, value)
+				assert(now[name] ~= nil and (value == 0 or value == 1), "Options.lua writes a number")
+				writes = writes + 1; now[name] = value == 1
+			end }
+		fire(h.hooks.loaded)
+		local function is(movement, combat, when)
+			assert(now.QuickMovement == movement and now.QuickCombat == combat, when)
+		end
+		return h, is, function() return writes end
+	end
+	local shown = { QuickMovement = 0, QuickCombat = 0 }
+	for _, option in ipairs({ true, 1 }) do
+		local h, is, writes = quick(option, shown)
+		h.open(0); is(false, false, "the person's own turn")
+		h.close(0); h.open(1); is(true, true, "a rival at peace")
+		local before = writes()
+		h.close(1); h.open(2); is(true, true, "the next one"); assert(writes() == before, "nothing is written twice")
+		h.war = "0>63"; h.close(2); fire(h.hooks.activated, 63); is(false, false, "barbarians are seen")
+		h.war = nil; h.open(3); is(true, true, "and the rest not")
+		-- It attacks the person in the middle of its turn.
+		h.war = "0>3"; fire(h.hooks.warred, 3, 0); is(false, false, "an attack on the person is seen")
+		h.close(3); h.war = nil; h.open(4); is(true, true, "at peace")
+		h.close(4); h.open(0); is(false, false, "the person's turn again")
+	end
+	-- What the person chose themselves stays, also when they choose it while rivals play.
+	local own = { QuickMovement = 1, QuickCombat = 0 }
+	local h, is = quick(true, own)
+	h.toFirst(); is(true, true, "both for a rival")
+	own.QuickMovement, own.QuickCombat = 0, 1
+	h.close(1); h.open(0); is(false, true, "the new choice in the person's turn")
+	h.war = "0>1"; h.close(0); h.open(1); is(false, true, "and against an enemy")
+	-- Leaving the game in the middle of a rival's turn.
+	h, is = quick(true, shown); h.toFirst(); is(true, true, "a rival's turn"); h.shutdown(); is(false, false, "left the game")
+	-- One that the game has locked is not touched, nor is an option that cannot be read.
+	h, is = quick(true, shown, "QuickCombat"); h.toFirst(); is(true, false, "a locked setting")
+	h, is = quick(true, { QuickMovement = 0 }); h.toFirst(); is(true, false, "an unreadable option")
+	-- Off, as every game is that did not ask for it: nothing is ever written.
+	for _, option in ipairs({ false, 0, "nil" }) do
+		local writes
+		if option == "nil" then option = nil end
+		h, is, writes = quick(option, shown); h.toFirst(); h.close(1); h.open(2); is(false, false, "off")
+		h.shutdown(); assert(writes() == 0, "off never touches the settings")
+	end
 end
 
 print(packageRoot and "solo_seat_test: packaged handoffs ok" or "solo_seat_test: ok")
