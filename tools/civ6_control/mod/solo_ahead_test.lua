@@ -45,7 +45,9 @@ local function world(set)
 	end
 	g.unit = unit
 	function g.city(owner, id, x, y)
-		local c = { id = id, x = x, y = y, hurt = 0, builds = 7, left = 5 }
+		local c = { id = id, x = x, y = y, hurt = 0, builds = 7, left = 5, people = 3, grows = 6 }
+		function c.GetPopulation() return c.people end
+		function c.GetGrowth() return { GetTurnsUntilGrowth = function() return c.grows end } end
 		function c.GetID() return c.id end
 		function c.GetX() return c.x end
 		function c.GetY() return c.y end
@@ -70,9 +72,11 @@ local function world(set)
 			GetUnits = function() return members(g.units[id]) end, GetCities = function() return members(g.cities[id]) end,
 			GetTechs = function() return { GetResearchingTech = function() return g.research[id] end, GetResearchCost = function() return 100 end,
 				GetResearchProgress = function() return g.studied or 0 end, GetScienceYield = function() return 10 end,
+				HasBoostBeenTriggered = function(_, index) return g.boosted == "tech" .. index end,
 				GetTurnsLeft = g.turnsLeft and function() return g.turnsLeft.tech end } end,
 			GetCulture = function() return { GetProgressingCivic = function() return g.civic or 4 end, GetCultureCost = function() return 80 end,
 				GetCulturalProgress = function() return g.cultured or 0 end, GetCultureYield = function() return 5 end,
+				HasBoostBeenTriggered = function(_, index) return g.boosted == "civic" .. index end,
 				GetTurnsLeft = g.turnsLeft and function() return g.turnsLeft.civic end } end,
 			GetInfluence = function() return { GetTokensToGive = function() return g.envoys or 0 end } end,
 			GetGovernors = function() return { GetGovernorPoints = function() return g.titles or 0 end } end,
@@ -90,7 +94,9 @@ local function world(set)
 			GetValue = function() end },
 		PlayersVisibility = setmetatable({}, { __index = function() return { IsRevealed = function(_, x) return x < 60 end } end }),
 		GameInfo = { Units = { [1] = { UnitType = "UNIT_WARRIOR", Combat = 20 }, [2] = { UnitType = "UNIT_TRADER", MakeTradeRoute = true },
-			[3] = { UnitType = "UNIT_SPY" } } },
+			[3] = { UnitType = "UNIT_SPY" } },
+			Technologies = function() return pairs({ [{ Index = 1 }] = 1, [{ Index = 2 }] = 2 }) end,
+			Civics = function() return pairs({ [{ Index = 1 }] = 1 }) end },
 		Automation = { Log = function(s) g.log[#g.log + 1] = s end },
 		UI = { GetElapsedTime = function() return 0 end, IsGameCoreBusy = function() return g.busy end, IsProcessingMessages = function() return false end },
 		-- One reading of the wall clock is a tenth of a millisecond after the last.
@@ -278,10 +284,85 @@ do
 	check("a failed rehearsal costs nothing", heads(h, #h.asked), "1@10")
 	check("but an engine", h.starts[1], 2)
 
-	-- After that turn a young rival plans in its own turn only, and rehearses no more.
-	h = people(world())
-	h.speed = 50; h.draws_(200); h.round(); h.draws_(200)
-	check("a young rival rehearses once", heads(h), "1@10 ahead, 2@10 ahead, 1@10 undo, 2@10 undo")
+end
+
+-- A young rival keeps a plan made ahead only where nothing at all is new to it, and none is
+-- made where something is sure to be. Otherwise it plans in its own turn.
+do
+	local function early(set)
+		local h = people(world())
+		h.speed = 50; h.draws_(200); h.round()
+		check("it rehearses once", heads(h), "1@10 ahead, 2@10 ahead, 1@10 undo, 2@10 undo")
+		if set then set(h) end
+		h.draws_(400)
+		return h
+	end
+	local function why(h, turn)
+		return string.match(table.concat(h.log), "ahead seat=1 turn=" .. turn .. " ([^\n]*)")
+	end
+	local h = early()
+	check("a quiet turn is planned ahead", heads(h, 5), "1@11 ahead, 2@11 ahead")
+	local reads, rows = h.seats[1].reads, h.play(1)
+	check("and kept", why(h, 11), "kept")
+	check("as the answer", rows and rows[1].verb, "NR_5")
+	check("with no other question", #h.asked, 6)
+	check("or board", h.seats[1].reads, reads)
+
+	for name, happens in pairs({
+		citizen = function(h) h.cities[1][1].people = 4 end,
+		["lost citizen"] = function(h) h.cities[1][1].people = 2 end,
+		["boosted technology"] = function(h) h.boosted = "tech2" end,
+		["boosted civic"] = function(h) h.boosted = "civic1" end,
+		unit = function(h) h.unit(1, 14, 1, 5, 6) end,
+		technology = function(h) h.research[1] = -1 end,
+		civic = function(h) h.civic = -1 end,
+		["finished build"] = function(h) h.cities[1][1].builds = 0 end,
+		envoy = function(h) h.envoys = 1 end,
+		title = function(h) h.titles = 1 end,
+	}) do
+		h = early()
+		happens(h)
+		h.play(1)
+		check("a new " .. name .. " takes the plan back", why(h, 11), "undone new")
+		check("and the true board answers: " .. name, heads(h, 7), "1@11 undo")
+	end
+
+	for name, due in pairs({
+		citizen = function(h) h.cities[1][1].grows = 1 end,
+		build = function(h) h.cities[1][1].left = 1 end,
+		civic = function(h) h.cultured = 76 end,
+	}) do
+		h = early(due)
+		check("no plan with a " .. name .. " due", heads(h, 5):find("1@11 ahead", 1, true), nil)
+		h.play(1)
+		check("but its own: " .. name, h.asked[#h.asked].seat .. "@" .. h.asked[#h.asked].turn .. tostring(h.asked[#h.asked].undo), "1@11false")
+	end
+	h = early(function(h) h.cities[1][1].grows = -1; h.cities[1][1].left = -1 end)
+	check("a city that neither grows nor builds is quiet", heads(h, 5), "1@11 ahead, 2@11 ahead")
+
+	-- A technology that is due is taken for finished, and the next one chosen.
+	local function studied(h) h.studied = 95 end
+	h = early(studied)
+	check("a technology may be due", heads(h, 5), "1@11 ahead, 2@11 ahead")
+	h.research[1], h.studied = -1, 0
+	h.play(1)
+	check("it was done", why(h, 11), "kept")
+	check("with no other question", #h.asked, 6)
+	check("as foreseen, so nothing asks for another look", h.seats[1].env.CivvisSolo.news, nil)
+	h = early(studied)
+	h.play(1)
+	check("it was not", why(h, 11), "undone new")
+
+	-- Beside the orders of another rival none is begun, nor made again.
+	h = early(function(h) h.busy = true end)
+	check("the core was at work all turn", #h.asked, 4)
+	h.busy = false
+	h.play(1); h.draws_(200); h.close(1)
+	check("none beside another rival's orders", heads(h, 5), "1@11")
+	h = early()
+	h.units[2][1].x = 50
+	h.play(1); h.draws_(200); h.close(1); h.play(2)
+	check("nor another", heads(h, 5), "1@11 ahead, 2@11 ahead, 2@11 undo")
 end
 local g = people(world())
 g.round()
@@ -310,8 +391,9 @@ g.turn, g.active = 12, 0
 g.draws_(200)
 check("the next plans go on", heads(g, 5), "1@12 ahead, 2@12 ahead")
 
--- With fewer than four cities a rival plans in its own turn, at least until turn 60 of
--- an Online game and turn 120 of a Standard one.
+-- With fewer than four cities a rival keeps no plan that anything new has come after, at
+-- least until turn 60 of an Online game and turn 120 of a Standard one. With four it does,
+-- and looks again.
 do
 	local h = world()
 	h.speed, h.active = 50, 0
@@ -320,14 +402,17 @@ do
 	h.play(1); h.close(1); h.play(2); h.close(2)
 	h.turn, h.active = 11, 0
 	h.draws_(200)
-	check("three cities on turn 11", heads(h, 3), "")
+	h.envoys = 1
 	h.play(1)
-	check("are planned for in the open turn", heads(h, 3), "1@11")
+	check("three cities on turn 11", heads(h, 3), "1@11 ahead, 2@11 ahead, 1@11 undo")
 	h.close(1); h.play(2); h.close(2)
 	h.city(1, 24, 24, 5)
 	h.turn, h.active = 12, 0
 	h.draws_(200)
-	check("the fourth city", heads(h, 5), "1@12 ahead")
+	h.envoys = 2
+	h.play(1)
+	check("the fourth city", heads(h, 7), "1@12 ahead, 2@12 ahead")
+	check("its plan stands", string.find(table.concat(h.log), "ahead seat=1 turn=12 kept", 1, true) ~= nil, true)
 	h = world()
 	h.speed, h.turn = 50, 59
 	h.round()

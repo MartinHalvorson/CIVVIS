@@ -1120,10 +1120,59 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		end
 		-- A rival's first turns are short, and a plan made half a round early cost rivals half
 		-- a turn on the way to their second city, which they did not make up.
+		--
+		-- So a young rival keeps such a plan only where nothing at all is new when its turn
+		-- opens (`fresh`), and has none made where something is sure to be (`expects`). In 20
+		-- recorded seats (532 turns, 2027-01-01) a third of these turns are so quiet, and half
+		-- of those up to turn 20. Of the plans for them 170 of 180 gave the same orders as the
+		-- rival's own turn did. Of those for the other turns 80 of 352 did.
 		local function young(player, turn)
 			local cities = 0;
 			each(player, "GetCities", function() cities = cities + 1; end);
 			return cities < 4 and turn < 1.2 * CivvisK.speedMultiplier();
+		end
+		-- Whether a build, a civic or a citizen is due when the turn opens. A technology is
+		-- not among them: the planner takes it for finished and chooses the next.
+		local function expects(player, coming)
+			for what in pairs(coming) do
+				if type(what) == "number" or (what == "civic" and coming.civic) then return true; end
+			end
+			local grows = false;
+			each(player, "GetCities", function(city)
+				local ok, left = pcall(function() return city:GetGrowth():GetTurnsUntilGrowth(); end);
+				if ok and type(left) == "number" and left >= 0 and left <= 1 then grows = true; end
+			end);
+			return grows;
+		end
+		-- The citizens of each city and the boosts of this seat: what can be new to a young
+		-- rival beside what `broken` and `ASKED` see.
+		local function tally(player)
+			local at = {};
+			each(player, "GetCities", function(city) at[#at + 1] = city:GetID() .. "=" .. tostring(city:GetPopulation()); end);
+			table.sort(at);
+			for list, tree in pairs({ Technologies = player:GetTechs(), Civics = player:GetCulture() }) do
+				local boosts = 0;
+				pcall(function()
+					for row in GameInfo[list]() do
+						if tree:HasBoostBeenTriggered(row.Index) then boosts = boosts + 1; end
+					end
+				end);
+				at[#at + 1] = list .. "=" .. boosts;
+			end
+			table.sort(at);
+			return table.concat(at, ",");
+		end
+		-- Whether anything is new to a young rival since `early`, but for a technology that
+		-- the plan took for finished and that is.
+		local function fresh(player, pid, early)
+			if tally(player) ~= early.tally then return true; end
+			local due = early.finishing.research;
+			for key, value in pairs(asked(player, pid)) do
+				local same = early.asked[key] == value;
+				if key == "research" and due ~= nil then same = value ~= tostring(due); end
+				if not same then return true; end
+			end
+			return false;
 		end
 		-- ★ A REHEARSAL. What an engine learns once, the rules and the map, makes its first
 		-- answer take five times as long as the next: 2.7 s against 0.6 for the whole first
@@ -1164,8 +1213,9 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		-- meets in between: what it passes, no plan made before would know. And not with an
 		-- enemy or barbarians in reach, who move first: in simulated late turns half of
 		-- such plans were broken, of the others one in seven, as in the person's turn.
-		-- `playing`: the person is. Only then is a rehearsal begun. Beside the few orders of
-		-- another rival's first turn it would not be done, and would have to be finished first.
+		-- `playing`: the person is. Only then is a rehearsal begun, or a young rival's plan.
+		-- Beside the few orders of another young rival it would not be done, and would have to
+		-- be finished first.
 		local function meets()
 			local ok, left = pcall(function() return Game.GetWorldCongress():GetMeetingStatus().TurnsLeft; end);
 			return ok and type(left) == "number" and left <= 1;
@@ -1181,8 +1231,9 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				if CivvisFrames == nil or CivvisTiles.publish == nil or not CivvisTiles.settledOrders()
 						or (round > now and meets()) then return false; end
 				local cold, rehearsal = unasked();
-				rehearsal = rehearsal or young(player, turn);
-				if rehearsal and not (cold and playing) then return false; end
+				local small = young(player, turn);
+				rehearsal = rehearsal or (cold and small);
+				if (rehearsal or small) and not playing then return false; end
 				local read = { open = { seat = pid, turn = round }, turn = turn, ahead = true };
 				read.pause = function()
 					local now = CivvisK.wallSeconds();
@@ -1194,6 +1245,10 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 					local early = { turn = turn, ground = ground(player, pid, paced(read)), rehearsal = rehearsal };
 					if round > now and close(early.ground, early.ground.foes, REACH) then return; end
 					early.asked, early.finishing = asked(player, pid), finishing(player);
+					if small and not rehearsal then
+						if expects(player, early.finishing) then return; end
+						early.tally = tally(player);
+					end
 					read.research = early.finishing.research ~= nil;
 					if patient(turn) then read.civic = early.finishing.civic; end
 					read.pause();
@@ -1254,7 +1309,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				local ok, reason = pcall(function()
 					local now = ground(player, pid);
 					CivvisSolo.vacated = left(early.ground, now);
-					return broken(early.ground, now, turn);
+					return broken(early.ground, now, turn) or (early.tally ~= nil and fresh(player, pid, early) and "new" or nil);
 				end);
 				why = reason;
 				if not ok then why = "error"; CivvisK.noteError(reason, "look ahead"); end
@@ -1264,7 +1319,8 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				local now = asked(player, pid);
 				local calm = patient(turn);
 				for key, value in pairs(now) do
-					if early.asked[key] ~= value then
+					-- All that can be new to a young rival here is what its plan has foreseen.
+					if early.tally == nil and early.asked[key] ~= value then
 						local ok, later = pcall(waits, player, early, key, value);
 						if not (calm and ok and later) then news(key); end
 					end
