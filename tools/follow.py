@@ -192,6 +192,7 @@ def read_events(run_dir):
             "speed": None,
             "max_turns": None,
             "rival_mods": None,
+            "person": False,
         }
         _EVENT_CACHE = cache
 
@@ -227,6 +228,7 @@ def read_events(run_dir):
                 cache["max_turns"] = event["max_turns"]
             if isinstance(event.get("rival_mods"), list):
                 cache["rival_mods"] = event["rival_mods"]
+            cache["person"] = event.get("person_board") is True
         # The map's own height decides the reflection axis; taking it from the
         # export beats assuming a size, because the ladder changes map size.
         if kind == "tiles":
@@ -685,6 +687,17 @@ def saved_game(port, lines):
     return apply_game_result(value, outcomes)
 
 
+def person_plays(run_dir):
+    """Whether a person plays this seat: its record says whose board it is.
+
+    Not `is_human`: the live decider holds the game's human slot too. Reads the
+    cache `read_events` keeps, like `seat_clock`.
+    """
+    cache = _EVENT_CACHE or {}
+    return (cache.get("path") == os.path.abspath(os.path.join(run_dir, "events.jsonl"))
+            and cache.get("person") is True)
+
+
 def name_the_first_picture(run_dir, lines):
     """Send a fresh server its own board back with what only a frame carries.
 
@@ -695,11 +708,12 @@ def name_the_first_picture(run_dir, lines):
     one turn of names, never the page.
     """
     lane, rivals, seats = decider_lane(run_dir), rivals_mod(run_dir), table_seats(run_dir)
-    if not (lane or rivals or seats or any(b'"victory"' in line for line in lines)):
+    person = person_plays(run_dir)
+    if not (lane or rivals or seats or person or any(b'"victory"' in line for line in lines)):
         return
     try:
         answer = json.loads(http_post(PORT, "/load", mirror_frame_body(
-            saved_game(PORT, lines), lane, rivals, seats)))
+            saved_game(PORT, lines), lane, rivals, seats, person)))
         if answer.get("error"):
             log(f"server refused its own board: {answer['error']}")
     except Exception as error:  # noqa: BLE001 - the next turn publishes again
@@ -918,13 +932,14 @@ def decider_lane(run_dir):
     return None
 
 
-def mirror_frame_body(game, lane=None, rivals=None, seats=None):
+def mirror_frame_body(game, lane=None, rivals=None, seats=None, person=False):
     """Publish the board and its restricted, paused view in one transaction.
 
     `lane` rides along as `mirror_strategy` so the frame also says what our
     seat is playing, `rivals` as `mirror_rivals`, the AI mod the others play
     with, and `seats` as `mirror_seats`, the lanes of the other seats that are
-    CIVVIS too. A server that predates a field ignores it.
+    CIVVIS too. `person` rides as `mirror_person`: whoever plays the seat sees
+    no other civilization's view. A server that predates a field ignores it.
     """
     body = {"game": game, "mirror_player": 0}
     if lane:
@@ -933,6 +948,8 @@ def mirror_frame_body(game, lane=None, rivals=None, seats=None):
         body["mirror_rivals"] = rivals
     if seats:
         body["mirror_seats"] = seats
+    if person:
+        body["mirror_person"] = True
     return json.dumps(body).encode()
 
 
@@ -1599,7 +1616,7 @@ def main():
 
         try:
             body = mirror_frame_body(game, decider_lane(run_dir), rivals_mod(run_dir),
-                                     table_seats(run_dir))
+                                     table_seats(run_dir), person_plays(run_dir))
             answer = json.loads(http_post(PORT, "/load", body))
         except Exception as error:
             log(f"could not publish: {error}")

@@ -115,11 +115,16 @@ which these rivals do not let it be.
 
 ## What is still open
 
-- **Sieges.** The board of the Prince and King tests (`firaxis-faithful` chairs at war pace
-  100) understates early sieges: in real Deity games against Civilization's own AI a city
-  was stormed by turn 100 in 10 of the 17 games at war by turn 85, on the board in 29 of
-  118. A seat with two Campuses fewer may pay more for that than these tests show. When
-  the siege strength is fitted, the Prince and King test is to be repeated on that board.
+- **Sieges: answered on 2027-01-02.** The board of the Prince and King tests
+  (`firaxis-faithful` chairs at war pace 100) understates early sieges at Deity: in real
+  Deity games against Civilization's own AI a city was stormed by turn 100 in 10 of the 17
+  games at war by turn 85, on the board in 29 of 118. The siege strength has since been
+  fitted (`--rival-sieges`, #13758, for Civilization's own AI at Deity only). On that board,
+  300 Deity maps an arm, the live Culture list with the rule against the list without it:
+  alive at the end 92% for 92%, 6.4 cities for 6.5 at turn 150, 144 tourists for 129 at the
+  end, 5 Culture wins for 0. No cost in defence shows. At Prince and King the old board
+  stands: in the real games read for that fit no city was stormed by turn 100 (15 Prince
+  games, 1 King game).
 - **Real games.** No real game has played the rule. The levels above are simulated, and the
   simulated Prince table is a harder one than the real Prince table, where the seat wins
   55 of 62 games by Culture without the rule.

@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 
 use super::{debugger::memory_in_use, ChronicleState, Session};
 use crate::ai::Ai;
-use crate::game::{Game, UnitMoveTrail};
+use crate::game::{Game, KeptGame, UnitMoveTrail};
 use crate::reasoning::{Journal, Thought};
 use crate::simultaneous::SimultaneousCensus;
 
@@ -51,7 +51,7 @@ const PLAY_MOST: u64 = 25;
 /// A world as it stood when a turn opened, and who was playing it.
 struct Mark {
     turn: u32,
-    game: Game,
+    game: KeptGame,
     /// `None` for an agent that cannot be copied: whoever sits there stays.
     seats: Vec<Option<Box<dyn Ai + Send>>>,
     census: SimultaneousCensus,
@@ -551,9 +551,11 @@ impl Session {
     }
 
     fn trail_mark(&mut self) {
+        let before = self.trail.before(self.game.turn);
+        let before = before.map(|at| &self.trail.marks[at].game);
         let mark = Mark {
             turn: self.game.turn,
-            game: self.game.clone(),
+            game: KeptGame::of(&self.game, before),
             seats: self.ais.iter().map(|ai| ai.fork()).collect(),
             census: self.simultaneous_census.clone(),
         };
@@ -595,7 +597,7 @@ impl Session {
         self.trail.recent = Recent::default();
         self.trail.preview = None;
         let mark = &self.trail.marks[at];
-        self.game = mark.game.clone();
+        self.game = mark.game.game();
         self.simultaneous_census = mark.census.clone();
         for (seat, kept) in self.ais.iter_mut().zip(&mark.seats) {
             if let Some(agent) = kept.as_ref().and_then(|agent| agent.fork()) {

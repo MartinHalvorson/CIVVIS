@@ -25,9 +25,9 @@ class EverySwitch(unittest.TestCase):
         for switch in SWITCHES:
             with self.subTest(switch.name):
                 self.assertEqual(switch.key, "".join(word.title() for word in switch.name.split("_")))
-        joins = next(switch for switch in SWITCHES if switch.name == "wc_join_cast")
+        joins = next(switch for switch in SWITCHES if switch.name == "wc_join_competitions")
         self.assertEqual((joins.key, joins.flag, joins.policy_key),
-                         ("WcJoinCast", "--wc-join-cast", "CIVVIS_WC_JOIN_CAST"))
+                         ("WcJoinCompetitions", "--wc-join-competitions", "CIVVIS_WC_JOIN_COMPETITIONS"))
 
     def test_the_game_is_played_with_the_switches_it_asks_for_and_says_so(self):
         for switch in SWITCHES:

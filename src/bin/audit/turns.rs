@@ -190,6 +190,11 @@ impl Before {
 pub(super) struct Reported(HashSet<(&'static str, String)>);
 
 impl Reported {
+    /// Whether the game has not shown this before.
+    fn first_seen(&mut self, key: &'static str, which: impl Into<String>) -> bool {
+        self.0.insert((key, which.into()))
+    }
+
     pub(super) fn violation(
         &mut self,
         found: &mut Findings,
@@ -686,9 +691,14 @@ fn audit_board(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
     let cities: Vec<_> = g.cities.values().collect();
     for (at, city) in cities.iter().enumerate() {
         for other in &cities[at + 1..] {
-            // Three tiles are enough with water between the two shores.
-            if g.founding_conflict(city.pos, other.pos) {
-                let apart = g.wdist(city.pos, other.pos);
+            // Three tiles are enough with water between the two shores. Judged when the
+            // second city stands, not each turn after: land that comes out of the melting
+            // ice may join the shores later, as on turn 236 of 20270102164.
+            let apart = g.wdist(city.pos, other.pos);
+            if apart <= 3
+                && reported.first_seen("neighbouring cities", format!("{} {}", city.id, other.id))
+                && g.founding_conflict(city.pos, other.pos)
+            {
                 reported.violation(
                     found,
                     "two cities closer than they may be founded",
@@ -834,6 +844,7 @@ mod tests {
     use std::sync::Arc;
 
     use civvis::game::{Action, Game, GameOptions, TradeRoute};
+    use civvis::name::Name;
 
     use super::{audit_player_turn, Before, Findings, Reported};
 
@@ -915,6 +926,40 @@ mod tests {
             let unit = g.units.get_mut(&warrior).unwrap();
             (unit.owner, unit.levied_from) = (0, Some(after_it));
             assert_eq!(violations(&g, &before).is_empty(), legal);
+        }
+    }
+
+    #[test]
+    fn land_may_join_two_cities_that_were_founded_across_water() {
+        let fault = "two cities closer than they may be founded".to_string();
+        for water_at_first in [true, false] {
+            let (mut g, _) = board();
+            let settler = (g.player_unit_ids(0).into_iter())
+                .find(|id| g.units[id].kind == "settler")
+                .expect("a Settler to begin with");
+            let home = g.units[&settler].pos;
+            let island = (g.map.tiles.keys().copied())
+                .find(|pos| g.wdist(home, *pos) == 3)
+                .expect("a tile three away");
+            for tile in g.map.tiles.values_mut() {
+                let shore = tile.pos == home || tile.pos == island;
+                let ground = if shore { "plains" } else { "coast" };
+                (tile.terrain, tile.feature) = (Name::new(ground), None);
+            }
+            g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+            let settler = g.spawn_unit("settler", 0, island);
+            g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+            let mut reported = Reported::default();
+            let mut found = Findings::default();
+            if water_at_first {
+                audit_player_turn(&g, &Before::read(&g, 0), &mut reported, &mut found);
+                assert!(!found.violations.contains_key(&fault));
+            }
+            for tile in g.map.tiles.values_mut() {
+                tile.terrain = civvis::name!("plains");
+            }
+            audit_player_turn(&g, &Before::read(&g, 0), &mut reported, &mut found);
+            assert_eq!(found.violations.contains_key(&fault), !water_at_first);
         }
     }
 

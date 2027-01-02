@@ -35,16 +35,20 @@ seats nothing that reads the whole board; the Rust tests hold the behaviour
 one place a row is built.
 """
 import re
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from xml.etree import ElementTree
 
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tools"))
+
 import civ6_hotseat as hotseat
 from civ6_control import install
 from test_civ6_hotseat import game_args
 
-ROOT = Path(__file__).resolve().parent.parent
 MOD = ROOT / "tools" / "civ6_control" / "mod"
 
 #: Calls that change the game outright rather than ask it for a move: what a
@@ -298,6 +302,68 @@ class FairPlay(unittest.TestCase):
         elo = (ROOT / "src" / "bin" / "strategy_elo.rs").read_text(encoding="utf-8")
         self.assertIn('"fog_honest": fog_honest,', elo, "an Elo table no longer says how its seats read the board")
         self.assertIn("game.set_fog_memory(fog_honest);", elo)
+
+    def test_congress_ballot_never_peeks_uncast_reviews_or_rival_session_favor(self):
+        agent = code(MOD / "CivvisControlAgent.lua")
+        vote = re.search(
+            r"local function voteWorldCongress\(pid, ballotTurn\)(.*?)\n\t\tend\n",
+            agent,
+            re.S,
+        )
+        self.assertIsNotNone(vote, "voteWorldCongress moved")
+        vote_body = vote.group(1)
+        self.assertNotIn("GetReview", vote_body,
+                         "World Congress ballot reads GetReview before resolution")
+        self.assertNotIn("Players[otherID]:GetFavor()", vote_body,
+                         "World Congress ballot reads rival post-vote Favor during voting")
+        for removed in ("CivvisWcJoinCast", "CivvisDvCastSoFar", "CivvisDvPredict",
+                        "CivvisDvJoinWinner", "CivvisWcJoinPlurality"):
+            self.assertNotIn(removed, agent)
+        policy = (ROOT / "deploy" / "live-policy.txt").read_text(encoding="utf-8")
+        for removed in ("CIVVIS_DV_JOIN_WINNER", "CIVVIS_DV_JOIN_CAST", "CIVVIS_DV_CLAIM_CAST",
+                        "CIVVIS_WC_JOIN_CAST", "CIVVIS_WC_CARRY_TIE", "CIVVIS_WC_CARRY_OFFERED",
+                        "CIVVIS_WC_MILITARY_EDGE"):
+            self.assertNotIn(removed, policy)
+
+    def test_congress_helpers_and_exports_read_no_hidden_rival_slots_civics_or_fog_cities(self):
+        agent = code(MOD / "CivvisControlAgent.lua")
+        heritage = re.search(
+            r"CivvisHeritageTourismByType = function\(player, viewer\)(.*?)\nend\n",
+            agent,
+            re.S,
+        )
+        self.assertIsNotNone(heritage, "CivvisHeritageTourismByType moved")
+        h_body = heritage.group(1)
+        self.assertIn("diplo:HasMet(target)", h_body)
+        self.assertIn("diplo:IsAtWarWith(target)", h_body)
+        self.assertIn("DealManager.GetPossibleDealItems(target, viewer, kind)", h_body)
+
+        religion = re.search(
+            r"CivvisReligionMajorityCounts = function\(viewer\)(.*?)\nend\n",
+            agent,
+            re.S,
+        )
+        self.assertIsNotNone(religion, "CivvisReligionMajorityCounts moved")
+        r_body = religion.group(1)
+        self.assertIn("sight:IsVisible(x, y) == true", r_body)
+        self.assertIn("CivvisK.rememberedCities(viewer)", r_body)
+
+        self.assertNotIn("other:GetCulture():HasCivic(", agent)
+        self.assertNotIn("minor:GetCulture():HasCivic(", agent)
+
+        # Last-seen fog memory runs on every seat by default, not only SoloSeat.
+        self.assertIn(
+            'if (kind == "tiles" or kind == "state") and CivvisK.lastSighting ~= nil then\n'
+            '\t\tpayload, remember = CivvisK.lastSighting(kind, payload);',
+            agent,
+        )
+        self.assertNotIn('if cfg.SoloSeat == true and (kind == "tiles" or kind == "state")', agent)
+
+        # Hotseat seats play independently by default unless team protections are explicitly enabled.
+        cfg = hotseat.hotseat_config(game_args(players=4, civvis_seats=2), Path("/tmp/run"), Path("/tmp/run/o.sqlite"))
+        for key in ("HotseatSeatsNeverWar", "HotseatFellowSeats", "HotseatSpiesSpareSeats",
+                    "HotseatSparesSeatFaith", "HotseatBuysSeatFaith"):
+            self.assertIs(cfg[key], False)
 
 
 if __name__ == "__main__":
