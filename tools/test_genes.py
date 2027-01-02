@@ -1167,6 +1167,61 @@ class OneEvidenceFloorDecides(unittest.TestCase):
         self.assertFalse(gene_ledger.floor_decides(args))
         self.assertEqual(vars(args), before)
 
+    def test_evidence_floored_debiases_stage1_and_isolates_table_mix_epochs(self):
+        tags = gene_ledger.screenable_tags()
+        families = gene_ledger.families_of(tags)
+        family = next(f for f in families if len(f) >= 2 and not (set(f) & set(gene_ledger.OPERATOR_DEFAULT_OFF)))
+        v1, v2 = family[0], family[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            screens = root / "docs" / "gene_screens"
+            screens.mkdir(parents=True)
+            cpl_profile = {
+                "player_contract": "observed-player-v1",
+                "target_mix": "civvis,science,culture,religion,diplomatic,domination,score,production",
+                "native_competitions": True,
+                "table_mix": "cpl:70,standard:30",
+            }
+            cpl_path = screens / "2027-01-02-standard-continuous-88000-total-seats-20270102T010000Z-aaaa.json"
+            cpl_path.write_text(json.dumps({
+                "kind": "gene_screen_analysis",
+                "games": evidence_floor.WINDOW_GAMES,
+                "seats": 88_000,
+                "profile": cpl_profile,
+                "genes": [
+                    {"tag": v1, "n_on": 39_600, "n_off": 48_400, "win_delta_pp": 0.40, "win_se_pp": 0.10,
+                     "adjusted_pp": 0.05, "adjusted_se_pp": 0.11},
+                    {"tag": v2, "n_on": 4_400, "n_off": 83_600, "win_delta_pp": -0.25, "win_se_pp": 0.25,
+                     "adjusted_pp": 0.35, "adjusted_se_pp": 0.12,
+                     "adjusted_finish_pp": 0.80, "adjusted_finish_se_pp": 0.14},
+                ],
+            }), encoding="utf-8")
+            # A pre-CPL report with opposite readings must not contaminate the CPL epoch.
+            precpl_path = screens / "2026-12-28-standard-continuous-60000-total-seats-20261228T010000Z-bbbb.json"
+            precpl_path.write_text(json.dumps({
+                "kind": "gene_screen_analysis",
+                "games": evidence_floor.WINDOW_GAMES,
+                "seats": 60_000,
+                "profile": {k: v for k, v in cpl_profile.items() if k != "table_mix"},
+                "genes": [
+                    {"tag": v1, "n_on": 27_000, "n_off": 33_000, "adjusted_pp": 3.00, "adjusted_se_pp": 0.05},
+                    {"tag": v2, "n_on": 3_000, "n_off": 57_000, "adjusted_pp": -3.00, "adjusted_se_pp": 0.05},
+                ],
+            }), encoding="utf-8")
+            gene_ledger.load_source.cache_clear()
+            with unittest.mock.patch.object(gene_ledger, "ROOT", root), \
+                    unittest.mock.patch("checkout_reports.left_out", return_value=[]):
+                ledger = {"reporting_batches": [{"path": f"docs/gene_screens/{cpl_path.name}"}]}
+                # Stage-1 legacy `proposed` passes only (v1,), simulating low-p draw-rate bias against v2.
+                genome, note = gene_ledger.evidence_floored(ledger, (v1,), (v1,))
+                self.assertEqual(genome, (v2,))
+                self.assertIn(evidence_floor.NOTE_READING, note)
+                self.assertIn(evidence_floor.NOTE_FORM, note)
+                # Empty reporting_batches falls back to the supplied `proposed` set.
+                fallback_genome, _ = gene_ledger.evidence_floored({"reporting_batches": []}, (), (v1,))
+                self.assertEqual(fallback_genome, (v1,))
+            gene_ledger.load_source.cache_clear()
+
 
 class TheDeploymentGenomeFollowsItsRecordedPolicy(unittest.TestCase):
     """The checked-in ledger's selection follows its recorded policy.
@@ -1194,7 +1249,8 @@ class TheDeploymentGenomeFollowsItsRecordedPolicy(unittest.TestCase):
         self.assertEqual(prior, sorted(set(prior)), "sorted, unique")
         tags = gene_ledger.screenable_tags()
         note = rules.get("retained_selection_note")
-        if note and note.startswith(evidence_floor.NOTE_HEAD) and evidence_floor.NOTE_FORM not in note:
+        if (note and note.startswith(evidence_floor.NOTE_HEAD)
+                and (evidence_floor.NOTE_FORM not in note or evidence_floor.NOTE_READING not in note)):
             # Decided by an earlier form of the floor, which this one cannot
             # re-derive. The next publication is decided by this form.
             self.assertFalse(holds & set(rules["deployment_genome"]))
@@ -1932,6 +1988,13 @@ class TheBuildGuard(unittest.TestCase):
             self.assertEqual(gene_ledger.same_reporting_epoch([eight], [before, same]), [before])
             self.assertEqual(gene_ledger.player_epoch({**observed, "target_mix": seven + ",production"}),
                              gene_ledger.player_epoch({**observed, "target_mix": seven}))
+            # A table-mix change (ten-seat CPL league vs six-seat Continents) opens its own epoch.
+            cpl = batch("cpl.json", **{**observed, "table_mix": "cpl:70,standard:30"})
+            cpl_reordered = batch("cpl_reordered.json", **{**observed, "table_mix": "standard:30, cpl:70"})
+            self.assertEqual(gene_ledger.same_reporting_epoch([cpl], [same, old]), [])
+            self.assertEqual(gene_ledger.same_reporting_epoch([cpl], [cpl_reordered, same]), [cpl_reordered])
+            self.assertNotEqual(gene_ledger.player_epoch({**observed, "table_mix": "cpl:70,standard:30"}),
+                                gene_ledger.player_epoch(observed))
             self.assertEqual(
                 gene_ledger.latest_reporting_batches(
                     [new], gene_ledger.same_reporting_epoch([new], [old, older])),

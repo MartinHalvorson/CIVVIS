@@ -93,6 +93,50 @@ fn a_project_leaves_the_city_idle_and_the_world_alone() {
 }
 
 #[test]
+fn a_stage_of_the_space_race_is_flown_once_and_opens_the_next() {
+    let project = |name: &str| Item::Project {
+        project: Name::new(name),
+    };
+    let [moon, mars] = ["launch_moon_landing", "launch_mars_colony"].map(project);
+    let exoplanet = project("exoplanet_expedition");
+    let (mut game, id) = city_with("spaceport", vec![mars.clone(), unit("builder")]);
+    for done in ["launch_earth_satellite", "launch_moon_landing"] {
+        game.players[0].science_projects.insert(done.to_string());
+    }
+    offer(&mut game, id, &[mars.clone(), unit("builder")]);
+    assert!(!game.can_produce(0, id, &exoplanet), "Mars first");
+    let points = game.players[0].gpp.clone();
+    assert!(game.foresee_finished_build(0, id));
+    assert_eq!(game.cities[&id].queue, [unit("builder")]);
+    assert!(!game.can_produce(0, id, &mars), "flown");
+    assert!(!game.can_produce(0, id, &moon));
+    assert!(game.can_produce(0, id, &exoplanet), "the next stage");
+    assert!(game.can_produce(0, id, &unit("builder")), "as before");
+    assert_eq!(game.players[0].gpp, points, "the world is left alone");
+}
+
+#[test]
+fn the_next_stage_waits_for_its_technology_and_a_spaceport() {
+    let satellite = Item::Project {
+        project: Name::new("launch_earth_satellite"),
+    };
+    let moon = Item::Project {
+        project: Name::new("launch_moon_landing"),
+    };
+    let (mut game, id) = city_with("spaceport", vec![satellite.clone()]);
+    offer(&mut game, id, std::slice::from_ref(&satellite));
+    game.players[0].techs.remove(&Name::new("satellites"));
+    assert!(game.foresee_finished_build(0, id));
+    assert!(!game.can_produce(0, id, &satellite));
+    assert!(!game.can_produce(0, id, &moon), "no technology for it yet");
+
+    let (mut game, id) = city_with("campus", vec![satellite.clone()]);
+    offer(&mut game, id, &[satellite]);
+    assert!(game.foresee_finished_build(0, id));
+    assert!(!game.can_produce(0, id, &moon), "nowhere to fly it from");
+}
+
+#[test]
 fn nothing_under_way_is_nothing_to_foresee() {
     let (mut game, id) = city_with("campus", Vec::new());
     assert!(!game.foresee_finished_build(0, id));

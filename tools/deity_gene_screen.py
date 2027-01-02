@@ -71,6 +71,8 @@ BUTTERFLY_MIN_ARMS = 3
 BUTTERFLY_STRONG_FLIP_COMP_Z = 1.0
 BUTTERFLY_STRONG_FLIP_METRIC_Z = 1.5
 BASELINE_BLOCK_DRIFT_Z = 2.5
+FOLDOVER_SPILLOVER_MIN_FACTORS = 4
+FOLDOVER_SPILLOVER_DIVERGED_THRESHOLD = 0.85
 
 
 @dataclass(frozen=True)
@@ -631,6 +633,23 @@ def build_families(tags: Sequence[str]) -> dict[str, tuple[str, ...]]:
             for tag in group:
                 families[tag] = group
     return families
+
+
+def group_candidate_families(candidates: Sequence[str]) -> list[list[str]]:
+    """Group candidate gene tags by version family so mutually exclusive siblings share one factor."""
+    fams = build_families(candidates)
+    grouped: list[list[str]] = []
+    seen_fams: set[tuple[str, ...]] = set()
+    for tag in candidates:
+        fam = fams.get(tag)
+        if fam is not None:
+            if fam in seen_fams:
+                continue
+            seen_fams.add(fam)
+            grouped.append([t for t in candidates if t in fam])
+        else:
+            grouped.append([tag])
+    return grouped
 
 
 def load_baseline_genome(path: Path | None = None) -> list[str]:
@@ -1459,6 +1478,34 @@ def _welch_z(xs: Sequence[float], ys: Sequence[float]) -> tuple[float, float, fl
     return mx, my, delta, z
 
 
+def summarize_paired_concordance(
+    common_seeds: Sequence[int],
+    on_map: dict[int, GameRecord],
+    off_map: dict[int, GameRecord],
+) -> dict[str, Any]:
+    """Summarize paired map divergence, active-pair efficiency, and discordant win sign test."""
+    n_pairs = len(common_seeds)
+    if n_pairs == 0:
+        raise ValueError("no overlapping seeds for paired concordance")
+    changed_pairs = sum(1 for s in common_seeds if _record_changed(on_map[s], off_map[s]))
+    active_share = changed_pairs / n_pairs
+    paired_efficiency_x = (1.0 / active_share) if changed_pairs > 0 else None
+    wins_gained = sum(1 for s in common_seeds if on_map[s].win and not off_map[s].win)
+    wins_lost = sum(1 for s in common_seeds if off_map[s].win and not on_map[s].win)
+    wins_tied = n_pairs - wins_gained - wins_lost
+    win_sign_p = _two_sided_sign_binom_p(max(wins_gained, wins_lost), wins_gained + wins_lost)
+    return {
+        "changed_pairs": changed_pairs,
+        "active_share": active_share,
+        "inert": changed_pairs == 0,
+        "paired_efficiency_x": paired_efficiency_x,
+        "wins_gained": wins_gained,
+        "wins_lost": wins_lost,
+        "wins_tied": wins_tied,
+        "win_sign_p": win_sign_p,
+    }
+
+
 def evaluate_paired_arm(
     profile: Profile,
     tag: str,
@@ -1479,7 +1526,7 @@ def evaluate_paired_arm(
 
     on_map = base_by_seed if baseline_was_on else arm_by_seed
     off_map = arm_by_seed if baseline_was_on else base_by_seed
-    changed_pairs = sum(1 for s in common_seeds if _record_changed(on_map[s], off_map[s]))
+    concordance = summarize_paired_concordance(common_seeds, on_map, off_map)
 
     deltas: dict[str, MetricDelta] = {}
     for idx, key in enumerate(ALL_METRIC_KEYS):
@@ -1499,7 +1546,7 @@ def evaluate_paired_arm(
         "baseline_default_on": baseline_was_on,
         "replaced_siblings": list(replaced_siblings),
         "pairs": len(common_seeds),
-        "changed_pairs": changed_pairs,
+        **concordance,
         "seed_first": common_seeds[0],
         "seed_last": common_seeds[-1],
         "arm_vs_base_composite_z": arm_vs_base_comp_z,
@@ -1595,6 +1642,13 @@ def evaluate_multi_block_arm(
                 "seed_last": ev["seed_last"],
                 "pairs": ev["pairs"],
                 "changed_pairs": ev["changed_pairs"],
+                "active_share": ev["active_share"],
+                "inert": ev["inert"],
+                "paired_efficiency_x": ev["paired_efficiency_x"],
+                "wins_gained": ev["wins_gained"],
+                "wins_lost": ev["wins_lost"],
+                "wins_tied": ev["wins_tied"],
+                "win_sign_p": ev["win_sign_p"],
                 "composite_z": ev["verdict"]["composite_z"],
                 "arm_vs_base_composite_z": ev["arm_vs_base_composite_z"],
                 "best_metric": ev["verdict"]["best_metric"],
@@ -2032,6 +2086,49 @@ def evaluate_paired_random_blocks(
     return results
 
 
+def diagnose_foldover_spillover(
+    tags: Sequence[str],
+    block_pairs: Sequence[tuple[set[str], list[GameRecord], set[str], list[GameRecord]]],
+    *,
+    min_factors: int = FOLDOVER_SPILLOVER_MIN_FACTORS,
+    diverged_threshold: float = FOLDOVER_SPILLOVER_DIVERGED_THRESHOLD,
+) -> dict[str, Any]:
+    """Measure paired-seed foldover map divergence and flag multi-gene butterfly spillover."""
+    grouped = group_candidate_families(tags)
+    n_factors = len(grouped)
+    total_pairs = 0
+    diverged_pairs = 0
+    for _genome_a, recs_a, _genome_b, recs_b in block_pairs:
+        map_a = {r.seed: r for r in recs_a}
+        map_b = {r.seed: r for r in recs_b}
+        for seed in sorted(set(map_a) & set(map_b)):
+            total_pairs += 1
+            if _record_changed(map_a[seed], map_b[seed]):
+                diverged_pairs += 1
+    diverged_share = (diverged_pairs / total_pairs) if total_pairs else 0.0
+    flagged = (n_factors >= min_factors) and (diverged_share >= diverged_threshold)
+    note = (
+        f"Co-toggled candidate genes ({n_factors} orthogonal factors) perturbed "
+        f"{diverged_pairs}/{total_pairs} ({100.0 * diverged_share:.1f}%) "
+        f"foldover map pairs, removing ON == OFF seed cancellation for sparse or late genes; "
+        f"confirm candidates or test inertness with `--mode paired --confirm-blocks 2`."
+        if flagged
+        else None
+    )
+    return {
+        "flagged": flagged,
+        "n_candidates": len(tags),
+        "n_factors": n_factors,
+        "min_factors": min_factors,
+        "diverged_threshold": diverged_threshold,
+        "foldover_pairs": total_pairs,
+        "foldover_diverged_pairs": diverged_pairs,
+        "foldover_diverged_share": diverged_share,
+        "recommended_followup": "--mode paired --confirm-blocks 2",
+        "note": note,
+    }
+
+
 def evaluate_random_screen(
     profile: Profile,
     header: dict[str, Any],
@@ -2262,6 +2359,15 @@ def _fmt_short_delta(delta: dict[str, Any]) -> str:
     return f"{delta['delta']:+.{prec}f}{spec.unit} (z={delta['z']:+.2f})"
 
 
+def _fmt_changed_cell(item: dict[str, Any]) -> str:
+    suffix = ", inert" if item.get("inert") else ""
+    return f"{item['changed_pairs']}/{item['pairs']} ({100.0 * item['active_share']:.1f}%{suffix})"
+
+
+def _fmt_win_sign_cell(item: dict[str, Any]) -> str:
+    return f"+{item['wins_gained']}/-{item['wins_lost']} (p={item['win_sign_p']:.4f})"
+
+
 def render_markdown(report: dict[str, Any]) -> str:
     """Render a Deity gene screen report as a GitHub-flavored Markdown document."""
     profile_name = report["profile"]
@@ -2371,6 +2477,14 @@ def render_markdown(report: dict[str, Any]) -> str:
             )
     if meta.get("design"):
         lines.append(f"- **Block design:** `{meta['design']}`")
+    fs = report.get("foldover_spillover")
+    if fs:
+        lines.append(
+            f"- **Foldover map divergence:** {fs['foldover_diverged_pairs']}/{fs['foldover_pairs']} "
+            f"({100.0 * fs['foldover_diverged_share']:.1f}%) paired block maps diverged"
+        )
+        if fs.get("flagged"):
+            lines.append(f"- ⚠ **Foldover butterfly-spillover diagnostic:** {fs['note']}")
     rho = report["summary"].get("spearman_rho_prince_vs_deity")
     if rho is not None:
         lines.append(
@@ -2385,17 +2499,26 @@ def render_markdown(report: dict[str, Any]) -> str:
     # The finish and Game Elo stand beside the verdict's own metrics and count toward none.
     shown = [*primary, *(k for k in ("finish_pp", "game_elo") if k not in primary)]
     has_blocks = any(item.get("block_confirmation") for item in report["results"])
+    has_concordance = any("changed_pairs" in item for item in report["results"])
     header_cols = [
         "Deity Rank",
         "Gene",
         "Prince Rank / Default / Diff",
+        *(("Changed", "Wins +/− (sign p)") if has_concordance else ()),
         *(METRICS[k].label for k in shown),
         "Comp z",
         *(("Block Comp z", "Blocks") if has_blocks else ()),
         "Prince vs Deity",
     ]
     lines.append("| " + " | ".join(header_cols) + " |")
-    align_cols = ["---:", "---", "---", *("---:" for _ in shown), "---:"]
+    align_cols = [
+        "---:",
+        "---",
+        "---",
+        *(("---:", "---:") if has_concordance else ()),
+        *("---:" for _ in shown),
+        "---:",
+    ]
     if has_blocks:
         align_cols.extend(["---", "---"])
     align_cols.append("---")
@@ -2417,6 +2540,7 @@ def render_markdown(report: dict[str, Any]) -> str:
             str(v.get("deity_rank", "—")),
             tag_cell,
             p_cell,
+            *((_fmt_changed_cell(item), _fmt_win_sign_cell(item)) if has_concordance else ()),
             *(_fmt_short_delta(item["metrics"][k]) for k in shown),
             f"{v['composite_z']:+.2f}",
         ]
@@ -2456,6 +2580,19 @@ def render_markdown(report: dict[str, Any]) -> str:
             note = f" — replaces default-on sibling(s): {', '.join(item['replaced_siblings'])}"
         lines.append(f"### `{item['tag']}` ({v['deity_signal']} · {v['prince_vs_deity']}){note}")
         lines.append("")
+        if "changed_pairs" in item:
+            eff = (
+                f"{item['paired_efficiency_x']:.2f}x paired efficiency"
+                if item.get("paired_efficiency_x") is not None
+                else "inert on baseline genome"
+            )
+            lines.append(
+                f"- **Paired concordance:** {item['changed_pairs']}/{item['pairs']} maps changed "
+                f"({100.0 * item['active_share']:.1f}% active, {eff}) · "
+                f"wins +{item['wins_gained']} / -{item['wins_lost']} "
+                f"({item['wins_tied']} tied, two-sided sign-test p={item['win_sign_p']:.4f})"
+            )
+            lines.append("")
         bc = item.get("block_confirmation")
         if bc:
             lines.append(
@@ -2468,18 +2605,20 @@ def render_markdown(report: dict[str, Any]) -> str:
                 "Block",
                 "Seeds",
                 "Changed",
+                "Wins +/−",
                 "Comp z",
                 "arm−base z",
                 *(METRICS[k].label for k in primary),
                 "Signal",
             ]
             lines.append("| " + " | ".join(b_headers) + " |")
-            lines.append("|---:|---|---:|---:|---:|" + "---:|" * len(primary) + "---|")
+            lines.append("|---:|---|---:|---:|---:|---:|" + "---:|" * len(primary) + "---|")
             for b in bc["blocks"]:
                 b_cells = [
                     str(b["block"]),
                     f"`{b['seed_first']}..{b['seed_last']}`",
-                    f"{b['changed_pairs']}/{b['pairs']}",
+                    f"{b['changed_pairs']}/{b['pairs']} ({100.0 * b['active_share']:.1f}%)",
+                    f"+{b['wins_gained']}/-{b['wins_lost']}",
                     f"{b['composite_z']:+.2f}",
                     f"{b['arm_vs_base_composite_z']:+.2f}",
                     *(
@@ -3008,17 +3147,7 @@ def run_screen(args: argparse.Namespace) -> dict[str, Any]:
                 raise SystemExit(f"unknown screenable gene tag(s): {', '.join(unknown)}")
             blocks = max(1, min(args.blocks, args.games))
             # Respect family mutual exclusion per block factor: group by family.
-            grouped_candidates: list[list[str]] = []
-            seen_fams: set[tuple[str, ...]] = set()
-            for tag in candidates:
-                fam = families.get(tag)
-                if fam is not None:
-                    if fam in seen_fams:
-                        continue
-                    seen_fams.add(fam)
-                    grouped_candidates.append([t for t in candidates if t in fam])
-                else:
-                    grouped_candidates.append([tag])
+            grouped_candidates = group_candidate_families(candidates)
             design_matrix, design_name = foldover_design_matrix(
                 blocks, len(grouped_candidates), args.start_seed
             )
@@ -3167,6 +3296,7 @@ def analyze_manifest(
     baseline_summary: dict[str, Any] | None = None
     block_baselines: list[dict[str, Any]] = []
     butterfly_bias: dict[str, Any] | None = None
+    foldover_spillover: dict[str, Any] | None = None
     block_seeds: list[int] = []
     results: list[dict[str, Any]] = []
 
@@ -3227,6 +3357,7 @@ def analyze_manifest(
             bootstrap_samples=bootstrap_samples,
             bootstrap_seed=bootstrap_seed,
         )
+        foldover_spillover = diagnose_foldover_spillover(manifest["genes"], block_pairs)
     elif mode == "random":
         hdr, recs = extract_game_records(Path(manifest["random_jsonl"]))
         build_info = hdr.get("build")
@@ -3279,6 +3410,8 @@ def analyze_manifest(
         report["block_baselines"] = block_baselines
     if butterfly_bias is not None:
         report["butterfly_bias"] = butterfly_bias
+    if foldover_spillover is not None:
+        report["foldover_spillover"] = foldover_spillover
     if prod_cal is not None:
         report["production_calibration"] = prod_cal
     return report

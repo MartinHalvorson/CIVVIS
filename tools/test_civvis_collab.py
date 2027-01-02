@@ -2364,7 +2364,7 @@ class FreshnessLockLivenessTests(unittest.TestCase):
         certainly existed and certainly does not now — an arbitrary large
         integer could belong to a live process on a busy machine.
         """
-        child = subprocess.Popen(("true",))
+        child = subprocess.Popen((sys.executable, "-c", ""))
         child.wait()
         return child.pid
 
@@ -2383,6 +2383,17 @@ class FreshnessLockLivenessTests(unittest.TestCase):
             self.assertFalse(collab.lock_holder_is_gone(path))
             with collab.FreshnessLock(root) as acquired:
                 self.assertFalse(acquired)
+
+    @unittest.skipUnless(os.name == "nt", "Windows has no signal 0")
+    def test_windows_asks_for_the_process_and_sends_no_ctrl_c(self):
+        child = subprocess.Popen((sys.executable, "-c", "input()"), stdin=subprocess.PIPE)
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+                collab.os, "kill", side_effect=AssertionError("a console Ctrl-C")):
+            path = self.lock_written_by(self.repo(Path(temporary)), child.pid)
+            self.assertFalse(collab.lock_holder_is_gone(path))
+            child.communicate(b"\n")
+            # `child` still holds the handle, so its PID cannot be given away.
+            self.assertTrue(collab.lock_holder_is_gone(path))
 
     def test_an_unreadable_lock_is_assumed_live(self):
         """The file is created O_EXCL and written after, so an empty or
