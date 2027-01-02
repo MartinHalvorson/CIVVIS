@@ -33783,21 +33783,22 @@ end;
 -- fight on the screen only once that is over. With nine rivals on turns 146 to 149
 -- units waited 0.1 to 1.5 s for a plot that had long been empty.
 --
--- So it goes out behind the walk of the unit ahead, in the order of the column. The wait
+-- So it goes out behind the walk of the unit ahead, in the order of the column, with the
+-- batch or when that one's turn comes in the queue (`drain`). The wait
 -- stays (`departure_wait`): a walk that was not carried out is asked for again as before.
 CivvisQueue.followAtOnce = function(pid, turn)
 	if cfg.SoloEmbedded ~= true or not CivvisFrames.activeRival(pid) then return; end
-	local q, more, asked = CivvisQueue, true, {};
+	local q, more = CivvisQueue, true;
 	while more do
 		more = false;
 		for _, subject in ipairs(q.order) do
 			local entry = q.pending[subject];
-			local wait = entry and entry.next == 1 and not asked[subject] and entry.departure_wait;
+			local wait = entry and entry.next == 1 and entry.followed == nil and entry.departure_wait;
 			local behind = wait and wait.move and wait.verb == nil;
 			for _, id in ipairs(behind and wait.peers or {}) do behind = behind and q.departing[id] == true; end
 			local unit = behind and liveUnit(pid, subject);
 			if unit then
-				asked[subject] = true;
+				entry.followed = false; -- asked for once
 				-- A walk that is longer than its turn goes out cut to what it can do, as ever.
 				-- `CanStartOperation` is not asked: it still sees the unit ahead on the plot.
 				if plotDistance(unit:GetX(), unit:GetY(), wait.x, wait.y) <= unit:GetMovesRemaining()
@@ -35610,9 +35611,9 @@ CivvisQueue.drain = function(player, pid, turn)
 						local behind = entry.rows[entry.next];
 						entry.settle_passes = behind and behind.verb == "FORTIFY" and 1 or 0;
 						if not behind then q.pending[subject] = nil; end
-					elseif spent or still or entry.wait >= grace then
+					elseif still or entry.wait >= grace then
 						-- It was not carried out, or not to its end: it waits as below.
-						entry.followed, q.departing[subject] = nil, nil;
+						entry.followed, q.departing[subject] = false, nil;
 					end
 				elseif ready and entry.departure_wait ~= nil and entry.departure_wait.move then
 					-- See `moveDepartureWait`: the plot ahead, not this unit's own,
@@ -35917,6 +35918,7 @@ CivvisQueue.drain = function(player, pid, turn)
 			end
 		end
 	end
+	if ran > 0 then CivvisK.guard(function() q.followAtOnce(pid, turn); end); end
 	if q.count + q.watching <= 0 then
 		q.pending = {}; q.order = {};
 		-- A turn that only watched walks land has nothing to report.

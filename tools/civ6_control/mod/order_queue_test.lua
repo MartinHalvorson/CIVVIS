@@ -3026,13 +3026,26 @@ do
 				applyOrders(player, PID, 7, {lead(), follow()})
 				check("three are not", ops(BEHIND), "")
 
-				-- It ran out of movement on the way: nobody waits for the rest of it.
+				-- It ran out of movement on the way. The map can be behind, so that says
+				-- nothing until all is done. Then nobody waits for the rest of it.
 				start(lead(), follow())
-				host.arrive(AHEAD)
-				host.units[BEHIND].moves = 0
+				host.arrive(AHEAD); host.units[BEHIND].moves = 0
+				for _ = 1, 4 do queue.drain(player, PID, 7) end
+				check("a unit shown without movement can still arrive", queue.pending[BEHIND] ~= nil, true)
+				done = true
 				for _ = 1, 2 do queue.drain(player, PID, 7) end
-				check("a unit without movement is not waited for", queue.pending[BEHIND], nil)
-				check("nor asked again", ops(BEHIND), walk)
+				check("but not once all is done", queue.pending[BEHIND], nil)
+				check("nor is it asked again", ops(BEHIND), walk)
+
+				-- The one ahead leaves its formation first, so its walk is in the queue.
+				local can = UnitManager.CanStartCommand
+				UnitManager.CanStartCommand = function() return true end
+				start(row(AHEAD, "EXIT_FORMATION"), lead(), follow())
+				check("the one ahead walks when its turn comes", ops(AHEAD), walk)
+				check("and the second right behind it", ops(BEHIND), walk)
+				queue.drain(player, PID, 7)
+				check("once", ops(BEHIND), walk)
+				UnitManager.CanStartCommand = can
 
 				-- The second of three was not taken up. The third waits for it once more.
 				start(lead(), follow(), last(), row(LAST, "RANGE_ATTACK", 7, 5))
