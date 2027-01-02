@@ -31,9 +31,11 @@ others, and the game's setup, held equal.
 ## What a screen is
 
 - **Up to four genes per screen, one arm of each per game.**
-  `~/.civvis-live-screen-gene` holds one line of registry tags with commas
-  between them (or the policy file's `CIVVIS_SCREEN_GENE=` line). The
-  supervisor reads it at the no-game batch boundary, exactly as it reads the
+  `deploy/live-screen-slot.txt` holds the versioned default: one line of
+  registry tags with commas between them. A non-empty local
+  `.civvis-live-screen-gene` file in the host's home directory (or the policy
+  file's `CIVVIS_SCREEN_GENE=` line) overrides it for that host. The supervisor
+  reads the slot at the no-game batch boundary, in the same order as the
   force-on file, and passes `--screen-gene <tag,tag>` to
   `civ6_civvis_climb.py`. Every game counts for every gene in it, so four
   genes learn four times as much from the same games.
@@ -72,7 +74,11 @@ others, and the game's setup, held equal.
     rm ~/.civvis-live-screen-gene                                   # stop
 
 No newline is needed; a trailing one is stripped as the force-on file's is,
-but any OTHER whitespace drops the screen for that batch. A tag that is also
+but any OTHER whitespace drops the screen for that batch. When neither
+`CIVVIS_SCREEN_GENE` nor a non-empty local `.civvis-live-screen-gene` override
+is present, the supervisor, `live_screen.py`, and `live_status.py` fall back to
+`deploy/live-screen-slot.txt` (`screen_source=repo:deploy/live-screen-slot.txt`).
+A tag that is also
 in this batch's `--with`/`--without`, that the registry does not know, or that
 has no live arm (a production gene) loses its place and the others are still
 dealt. Unlike the force-on file, a bad screen never refuses the batch: an

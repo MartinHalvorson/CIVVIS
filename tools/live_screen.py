@@ -14,8 +14,10 @@ up to `MAX_RULES`, each dealt on or off by its own hash of the game's tag
     python3 tools/live_screen.py read a b --since 2026-12-11    # these rules only
     python3 tools/live_screen.py power --since 2026-12-01       # games the grade needs against wins
 
-THE SLOT. `~/.civvis-live-screen-gene` holds the tags on one line, separated by
-commas (`docs/LIVE_SCREEN.md`). `deal` decides which of them a game can carry.
+THE SLOT. `deploy/live-screen-slot.txt` holds the versioned default tags on one
+line, separated by commas (`docs/LIVE_SCREEN.md`); a non-empty local
+`.civvis-live-screen-gene` file in the host's home directory overrides it.
+`deal` decides which of them a game can carry.
 Two rules that touch the same decision are never dealt together: with both on,
 neither one's effect is its own. `deploy/live-screen-rules.txt` names the
 decision of every rule that may share a game.
@@ -61,6 +63,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 REPO = Path(__file__).resolve().parent.parent
 MENU = REPO / "deploy" / "live-screen-rules.txt"
 SLOT = Path.home() / ".civvis-live-screen-gene"
+REPO_SLOT = REPO / "deploy" / "live-screen-slot.txt"
 LOCAL_FORCE = Path.home() / ".civvis-live-force-on"
 REPO_FORCE = REPO / "deploy" / "live-force-on.txt"
 
@@ -159,6 +162,7 @@ def host_slot(
     environ=None,
     *,
     slot_path: Path | None = None,
+    repo_slot_path: Path | None = None,
     local_force_path: Path | None = None,
     repo_force_path: Path | None = None,
 ) -> tuple[list[str], list[str], str | None]:
@@ -167,6 +171,11 @@ def host_slot(
     `resolve_screen_gene` in `tools/ops/civvis-game-supervisor.sh`."""
     environ = os.environ if environ is None else environ
     slot_file = SLOT if slot_path is None else Path(slot_path).expanduser()
+    repo_slot = (
+        Path(repo_slot_path)
+        if repo_slot_path is not None
+        else (REPO_SLOT if slot_path is None else None)
+    )
     local_force = LOCAL_FORCE if local_force_path is None else Path(local_force_path).expanduser()
     repo_force = REPO_FORCE if repo_force_path is None else Path(repo_force_path).expanduser()
     text = slot_file.read_text(encoding="utf-8").rstrip("\n") if slot_file.is_file() else ""
@@ -177,7 +186,13 @@ def host_slot(
     elif text and named and text != named:
         trouble = f"{slot_file} and CIVVIS_SCREEN_GENE name different rules"
     elif not text and not named:
-        trouble = f"{slot_file} names no rule"
+        repo_text = repo_slot.read_text(encoding="utf-8").rstrip("\n") if repo_slot is not None and repo_slot.is_file() else ""
+        if re.search(r"\s", repo_text):
+            trouble = f"{repo_slot} holds a space or a second line; the slot is one line of tags with commas between"
+        elif repo_text:
+            text = repo_text
+        else:
+            trouble = f"{slot_file} names no rule"
     text = "" if trouble else text or named
     forced = environ.get("CIVVIS_WITH", "")
     for path in (Path(environ["CIVVIS_WITH_FILE"]) if environ.get("CIVVIS_WITH_FILE") else None,
@@ -522,6 +537,7 @@ def _ranking_diff_map(repo: Path) -> dict[str, float]:
 def health(
     *,
     slot_path: Path | None = None,
+    repo_slot_path: Path | None = None,
     local_force_path: Path | None = None,
     repo_force_path: Path | None = None,
     menu_path: Path | None = None,
@@ -540,11 +556,23 @@ def health(
     """Deterministic, read-only health & queue-depth diagnostics for the live screen slot."""
     env_map = os.environ if environ is None else environ
     resolved_slot = SLOT if slot_path is None else Path(slot_path).expanduser()
+    resolved_repo_slot = (
+        Path(repo_slot_path)
+        if repo_slot_path is not None
+        else (REPO_SLOT if slot_path is None else None)
+    )
     slot_tags, forced_tags, trouble = host_slot(
         env_map,
-        slot_path=resolved_slot,
+        slot_path=slot_path,
+        repo_slot_path=repo_slot_path,
         local_force_path=local_force_path,
         repo_force_path=repo_force_path,
+    )
+    local_text = resolved_slot.read_text(encoding="utf-8").rstrip("\n") if resolved_slot.is_file() else ""
+    effective_slot = (
+        resolved_repo_slot
+        if (resolved_repo_slot is not None and not local_text and not env_map.get("CIVVIS_SCREEN_GENE") and resolved_repo_slot.is_file())
+        else resolved_slot
     )
     withheld_tags = split(env_map.get("CIVVIS_WITHOUT", ""))
     rules_map = menu(MENU if menu_path is None else Path(menu_path)) if rules is None else rules
@@ -643,7 +671,7 @@ def health(
         "status": status,
         "exit_code": 1 if unhealthy else 0,
         "slot": {
-            "path": str(resolved_slot),
+            "path": str(effective_slot),
             "tags": slot_tags,
             "dealt": dealt,
             "idle": idle,
@@ -842,6 +870,7 @@ def _inspect_hold_reason(hold_path: Path | None, *, now: float | None = None) ->
 def inline_health_summary(
     *,
     slot_path: Path | None = None,
+    repo_slot_path: Path | None = None,
     local_force_path: Path | None = None,
     repo_force_path: Path | None = None,
     menu_path: Path | None = None,
@@ -863,6 +892,7 @@ def inline_health_summary(
     env_map = os.environ if environ is None else environ
     report = health(
         slot_path=slot_path,
+        repo_slot_path=repo_slot_path,
         local_force_path=local_force_path,
         repo_force_path=repo_force_path,
         menu_path=menu_path,
@@ -891,6 +921,7 @@ def inline_health_summary(
     _, forced_tags, _ = host_slot(
         env_map,
         slot_path=slot_path,
+        repo_slot_path=repo_slot_path,
         local_force_path=local_force_path,
         repo_force_path=repo_force_path,
     )
