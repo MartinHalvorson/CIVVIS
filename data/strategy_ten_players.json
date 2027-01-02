@@ -3,15 +3,15 @@
   "table": "Series 5's: Large Pangaea, Online, the league's rules, five CIVVIS seats on Prince and five of RHAI's on Emperor, no Diplomatic Victory",
   "games": 960,
   "civvis_won": 456,
-  "note": "JackOfAllTrades and ForwardSettle play one plan and share its record.",
+  "note": "JackOfAllTrades and ForwardSettle play one plan and share its record. SiegeTheDay was measured again on 2027-01-02, on 360 other maps, after #13723 kept it in conquest to the last turn: 2 games won of 360, where the plan that turned to Science won 18 of the same 360.",
   "strategies": {
     "jack": {
       "played": 960,
       "won": 44
     },
     "siege": {
-      "played": 720,
-      "won": 30
+      "played": 360,
+      "won": 2
     },
     "moonshot": {
       "played": 720,
