@@ -127,6 +127,56 @@ draws(20); solo.allDone(); check(sent[#sent][3].Turn, 91, "the next turn asks fo
 ExposedMembers.CivvisSoloOpen.done = sent[#sent][3].Id
 solo.allDone(); draws(10); check(solo.allDone(), true, "and hears")
 
+-- The turn opens as soon as the units have their moves back, and a unit that stays short
+-- holds it as long as it always did. The agent's part is run as it stands there.
+local function opening(embedded)
+	game(embedded)
+	local file = assert(io.open(here .. "/CivvisControlAgent.lua")); local source = file:read("*a"); file:close()
+	local part = assert(source:match("\n(CivvisBoard%.MOVES_RESTORED_PATIENCE = .-\nend)\n\n%-%- ★★ DOES THE HOST MAKE"))
+	local units, turn, said = {}, 90, {}
+	local function unit(left, max) return { left = left, GetMovesRemaining = function(self) return self.left end, GetMaxMoves = function() return max end } end
+	for i = 1, 3 do units[i] = unit(0, i + 1) end
+	local player = { GetUnits = function() return { Members = function() return ipairs(units) end } end }
+	Game = { GetCurrentGameTurn = function() return turn end }
+	CivvisBoard = {}
+	setfenv(assert(loadstring(part)), setmetatable({ emit = function(kind, what) said[#said + 1] = (what.gave_up and "gave up " or kind .. " ") .. what.ticks end,
+		try = function(f, other) local ok, got = pcall(f); if ok then return got end return other end,
+		eachUnit = function(who, f) for _, u in who:GetUnits():Members() do f(u) end end }, { __index = _G }))()
+	local it = { units = units, said = said, looks = 0, back = function() for i, u in ipairs(units) do u.left = i + 1 end end, next = function() turn = turn + 1 end }
+	-- What the agent's tick does before it opens the turn.
+	function it.tick() it.looks = it.looks + 1; return not CivvisBoard.movementNotYetRestored(player, turn) end
+	-- Draws until the turn is open, at most `most`.
+	function it.wait(most) for n = 1, most do if draw() and it.tick() then return n end end end
+	return it
+end
+local seat = opening(true)
+check(seat.tick(), false, "all units are short as the turn begins")
+check(draw(), nil, "they still are"); check(draw(), nil, "and the seat is not woken")
+seat.back()
+check(draw(), "between", "their moves are back: the turn opens with the next draw")
+check(seat.tick(), true, "at once"); check(seat.said[1], "moves_restored 1", "after one tick")
+check(draw(), nil, "no more looks"); check(draw(), "tick", "and the ticks keep their pace")
+seat.next(); seat.back()
+check(seat.tick(), true, "a turn that begins with all moves opens by itself"); check(draws(4), nil, "without another look")
+draw(); seat.next(); seat.units[2].left = 1
+check(seat.tick(), false, "one unit is short"); seat.looks = 0
+check(seat.wait(100), 60, "a unit that stays short holds the turn for twelve more ticks")
+check(seat.looks, 12, "and not one look is counted twice"); check(seat.said[#seat.said], "gave up 13", "as ever")
+seat.next(); seat.units[2].left = 1; seat.tick(); seat.next(); seat.back()
+check(draws(4), nil, "a look of an earlier turn opens nothing")
+seat.tick(); draw(); seat.next(); seat.units[2].left = 1; seat.tick()
+seat.units[2].GetMovesRemaining = nil
+check(draws(4), nil, "a unit that cannot be read leaves it to the ticks")
+seat = opening(true)
+seat.tick(); draws(4); seat.back()
+check(draw(), "tick", "the moves come back with a tick"); check(seat.tick(), true, "which opens the turn")
+check(draws(4), nil, "and nothing is left to look for")
+draw(); seat.next(); for _, u in ipairs(seat.units) do u.left = 0 end; seat.tick(); seat.back()
+check(draw(), "between", "the seat is woken"); check(draws(3), nil, "once, should the agent have other work first")
+seat = opening(nil)
+seat.tick(); seat.back()
+check(seat.wait(9), 5, "the desktop app's rivals open at their fifth peek")
+
 -- The game's side: only the seat whose turn it is, and only this turn.
 do
 	local hooks = {}
