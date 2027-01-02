@@ -4,8 +4,8 @@
 city claim a Theater Square only while the empire has fewer of them than Campuses, until
 two Campuses stand in four cities. It was written in December because Culture seats fell
 five to ten technologies behind. `culture-theaters-lead-the-campuses` takes that balance
-away for a seat that plays the planning rules. It is **off by default**: this note records
-why it exists and what would have to hold before a list names it.
+away for a seat that plays the planning rules. It is off by default, and since 2027-01-02
+the live Culture list (`deploy/lane-force-on/culture.txt`) names it. This note records why.
 
 ## What the rule does
 
@@ -20,8 +20,8 @@ code is `AdvancedAi::theaters_go_ahead` in `src/ai/advanced/culture_theater_firs
 
 ## What was measured
 
-Every number below was played with a trial switch that did the same thing, on the same
-maps and the same deal as its control. None is a game of the built rule yet.
+Every number in this section was played with a trial switch that did the same thing, on
+the same maps and the same deal as its control. The built rule's own games follow below.
 
 | Bench | Maps | Control wins | Without the balance | Gained / lost, map by map |
 |---|---:|---:|---:|---|
@@ -69,14 +69,30 @@ turn 190: where both arms lost at Emperor and Immortal, the seat ended no nearer
   lands. A lever worth 1.2 times the visitors does not reach that. This rule is not an
   answer to RHAI.
 
-## Before a list names it
+## The test of the built rule
 
-The built rule plays 300 new maps at Prince and 300 at King (seeds from 1150002000, which
-no earlier round used) against a control on the same commit. The mark, written before
-those games: over both levels more maps gained than lost with a sign test under 0.05, and
-neither level worse than its control. Only then does it go into
-`deploy/lane-force-on/culture.txt`.
+The built rule played 300 new maps at Prince and 300 at King (seeds from 1150002000, which
+no earlier round used): the live Culture list with the rule against the same list without
+it, on one commit. The mark, written before those games: over both levels more maps gained
+than lost with a sign test under 0.05, and neither level worse than its control.
+
+| Level | Control wins | With the rule | Gained / lost | Culture win, median turn |
+|---|---:|---:|---|---|
+| Prince | 125 | 163 | 62 / 24, sign test 0.00005 | 173 for 178 |
+| King | 98 | 111 | 50 / 37, sign test 0.20 | 177 for 180 |
+| Both | 223 | 274 | 112 / 61, sign test 0.0001 | |
+
+**The mark passes**, and the rule is named in `deploy/lane-force-on/culture.txt`. With the
+trial switch's games on other maps (+7.0 and +6.0 points) it is worth about 8 points of
+300 at this bench's Prince and King. Where both arms lost, the seat ended no nearer its
+race (1.02 and 0.97 times the control's share): the rule wins the close games and does not
+bring the far ones nearer.
 
 A middle version, in which only the first three or five Theater Squares go ahead of the
-Campuses, is being played as a trial at the rated table. If it keeps the visitors and
-gives back the technologies, the rule takes that shape before the test above.
+Campuses, was played as a trial at the rated table: 108 and 115 wins of 300 where no
+balance at all gives 114, with fewer visitors at turn 150 (72 and 76 for 81). The rule
+keeps its plain form.
+
+## The check against RHAI
+
+PENDING
