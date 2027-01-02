@@ -62,7 +62,10 @@ fn the_next_board_shows_whether_the_citizen_sits_there() {
     let verdict = |after| verify(&order, &state(0, 1), &after);
     assert!(matches!(verdict(state(0, 2)), Verdict::Verified));
     assert!(matches!(verdict(state(0, 1)), Verdict::Failed(_)));
+    let mut unread = state(0, 1);
+    unread.cities[0].specialists = None;
+    assert!(matches!(verdict(unread), Verdict::Unverifiable));
     let mut lost = state(0, 1);
     lost.cities.clear();
-    assert!(matches!(verdict(lost), Verdict::Unverifiable));
+    assert!(matches!(verdict(lost), Verdict::Failed(_)));
 }

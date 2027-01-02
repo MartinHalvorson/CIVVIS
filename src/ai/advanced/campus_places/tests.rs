@@ -73,10 +73,10 @@ fn a_hungry_city_gives_one_back() {
     let (mut game, cid) = campus_city(6, 3);
     let ai = AdvancedAi::new();
     let seats = asked(&ai, &mut game);
-    // A drought: the land feeds nobody.
+    // Plains now, which feed one citizen and not two.
     for pos in game.cities[&cid].owned_tiles.clone() {
         let tile = game.map.tiles.get_mut(&pos).unwrap();
-        (tile.terrain, tile.hills) = (crate::name!("desert"), false);
+        (tile.terrain, tile.hills) = (crate::name!("plains"), false);
     }
     game.board_written();
     assert_eq!(asked(&ai, &mut game), seats - 1);

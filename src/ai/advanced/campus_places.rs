@@ -91,7 +91,7 @@ impl AdvancedAi {
             }))
             .map(|yields| (worth(&yields, growing), yields.food))
             .collect();
-        given.sort_by(|a, b| a.0.total_cmp(&b.0));
+        given.sort_by_shared(|a, b| a.0.total_cmp(&b.0));
         for (value, food) in given {
             if seats >= places || value >= worth(pays, growing) {
                 break;

@@ -55,15 +55,15 @@ pub(super) fn verify(
     before: &StateSnapshot,
     after: &StateSnapshot,
 ) -> Verdict {
-    let city = |state: &StateSnapshot| {
-        let mut cities = state.cities.iter();
-        let city = cities.find(|city| Some(city.id) == order.subject)?;
-        city.specialists.as_ref()?;
-        Some(seated(city, order.verb.as_deref()?))
+    let jobs = |state: &StateSnapshot| {
+        let city = state.cities.iter().find(|c| Some(c.id) == order.subject)?;
+        let seats = seated(city, order.verb.as_deref()?);
+        Some(city.specialists.as_ref().map(|_| seats))
     };
-    match (city(before), city(after)) {
-        (Some(was), Some(is)) if is > was => Verdict::Verified,
-        (Some(_), Some(_)) => Verdict::Failed("citizen_not_seated".to_owned()),
+    match (jobs(before).flatten(), jobs(after)) {
+        (_, None) => Verdict::Failed("city_gone".to_owned()),
+        (Some(was), Some(Some(is))) if is > was => Verdict::Verified,
+        (Some(_), Some(Some(_))) => Verdict::Failed("citizen_not_seated".to_owned()),
         _ => Verdict::Unverifiable,
     }
 }
