@@ -154,6 +154,7 @@ impl PolicyRulesTable {
 
 mod bastions;
 mod deck;
+mod earned_seats;
 #[cfg(test)]
 mod fire_is_born_tests;
 mod governor_placement;

@@ -982,6 +982,10 @@ impl AdvancedAi {
         /// Technology or Civic at its boost line when its boost is visibly
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
+        /// Opt-in gene `plan-cards-earn-their-seats`: in a league game a seated card of
+        /// the plan gives way to one that measures clearly better; see
+        /// `advanced/policies/earned_seats.rs`.
+        plan_cards_earn_their_seats => enable_plan_cards_earn_their_seats, disable_plan_cards_earn_their_seats;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `serfdom-builder-wave`: cross-lane `Feudalism` civic
         /// chain, free-window `Serfdom` / `Public Works` slotting for
