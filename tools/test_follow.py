@@ -174,6 +174,27 @@ class FollowTest(unittest.TestCase):
                 follow.read_events(run_dir)
                 self.assertEqual(follow.rivals_mod(run_dir), label)
 
+    def test_a_frame_says_when_a_person_plays_the_seat(self):
+        """Whoever plays sees no other civilization's view (operator, 2027-01-01).
+        The live decider's own seat record says `is_human` too."""
+        self.assertEqual(json.loads(follow.mirror_frame_body({}, person=True)),
+                         {"game": {}, "mirror_player": 0, "mirror_person": True})
+        for record, person in (({"is_human": True, "person_board": True}, True),
+                               ({"is_human": True}, False)):
+            with self.subTest(record), tempfile.TemporaryDirectory() as run_dir:
+                self.assertFalse(follow.person_plays(run_dir), "nothing read yet")
+                with open(os.path.join(run_dir, "events.jsonl"), "w", encoding="utf-8") as handle:
+                    handle.write(json.dumps({"kind": "seat", "players": 6, **record}) + "\n")
+                lines = follow.read_events(run_dir)[0]
+                self.assertIs(follow.person_plays(run_dir), person)
+                # The first picture says so too, before the next turn does.
+                with mock.patch.object(follow, "saved_game", return_value={}), \
+                     mock.patch.object(follow, "http_post", return_value="{}") as post:
+                    follow.name_the_first_picture(run_dir, lines)
+                self.assertEqual(post.called, person)
+                if person:
+                    self.assertIs(json.loads(post.call_args.args[2])["mirror_person"], True)
+
     def test_a_hot_seat_table_names_its_other_civvis_seats_and_the_rivals_release(self):
         """Series 5 Game 9, 2026-12-30: five CIVVIS seats and five on RHAI
         v5.227, and the page called all nine others RHAI v5.222."""

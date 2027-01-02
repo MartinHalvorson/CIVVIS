@@ -335,6 +335,58 @@ fn mirrored_rivals_keep_their_assigned_names_without_changing_the_game_or_odds()
     );
 }
 
+/// Operator, 2027-01-01: "in civvis single player mode while I am playing civ i
+/// should not be able to watch as the other civs".
+#[test]
+fn whoever_is_playing_watches_no_other_civilization() {
+    let refused = |session: &mut Session| {
+        for player in [json!(1), Value::Null] {
+            let before = session.state();
+            let answer = view(session, &json!({"player": player}));
+            assert!(answer["error"].as_str().unwrap().contains("playing"));
+            assert_eq!(session.state(), before);
+        }
+        // Their own view is the one on screen: asking for it gives nothing up.
+        let before = session.state();
+        assert!(view(session, &json!({"player": 0}))["error"].is_null());
+        assert_eq!(session.state(), before);
+    };
+    let allowed = |session: &mut Session| {
+        assert_ne!(session.state()["own_seat_only"], true);
+        let seen = view(session, &json!({"player": 1}));
+        assert!(seen["error"].is_null());
+        assert_eq!(seen["view_player"], 1);
+    };
+
+    // A game played here, until it is over or the seat has fallen.
+    let playing = || Session::new(params());
+    let mut session = playing();
+    assert_eq!(session.state()["own_seat_only"], true);
+    refused(&mut session);
+    assert!(!session.params.spectate, "the game is still the player's");
+    session.game.winner = Some(1);
+    allowed(&mut session);
+    let mut fallen = playing();
+    fallen.game.players[0].alive = false;
+    allowed(&mut fallen);
+
+    // A game of Civilization VI, shown beside it: a person's seat is held to
+    // its own view, and a decider's is not.
+    let mut mirror = playing();
+    let game = serde_json::to_value(&mirror.game).unwrap();
+    let frame = json!({"game": game, "mirror_player": 0, "mirror_person": true});
+    load_uploaded(&mut mirror, &frame).unwrap();
+    assert_eq!(mirror.state()["own_seat_only"], true);
+    refused(&mut mirror);
+    load_uploaded(&mut mirror, &json!({"game": game, "mirror_player": 0})).unwrap();
+    allowed(&mut mirror);
+
+    // A world nobody plays is watched from anywhere.
+    let mut setup = params();
+    setup.spectate = true;
+    allowed(&mut Session::new(setup));
+}
+
 #[test]
 fn invalid_mirror_seat_keeps_the_previous_frame() {
     let mut session = Session::new(params());
