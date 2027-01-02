@@ -23,6 +23,10 @@ that save in another clean profile. Only reuse trusted local openings.
 `pace` splits a rival's turn into thinking and waiting (workshop_game.py).
 Civ VI's clock runs three times as fast here as in a person's game, and what
 waits for that clock ends sooner: use --clock 1 to see what a person sees.
+The lab also hides every march and battle with Quick Movement and Quick
+Combat. --animations shows them at --clock 1, and plays the rivals' normally,
+three times as fast, or skipped, whatever the save says. To compare them, run
+it once with each on the same --opening.
 The reported wall times are sampled at the lab's half-second interval.
 Game CPU time includes rendering, the host and all players. An identical
 opening does not guarantee identical later boards.
@@ -358,6 +362,34 @@ def trace_controller(script: Path, *, hide_hud: bool = False) -> None:
     script.write_bytes((prefix + MIXER_TRACE).encode() + data.replace(update, b"traceUpdate(function(dt)"))
 
 
+def set_animations(script: Path, mode: str) -> None:
+    """Choose the setting in a disposable copy: a saved opening has its own."""
+    data, choice = script.read_bytes(), b"hurry.choose(got and value);"
+    # A build from before the setting plays them normally.
+    if data.count(choice) == 1:
+        script.write_bytes(data.replace(choice, f'hurry.choose("{mode}");'.encode()))
+    elif mode != "normal":
+        raise ValueError("this build has no setting for opponent animations")
+
+
+ANIMATIONS = re.compile(r"CIVVIS_SOLO animations seconds=([\d.]+) shown=([\d.]+) works=(true|false)\s*")
+
+
+def animation_report(records: Path, mode: str) -> dict:
+    """Whether Civ VI's clock ran faster, as the mod measured it against a real one."""
+    with records.open(encoding="utf-8-sig", errors="replace") as lines:
+        found = [match for match in map(ANIMATIONS.fullmatch, lines) if match]
+    if len(found) > 1 or (found and mode != "fast"):
+        raise ValueError("unexpected measurements of the animation speed")
+    result = {"mode": mode}
+    if mode == "fast":
+        # Under a second of marches and battles is too little to tell.
+        result["works"] = found[0][3] == "true" if found else None
+        if found:
+            result.update(seconds=float(found[0][1]), shown=float(found[0][2]))
+    return result
+
+
 def handoff_options(options: Path, fresh: bool, *, animate: bool = False) -> None:
     # Disabled audio returns 100 for every bus. Enable the real mixer but
     # silence master output before launch. Only edit the disposable home.
@@ -610,7 +642,8 @@ class Trial(lab.Game):
                  first: int = 1, opening: bytes | None = None, native: Path | None = None,
                  clock: int = 3, live_rules: bool = False, modes: Iterable[str] = (),
                  map_script: str = DEFAULT_MAP, start_era: str = DEFAULT_ERA, no_bonuses: bool = False,
-                 independent_seats: bool = False, last_seen: bool = False, hide_hud: bool = False):
+                 independent_seats: bool = False, last_seen: bool = False, hide_hud: bool = False,
+                 animations: str | None = None):
         self.fresh, self.homes = first == 1, homes
         self.slot = homes.new() if homes else None
         number = self.slot.number if self.slot else (1 if self.fresh else 2)
@@ -623,8 +656,11 @@ class Trial(lab.Game):
             raise ValueError("independent rivals require --compare-native and --no-bonuses")
         if last_seen and (not no_bonuses or not native):
             raise ValueError("tile memory requires --compare-native and --no-bonuses")
+        if animations and clock != 1:
+            raise ValueError("animations need the game's own clock")
         self.last_seen = last_seen
         self.hide_hud = hide_hud
+        self.animations = animations
         self.use_saved_memory = last_seen and packaged_memory(content)
         self.no_bonuses, self.independent_seats = no_bonuses, independent_seats
         self.map_script, self.start_era = map_script, start_era
@@ -652,6 +688,9 @@ class Trial(lab.Game):
         lab.make_home(self.number, save_every_turn=True)
         if self.check_handoffs:
             handoff_options(self.root / lab.OPTIONS, self.fresh, animate=self.trace_mixer)
+        if self.animations and lab.set_options(self.root / lab.OPTIONS / "UserOptions.txt",
+                                               {"QuickMovement": 0, "QuickCombat": 0}):
+            raise RuntimeError("missing trial animation options")
         setup = lab.civ6_play.build_parser().parse_args([
             "--tag", lab.SEAT, "--difficulty", "DIFFICULTY_PRINCE", "--map-size", self.size,
             "--map", self.map_script,
@@ -712,6 +751,9 @@ class Trial(lab.Game):
                 raise ValueError("expected a private handoff controller")
             trace_controller(script, hide_hud=self.hide_hud)
             self.tested["mixer_trace"] = True
+        if self.animations:
+            set_animations(staged / "CivvisSoloMark.lua", self.animations)
+            self.tested["animations"] = self.animations
         if self.native:
             import workshop_live_replay
             if self.independent_seats:
@@ -837,6 +879,8 @@ class Trial(lab.Game):
                              assigned=self.record_assignments())
         report = {**result, "board": board, "ruleset": self.ruleset, "size": self.size, "lineup": self.lineup,
                   "modes": self.modes, "live_rules": self.live_rules, "clock": self.clock, "timing": self.timing()}
+        if self.animations:
+            report["animations"] = animation_report(records, self.animations)
         if self.no_bonuses:
             if self.fresh and bonuses != "fair4":
                 raise ValueError("game did not resolve the no-bonus setting")
@@ -895,7 +939,8 @@ def profile(shared_lab: bool = False):
 
 def matched(folder: Path, content: Path, size: str, lineup: str, ruleset: str, rounds: int,
             clock: int = 3, *, shared_lab: bool = False, live_rules: bool = False, modes: Iterable[str] = (),
-            map_script: str = DEFAULT_MAP, start_era: str = DEFAULT_ERA, no_bonuses: bool = False) -> dict:
+            map_script: str = DEFAULT_MAP, start_era: str = DEFAULT_ERA, no_bonuses: bool = False,
+            animations: str | None = None) -> dict:
     """Start each measurement on the same human turn of the same unmodified game."""
     requested = {"map_size": size, "lineup": lineup, "ruleset": ruleset}
     modes = sorted(set(modes))
@@ -936,7 +981,7 @@ def matched(folder: Path, content: Path, size: str, lineup: str, ruleset: str, r
         raise ValueError("different opening or trial settings")
     with profile(shared_lab) as homes:
         test = Trial(content, size, lineup, ruleset, first + rounds - 1, first=first, opening=body,
-                     clock=clock, homes=homes, **settings)
+                     clock=clock, homes=homes, animations=animations, **settings)
         result = test.exercise()
         if lineup == "site" and hashlib.sha256(test.draw.encode()).hexdigest() != details.get("draw_sha256"):
             raise ValueError("the assignment changed from the saved opening")
@@ -958,8 +1003,10 @@ def main() -> None:
                    help="compare the packaged Lua and native worker on every CIVVIS seat in a fresh game")
     p.add_argument("--shared-lab", action="store_true",
                    help="allow concurrent lab games in separate locked homes; timings can reflect contention")
-    p.add_argument("--clock", type=int, choices=range(1, 5), default=3,
-                   help="speed of the game's own clock; 1 waits as long as a person's game does")
+    p.add_argument("--clock", type=int, choices=range(1, 5),
+                   help="speed of the game's own clock (3); 1 waits as long as a person's game does")
+    p.add_argument("--animations", choices=("normal", "fast", "skip"),
+                   help="show marches and battles at --clock 1, the rivals' like this")
     p.add_argument("--ruleset", choices=RULESETS, default=RULESETS[0])
     p.add_argument("--map-size", choices=SIZES, default="MAPSIZE_TINY")
     p.add_argument("--map", choices=lab.civ6_play.OPTIONS["map_type"], default=DEFAULT_MAP,
@@ -981,6 +1028,9 @@ def main() -> None:
     p.add_argument("--hide-hud", action="store_true",
                    help="check that Hide HUD between turns holds through each round and restores on the human turn")
     args = p.parse_args()
+    if args.animations and (args.clock not in (None, 1) or args.check_handoffs or args.compare_native or args.reload):
+        p.error("--animations needs --clock 1 and no other check")
+    args.clock = args.clock or (1 if args.animations else 3)
     if args.hide_hud and not args.check_handoffs:
         p.error("--hide-hud requires --check-handoffs")
     if args.check_handoffs and (not args.reload or args.opening or args.compare_native):
@@ -1014,7 +1064,8 @@ def main() -> None:
     signal.signal(signal.SIGTERM, halt)
     verify(args.content)
     settings = dict(clock=args.clock, live_rules=args.live_rules, modes=args.game_mode,
-                    map_script=args.map, start_era=args.start_era, no_bonuses=args.no_bonuses)
+                    map_script=args.map, start_era=args.start_era, no_bonuses=args.no_bonuses,
+                    animations=args.animations)
     if args.opening:
         result = matched(args.opening, args.content, args.map_size, args.lineup, args.ruleset, args.turns,
                          shared_lab=args.shared_lab, **settings)

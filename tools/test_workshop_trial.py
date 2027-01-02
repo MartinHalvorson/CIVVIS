@@ -468,6 +468,41 @@ class TrialTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "world rendering"):
             w.handoff_options(self.root, True, animate=True)
 
+    def test_animations_are_chosen_in_the_disposable_copy_alone(self):
+        script = self.root / "mark.lua"
+        for mode in ("normal", "fast", "skip"):
+            script.write_text("a()\nhurry.choose(got and value);\nb()\n")
+            w.set_animations(script, mode)
+            self.assertEqual(script.read_text(), f'a()\nhurry.choose("{mode}");\nb()\n')
+        # An older build plays them normally and can be timed like that, but not otherwise.
+        script.write_text("a()\n")
+        w.set_animations(script, "normal")
+        self.assertEqual(script.read_text(), "a()\n")
+        with self.assertRaisesRegex(ValueError, "no setting"):
+            w.set_animations(script, "fast")
+        # The line this replaces is the one in the mod.
+        mark = Path(w.__file__).parent / "civ6_control/mod/CivvisSoloMark.lua"
+        self.assertEqual(mark.read_bytes().count(b"hurry.choose(got and value);"), 1)
+        with self.assertRaisesRegex(ValueError, "own clock"):
+            w.Trial(self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 1, animations="fast")
+        game = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 1, animations="fast", clock=1)
+        self.assertEqual(game.animations, "fast")
+
+    def test_animation_report_says_whether_the_clock_ran_faster(self):
+        log = self.root / "Automation.log"
+        line = "CIVVIS_SOLO animations seconds=1.20 shown=3.58 works=true\n"
+        log.write_text("CIVVIS_SOLO .\n" + line)
+        self.assertEqual(w.animation_report(log, "fast"), dict(mode="fast", works=True, seconds=1.2, shown=3.58))
+        for mode, text in (("normal", line), ("skip", line), ("fast", line + line)):
+            log.write_text(text)
+            with self.assertRaisesRegex(ValueError, "unexpected measurements"):
+                w.animation_report(log, mode)
+        log.write_text(line.replace("true", "false"))
+        self.assertIs(w.animation_report(log, "fast")["works"], False)
+        log.write_text("CIVVIS_SOLO .\n")
+        self.assertEqual(w.animation_report(log, "fast"), dict(mode="fast", works=None))
+        self.assertEqual(w.animation_report(log, "skip"), dict(mode="skip"))
+
     def lua51(self):
         try:
             from lupa.lua51 import LuaRuntime
