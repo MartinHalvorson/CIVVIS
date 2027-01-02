@@ -991,6 +991,36 @@ do
 	check("and is ready", rows and rows[1].verb == "NR_" .. from + 1 and h.seats[3].waited <= 2, true)
 	h.close(3)
 end
+-- A draw with that work in it is no quiet one: the turn then thinks in stretches as short as
+-- ever, and the map still moves 30 times a second (60 ms a draw otherwise).
+do
+	local h = people(world())
+	h.draws_(200)
+	h.round(); h.draws_(200); h.round(); h.draws_(200)
+	local from = #h.asked
+	h.units[2][1].x = h.units[2][1].x + 1
+	h.play(1)
+	h.work = 10 ^ 7
+	while #h.asked == from do h.draw() end
+	h.close(1)
+	local last, longest = 0, 0
+	local function draws(n)
+		for _ = 1, n do
+			local dt = 1 / 60 + last
+			local before = h.now
+			h.draw(dt)
+			last = h.now - before - dt
+			longest = math.max(longest, last)
+		end
+	end
+	h.X.CivvisSoloOpen, h.active, h.busy = { seat = 2, turn = h.turn, person = 0 }, 2, true
+	draws(30)
+	check("beside the core", longest > 0.015 and longest < 0.022, true)
+	h.busy, last, longest = false, 0, 0
+	check("the plan stands", h.seats[2].env.CivvisSolo.foresaw(h.seats[2].env.Players[2], 2, h.turn), true)
+	draws(30)
+	check("and goes on no longer a draw", longest > 0.015 and longest < 0.026, true)
+end
 -- An engine that fails there is a new one by the time its agent asks.
 do
 	local h = people(world())
